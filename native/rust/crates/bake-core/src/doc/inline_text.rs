@@ -6,9 +6,13 @@ use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, Inlin
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
 use measurement::Measurement;
 
+mod boxes;
 mod fragments;
 mod geometry;
 mod shaping;
+#[cfg(test)]
+mod tests;
+pub use boxes::InlineBoxPaint;
 use shaping::Advances;
 
 pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
@@ -40,6 +44,9 @@ pub(crate) struct ParagraphState {
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
     paint: Vec<PaintFragment>,
+    pub(crate) box_paint: Vec<InlineBoxPaint>,
+    box_lines: Vec<u8>,
+    pub(crate) insets: [f32; 4],
     atoms: Vec<Atom>,
     basis: f32,
     positioned: bool,
@@ -59,8 +66,10 @@ struct Atom {
 struct Run {
     node: *mut Node,
     text: String,
+    font_family: String,
     item: usize,
     nowrap: bool,
+    rtl: bool,
 }
 
 /// A visible range positioned by the paragraph's line boxes.
@@ -69,15 +78,33 @@ pub struct PaintFragment {
     pub text: String,
     pub frame: Frame,
     pub baseline: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub utf8_start: u32,
+    pub utf8_end: u32,
+    pub utf16_start: u32,
+    pub utf16_end: u32,
+    pub line: u32,
+    pub rtl: bool,
 }
 
 impl Node {
     pub fn text_fragments(&self) -> &[PaintFragment] {
         self.paragraph.as_ref().map_or(&[], |p| &p.paint)
     }
+
+    pub fn inline_boxes(&self) -> &[InlineBoxPaint] {
+        self.paragraph.as_ref().map_or(&[], |p| &p.box_paint)
+    }
 }
 
 impl ParagraphState {
+    pub(crate) fn child_line_count(&self, child: *const Node) -> Option<u32> {
+        let idx = self.boxes.iter().position(|&(n, _)| n as *const Node == child)?;
+        let count = *self.box_lines.get(idx)?;
+        (count > 0).then_some(u32::from(count))
+    }
+
     pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
         self.runs
             .iter()
@@ -86,7 +113,7 @@ impl ParagraphState {
                 let m = build_applied_text_meta(n, [0.; 4]);
                 ResolvedTextRun::from_str(
                     &r.text,
-                    text_measure::family(n),
+                    &r.font_family,
                     m.argb,
                     m.font_size,
                     m.weight,
@@ -123,14 +150,36 @@ impl ParagraphState {
     }
 }
 
-fn style(n: &Node, dpr: f32) -> BlockStyle {
+unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
+    if let Some(cs) = n.css_computed.as_deref() {
+        return Some(cs);
+    }
+    let mut anc = n.parent;
+    while !anc.is_null() {
+        if let Some(cs) = (*anc).css_computed.as_deref() {
+            return Some(cs);
+        }
+        anc = (*anc).parent;
+    }
+    None
+}
+
+unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
-    let mut s = n.css_computed.as_deref().map(BlockStyle::from).unwrap_or_default();
+    let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
+    let families = text_measure::node_font_families(n);
+    let font_family = if !families.is_empty() && s.text.font_family.as_slice() != families {
+        Arc::new(families.to_vec())
+    } else {
+        s.text.font_family
+    };
     s.text = TextStyle {
+        font_family,
         font_size: i.font_size.into(),
         font_weight: i.font_weight.into(),
         italic: i.font_style != 0,
         letter_spacing: i.letter_spacing.into(),
+        font_variant_numeric: crate::text_extras::inherited_font_variant_numeric(n as *const Node),
         scale: dpr.into(),
         ..s.text
     };
@@ -153,6 +202,16 @@ fn style(n: &Node, dpr: f32) -> BlockStyle {
         5 => WhiteSpace::BreakSpaces,
         _ => WhiteSpace::Normal,
     };
+    s.word_break = match i.word_break {
+        1 => bake_text::WordBreak::BreakAll,
+        2 => bake_text::WordBreak::KeepAll,
+        _ => s.word_break,
+    };
+    s.overflow_wrap = match i.overflow_wrap {
+        1 => bake_text::OverflowWrap::BreakWord,
+        2 => bake_text::OverflowWrap::Anywhere,
+        _ => s.overflow_wrap,
+    };
     s
 }
 
@@ -168,13 +227,21 @@ struct Builder {
 impl Builder {
     // Defer a collapsed space until the next visible scalar, preserving the
     // font of the run that supplied it, even across empty spans.
-    fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
+    unsafe fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
         let index = self.state.runs.len();
+        let families = text_measure::node_font_families(&*node);
+        let font_family = match families {
+            [] => String::new(),
+            [single] => single.clone(),
+            many => many.join(", "),
+        };
         self.state.runs.push(Run {
             node,
             text: String::new(),
+            font_family,
             item: self.items.len(),
             nowrap: !ws.wraps(),
+            rtl: (*node).computed.inherited.direction == 1,
         });
         let collapse = matches!(ws, WhiteSpace::Normal | WhiteSpace::Nowrap | WhiteSpace::PreLine);
         let mut chars = raw.chars().peekable();
@@ -390,7 +457,7 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn place_paragraph(&mut self, ptr: *mut Node, frame: Frame, stats: &mut CommitStats) {
-        let [top, right, _, left] = self.text_insets(ptr);
+        let [top, right, bottom, left] = self.text_insets(ptr);
         let width = (frame.w - left - right).max(0.);
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
@@ -429,23 +496,47 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
         p.hits.clear();
+        p.box_paint.clear();
+        p.insets = [top, right, bottom, left];
         let mut bounds = vec![None; p.boxes.len()];
         let mut lines = vec![0u8; p.boxes.len()];
-        for f in &p.layout.boxes {
+        let mut last_line: Vec<Option<usize>> = vec![None; p.boxes.len()];
+        let mut ordered_boxes: Vec<usize> = (0..p.layout.boxes.len()).collect();
+        ordered_boxes.sort_by_key(|&idx| (p.layout.boxes[idx].inline_box, p.layout.boxes[idx].line));
+        for &idx in &ordered_boxes {
+            let f = p.layout.boxes[idx];
             let child = &*p.boxes[f.inline_box].0;
-            let mut rect = Frame {
+            let mut paint_rect = Frame {
                 x: left + f.x as f32,
                 y: top + f.y as f32,
                 w: f.width as f32,
                 h: f.height as f32,
             };
+            if (*ptr).computed.text_overflow == 1 {
+                paint_rect.w = paint_rect.w.min((left + width - paint_rect.x).max(0.));
+            }
+            if !is_text_run(child) {
+                let atomic = matches!(child.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+                    || (!child.parent.is_null()
+                        && (*child.parent).computed.display == DISPLAY_INLINE_FLEX
+                        && child.computed.display == DISPLAY_BLOCK);
+                if let Some(cmd) = boxes::resolve_inline_box_paint(
+                    u64::from(child.layout_id),
+                    paint_rect,
+                    &child.computed,
+                    f.first,
+                    f.last,
+                    child.computed.inherited.direction == 1,
+                    atomic,
+                ) {
+                    p.box_paint.push(cmd);
+                }
+            }
+            let mut rect = paint_rect;
             if (*ptr).computed.number_of_lines > 0 {
                 let line = p.layout.lines[f.line];
                 rect.y = top + line.top as f32;
                 rect.h = line.height as f32;
-            }
-            if (*ptr).computed.text_overflow == 1 {
-                rect.w = rect.w.min((left + width - rect.x).max(0.));
             }
             if !is_text_run(child)
                 && !child.computed.is_hidden()
@@ -453,11 +544,14 @@ impl<H: NativeHostConfig> Doc<H> {
             {
                 p.hits.push((f.inline_box, child.layout_id, rect));
             }
-            let line_count = &mut lines[f.inline_box];
-            *line_count = line_count.saturating_add(1);
+            if last_line[f.inline_box] != Some(f.line) {
+                last_line[f.inline_box] = Some(f.line);
+                lines[f.inline_box] = lines[f.inline_box].saturating_add(1);
+            }
             let slot = &mut bounds[f.inline_box];
             *slot = Some(union(*slot, rect));
         }
+        p.box_lines = lines.clone();
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
             let mut rect = bounds[i].unwrap_or_default();

@@ -9,10 +9,24 @@ impl ParagraphState {
 
         for f in &self.layout.fragments {
             let run = self.runs.partition_point(|r| r.item < f.item);
+            let text = paragraph.fragment_text(f);
+            let utf16_len = text.encode_utf16().count();
+            let utf16_start = f.item_offset;
+            let utf16_end = utf16_start + utf16_len;
+            let (utf8_start, utf8_end) =
+                boxes::utf16_to_utf8_range(&self.runs[run].text, utf16_start, utf16_end);
             self.paint.push(PaintFragment {
                 run,
-                text: paragraph.fragment_text(f),
+                text,
                 baseline: f.baseline as f32,
+                ascent: f.ascent as f32,
+                descent: f.descent as f32,
+                utf8_start: utf8_start as u32,
+                utf8_end: utf8_end as u32,
+                utf16_start: utf16_start as u32,
+                utf16_end: utf16_end as u32,
+                line: f.line as u32,
+                rtl: self.runs[run].rtl,
                 frame: Frame {
                     x: f.x as f32,
                     y: (f.baseline - f.ascent) as f32,
@@ -49,6 +63,14 @@ impl ParagraphState {
                     run: f.run,
                     text: f.text.clone(),
                     baseline: (y + dy) as f32 + f.baseline,
+                    ascent: f.ascent,
+                    descent: f.descent,
+                    utf8_start: f.utf8_start,
+                    utf8_end: f.utf8_end,
+                    utf16_start: f.utf16_start,
+                    utf16_end: f.utf16_end,
+                    line: line as u32,
+                    rtl: f.rtl,
                     frame: Frame {
                         x: (x + dx) as f32 + f.frame.x,
                         y: (y + dy) as f32 + f.frame.y,

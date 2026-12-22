@@ -70,7 +70,20 @@ impl<H: NativeHostConfig> Doc<H> {
             [s.border_color_top, s.border_color_right, s.border_color_bottom, s.border_color_left]
         } else { [0; 4] };
         let ring = (s.ring_width, s.ring_color);
-        let box_changed = resized || n.paint_colors != colors || n.paint_ring != ring;
+        let inline_items = n.paragraph.as_deref().map_or(0u32, |p| {
+            (p.box_paint.len() + p.paint.len()) as u32
+        });
+        let expected_count = 2
+            + v.shadow.is_visible() as u32
+            + (v.border_width > 0.) as u32
+            + v.gradient.is_active() as u32
+            + (v.border_width > 0. && v.radius != [0.; 4]) as u32
+            + (ring.0 > 0.) as u32
+            + inline_items;
+        let box_changed = resized
+            || n.paint_colors != colors
+            || n.paint_ring != ring
+            || n.paint_span.count != expected_count;
         n.paint_ring = ring;
         n.paint_colors = colors;
         if old == Some(vis) && !box_changed && flat == n.paint_span.flat {
@@ -120,9 +133,13 @@ impl<H: NativeHostConfig> Doc<H> {
         };
         let shadow = v.shadow.is_visible();
         let border = v.border_width > 0.;
+        let inline_items = n.paragraph.as_deref().map_or(0u32, |p| {
+            (p.box_paint.len() + p.paint.len()) as u32
+        });
         let span = PaintSpan {
             count: 2 + shadow as u32 + border as u32 + (stops > 0) as u32
-                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32,
+                + (border && v.radius != [0.; 4]) as u32 + (n.paint_ring.0 > 0.) as u32
+                + inline_items,
             content_bytes: stops * 8,
             flat,
         };
@@ -251,6 +268,54 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
         item.payload[0] = color;
         item.payload[1] = width.to_bits();
         item.payload[2..6].copy_from_slice(&spread_radii(corners, [width; 4]).map(f32::to_bits));
+    }
+    if let Some(p) = n.paragraph.as_deref() {
+        for bx in &p.box_paint {
+            let item = out.next().unwrap();
+            let op_byte = (bx.opacity.clamp(0.0, 1.0) * 255.0).round() as u32;
+            let flags = u32::from(bx.border_style & 0x0F)
+                | (u32::from(bx.border_sides_mask()) << 4)
+                | (op_byte << 8)
+                | (u32::from(bx.background_clip == 1) << 16)
+                | (u32::from(bx.border_is_ring) << 17);
+            *item = PaintItem {
+                tag: INLINE_BOX,
+                flags,
+                node_id: [bx.layout_id as u32, (bx.layout_id >> 32) as u32],
+                xywh: [bx.rect.x, bx.rect.y, bx.rect.w, bx.rect.h],
+                payload: [
+                    bx.bg_argb,
+                    bx.border_argb,
+                    bx.radii[0].to_bits(),
+                    bx.radii[1].to_bits(),
+                    bx.radii[2].to_bits(),
+                    bx.radii[3].to_bits(),
+                    pack_width_pair(bx.border_widths[0], bx.border_widths[2]),
+                    pack_width_pair(bx.border_widths[1], bx.border_widths[3]),
+                ],
+            };
+        }
+        let (inset_top, inset_left) = (p.insets[0], p.insets[3]);
+        for f in &p.paint {
+            let item = out.next().unwrap();
+            let flags = (f.run as u32 & 0xFFFF) | (u32::from(f.rtl) << 16);
+            *item = PaintItem {
+                tag: INLINE_TEXT,
+                flags,
+                node_id: base.node_id,
+                xywh: [inset_left + f.frame.x, inset_top + f.frame.y, f.frame.w, f.frame.h],
+                payload: [
+                    (inset_top + f.baseline).to_bits(),
+                    f.ascent.to_bits(),
+                    f.descent.to_bits(),
+                    f.utf8_start,
+                    f.utf8_end,
+                    f.utf16_start,
+                    f.utf16_end,
+                    f.line,
+                ],
+            };
+        }
     }
 }
 

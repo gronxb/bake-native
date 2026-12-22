@@ -189,9 +189,16 @@ impl NativeHostConfig for CHostVTable {
             overflow_clip: v.overflow_clip.into(),
             flat: span.flat.into(),
         };
-        // One slot has at most clip, shadow, fill, gradient, border, contour, ring and four stops.
-        let mut storage = [0u32; 7 * 16 + 4 * 2];
-        let Some(words) = span.words().and_then(|n| storage.get_mut(..n)) else { return };
+        // Normal boxes use a zero-allocation stack buffer; rich inline paragraphs spill to Vec.
+        let Some(n) = span.words() else { return };
+        let mut stack = [0u32; 7 * 16 + 4 * 2];
+        let mut heap = Vec::new();
+        let words: &mut [u32] = if n <= stack.len() {
+            &mut stack[..n]
+        } else {
+            heap.resize(n, 0);
+            &mut heap
+        };
         if span.count != 0 {
             record(words);
         }

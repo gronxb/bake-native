@@ -326,7 +326,16 @@ impl DocCore {
                     out.push_str("\"normal\"");
                 }
                 if matches!(role, "text" | "styledButton" | "button") && !txt.is_empty() {
-                    if let Some(lines) = doc.text_line_count(n, raw_for_lines, f.w, f.h) {
+                    let mut para_lines = None;
+                    let mut anc = n.parent;
+                    while !anc.is_null() {
+                        if let Some(p) = (*anc).paragraph.as_deref() {
+                            para_lines = p.child_line_count(ptr.cast_const());
+                            break;
+                        }
+                        anc = (*anc).parent;
+                    }
+                    if let Some(lines) = para_lines.or_else(|| doc.text_line_count(n, raw_for_lines, f.w, f.h)) {
                         let _ = write!(out, ",\"lines\":{lines}");
                     }
                 }

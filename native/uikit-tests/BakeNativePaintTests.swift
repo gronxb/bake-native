@@ -105,6 +105,56 @@ final class BakePaintSpanTests: XCTestCase {
     path.applyWithBlock { if $0.pointee.type == .moveToPoint { start = $0.pointee.points[0] } }
     XCTAssertEqual(start, CGPoint(x: 70, y: 0))
   }
+
+  func testInlineBoxAndInlineTextItemsDecodeExactGeometry() throws {
+    var words = [UInt32](repeating: 0, count: 2 * 16)
+    // Item 0: INLINE_BOX (tag 11)
+    words[0] = 11
+    words[1] = (255 << 8) | (0x0F << 4)
+    words[4] = Float(14.5).bitPattern
+    words[5] = Float(3.0).bitPattern
+    words[6] = Float(37.0).bitPattern
+    words[7] = Float(30.0).bitPattern
+    words[8] = 0xffee_f0f4
+    words[9] = 0xff8a_8a8e
+    words[10] = Float(6.0).bitPattern
+    words[11] = Float(6.0).bitPattern
+    words[12] = Float(6.0).bitPattern
+    words[13] = Float(6.0).bitPattern
+    words[14] = UInt32(64) | (UInt32(64) << 16) // top=1px, bottom=1px
+    words[15] = UInt32(96) | (UInt32(32) << 16) // right=1.5px, left=0.5px
+    // Item 1: INLINE_TEXT (tag 12)
+    words[16] = 12
+    words[17] = 1 | (1 << 16) // run=1, rtl=true
+    words[20] = Float(20.0).bitPattern
+    words[21] = Float(6.0).bitPattern
+    words[22] = Float(25.0).bitPattern
+    words[23] = Float(18.0).bitPattern
+    words[24] = Float(20.0).bitPattern // baseline
+    words[25] = Float(14.0).bitPattern // ascent
+    words[26] = Float(4.0).bitPattern  // descent
+    words[29] = 2 // utf16_start
+    words[30] = 5 // utf16_end
+    words[31] = 0 // line
+    try words.withUnsafeBytes { bytes in
+      let span = try XCTUnwrap(BakePaintSpan(bytes, count: 2))
+      let box = try XCTUnwrap(span.box())
+      XCTAssertEqual(box.inlineBoxes.count, 1)
+      let ib = box.inlineBoxes[0]
+      XCTAssertEqual(ib.rect, CGRect(x: 14.5, y: 3.0, width: 37.0, height: 30.0))
+      XCTAssertEqual(ib.bgArgb, 0xffee_f0f4)
+      XCTAssertEqual(ib.borderArgb, 0xff8a_8a8e)
+      XCTAssertEqual(ib.borderWidths, SIMD4(1.0, 1.5, 1.0, 0.5))
+      XCTAssertEqual(ib.radii, SIMD4(6.0, 6.0, 6.0, 6.0))
+      XCTAssertEqual(box.inlineFragments.count, 1)
+      let it = box.inlineFragments[0]
+      XCTAssertEqual(it.runIndex, 1)
+      XCTAssertTrue(it.rtl)
+      XCTAssertEqual(it.baseline, 20.0)
+      XCTAssertEqual(it.utf16Start, 2)
+      XCTAssertEqual(it.utf16End, 5)
+    }
+  }
 }
 
 #if canImport(UIKit)

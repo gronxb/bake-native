@@ -287,9 +287,11 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        let mut paragraph_updated = false;
         if (*node).paragraph.is_some() {
             if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
                 self.place_paragraph(node, my_frame, stats);
+                paragraph_updated = true;
             }
         } else {
             self.update_balanced_text(node, vk, my_frame, &mut dirty);
@@ -326,8 +328,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
                 DIRTY_TRANSFORM | DIRTY_HANDLERS | DIRTY_CHILDREN) != 0
-                || (*node).applied.visual.is_none() || paint_resized {
-                stats.host_calls += self.update_paint(node, paint_resized);
+                || (*node).applied.visual.is_none() || paint_resized || paragraph_updated {
+                stats.host_calls += self.update_paint(node, paint_resized || paragraph_updated);
             }
 
             // CSS background-image: url(...)

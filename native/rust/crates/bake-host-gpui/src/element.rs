@@ -4,6 +4,7 @@
 mod box_paint;
 mod controls_paint;
 mod geometry;
+mod inline_paint;
 mod media_chrome_paint;
 mod pointer;
 pub(crate) use pointer::is_within_click_slop;
@@ -39,6 +40,7 @@ use crate::select_menu::SelectMenuPresenter;
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
+use inline_paint::paint_inline_boxes;
 use media_chrome_paint::{
     paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
     paint_tabbar_content,
@@ -159,6 +161,7 @@ fn paint_record(
             PaintContent::Text {
                 text,
                 fragments,
+                inline_boxes,
                 color_argb,
                 font_size,
                 font_family,
@@ -213,8 +216,11 @@ fn paint_record(
                     single_face_font,
                     ellipsis_cmap_glyph,
                 };
+                paint_inline_boxes(rec, bounds, inline_boxes, svg_cache, window, cx);
                 if fragments.is_empty() {
-                    paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                    if inline_boxes.is_empty() {
+                        paint_text_content(&params, app_fonts, svg_cache, window, cx);
+                    }
                 } else {
                     for fragment in fragments {
                         paint_text_content(&params.fragment(fragment), app_fonts, svg_cache, window, cx);

@@ -9,6 +9,36 @@ pub struct PaintList<'a> {
     content: &'a [u32],
 }
 
+/// Decoded inline child box command (`bake_host::paint::INLINE_BOX`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InlineBoxCmd {
+    pub xywh: [f32; 4],
+    pub bg_argb: u32,
+    pub border_argb: u32,
+    pub border_widths: [f32; 4],
+    pub border_style: u8,
+    pub radii: [f32; 4],
+    pub opacity: f32,
+    pub background_clip: u8,
+    pub border_is_ring: bool,
+}
+
+/// Decoded positioned inline text fragment command (`bake_host::paint::INLINE_TEXT`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InlineTextCmd {
+    pub xywh: [f32; 4],
+    pub run: usize,
+    pub rtl: bool,
+    pub baseline: f32,
+    pub ascent: f32,
+    pub descent: f32,
+    pub utf8_start: usize,
+    pub utf8_end: usize,
+    pub utf16_start: usize,
+    pub utf16_end: usize,
+    pub line: u32,
+}
+
 /// Transient inputs to a single box. Never cached beside the span.
 #[derive(Default)]
 pub struct BoxPaint {
@@ -26,6 +56,8 @@ pub struct BoxPaint {
     pub spread: f32,
     pub inset: bool,
     pub gradient: GradientSpec,
+    pub inline_boxes: Vec<InlineBoxCmd>,
+    pub inline_texts: Vec<InlineTextCmd>,
 }
 
 impl<'a> PaintList<'a> {
@@ -89,6 +121,41 @@ impl<'a> PaintList<'a> {
                         g.stops[i] = f32::from_bits(pair[0]);
                         g.colors[i] = pair[1];
                     }
+                }
+                INLINE_BOX => {
+                    let (top, bottom) = unpack_width_pair(p[6]);
+                    let (right, left) = unpack_width_pair(p[7]);
+                    paint.inline_boxes.push(InlineBoxCmd {
+                        xywh: item.xywh,
+                        bg_argb: p[0],
+                        border_argb: p[1],
+                        border_widths: [top, right, bottom, left],
+                        border_style: (item.flags & 0x0F) as u8,
+                        radii: [
+                            f32::from_bits(p[2]),
+                            f32::from_bits(p[3]),
+                            f32::from_bits(p[4]),
+                            f32::from_bits(p[5]),
+                        ],
+                        opacity: ((item.flags >> 8) & 0xFF) as f32 / 255.0,
+                        background_clip: ((item.flags >> 16) & 1) as u8,
+                        border_is_ring: (item.flags & (1 << 17)) != 0,
+                    });
+                }
+                INLINE_TEXT => {
+                    paint.inline_texts.push(InlineTextCmd {
+                        xywh: item.xywh,
+                        run: (item.flags & 0xFFFF) as usize,
+                        rtl: (item.flags & (1 << 16)) != 0,
+                        baseline: f32::from_bits(p[0]),
+                        ascent: f32::from_bits(p[1]),
+                        descent: f32::from_bits(p[2]),
+                        utf8_start: p[3] as usize,
+                        utf8_end: p[4] as usize,
+                        utf16_start: p[5] as usize,
+                        utf16_end: p[6] as usize,
+                        line: p[7],
+                    });
                 }
                 // Text, image and native child references live in the ordered
                 // link slots. They are dispatched by the scene visitor.
@@ -177,5 +244,55 @@ mod tests {
         .unwrap();
         assert_eq!(paint.shadow_color, 0x40808080);
         assert_eq!(paint.contour.unwrap()[0], [2., 8.]);
+    }
+
+    #[test]
+    fn inline_box_and_inline_text_items_round_trip_exact_geometry() {
+        let items = [
+            PaintItem {
+                tag: INLINE_BOX,
+                flags: (255 << 8) | (0b1111 << 4),
+                xywh: [12.5, 4.0, 48.0, 22.0],
+                payload: [
+                    0xffff_f3b0,
+                    0xff8a_8a8e,
+                    6.0f32.to_bits(),
+                    6.0f32.to_bits(),
+                    6.0f32.to_bits(),
+                    6.0f32.to_bits(),
+                    pack_width_pair(1.0, 1.0),
+                    pack_width_pair(1.5, 0.5),
+                ],
+                ..Default::default()
+            },
+            PaintItem {
+                tag: INLINE_TEXT,
+                flags: 2 | (1 << 16),
+                xywh: [18.5, 6.0, 36.0, 18.0],
+                payload: [
+                    20.0f32.to_bits(),
+                    14.0f32.to_bits(),
+                    4.0f32.to_bits(),
+                    0,
+                    9,
+                    0,
+                    5,
+                    1,
+                ],
+                ..Default::default()
+            },
+        ];
+        let paint = PaintList { items: &items, content: &[] }.box_paint().unwrap();
+        assert_eq!(paint.inline_boxes.len(), 1);
+        assert_eq!(paint.inline_boxes[0].border_widths, [1.0, 1.5, 1.0, 0.5]);
+        assert_eq!(paint.inline_boxes[0].radii, [6.0; 4]);
+        assert_eq!(paint.inline_boxes[0].bg_argb, 0xffff_f3b0);
+        assert_eq!(paint.inline_boxes[0].border_argb, 0xff8a_8a8e);
+        assert_eq!(paint.inline_texts.len(), 1);
+        assert_eq!(paint.inline_texts[0].run, 2);
+        assert!(paint.inline_texts[0].rtl);
+        assert_eq!(paint.inline_texts[0].baseline, 20.0);
+        assert_eq!((paint.inline_texts[0].utf8_start, paint.inline_texts[0].utf8_end), (0, 9));
+        assert_eq!((paint.inline_texts[0].utf16_start, paint.inline_texts[0].utf16_end), (0, 5));
     }
 }

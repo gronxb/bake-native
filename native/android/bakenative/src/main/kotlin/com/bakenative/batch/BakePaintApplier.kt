@@ -72,6 +72,8 @@ internal class BakePaintApplier {
             state.gradient.stopCount = 0
             state.slot = 0
             state.slotId = 0
+            state.inlineBoxes.clear()
+            state.inlineFragments.clear()
             var p = start
             while (p < content) {
                 item(bytes, p, content)
@@ -165,6 +167,52 @@ internal class BakePaintApplier {
                 state.slot = tag
                 state.slotId = bytes.wide(p)
                 bytes.quad(at + 16, state.box)
+            }
+            11 -> {
+                val flags = bytes.getInt(at + 4)
+                val tb = bytes.getInt(p + 24)
+                val rl = bytes.getInt(p + 28)
+                state.inlineBoxes.add(
+                    com.bakenative.BakeInlineBoxPaint(
+                        x = bytes.getFloat(at + 16),
+                        y = bytes.getFloat(at + 20),
+                        w = bytes.getFloat(at + 24),
+                        h = bytes.getFloat(at + 28),
+                        bgArgb = bytes.getInt(p),
+                        borderArgb = bytes.getInt(p + 4),
+                        borderTop = com.bakenative.unpackLayoutUnit(tb),
+                        borderRight = com.bakenative.unpackLayoutUnit(rl),
+                        borderBottom = com.bakenative.unpackLayoutUnit(tb ushr 16),
+                        borderLeft = com.bakenative.unpackLayoutUnit(rl ushr 16),
+                        borderStyle = flags and 0x0F,
+                        radiusTl = bytes.getFloat(p + 8),
+                        radiusTr = bytes.getFloat(p + 12),
+                        radiusBr = bytes.getFloat(p + 16),
+                        radiusBl = bytes.getFloat(p + 20),
+                        opacity = ((flags ushr 8) and 0xFF).toFloat() / 255f,
+                        backgroundClip = (flags ushr 16) and 1,
+                        borderIsRing = (flags and (1 shl 17)) != 0,
+                    ),
+                )
+            }
+            12 -> {
+                val flags = bytes.getInt(at + 4)
+                state.inlineFragments.add(
+                    com.bakenative.BakeInlineTextFragment(
+                        x = bytes.getFloat(at + 16),
+                        y = bytes.getFloat(at + 20),
+                        w = bytes.getFloat(at + 24),
+                        h = bytes.getFloat(at + 28),
+                        runIndex = flags and 0xFFFF,
+                        rtl = (flags and (1 shl 16)) != 0,
+                        baseline = bytes.getFloat(p),
+                        ascent = bytes.getFloat(p + 4),
+                        descent = bytes.getFloat(p + 8),
+                        utf16Start = bytes.getInt(p + 20),
+                        utf16End = bytes.getInt(p + 24),
+                        line = bytes.getInt(p + 28),
+                    ),
+                )
             }
         }
     }

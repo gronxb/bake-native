@@ -94,6 +94,10 @@ struct BakePaintSpan {
             CGPoint(x: CGFloat(Float(bitPattern: p.2) / w), y: CGFloat(Float(bitPattern: p.3) / h))
           )
         }
+      case 11:
+        box.inlineBoxes.append(BakeInlineBoxPaint.decode(item))
+      case 12:
+        box.inlineFragments.append(BakeInlineTextFragment.decode(item))
       default:
         continue
       }
@@ -108,6 +112,8 @@ struct BakeBoxPaint {
   var gradient: (start: CGPoint, end: CGPoint)?
   var vertical: SIMD4<Float>?
   var edges: BakePaintEdges?
+  var inlineBoxes: [BakeInlineBoxPaint] = []
+  var inlineFragments: [BakeInlineTextFragment] = []
   var split = false
   var activeSide = 0
 
@@ -192,6 +198,9 @@ extension BakeNativeUIKitHost {
       target.applyPaint(box.style, flat: p.flat != 0)
     } else if let framed = view.bakeFramedView {
       framed.applyVisual(box.style)
+      if let label = view as? BakeText {
+        label.applyInlinePaint(boxes: box.inlineBoxes, fragments: box.inlineFragments)
+      }
     } else {
       bakeApplyLayers(view, box.style)
     }

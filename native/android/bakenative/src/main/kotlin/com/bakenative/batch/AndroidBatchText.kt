@@ -12,6 +12,7 @@ import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.FONT_SYNTHESIS_ALL
+import com.bakenative.applyInlineRuns
 import com.bakenative.parseCssFamilyList
 import kotlin.math.roundToInt
 
@@ -31,6 +32,25 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     )
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
+    if (view.hasInlinePaint || mixed) {
+        view.applyInlineRuns(
+            text.runs.map { run ->
+                com.bakenative.BakeInlineRun(
+                    text = run.text,
+                    fontFamily = run.fontFamily,
+                    argb = run.argb,
+                    fontSizeDp = run.fontSize,
+                    weight = run.weight,
+                    italic = run.italic != 0,
+                    textDecoration = run.textDecoration,
+                    letterSpacingDp = run.letterSpacing,
+                    lineHeightDp = run.lineHeight,
+                )
+            },
+        )
+    } else if (view.inlineRuns.isNotEmpty()) {
+        view.applyInlineRuns(emptyList())
+    }
     if (!mixed) return
     val styled = SpannableString(value)
     var start = 0
