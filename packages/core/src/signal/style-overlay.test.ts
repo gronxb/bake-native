@@ -65,3 +65,15 @@ it.each(steps)('every other override, then %s', (_name, override, styles, css = 
     expect(view.read()).toEqual({ styles, css });
   }
 });
+
+// The same case runs through React and Octane in their own packages.
+it('not pressed, pressed, not pressed', () => {
+  const { card, resolve } = engine();
+  const style = (pressed: boolean) => resolve([card, pressed && { transform: 'scale(0.98)' }]);
+  const view = mount(style(false));
+  expect(view.read()).toEqual({ styles: { width: 100, opacity: 0.5 }, css: '' });
+  view.update(style(true));
+  expect(view.read()).toEqual({ styles: { width: 100, opacity: 0.5, scaleX: 0.98, scaleY: 0.98 }, css: '' });
+  view.update(style(false));
+  expect(view.read()).toEqual({ styles: { width: 100, opacity: 0.5 }, css: '' });
+});
