@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   CssC1Paint `filter-saturate` */
+.a { filter: saturate(3); }

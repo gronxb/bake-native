@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   CssC1Paint `filter-brightness` */
+.a { filter: brightness(1.4); }
