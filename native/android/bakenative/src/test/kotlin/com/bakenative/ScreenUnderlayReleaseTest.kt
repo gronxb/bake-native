@@ -10,13 +10,16 @@ import androidx.transition.TransitionListenerAdapter
 import androidx.transition.TransitionManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.lang.ref.WeakReference
+import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,6 +30,13 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [34])
 class ScreenUnderlayReleaseTest {
     private val main = shadowOf(Looper.getMainLooper())
+
+    /** Frames come with the clock. By default Robolectric runs a whole animation at the first `idle`. */
+    @Before
+    fun framesFollowTheClock() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
 
     /** A root in an activity whose screens leave with a 200 ms `UNDER` transition. */
     private class Stage {
@@ -105,6 +115,11 @@ class ScreenUnderlayReleaseTest {
         assertSame("below everything else", underlays().single(), root.getChildAt(0))
     }
 
+    private fun Stage.untilTheMiddle() {
+        main.idleFor(100, TimeUnit.MILLISECONDS)
+        assertEquals("setup: the transition is over already", 1, underlays().size)
+    }
+
     private fun Stage.cancel() {
         Transition::class.java.getDeclaredMethod("cancel").apply { isAccessible = true }.invoke(running!!)
     }
@@ -120,7 +135,7 @@ class ScreenUnderlayReleaseTest {
         emptyList<String>(),
         afterClosing {
             it.leaveAndCheckUnderlay()
-            main.idleFor(100, TimeUnit.MILLISECONDS)
+            it.untilTheMiddle()
             it.closeRoot()
         },
     )
@@ -144,7 +159,7 @@ class ScreenUnderlayReleaseTest {
         emptyList<String>(),
         afterClosing {
             it.leaveAndCheckUnderlay()
-            main.idleFor(100, TimeUnit.MILLISECONDS)
+            it.untilTheMiddle()
             it.cancel()
         },
     )
@@ -154,7 +169,7 @@ class ScreenUnderlayReleaseTest {
         emptyList<String>(),
         afterClosing {
             it.leaveAndCheckUnderlay()
-            main.idleFor(100, TimeUnit.MILLISECONDS)
+            it.untilTheMiddle()
             it.closeRoot()
             it.cancel()
         },
