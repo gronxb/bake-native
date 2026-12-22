@@ -234,3 +234,11 @@ test('rejects out-of-range kinds before they can wrap to a valid byte', () => {
     Array.from({ length: 14 }, (_, i) => i),
   );
 });
+
+test('encodeBaked refuses a style count above 16 bits instead of cutting it', () => {
+  const treeWith = (count: number) => ({
+    children: [{ kind: TAG_ID.View, styles: Array.from({ length: count }, (_, key) => [key % 100, 1, UNIT_POINT]) }],
+  });
+  assert.equal(decodeBaked(encodeBaked(treeWith(0xffff))).nodes[0].styles.length, 0xffff);
+  assert.throws(() => encodeBaked(treeWith(0x10000)), /baked style count 65536 does not fit in 16 bits/);
+});
