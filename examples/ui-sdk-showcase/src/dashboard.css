@@ -267,10 +267,6 @@ body {
   gap: 16px;
 }
 
-.chip,
-.col,
-.switch,
-
 .chip {
   display: flex; flex-direction: row;
   align-items: center;
