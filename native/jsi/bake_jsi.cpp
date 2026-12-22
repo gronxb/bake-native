@@ -370,7 +370,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           }));
 
   detail::installDomBindings(
-      rt_, bnObj, detail::DomBindingsContext{doc_, env_.ctx, env_.on_commit, env_.root_window_origin});
+      rt_, bnObj, detail::DomBindingsContext{doc_, &closing_, env_.ctx, env_.on_commit, env_.root_window_origin});
 
   detail::HostBridgeContext host_ctx;
   host_ctx.env = env_;

@@ -295,22 +295,62 @@ fn c_vtable_history() {
 }
 
 #[test]
-fn teardown_calls_unmount_once_while_the_bridge_is_live() {
+fn teardown_runs_cleanup_once_without_commits_or_new_work() {
+    #[derive(Default)]
+    struct Probe {
+        cleanups: usize,
+        commits: usize,
+        timers: usize,
+        fetches: usize,
+    }
+    unsafe extern "C" fn log(ctx: *mut c_void, _: i32, msg: *const std::ffi::c_char) {
+        if unsafe { std::ffi::CStr::from_ptr(msg) }.to_bytes() == b"cleanup" {
+            unsafe { (*ctx.cast::<Probe>()).cleanups += 1 };
+        }
+    }
+    unsafe extern "C" fn commit(ctx: *mut c_void, _: CommitStats) {
+        unsafe { (*ctx.cast::<Probe>()).commits += 1 };
+    }
+    unsafe extern "C" fn timer(ctx: *mut c_void, _: u32, _: f64, _: u8) {
+        unsafe { (*ctx.cast::<Probe>()).timers += 1 };
+    }
+    unsafe extern "C" fn fetch(
+        ctx: *mut c_void,
+        _: u32,
+        _: *const std::ffi::c_char,
+        _: *const std::ffi::c_char,
+        _: *const bake_jsi::BakeJsiValueRaw,
+        _: *const std::ffi::c_char,
+    ) {
+        unsafe { (*ctx.cast::<Probe>()).fetches += 1 };
+    }
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    let mut commits = Vec::<CommitStats>::new();
+    let mut probe = Probe::default();
     let env = JsiEnvC {
-        ctx: std::ptr::from_mut(&mut commits).cast(),
-        on_commit: Some(committed),
+        ctx: std::ptr::from_mut(&mut probe).cast(),
+        console_log: Some(log),
+        on_commit: Some(commit),
+        schedule_timeout: Some(timer),
+        fetch_start: Some(fetch),
         ..Default::default()
     };
     let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
     eval(
         &rt,
-        "globalThis.__bakeUnmount = function () { __bn.commit(); };",
+        "const commit = __bn.commit;
+         globalThis.__bakeUnmount = function () {
+             setTimeout(function () {}, 1);
+             __bn.fetchStart('data:text/plain,late', 'GET', {}, '');
+             commit();
+             console.log('cleanup');
+         };",
     );
-    assert!(commits.is_empty());
+    assert_eq!(probe.cleanups, 0);
     drop(rt);
-    assert_eq!(commits.len(), 1);
+    assert_eq!(probe.cleanups, 1);
+    assert_eq!(probe.commits, 0);
+    assert_eq!(probe.timers, 0);
+    assert_eq!(probe.fetches, 0);
 }
 
 #[test]
