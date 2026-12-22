@@ -325,4 +325,34 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn client_close_errors_when_server_drops_tcp_without_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let server = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut peer = accept_hdr_async(stream, |_: &Request, response: Response| Ok(response))
+                .await
+                .unwrap();
+            // Wait for client's empty Close frame, then drop TCP without flushing a Close reply.
+            let _ = peer.next().await;
+            drop(peer);
+        };
+        let (tx, rx) = mpsc::channel(4);
+        let pending_close = RefCell::new(Some(Message::Close(None)));
+        let events = RefCell::new(Vec::new());
+        let client = exchange(&url, "", rx, |kind, _| {
+            if kind == "open" {
+                if let Some(msg) = pending_close.borrow_mut().take() {
+                    tx.try_send(msg).unwrap();
+                }
+            }
+            events.borrow_mut().push(kind);
+        });
+        let (result, ()) = tokio::join!(client, server);
+        assert!(result.is_err(), "expected transport error when server drops TCP without Close reply");
+        // `invoke` emits "error" when `exchange` returns Err; `exchange` itself must not emit "close".
+        assert_eq!(events.into_inner(), ["open"]);
+    }
 }

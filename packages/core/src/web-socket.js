@@ -228,7 +228,7 @@ export function installWebSocket(g, blobBytes) {
   };
   const syntax = (message) => makeDOMException(message, 'SyntaxError');
 
-  function endSocket(ws, st, type, code, reason) {
+  function endSocket(ws, st, type, code, reason, wireFallbackCode) {
     if (st.deadline != null) {
       g.clearTimeout(st.deadline);
       st.deadline = null;
@@ -239,8 +239,20 @@ export function installWebSocket(g, blobBytes) {
       dispatchTrustedEvent(ws, createCloseEvent(1006, '', false));
       return;
     }
-    const finalCode = code === undefined || code === null ? 1005 : code;
+    let finalCode = code === undefined || code === null ? 1005 : code;
     const finalReason = reason === undefined || reason === null ? '' : String(reason);
+    // When the client called close() with no status code and a native transport had to synthesize
+    // a wire close code (Android OkHttp rejects 0/1005 and sends 1000), map an echoed fallback
+    // code with an empty reason back to RFC 6455 §7.1.5 code 1005. Preserve any different code or
+    // non-empty reason sent by the server.
+    if (
+      st.closeArgs?.[0] === null &&
+      wireFallbackCode != null &&
+      finalCode === wireFallbackCode &&
+      finalReason === ''
+    ) {
+      finalCode = 1005;
+    }
     const wasClean = finalCode !== 1006;
     dispatchTrustedEvent(ws, createCloseEvent(finalCode, finalReason, wasClean));
   }
@@ -398,7 +410,7 @@ export function installWebSocket(g, blobBytes) {
     }
   }
 
-  function receive({ id, type, data, code, reason }) {
+  function receive({ id, type, data, code, reason, wireFallbackCode }) {
     const socket = sockets.get(id);
     if (!socket) return;
     const st = WS_STATE.get(socket);
@@ -432,7 +444,7 @@ export function installWebSocket(g, blobBytes) {
     } else if (type === 'close' || type === 'error') {
       sockets.delete(id);
       if (type === 'error') endSocket(socket, st, 'error', 1006, '');
-      else endSocket(socket, st, 'close', code, reason);
+      else endSocket(socket, st, 'close', code, reason, wireFallbackCode);
     }
   }
 

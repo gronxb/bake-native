@@ -40,22 +40,52 @@ final class BakeWebSocketsTests: XCTestCase {
   }
 
   func testResolveCloseDistinguishesCleanEmptyCloseFromTransportDrop() {
-    // Client-initiated empty close with task.closeCode == .invalid resolves cleanly to 1005.
+    // Client-initiated empty close with task.closeCode == .invalid and URLError.cancelled resolves cleanly to 1005.
     XCTAssertEqual(
       BakeWebSocketCloseLogic.resolveClose(
         taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
         taskCloseReason: nil,
-        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: ""),
+        error: URLError(.cancelled)
       ),
       .closed(code: 1005, reason: "")
     )
+
+    // Client-initiated empty close with nil error also resolves cleanly to 1005.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
+        taskCloseReason: nil,
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: ""),
+        error: nil
+      ),
+      .closed(code: 1005, reason: "")
+    )
+
+    // Transport drops after localClose was initiated MUST emit error (1006), NOT clean 1005.
+    for transportError: Error in [
+      URLError(.networkConnectionLost),
+      URLError(.cannotConnectToHost),
+      NSError(domain: NSPOSIXErrorDomain, code: Int(ECONNRESET)),
+    ] {
+      XCTAssertEqual(
+        BakeWebSocketCloseLogic.resolveClose(
+          taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
+          taskCloseReason: nil,
+          localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: ""),
+          error: transportError
+        ),
+        .error
+      )
+    }
 
     // Peer-replied 1005 resolves cleanly to 1005.
     XCTAssertEqual(
       BakeWebSocketCloseLogic.resolveClose(
         taskCloseCode: URLSessionWebSocketTask.CloseCode.noStatusReceived.rawValue,
         taskCloseReason: Data(),
-        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: ""),
+        error: nil
       ),
       .closed(code: 1005, reason: "")
     )
@@ -65,7 +95,8 @@ final class BakeWebSocketsTests: XCTestCase {
       BakeWebSocketCloseLogic.resolveClose(
         taskCloseCode: 3000,
         taskCloseReason: Data("x".utf8),
-        localClose: BakeWebSocketCloseLogic.CloseRequest(code: 3000, reason: "x")
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: 3000, reason: "x"),
+        error: nil
       ),
       .closed(code: 3000, reason: "x")
     )
@@ -75,7 +106,8 @@ final class BakeWebSocketsTests: XCTestCase {
       BakeWebSocketCloseLogic.resolveClose(
         taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
         taskCloseReason: nil,
-        localClose: nil
+        localClose: nil,
+        error: URLError(.networkConnectionLost)
       ),
       .error
     )
@@ -85,7 +117,8 @@ final class BakeWebSocketsTests: XCTestCase {
       BakeWebSocketCloseLogic.resolveClose(
         taskCloseCode: URLSessionWebSocketTask.CloseCode.abnormalClosure.rawValue,
         taskCloseReason: nil,
-        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: ""),
+        error: nil
       ),
       .error
     )

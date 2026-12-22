@@ -6,7 +6,7 @@ import { isMobile } from '../../support/platform.ts';
 import { echoServer, recordCloseFrames } from '../../support/websocket/server.ts';
 
 test(
-  'WebSocket.close() sends an empty Close frame for no args and exact payloads for 1000 and 3000 + reason',
+  'WebSocket.close() sends expected Close frames, reports clean 1005/1000/3000, and reports 1006 on unclean TCP drop',
   { tags: scenarioTags('websocket') },
   async ({ app, device, platform, screen }: Fixtures) => {
     const host = !isMobile(platform)
@@ -27,13 +27,18 @@ test(
       await openScenario({ app, device, platform }, 'websocket');
       await screen.getByRole('textbox', 'Echo server').fill('ws://' + host + ':' + address.port);
 
+      // Android keeps OkHttp 5.3.2 (proxies, cert pinning, network security config, IPv6 fallback);
+      // OkHttp's WebSocketProtocol.validateCloseCode rejects 0 and 1005 and has no zero-arg close(),
+      // so Android sends 1000 on the wire for no-arg close() while JS core maps the echoed fallback
+      // back to 1005 so the app-visible CloseEvent is identical across all five platforms.
+      const isAndroid = platform === 'android';
       const cases = [
         {
           button: 'Close empty',
           expectedStatus: 'Closed · 1005',
           expectedDetail: 'clean · 1005 · "" · err 0',
-          expectedPayloadHex: '',
-          expectedServerCode: 1005,
+          expectedPayloadHex: isAndroid ? '03e8' : '',
+          expectedServerCode: isAndroid ? 1000 : 1005,
           expectedServerReason: '',
         },
         {
@@ -69,6 +74,21 @@ test(
         expect(frame.code).toBe(entry.expectedServerCode);
         expect(frame.reason).toBe(entry.expectedServerReason);
       }
+
+      // Unclean drop: server terminates TCP without sending a Close frame -> wasClean: false, code 1006.
+      // Chromium fires close(1006, '', false) without an error event on post-open TCP EOF; native hosts fire error + close(1006).
+      server.once('connection', (socket) => socket.terminate());
+      await screen.getByRole('button', 'No protocol').tap();
+      await expect(screen.getByText('Closed · 1006')).toBeVisible();
+      await expect(
+        screen.getByText(platform === 'web' ? 'unclean · 1006 · "" · err 0' : 'unclean · 1006 · "" · err 1'),
+      ).toBeVisible();
+
+      // Protocol failure: unrequested subprotocol header fails the connection with error + close(1006, '', false) on all 5 platforms.
+      server.once('headers', (headers) => headers.push('Sec-WebSocket-Protocol: echo'));
+      await screen.getByRole('button', 'No protocol').tap();
+      await expect(screen.getByText('Closed · 1006')).toBeVisible();
+      await expect(screen.getByText('unclean · 1006 · "" · err 1')).toBeVisible();
     } finally {
       for (const socket of server.clients) socket.terminate();
       server.close();
