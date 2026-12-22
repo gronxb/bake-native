@@ -423,6 +423,7 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
 });
 
 const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
+
 test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
   for (const target of nativeTargets) {
     const scripts = await buildNativeTemplates(target, ['list']);
@@ -550,6 +551,44 @@ import { octaneRenderer } from './octane-renderer.js';
     assert.deepEqual(render(code), render(other));
   });
 }
+
+test('native View validates each custom property signal value before writing host CSS', async () => {
+  const view = await primitiveModule('ios', 'view');
+  const app = compileNative(
+    `import { View } from '@bake-native/octane';
+    import { createScope } from 'octane/signals';
+    const scope = createScope({ scopeKey: 'custom-property' });
+    export const sig$ = scope.signal$(null, '12px');
+    const bad$ = scope.signal$(null, 'bogus(1)');
+    export function App() @{ <View style={{ '--x': sig$, '--bad': bad$ }} /> }`,
+    'custom-property.tsrx',
+  )
+    .code.replaceAll('bake:renderer', import.meta.resolve('octane/universal/native'))
+    .replaceAll('octane/signals', import.meta.resolve('octane/signals'))
+    .replaceAll('@bake-native/octane', view);
+  execFileSync(process.execPath, ['--input-type=module'], {
+    cwd: here,
+    input: `
+      import assert from 'node:assert/strict';
+      globalThis.__BAKE_DEV__ = false;
+      const { App, sig$ } = await import(${JSON.stringify('data:text/javascript,' + encodeURIComponent(app))});
+      const { createTestHarness } = await import('@bake-native/core/host');
+      const { octaneRenderer } = await import('./octane-renderer.js');
+      const harness = createTestHarness(octaneRenderer);
+      const { host } = harness.render(App);
+      async function css() {
+        await new Promise((resolve) => setImmediate(resolve));
+        return host.root().children[0].attrs.get('style') ?? '';
+      }
+      assert.equal(await css(), '--x:12px;');
+      sig$.set('24px');
+      assert.equal(await css(), '--x:24px;');
+      sig$.set('bogus(2)');
+      assert.equal(await css(), '');
+      harness.cleanup();
+    `,
+  });
+});
 
 for (const target of ['windows', 'web']) {
   test(target + ' TextInput keeps the sizing class alongside app classes', async () => {
