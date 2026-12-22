@@ -86,31 +86,34 @@ extern "C" fn view_ax_hit_test(this: &Object, _sel: Sel, pt: NSPoint) -> *mut Ob
         };
         // Ask the live desktop host for its true CSS stacking-order / overflow-clipped /
         // modal-aware hit-test chain so NSAccessibility hit-testing matches real pointer dispatch.
-        if let Some(hit_keys) = host_hit_test_keys(key, vx, vy, content_y_offset)
-            && let Ok(st) = state.lock()
-        {
-            for node_key in hit_keys {
-                let elem = st.elements.element_of(node_key);
-                if elem != 0 {
-                    let raw: *mut c_void = *(*(elem as *const Object)).get_ivar("_data");
-                    if !raw.is_null() {
-                        let d = &*(raw as *const AxElementData);
-                        for &child in d.children.iter().rev() {
-                            let craw: *mut c_void =
-                                *(*(child as *const Object)).get_ivar("_data");
-                            if !craw.is_null() {
-                                let cd = &*(craw as *const AxElementData);
-                                if is_chrome_part_key(cd.node_key)
-                                    && point_in_frame(vx, vy, cd.frame)
-                                {
-                                    return child as *mut Object;
+        if let Some(hit_keys) = host_hit_test_keys(key, vx, vy, content_y_offset) {
+            if let Ok(st) = state.lock() {
+                for node_key in hit_keys {
+                    let elem = st.elements.element_of(node_key);
+                    if elem != 0 {
+                        let raw: *mut c_void = *(*(elem as *const Object)).get_ivar("_data");
+                        if !raw.is_null() {
+                            let d = &*(raw as *const AxElementData);
+                            for &child in d.children.iter().rev() {
+                                let craw: *mut c_void =
+                                    *(*(child as *const Object)).get_ivar("_data");
+                                if !craw.is_null() {
+                                    let cd = &*(craw as *const AxElementData);
+                                    if is_chrome_part_key(cd.node_key)
+                                        && point_in_frame(vx, vy, cd.frame)
+                                    {
+                                        return child as *mut Object;
+                                    }
                                 }
                             }
                         }
+                        return elem as *mut Object;
                     }
-                    return elem as *mut Object;
                 }
             }
+            // The live host answered the hit test (e.g. backdrop, elided cover, or empty space):
+            // never fall back to the legacy DOM-order frame search, which could hit a covered node.
+            return this as *const Object as *mut Object;
         }
         for &root_ptr in roots.iter().rev() {
             let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");

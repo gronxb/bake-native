@@ -37,7 +37,6 @@ export type {
 export interface MacosEngineOptions {
   readonly appPath: string;
   readonly base: Record<string, any>;
-  readonly realInput?: boolean;
   readonly driver?: MacInputDriver;
   readonly pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }

@@ -4,8 +4,6 @@ import { macosApp } from '../control/desktop.ts';
 import { desktopLaunchFile } from '../support/desktop-launch.ts';
 
 export interface MacosTargetOptions {
-  /** Override real-input delivery for `perform(ref, tap|secondaryTap|swipe|...)` (default `true`). */
-  readonly realInput?: boolean;
   /** Injectable real-input driver (unit tests pass a mock). */
   readonly driver?: MacInputDriver;
   /** Injectable settle pause (unit tests pass an immediate resolver). */
@@ -21,13 +19,11 @@ export interface MacosTargetOptions {
  */
 export function macosTarget(options: MacosTargetOptions = {}) {
   const appPath = macosApp();
-  const realInput = options.realInput ?? process.env.E2E_MACOS_REAL_INPUT !== '0';
   return {
     name: 'macos',
     engine: bakeMacosEngine({
       appPath,
       base: desktop(),
-      realInput,
       driver: options.driver,
       pause: options.pause,
     }),

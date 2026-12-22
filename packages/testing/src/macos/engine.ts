@@ -47,12 +47,6 @@ export interface MacosEngineOptions {
   readonly appPath: string;
   /** The base `@e2e-dev/desktop` engine (providing launch, AX snapshot, locate, keyboard, and explicit AX actions). */
   readonly base: Record<string, any>;
-  /**
-   * Whether `perform(ref, tap|doubleTap|secondaryTap|hover|swipe|dragTo)` uses real window-addressed
-   * NSEvent delivery (default `true`). When `false`, `performAt` still uses real NSEvent delivery
-   * while `perform` delegates to explicit accessibility actions on `base`.
-   */
-  readonly realInput?: boolean;
   /** Injectable real-input driver (unit tests pass a mock). */
   readonly driver?: MacInputDriver;
   /** Injectable sleep function (unit tests pass an immediate resolver). */
@@ -118,7 +112,7 @@ function visibleBoxFor(node: SemanticNode, viewport: Size | null): Rect | undefi
  * (`click`, `secondaryTap`, `doubleTap`, `hover`, `wheel` scroll, `drag`) and pre-tap AX occlusion checking.
  */
 export function bakeMacosEngine(options: MacosEngineOptions) {
-  const { appPath, base, realInput = true } = options;
+  const { appPath, base } = options;
   const driver = options.driver ?? createMacInputDriver();
   const pause =
     options.pause ??
@@ -307,10 +301,6 @@ export function bakeMacosEngine(options: MacosEngineOptions) {
       return base.dispose?.(context);
     },
     async perform(ref: NodeRef, action: LocatorAction, context: OperationContext) {
-      if (!realInput) {
-        return performAccessibilityAction(base, ref, action, context);
-      }
-
       if (ref.id === ROOT_ID) {
         if (action.kind === 'swipe') {
           const view = await ensureViewport(context);
