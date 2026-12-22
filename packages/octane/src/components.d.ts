@@ -98,6 +98,8 @@ export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'ar
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
   maxLength?: number;
+  /** Default width of a single-line field, in characters (HTML `size`, 20 when omitted). */
+  size?: number;
   /** Receives the whole value after each edit, before onChange. */
   onChangeText?: (text: string) => void;
   /** Fires once per edit. Use onSubmitEditing for Return and onBlur for loss of focus. */

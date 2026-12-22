@@ -170,6 +170,10 @@ pub type StyledMeasureFn =
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;
 
+/// The advances of `'x'` and `'0'` in CSS px, for a host whose text measuring rounds them: a text
+/// field multiplies them by its `size`, and the rounding with them.
+pub type CharAdvancesFn = unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<(f32, f32)>;
+
 /// Optional document services independent of native view and event dispatch.
 /// The context is also shared by styled measurement and canvas presentation.
 #[derive(Clone, Copy, Default)]

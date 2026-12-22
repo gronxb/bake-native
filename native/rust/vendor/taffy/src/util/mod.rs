@@ -117,37 +117,11 @@ pub fn layout_unit(v: f32) -> f32 {
         return v;
     }
     const EPS: f32 = 0.004;
-    let per_px = 64.0 * layout_unit_scale();
-    let u = v * per_px;
+    let u = v * 64.0;
     if !u.is_finite() {
         return v;
     }
     let t = u.trunc();
     let q = if (u - t).abs() > 1.0 - EPS { u.round() } else { t };
-    q / per_px
-}
-
-#[cfg(feature = "std")]
-std::thread_local! {
-    static LAYOUT_UNIT_SCALE: core::cell::Cell<f32> = const { core::cell::Cell::new(1.0) };
-}
-
-#[cfg(feature = "std")]
-#[inline]
-fn layout_unit_scale() -> f32 {
-    LAYOUT_UNIT_SCALE.with(|s| s.get())
-}
-
-#[cfg(not(feature = "std"))]
-#[inline]
-fn layout_unit_scale() -> f32 {
-    1.0
-}
-
-/// OCT patch 12: the device px per CSS px a LayoutUnit is 1/64 of (Chromium lays out in device
-/// px), for the calling thread's layouts; 1 when not set.
-pub fn set_layout_unit_scale(scale: f32) {
-    let _scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
-    #[cfg(feature = "std")]
-    LAYOUT_UNIT_SCALE.with(|s| s.set(_scale));
+    q / 64.0
 }

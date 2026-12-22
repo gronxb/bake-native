@@ -1,0 +1,31 @@
+// Lint only, for tools/check-android-api.ts: check the Android sources against the lowest Android
+// version BakeNative is moving to, without changing the minSdk any build ships.
+//   -Pbakenative.lintMinSdk=<level>   the API level to check against
+//   -Pbakenative.lintOut=<dir>        one <root project>-<project>.xml per module
+import org.gradle.api.Action
+
+def configure = { project ->
+  def minSdk = project.providers.gradleProperty('bakenative.lintMinSdk').get() as Integer
+  def out = new File(project.providers.gradleProperty('bakenative.lintOut').get())
+  project.extensions.getByName('androidComponents').finalizeDsl({ ext ->
+    ext.defaultConfig.minSdk = minSdk
+    // No project here builds the app template; its theme and other resources are checked with this module.
+    if (project.name == 'registry-modules') {
+      def template = new File(project.rootDir, '../../packages/create-bake-app/templates/base/android/app/src/main/res')
+      ext.sourceSets.getByName('main').res.directories.add(template.canonicalPath)
+    }
+    ext.lint.checkOnly.clear()
+    ext.lint.checkOnly.addAll(['NewApi', 'InlinedApi', 'UnusedAttribute'])
+    ext.lint.abortOnError = false
+    ext.lint.checkDependencies = false
+    ext.lint.checkTestSources = false
+    ext.lint.ignoreTestSources = true
+    ext.lint.xmlReport = true
+    ext.lint.htmlReport = false
+    ext.lint.xmlOutput = new File(out, "${project.rootProject.name}-${project.name}.xml")
+  } as Action)
+}
+gradle.beforeProject { project ->
+  project.pluginManager.withPlugin('com.android.library') { configure(project) }
+  project.pluginManager.withPlugin('com.android.application') { configure(project) }
+}

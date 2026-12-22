@@ -6,6 +6,56 @@ import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
 import { parseCssStyleObject } from './svg.js';
 
 describe('extra-css', () => {
+  const dimensions = [
+    ['padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'],
+    ['margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'],
+    ['inset', 'top', 'right', 'bottom', 'left'],
+    ['borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'],
+    [
+      'borderRadius',
+      'borderTopLeftRadius',
+      'borderTopRightRadius',
+      'borderBottomRightRadius',
+      'borderBottomLeftRadius',
+    ],
+    ['gap', 'rowGap', 'columnGap'],
+    ['paddingHorizontal', 'paddingLeft', 'paddingRight'],
+    ['paddingVertical', 'paddingTop', 'paddingBottom'],
+    ['marginHorizontal', 'marginLeft', 'marginRight'],
+    ['marginVertical', 'marginTop', 'marginBottom'],
+  ];
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  it.each([
+    ...dimensions.flatMap(([shorthand, ...keys]) =>
+      keys.flatMap((key) =>
+        ['env(safe-area-inset-top)', 'var(--value)'].map((initial) => ({ shorthand, key, initial, all: 16, val: 4 })),
+      ),
+    ),
+    ...sides.map((side) => ({
+      shorthand: 'borderColor',
+      key: `border${side}Color`,
+      initial: 'var(--value)',
+      all: 'blue',
+      val: 'red',
+    })),
+    ...sides.map((side) => ({
+      shorthand: 'borderStyle',
+      key: `border${side}Style`,
+      initial: 'var(--value)',
+      all: 'solid',
+      val: 'dashed',
+    })),
+  ])('keeps $shorthand when an unchecked overlay replaces $key: $initial', ({ shorthand, key, initial, all, val }) => {
+    const base = Object.freeze({ [key]: initial, [shorthand]: all });
+    const flat = { [shorthand]: all, [key]: val };
+    const overlay = { ...flat };
+    setStyleOverlay(overlay, { base, key, val });
+    expect(encodePropsStyles({ style: overlay }, { checked: false })).toEqual(
+      encodePropsStyles({ style: flat }, { checked: false }),
+    );
+    expect(encodeExtraInlineCss(overlay)).toBe(encodeExtraInlineCss(flat));
+  });
+
   it('preserves vendor-prefixed webkit properties in both PascalCase and camelCase', () => {
     expect(toCssPropName('WebkitLineClamp')).toBe('-webkit-line-clamp');
     expect(toCssPropName('webkitLineClamp')).toBe('-webkit-line-clamp');

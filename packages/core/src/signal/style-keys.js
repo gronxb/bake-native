@@ -116,8 +116,8 @@ function getFrozenStyleMap(style, checked) {
   if (!cached) {
     cached = new Map();
     const flags = encodePlainStyleObject(style, cached, checked);
+    if ((flags & 1) !== 0) frozenMayHaveExtra.add(style);
     if (!IS_DEV || (flags & 2) === 0) {
-      if ((flags & 1) !== 0) frozenMayHaveExtra.add(style);
       frozenStyleMapCache.set(style, cached);
     }
   }

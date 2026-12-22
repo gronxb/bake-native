@@ -192,20 +192,37 @@ where
                     height: known_dims.height.unwrap_or(h),
                 };
             }
-            let lh = if node.computed.inherited.line_height > 0.0 {
-                node.computed.inherited.line_height
-            } else {
-                measure(node_ptr, MeasureWidth::MaxContent).1
-            };
             if textarea {
+                let lh = if node.computed.inherited.line_height > 0.0 {
+                    node.computed.inherited.line_height
+                } else {
+                    measure(node_ptr, MeasureWidth::MaxContent).1
+                };
                 let rows = crate::controls::textarea_rows(node.get_attr("rows"));
                 return Size {
                     width: known_dims.width.unwrap_or(220.0),
                     height: known_dims.height.unwrap_or(lh * rows as f32),
                 };
             }
+            let need_h = known_dims.height.is_none() && node.computed.inherited.line_height <= 0.0;
+            let (measured_w, measured_h) = if known_dims.width.is_none() || need_h {
+                let width_mode = match known_dims.width {
+                    Some(w) => MeasureWidth::Definite(w),
+                    None => MeasureWidth::MaxContent,
+                };
+                measure(node_ptr, width_mode)
+            } else {
+                (0.0, 0.0)
+            };
+            let lh = if node.computed.inherited.line_height > 0.0 {
+                node.computed.inherited.line_height
+            } else {
+                measured_h
+            };
+            // `measure` already estimates the width when the host measures no text, so 0 is a
+            // real answer here (a `letter-spacing` that cancels the width of '0').
             return Size {
-                width: known_dims.width.unwrap_or(180.0),
+                width: known_dims.width.unwrap_or(measured_w),
                 height: known_dims.height.unwrap_or(lh),
             };
         }

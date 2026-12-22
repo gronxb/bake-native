@@ -48,6 +48,11 @@ dependencies {
     testImplementation(libs.json)
 }
 
+// A failed test prints its message (expected and actual), not only its line.
+tasks.withType<Test>().configureEach {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}
+
 android { publishing { singleVariant("release") } }
 publishing {
     publications {

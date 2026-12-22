@@ -3,6 +3,7 @@
 // The build-time rewrite of pass-through `View` and `Text` uses to host elements: what it rewrites,
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
+import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1298,4 +1299,38 @@ test('an inline accessibility value lowers once per field and keeps conflicting 
   );
   assert.equal(lower(screen('<View accessibilityValue={props.value} />')), null);
   assert.equal(lower(screen('<View aria-valuenow={0} accessibilityValue={{now: 2}} />')), null);
+});
+
+test.each(refCases)('checks <$tag> $expression', ({ tag, expression, member }) => {
+  assert.throws(
+    () => lower(primitiveSource(tag, expression, true)),
+    (error: Error) => error.message.includes('element-ref-member') && error.message.includes('.' + member),
+  );
+});
+test('keeps ViewRef writers, event handles, feature tests and web branches', () => {
+  lower(primitiveSource('view', valid, true));
+  lower(primitiveSource('view', 'box.current.matches()', true), 'web');
+});
+
+test('checks callback refs on imported primitives and ignores a local component', () => {
+  for (const [imports, tag] of [
+    ["import { View as Box } from '@bake-native/octane';", 'Box'],
+    ["import * as UI from '@bake-native/octane';", 'UI.View'],
+  ]) {
+    assert.throws(
+      () => lower(screen('<' + tag + ' ref={el => el?.getBoundingClientRect()} />', imports)),
+      /element-ref-member/,
+    );
+  }
+  lower(screen('<Box ref={el => el?.getBoundingClientRect()} />', 'function Box() @{ <view/> }'));
+});
+
+test.each(guardCases)('ref guard $name on $target, live=$live', ({ body, target, live }) => {
+  const source = primitiveSource('view', body, true);
+  if (!live) return void lower(source, target);
+  const line = source.slice(0, source.indexOf('.matches')).split('\n').length;
+  assert.throws(
+    () => lower(source, target),
+    (e: Error) => e.message.includes('App.tsrx:' + line + ':') && e.message.includes('element-ref-member'),
+  );
 });
