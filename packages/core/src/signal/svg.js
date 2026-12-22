@@ -43,6 +43,10 @@ const SVG_ATTR_MAP = {
   preserveAspectRatio: 'preserveAspectRatio',
 };
 
+export function svgAttrName(key) {
+  return SVG_ATTR_MAP[key] || key;
+}
+
 const VALID_OPACITY_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i;
 const CSS_OPACITY_FN_RE = /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp)\s*\(/i;
 const CSS_IMPORTANT_END_RE = /\s*!\s*important\s*$/i;
@@ -255,7 +259,17 @@ export function serializeSvgNode(rec, isRoot = false) {
     if (hostOwnsOpacity && k === 'opacity') continue;
     const v = props[k];
     if (v === undefined || v === null || v === false) continue;
-    const attrName = SVG_ATTR_MAP[k] || k;
+    if (k === 'data-bake-attrs') {
+      if (typeof v === 'object') {
+        for (const [ek, ev] of Object.entries(v)) {
+          if (ev === undefined || ev === null || ev === false) continue;
+          if (!ek.startsWith('data-') && !ek.startsWith('aria-')) continue;
+          out += ` ${ek}="${escapeXml(ev === true ? 'true' : ev)}"`;
+        }
+      }
+      continue;
+    }
+    const attrName = svgAttrName(k);
     out += ` ${attrName}="${escapeXml(v === true ? 'true' : v)}"`;
   }
   if (styleEntries && styleEntries.size > 0) {

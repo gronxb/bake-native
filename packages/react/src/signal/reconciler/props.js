@@ -19,7 +19,7 @@ import {
   resolveImageSource,
   toFloat32Array,
 } from './constants.js';
-import { svgPayload } from './svg.js';
+import { svgPayload, svgRootAttrName } from './svg.js';
 import { registerHandlers } from './handlers.js';
 
 export function buildRangePayload(props, isInitial) {
@@ -111,22 +111,49 @@ export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
 export function syncAttributes(bn, handle, meta, props) {
   const canAttr = typeof bn.attr === 'function';
   const nextKeys = new Set();
+  const isSvg = meta.kind === TAG_ID.Svg;
   const propKeys = Object.keys(props);
   for (let i = 0; i < propKeys.length; i++) {
     const k = propKeys[i];
-    if (!PASSTHROUGH_ATTR_SET.has(k) && !k.startsWith('data-') && !k.startsWith('aria-')) continue;
+    let attrName = k;
+    if (isSvg) {
+      if (
+        k === 'children' ||
+        k === 'style' ||
+        k === 'className' ||
+        k === 'class' ||
+        k === 'ref' ||
+        k === 'key' ||
+        k === 'customPayload' ||
+        k === 'customTypeId' ||
+        /^on[A-Z]/.test(k)
+      )
+        continue;
+      const next = props[k];
+      if (
+        next === undefined ||
+        next === null ||
+        next === false ||
+        typeof next === 'function' ||
+        typeof next === 'object'
+      )
+        continue;
+      attrName = svgRootAttrName(k);
+    } else if (!PASSTHROUGH_ATTR_SET.has(k) && !k.startsWith('data-') && !k.startsWith('aria-')) {
+      continue;
+    }
     const next = props[k];
     if (next === undefined || next === null || next === false) continue;
-    nextKeys.add(k);
-    const prev = meta.attrs.get(k);
+    nextKeys.add(attrName);
+    const prev = meta.attrs.get(attrName);
     if (next !== prev) {
       const strVal =
-        k === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
-      if (k === 'data-bake-ime' && bn.bindKeyboard) {
+        attrName === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
+      if (attrName === 'data-bake-ime' && bn.bindKeyboard) {
         const [kind, offset, closed] = Keyboard._parseBinding(strVal);
         bn.bindKeyboard(handle, kind, offset, closed);
-      } else if (canAttr) bn.attr(handle, k, strVal);
-      meta.attrs.set(k, next);
+      } else if (canAttr) bn.attr(handle, attrName, strVal);
+      meta.attrs.set(attrName, next);
     }
   }
   for (const k of [...meta.attrs.keys()]) {

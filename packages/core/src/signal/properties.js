@@ -14,7 +14,7 @@ import {
 import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
-import { parseCssStyleObject } from './svg.js';
+import { parseCssStyleObject, svgAttrName } from './svg.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
@@ -564,6 +564,24 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       const prevAttrs = rec.attrs;
       const trackRemoval = !isInitial && prevAttrs && prevAttrs.size > 0;
       let nextKeys = null;
+      const writeAttr = (attrName, rawVal) => {
+        if (rawVal === undefined || rawVal === null || rawVal === false) return;
+        const s =
+          attrName === 'open' && rec.isSheet && rawVal === true ? '' : rawVal === true ? 'true' : String(rawVal);
+        if (trackRemoval) {
+          if (!nextKeys) nextKeys = new Set();
+          nextKeys.add(attrName);
+        }
+        const map = rec.attrs || (rec.attrs = new Map());
+        if (map.get(attrName) !== s) {
+          if (attrName === 'data-bake-ime' && bn.bindKeyboard) {
+            const [kind, offset, closed] = parseKeyboardBinding(s);
+            bn.bindKeyboard(h, kind, offset, closed);
+          } else bn.attr(h, attrName, s);
+          map.set(attrName, s);
+        }
+      };
+      const isSvgRoot = rec.kind === TAG_ID.Svg;
       for (const k in props) {
         if (
           k === 'style' ||
@@ -571,29 +589,35 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           k === 'className' ||
           k === 'class' ||
           k === 'points' ||
-          k === 'lineColor'
+          k === 'lineColor' ||
+          k === 'ref' ||
+          k === 'key'
         )
           continue;
+        if (k === 'data-bake-attrs') {
+          const bag = props[k];
+          if (bag && typeof bag === 'object') {
+            for (const bk in bag) {
+              if (!bk.startsWith('data-') && !bk.startsWith('aria-')) continue;
+              writeAttr(bk, bag[bk]);
+            }
+          }
+          continue;
+        }
         const isPresentationalDimAttr =
           (k === 'width' || k === 'height') &&
-          (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Svg || rec.kind === TAG_ID.Image);
+          (rec.customTypeId === CUSTOM_TYPE.Canvas || isSvgRoot || rec.kind === TAG_ID.Image);
+        if (isSvgRoot) {
+          if (k.startsWith('on') || k === 'customPayload' || k === 'customTypeId') continue;
+          const v = props[k];
+          if (v === undefined || v === null || v === false || typeof v === 'function' || typeof v === 'object')
+            continue;
+          writeAttr(svgAttrName(k), v);
+          continue;
+        }
         if (!isPresentationalDimAttr && !PASSTHROUGH_ATTRS.has(k) && !k.startsWith('aria-') && !k.startsWith('data-'))
           continue;
-        const v = props[k];
-        if (v === undefined || v === null || v === false) continue;
-        const s = k === 'open' && rec.isSheet && v === true ? '' : v === true ? 'true' : String(v);
-        if (trackRemoval) {
-          if (!nextKeys) nextKeys = new Set();
-          nextKeys.add(k);
-        }
-        const map = rec.attrs || (rec.attrs = new Map());
-        if (map.get(k) !== s) {
-          if (k === 'data-bake-ime' && bn.bindKeyboard) {
-            const [kind, offset, closed] = parseKeyboardBinding(s);
-            bn.bindKeyboard(h, kind, offset, closed);
-          } else bn.attr(h, k, s);
-          map.set(k, s);
-        }
+        writeAttr(k, props[k]);
       }
       if (trackRemoval) {
         for (const k of prevAttrs.keys()) {

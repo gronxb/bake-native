@@ -1,4 +1,4 @@
-import { hostAttributes, textAttributes } from './host-attributes.js';
+import { extraHostAttrs, hostAttributes, NATIVE_MINIMAL_EXPLICIT_ATTRS, textAttributes } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
 import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
@@ -77,6 +77,7 @@ export function NativeBox(p) @{
     data-focus={host['data-focus']}
     data-visible={host['data-visible']}
     data-type={host['data-type']}
+    data-bake-attrs={extraHostAttrs(host)}
     onPointerDown={host.onPointerDown}
     onPointerMove={host.onPointerMove}
     onPointerUp={host.onPointerUp}
@@ -178,6 +179,7 @@ function BakeNativeTextNative(props) @{
     data-focus={host['data-focus']}
     data-visible={host['data-visible']}
     data-type={host['data-type']}
+    data-bake-attrs={extraHostAttrs(host)}
     onPointerDown={host.onPointerDown}
     onPointerMove={host.onPointerMove}
     onPointerUp={host.onPointerUp}
@@ -208,6 +210,7 @@ function BakeNativeImageNative(props) @{
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props.accessibilityHint}
+    data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
     role={mapRole(props.accessibilityRole ?? props.role)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
@@ -226,26 +229,48 @@ export {
 };
 
 export function Svg(props) @{
-  <svg
-    ref={props.ref}
-    class={props.class ?? props.className}
-    style={props.style}
-    id={props.id}
-    role={props.role}
-    aria-hidden={props['aria-hidden']}
-    aria-label={props['aria-label']}
-    data-testid={props['data-testid']}
-    viewBox={props.viewBox}
-    preserveAspectRatio={props.preserveAspectRatio}
-    width={props.width}
-    height={props.height}
-    fill={props.fill}
-    color={props.color}
-    stroke={props.stroke}
-    stroke-width={props['stroke-width'] ?? props.strokeWidth}
-    stroke-linecap={props['stroke-linecap'] ?? props.strokeLinecap}
-    stroke-linejoin={props['stroke-linejoin'] ?? props.strokeLinejoin}
-    opacity={props.opacity}
-    transform={props.transform}
-  >{props.children}</svg>
+  @if (WEB) {
+    <svg
+      ref={props.ref}
+      class={props.class ?? props.className}
+      style={props.style}
+      {...hostAttributes(props)}
+      viewBox={props.viewBox}
+      preserveAspectRatio={props.preserveAspectRatio}
+      width={props.width}
+      height={props.height}
+      fill={props.fill}
+      color={props.color}
+      stroke={props.stroke}
+      stroke-width={props['stroke-width'] ?? props.strokeWidth}
+      stroke-linecap={props['stroke-linecap'] ?? props.strokeLinecap}
+      stroke-linejoin={props['stroke-linejoin'] ?? props.strokeLinejoin}
+      opacity={props.opacity}
+      transform={props.transform}
+    >{props.children}</svg>
+  } @else {
+    <svg
+      ref={props.ref}
+      class={props.class ?? props.className}
+      style={props.style}
+      id={props.id}
+      role={props.role}
+      aria-hidden={props['aria-hidden']}
+      aria-label={props['aria-label']}
+      data-testid={props['data-testid']}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      viewBox={props.viewBox}
+      preserveAspectRatio={props.preserveAspectRatio}
+      width={props.width}
+      height={props.height}
+      fill={props.fill}
+      color={props.color}
+      stroke={props.stroke}
+      stroke-width={props['stroke-width'] ?? props.strokeWidth}
+      stroke-linecap={props['stroke-linecap'] ?? props.strokeLinecap}
+      stroke-linejoin={props['stroke-linejoin'] ?? props.strokeLinejoin}
+      opacity={props.opacity}
+      transform={props.transform}
+    >{props.children}</svg>
+  }
 }

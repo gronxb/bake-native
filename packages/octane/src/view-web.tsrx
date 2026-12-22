@@ -74,15 +74,12 @@ export function BakeNativeTextWeb(props) @{
 
 export function BakeNativeImageWeb(props) @{
   const cls = props.class ?? props.className;
+  const host = hostAttributes(props);
   <img
     data-bn-image=""
     class={cls}
     style={webImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props['aria-label'] ?? props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole ?? props.role)}
+    {...host}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

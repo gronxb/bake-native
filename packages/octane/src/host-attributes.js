@@ -57,6 +57,80 @@ export function hostAttributes(props) {
   return host;
 }
 
+export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([
+  'aria-label',
+  'aria-labelledby',
+  'aria-describedby',
+  'aria-description',
+  'aria-hidden',
+  'aria-live',
+  'aria-atomic',
+  'aria-busy',
+  'aria-checked',
+  'aria-disabled',
+  'aria-pressed',
+  'aria-expanded',
+  'aria-selected',
+  'aria-current',
+  'aria-invalid',
+  'aria-required',
+  'aria-readonly',
+  'aria-haspopup',
+  'aria-modal',
+  'aria-level',
+  'aria-valuemin',
+  'aria-valuemax',
+  'aria-valuenow',
+  'aria-valuetext',
+  'aria-controls',
+  'aria-orientation',
+  'aria-activedescendant',
+  'aria-errormessage',
+  'aria-roledescription',
+  'data-testid',
+  'data-bake-ime',
+  'data-state',
+  'data-slot',
+  'data-side',
+  'data-orientation',
+  'data-active',
+  'data-align',
+  'data-disabled',
+  'data-variant',
+  'data-size',
+  'data-inset',
+  'data-highlighted',
+  'data-placeholder',
+  'data-selected',
+  'data-checked',
+  'data-expanded',
+  'data-open',
+  'data-closed',
+  'data-focus',
+  'data-visible',
+  'data-type',
+]);
+
+export const NATIVE_MINIMAL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description', 'aria-hidden']);
+
+// Collect any `data-*` or `aria-*` attribute not already forwarded as a dedicated template prop
+// into a single plain object (`data-bake-attrs`). Returns `undefined` in the common case so
+// hot-path `<View>` / `<Text>` renders allocate nothing extra while preserving arbitrary attributes
+// (such as `data-n`, `data-foo`) without triggering host-spread AOT/fail-closed deopts.
+export function extraHostAttrs(source, explicit = NATIVE_BOX_EXPLICIT_ATTRS) {
+  let extra;
+  for (const key in source) {
+    if (!Object.hasOwn(source, key)) continue;
+    if (key === 'data-bake-attrs' || explicit.has(key)) continue;
+    if (!key.startsWith('data-') && !key.startsWith('aria-')) continue;
+    const val = source[key];
+    if (val == null || val === false) continue;
+    if (extra === undefined) extra = {};
+    extra[key] = val === true ? 'true' : String(val);
+  }
+  return extra;
+}
+
 export function textAttributes(props) {
   const host = hostAttributes(props);
   const press = wrapPressHandler(props.onPress, false);

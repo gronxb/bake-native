@@ -64,6 +64,13 @@ impl<E: CssElement> El<E> {
         }
     }
     #[inline]
+    pub fn is_html_element(&self) -> bool {
+        match self {
+            El::Host(e) => e.is_html_element(),
+            El::Html(_) | El::Body(_) | El::Root(_) => true,
+        }
+    }
+    #[inline]
     pub fn id(&self) -> Option<&str> {
         match self {
             El::Host(e) => e.id(),

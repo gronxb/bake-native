@@ -133,6 +133,47 @@ export function createOctaneSignalAdapter(bnOverride) {
       props.opacity.subscribe((v) => bn.opacity(handle, Number(v)));
     }
 
+    if (typeof bn.attr === 'function') {
+      const isSvg = tag === TAG_ID.Svg;
+      const writeAttr = (name, raw) => {
+        if (raw === undefined || raw === null || raw === false) bn.attr(handle, name, null);
+        else bn.attr(handle, name, raw === true ? 'true' : String(raw));
+      };
+      for (const k in props) {
+        if (
+          k === 'style' ||
+          k === 'className' ||
+          k === 'class' ||
+          k === 'text' ||
+          k === 'transform' ||
+          k === 'opacity' ||
+          k === 'children' ||
+          k === 'ref' ||
+          k === 'key' ||
+          /^on[A-Z]/.test(k)
+        )
+          continue;
+        if (
+          !isSvg &&
+          k !== 'id' &&
+          k !== 'role' &&
+          k !== 'dir' &&
+          k !== 'tabIndex' &&
+          k !== 'tabindex' &&
+          !k.startsWith('data-') &&
+          !k.startsWith('aria-')
+        )
+          continue;
+        const v = props[k];
+        if (typeof v === 'function' && typeof v.subscribe === 'function') {
+          writeAttr(k, v());
+          v.subscribe((next) => writeAttr(k, next));
+        } else if (v !== undefined && v !== null && v !== false && typeof v !== 'function' && typeof v !== 'object') {
+          writeAttr(k, v);
+        }
+      }
+    }
+
     let mask = 0;
     if (typeof props.onPress === 'function' || typeof props.onClick === 'function') mask |= HANDLER_PRESS;
     if (

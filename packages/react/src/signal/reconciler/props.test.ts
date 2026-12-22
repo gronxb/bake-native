@@ -384,3 +384,54 @@ test('direct reconciler encodes Transform builder instances and all 5 newly adde
     ),
   );
 });
+
+test('syncAttributes forwards viewBox, data-*, and aria-* on svg, view, and text with update/removal tracking', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+
+  const svg = {};
+  const svgMeta = state.getMeta(svg);
+  svgMeta.kind = TAG_ID.Svg;
+  syncAttributes(bn, svg, svgMeta, {
+    viewBox: '0 0 24 24',
+    preserveAspectRatio: 'xMidYMid meet',
+    strokeWidth: 2,
+    'data-foo': 'bar',
+    'aria-label': 'Alert icon',
+  });
+  assert.deepEqual(bn.log, [
+    ['attr', 'viewBox', '0 0 24 24'],
+    ['attr', 'preserveAspectRatio', 'xMidYMid meet'],
+    ['attr', 'stroke-width', '2'],
+    ['attr', 'data-foo', 'bar'],
+    ['attr', 'aria-label', 'Alert icon'],
+  ]);
+
+  // Updating and removing SVG attributes forwards exact names and clears removed ones.
+  bn.log.length = 0;
+  syncAttributes(bn, svg, svgMeta, {
+    viewBox: '0 0 16 16',
+    'data-foo': 'baz',
+  });
+  assert.deepEqual(bn.log, [
+    ['attr', 'viewBox', '0 0 16 16'],
+    ['attr', 'data-foo', 'baz'],
+    ['attr', 'preserveAspectRatio', null],
+    ['attr', 'stroke-width', null],
+    ['attr', 'aria-label', null],
+  ]);
+
+  // View and Text forward arbitrary data-* and aria-* attributes cleanly.
+  for (const kind of [TAG_ID.View, TAG_ID.Text]) {
+    const h = {};
+    const m = state.getMeta(h);
+    m.kind = kind;
+    bn.log.length = 0;
+    syncAttributes(bn, h, m, { 'data-n': '1', 'data-foo': 'bar', 'aria-label': 'Close' });
+    assert.deepEqual(bn.log, [
+      ['attr', 'data-n', '1'],
+      ['attr', 'data-foo', 'bar'],
+      ['attr', 'aria-label', 'Close'],
+    ]);
+  }
+});
