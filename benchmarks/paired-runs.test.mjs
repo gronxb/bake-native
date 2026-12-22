@@ -76,7 +76,7 @@ test('CLI records only complete runs and checks the whole plan before printing',
         String(run),
         process.execPath,
         '-e',
-        'console.log("a\\t1\\t1\\t0\\nb\\t0\\t0\\t0")',
+        'console.log("a\\t1\\t1\\t0\\t1\\t1\\nb\\t0\\t0\\t0\\t1\\t1")',
       );
       assert.equal(r.status, 0, r.stderr);
     }
@@ -97,4 +97,107 @@ test('verify the planned arm order and allow zero only in declared rows', async 
   assert.equal(pair(fixed, ordered).a[0][0], 0);
   ordered[0].values.b = 0;
   assert.throws(() => pair(fixed, ordered), /zero.*b/);
+});
+
+const did = (calls, nodes) => ({ a: { calls, nodes }, b: { calls: 1, nodes: 1 } });
+test('two sides that did different work get no verdict, also when only one run differs', async () => {
+  const { sameWork } = await import(modulePath);
+  const each = (work) => samples().map((sample) => ({ ...sample, work: work(sample) }));
+  const equal = sameWork(
+    plan,
+    each(() => did(200, 100)),
+  );
+  assert.deepEqual(equal, { a: { same: true }, b: { same: true } });
+  // The base loses the value: it is faster because it touches no node.
+  const lost = sameWork(
+    plan,
+    each(({ side }) => (side === 'base' ? did(0, 0) : did(200, 100))),
+  );
+  assert.equal(lost.a.same, false);
+  assert.match(lost.a.reason, /base 0 calls, 0 nodes; head 200 calls, 100 nodes/);
+  assert.equal(lost.b.same, true);
+  assert.equal(
+    sameWork(
+      plan,
+      each(({ side }) => did(200, side === 'base' ? 99 : 100)),
+    ).a.same,
+    false,
+  );
+  assert.equal(
+    sameWork(
+      plan,
+      each(({ side }) => did(side === 'base' ? 199 : 200, 100)),
+    ).a.same,
+    false,
+  );
+  assert.equal(
+    sameWork(
+      plan,
+      each(({ run }) => did(200, run === 4 ? 99 : 100)),
+    ).a.same,
+    false,
+  );
+});
+test('a row that does not report its work gets no verdict', async () => {
+  const { sameWork } = await import(modulePath);
+  assert.match(sameWork(plan, samples()).a.reason, /not reported/);
+  const partly = samples().map((sample, i) => ({ ...sample, work: i === 3 ? { b: did(1, 1).b } : did(1, 1) }));
+  assert.match(sameWork(plan, partly).a.reason, /not reported/);
+  assert.equal(sameWork(plan, partly).b.same, true);
+});
+test('read the work of a row from both output formats and reject an invalid count', async () => {
+  const { parseRows, parseWork, parseJson } = await import(modulePath);
+  const tsv = 'a\t2\t3\t0\t200\t100\nb\t1\t1\t0';
+  assert.deepEqual({ ...parseRows(tsv) }, { a: 2, b: 1 });
+  assert.deepEqual({ ...parseWork(tsv) }, { a: { calls: 200, nodes: 100 } });
+  assert.throws(() => parseRows('a\t2\t3\t0\t200'), /invalid/);
+  assert.throws(() => parseRows('a\t2\t3\t0\t200\t-1'), /invalid/);
+  assert.deepEqual(parseJson('{"a":{"value":2,"calls":200,"nodes":100},"b":1}'), {
+    values: { a: 2, b: 1 },
+    work: { a: { calls: 200, nodes: 100 } },
+  });
+  for (const nodes of ['-1', 'null', '"1"'])
+    assert.throws(() => parseJson('{"a":{"value":2,"calls":200,"nodes":' + nodes + '}}'), /nodes/);
+  assert.throws(() => parseJson('{"a":{"value":2,"calls":200}}'), /nodes/);
+});
+test('CLI prints "not comparable" and no difference for a row whose sides did different work', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pairs-'));
+  try {
+    for (const action of ['run', 'json']) {
+      const file = join(dir, action);
+      const cli = (...args) =>
+        spawnSync(process.execPath, [modulePath.pathname.replace(/^\/(?=[A-Z]:)/, ''), ...args], { encoding: 'utf8' });
+      assert.equal(cli('init', file, '6', '--order=AB', 'transform', 'width').status, 0);
+      for (const { side, run } of samples()) {
+        const [time, calls, nodes] = side === 'base' ? [1072, 0, 0] : [674, 200, 100];
+        const output =
+          action === 'run'
+            ? `transform\t${time}\t${time}\t0\t${calls}\t${nodes}\nwidth\t${time}\t1\t0\t200\t100`
+            : JSON.stringify({
+                transform: { value: time, calls, nodes },
+                width: { value: time, calls: 200, nodes: 100 },
+              });
+        const r = cli(
+          action,
+          file,
+          side,
+          String(run),
+          process.execPath,
+          '-e',
+          `console.log(${JSON.stringify(output)})`,
+        );
+        assert.equal(r.status, 0, r.stderr);
+      }
+      const result = cli('compare', file);
+      assert.equal(result.status, 0, result.stderr);
+      const row = (name) => result.stdout.split('\n').find((line) => line.startsWith(name + '\t'));
+      assert.equal(
+        row('transform'),
+        'transform\t6\t1072\t674\tnot comparable: base 0 calls, 0 nodes; head 200 calls, 100 nodes',
+      );
+      assert.match(row('width'), /\t-37\.\d+\t.*%$/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
