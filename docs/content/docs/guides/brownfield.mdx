@@ -3,9 +3,9 @@ title: Embed a screen or card
 description: Keep your native navigation, share data with an embedded screen and measure its startup cost.
 ---
 
-<Availability scope="core" targets="ios android" />
+<Availability scope="core" targets="ios android web" />
 
-Embed the same React or Octane screen you use on desktop and web in an existing iOS or Android app. This is called **brownfield integration**.
+Embed the same React or Octane screen you use on desktop and web in an existing iOS, Android or web container. This is called **brownfield integration**.
 
 The host owns navigation, the app icon and the splash screen. Each `BakeNativeRootView` loads a bundle and has its own event handlers and modules.
 
@@ -225,7 +225,9 @@ Let the parent scroll. Avoid viewport-relative heights, fixed positioning and sc
 
 ## Embed inside a web page [#web-container]
 
-Mount into a container with an explicit height. Give any intermediate wrapper between that container and the app `height: 100%`.
+<Availability scope="core" targets="web" />
+
+Web builds (`bake build --target web`) mount into `#root`. Put `#root` inside a container with an explicit height, and give every wrapper between that container and `<ScreenStack>` (or `<RouterProvider>`) `height: 100%`.
 
 ```css title="host.css"
 .embed-panel {
@@ -239,7 +241,7 @@ Mount into a container with an explicit height. Give any intermediate wrapper be
 }
 ```
 
-`<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height, and falls back to `100vh` on full-page mounts. `<List>` without a fixed height listens to the nearest vertically scrolling ancestor and updates automatically as rows or container sizes change.
+`<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height. Full-page mounts fall back to `100vh` (minus any tab bar space). A [`<List>` without a `style` prop](/docs/guides/lists#page-scroll-lists) listens to the nearest vertically scrolling ancestor and updates as rows or container sizes change.
 
 ## Measure embedding cost [#embedding-cost]
 
