@@ -3,7 +3,7 @@ import { use } from 'octane';
 import {
   ActivityIndicator, Chart, CustomView, Image, ImageBackground, KeyboardAvoidingView, KeyboardAwareScrollView,
   KeyboardStickyView, KeyboardToolbar, List, Modal, Pressable, SafeAreaView, ScrollView, Svg, Switch, Text,
-  TextInput, TouchableOpacity, View, WebView,
+  TextInput, TouchableOpacity, transform, View, WebView,
 } from '@bake-native/octane';
 import { Button, Column } from '@bake-native/octane/ui';
 
@@ -171,8 +171,30 @@ export function Fresh(props) @{ <View testID="fresh" style={plainOf(props.names,
 function InlineRadius() @{ <View testID="t" style={{ borderRadius: opacity$, borderTopLeftRadius: 0 }} /> }
 function InlineRadiusTag() @{ <view testID="t" style={{ borderRadius: opacity$, borderTopLeftRadius: 0 }} /> }
 export const inline = { View: InlineRadius, view: InlineRadiusTag };
-function NestedView() @{ <View testID="t" style={{ transform: [{ translateX: size$ }] }} /> }
-function NestedViewTag() @{ <view testID="t" style={{ transform: [{ translateX: size$ }] }} /> }
-function NestedInArray() @{ <Text testID="t" style={[base, { transform: [{ translateX: size$ }] }, style$]}>x</Text> }
-function NestedImage() @{ <Image testID="t" style={{ shadowOffset: { width: size$, height: 1 } }} /> }
-export const nested = { View: NestedView, view: NestedViewTag, array: NestedInArray, Image: NestedImage };
+// A signal in a part of a value: a step of a transform, or an offset.
+const steps = [{ translateX: size$ }, { scale: 2 }];
+function PartView() @{ seen.renders++; <View testID="t" style={{ transform: [{ translateX: size$ }, { scale: 2 }] }} /> }
+function PartViewTag() @{ seen.renders++; <view testID="t" style={{ transform: [{ translateX: size$ }, { scale: 2 }] }} /> }
+function PartInArray() @{ seen.renders++; <Text testID="t" style={[base, { transform: steps }]}>x</Text> }
+function PartImage() @{ seen.renders++; <Image testID="t" style={{ transform: steps }} /> }
+function PartBuilder() @{ seen.renders++; <View testID="t" style={{ transform: transform().translate(size$).scale(2) }} /> }
+function PartBuilderTag() @{ seen.renders++; <view testID="t" style={{ transform: transform().translate(size$).scale(2) }} /> }
+const moved = transform().translate(size$).scale(2);
+function PartVariable() @{ seen.renders++; <View testID="t" style={{ transform: steps }} /> }
+function PartVariableTag() @{ seen.renders++; <view testID="t" style={{ transform: steps }} /> }
+function PartBuilderVariable() @{ seen.renders++; <view testID="t" style={{ transform: moved }} /> }
+export const part = {
+  variable: PartVariable, 'variable on view': PartVariableTag, 'builder in a variable': PartBuilderVariable, View: PartView, view: PartViewTag, array: PartInArray, Image: PartImage, builder: PartBuilder, 'builder on view': PartBuilderTag,
+};
+function OffsetView() @{ <View testID="t" style={{ shadowColor: '#000000', shadowOffset: { width: size$, height: 1 } }} /> }
+export { OffsetView as Offset };
+function PlainSteps() @{ <View testID="t" style={{ transform: [{ translateX: 10 }, { translateY: '50%' }, { rotate: '45deg' }, { scale: 2 }] }} /> }
+function PlainStepsTag() @{ <view testID="t" style={{ transform: [{ translateX: 10 }, { translateY: '50%' }, { rotate: '45deg' }, { scale: 2 }] }} /> }
+export const plainSteps = { View: PlainSteps, view: PlainStepsTag };
+function EitherView(props) @{ <View testID="t" style={{ opacity: props.on ? opacity$ : 1 }} /> }
+export { EitherView as Either };
+// A signal in a text gives "[object Object]", which no target can draw.
+function InText() @{ <View testID="t" style={{ width: `${size$}px` }} /> }
+function InTextTag() @{ <view testID="t" style={{ transform: `translateX(${size$}px)` }} /> }
+function InTextArray() @{ <View testID="t" style={[base, { width: `${size$}px` }]} /> }
+export const text = { View: InText, view: InTextTag, array: InTextArray };

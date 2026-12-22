@@ -2,7 +2,17 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { createBatchWriter } from './batch-wire.js';
-import { Transform, transform, isTransformOnlyUpdate } from './transform.js';
+import { Transform, transform, isTransformOnlyUpdate, transformText } from './transform.js';
+
+test('the steps of a transform are its CSS text', () => {
+  assert.equal(transformText([]), 'none');
+  assert.equal(
+    transformText([{ translateX: 1 }, { translateY: '50%' }, { rotate: 45 }, { skewX: '1rad' }, { scale: 0 }]),
+    'translateX(1px) translateY(50%) rotate(45deg) skewX(1rad) scale(0)',
+  );
+  // Native draws no step without a value and none with a name it does not know.
+  assert.equal(transformText([{ scale: null }, { perspective: 100 }, { scaleX: 2, scaleY: undefined }]), 'scaleX(2)');
+});
 
 test('a numeric transform is its CSS text', () => {
   assert.equal(String(transform()), 'none');

@@ -188,6 +188,7 @@ export declare const NO_DIRECT: symbol;
 export declare function setStyleOverlay(style: unknown, overlay: unknown): void;
 export declare function getStyleOverlay(style: unknown): unknown;
 export declare function transformFunctions(t: unknown): unknown[];
+export declare function transformText(steps: readonly object[]): string;
 export declare function unitOpacity(o: unknown): number;
 export declare function viewRef(el: unknown): any;
 export declare function viewRefCallback(ref: unknown): any;

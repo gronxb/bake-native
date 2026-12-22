@@ -4,6 +4,9 @@ import type { KeyboardState, StyleSheetStatic } from '@bake-native/core';
 
 export const StyleSheet: StyleSheetStatic;
 
+/** A new, empty transform (`none`); chain `translate` / `rotate` / `scale` onto it, with numbers or signals. */
+export function transform(): import('./style-types.js').OctaneTransform;
+
 export function useAlert(): import('@bake-native/core').AlertStatic;
 export function useAppState(): import('@bake-native/core').AppStateStatic;
 export function useKeyboardState(): KeyboardState;

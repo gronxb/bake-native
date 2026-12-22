@@ -1,6 +1,15 @@
 import type { SignalHandle } from 'octane/signals';
 import type { TextStyle, ViewStyle } from '@bake-native/core';
-import type { Image, KeyboardToolbar, List, Pressable, Text, View } from '@bake-native/octane';
+import type { ViewRef } from '@bake-native/core';
+import {
+  transform,
+  type Image,
+  type KeyboardToolbar,
+  type List,
+  type Pressable,
+  type Text,
+  type View,
+} from '@bake-native/octane';
 import type { Column } from '@bake-native/octane/ui';
 
 type Style<C extends (props: any) => unknown> = NonNullable<Parameters<C>[0]>['style'];
@@ -21,6 +30,18 @@ export const views: Style<typeof View>[] = [
 export const texts: Style<typeof Text>[] = [text$, [text$, { color: string$, fontSize: number$ }]];
 export const image: Style<typeof Image> = [view$];
 export const list: Style<typeof List> = [view$, { flex: number$ }];
+export const parts: Style<typeof View>[] = [
+  { transform: [{ translateX: number$ }, { rotate: string$ }, { scale: 2 }] },
+  { transform: transform().translate(number$, 0).scale(2) },
+  { transform: transform().translate(1, 0).scale(2) },
+  [{ shadowOffset: { width: number$, height: 1 } }],
+];
+declare const ref: ViewRef;
+ref.setTransform(transform().translate(1, 0));
+// @ts-expect-error A ref writes numbers: it follows no signal.
+ref.setTransform(transform().translate(number$, 0));
+// @ts-expect-error A step has a known name.
+export const step: Style<typeof View> = [{ transform: [{ bogus: 1 }] }];
 export const pressable: Style<typeof Pressable> = () => [view$];
 
 // @ts-expect-error A signal in an array holds a style.

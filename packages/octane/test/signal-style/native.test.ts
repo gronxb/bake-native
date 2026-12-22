@@ -206,12 +206,59 @@ for (const dev of [true, false]) {
       assert.equal(value(node, 'opacity'), 0.2);
     });
 
-    for (const name of ['View', 'view', 'array', 'Image']) {
-      test(`a signal inside the value of a property throws with its name (${name})`, async () => {
-        await assert.rejects(
-          mount(views.nested[name]),
-          /Style "(transform|shadowOffset)" has a signal inside its value/,
-        );
+    for (const name of [
+      'View',
+      'view',
+      'array',
+      'Image',
+      'variable',
+      'variable on view',
+      'builder',
+      'builder on view',
+      'builder in a variable',
+    ]) {
+      test(`a signal in a step of a transform (${name})`, async () => {
+        const { node, stats } = await mount(views.part[name]);
+        const transform = () => ['translateX', 'scaleX', 'scaleY'].map((key) => value(node, key));
+        assert.deepEqual(transform(), [10, 2, 2]);
+        const { renders } = views.seen;
+        const { commits } = stats;
+        views.size$.set(30);
+        await settle();
+        assert.deepEqual(transform(), [30, 2, 2]);
+        assert.equal(stats.commits, commits + 1);
+        views.size$.set(null);
+        await settle();
+        assert.deepEqual(transform(), [undefined, 2, 2], 'only the step without a value is gone');
+        views.size$.set(4);
+        await settle();
+        assert.deepEqual(transform(), [4, 2, 2]);
+        assert.equal(views.seen.renders, renders);
+      });
+    }
+
+    test('a signal in a part of an offset', async () => {
+      const { node } = await mount(views.Offset);
+      const before = JSON.stringify([...node.styles]);
+      views.size$.set(30);
+      await settle();
+      const after = JSON.stringify([...node.styles]);
+      views.size$.set(10);
+      await settle();
+      assert.notEqual(after, before);
+      assert.equal(JSON.stringify([...node.styles]), before);
+    });
+
+    test('a signal in one branch of a condition', async () => {
+      const { node } = await mount(views.Either, { on: true });
+      views.opacity$.set(0.2);
+      await settle();
+      assert.equal(value(node, 'opacity'), 0.2);
+    });
+
+    for (const name of ['View', 'view', 'array']) {
+      test(`a signal in a text throws with the name of the property (${name})`, async () => {
+        await assert.rejects(mount(views.text[name]), /Style "(transform|width)" has a signal inside a text/);
       });
     }
 

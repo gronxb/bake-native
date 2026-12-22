@@ -9,12 +9,13 @@ import {
   createStyleEngine,
   customPropertyText,
   passesThrough,
+  transformText,
   validateStyleProperty,
   encoderOrder,
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
-import { bindStyle, bindWhole, isSignal, refuseNested, SIGNALS } from './style-binding.js';
+import { bindPart, bindStyle, bindWhole, hasPart, isSignal, refuseText, SIGNALS } from './style-binding.js';
 
 const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
@@ -81,11 +82,15 @@ export function keepMark(copy, source) {
 // Match the small set directly so a plain CSS object needs no allocation or Set lookup.
 function needsTransform(obj) {
   for (const k in obj) {
-    if (SIGNALS && typeof obj[k] === 'object') {
-      if (!isSignal(obj[k])) refuseNested(obj[k], k);
-      else if (viewBinds(k)) return true;
+    if (SIGNALS) {
+      const type = typeof obj[k];
+      if (type === 'string') refuseText(obj[k], k);
+      else if (type === 'object' && (isSignal(obj[k]) ? viewBinds(k) : hasPart(obj[k]))) return true;
     }
     switch (k) {
+      case 'transform':
+        if (WEB && Array.isArray(obj[k])) return true;
+        break;
       case 'padding':
       case 'margin':
       case 'fontSize':
@@ -154,7 +159,12 @@ export function looseStyle(style, defaults, normalize = looseStyle) {
         result[k] = v;
         continue;
       }
-    } else if (SIGNALS && typeof v === 'object') refuseNested(v, k);
+    } else if (SIGNALS && typeof v === 'string') refuseText(v, k);
+    else if (SIGNALS && typeof v === 'object' && hasPart(v)) {
+      if (viewBinds(k)) return bind(style, defaults, normalize);
+      result[k] = bindPart(v);
+      continue;
+    }
     if (k.startsWith('--')) {
       const text = customPropertyText(k, v, checked);
       if (text !== undefined) result[k] = text;
@@ -179,6 +189,10 @@ export function looseStyle(style, defaults, normalize = looseStyle) {
     }
     if (k === 'textAlign' && v === 'auto') {
       result.textAlign = 'start';
+      continue;
+    }
+    if (WEB && k === 'transform' && Array.isArray(v)) {
+      result.transform = transformText(v);
       continue;
     }
     if (k === 'textDecorationLine') {

@@ -1,30 +1,42 @@
 // One handle for a style with signals: it reads every signal in the style, resolves the value, and
 // notifies when one of them changes. The rules are in style-binding.js.
+// Why not Octane's own binding for a whole style: that costs +6.7 KB gzip and +48% on 1,000 plain rows.
 import { SIGNAL_BINDING_READ, SIGNAL_BINDING_SUBSCRIBE, SIGNAL_HANDLE } from 'octane/signals';
-import { hasSignal, installBinder, isSignal, refuseNested } from './signal-in-style.js';
+import { transform } from '@bake-native/core';
+import { DEPTH, hasSignal, installBinder, isSignal } from './signal-in-style.js';
 import { useStyle } from './web-style-hook.tsrx';
 
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
 
-function collect(style, signals) {
-  if (style === null || typeof style !== 'object') return;
+// `depth` counts the objects around a value, so a value that contains itself ends.
+function collect(style, signals, depth = 0) {
+  if (style === null || typeof style !== 'object' || depth > DEPTH) return;
   if (isSignal(style)) signals.add(style);
-  else if (Array.isArray(style)) for (const item of style) collect(item, signals);
-  else {
-    for (const key in style) {
-      if (isSignal(style[key])) signals.add(style[key]);
-      else refuseNested(style[key], key);
-    }
-  }
+  else if (Array.isArray(style)) for (const item of style) collect(item, signals, depth);
+  else for (const key in style) collect(style[key], signals, depth + 1);
 }
 
-function resolve(style, values) {
-  if (style === null || typeof style !== 'object') return style;
+function resolve(style, values, depth = 0) {
+  if (style === null || typeof style !== 'object' || depth > DEPTH) return style;
   if (isSignal(style)) return values.get(style);
-  if (Array.isArray(style)) return style.map((item) => resolve(item, values));
+  if (Array.isArray(style)) return style.map((item) => resolve(item, values, depth));
   if (!hasSignal(style)) return style;
+  if (Array.isArray(style.$$bakeTransform)) return resolveTransform(style.$$bakeTransform, values);
   const out = {};
-  for (const key in style) out[key] = resolve(style[key], values);
+  for (const key in style) out[key] = resolve(style[key], values, depth + 1);
+  return out;
+}
+
+const METHODS = [undefined, 'translate', 'scale', 'rotate'];
+
+/** A new `transform()` with the values. A function whose signal has no value is left out. */
+function resolveTransform(functions, values) {
+  const out = transform();
+  for (let i = 0; i < functions.length; i += 3) {
+    const x = resolve(functions[i + 1], values);
+    const y = resolve(functions[i + 2], values);
+    if (x != null && y != null) out[METHODS[functions[i]]](x, y);
+  }
   return out;
 }
 

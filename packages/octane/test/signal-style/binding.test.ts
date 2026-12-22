@@ -58,7 +58,9 @@ test('a view stays a component where Octane would bind a signal wrongly', () => 
   for (const style of [
     '{ opacity: a$ }',
     '{ borderRadius: a$, overflow: "hidden" }',
-    '{ transform: p.transform }',
+    '{ transform: p.on ? "none" : `scale(${p.s})` }',
+    '{ transform: transform().scale(p.s) }',
+    '{ transform: a$ }',
     '{ borderTopWidth: 1, borderRadius: a$ }',
   ])
     assert.equal(lowered(style), true, style);
@@ -67,6 +69,10 @@ test('a view stays a component where Octane would bind a signal wrongly', () => 
     '{ overflow: "hidden", overflowY: p.y$ }',
     '{ opacity: a$, "opacity": 1 }',
     '{ transform: [{ scale: a$ }] }',
+    '{ transform: p.transform }',
+    '{ transform: transform().translate(a$, 0).scale(2) }',
+    '{ width: `${a$}px` }',
+    '{ width: a$ + "px" }',
   ])
     assert.equal(lowered(style), false, style);
 });

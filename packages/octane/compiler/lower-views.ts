@@ -33,6 +33,7 @@ import {
 import { isDataOrAriaAttr, overlapsStyle } from '@bake-native/core/host';
 import { fileURLToPath } from 'node:url';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
+import { isTransformText, needsStyleBinding } from './style-signals.ts';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
 // Renderer templates implement the primitives with real DOM controls on the web.
@@ -139,25 +140,6 @@ const RN_STYLE_KEYS = new Set([
   'elevation',
 ]);
 
-// A signal, by the name Octane requires where a template binds one.
-const signalName = (node: any): boolean =>
-  /\$$/.test(
-    node?.type === 'Identifier' ? node.name : node?.type === 'MemberExpression' ? (node.property?.name ?? '') : '',
-  );
-
-function holdsSignal(node: any): boolean {
-  if (node?.type === 'ArrayExpression') return node.elements.some(holdsSignal);
-  if (node?.type === 'ObjectExpression') return node.properties.some((p: any) => holdsSignal(p.value));
-  return signalName(node);
-}
-
-// A signal inside a value needs the error of the component, and a signal of a name that is written
-// twice would come back over the later one. (A style with two names for one side is a component already.)
-function needsStyleBinding(properties: any[]): boolean {
-  const names = new Set(properties.map((p) => p.key?.name ?? p.key?.value));
-  return properties.some((p) => holdsSignal(p.value) && (!signalName(p.value) || names.size < properties.length));
-}
-
 function isPassThroughStyle(attr: any): boolean {
   const value = attr.value;
   if (!value) return true;
@@ -175,6 +157,7 @@ function isPassThroughStyle(attr: any): boolean {
       // Two names for one side: the component writes them in source order.
       if (overlapsStyle(names, key)) return false;
       names[key] = 1;
+      if (key === 'transform' && !isTransformText(p.value)) return false;
       if (
         (key === 'fontSize' || key === 'lineHeight') &&
         p.value?.type === 'Literal' &&

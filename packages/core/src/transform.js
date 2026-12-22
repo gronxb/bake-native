@@ -99,6 +99,26 @@ export class Transform {
   }
 }
 
+const STEP = /^(translate[XYZ]|scale[XYZ]?|(rotateZ?|skew[XY]))$/;
+
+/**
+ * The CSS text of a transform written as steps, `[{ translateX: 10 }, { rotate: '45deg' }]`. It takes the
+ * names that signal/style-transform.js encodes for native.
+ */
+export function transformText(steps) {
+  const out = [];
+  for (const step of steps) {
+    for (const name in step) {
+      const value = step[name];
+      const kind = value == null ? null : STEP.exec(name);
+      if (kind === null) continue;
+      const unit = typeof value !== 'number' ? '' : name.startsWith('translate') ? 'px' : kind[2] ? 'deg' : '';
+      out.push(name + '(' + value + unit + ')');
+    }
+  }
+  return out.join(' ') || 'none';
+}
+
 /** A new, empty transform (`none`); chain `translate` / `rotate` / `scale` onto it. */
 export function transform() {
   return new Transform();

@@ -4,9 +4,11 @@
 //   style={style$}                        shows the first value, then writes what each change changed
 //   style={{ opacity: opacity$ }}         the same, for one property (also `--name` and RN names)
 //   style={[base, style$, { opacity$ }]}  the same; later entries win, `base` is never lost
-//   null in a signal                      the property (or the whole signal) counts as not set
-//   transform: [{ scale: s$ }]            not supported: a signal gives a whole property, never a part of
-//                                         its value. It throws with the name of the property
+//   null in a signal                      the step, the property or the whole signal counts as not set
+//   transform: [{ scale: s$ }]            the same, for one step; also transform().scale(s$) and
+//                                         shadowOffset: { width: w$ }
+//   width: `${w$}px`                     not supported: the text has no signal left in it. It throws
+//                                         with the name of the property, in release builds too
 //   ui/*, swift-ui/*, the keyboard        not supported: the types refuse it and it throws, in
 //   toolbar and aware scroll view         release builds too
 //
@@ -17,13 +19,18 @@ import './style-binder-default.js';
 import { SIGNAL_BINDING_READ } from 'octane/signals';
 import { binder, hasSignal, isSignal, SIGNALS } from './signal-in-style.js';
 
-export { hasSignal, isSignal, refuseNested, SIGNALS } from './signal-in-style.js';
+export { hasPart, hasSignal, isSignal, refuseText, SIGNALS } from './signal-in-style.js';
 
 /**
  * A signal of `select(style)`. With a `key` that names what `select` does, every render of the same
  * style object gets the same binding, so nothing subscribes again.
  */
 export const bindStyle = (style, select, key) => binder().bind(style, select, key);
+
+const itself = (value) => value;
+
+/** A signal of the value of one property, which holds signals in its parts. */
+export const bindPart = (value) => binder().bind(value, itself, 'part');
 
 /** The binding of a style that is one signal. */
 export const bindWhole = (signal, select) => binder().whole(signal, select);
