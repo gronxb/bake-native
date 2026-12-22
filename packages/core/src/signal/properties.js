@@ -577,7 +577,15 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         const isPresentationalDimAttr =
           (k === 'width' || k === 'height') &&
           (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Svg || rec.kind === TAG_ID.Image);
-        if (!isPresentationalDimAttr && !PASSTHROUGH_ATTRS.has(k) && !k.startsWith('aria-') && !k.startsWith('data-'))
+        // Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
+        const isInputSize = k === 'size' && rec.kind === TAG_ID.TextInput;
+        if (
+          !isPresentationalDimAttr &&
+          !isInputSize &&
+          !PASSTHROUGH_ATTRS.has(k) &&
+          !k.startsWith('aria-') &&
+          !k.startsWith('data-')
+        )
           continue;
         const v = props[k];
         if (v === undefined || v === null || v === false) continue;

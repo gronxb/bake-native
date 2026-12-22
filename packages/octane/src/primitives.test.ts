@@ -9,7 +9,7 @@ import { build as viteBuild, parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
-import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import { createMockHost, createSignalSession, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { createTestRoot } from '../test/host-commands.js';
 import { octaneRenderer } from './octane-renderer.js';
@@ -853,6 +853,45 @@ test('native Modal, Pressable and TextInput forward focus scope, tab order and m
   }
 });
 
+test('TextInput size reaches the native node of a single-line field, and no other primitive sends one', async () => {
+  const { ActivityIndicator, CustomView, TextInput } = await loadPrimitives('ios', 'components');
+  for (const [Component, props, size] of [
+    [TextInput, { size: 10 }, '10'],
+    [TextInput, { size: 10, multiline: true }, undefined],
+    [ActivityIndicator, { size: 36 }, undefined],
+    [CustomView, { customTypeId: 201, size: 5 }, undefined],
+  ]) {
+    const session = createSignalSession(createMockHost());
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, props);
+      session.applyBatch({ commands }, root, (id: number) => ({ id }));
+      const { id } = commands.find((c) => c.op === 'create');
+      assert.equal(session.getHandle(id).attrs.get('size'), size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('web TextInput passes size to its input and not to a textarea', async () => {
+  const { TextInput } = await loadPrimitives('web', 'components');
+  for (const [multiline, type, size] of [
+    [false, 'input', 10],
+    [true, 'textarea', undefined],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(TextInput, { size: 10, multiline });
+      const host = commands.find((c) => c.op === 'create');
+      assert.equal(host.type, type);
+      assert.equal(host.props.size, size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('native Picker.Item and both Slider hosts use supported attributes', async () => {
   const { PickerItem, Slider } = await loadPrimitives('android', 'ui/elements');
   const { Slider: CssSlider } = await loadPrimitives('windows', 'ui/slider');
@@ -993,7 +1032,6 @@ test('web Modal attaches bake-modal without inline outline or border and preserv
 
 test('Octane View, Text, and Pressable refs expose measureInWindow on web and native targets', async () => {
   const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
-  const { createSignalSession } = await import('@bake-native/core/host');
   const { usesViewRef } = await import('../../compiler/src/index.ts');
 
   // Compiler enables __BAKE_VIEW_REF__ when a bundle calls only .measureInWindow(.

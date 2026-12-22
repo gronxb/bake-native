@@ -506,17 +506,16 @@ impl AppFontRegistry {
             lines.truncate(max_lines as usize);
         }
         for l in &lines {
-            let w = self
-                .measure_line_width(
-                    l,
-                    families,
-                    default_font,
-                    font_size,
-                    weight,
-                    italic,
-                    font_variant_numeric,
-                )
-                .unwrap_or(0.0);
+            // A face that did not load gives no width: the caller then measures the default font.
+            let w = self.measure_line_width(
+                l,
+                families,
+                default_font,
+                font_size,
+                weight,
+                italic,
+                font_variant_numeric,
+            )?;
             if w > max_line_w {
                 max_line_w = w;
             }

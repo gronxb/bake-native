@@ -82,6 +82,22 @@ extension BakeUIKitHost {
     return (Float(measuredW), Float(clampedH))
   }
 
+  /// The advances of 'x' and '0'. Unrounded, unlike a measured line's (`BakeTextMeasure.width`):
+  /// a text field multiplies them by its `size`.
+  func charAdvances(familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool) -> (Float, Float) {
+    let (font, attrs) = bakeCTFontAttrs(size: CGFloat(fontSize), weight: weight, italic: italic)
+    @MainActor func advance(_ ch: String) -> Float {
+      let styled = BakeFontFaceRegistry.shared.buildAttributedString(
+        text: ch, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
+        synthesis: 0, fallbackFont: font as CTFont
+      )
+      let text = styled.map { $0.attributed as CFAttributedString }
+        ?? CFAttributedStringCreate(nil, ch as CFString, attrs)!
+      return Float(BakeTextMeasure.advance(CTLineCreateWithAttributedString(text)))
+    }
+    return (advance("x"), advance("0"))
+  }
+
   func installDocumentHooks(doc: OpaquePointer) {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
@@ -149,7 +165,18 @@ extension BakeUIKitHost {
       (ascent.pointee, descent.pointee, height.pointee) = result
       return true
     }
+    let advances: BakeNativeCharAdvances = { ctx, family, count, size, weight, italic, x, zero in
+      guard let ctx, let x, let zero else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      let result = MainActor.assumeIsolated {
+        host.charAdvances(familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0)
+      }
+      (x.pointee, zero.pointee) = result
+      return true
+    }
     styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
+    bake_native_doc_set_char_advances_hook(doc, styleContext, advances)
   }
 }
 #endif

@@ -230,6 +230,14 @@ pub(crate) fn run_advances(
     })
 }
 
+/// `run_advances` does not round, unlike the measured width of a text.
+pub(crate) unsafe fn char_advances(
+    _: *mut c_void, families: &[String], size: f32, weight: u16, italic: bool,
+) -> Option<(f32, f32)> {
+    let advance = |ch| run_advances(families, ch, size, weight, italic, false, 0)?.first().copied();
+    Some((advance("x")?, advance("0")?))
+}
+
 pub(crate) unsafe fn font_metrics(
     _: *mut c_void,
     families: &[String],

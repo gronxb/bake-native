@@ -95,6 +95,21 @@ class FontMetricsTest {
         }
     }
 
+    /**
+     * A text field's width is `size` times the advance of 'x' (`services::char_advances`), so the core
+     * takes it from `runAdvances`: the font's own (1020 / 2048 em), not rounded as a measured text's.
+     */
+    @Test
+    fun runAdvancesKeepTheFontsUnroundedCharacterWidths() {
+        val measurer = BakeTextMeasurer(3f)
+        for (size in listOf(13.7f, 14f, 15f, 16f, 18f, 19.07f, 23f, 23.75f)) {
+            assertEquals("x at ${size}px", size * 1020 / 2048, measurer.runAdvances("", "x", size, 400, false, false, 0)[0], 0.0005f)
+            assertEquals("0 at ${size}px", size * 1137 / 2048, measurer.runAdvances("", "0", size, 400, false, false, 0)[0], 0.0005f)
+        }
+        val measured = Float.fromBits((measurer.measure("x", 19.07f, 400, 1, -1f) ushr 32).toInt())
+        assertNotEquals("a measured text is rounded up", 19.07f * 1020 / 2048, measured, 0.0005f)
+    }
+
     /** Calibration: ceiling each metric (WebKit's iOS rule) is not Chromium's: 12px's descent is 3. */
     @Test
     fun ceiledMetricsAreRejected() {

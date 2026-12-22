@@ -322,6 +322,7 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      size={props.size}
       autoCapitalize={props.autoCapitalize}
       autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
       readOnly={props.readOnly ? true : undefined}
@@ -352,6 +353,7 @@ export function TextInput(props) @{
       placeholderTextColor={props.placeholderTextColor}
       numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
+      size={multiline ? undefined : props.size}
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}

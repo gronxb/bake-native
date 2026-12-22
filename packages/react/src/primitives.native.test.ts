@@ -10,7 +10,8 @@ globalThis.__BAKE_TARGET__ = 'ios';
 const { createElement: h, createRef, useLayoutEffect, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
-const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
+const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCustomView } =
+  await import('./components.js');
 const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
@@ -296,6 +297,33 @@ test('only React TextInput receives the primitive sizing class alongside app cla
         ['input', undefined],
         ['bake-switch', undefined],
       ],
+    );
+  } finally {
+    root.dispose();
+  }
+});
+
+test('TextInput size reaches the native node of a single-line field, and no other primitive sends one', () => {
+  const session = createSignalSession(createMockHost());
+  const { root, batches } = nativeRoot();
+  try {
+    root.render(
+      () =>
+        h(
+          View,
+          null,
+          h(TextInput, { size: 10 }),
+          h(TextInput, { size: 10, multiline: true }),
+          h(ActivityIndicator, { size: 36 }),
+          h(CustomView, { customTypeId: 201, size: 5 } as any),
+        ),
+      {},
+    );
+    session.applyBatch(batches[0], root, (id) => ({ id }));
+    const ids = batches[0].commands.filter((c) => c.op === 'create' && c.type !== 'bake-container').map((c) => c.id);
+    assert.deepEqual(
+      ids.map((id) => session.getHandle(id).attrs.get('size')),
+      ['10', undefined, undefined, undefined],
     );
   } finally {
     root.dispose();

@@ -114,7 +114,9 @@ export function syncAttributes(bn, handle, meta, props) {
   const propKeys = Object.keys(props);
   for (let i = 0; i < propKeys.length; i++) {
     const k = propKeys[i];
-    if (!PASSTHROUGH_ATTR_SET.has(k) && !k.startsWith('data-') && !k.startsWith('aria-')) continue;
+    // Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
+    const isInputSize = k === 'size' && meta.kind === TAG_ID.TextInput;
+    if (!isInputSize && !PASSTHROUGH_ATTR_SET.has(k) && !k.startsWith('data-') && !k.startsWith('aria-')) continue;
     const next = props[k];
     if (next === undefined || next === null || next === false) continue;
     nextKeys.add(k);

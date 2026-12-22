@@ -599,6 +599,11 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
+test('web TextInput passes size to its input and not to a textarea', () => {
+  assert.match(renderToStaticMarkup(h(TextInput, { size: 10 })), /^<input [^>]*size="10"/);
+  assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { size: 10, multiline: true })), /size=/);
+});
+
 test('web Switch renders an accessible input[type="checkbox"][role="switch"] and forwards author overrides', () => {
   const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
   assert.match(off, /^<input /);

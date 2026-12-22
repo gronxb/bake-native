@@ -49,6 +49,48 @@ unsafe extern "C" fn fake_metrics(
     true
 }
 
+unsafe extern "C" fn fake_advances(
+    ctx: *mut c_void,
+    fam: *const c_char,
+    fam_len: usize,
+    font_size: f32,
+    _weight: u16,
+    _italic: u8,
+    out_x: *mut f32,
+    out_zero: *mut f32,
+) -> bool {
+    MEASURE_CTX.set(ctx as usize);
+    let families = std::slice::from_raw_parts(fam.cast::<u8>(), fam_len);
+    *out_x = font_size * if families == b"Probe,Other" { 0.25 } else { 0.5 };
+    *out_zero = font_size;
+    true
+}
+
+#[test]
+fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    let mut sentinel = 0u8;
+    let ctx = std::ptr::from_mut(&mut sentinel).cast();
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        assert!((*doc).char_advances.is_none());
+        bake_native_doc_set_char_advances_hook(doc, state, Some(fake_advances));
+        let hook = (*doc).char_advances.unwrap();
+        assert_eq!(hook(state.cast(), &[], 10., 400, false), Some((5., 10.)));
+        assert_eq!(MEASURE_CTX.get(), ctx as usize);
+        let families = ["Probe".to_owned(), "Other".to_owned()];
+        assert_eq!(hook(state.cast(), &families, 10., 400, false), Some((2.5, 10.)));
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        assert!((*doc).char_advances.is_none());
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
 #[test]
 fn layout_passes_service_context_to_both_styled_callbacks() {
     use crate::native_host::*;
