@@ -84,19 +84,26 @@ test('the repository: both tabs list the definition, with no exceptions', () => 
 test("one app; each tab lists only its renderer's rows, each with its embedded section", () => {
   const d = def();
   assert.deepEqual(APP, { name: 'Brownfield', id: 'com.bakenative.examples.brownfield' });
-  assert.deepEqual(RENDERERS, ['react', 'octane'], 'the tabs in the order the home shows them');
+  assert.deepEqual(RENDERERS, ['react', 'octane', 'vanilla'], 'the bundle folders in catalog order');
   assert.deepEqual(
     RENDERERS.map((r) => RENDERER[r].label),
-    ['React', 'Octane'],
+    ['React', 'Octane', 'JavaScript'],
   );
   for (const renderer of RENDERERS) {
     const own = rows('ios', d, { renderer });
-    assert.ok(own.length > 1);
+    if (renderer === 'vanilla') {
+      assert.deepEqual(
+        own.map((row) => [row.id, row.section, row.example]),
+        [['core-tree', 'screen', 'examples/vanilla']],
+      );
+    } else {
+      assert.ok(own.length > 1);
+      assert.ok(
+        own.some((r) => r.section === 'embedded' && r.id === 'order'),
+        `${renderer}: the order screen`,
+      );
+    }
     assert.ok(own.every((r) => r.renderer === renderer));
-    assert.ok(
-      own.some((r) => r.section === 'embedded' && r.id === 'order'),
-      `${renderer}: the order screen`,
-    );
     for (const r of own)
       assert.ok(
         detectExampleRenderers(join(repo, r.example)).includes(renderer),
@@ -164,7 +171,7 @@ test('an invalid definition fails', () => {
   assert.deepEqual(problems(twice), []);
   const r = def();
   delete r.rows[0].renderer;
-  assert.match(problems(r).join('\n'), /renderer is react or octane/);
+  assert.match(problems(r).join('\n'), /renderer is react or octane or vanilla/);
   const e = def();
   delete e.rows.find((r) => r.section === 'embedded').toolkit.android;
   assert.match(problems(e).join('\n'), /toolkit\.android/);
@@ -240,7 +247,7 @@ test("a row's renderer is its example's: an Octane row whose example became Reac
     rmSync(join(screen, 'App.tsx'));
     assert.ok(
       check({ root }).problems.some((problem) =>
-        problem.includes('needs src/App.tsx (React) or src/App.tsrx (Octane)'),
+        problem.includes('needs src/App.js (plain JavaScript), src/App.tsx (React) or src/App.tsrx (Octane)'),
       ),
     );
   } finally {

@@ -25,8 +25,11 @@ export function selectRenderer(
   const octane = existsSync(join(root, 'src/App.tsrx'));
   if (!renderer && react && octane)
     throw new Error('Both src/App.tsx and src/App.tsrx exist. Set renderer to "react" or "octane" in bake.config.ts.');
+  if (!renderer && !react && !octane && existsSync(join(root, 'src/App.js'))) return 'vanilla';
   if (!renderer && !react && !octane)
-    throw new Error('Missing app entry. Export a screen from src/App.tsx for React or src/App.tsrx for Octane.');
+    throw new Error(
+      'Missing app entry. Use src/App.js for plain JavaScript or export a screen from src/App.tsx for React or src/App.tsrx for Octane.',
+    );
   const selected = renderer ?? (react ? 'react' : 'octane');
   if (selected === 'react' ? !react : !octane)
     throw new Error(
@@ -67,6 +70,7 @@ export async function loadBuildTools(root: string, renderer = 'octane', options?
   const manifest = pathToFileURL(join(root, 'package.json'));
   const resolve = (specifier: string) => resolveAppTool(root, renderer, specifier);
   const vite = await createViteTools(options, import.meta.url);
+  if (renderer === 'vanilla') return { ...vite, postcss: vitePostcss };
   if (renderer === 'react') {
     const contract = await loadReactCompiler(root);
     const adapter = dirname(fileURLToPath(resolve('@bake-native/react/renderer')));

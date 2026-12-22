@@ -7,9 +7,11 @@ enum CatalogModel {
   enum Renderer: String, CaseIterable, Sendable {
     case react
     case octane
+    case vanilla
 
     var label: String {
       switch self {
+      case .vanilla: "JavaScript"
       case .react: "React"
       case .octane: "Octane"
       }
@@ -17,6 +19,7 @@ enum CatalogModel {
 
     var folderName: String {
       switch self {
+      case .vanilla: "VanillaBundle"
       case .react: "ReactBundle"
       case .octane: "OctaneBundle"
       }
@@ -187,7 +190,7 @@ enum CatalogModel {
       return entries(for: r).first { $0.name == target || $0.bundle == target }
     }
     let order: [Renderer] = E2E.tab == .react ? [.react, .octane] : [.octane, .react]
-    for r in order {
+    for r in order + [.vanilla] {
       if let found = entries(for: r).first(where: { $0.name == ref || $0.bundle == ref }) {
         return found
       }
@@ -202,7 +205,7 @@ enum CatalogModel {
     if parts.count == 2, let r = Renderer(rawValue: parts[0].lowercased()) {
       candidates = [r.root.appending(path: parts[1])]
     } else {
-      candidates = [Renderer.octane.root.appending(path: ref), Renderer.react.root.appending(path: ref)]
+      candidates = Renderer.allCases.map { $0.root.appending(path: ref) }
     }
     for dir in candidates {
       let hbc = dir.appending(path: "app.hbc")

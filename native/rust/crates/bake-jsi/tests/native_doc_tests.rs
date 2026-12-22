@@ -295,6 +295,25 @@ fn c_vtable_history() {
 }
 
 #[test]
+fn teardown_calls_unmount_once_while_the_bridge_is_live() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let mut commits = Vec::<CommitStats>::new();
+    let env = JsiEnvC {
+        ctx: std::ptr::from_mut(&mut commits).cast(),
+        on_commit: Some(committed),
+        ..Default::default()
+    };
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    eval(
+        &rt,
+        "globalThis.__bakeUnmount = function () { __bn.commit(); };",
+    );
+    assert!(commits.is_empty());
+    drop(rt);
+    assert_eq!(commits.len(), 1);
+}
+
+#[test]
 fn legacy_c_constructor_still_accepts_a_null_environment() {
     unsafe {
         assert!(bake_jsi_runtime_new(null_mut(), null(), 1., 1., 1.).is_null());

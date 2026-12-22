@@ -73,17 +73,18 @@ build_one() {
 commit="$(git -C "$repo" rev-parse --short=8 HEAD 2>/dev/null || echo unknown)"
 git -C "$repo" diff --quiet HEAD 2>/dev/null || commit="$commit+dirty"
 
-for renderer in react octane; do
+for renderer in react octane vanilla; do
   case "$renderer" in
+    vanilla) dest="$here/App/VanillaBundle" ;;
     react) dest="$here/App/ReactBundle" ;;
     octane) dest="$here/App/OctaneBundle" ;;
   esac
-  if [ "$renderer" = react ] && [ -n "$testlist" ]; then
+  if [ "$renderer" != octane ] && [ -n "$testlist" ]; then
     rm -rf "$dest"
     mkdir -p "$dest"
     printf '[]\n' > "$dest/examples.json"
     printf '{"commit":"%s"}\n' "$commit" > "$dest/build.json"
-    echo "react bundles -> $dest (empty: test list)"
+    echo "$renderer bundles -> $dest (empty: test list)"
     continue
   fi
   EXAMPLES="$(node "$catalog" ios bundles --renderer "$renderer")"

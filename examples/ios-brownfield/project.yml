@@ -33,6 +33,8 @@ targets:
       - path: ../../packages/create-bake-app/templates/base/ios/App/Performance
       - path: App
         excludes:
+          - VanillaBundle
+          - VanillaBundle/**
           - ReactBundle
           - ReactBundle/**
           - OctaneBundle
@@ -40,6 +42,10 @@ targets:
           - Bundles
           - Bundles/**
       # Output of build-octane.sh (dist/ios of each example), one folder per renderer.
+      - path: App/VanillaBundle
+        optional: true
+        type: folder
+        buildPhase: resources
       - path: App/ReactBundle
         optional: true
         type: folder

@@ -16,5 +16,5 @@ if (typeof __BAKE_DIRECT__ !== 'undefined' && __BAKE_DIRECT__)
   };
 
 export function mount(App) {
-  mountNative(App, octaneRenderer);
+  return mountNative(App, octaneRenderer);
 }

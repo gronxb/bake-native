@@ -10,7 +10,7 @@ if (relayPush) apply(plugin = "com.google.gms.google-services")
 // The home's tabs, one asset folder each (examples/brownfield-catalog.ts RENDERER,
 // tools/check-brownfield.ts): make.ts builds each tab's bundles into build/<folder>/ (<name>/,
 // examples.json, build.json), and they go into the APK's assets as <folder>/.
-val rendererFolders = listOf("react", "octane")
+val rendererFolders = listOf("react", "octane", "vanilla")
 val bundleAssets = layout.buildDirectory.dir("generated/bundle-assets")
 val copyBundles = tasks.register<Sync>("copyBundles") {
     for (folder in rendererFolders) {

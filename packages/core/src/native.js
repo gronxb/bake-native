@@ -476,6 +476,7 @@ export const host = {
     const listeners = (globalThis.__bakeHostListeners ??= new Map());
     let set = listeners.get(name);
     if (!set) listeners.set(name, (set = new Set()));
+    if (globalThis.__bakeSubscribe) return globalThis.__bakeSubscribe(set, handler);
     set.add(handler);
     return () => set.delete(handler);
   },
