@@ -264,8 +264,9 @@ export function Checkbox(props) @{
   }
 }
 
+// macOS GPUI draws no AppKit NSSlider; share CssSlider with Web and Windows.
 export function Slider(props) @{
-  @if (useContext(InHost)) {
+  @if (!MAC && useContext(InHost)) {
     <SwiftSlider props={props} />
   } @else {
     <E.Slider {...props} />

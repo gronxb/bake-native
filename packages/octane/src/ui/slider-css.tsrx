@@ -15,22 +15,17 @@ export function CssSlider(props) @{
   const max = props.max ?? 1;
   const value = clamp(props.value ?? min, min, max);
   const frac = max > min ? (value - min) / (max - min) : 0;
-  // The track's document-space box: updated by onLayout on native and measured live on pointer input
-  // whenever getBoundingClientRect is available (web and native element handles) so container resizes
-  // or horizontal scroll offsets never leave tap/drag mapping stale.
+  // Window-space track bounds measured from getBoundingClientRect() on press (same coordinate
+  // space as event.clientX across page, offset roots, scroll offsets, and hoisted modals).
   const box = useRef({ x: 0, width: 0 });
   const measure = (e) => {
     const r = e.currentTarget?.getBoundingClientRect?.();
-    if (r && r.width > 0) {
-      const scrollX = typeof e.clientX === 'number' ? e.pageX - e.clientX : 0;
-      box.current = { x: r.left + scrollX, width: r.width };
-    }
+    if (r && r.width > 0) box.current = { x: r.left, width: r.width };
   };
   const at = (e) => {
-    measure(e);
     const { x, width } = box.current;
     if (!(width > 0)) return;
-    const next = snap(min + ((e.pageX - x) / width) * (max - min), min, max, props.step);
+    const next = snap(min + ((e.clientX - x) / width) * (max - min), min, max, props.step);
     if (next !== value) props.onValueChange?.(next);
   };
   <SliderTrack
@@ -51,14 +46,9 @@ export function CssSlider(props) @{
       e.preventDefault();
       if (next !== value) props.onValueChange?.(next);
     }}
-    onLayout={(e) => {
-      const layout = e?.nativeEvent?.layout ?? e;
-      if (layout && typeof layout.width === 'number') {
-        box.current = { x: layout.x, width: layout.width };
-      }
-    }}
     onPointerDown={(e) => {
       if (props.disabled) return;
+      measure(e);
       e.currentTarget?.setPointerCapture?.(e.pointerId);
       at(e);
     }}

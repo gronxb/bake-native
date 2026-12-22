@@ -12,6 +12,7 @@ impl BakeDesktopHost {
         let mut cur = hit;
         while !cur.is_null() {
             if (unsafe { (*cur).handlers } & HANDLER_WHEEL) != 0 {
+                let (wx, wy) = self.pointer_window_coords(x, y);
                 let (sx, sy) = if self.doc.root.is_null() {
                     (0.0, 0.0)
                 } else {
@@ -22,12 +23,12 @@ impl BakeDesktopHost {
                     ("deltaY".to_owned(), JsiValue::Number(delta_y as f64)),
                     ("deltaZ".to_owned(), JsiValue::Number(0.0)),
                     ("deltaMode".to_owned(), JsiValue::Number(0.0)),
-                    ("clientX".to_owned(), JsiValue::Number(x as f64)),
-                    ("clientY".to_owned(), JsiValue::Number(y as f64)),
-                    ("pageX".to_owned(), JsiValue::Number((x + sx) as f64)),
-                    ("pageY".to_owned(), JsiValue::Number((y + sy) as f64)),
-                    ("x".to_owned(), JsiValue::Number(x as f64)),
-                    ("y".to_owned(), JsiValue::Number(y as f64)),
+                    ("clientX".to_owned(), JsiValue::Number(wx as f64)),
+                    ("clientY".to_owned(), JsiValue::Number(wy as f64)),
+                    ("pageX".to_owned(), JsiValue::Number((wx + sx) as f64)),
+                    ("pageY".to_owned(), JsiValue::Number((wy + sy) as f64)),
+                    ("x".to_owned(), JsiValue::Number(wx as f64)),
+                    ("y".to_owned(), JsiValue::Number(wy as f64)),
                     ("buttons".to_owned(), JsiValue::Number(0.0)),
                     ("cancelable".to_owned(), JsiValue::Bool(true)),
                 ]);

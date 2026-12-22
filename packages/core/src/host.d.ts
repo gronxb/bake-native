@@ -180,6 +180,21 @@ export declare function unitOpacity(o: unknown): number;
 export declare function viewRef(el: unknown): any;
 export declare function viewRefCallback(ref: unknown): any;
 export declare function writtenStyle(style: unknown): unknown;
+export interface NativeLayoutEvent {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  nativeEvent: { layout: { x: number; y: number; width: number; height: number } };
+}
+export declare function createLayoutEvent(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rootTop: number,
+): NativeLayoutEvent;
+export declare function listPageTop(event: { y: number }, scrollY: number): number;
 export declare function virtualFirst(
   scrollY: number,
   top: number,
@@ -466,3 +481,14 @@ export declare function webViewProps<T extends WebViewProps>(
   onLoadError?: WebViewProps['onError'];
 };
 export declare const webViewSpec: Parameters<typeof customViewBindings>[0] & { name: string };
+export declare const PRESSABLE_ALLOWED_DISPLAYS: ReadonlySet<string>;
+export declare function pressableDisplayWarning(display: unknown): string | undefined;
+export declare function checkWebPressableDisplay(
+  el: unknown,
+  classKey: unknown,
+  options?: {
+    getComputedStyle?: (el: unknown) => { display?: string } | null | undefined;
+    warn?: (message: string) => void;
+    warned?: Set<string>;
+  },
+): string | undefined;

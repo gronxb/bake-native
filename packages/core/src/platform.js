@@ -326,6 +326,13 @@ export function settledKeyboardHeight(state) {
   return state.visible ? Math.max(state.targetHeight, state.height) : 0;
 }
 
+/** The BakeNative root viewport's top edge in OS window coordinates (0 on web or when at origin). */
+function readRootWindowTop() {
+  const bn = globalThis.__bn;
+  if (typeof bn?.rootWindowOrigin === 'function') return Number(bn.rootWindowOrigin()?.y) || 0;
+  return typeof bn?.root === 'function' && typeof bn?.rect === 'function' ? Number(bn.rect(bn.root())?.y) || 0 : 0;
+}
+
 /**
  * How far (px, + down) `scroller` has to scroll so `field` inside it sits `bottomOffset` px above
  * a keyboard of `keyboardHeight` and below the scroller's top. 0 when it already does, or when
@@ -333,13 +340,15 @@ export function settledKeyboardHeight(state) {
  */
 export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset = 0) {
   if (!scroller || !field || !scroller.contains(field)) return 0;
+  const isWeb = detectOs() === 'web';
   const viewport =
-    detectOs() === 'web' && globalThis.window?.innerHeight
+    isWeb && globalThis.window?.innerHeight
       ? globalThis.window.innerHeight
       : readDimensions().window.height;
+  const rootTop = isWeb ? 0 : readRootWindowTop();
   const box = scroller.getBoundingClientRect();
   const f = field.getBoundingClientRect();
-  return revealDelta(f.top, f.bottom, box.top, box.bottom, viewport - keyboardHeight, bottomOffset);
+  return revealDelta(f.top, f.bottom, box.top, box.bottom, rootTop + viewport - keyboardHeight, bottomOffset);
 }
 
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's

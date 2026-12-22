@@ -410,7 +410,12 @@ export function builtInViews(
         app || library
           ? {
               importSource: library && react ? privateReact : undefined,
-              warn: library || opts?.vite?.reactNativeCompat ? undefined : warn,
+              warn: library
+                ? undefined
+                : (message: string) => {
+                    if (opts?.vite?.reactNativeCompat && /: prefer <[^>]+> to <[^>]+>\.$/.test(message)) return;
+                    warn(message);
+                  },
               checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
             }
           : null,

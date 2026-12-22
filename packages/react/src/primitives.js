@@ -1,6 +1,12 @@
 import { useNativeHost } from './host-target.js';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
-import { imageFit, imageSource, safeAreaStyle, viewRefCallback } from '@bake-native/core/host';
+import {
+  checkWebPressableDisplay,
+  imageFit,
+  imageSource,
+  safeAreaStyle,
+  viewRefCallback,
+} from '@bake-native/core/host';
 import { checked } from './checked.js';
 import { applyA11yProps, applyHostProps } from './host-attributes.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
@@ -364,6 +370,31 @@ export const Image = /* @__PURE__ */ primitive(function Image(props) {
   return createElement(useNativeHost() ? 'bake-image' : imageTag, imageHost(props));
 }, imageHost);
 
+function useWebPressableDisplayCheck(host, className) {
+  const ownRef = useRef(null);
+  const elementRef = host.ref && typeof host.ref === 'object' ? host.ref : ownRef;
+  const prevRef = host.ref;
+  const classKey = typeof className === 'string' ? className : '';
+  const styleDisplay = host.style?.display;
+  useEffect(() => {
+    if (typeof __BAKE_DEV__ !== 'undefined' && !__BAKE_DEV__) return;
+    checkWebPressableDisplay(elementRef.current, classKey);
+  }, [classKey, styleDisplay, elementRef]);
+  if (prevRef == null) host.ref = elementRef;
+  else if (typeof prevRef === 'function') {
+    host.ref = (el) => {
+      elementRef.current = el;
+      return prevRef(el);
+    };
+  }
+}
+
+const webPressableCheck =
+  (typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefined' : __BAKE_TARGET__ === 'web') &&
+  (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
+
+const usePressableDisplayCheck = webPressableCheck ? useWebPressableDisplayCheck : () => {};
+
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
   const longPressTimerRef = useRef(null);
@@ -425,6 +456,7 @@ function PressableDynamic(props) {
   host.onPointerLeave = compose(cancelPointer, host.onPointerLeave);
   if (!direct) {
     useHostLayout(host, props.onLayout);
+    usePressableDisplayCheck(host, props.className);
     if (written) host.ref = hostRef(ref, host.ref);
   }
   return createElement(direct ? 'bake-container' : 'button', host);
@@ -443,6 +475,7 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   const written = isRef(ref);
   const host = pressableAttributes(props, false, written);
   useHostLayout(host, props.onLayout);
+  usePressableDisplayCheck(host, props.className);
   if (written) host.ref = hostRef(ref, host.ref);
   return createElement('button', host);
 }, pressableHost);
