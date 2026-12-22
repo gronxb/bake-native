@@ -88,8 +88,7 @@ function VirtualSlot(props) @{
     } };
   }
   const visible = i < props.data.length;
-  const rowKey = visible ? listRowKey(props.keyExtractor, props.data[i], i, props.recycleItems) : null;
-  const key = visible ? slot.assign(rowKey, undefined, props.recycleItems) : null;
+  const key = visible ? props.view.renderKey(i) : null;
   const keyedList = key === null ? null : [key];
   @if (visible) {
     <SlotBox
@@ -158,8 +157,7 @@ function NativeVirtualSlot(props) @{
   const [, render] = useState(0);
   useLayoutEffect(() => slot.subscribe(() => render(bump), index), [slot]);
   const valid = index >= 0 && index < props.data.length;
-  const rowKey = valid ? listRowKey(props.keyExtractor, props.data[index], index, props.recycleItems) : null;
-  const key = valid ? slot.assign(rowKey, undefined, props.recycleItems) : null;
+  const key = valid ? props.view.renderKey(index) : null;
   const keyedList = key === null ? null : [key];
   <bake-container
     data-bake-slot={slot.id}
@@ -466,7 +464,7 @@ export function BakeList(props) @{
       ? (e) => onScrollRef.current?.(buildNativeScrollEvent(e, el.current, n * h))
       : undefined;
 
-  const slots = win.resize(useTimelineWeb ? 0 : n);
+  const slotWindow = useTimelineWeb ? null : win.update(props.data, win.capacity, keyExtractor, recycleItems);
 
   const timelineRows = [];
   let timelineContentH = n * h;
@@ -496,7 +494,7 @@ export function BakeList(props) @{
       onBind={win.onBind}
       onScroll={onNativeScroll}
     >
-      @for (const slot of slots; key slot.id) {
+      @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
@@ -510,8 +508,7 @@ export function BakeList(props) @{
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            keyExtractor={keyExtractor}
-            recycleItems={recycleItems}
+            view={slotWindow}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />
@@ -556,13 +553,12 @@ export function BakeList(props) @{
       @if (scrollInside) {
         <ListSpacer style={{ height: n * h + 'px', width: '1px' }} aria-hidden="true" />
       }
-      @for (const slot of slots; key slot.id) {
+      @for (const slot of slotWindow.slots; key slot.id) {
         <VirtualSlot
           slot={slot}
           data={props.data}
           itemHeight={h}
-          keyExtractor={keyExtractor}
-          recycleItems={recycleItems}
+          view={slotWindow}
           recycleViews={recycleViews}
           renderItem={props.renderItem}
         />

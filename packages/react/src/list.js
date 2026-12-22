@@ -33,23 +33,9 @@ const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefine
 
 const DYNAMIC_SLOT_STYLE = Object.freeze({ width: '100%' });
 
-const Slot = /* @__PURE__ */ memo(function Slot({
-  slot,
-  index,
-  itemHeight,
-  item,
-  keyExtractor,
-  recycleItems,
-  recycleViews,
-  renderItem,
-}) {
+const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item, itemKey, recycleViews, renderItem }) {
   let content = renderItem({ item, index });
-  const key = slot.assign(
-    recycleItems ? undefined : listRowKey(keyExtractor, item, index),
-    content?.type,
-    recycleItems,
-  );
-  if (key !== null) content = h(Fragment, { key }, content);
+  if (itemKey !== null) content = h(Fragment, { key: itemKey }, content);
   return h(
     web ? 'div' : 'bake-container',
     {
@@ -72,20 +58,19 @@ const bump = (n) => n + 1;
 // One slot's row. It listens from a layout effect, which runs before the List's own, so the
 // window the List reads at mount (and every later one) renders before the frame is painted, as a
 // state update in the List did.
-const Cell = /* @__PURE__ */ memo(function Cell({
-  slot,
-  count,
-  data,
-  itemHeight,
-  keyExtractor,
-  recycleItems,
-  recycleViews,
-  renderItem,
-}) {
+const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycleViews, renderItem }) {
   const [, render] = useReducer(bump, 0);
-  const index = slot.index;
-  useLayoutEffect(() => slot.subscribe(render, index), [slot, count]);
-  return h(Slot, { slot, index, itemHeight, item: data[index], keyExtractor, recycleItems, recycleViews, renderItem });
+  const index = view.row(slot);
+  useLayoutEffect(() => slot.subscribe(render, index, view), [slot, view]);
+  return h(Slot, {
+    slot,
+    index,
+    itemHeight,
+    item: view.data[index],
+    itemKey: view.renderKey(index),
+    recycleViews,
+    renderItem,
+  });
 });
 
 const slotStyles = new Map();
@@ -101,27 +86,21 @@ function getSlotStyle(itemHeight, dynamic) {
 
 const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
   slot,
-  data,
   itemHeight,
   dynamic,
-  keyExtractor,
-  recycleItems,
+  view,
   recycleViews,
   renderItem,
 }) {
   const [, render] = useReducer(bump, 0);
-  const index = slot.index;
-  useLayoutEffect(() => slot.subscribe(render, index), [slot, data.length]);
+  const index = view.row(slot);
+  useLayoutEffect(() => slot.subscribe(render, index, view), [slot, view]);
 
   let content = null;
-  if (index >= 0 && index < data.length) {
-    const item = data[index];
+  if (index >= 0 && index < view.count) {
+    const item = view.data[index];
     content = renderItem({ item, index });
-    const key = slot.assign(
-      recycleItems ? undefined : listRowKey(keyExtractor, item, index),
-      content?.type,
-      recycleItems,
-    );
+    const key = view.renderKey(index);
     if (key !== null) content = jsx(Fragment, { children: content }, key);
   }
   return jsx('bake-container', {
@@ -163,19 +142,26 @@ function NativeList({
   const count = data.length;
   const listEl = useRef(null);
   const [pool] = useState(() => createListSlotPool(initialCount));
+  const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
+  useLayoutEffect(() => pool.commit(view), [pool, view]);
   const scrollIndexSeq = useRef(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   const prependState = useRef({ data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined });
 
   // M4: Detect prepend-at-index-0 idempotently and communicate delta to native hosts.
-  if (data !== prependState.current.data) {
+  let prepend = prependState.current;
+  if (data !== prepend.data) {
     const prev = prependState.current;
     const delta = detectPrependDelta(data, prev.count, prev.firstKey, keyExtractor);
     const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
     const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
     const nextFirstKey = count > 0 ? keyExtractor(data[0], 0) : undefined;
-    prependState.current = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
+    prepend = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
   }
+
+  useLayoutEffect(() => {
+    prependState.current = prepend;
+  }, [prepend]);
 
   const handleNativeScroll = useCallback(
     (e) => {
@@ -212,16 +198,14 @@ function NativeList({
     [count, resolvedHeight],
   );
   const slots = [];
-  for (const slot of pool.resize(count, initialCount)) {
+  for (const slot of view.slots) {
     slots.push(
       h(NativeSlot, {
         key: slot.id,
         slot,
-        data,
+        view,
         itemHeight: resolvedHeight,
         dynamic,
-        keyExtractor,
-        recycleItems,
         recycleViews,
         renderItem,
       }),
@@ -234,7 +218,7 @@ function NativeList({
       listItemCount: count,
       listItemHeight: resolvedHeight,
       listFlags,
-      'data-bake-list-prepend': prependState.current.attr,
+      'data-bake-list-prepend': prepend.attr,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
@@ -508,6 +492,8 @@ function VirtualDivList({
   const port = web && style != null;
   const [win] = useState(() => createListSlotPool(initialCount));
   const [pool, setPool] = useState(initialCount);
+  const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
+  useLayoutEffect(() => win.commit(view), [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);
@@ -518,7 +504,9 @@ function VirtualDivList({
     if (win.scroll(y, top.current, height, itemHeight, overscan)) setPool(win.capacity);
   }, [win, count, itemHeight, overscan]);
   const updateRef = useRef(update);
-  updateRef.current = update;
+  useLayoutEffect(() => {
+    updateRef.current = update;
+  }, [update]);
   const webObserver = useRef(null);
   useLayoutEffect(() => {
     if (!web) return undefined;
@@ -557,10 +545,8 @@ function VirtualDivList({
   );
 
   const slots = [];
-  for (const slot of win.resize(count)) {
-    slots.push(
-      h(Cell, { key: slot.id, slot, count, data, itemHeight, keyExtractor, recycleItems, recycleViews, renderItem }),
-    );
+  for (const slot of view.slots) {
+    slots.push(h(Cell, { key: slot.id, slot, view, itemHeight, recycleViews, renderItem }));
   }
   return h(
     web ? 'div' : 'bake-container',

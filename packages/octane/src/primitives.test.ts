@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, vi } from 'vitest';
-import { build as viteBuild, parseAst } from 'vite';
+import { parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
+import { compileNative, buildNativeTemplates, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
 import { createTestRoot } from '../test/host-commands.js';
 import { octaneRenderer } from './octane-renderer.js';
 import { pressableChildren } from './pressable-children.js';
@@ -422,61 +423,6 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
 });
 
 const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
-function compileNative(code: string, id: string) {
-  return compile(code, id, {
-    mode: 'client',
-    hmr: false,
-    renderer: {
-      id: 'native',
-      target: 'universal',
-      text: 'host',
-      module: 'bake:renderer',
-      capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
-    },
-  });
-}
-
-async function buildNativeTemplates(target: string, entries: string[]) {
-  const output = await viteBuild({
-    logLevel: 'silent',
-    define: {
-      'import.meta.env.BAKE_TARGET': JSON.stringify(target),
-    },
-    plugins: [
-      {
-        name: 'compile-tsrx-native',
-        transform(code, id) {
-          if (!id.endsWith('.tsrx')) return null;
-          const compiled = compileNative(lowerViews(code, id, target)?.code ?? code, id);
-          return { code: compiled.code, map: null };
-        },
-      },
-    ],
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: entries.map((entry) => join(here, entry + '.tsrx')),
-        formats: ['es'],
-      },
-      rollupOptions: {
-        external: [
-          'octane',
-          'bake:renderer',
-          '@bake-native/core',
-          '@bake-native/core/host',
-          '@bake-native/core/ui.css',
-          '@bake-native/screens',
-        ],
-      },
-    },
-  });
-  const chunks = Array.isArray(output) ? output : [output];
-  const scripts = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
-  assert.equal(scripts.filter((item) => item.isEntry).length, entries.length);
-  return scripts;
-}
-
 test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
   for (const target of nativeTargets) {
     const scripts = await buildNativeTemplates(target, ['list']);
@@ -551,28 +497,6 @@ const attrs = {
   'data-testid': 'tab',
   'data-side': 'left',
 };
-
-// Compile both target branches against Octane's universal driver to inspect their host props and dispatch events.
-async function loadPrimitives(target: string, entry: string) {
-  return import(await primitiveModule(target, entry));
-}
-
-async function primitiveModule(target: string, entry: string) {
-  const [chunk] = await buildNativeTemplates(target, [entry]);
-  const linked = chunk.code
-    .replace(/import ["']@bake-native\/core\/ui\.css["'];?/g, '')
-    .replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
-      // Universal hooks use bake:renderer. The DOM child predicate comes from Octane itself.
-      const id =
-        specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
-          ? 'octane/universal/native'
-          : specifier;
-      return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
-    });
-  return (
-    'data:text/javascript,' + encodeURIComponent(entry === 'list' ? linked + '\nexport { BakeList as List };' : linked)
-  );
-}
 
 for (const [name, tag, component, attrs] of [
   ['static pressable', 'pressable', 'Pressable', 'class="action"'],

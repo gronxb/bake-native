@@ -12,129 +12,184 @@ export function listRowKey(keyExtractor, item, index, recycleItems) {
   return key;
 }
 
-// The host chooses physical slots. A key controls the lifetime of the content
-// within that slot, never the placement of the native view.
+// A physical slot outlives the item it displays. Only commits and host
+// events touch these records. In particular, rendering cannot drop a listener.
 class ListSlot {
   constructor(id) {
     this.id = this.index = id;
-    this.listener = undefined;
-    this.recycle = false;
-    this.release();
+    this.listener = this.window = undefined;
+    this.released = false;
   }
 
-  subscribe(listener, shown = this.id) {
+  get key() {
+    return this.released ? undefined : this.window?.key(this.index);
+  }
+
+  get type() {
+    return this.released ? undefined : this.window?.type(this.index);
+  }
+
+  subscribe(listener, shown = this.id, view = this.window) {
     this.listener = listener;
-    // A host can bind between rendering the slot and attaching its listener.
-    if (this.index !== shown) listener(this.index);
+    // A host can bind between rendering and attaching the listener. Child
+    // effects can run before the parent publishes a shorter window.
+    const latest = view ? view.row(this) : this.index;
+    if (latest !== shown) listener(latest);
     return () => {
       if (this.listener === listener) this.listener = undefined;
     };
   }
+}
 
-  // Return the key for keyed children, or null for an unkeyed, recycled child.
-  // A plain host can use reused directly to decide whether to replace content.
-  assign(key, type, recycleItems = false) {
-    this.reused =
-      this.assignedIndex !== undefined &&
-      this.recycle === recycleItems &&
-      this.type === type &&
-      (recycleItems || this.key === key);
-    this.recycle = recycleItems;
-    this.assignedIndex = this.index;
-    this.key = key;
-    this.type = type;
-    return recycleItems ? null : key;
+// An immutable description of the inputs, with no speculative writes to
+// shared scratch. Project each row on demand so a newer bind or scroll wins
+// even if a render was paused. No row objects or per-frame key maps.
+class ListWindow {
+  constructor(state, slots, data, count, capacity, keyExtractor, recycleItems) {
+    this.state = state;
+    this.bindSequence = state.bindSequence;
+    this.slots = slots;
+    this.data = data;
+    this.count = count;
+    this.capacity = capacity;
+    this.keyExtractor = keyExtractor;
+    this.recycleItems = recycleItems;
   }
 
-  release() {
-    this.assignedIndex = undefined;
-    this.reused = false;
-    this.key = this.type = undefined;
+  get first() {
+    return Math.min(this.state.first, Math.max(0, this.count - this.capacity));
+  }
+
+  row(slot) {
+    if (this === this.state.current) return slot.index;
+    if (this.state.page) return virtualSlotRow(this.first, slot.id, this.capacity);
+    return slot.index >= 0 && slot.index < this.count ? slot.index : slot.id;
+  }
+
+  key(index) {
+    return listRowKey(this.keyExtractor, this.data[index], index);
+  }
+
+  renderKey(index) {
+    return this.recycleItems ? null : this.key(index);
+  }
+
+  type(index) {
+    return this.data[index]?.type;
   }
 }
 
-export function createListSlotPool(capacity) {
-  let slots = [];
-  let count = 0;
-  let first = 0;
-  let page = false;
+const empty = [];
 
-  function resizeSlots(nextCount, nextCapacity = capacity, notify = false) {
-    const size = Math.min(nextCount, nextCapacity);
-    if (count === nextCount && capacity === nextCapacity) return slots;
-    count = nextCount;
-    capacity = nextCapacity;
-    first = Math.min(first, Math.max(0, count - capacity));
-    for (let i = size; i < slots.length; i++) {
-      slots[i].listener = undefined;
-      slots[i].release();
+export function createListSlotPool(initialCapacity) {
+  const state = { current: null, first: 0, page: false, bindSequence: 0 };
+  let capacity = initialCapacity;
+  let slots = empty;
+  // Native hosts can bind newly mounted children before layout effects run.
+  // Reserve pairs of (sequence, row) once. A later render ignores events
+  // preceding its own preparation, including those for discarded children.
+  const early = new Array(2 * initialCapacity);
+
+  function prepare(data, size = capacity, keyExtractor = defaultListKey, recycleItems = false) {
+    const count = data.length;
+    const current = state.current;
+    if (
+      current &&
+      current.data === data &&
+      current.count === count &&
+      current.capacity === size &&
+      current.keyExtractor === keyExtractor &&
+      current.recycleItems === recycleItems
+    )
+      return current;
+    const length = Math.min(count, size);
+    const next = length === slots.length ? slots : slots.slice(0, length);
+    while (next.length < length) next.push(new ListSlot(next.length));
+    return new ListWindow(state, next, data, count, size, keyExtractor, recycleItems);
+  }
+
+  function commit(view) {
+    if (state.current === view) return;
+    for (let i = view.slots.length; i < slots.length; i++) {
+      slots[i].listener = slots[i].window = undefined;
     }
-    if (size !== slots.length) {
-      slots = slots.slice(0, size);
-      while (slots.length < size) slots.push(new ListSlot(slots.length));
-    }
-    // A parent rendering a shorter list reads these indices synchronously.
-    for (let i = 0; i < size; i++) {
+    const retained = slots.length;
+    slots = view.slots;
+    capacity = view.capacity;
+    state.first = view.first;
+    for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      if (page) {
-        const index = virtualSlotRow(first, i, capacity);
-        if (notify) bind(i, index);
-        else slot.index = index;
-      } else if (slot.index >= count || slot.index < 0) slot.index = i;
+      slot.window = view;
+      slot.index = view.row(slot);
     }
-    return slots;
+    state.current = view;
+    for (let id = retained; id < slots.length; id++) {
+      if (early[2 * id] > view.bindSequence) bind(id, early[2 * id + 1]);
+    }
+  }
+
+  function update(data, size, keyExtractor, recycleItems) {
+    const view = prepare(data, size, keyExtractor, recycleItems);
+    commit(view);
+    return view;
   }
 
   function bind(id, index) {
     const slot = slots[id];
-    if (!slot || slot.index === index) return;
+    if (!slot) {
+      if (id >= 0 && id < capacity) {
+        early[2 * id] = ++state.bindSequence;
+        early[2 * id + 1] = index;
+      }
+      return;
+    }
+    if (slot.index === index && !slot.released) return;
+    slot.released = false;
     slot.index = index;
     slot.listener?.(index);
   }
 
   function scroll(y, top, height, itemHeight, overscan) {
-    page = true;
+    const count = state.current?.count ?? 0;
     const next = virtualPool(height, itemHeight, overscan, capacity);
     const start = virtualFirst(y, top, height, itemHeight, overscan, count, next);
-    if (next !== capacity) {
-      first = start;
-      resizeSlots(count, next, true);
-      return true;
-    }
-    // Each departing row gives exactly one slot to an incoming row. A fling
-    // moves at most one window. Neither path needs a new array per bind.
-    const from = Math.min(first, start);
-    const moved = Math.min(capacity, Math.abs(start - first));
-    first = start;
+    const grew = next !== capacity;
+    const from = grew ? 0 : Math.min(state.first, start);
+    const moved = grew ? slots.length : Math.min(capacity, Math.abs(start - state.first));
+    state.page = true;
+    state.first = start;
+    capacity = next;
+    // A growing viewport repositions retained slots now. The next render
+    // creates the additional slots. Otherwise visit only departing rows.
     for (let row = from; row < from + moved; row++) {
       const id = row % capacity;
       bind(id, virtualSlotRow(start, id, capacity));
     }
-    return false;
+    return grew;
   }
 
   return {
     get capacity() {
       return capacity;
     },
-    resize(count, capacity) {
-      return resizeSlots(count, capacity);
-    },
+    prepare,
+    commit,
+    update,
     scroll,
     bind,
     onBind(event) {
       bind(event.slot, event.position);
     },
     release(id) {
-      slots[id]?.release();
+      if (slots[id]) slots[id].released = true;
+      else if (id >= 0 && id < capacity) early[2 * id] = 0;
     },
-    // Bind stays O(1) and allocation-free. Lookups only scan mounted slots.
     slotForKey(key) {
-      for (const slot of slots) if (slot.assignedIndex === slot.index && slot.key === key) return slot;
+      for (const slot of slots) if (slot.key === key) return slot;
     },
     dispose() {
-      resizeSlots(0);
-      page = false;
+      update(empty);
+      state.page = false;
     },
   };
 }

@@ -214,10 +214,18 @@ export interface ListSlot {
   readonly index: number;
   readonly key: string | undefined;
   readonly type: unknown;
-  readonly reused: boolean;
-  subscribe(listener: (index: number) => void, shown?: number): () => void;
-  assign(key: string | undefined, type?: unknown, recycleItems?: boolean): string | null | undefined;
-  release(): void;
+  subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
+}
+export interface ListWindow<T = unknown> {
+  readonly slots: readonly ListSlot[];
+  readonly data: readonly T[];
+  readonly count: number;
+  readonly capacity: number;
+  readonly first: number;
+  row(slot: ListSlot): number;
+  key(index: number): string;
+  renderKey(index: number): string | null;
+  type(index: number): unknown;
 }
 export declare function defaultListKey(item: unknown, index: number): string;
 export declare function listRowKey<T>(
@@ -226,9 +234,17 @@ export declare function listRowKey<T>(
   index: number,
   recycleItems?: boolean,
 ): string;
+type PrepareListWindow = <T>(
+  data: readonly T[],
+  capacity?: number,
+  keyExtractor?: (item: T, index: number) => string,
+  recycleItems?: boolean,
+) => ListWindow<T>;
 export declare function createListSlotPool(capacity: number): {
   readonly capacity: number;
-  resize(count: number, capacity?: number): readonly ListSlot[];
+  prepare: PrepareListWindow;
+  commit(view: ListWindow): void;
+  update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   bind(slot: number, index: number): void;
   onBind(event: { slot: number; position: number }): void;

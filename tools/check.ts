@@ -502,12 +502,12 @@ const STEPS = {
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
+      'packages/octane/src/list.test.ts',
       'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
-    // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
