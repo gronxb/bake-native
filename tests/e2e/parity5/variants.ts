@@ -183,7 +183,7 @@ export const VARIANTS = {
     files: { 'src/Inline.tsrx': 'screens/Inline.tsrx', 'src/Inline.css': 'screens/Inline.css' },
     patches: INLINE_SCREEN,
   },
-  // Inline text shadows, wrapped rounded pills, dashed borders, per-side border colors, and RTL.
+  // Inline text shadows, wrapped rounded pills, per-side border colors and widths, and RTL.
   'app-inline-borders': {
     dir: 'examples/app',
     targets: ['web', 'mac', 'ios', 'android', 'windows'],

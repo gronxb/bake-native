@@ -15,9 +15,11 @@
   border-radius: 6px;
   background-color: #e6f2ff;
 }
-.inline-borders-demo .ib-dashed {
+.inline-borders-demo .ib-sides {
   padding: 2px 6px;
-  border: 1.5px dashed #c2410c;
+  border-style: solid;
+  border-width: 1px 4px 3px 2px;
+  border-color: #c2410c #7c3aed #0f766e #be185d;
   border-radius: 6px;
   background-color: #fff7ed;
 }
@@ -27,9 +29,11 @@
   border-radius: 6px;
   background-color: #eef6ff;
 }
-.inline-borders-demo .ib-wrap-dashed {
+.inline-borders-demo .ib-wrap-sides {
   padding: 2px 6px;
-  border: 1.5px dashed #7c3aed;
+  border-style: solid;
+  border-width: 1px 4px 3px 2px;
+  border-color: #7c3aed #c2410c #1d4ed8 #15803d;
   border-radius: 6px;
   background-color: #f5f3ff;
 }
