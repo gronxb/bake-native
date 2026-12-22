@@ -107,6 +107,12 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         buildLayout(layoutSource, clampLines, false)
     }
     staticLayout = sl
+    visualLines = if (styled == null && runs != null && runs.size > 1 && textDirection == 0 && textAlign != 3 && mayNeedBidi(sl.text)) {
+        val levels = BakeLevels(sl.text.toString())
+        Array(sl.lineCount) { visualRuns(levels, sl.getLineStart(it), drawnLineEnd(sl, it), runs) }
+    } else {
+        null
+    }
     layoutWidthPx = availW
     layoutDirty = false
     return sl
@@ -237,17 +243,15 @@ private fun BakeText.drawMultiLineLayout(
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
-            var end = sl.getLineEnd(i)
-            while (end > start && (src[end - 1] == '\n' || src[end - 1] == '\r')) {
-                end--
-            }
+            val end = drawnLineEnd(sl, i)
+            val visual = visualLines?.get(i)
             val lineBox = BakeTextLayoutMath.computeLineBox(i, sl.lineCount, insetTopPx, contentH, lineStep)
             val baselineY = chromiumBaseline(lineBox.top, lineBox.height, ascentPx, textH)
             val hasDecoration = (lastTextDecoration and 3) != 0
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
                 hasMixedRuns && runs != null && lastLetterSpacingPx != 0f -> {
-                    measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
+                    measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs, visual)
                 }
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 else -> {
@@ -258,7 +262,7 @@ private fun BakeText.drawMultiLineLayout(
             val lineX = lineOrigin(contentW, if (textAlign == 0) 0f else advance)
             if (hasMixedRuns && runs != null) {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
-                    drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
+                    drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs, visual)
                 }
             } else if (src.indexOf('\u200B', start).let { it in start until end }) {
                 val cleaned = src.substring(start, end).replace("\u200B", "")
@@ -336,15 +340,34 @@ private fun BakeText.lineOrigin(width: Int, advance: Float): Float =
         adjustPreApi35Tracking = Build.VERSION.SDK_INT < 35,
     )
 
+/** Where the characters of a line end, without its line break. */
+private fun drawnLineEnd(layout: StaticLayout, line: Int): Int {
+    val text = layout.text
+    val start = layout.getLineStart(line)
+    var end = layout.getLineEnd(line)
+    while (end > start && (text[end - 1] == '\n' || text[end - 1] == '\r')) end--
+    return end
+}
+
 private fun BakeText.measureMixedRunsAdvance(
     src: CharSequence,
     start: Int,
     end: Int,
     runs: List<BakeFontRun>,
+    visual: List<BakeVisualRun>?,
 ): Float {
     val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
     rp.set(paint)
     var total = 0f
+    if (visual != null) {
+        for (run in visual) {
+            val re = min(end, run.end)
+            if (re <= run.start) continue
+            rp.typeface = run.typeface
+            total += rp.getRunAdvance(src, run.start, re, run.start, re, run.rtl, re)
+        }
+        return total
+    }
     for (run in runs) {
         val rs = max(start, run.start)
         val re = min(end, run.end)
@@ -413,10 +436,19 @@ private fun BakeText.drawMixedRunsSegment(
     baselineY: Float,
     basePaint: TextPaint,
     runs: List<BakeFontRun>,
+    visual: List<BakeVisualRun>?,
 ) {
     val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
     rp.set(basePaint)
     var curX = x
+    if (visual != null) {
+        for (run in visual) {
+            rp.typeface = run.typeface
+            canvas.drawTextRun(src, run.start, run.end, run.start, run.end, curX, baselineY, run.rtl, rp)
+            curX += rp.getRunAdvance(src, run.start, run.end, run.start, run.end, run.rtl, run.end)
+        }
+        return
+    }
     for (run in runs) {
         val rs = max(start, run.start)
         val re = min(end, run.end)

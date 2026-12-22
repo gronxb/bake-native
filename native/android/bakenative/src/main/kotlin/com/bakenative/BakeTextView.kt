@@ -53,6 +53,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var underlineOffsetDp: Float = Float.NaN
     private var resolvedFamilyName: String? = null
     internal var resolvedRuns: List<BakeFontRun>? = null
+    /** Made with the layout: the runs of each line in screen order, where that is not the text's order. */
+    internal var visualLines: Array<List<BakeVisualRun>?>? = null
     internal var shadowPaint: TextPaint? = null
     internal var runPaint: TextPaint? = null
 
