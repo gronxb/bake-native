@@ -112,13 +112,17 @@ fn ellipsis_run_follows_a_block_font_change_the_span_does_not_see() {
         // With a fixed height too: that box is not laid out again for a font change alone.
         for base in ["p clamp1", "p clamp1 fixed"] {
             let (mut doc, p) = paragraph(base, "own", "several words that wrap past line one");
-            let ellipsis_run = |doc: &Doc<MockHostConfig>| {
+            let font_of = |doc: &Doc<MockHostConfig>, ellipsis: bool| {
                 let view = MockHostConfig::view_from_raw((*p).view);
-                let index = decoded_paint(doc, p).inline_texts.iter().find(|t| t.is_ellipsis).unwrap().run;
+                let texts = decoded_paint(doc, p).inline_texts;
+                let index = texts.iter().find(|t| t.is_ellipsis == ellipsis).unwrap().run;
                 let run = &doc.host.views[&view].text_runs.as_ref().unwrap().runs[index];
                 (run.font_size, run.weight, run.font_family.clone())
             };
-            assert_eq!(ellipsis_run(&doc), (16.0, 400, String::new()));
+            // The span sets size, weight and family itself, so no change below reaches it.
+            let span_font = (24.0, 700, "Span".to_owned());
+            assert_eq!(font_of(&doc, true), (16.0, 400, String::new()));
+            assert_eq!(font_of(&doc, false), span_font);
             for (class, want) in [
                 ("size", (20.0, 400, "")),
                 ("weight", (16.0, 600, "")),
@@ -127,7 +131,8 @@ fn ellipsis_run_follows_a_block_font_change_the_span_does_not_see() {
             ] {
                 doc.set_class_list(p, &format!("{base} {class}"));
                 doc.commit(300., 200.);
-                assert_eq!(ellipsis_run(&doc), (want.0, want.1, want.2.to_owned()), "{base} {class}");
+                assert_eq!(font_of(&doc, true), (want.0, want.1, want.2.to_owned()), "{base} {class}");
+                assert_eq!(font_of(&doc, false), span_font, "{base} {class}: the span's own font");
             }
         }
     }

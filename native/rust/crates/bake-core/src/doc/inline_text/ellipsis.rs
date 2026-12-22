@@ -146,6 +146,11 @@ impl LineItem {
 ///   edges included. The line is not aligned again: an end-aligned one overflows by the ellipsis.
 /// - Otherwise items are kept in order up to the first one that does not fit: text is cut at a
 ///   grapheme boundary, an atomic inline is hidden whole. Nothing after it is shown.
+///   Known limit, not a Chromium match: with a negative margin Chromium can keep the pulled-back
+///   item and draw `…` over earlier text. Measured in Chromium 159 in a 150px box: text inked to
+///   146.75, then "x" with `margin-left: -100px`, then an 80px `inline-block`. Chromium keeps the
+///   whole text and "x" (ink 109.5..116.25), and puts `…` at 116.75..133.7, over that text. Here
+///   the text is cut before the ellipsis and "x" is not shown.
 /// - Keeps at least the first grapheme or first atomic inline on the line (clipped, never hidden).
 /// - Non-atomic inline boxes keep their size; `text-overflow` only clips them where the block
 ///   clips its overflow (`boxes::clip_to_overflow_edge`).
