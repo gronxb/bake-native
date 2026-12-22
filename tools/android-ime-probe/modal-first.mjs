@@ -27,7 +27,9 @@ if (mode === 'place') {
       .filter(({ m }) => m);
     console.log('Page as it draws itself:');
     for (const { m } of draws.filter(({ m }) => m[1] === 'page')) console.log(`  ${m[3]} ms, draw ${m[2]}: ${m[4]}`);
-    const modal = draws.filter(({ i, m }) => m[1] !== 'page' && i < typing);
+    // Other windows are drawn too, so a first frame is only compared with later ones of the same window.
+    const others = draws.filter(({ i, m }) => m[1] !== 'page' && i < typing);
+    const modal = others.filter(({ m }) => m[1] === others.at(-1).m[1]);
     if (typing < 0 || !modal.length || lines.some((line) => /FATAL|Exception/.test(line))) {
       failed = true;
       console.log('FAIL: no modal window was drawn, or the app crashed.');
@@ -36,11 +38,11 @@ if (mode === 'place') {
     // Every time below counts from the modal's first frame, on the clock of the log.
     const since = (i) => times[i] - times[modal[0].i];
     console.log('Modal, before anything is typed:');
-    for (const { i, m } of modal) console.log(`  ${m[1]} ${since(i)} ms, draw ${m[2]}: ${m[4]}`);
+    for (const { i, m } of others) console.log(`  ${m[1]} ${since(i)} ms, draw ${m[2]}: ${m[4]}`);
     const [first, last] = [modal[0].m, modal.at(-1).m];
     if (first[2] !== '1') console.log('  The first draw of this window was missed.');
     console.log(
-      `DRAWN: the first frame ${first[4] === last[4] ? 'is already the final one' : 'is NOT the final one'}.`,
+      `DRAWN: the first frame of ${first[1]} ${first[4] === last[4] ? 'is already the final one' : 'is NOT the final one'}.`,
     );
     const told = (from, to) =>
       lines

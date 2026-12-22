@@ -1,36 +1,179 @@
 // For film.sh.
-//   film.mjs <span ms> <scale>              stdin: one pts_time:<s> for each picture that differs from the one before.
-//                                           Prints the time of each picture after the first change, as at normal speed.
-//   film.mjs covered|gap <file> <first> <last>  for how many ms the pictures <first> to <last> were on the screen:
-//                                           the keyboard covers the field, or there is empty space where it was.
+//   places <name>    stdin: a uiautomator dump. "left top right bottom" of the label, then of the text field with that name
+//   measure <film> <title> <keyboard's bottom> <label before> <field before> <label after> <field after>
+//                    one line for each picture, then a line of JSON with the results
+//   table <label> <file>   the results of all runs
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
-if (process.argv[2] === 'covered' || process.argv[2] === 'gap') {
-  const [file, first, last] = [process.argv[3], Number(process.argv[4]), Number(process.argv[5])];
-  const at = new Map(
-    [...readFileSync(file, 'utf8').matchAll(/(\d+): (\d+) ms/g)].map((m) => [Number(m[1]), Number(m[2])]),
+const [mode, ...rest] = process.argv.slice(2);
+
+function places(name) {
+  const attribute = (node, key) => new RegExp(` ${key}="([^"]*)"`).exec(node)?.[1] ?? '';
+  const named = (readFileSync(0, 'utf8').match(/<node [^>]*>/g) ?? []).filter(
+    (node) =>
+      ['text', 'content-desc', 'hint'].some((key) => attribute(node, key) === name) ||
+      attribute(node, 'resource-id').endsWith(`field-${name.toLowerCase()}`),
   );
-  if (!(first <= last) || ![first, last, last + 1].every((picture) => at.has(picture))) {
-    console.log(`FAIL: ${file} needs the pictures ${first} to ${last + 1}, the first one in which it is over`);
-    process.exit(1);
+  const isField = (node) => attribute(node, 'class') === 'android.widget.EditText';
+  const found = [named.find((node) => !isField(node)), named.find(isField)];
+  if (found.every(Boolean)) {
+    console.log(found.map((node) => attribute(node, 'bounds').match(/\d+/g).join(' ')).join(' '));
   }
-  // A picture stays on the screen until the next one.
-  console.log(
-    `${file}: ${process.argv[2]} for ${at.get(last + 1) - at.get(first)} ms, from ${at.get(first)} to ${at.get(last + 1)} ms`,
-  );
-  process.exit();
 }
 
-const [span, scale] = process.argv.slice(2).map(Number);
-const times = (readFileSync(0, 'utf8').match(/[0-9.]+(?=\s|$)/g) ?? []).map((s) => Number(s) * 1000);
-// Picture 1 is the still page before the input.
-const start = times[1];
-if (start === undefined) {
-  console.log('FAIL: nothing moved in the film');
-  process.exitCode = 1;
-} else {
-  const shown = times.slice(1).filter((time) => time - start <= span);
-  console.log(
-    `picture 1: before. ${shown.map((time, i) => `${i + 2}: ${Math.round((time - start) / scale)} ms`).join(', ')}`,
+/** The pictures of the film as gray pixels: a strip at the left edge, where the page is empty, then the column with the label. */
+function pictures(film, left, width) {
+  const filter = `format=gray,split[a][b];[a]crop=${STRIP}:ih:4:0[strip];[b]crop=${width}:ih:${left}:0[label];[strip][label]hstack,showinfo`;
+  const { stdout, stderr, status } = spawnSync(
+    'ffmpeg',
+    [
+      '-nostdin',
+      '-i',
+      film,
+      '-filter_complex',
+      filter,
+      '-fps_mode',
+      'passthrough',
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      '-',
+    ],
+    { maxBuffer: 1 << 30 },
   );
+  if (status !== 0) throw new Error(`ffmpeg: ${String(stderr).slice(-500)}`);
+  const times = [...String(stderr).matchAll(/ pts_time:\s*([0-9.]+)/g)].map((m) => Number(m[1]) * 1000);
+  return { times, bytes: stdout, size: stdout.length / times.length };
 }
+
+const STRIP = 8;
+/** The page and its toolbar are lighter, the keyboard is darker even when it is half faded in. */
+const DARK = 215;
+
+function measure(film, title, bottomOfKeyboard, ...boxes) {
+  const [left, top, right, bottom, , fieldTop, , fieldBottom, , endTop] = boxes.map(Number);
+  const width = Math.min(right - left, 200);
+  const height = bottom - top;
+  const { times, bytes, size } = pictures(film, left, width);
+  const row = STRIP + width;
+  const rows = size / row;
+  if (!Number.isInteger(rows) || times.length < 3)
+    throw new Error(`${film}: ${times.length} pictures of ${size} bytes`);
+
+  // The label's letters and what is around them: letters alone would also be found inside the dark keyboard.
+  const letters = [];
+  const around = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x += 2) {
+      const at = (top + y) * row + STRIP + x;
+      (bytes[at] < 170 ? letters : around).push(at);
+    }
+  }
+  if (letters.length < 30) throw new Error(`${film}: the label is not at ${left},${top} in the first picture`);
+  const difference = (points, offset) => {
+    let sum = 0;
+    for (const at of points) sum += Math.abs(bytes[at + offset] - bytes[at]);
+    return sum / points.length;
+  };
+  const from = Math.max(0, Math.min(top, endTop) - 12);
+  const to = Math.min(rows - height, Math.max(top, endTop) + 12);
+  const labelIn = (picture) => {
+    let best = 50;
+    let found = null;
+    for (let y = from; y <= to; y++) {
+      const offset = picture * size + (y - top) * row;
+      const error = Math.max(difference(letters, offset), difference(around, offset));
+      if (error < best) [best, found] = [error, y];
+    }
+    return found;
+  };
+  /** The keyboard's top edge, or null when it is not there. */
+  const keyboardIn = (picture) => {
+    let edge = null;
+    for (let y = Number(bottomOfKeyboard) - 6; y >= 0; y--) {
+      let sum = 0;
+      for (let x = 0; x < STRIP; x++) sum += bytes[picture * size + y * row + x];
+      if (sum / STRIP >= DARK) break;
+      edge = y;
+    }
+    return edge;
+  };
+
+  const seen = times.map((time, i) => ({ time, label: labelIn(i), keyboard: keyboardIn(i) }));
+  const travel = Math.abs(endTop - top);
+  const result = { title, travel, covered: 0, worst: 0, step: 0, stepMs: 0, unseen: 0, behind: 0, moves: 0, after: 0 };
+  let last = seen[0];
+  let lastIndex = 0;
+  let restAt = 0;
+  let goneAt = 0;
+  console.log(`== ${title}`);
+  seen.forEach((now, i) => {
+    const fieldEnd = now.label === null ? null : now.label + fieldBottom - top;
+    // A label that is not found is behind the keyboard, and so is the field below it.
+    if (now.label === null && now.keyboard === null)
+      throw new Error(`${film}: picture ${i + 1} has no label and no keyboard`);
+    const hidden =
+      now.keyboard === null ? 0 : fieldEnd === null ? fieldBottom - fieldTop : Math.max(0, fieldEnd - now.keyboard);
+    // A picture stays on the screen until the next one. One pixel is the edge's blur.
+    if (hidden > 1) result.covered += (times[i + 1] ?? now.time) - now.time;
+    if (hidden > 1) result.worst = Math.max(result.worst, Math.min(hidden, fieldBottom - fieldTop));
+    if (now.label === null) result.unseen++;
+    else {
+      const step = Math.abs(now.label - last.label);
+      if (step > 0) {
+        result.moves++;
+        restAt = now.time;
+      }
+      // Only from one picture to the next. What it moves while the keyboard hides the label is not a step anybody sees.
+      if (i - lastIndex > 1) result.behind = Math.max(result.behind, step);
+      else if (step > result.step) Object.assign(result, { step, stepMs: now.time - last.time });
+      [last, lastIndex] = [now, i];
+    }
+    if (i && now.keyboard === null && seen[i - 1].keyboard !== null) goneAt = now.time;
+    console.log(
+      `${Math.round(now.time)} ms: field ${fieldEnd === null ? 'not seen' : `ends at ${fieldEnd}`}, keyboard ${now.keyboard === null ? 'not there' : `from ${now.keyboard}`}${hidden > 1 ? `, covers ${hidden} px` : ''}`,
+    );
+  });
+  if (goneAt) result.after = Math.max(0, restAt - goneAt);
+  // The film has to agree with what the accessibility tree says before and after it, and it has to show the keyboard.
+  const isOpen = seen.map(({ keyboard }) => keyboard !== null);
+  if (Math.abs(last.label - endTop) > 2) throw new Error(`${film}: the label ends at ${last.label}, not at ${endTop}`);
+  if (isOpen[0] === isOpen.at(-1))
+    throw new Error(`${film}: the keyboard does not ${isOpen[0] ? 'close' : 'open'} in it`);
+  console.log(JSON.stringify(result));
+}
+
+function table(label, file) {
+  const runs = readFileSync(file, 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('{'))
+    .map((line) => JSON.parse(line));
+  console.log(
+    '| Movement | Run | Field covered | At most covered | Largest step | Pictures of the movement | Field moves on after the keyboard is gone |\n| --- | --- | --- | --- | --- | --- | --- |',
+  );
+  const middle = (list) => list.toSorted((a, b) => a - b)[list.length >> 1];
+  const percent = (r) => (r.travel ? Math.round((r.step / r.travel) * 100) : 0);
+  for (const way of ['open', 'close']) {
+    const own = runs.filter((r) => r.title.startsWith(way));
+    for (const r of own) {
+      console.log(
+        `| ${label}, ${r.title.replace(' ', ' | ')} | ${Math.round(r.covered)} ms | ${r.worst} px | ${r.step} of ${r.travel} px (${percent(r)} %), ${Math.round(r.stepMs)} ms after the picture before | ${r.moves}${r.unseen ? `, ${r.unseen} with the label behind the keyboard (${r.behind} px)` : ''} | ${Math.round(r.after)} ms |`,
+      );
+    }
+    const covered = own.map((r) => Math.round(r.covered));
+    const steps = own.map(percent);
+    console.log(
+      `| **${label}, ${way}** | median (all) | **${middle(covered)} ms** (${Math.min(...covered)} to ${Math.max(...covered)}) | | **${middle(steps)} %** (${Math.min(...steps)} to ${Math.max(...steps)}) | | |`,
+    );
+  }
+  if (runs.some((r) => r.travel < 20)) {
+    console.log('FAIL: the field did not have to move in one of the runs. The table proves nothing.');
+    process.exitCode = 1;
+  }
+}
+
+if (mode === 'places') places(rest[0]);
+else if (mode === 'measure') measure(...rest);
+else table(...rest);

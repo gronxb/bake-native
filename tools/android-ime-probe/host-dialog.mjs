@@ -1,4 +1,6 @@
 // host-dialog.mjs <log> <shown>: one row per step of host-dialog.sh. `move` events are only counted.
+// A `did…` without a `will…` before it is one event of the host. The page's handler gets it as a start and an end
+// (keyboardPhaseListener), so a start with the state `did…` is not listed.
 import { readFileSync } from 'node:fs';
 
 const [log, shown] = process.argv.slice(2).map((file) => readFileSync(file, 'utf8').split(/\r?\n/));
@@ -13,7 +15,8 @@ for (const line of log) {
   if (!step) continue;
   const event = /\[JS\] KB (\w+) (\w+) height=(\d+) visible=(\w+)/.exec(line);
   if (event?.[1] === 'move') step.moves++;
-  else if (event) step.events.push(`${event[2]} ${event[3]}${event[4] === 'true' ? '' : ' (not visible)'}`);
+  else if (event && !(event[1] === 'start' && event[2].startsWith('did')))
+    step.events.push(`${event[2]} ${event[3]}${event[4] === 'true' ? '' : ' (not visible)'}`);
   if (line.startsWith('page window focus=')) step.focus.push(line.slice(18));
   if (line.startsWith('settled ')) step.settled = line.slice(8);
 }
