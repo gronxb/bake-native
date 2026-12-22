@@ -35,7 +35,9 @@ const strict = argv.includes('--strict');
 
 const target = process.platform === 'win32' ? 'windows' : 'mac';
 const exeName = process.platform === 'win32' ? 'bake_gpui_check.exe' : 'bake_gpui_check';
-const targetDir = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(repo, 'native/rust/target');
+const targetDir = process.env.CARGO_TARGET_DIR
+  ? resolve(process.env.CARGO_TARGET_DIR)
+  : join(repo, 'native/rust/target');
 const checkBinCandidates = [
   join(out, 'windows-host', exeName),
   join(targetDir, 'release', exeName),
@@ -120,10 +122,9 @@ async function main() {
           : null;
       if (baked) args.push('--baked', baked);
 
-      const dllDirs = [
-        join(out, 'windows-host'),
-        join(repo, 'native/hermes/artifacts/windows/x64'),
-      ].filter((d) => existsSync(d));
+      const dllDirs = [join(out, 'windows-host'), join(repo, 'native/hermes/artifacts/windows/x64')].filter((d) =>
+        existsSync(d),
+      );
       const env = {
         ...process.env,
         PATH: [...dllDirs, process.env.PATH ?? ''].join(process.platform === 'win32' ? ';' : ':'),
@@ -158,7 +159,7 @@ async function main() {
         browser,
       });
 
-      const tr = compareTrees(nativeTree, web, { scale: 1, fonts: v.fonts });
+      const tr = compareTrees(nativeTree, web, { scale: 1, fonts: v.fonts, platform: target });
       const structureFailures = describe(tr);
 
       let a11yDiffOps: any[] = [];

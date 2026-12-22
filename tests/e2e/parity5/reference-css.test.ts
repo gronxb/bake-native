@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { REFERENCE_CSS, WEB_PLATFORM_CSS, referenceCSS } from './cell.ts';
+import { REFERENCE_CSS, WEB_PLATFORM_CSS, referenceCSS, webPlatformCSS } from './cell.ts';
 import { savedCell } from './rejudge.ts';
 import { CHROMIUM_ARGS, chromiumArgs } from './web.ts';
 
@@ -56,13 +56,29 @@ test('non-iOS captures still support optional fontScale', () => {
   );
 });
 
+test('desktop GPUI keeps Chromium web header visible while iOS and Android hide OS-drawn bars', () => {
+  for (const platform of ['mac', 'macos', 'windows']) {
+    assert.equal(webPlatformCSS(platform, 'header'), null, `${platform} must show Chromium header`);
+    assert.equal(webPlatformCSS(platform, 'tabBar'), null, `${platform} must show Chromium tabBar`);
+    assert.equal(referenceCSS(platform, {}, 'header'), '');
+  }
+  assert.equal(webPlatformCSS('ios', 'header'), WEB_PLATFORM_CSS.header);
+  assert.equal(webPlatformCSS('ios', 'tabBar'), WEB_PLATFORM_CSS.tabBar);
+  assert.equal(webPlatformCSS('android', 'header'), WEB_PLATFORM_CSS.header);
+  assert.equal(webPlatformCSS('android', 'tabBar'), WEB_PLATFORM_CSS.tabBar);
+  assert.equal(referenceCSS('android', {}, 'header'), [WEB_PLATFORM_CSS.header, REFERENCE_CSS.android].join('\n'));
+});
+
 test('Chromium reference disables partial rasterization at every device scale', () => {
   assert.ok(CHROMIUM_ARGS.includes('--disable-partial-raster'));
   for (const scale of [1, 2, 3]) {
     const args = chromiumArgs(scale);
     assert.ok(args.includes('--disable-partial-raster'), `missing --disable-partial-raster at ${scale}x`);
     if (scale === 1) {
-      assert.equal(args.some((a) => a.startsWith('--force-device-scale-factor=')), false);
+      assert.equal(
+        args.some((a) => a.startsWith('--force-device-scale-factor=')),
+        false,
+      );
     } else {
       assert.ok(args.includes(`--force-device-scale-factor=${scale}`));
     }

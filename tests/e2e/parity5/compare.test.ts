@@ -6,11 +6,17 @@ import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { caughtBy, paintTree } from './cell.ts';
 import {
+  compareFlicker,
   comparePixelsAttributed,
   compareTrees,
+  controlShift,
+  FLICKER_TOLERANCES,
   PIXEL_TOLERANCES,
   PLATFORM_ROLES,
   platformMasks,
+  platformRolesFor,
+  SCROLL_EDGE_PT,
+  scrollEdgeMask,
   TEXT_AA,
   textAA,
 } from './compare.ts';
@@ -451,6 +457,459 @@ test('calibration 4: fully masked cell fails closed unless platformUI is swiftUI
     );
     assert.equal(swiftUI.ok, true);
     assert.equal(swiftUI.fullyMasked, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 1: clipped iOS UIView visibleRect (#392) and hidden/off-window views fail compareTrees', () => {
+  const web = {
+    document: [390, 844],
+    nodes: [
+      { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, 390, 844] },
+      { path: '0/0', tag: 'div', sel: 'div.ov-menu', rect: [40, 241, 200, 66] },
+    ],
+  };
+
+  // Menu layout box matches Chromium, but a clipsToBounds ancestor clipped its real visibleRect to 2px.
+  const clippedNative = {
+    document: [390, 844],
+    nodes: [
+      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844], visibleRect: [0, 0, 390, 844] },
+      {
+        path: '0/0',
+        tag: 'bake-container',
+        role: 'box',
+        rect: [40, 241, 200, 66],
+        visibleRect: [40, 241, 200, 2],
+        clipped: true,
+      },
+    ],
+  };
+  const clippedResult = compareTrees(clippedNative, web);
+  assert.equal(clippedResult.ok, false);
+  assert.equal(clippedResult.rects.length, 1);
+  assert.equal(clippedResult.rects[0].path, '0/0');
+  assert.equal(clippedResult.rects[0].clipped, true);
+  assert.deepEqual(clippedResult.rects[0].props, ['visibleHeight']);
+
+  // Unclipped real view passes.
+  const healthyNative = {
+    document: [390, 844],
+    nodes: [
+      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844], visibleRect: [0, 0, 390, 844] },
+      { path: '0/0', tag: 'bake-container', role: 'box', rect: [40, 241, 200, 66], visibleRect: [40, 241, 200, 66] },
+    ],
+  };
+  assert.equal(compareTrees(healthyNative, web).ok, true);
+
+  // Hidden / unattached UIView zeroed by iOS layout dump fails compareTrees.
+  const hiddenNative = {
+    document: [390, 844],
+    nodes: [
+      { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, 390, 844] },
+      { path: '0/0', tag: 'bake-container', role: 'box', rect: [0, 0, 0, 0], isHidden: true, onScreen: false },
+    ],
+  };
+  assert.equal(compareTrees(hiddenNative, web).ok, false);
+});
+
+test('PR B calibration 2: textAA cut nodes require native ink and never forgive missing text', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-cut-'));
+  try {
+    const w = 72;
+    const h = 32;
+    const bg: [number, number, number] = [244, 245, 247];
+    const ink: [number, number, number] = [28, 32, 39];
+    const rect = [6, 26, 40, 16]; // 6 of 16 px on screen -> cut by bottom viewport edge
+    const strokes: [number, number, number, number][] = [
+      [9, 28, 3, 10],
+      [15, 28, 6, 3],
+      [25, 28, 3, 10],
+      [31, 28, 8, 3],
+    ];
+    const render = (name: string, drawText: boolean, tint: [number, number, number] = ink) => {
+      const p = join(dir, `${name}.png`);
+      writeRgbPng(p, w, h, bg, drawText ? strokes.map((s) => ({ rect: s, color: tint })) : []);
+      return p;
+    };
+    const webPng = render('web', true);
+    const noTextPng = render('notext', false);
+    const missingNativePng = render('missing-native', false);
+    const presentNativePng = render('present-native', true, [38, 42, 49]);
+
+    const tree = { document: [w, 60], nodes: [{ path: '0', tag: 'p', role: 'text', rect }] };
+    const web = {
+      document: [w, 60],
+      nodes: [
+        { path: '0', tag: 'p', sel: 'p.pill', rect, text: '-14.43%', color: '#1c2027ff', smoothing: 'antialiased' },
+      ],
+    };
+
+    // Missing/invisible text on native must NOT be forgiven as textAA.
+    const missingAA = textAA(missingNativePng, webPng, noTextPng, 1, tree, web, TEXT_AA.mac);
+    assert.equal(missingAA.nodes.length, 1);
+    assert.equal(missingAA.nodes[0].cut, true);
+    assert.equal(missingAA.nodes[0].ok, false);
+    assert.equal(missingAA.failures.length, 1);
+    assert.match(missingAA.failures[0].why[0], /cut text missing ink/);
+    const missingPx = comparePixelsAttributed(
+      missingNativePng,
+      webPng,
+      join(dir, 'diff-missing.png'),
+      1,
+      tree,
+      web,
+      [],
+      PIXEL_TOLERANCES,
+      missingAA,
+    );
+    assert.equal(missingPx.ok, false);
+    assert.ok(missingPx.diffPixels > 0);
+
+    // Real cut glyphs drawn on native still pass textAA.
+    const presentAA = textAA(presentNativePng, webPng, noTextPng, 1, tree, web, TEXT_AA.mac);
+    assert.equal(presentAA.nodes[0].cut, true);
+    assert.equal(presentAA.nodes[0].ok, true);
+    assert.equal(presentAA.failures.length, 0);
+    assert.ok(presentAA.nodes[0].nativeInk > 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 3: scrollEdgeMask is strictly iOS 26+ and tightened to measured 4 pt height', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-scroll-edge-'));
+  try {
+    assert.equal(SCROLL_EDGE_PT, 4);
+    const barDump = (os: string | undefined, extra: Record<string, unknown> = {}) => ({
+      ...(os !== undefined ? { os } : {}),
+      navigationBar: { frame: [0, 62, 402, 54] },
+      viewportInWindow: [0, 116, 402, 724],
+      contentOffset: [0, 126],
+      ...extra,
+    });
+
+    // Strictly iOS 26+ only.
+    assert.deepEqual(scrollEdgeMask(barDump('26.4'), [0, 126], 402, 'ios'), [
+      { id: 'scroll edge effect', rect: [0, 126, 402, 4] },
+    ]);
+    assert.equal(scrollEdgeMask(barDump('26.0'), [0, 126], 402, 'ios').length, 1);
+    assert.deepEqual(scrollEdgeMask(barDump('18.5'), [0, 126], 402, 'ios'), []);
+    assert.deepEqual(scrollEdgeMask(barDump('25.9'), [0, 126], 402, 'ios'), []);
+    assert.deepEqual(scrollEdgeMask(barDump(undefined), [0, 126], 402, 'ios'), []);
+    for (const platform of ['android', 'mac', 'windows', 'web']) {
+      assert.deepEqual(scrollEdgeMask(barDump('26.4'), [0, 126], 402, platform), [], `${platform} must not mask`);
+    }
+
+    // Content at y = 10..24 pt (previously hidden under old 30 pt mask) is NOT masked and fails pixels.
+    const w = 128;
+    const h = 128;
+    const webPng = join(dir, 'web.png');
+    const shadeOnlyPng = join(dir, 'shade-only.png');
+    const defectAt12Png = join(dir, 'defect-at-12.png');
+    writeRgbPng(webPng, w, h, [245, 245, 245]);
+    // 15/255 scroll-edge shade strictly inside 0..4 pt passes on iOS 26.4.
+    writeRgbPng(shadeOnlyPng, w, h, [245, 245, 245], [{ rect: [0, 0, w, 4], color: [230, 230, 230] }]);
+    // Real content defect at y = 10..24 pt (inside old 30 pt band, outside tightened 4 pt band) MUST FAIL.
+    writeRgbPng(defectAt12Png, w, h, [245, 245, 245], [{ rect: [16, 10, 48, 14], color: [220, 38, 38] }]);
+
+    const dump = barDump('26.4');
+    const web = {
+      document: [w, 254],
+      scroll: [0, 126],
+      nodes: [{ path: '0', tag: 'div', sel: 'div', rect: [0, 0, w, 254] }],
+    };
+    const masks = scrollEdgeMask(dump, web.scroll, w, 'ios');
+
+    const shadeRes = comparePixelsAttributed(shadeOnlyPng, webPng, join(dir, 'diff-shade.png'), 1, web, web, masks);
+    assert.equal(shadeRes.ok, true);
+
+    const defectRes = comparePixelsAttributed(defectAt12Png, webPng, join(dir, 'diff-defect.png'), 1, web, web, masks);
+    assert.equal(defectRes.ok, false);
+    assert.ok(defectRes.diffPixels >= 48 * 14);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 4: mostly-masked tiles cannot hide real defects in their unmasked sliver', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-masked-tile-'));
+  try {
+    // 320x320 viewport so a 96 px defect stays under global maxDiffRatio (96 / 101472 < 0.001)
+    // and can ONLY be caught by the per-tile check on the mostly-masked tile.
+    const w = 320;
+    const h = 320;
+    const webPng = join(dir, 'web.png');
+    const brokenSliverPng = join(dir, 'broken-sliver.png');
+    const strayPixelPng = join(dir, 'stray-pixel.png');
+    writeRgbPng(webPng, w, h, [250, 250, 250]);
+    // Mask covers rows y = 0..26 (with +2 px dilation -> y = 0..28, leaving 3 rows * 32 = 96 px unmasked in tile 0,0).
+    const masks = [{ id: 'control 0/0', rect: [0, 0, 32, 26] }];
+    // Fill the unmasked 3x32 = 96 px sliver (y = 29..31, x = 0..31) with a red defect (mirrors app-a11y-dark).
+    writeRgbPng(brokenSliverPng, w, h, [250, 250, 250], [{ rect: [0, 29, 32, 3], color: [220, 38, 38] }]);
+    // Single stray pixel in the same sliver stays below 4% floor (1 / 96 = 1.04% <= 4%).
+    writeRgbPng(strayPixelPng, w, h, [250, 250, 250], [{ rect: [10, 30, 1, 1], color: [220, 38, 38] }]);
+
+    const tree = { document: [w, h], nodes: [{ path: '0', tag: 'div', sel: 'div', rect: [0, 0, w, h] }] };
+
+    const broken = comparePixelsAttributed(
+      brokenSliverPng,
+      webPng,
+      join(dir, 'diff-broken.png'),
+      1,
+      tree,
+      tree,
+      masks,
+      PIXEL_TOLERANCES,
+    );
+    assert.ok(broken.diffRatio <= PIXEL_TOLERANCES.maxDiffRatio, 'global diff stays under 0.1%');
+    assert.equal(broken.ok, false, 'mostly-masked tile defect must fail per-tile limit');
+    assert.ok(broken.worstTile.ratio > PIXEL_TOLERANCES.maxTileDiffRatio);
+
+    const stray = comparePixelsAttributed(
+      strayPixelPng,
+      webPng,
+      join(dir, 'diff-stray.png'),
+      1,
+      tree,
+      tree,
+      masks,
+      PIXEL_TOLERANCES,
+    );
+    assert.equal(stray.ok, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 5: compareFlicker fails localized tile flicker below the global diffRatio ceiling', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-flicker-'));
+  try {
+    // 640x640 = 409,600 px -> global maxDiffRatio (0.0001) allows up to 40 px globally.
+    // A localized 6x6 = 36 px flicker in one 32x32 tile (3.52% of the tile) passed under old
+    // maxTileDiffRatio = 1, but must fail under the tightened FLICKER_TOLERANCES.maxTileDiffRatio.
+    assert.equal(FLICKER_TOLERANCES.maxTileDiffRatio, 0.004);
+    const w = 640;
+    const h = 640;
+    const snapPng = join(dir, 'snap.png');
+    const flickeredPng = join(dir, 'flickered.png');
+    const cleanPng = join(dir, 'clean.png');
+    writeRgbPng(snapPng, w, h, [248, 250, 252]);
+    writeRgbPng(cleanPng, w, h, [248, 250, 252]);
+    writeRgbPng(flickeredPng, w, h, [248, 250, 252], [{ rect: [70, 70, 6, 6], color: [37, 99, 235] }]);
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.app', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'div', sel: 'div.appbar', rect: [64, 64, 64, 32] },
+      ],
+    };
+
+    const bad = compareFlicker(snapPng, flickeredPng, join(dir, 'diff-bad.png'), 1, web);
+    assert.equal(bad.diffPixels, 36);
+    assert.ok(bad.diffRatio <= FLICKER_TOLERANCES.maxDiffRatio, 'global diffRatio stays within 0.01%');
+    assert.equal(bad.ok, false, 'localized tile flicker must fail tightened flicker tile limit');
+    assert.ok(bad.worstTile.ratio > FLICKER_TOLERANCES.maxTileDiffRatio);
+
+    const good = compareFlicker(snapPng, cleanPng, join(dir, 'diff-good.png'), 1, web);
+    assert.equal(good.ok, true);
+    assert.equal(good.diffPixels, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 6: controlShift reports copied height and fails closed when copied band holds content', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-controlshift-'));
+  try {
+    const w = 60;
+    const h = 60;
+    const bg: [number, number, number] = [250, 250, 250];
+    const blue: [number, number, number] = [48, 96, 192];
+    const webCtl: [number, number, number, number] = [5, 5, 20, 10];
+    const natCtl: [number, number, number, number] = [5, 5, 20, 16];
+    const webBox: [number, number, number, number] = [5, 20, 30, 10];
+    const natBox: [number, number, number, number] = [5, 26, 30, 10];
+
+    const node = (path: string, rect: [number, number, number, number], role = 'box') => ({
+      path,
+      tag: 'div',
+      role,
+      rect,
+    });
+    const web = { document: [w, h], nodes: [node('0', [0, 0, w, h]), node('0/0', webCtl), node('0/1', webBox)] };
+    const native = {
+      document: [w, h + 6],
+      nodes: [node('0', [0, 0, w, h + 6]), node('0/0', natCtl, 'control'), node('0/1', natBox)],
+    };
+    const tr = {
+      ok: true,
+      rects: [
+        { path: '0/0', platform: true, native: natCtl, web: webCtl },
+        { path: '0/1', byPlatformControl: true, native: natBox, web: webBox },
+      ],
+    };
+
+    const natPng = join(dir, 'native.png');
+    writeRgbPng(natPng, w, h, bg, [
+      { rect: natCtl, color: [120, 120, 120] },
+      { rect: natBox, color: blue },
+    ]);
+
+    // Case A: bottom 6 px band pushed off native capture is empty background padding -> passes and reports copiedHeight = 6.
+    const emptyWebPng = join(dir, 'web-empty-bottom.png');
+    writeRgbPng(emptyWebPng, w, h, bg, [
+      { rect: webCtl, color: [200, 200, 200] },
+      { rect: webBox, color: blue },
+    ]);
+    const okShift = controlShift(natPng, native, web, tr, 1, join(dir, 'aligned-ok.png'), emptyWebPng);
+    assert.ok(okShift);
+    assert.equal(okShift.ok, true);
+    assert.equal(okShift.copiedHeight, 6);
+    assert.equal(okShift.copiedPixels, 6 * w);
+    assert.equal(okShift.copiedContentPixels, 0);
+    assert.deepEqual(okShift.copiedBand, [54, 60]);
+    const okPx = comparePixelsAttributed(
+      okShift.png,
+      emptyWebPng,
+      join(dir, 'diff-ok.png'),
+      1,
+      okShift.tree,
+      web,
+      platformMasks(okShift.tree, okShift.masks),
+    );
+    assert.equal(okPx.ok, true);
+
+    // Case B: bottom 6 px copied band holds real content (blue footer bar) -> MUST FAIL CLOSED.
+    const contentWebPng = join(dir, 'web-content-bottom.png');
+    writeRgbPng(contentWebPng, w, h, bg, [
+      { rect: webCtl, color: [200, 200, 200] },
+      { rect: webBox, color: blue },
+      { rect: [5, 55, 30, 4], color: blue },
+    ]);
+    const badShift = controlShift(natPng, native, web, tr, 1, join(dir, 'aligned-bad.png'), contentWebPng);
+    assert.ok(badShift);
+    assert.equal(badShift.copiedHeight, 6);
+    assert.equal(badShift.copiedContentPixels, 30 * 4);
+    assert.equal(badShift.ok, false);
+    assert.match(badShift.reason ?? '', /6 CSS px/);
+    assert.match(badShift.reason ?? '', /120 non-background content/);
+    const badPx = comparePixelsAttributed(
+      badShift.png,
+      contentWebPng,
+      join(dir, 'diff-bad.png'),
+      1,
+      badShift.tree,
+      web,
+      platformMasks(badShift.tree, badShift.masks),
+    );
+    assert.equal(badPx.ok, false, 'controlShift must not forge Chromium content pixels into aligned native PNG');
+    assert.ok(badPx.diffPixels >= 30 * 4);
+
+    // Case C: solid full-bleed colored footer filling 100% of the copied 6 px band -> ALSO FAILS CLOSED.
+    const solidFooterWebPng = join(dir, 'web-solid-footer.png');
+    writeRgbPng(solidFooterWebPng, w, h, bg, [
+      { rect: webCtl, color: [200, 200, 200] },
+      { rect: webBox, color: blue },
+      { rect: [0, 54, w, 6], color: [30, 41, 59] },
+    ]);
+    const solidShift = controlShift(natPng, native, web, tr, 1, join(dir, 'aligned-solid.png'), solidFooterWebPng);
+    assert.ok(solidShift);
+    assert.equal(solidShift.copiedHeight, 6);
+    assert.equal(solidShift.copiedContentPixels, w * 6);
+    assert.equal(solidShift.ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 8: header role is masked only on iOS and Android, and compared on macOS and Windows GPUI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-header-role-'));
+  try {
+    assert.equal(PLATFORM_ROLES.has('header'), false);
+    assert.equal(platformRolesFor('macos').has('header'), false);
+    assert.equal(platformRolesFor('mac').has('header'), false);
+    assert.equal(platformRolesFor('windows').has('header'), false);
+    assert.equal(platformRolesFor('ios').has('header'), true);
+    assert.equal(platformRolesFor('android').has('header'), true);
+
+    const w = 128;
+    const h = 128;
+    const headerRect: [number, number, number, number] = [0, 0, w, 48];
+    const webPng = join(dir, 'web.png');
+    const brokenHeaderPng = join(dir, 'broken-header.png');
+    writeRgbPng(webPng, w, h, [248, 250, 252], [{ rect: headerRect, color: [15, 23, 42] }]);
+    // Defect inside the header bar (red stripe) while body below matches Chromium identically.
+    writeRgbPng(
+      brokenHeaderPng,
+      w,
+      h,
+      [248, 250, 252],
+      [
+        { rect: headerRect, color: [15, 23, 42] },
+        { rect: [16, 12, 64, 24], color: [220, 38, 38] },
+      ],
+    );
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'header', sel: 'header.bar', rect: headerRect, background: '#0f172aff' },
+      ],
+    };
+    const native = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'bake-header', role: 'header', rect: headerRect, background: '#dc2626ff' },
+      ],
+    };
+
+    // On macOS and Windows (GPUI chrome.rs), header is NOT masked: both pixels and paint fail.
+    for (const platform of ['macos', 'mac', 'windows']) {
+      const masks = platformMasks(native, [], platform);
+      assert.deepEqual(masks, [], `${platform} must not mask header nodes`);
+      const px = comparePixelsAttributed(
+        brokenHeaderPng,
+        webPng,
+        join(dir, `diff-${platform}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, false, `${platform} must fail on a pixel defect inside the header`);
+      assert.ok(px.diffPixels >= 64 * 24);
+      assert.ok(px.nodesHit.some((n: { path: string }) => n.path === '0/0'));
+
+      const tr = compareTrees(native, web, { platform });
+      assert.equal(tr.ok, false, `${platform} must compare header paint/geometry against Chromium`);
+      assert.ok(
+        tr.paint.some((p: { path: string; prop: string }) => p.path === '0/0' && p.prop === 'background-color'),
+      );
+    }
+
+    // On iOS and Android (OS-drawn bars), header stays masked as platform UI.
+    for (const platform of ['ios', 'android']) {
+      const masks = platformMasks(native, [], platform);
+      assert.equal(masks.length, 1, `${platform} must mask OS-drawn header bar`);
+      assert.equal(masks[0].id, 'header 0/0');
+      const px = comparePixelsAttributed(
+        brokenHeaderPng,
+        webPng,
+        join(dir, `diff-${platform}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, true, `${platform} OS-drawn header stays masked`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

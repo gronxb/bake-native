@@ -367,8 +367,6 @@ fn main() {
         host.set_default_font_family(Some(app_args.font.clone()), true);
         host.set_ellipsis_cmap_glyph(ellipsis_cmap_glyph);
         host.set_environment(app_args.scheme == "dark", 1.0, false, "en-US");
-        #[cfg(target_os = "macos")]
-        host.set_external_chrome(true, true);
         host.try_load_sibling_css(&app_args.bundle);
 
         let bounds = Bounds {

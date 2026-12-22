@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import {
-  PLATFORM_ROLES,
+  OS_HEADER_PLATFORMS,
   PIXEL_TOLERANCES,
   TEXT_AA,
   compareFlicker,
@@ -15,6 +15,7 @@ import {
   controlShift,
   describe,
   platformMasks,
+  platformRolesFor,
   sameGlyphBackground,
   scrollEdgeMask,
   snapEdge,
@@ -72,9 +73,18 @@ function dumpFontScale(platform: string, dump: { fontScale?: unknown }) {
   return fontScale;
 }
 
+export function webPlatformCSS(platform: string, platformUI?: string) {
+  if (!platformUI) return null;
+  // Hide web header/tab-bar stand-ins only where the OS draws the bar (iOS and Android).
+  // Desktop GPUI (macOS and Windows) draws <Header> itself in chrome.rs, so Chromium must keep
+  // the web header visible for pixel and structural comparison.
+  if (!OS_HEADER_PLATFORMS.has(String(platform).toLowerCase())) return null;
+  return WEB_PLATFORM_CSS[platformUI] ?? null;
+}
+
 export function referenceCSS(platform: string, dump: { fontScale?: unknown }, platformUI?: string) {
   const fontScale = dumpFontScale(platform, dump);
-  return [platformUI && WEB_PLATFORM_CSS[platformUI], REFERENCE_CSS[platform], rootFontCSS(fontScale)]
+  return [webPlatformCSS(platform, platformUI), REFERENCE_CSS[platform], rootFontCSS(fontScale)]
     .filter(Boolean)
     .join('\n');
 }
@@ -115,6 +125,11 @@ export async function judge(c) {
     notes = [];
   const h = c.hydrated.dump,
     tree = h.tree;
+  // Always persist the native layout dump (and hydrated capture if present) up front so every cell
+  // — passing, masked, or failing — stays re-judgeable even if a later step throws.
+  if (h) writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
+  if (c.hydrated.png && existsSync(c.hydrated.png))
+    copyFileSync(c.hydrated.png, join(c.dir, `${c.platform}-hydrated.png`));
   const injectCSS = referenceCSS(c.platform, h, v.platformUI);
   if (c.hydrated.dump2) dumpFontScale(c.platform, c.hydrated.dump2);
   if (c.snapshot) dumpFontScale(c.platform, c.snapshot.dump);
@@ -182,8 +197,6 @@ export async function judge(c) {
         `text ink judged against desktop Chromium: ${wv.engine} lays out ${check.differ} element(s) otherwise (first ${check.first})`,
       );
   }
-  writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
-  copyFileSync(c.hydrated.png, join(c.dir, `${c.platform}-hydrated.png`));
   // Noise floor: the same native screen captured twice (400 ms apart), same classifier.
   let noise = null;
   if (c.hydrated.png2 && existsSync(c.hydrated.png2)) {
@@ -209,12 +222,12 @@ export async function judge(c) {
     for (const n of tree.nodes)
       if (n.font && n.font !== 'Geist') failures.push(`native font at ${n.path}: expected Geist, got ${n.font}`);
   }
-  const geometry = exactGeometry(tree.nodes, web.nodes, PLATFORM_ROLES);
+  const geometry = exactGeometry(tree.nodes, web.nodes, platformRolesFor(c.platform));
   if (!geometry.compared) failures.push('no comparable node geometry');
   for (const d of geometry.differences.slice(0, 6))
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const paint = paintTree(tree, scale);
-  const tr = compareTrees(paint, web, { scale, fonts: v.fonts });
+  const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
@@ -222,14 +235,19 @@ export async function judge(c) {
     controlShift(png, paint, web, tr, scale, join(c.dir, name), join(c.dir, 'chromium.png'));
   const hydratedShift = aligned(join(c.dir, `${c.platform}-hydrated.png`), `${c.platform}-hydrated-aligned.png`);
   const judged = hydratedShift?.tree ?? paint;
-  if (hydratedShift)
+  if (hydratedShift) {
     notes.push(
-      `platform controls: ${hydratedShift.controls} control(s) another size moved ${hydratedShift.nodes} box(es); pixels judged where native drew them (${c.platform}-hydrated-aligned.png)`,
+      `platform controls: ${hydratedShift.controls} control(s) another size moved ${hydratedShift.nodes} box(es); ` +
+        `copied ${hydratedShift.copiedHeight} CSS px from Chromium (${hydratedShift.copiedContentPixels} content px); ` +
+        `pixels judged where native drew them (${c.platform}-hydrated-aligned.png)`,
     );
-  const masks = platformMasks(judged, [
-    ...(c.platform === 'ios' ? scrollEdgeMask(h, web.scroll, width) : []),
-    ...(hydratedShift?.masks ?? []),
-  ]);
+    if (!hydratedShift.ok && hydratedShift.reason) failures.push(hydratedShift.reason);
+  }
+  const masks = platformMasks(
+    judged,
+    [...scrollEdgeMask(h, web.scroll, width, c.platform), ...(hydratedShift?.masks ?? [])],
+    c.platform,
+  );
   // Glyph anti-aliasing is the only pixel allowance (TEXT_AA): per text node, judged against the
   // same Chromium page without glyphs.
   const textCfg = TEXT_AA[c.platform] ?? null;
@@ -249,7 +267,7 @@ export async function judge(c) {
       paint,
       web,
       textCfg,
-      { byPlatformControl },
+      { byPlatformControl, platform: c.platform },
     );
     placed = new Set(
       cross.nodes.filter((n) => n.shift && Math.abs(n.shift[0]) <= 0.5 && Math.abs(n.shift[1]) <= 1).map((n) => n.path),
@@ -268,6 +286,7 @@ export async function judge(c) {
     if (!ink?.used || !textCfg) return textCfg;
     const r = textAA(png, join(c.dir, 'webview.png'), join(c.dir, 'webview-notext.png'), scale, paint, wv, textCfg, {
       byPlatformControl,
+      platform: c.platform,
     });
     // A differently styled control can have another background under its glyphs.
     const over = new Map(
@@ -280,6 +299,7 @@ export async function judge(c) {
   const text = (png) =>
     textAA(png, join(c.dir, 'chromium.png'), join(c.dir, 'chromium-notext.png'), scale, judged, web, inkOf(png), {
       byPlatformControl,
+      platform: c.platform,
     });
   const hydratedPNG = hydratedShift?.png ?? join(c.dir, `${c.platform}-hydrated.png`);
   const px = comparePixelsAttributed(
@@ -298,9 +318,9 @@ export async function judge(c) {
     flicker = null;
   if (c.snapshot) {
     copyFileSync(c.snapshot.png, join(c.dir, `${c.platform}-snapshot.png`));
-    const snapshotPNG =
-      aligned(join(c.dir, `${c.platform}-snapshot.png`), `${c.platform}-snapshot-aligned.png`)?.png ??
-      join(c.dir, `${c.platform}-snapshot.png`);
+    const snapshotShift = aligned(join(c.dir, `${c.platform}-snapshot.png`), `${c.platform}-snapshot-aligned.png`);
+    if (snapshotShift && !snapshotShift.ok && snapshotShift.reason) failures.push(`snapshot: ${snapshotShift.reason}`);
+    const snapshotPNG = snapshotShift?.png ?? join(c.dir, `${c.platform}-snapshot.png`);
     snap = comparePixelsAttributed(
       snapshotPNG,
       join(c.dir, 'chromium.png'),
@@ -324,10 +344,11 @@ export async function judge(c) {
     );
     if (!flicker.ok)
       failures.push(
-        `snapshot frame ≠ hydrated screen (flicker): ${flicker.diffPixels} px; most in ${flicker.nodesHit
-          .slice(0, 2)
-          .map((n) => n.sel)
-          .join(', ')}`,
+        `snapshot frame ≠ hydrated screen (flicker): ${flicker.diffPixels} px` +
+          `${flicker.worstTile ? `, worst tile ${(flicker.worstTile.ratio * 100).toFixed(1)}%` : ''}; most in ${flicker.nodesHit
+            .slice(0, 2)
+            .map((n) => n.sel)
+            .join(', ')}`,
       );
     const sv = c.snapshot.dump.viewport;
     if (sv[0] !== h.viewport[0] || sv[1] !== h.viewport[1])
@@ -404,6 +425,15 @@ export async function judge(c) {
       masked: masks.filter((m) => /^(control|input) /.test(m.id)).length,
       boxes: tr.rects.filter((r) => r.byPlatformControl && !r.platform).length,
       textNodes: (px.text?.nodes ?? []).filter((n) => n.platformControl).map((n) => n.sel),
+      ...(hydratedShift
+        ? {
+            copiedHeight: hydratedShift.copiedHeight,
+            copiedPixels: hydratedShift.copiedPixels,
+            copiedContentPixels: hydratedShift.copiedContentPixels,
+            copiedBand: hydratedShift.copiedBand,
+            copiedOk: hydratedShift.ok,
+          }
+        : {}),
     },
   };
   if (ink) report.inkReference = ink;

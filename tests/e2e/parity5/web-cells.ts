@@ -165,9 +165,12 @@ for (const c of selected) {
   }
   writeFileSync(join(dir, 'report.json'), JSON.stringify(results.at(-1), null, 2));
   const r = results.at(-1);
-  if (prune && r.ok)
-    for (const k of ['a', 'b'])
-      for (const ext of ['png', 'json']) rmSync(join(dir, `chromium-${k}.${ext}`), { force: true });
+  if (prune && r.ok) {
+    // Keep chromium-a.json (the layout dump) for every passing cell so future checks can inspect
+    // it without re-capturing; prune only duplicate dump b and PNGs.
+    rmSync(join(dir, 'chromium-b.json'), { force: true });
+    for (const k of ['a', 'b']) rmSync(join(dir, `chromium-${k}.png`), { force: true });
+  }
   console.log(
     `${r.ok ? '✓ same       ' : '✗ differs    '} web ${c.name.padEnd(44)} ${r.ok ? `${r.nodes} nodes, ${r.texts} text` : r.failures.join('; ').slice(0, 160)}`,
   );

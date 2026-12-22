@@ -6,9 +6,10 @@
 // earlier sibling did are counted as cascades, boxes that grew only because a child did are
 // marked as containing one.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESKTOP_VS_ANDROID } from './reference-raster.ts';
+import { pruneCellArtifacts, saveSweepArtifacts } from './sweep-artifacts.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../.e2e/parity5');
@@ -40,7 +41,7 @@ if (process.argv.includes('--recompare')) {
     const native = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8')).tree;
     const web = JSON.parse(readFileSync(f('chromium.json'), 'utf8'));
     // A variant's own @font-face families (font-face) are expected faces, as in cell.ts.
-    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts });
+    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts, platform: r.platform });
     // Content a platform control moved, judged where native drew it (as cell.ts).
     const shift = (n) =>
       controlShift(
@@ -54,7 +55,7 @@ if (process.argv.includes('--recompare')) {
       );
     const hydrated = shift('hydrated');
     const judged = hydrated?.tree ?? native;
-    const masks = platformMasks(judged, hydrated?.masks ?? []);
+    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform);
     const px = comparePixelsAttributed(
       hydrated?.png ?? f(`${r.platform}-hydrated.png`),
       f('chromium.png'),
@@ -67,9 +68,10 @@ if (process.argv.includes('--recompare')) {
       null,
       { platformUI: v.platformUI },
     );
+    const snapShift = existsSync(f(`${r.platform}-snapshot.png`)) ? shift('snapshot') : null;
     const snap = existsSync(f(`${r.platform}-snapshot.png`))
       ? comparePixelsAttributed(
-          shift('snapshot')?.png ?? f(`${r.platform}-snapshot.png`),
+          snapShift?.png ?? f(`${r.platform}-snapshot.png`),
           f('chromium.png'),
           f('diff-snapshot.png'),
           r.scale,
@@ -81,8 +83,15 @@ if (process.argv.includes('--recompare')) {
           { platformUI: v.platformUI },
         )
       : null;
-    const keep = (r.failures ?? []).filter((x) => !/^(structure:|pixels|font fallback|snapshot frame ≠)/.test(x));
+    const keep = (r.failures ?? []).filter(
+      (x) =>
+        !/^(structure:|pixels|font fallback|snapshot frame ≠|controlShift copied |snapshot: controlShift copied )/.test(
+          x,
+        ),
+    );
     const add = [];
+    if (hydrated && !hydrated.ok && hydrated.reason) add.push(hydrated.reason);
+    if (snapShift && !snapShift.ok && snapShift.reason) add.push(`snapshot: ${snapShift.reason}`);
     r.flicker = snap
       ? compareFlicker(
           f(`${r.platform}-snapshot.png`),
@@ -94,10 +103,11 @@ if (process.argv.includes('--recompare')) {
       : null;
     if (r.flicker && !r.flicker.ok)
       add.push(
-        `snapshot frame ≠ hydrated screen (flicker): ${r.flicker.diffPixels} px; most in ${r.flicker.nodesHit
-          .slice(0, 2)
-          .map((n) => n.sel)
-          .join(', ')}`,
+        `snapshot frame ≠ hydrated screen (flicker): ${r.flicker.diffPixels} px` +
+          `${r.flicker.worstTile ? `, worst tile ${(r.flicker.worstTile.ratio * 100).toFixed(1)}%` : ''}; most in ${r.flicker.nodesHit
+            .slice(0, 2)
+            .map((n) => n.sel)
+            .join(', ')}`,
       );
     if (tr.fonts.length)
       add.push(
@@ -137,6 +147,16 @@ if (process.argv.includes('--recompare')) {
     };
     r.pixels = { hydrated: strip(px), snapshot: snap && strip(snap) };
     r.masks = masks;
+    if (hydrated) {
+      r.platformControl = {
+        ...(r.platformControl ?? {}),
+        copiedHeight: hydrated.copiedHeight,
+        copiedPixels: hydrated.copiedPixels,
+        copiedContentPixels: hydrated.copiedContentPixels,
+        copiedBand: hydrated.copiedBand,
+        copiedOk: hydrated.ok,
+      };
+    }
     if (r.mutation) {
       r.caught = r.mutation
         .filter((e) => !e.scheme || e.scheme === r.scheme)
@@ -437,3 +457,19 @@ writeFileSync(
 );
 console.log(md.slice(0, 12).join('\n'));
 console.log(`\n${list.length} differences → ${relative(process.cwd(), join(root, 'summary.md'))}`);
+
+const archiveIdx = process.argv.indexOf('--archive');
+const archiveArg =
+  archiveIdx >= 0 ? process.argv[archiveIdx + 1] : process.env.PARITY5_ARCHIVE_DIR?.trim() || undefined;
+if (archiveArg) {
+  const archiveDir = resolve(archiveArg);
+  const saved = saveSweepArtifacts(root, archiveDir);
+  console.log(
+    `saved re-judgeable sweep artifacts → ${archiveDir} ` +
+      `(${saved.cells} cells, ${saved.dumpsSaved} dumps, ${saved.pngCellsSaved} PNG cells: ` +
+      `${saved.maskedPassingSaved} masked passing + ${saved.failingSaved} failing)`,
+  );
+}
+if (process.argv.includes('--prune') || process.env.PARITY5_PRUNE === '1') {
+  for (const r of reports) pruneCellArtifacts(r.dir, r);
+}

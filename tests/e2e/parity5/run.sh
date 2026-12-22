@@ -17,6 +17,10 @@
 #   PARITY5_SKIP_BUILD=1      reuse the built variants and the installed app
 #   PARITY5_IOS_ARGS='-BakeAppleSharedBoxes 1 -BakeAppleSharedSVG 1'  extra launch arguments (iOS)
 #   PARITY5_UPDATE_BASELINES=1  re-record the per-device platform UI baselines
+#   PARITY5_ARCHIVE_DIR=<dir>   save re-judgeable sweep artifacts (<platform>.json for every cell;
+#                               rendered PNGs for every masked or failing cell)
+#   PARITY5_PRUNE=1             prune unmasked passing PNGs after writing summary (always keeps
+#                               <platform>.json for every cell and PNGs for masked/failing cells)
 # iPhone Duo (right-side back button, two displays): E2E_IOS_DEVICE=<its udid> PARITY5_ONLY=navigation
 #   (it must be booted and free). The capture picks the display of the app window's size;
 #   FLICKER_DISPLAY=<n> names one instead.
