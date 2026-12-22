@@ -30,9 +30,8 @@ import {
   pressableStyleDisplayWarnings,
   UI_COMPONENTS,
 } from 'bake-native/compiler';
-import { isDataOrAriaAttr } from '@bake-native/core/host';
+import { isDataOrAriaAttr, overlapsStyle } from '@bake-native/core/host';
 import { fileURLToPath } from 'node:url';
-import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
@@ -140,6 +139,25 @@ const RN_STYLE_KEYS = new Set([
   'elevation',
 ]);
 
+// A signal, by the name Octane requires where a template binds one.
+const signalName = (node: any): boolean =>
+  /\$$/.test(
+    node?.type === 'Identifier' ? node.name : node?.type === 'MemberExpression' ? (node.property?.name ?? '') : '',
+  );
+
+function holdsSignal(node: any): boolean {
+  if (node?.type === 'ArrayExpression') return node.elements.some(holdsSignal);
+  if (node?.type === 'ObjectExpression') return node.properties.some((p: any) => holdsSignal(p.value));
+  return signalName(node);
+}
+
+// A signal inside a value needs the error of the component, and a signal of a name that is written
+// twice would come back over the later one. (A style with two names for one side is a component already.)
+function needsStyleBinding(properties: any[]): boolean {
+  const names = new Set(properties.map((p) => p.key?.name ?? p.key?.value));
+  return properties.some((p) => holdsSignal(p.value) && (!signalName(p.value) || names.size < properties.length));
+}
+
 function isPassThroughStyle(attr: any): boolean {
   const value = attr.value;
   if (!value) return true;
@@ -166,7 +184,7 @@ function isPassThroughStyle(attr: any): boolean {
       if (key === 'fontFamily' && p.value?.type === 'Literal' && p.value.value === 'System') return false;
       if (key === 'textAlign' && p.value?.type === 'Literal' && p.value.value === 'auto') return false;
     }
-    return true;
+    return !needsStyleBinding(expr.properties ?? []);
   }
   return false;
 }

@@ -24,6 +24,20 @@ export function reset() {
 }
 reset();
 
+// One signal per property, for the shorthand families (family-sequence.ts).
+export const parts = Object.fromEntries([
+  'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+].map((key) => [key, scope.signal$(null, null)]));
+/** Writes a step: each property from its own signal, or all of them from `style$`. */
+export function step(names, values) {
+  names.forEach((name, i) => parts['abcdefgh'[i]].set(values[name]));
+  style$.set(Object.fromEntries(names.map((name) => [name, values[name]])));
+}
+const plainOf = (names, values) => Object.fromEntries(names.filter((name) => values[name] !== null).map((name) => [name, values[name]]));
+const boundOf = (names) => Object.fromEntries(names.map((name, i) => [name, parts['abcdefgh'[i]]]));
+
+const oneOf = (names, values, live) => Object.fromEntries(names.map((name, i) => [name, name === live ? parts['abcdefgh'[i]] : values[name]]));
+
 const base = { width: 10, backgroundColor: '#00ff00' };
 const after = { height: 7 };
 const ref = (view) => { seen.refs.push(view !== null); };
@@ -139,3 +153,26 @@ export const refused = {
   KeyboardAwareScrollView: RefusedKeyboardAwareScrollView,
   KeyboardAwareScrollViewContent: RefusedKeyboardAwareScrollViewContent,
 };
+// Each property has its signal; or the whole style is one signal.
+function FamilyEach(props) @{ <View testID="t" style={boundOf(props.names)} /> }
+function FamilyWhole(props) @{ <View testID="t" style={style$} /> }
+// One property has a signal and the others change with a render, which makes a new binding.
+const partOf = (names, values) =>
+  Object.fromEntries(names.map((name, i) => [name, i === 0 ? parts.a : values[name]]));
+function FamilyRender(props) @{ <View testID="t" style={[partOf(props.names, props.values)]} /> }
+// Every second step has a plain style.
+function FamilySwitch(props) @{
+  <View testID="t" style={props.step % 2 ? plainOf(props.names, props.values) : [partOf(props.names, props.values)]} />
+}
+// One property from its signal beside plain ones.
+function FamilyOne(props) @{ <View testID="t" style={oneOf(props.names, props.values, props.live)} /> }
+export const family = { one: FamilyOne, each: FamilyEach, whole: FamilyWhole, render: FamilyRender, switch: FamilySwitch };
+export function Fresh(props) @{ <View testID="fresh" style={plainOf(props.names, props.values)} /> }
+function InlineRadius() @{ <View testID="t" style={{ borderRadius: opacity$, borderTopLeftRadius: 0 }} /> }
+function InlineRadiusTag() @{ <view testID="t" style={{ borderRadius: opacity$, borderTopLeftRadius: 0 }} /> }
+export const inline = { View: InlineRadius, view: InlineRadiusTag };
+function NestedView() @{ <View testID="t" style={{ transform: [{ translateX: size$ }] }} /> }
+function NestedViewTag() @{ <view testID="t" style={{ transform: [{ translateX: size$ }] }} /> }
+function NestedInArray() @{ <Text testID="t" style={[base, { transform: [{ translateX: size$ }] }, style$]}>x</Text> }
+function NestedImage() @{ <Image testID="t" style={{ shadowOffset: { width: size$, height: 1 } }} /> }
+export const nested = { View: NestedView, view: NestedViewTag, array: NestedInArray, Image: NestedImage };

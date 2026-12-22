@@ -4,6 +4,7 @@
 // The writer of the compiled templates. It keeps an element hidden that Suspense hides, and gives
 // it the new `display` when it shows again.
 import { setStyle } from 'octane/internal/client';
+import { webSourceOrder } from '@bake-native/core/host';
 import { SIGNAL_BINDING_READ, SIGNAL_BINDING_SUBSCRIBE } from 'octane/signals';
 import { isSignal } from './style-binding.js';
 
@@ -37,48 +38,53 @@ class WebStyle {
   constructor(binding) {
     this.binding = binding;
     this.last = undefined;
-    // What the elements show. A removed property stays as null, so its place in the order stays.
+    // What the elements show, in source order.
     this.style = {};
-    // Every property a signal changed after the first render, and how often that happened.
-    this.changed = {};
+    // Every property that an earlier value had and this one does not.
+    this.removed = {};
     this.version = -1;
     this.elements = new Set();
     this.stop = undefined;
+  }
+
+  /** Whether an element that shows `other` shows this style, longhands and shorthands included. */
+  same(other) {
+    const names = Object.keys(this.style);
+    const others = Object.keys(other.style);
+    return (
+      names.length === others.length &&
+      names.every((name, i) => name === others[i] && this.style[name] === other.style[name])
+    );
   }
 
   update() {
     const next = this.binding[SIGNAL_BINDING_READ]();
     if (this.version >= 0 && next === this.last) return;
     this.last = next;
-    const values = typeof next === 'string' ? parseDeclarations(next) : (next ?? NOTHING);
+    const { style, removed } = this;
+    // No two names of the values set the same side, or a change of one changes the text of all
+    // (webSourceOrder). So the names that changed are enough, the removed ones first.
+    const values = typeof next === 'string' ? webSourceOrder(parseDeclarations(next)) : (next ?? NOTHING);
     const patch = {};
-    let dirty = false;
-    for (const name in this.style) {
-      if (this.style[name] !== null && values[name] == null) {
-        patch[name] = null;
-        dirty = true;
-      }
-    }
+    for (const name in style) if (values[name] == null) patch[name] = removed[name] = null;
+    for (const name in values) if (values[name] != null && values[name] !== style[name]) patch[name] = values[name];
+    if (this.version >= 0 && Object.keys(patch).length === 0) return;
+    // In source order, as the values are.
+    for (const name in style) delete style[name];
     for (const name in values) {
-      const value = values[name];
-      if (value != null && value !== this.style[name]) {
-        patch[name] = value;
-        dirty = true;
-      }
+      if (values[name] == null) continue;
+      delete removed[name];
+      style[name] = values[name];
     }
-    if (!dirty && this.version >= 0) return;
-    Object.assign(this.style, patch);
-    if (++this.version === 0) return;
-    Object.assign(this.changed, patch);
-    for (const styled of this.elements) setStyle(styled.element, patch, NOTHING);
+    if (++this.version > 0) for (const styled of this.elements) setStyle(styled.element, patch, NOTHING);
   }
 
   add(styled) {
     if (this.elements.has(styled)) return;
     this.elements.add(styled);
     this.stop ??= this.binding[SIGNAL_BINDING_SUBSCRIBE](() => this.update());
-    // A signal that changed between the render and the commit.
-    if (styled.version !== this.version) setStyle(styled.element, this.changed, NOTHING);
+    // The element had another style before, or a signal changed between the render and the commit.
+    if (styled.version !== this.version) setStyle(styled.element, { ...this.removed, ...this.style }, NOTHING);
     this.update();
   }
 
@@ -106,9 +112,12 @@ export class StyledElement {
   attach = undefined;
 
   follow(web, version) {
-    this.web?.delete(this);
+    const last = this.web;
+    last?.delete(this);
     this.web = web;
-    this.version = version;
+    // The renderer wrote what is different from the style before, which can be a plain one, without
+    // the family of each property. So the element gets the whole style once.
+    this.version = last !== null && this.element !== null && web.same(last) ? version : -1;
     if (this.element !== null) web.add(this);
   }
 

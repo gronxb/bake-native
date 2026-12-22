@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, test } from 'vitest';
 import { buildViews } from './build.ts';
+import { FAMILIES, pairs, sequences } from './family-sequence.ts';
 
 const repo = resolve(import.meta.dirname, '../../../..');
 const { chromium } = createRequire(join(repo, 'tests/e2e/package.json'))('playwright');
@@ -50,6 +51,32 @@ globalThis.api = {
     views[name].set(value);
     await new Promise((resolve) => setTimeout(resolve, 5));
     return this.read();
+  },
+  // After every step, the element against a fresh one that gets the same style as plain values.
+  async family(form, { order, steps, live }) {
+    const wrong = [];
+    views.step(order, steps[0]);
+    root?.unmount(); box?.remove();
+    box = document.body.appendChild(document.createElement('div'));
+    root = createRoot(box);
+    const show = (step) => flushSync(() => root.render(views.family[form], { names: order, values: steps[step], step, live }));
+    show(0);
+    for (const [i, values] of steps.entries()) {
+      views.step(order, values);
+      await new Promise((resolve) => queueMicrotask(resolve));
+      if (form === 'render' || form === 'switch') show(i);
+      // A plain style is Octane's to write.
+      if (form === 'switch' && i % 2) continue;
+      const freshBox = document.body.appendChild(document.createElement('div'));
+      const fresh = createRoot(freshBox);
+      flushSync(() => fresh.render(views.Fresh, { names: order, values }));
+      const got = getComputedStyle(target()), want = getComputedStyle(freshBox.firstElementChild);
+      for (const name of want) if (got.getPropertyValue(name) !== want.getPropertyValue(name))
+        wrong.push([i, name, got.getPropertyValue(name), want.getPropertyValue(name), JSON.stringify(values)].join(' | '));
+      fresh.unmount(); freshBox.remove();
+      if (wrong.length) break;
+    }
+    return wrong;
   },
   read() {
     const style = target()?.style;
@@ -226,6 +253,33 @@ for (const dev of [true, false]) {
         });
         assert.deepEqual([shown.display, shown.opacity, shown.same], ['inline-flex', '0.3', true]);
         assert.equal((await set('style$', { opacity: 0.3 })).display, undefined);
+      });
+    }
+
+    for (const family of Object.keys(FAMILIES)) {
+      for (const form of ['each', 'whole', 'render', 'switch', 'one']) {
+        test(`${family}: a change of one property leaves the others as written (${form})`, async () => {
+          const runs = form === 'one' ? pairs(family) : sequences(family, 12, 10);
+          const wrong = await page.evaluate(
+            async ([form, runs]: any) => {
+              const out = [];
+              for (const run of runs) out.push(await (globalThis as any).api.family(form, run));
+              return out;
+            },
+            [form, runs],
+          );
+          const failed = wrong.filter((run: string[]) => run.length > 0);
+          assert.equal(failed.length, 0, `${failed.length} of ${runs.length} sequences: ${failed[0]?.[0]}`);
+        });
+      }
+    }
+
+    for (const name of ['View', 'view']) {
+      test(`<${name}> with an inline object: a shorthand signal keeps the longhand after it`, async () => {
+        await mount(['inline', name]);
+        const next = await set('opacity$', '8px');
+        assert.equal(next['border-top-left-radius'], '0px');
+        assert.equal(next['border-top-right-radius'], '8px');
       });
     }
 
