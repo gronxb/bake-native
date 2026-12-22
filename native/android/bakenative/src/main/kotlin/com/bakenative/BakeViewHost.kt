@@ -58,7 +58,12 @@ class BakeViewHost(
     internal val prefetchStore = BakePrefetchStore(
         postMain = { mainHandler.post(it) },
         dispatchEvent = { name, payload -> onDispatchHostEvent(name, payload) },
-        onClaimed = { count -> mainHandler.post { onPrefetchClaimed?.invoke(count) } },
+        onClaimed = { count ->
+            val generation = networkGeneration
+            mainHandler.post {
+                if (networkGeneration == generation) onPrefetchClaimed?.invoke(count)
+            }
+        },
     )
     internal val prefs by lazy { context.getSharedPreferences("bakenative_storage", Context.MODE_PRIVATE) }
 
