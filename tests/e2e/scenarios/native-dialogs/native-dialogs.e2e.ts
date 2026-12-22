@@ -52,3 +52,21 @@ test(
     await logged('first', 'second');
   },
 );
+
+test(
+  'useAlert serializes only the owning root and Alert rejects ambiguous calls',
+  { tags: scenarioTags('native-dialogs') },
+  async ({ app, browser, device, platform, screen }: Fixtures) => {
+    const dialogs = await systemDialogs({ browser, device, platform, screen });
+    await openScenario({ app, device, platform }, 'native-dialogs');
+    const accept = (message: string) => ({ kind: 'alert', message, press: 'ok', structured: true }) as const;
+    await dialogs.answer(() => screen.getByRole('button', 'Retire screen').tap(), accept('Old screen'));
+    await expect(screen.getByText('log: E_ROOT_CONTEXT')).toBeVisible();
+    await dialogs.answer(
+      () => screen.getByRole('button', 'Show choices').tap(),
+      accept('First choice'),
+      accept('Second choice'),
+    );
+    await expect(screen.getByText('log: E_ROOT_CONTEXT first second')).toBeVisible();
+  },
+);

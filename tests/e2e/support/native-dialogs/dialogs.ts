@@ -16,6 +16,8 @@ export interface DialogAnswer {
   /** Which call opened it. The browser reports it; a native dialog shows it by its shape. */
   kind: 'alert' | 'confirm' | 'prompt';
   message: string;
+  /** Structured Alert uses custom button IDs starting at 1000 in TaskDialog. */
+  structured?: boolean;
   /** `back` is Android's system back, which cancels. */
   press: 'ok' | 'cancel' | 'back';
   /** prompt(): the default the field holds, left as it is when OK is pressed. */
@@ -70,10 +72,12 @@ function hostDialogs({ device, platform, screen }: Pick<Fixtures, 'device' | 'pl
   return {
     async answer(trigger, ...answers) {
       await trigger();
-      for (const { message, press, types } of answers) {
+      for (const { message, press, types, structured } of answers) {
         await expect(screen.getByText(message)).toBeVisible();
         if (types !== undefined) await screen.getByRole('textbox').first().fill(types);
         if (press === 'back') await device!.back();
+        else if (structured && platform === 'windows')
+          await screen.getByRole('button', press === 'ok' ? 'OK' : 'Cancel').tap();
         else await hostButton({ platform, screen }, press).tap();
       }
     },

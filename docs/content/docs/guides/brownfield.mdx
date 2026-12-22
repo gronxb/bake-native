@@ -72,6 +72,10 @@ Use `useAppState()` to select the owning screen.
 Standalone starter apps set `rootView.isAppRoot = true` before loading the bundle.
 Only a [single app root](/docs/reference/built-in-apis#app-state) supports global access, including before mount.
 
+For dialogs, call [`useAlert()`](/docs/reference/api-alert#root) inside the component. Global `Alert.alert` throws `E_ROOT_CONTEXT` in an embedded screen.
+
+Android supports [up to three buttons](/docs/reference/api-alert#limits). More buttons throw `E_UNSUPPORTED` before the dialog enters the queue.
+
 ## Send data in both directions [#example-an-order-screen]
 
 Start with a working screen from the iOS or Android guide. Set `root.initialProps` before loading for values available at launch.

@@ -2,7 +2,7 @@ import type { ChatMessage } from "codex-relay/api-schema";
 import { useRouter } from "@/lib/app-router";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Alert,
+  useAlert,
   Image,
   NativeModuleRegistry,
   Pressable,
@@ -71,6 +71,7 @@ export const MessageBubble = memo(function MessageBubble({
   onMessageRewind?: (message: ChatMessage) => void;
   onOpenMarkdownAttachment?: (target: WorkspaceMarkdownPreviewTarget) => void;
 }) {
+  const alerts = useAlert();
   const theme = useTheme();
   const isUser = message.role === "user";
   const isAssistant = message.role === "assistant";
@@ -129,7 +130,7 @@ export const MessageBubble = memo(function MessageBubble({
     };
     copyText().catch((caught: unknown) => {
       setCopied(false);
-      Alert.alert("Copy failed", copyFailureMessage(caught));
+      alerts.alert("Copy failed", copyFailureMessage(caught));
     });
   }, [copyMarkdown, onMessageCopied]);
 

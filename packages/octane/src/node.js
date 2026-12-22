@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'octane/universal/native';
-import { createAppStateHook } from './root-context.js';
+import { createRootHook } from './root-context.js';
 export * from '@bake-native/core';
-export const useAppState = createAppStateHook(createContext, useContext);
+export const useAlert = createRootHook(createContext, useContext, 'alert');
+export const useAppState = createRootHook(createContext, useContext, 'appState');

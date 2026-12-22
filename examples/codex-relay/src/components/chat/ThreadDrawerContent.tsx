@@ -4,7 +4,7 @@ import type { ThreadSummary } from "codex-relay/api-schema";
 import { router, useSafeAreaInsets } from "@/lib/app-router";
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
-  Alert,
+  useAlert,
   List,
   Keyboard,
   Linking,
@@ -151,6 +151,7 @@ function threadDrawerUiReducer(
 }
 
 export function ThreadDrawerContent(props: ThreadDrawerContentProps) {
+  const alerts = useAlert();
   const drawerStatus = getDrawerStatus(props.state);
   const isDrawerVisible = props.isPermanent || drawerStatus === "open";
   const insets = useSafeAreaInsets();
@@ -316,7 +317,7 @@ export function ThreadDrawerContent(props: ThreadDrawerContentProps) {
       setRenameDraft("");
     } catch (caught) {
       setHasPairedSession(hasCodexRelaySession());
-      Alert.alert(
+      alerts.alert(
         "Couldn’t rename chat",
         caught instanceof Error ? caught.message : "Unable to rename this chat.",
       );
@@ -562,6 +563,7 @@ function useThreadDrawerActions({
   threadsById: Record<string, ThreadSummary>;
   workspacePath: string | undefined;
 }) {
+  const alerts = useAlert();
   const pendingDrawerActionTaskRef = useRef<IdleTask | undefined>(undefined);
   const threadSelectionGenerationRef = useRef(0);
 
@@ -757,7 +759,7 @@ function useThreadDrawerActions({
   const confirmArchiveThread = useCallback(
     (thread: ThreadSummary) => {
       hapticSelection();
-      Alert.alert("Archive thread?", `"${thread.title}" will be removed from this workspace.`, [
+      alerts.alert("Archive thread?", `"${thread.title}" will be removed from this workspace.`, [
         { style: "cancel", text: "Cancel" },
         {
           onPress: () => void archiveThread(thread.id),
