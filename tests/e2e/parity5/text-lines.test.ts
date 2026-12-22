@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { type Browser, chromium, type Page } from 'playwright';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { validateTree } from './measurements.ts';
 import { countLines, lineCount } from './text-lines.ts';
+import { FONT_FAMILY, FONT_FILE } from './variants.ts';
 import { CHROMIUM_ARGS, MEASURE } from './web.ts';
 
 test.each([
@@ -91,9 +94,40 @@ test.each([
     '.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden } .abs { position: absolute; top: 90px }';
   expect(await lines(html, css)).toEqual(want);
 });
+// The same cases, with the same numbers: `native/rust/crates/bake-core/tests/layout_dump_lines.rs`.
+test.each([
+  ['has one line', '<p>aa <u>bb</u></p>', [1, 1]],
+  ['counts its own lines, and its paragraph one', '<p>aa <u>bb\ncc</u></p>', [1, 2]],
+  ['counts the lines it wraps into', '<p>aa <u class="narrow">bb cc dd</u></p>', [1, 3]],
+  ['counts its lines, not those of one inside it', '<p>aa <u>bb\ncc <u>dd\nee\nff</u></u></p>', [1, 2, 3]],
+  ['with only another inside it has no count', '<p>aa <u><u>dd\nee</u></u></p>', [1, null, 2]],
+  ['gives an inline box in it its own lines', '<p>aa <u>bb <b>cc\ndd</b>\nee</u></p>', [1, 3, 2]],
+  ['gives one in a nested inline-block its lines', '<p>aa <u>bb <u>cc <b>dd\nee</b></u></u></p>', [1, 1, 2, 2]],
+  ['shows the lines its own clip leaves', '<p>aa <u class="clip">bb\ncc\n<b>dd</b></u></p>', [1, 2, null]],
+  ['on a clamped line has no count', '<p class="clamp">aa\n<u>bb\ncc <b>dd</b></u></p>', [1, null, null]],
+])('an inline-block %s', async (_, html, want) => {
+  const src = readFileSync(FONT_FILE).toString('base64');
+  const css =
+    `@font-face { font-family: "${FONT_FAMILY}"; src: url(data:font/ttf;base64,${src}) }` +
+    `p { width: 200px; font: 16px/20px "${FONT_FAMILY}"; white-space: pre-line } u { display: inline-block }` +
+    '.narrow { width: 25px } .clip { height: 40px; overflow: hidden }' +
+    '.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden }';
+  await capture(html, css);
+  await page.evaluate((family) => document.fonts.load(`16px "${family}"`), FONT_FAMILY);
+  expect(await page.evaluate(() => [...document.fonts].map((f) => f.status))).toEqual(['loaded']);
+  const { nodes } = await page.evaluate(MEASURE);
+  countLines(nodes);
+  expect(nodes.map((n) => n.lines)).toEqual(want);
+});
 test('a hidden element and a clipped one draw no line', async () => {
   const css = '.sr { position: absolute; width: 1px; height: 1px; overflow: hidden }';
   expect(await lines('<p class="sr">aa</p><p style="display: none">bb</p>', css)).toEqual([0, 0]);
+});
+// The other hosts pass on the core's `linesError`; Chromium's side has only what it measured.
+test('a visible text that Chromium gives no line is a measurement error with its path', async () => {
+  const nodes = [...(await capture('<p>aa</p><p style="font-size: 0; height: 20px">bb</p>')).values()];
+  expect(nodes.map((n) => n.lines)).toEqual([1, 0]);
+  expect(() => validateTree({ nodes }, 'web')).toThrow('Invalid parity measurement: web 1.lines (0 with visible text)');
 });
 
 const LONG = 'one two three four five six seven eight nine ten eleven twelve';

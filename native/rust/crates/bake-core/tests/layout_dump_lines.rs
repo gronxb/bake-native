@@ -139,6 +139,83 @@ fn a_box_a_clamp_leaves_on_no_line_has_no_count() {
     }
 }
 
+/// An inline-block is one box on its paragraph's line and lays out lines of its own.
+#[test]
+fn an_inline_block_counts_its_own_lines() {
+    const NONE: Value = Value::Null;
+    // Text, an inline-block with a class, or an inline box.
+    enum N {
+        T(&'static str),
+        U(&'static str, &'static [N]),
+        B(&'static [N]),
+    }
+    use N::{B, T, U};
+    unsafe fn add(doc: &mut Doc, parent: *mut Node, children: &[N]) {
+        for c in children {
+            match c {
+                T(s) => run(doc, parent, s),
+                U(class, inner) => {
+                    let n = el(doc, parent, Tag::Text, &format!("u {class}"));
+                    add(doc, n, inner);
+                }
+                B(inner) => {
+                    let n = el(doc, parent, Tag::Text, "");
+                    add(doc, n, inner);
+                }
+            }
+        }
+    }
+    let cases: [(&str, &[N], &[(&str, Value)]); 8] = [
+        ("p", &[T("aa "), U("", &[T("bb")])], &[("0", json!(1)), ("0/0", json!(1))]),
+        ("p", &[T("aa "), U("", &[T("bb\ncc")])], &[("0", json!(1)), ("0/0", json!(2))]),
+        (
+            "p",
+            &[T("aa "), U("", &[T("bb\ncc "), U("", &[T("dd\nee\nff")])])],
+            &[("0", json!(1)), ("0/0", json!(2)), ("0/0/0", json!(3))],
+        ),
+        (
+            "p",
+            &[T("aa "), U("", &[U("", &[T("dd\nee")])])],
+            &[("0", json!(1)), ("0/0", NONE), ("0/0/0", json!(2))],
+        ),
+        (
+            "p",
+            &[T("aa "), U("", &[T("bb "), B(&[T("cc\ndd")]), T("\nee")])],
+            &[("0", json!(1)), ("0/0", json!(3)), ("0/0/0", json!(2))],
+        ),
+        (
+            "p",
+            &[T("aa "), U("", &[T("bb "), U("", &[T("cc "), B(&[T("dd\nee")])])])],
+            &[("0", json!(1)), ("0/0", json!(1)), ("0/0/0", json!(2)), ("0/0/0/0", json!(2))],
+        ),
+        (
+            "p",
+            &[T("aa "), U("clip", &[T("bb\ncc\n"), B(&[T("dd")])])],
+            &[("0", json!(1)), ("0/0", json!(2)), ("0/0/0", NONE)],
+        ),
+        (
+            "p clamp",
+            &[T("aa\n"), U("", &[T("bb\ncc "), B(&[T("dd")])])],
+            &[("0", json!(1)), ("0/0", NONE), ("0/0/0", NONE)],
+        ),
+    ];
+    for (i, (class, children, want)) in cases.into_iter().enumerate() {
+        unsafe {
+            let mut doc = doc_with(
+                ".p { width: 200px; white-space: pre-line } .u { display: inline-block } \
+                 .clip { height: 40px; overflow: hidden } .clamp { -webkit-line-clamp: 1; overflow: hidden }",
+            );
+            let root = doc.root;
+            let p = el(&mut doc, root, Tag::Text, class);
+            add(&mut doc, p, children);
+            let n = nodes(&mut doc);
+            for (path, lines) in want {
+                assert_eq!(node(&n, path).get("lines"), Some(lines), "case {i}, {path} in {n}");
+            }
+        }
+    }
+}
+
 /// `null` is written for a node without text of its own. A missing key would hide a lost count.
 #[test]
 fn a_node_without_text_of_its_own_says_null() {

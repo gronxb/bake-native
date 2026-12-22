@@ -52,11 +52,7 @@ impl DocCore {
                 p.applied.frame.unwrap_or_default().h,
             );
             if let Some(count) = p.paragraph.as_ref().and_then(|s| s.child_line_count(ptr, bottom)) {
-                return match count {
-                    _ if !has_own_text(n) => LineCount::NotText,
-                    0 => LineCount::NoLine,
-                    count => LineCount::Lines(count as u32),
-                };
+                return if has_own_text(n) { count } else { LineCount::NotText };
             }
             up = p.parent;
         }

@@ -67,10 +67,20 @@ export function unmeasuredField(n: { tag?: unknown; text?: unknown; lines?: unkn
 }
 
 /** 0 lines is right only for a box that cannot show half a line: a hidden element (0 x 0) or
- *  `.sr-only` (1 x 1, clipped). Anywhere else the text is there and was not counted. */
+ *  `.sr-only` (1 x 1, clipped). Anywhere else the text is there and was not counted. The rule reads
+ *  one side's measured height and line height, never the other side or a name; the sizes of the two
+ *  boxes are compared as for every node. Without a line height in px, the font size stands for it. */
 function showsNoLine(n: NodeFields) {
-  const [, , width, height] = n.rect as number[];
-  return Math.min(width, height) < Number(n.fontSize) / 2;
+  const height = (n.rect as number[])[3];
+  const line = parseFloat(String(n.lineHeight));
+  return height <= (line > 0 ? line : Number(n.fontSize)) / 2;
+}
+
+/** The nodes a tree may give 0 lines although they have text, by name and with their size. */
+export function zeroLineNodes(tree: { nodes: NodeFields[] }) {
+  return tree.nodes
+    .filter((n) => n.lines === 0 && n.text && !unmeasuredField(n))
+    .map((n) => `${n.sel ?? n.path} ${(n.rect as number[]).slice(2).join(' x ')}`);
 }
 
 const isCount = (v: unknown) => Number.isInteger(v) && Number(v) >= 0;

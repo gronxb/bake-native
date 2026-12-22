@@ -116,10 +116,26 @@ export const MEASURE = () => {
     }
     return bands;
   };
-  /** The bands of the lines a clipping block (a -webkit-line-clamp, .sr-only) leaves visible. */
-  const drawn = (el, nodes) => {
+  const blockOf = (el) => {
     let block = el;
     while (block.parentElement && getComputedStyle(block).display === 'inline') block = block.parentElement;
+    return block;
+  };
+  /** Whether `el` is in an inline-block on a line that a -webkit-line-clamp around it takes away. */
+  const clampedAway = (el) => {
+    let block = blockOf(el);
+    while (block.parentElement && /^inline-/.test(getComputedStyle(block).display)) {
+      const around = blockOf(block.parentElement);
+      const { top, bottom } = block.getBoundingClientRect();
+      const clamps = getComputedStyle(around).webkitLineClamp !== 'none';
+      if (clamps && (top + bottom) / 2 >= around.getBoundingClientRect().bottom) return true;
+      block = around;
+    }
+    return false;
+  };
+  /** The bands of the lines a clipping block (a -webkit-line-clamp, .sr-only) leaves visible. */
+  const drawn = (el, nodes) => {
+    const block = blockOf(el);
     const { bottom } = block.getBoundingClientRect();
     const clips = getComputedStyle(block).overflowY !== 'visible';
     return bandsOf(nodes).filter(([t, b]) => !(clips && (t + b) / 2 >= bottom));
@@ -325,7 +341,7 @@ export const MEASURE = () => {
         }
       }
       // A clamp can leave an inline box on no line at all: it has text and no line count.
-      if (shown && cs.display === 'inline' && n.bands?.length === 0) n.noLine = true;
+      if (shown && n.bands && ((cs.display === 'inline' && !n.bands.length) || clampedAway(c))) n.noLine = true;
       // `occluders`: boxes painted over this text node's visible part (a fixed footer over a row
       // that scrolled under it). Sampled with hit testing on a grid over the node's box in the
       // viewport: where the topmost element is not this node, one of its ancestors or one of its

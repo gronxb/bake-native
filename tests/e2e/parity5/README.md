@@ -127,7 +127,8 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
 
 A line count is the number of lines the Rust core laid out. Hosts pass it on and never count
 themselves, so a host that breaks a line elsewhere shows up in the pixels, not here. An inline
-box counts the lines on which it has at least one fragment. `null` means that no count applies; a
+box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
+counts the lines laid out in the inline-block. `null` means that no count applies; a
 failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
 fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.
 

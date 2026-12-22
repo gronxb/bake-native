@@ -3,9 +3,9 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateTree } from './measurements.ts';
+import { validateTree, zeroLineNodes } from './measurements.ts';
 import { paintTree, variantOf } from './cell.ts';
-import { compareTrees, platformRolesFor } from './compare.ts';
+import { compareTrees, platformMasks, platformRolesFor } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 
 export function recheck(roots: string[], print = console.log) {
@@ -16,6 +16,9 @@ export function recheck(roots: string[], print = console.log) {
     failed = 0,
     notCompared = 0,
     incomplete = 0;
+  // By name, for the reader of a capture: `<cell> <side> <node>`.
+  const zeroLines: string[] = [];
+  const maskedFields: string[] = [];
   function scan(dir: string) {
     if (seen.has(dir)) return;
     seen.add(dir);
@@ -48,6 +51,16 @@ export function recheck(roots: string[], print = console.log) {
       validateTree(dump.tree, 'native');
       const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
       const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
+      for (const [side, tree] of [
+        ['native', dump.tree],
+        ['web', web],
+      ])
+        zeroLines.push(...zeroLineNodes(tree).map((name) => `${dir} ${side} ${name}`));
+      const tags = new Map(web.nodes.map((n) => [n.path, n.tag]));
+      for (const { id } of platformMasks(native, [], platform)) {
+        const [role, path] = id.split(' ');
+        if (role === 'input') maskedFields.push(`${dir} ${path} ${tags.get(path) ?? ''}`.trim());
+      }
       const geometry = !r.geometry || exactGeometry(dump.tree.nodes, web.nodes, platformRolesFor(platform)).ok;
       if (tr.different || !geometry) failed++;
       if (tr.notCompared.length) {
@@ -71,11 +84,18 @@ export function recheck(roots: string[], print = console.log) {
     }
   }
   roots.forEach((root) => scan(resolve(root)));
-  return { cells, changed, failed, errors, notCompared, incomplete };
+  return { cells, changed, failed, errors, notCompared, incomplete, zeroLines, maskedFields };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv.length < 3) throw new Error('Pass one or more report directories');
-  const result = recheck(process.argv.slice(2));
+  const { zeroLines, maskedFields, ...result } = recheck(process.argv.slice(2));
+  // An element that is not rendered (a closed menu) measures 0 x 0.
+  const boxes = zeroLines.filter((name) => !name.endsWith(' 0 x 0'));
+  console.log(`${boxes.length} nodes with text and 0 lines, too small to show half a line`);
+  for (const name of boxes) console.log('  ' + name);
+  console.log(`${zeroLines.length - boxes.length} more have no box at all (0 x 0)`);
+  console.log(`${maskedFields.length} text fields whose pixels are masked: only box, text and line count are compared`);
+  for (const name of maskedFields) console.log('  ' + name);
   console.log(result);
   if (result.errors || result.notCompared || result.incomplete || !result.cells) process.exitCode = 1;
 }

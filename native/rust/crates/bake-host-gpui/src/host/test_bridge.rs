@@ -314,3 +314,26 @@ impl BakeDesktopHost {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet("body { margin: 0 } .none { display: block; width: 0 }");
+        unsafe {
+            let root = host.doc.root;
+            let text = host.doc.create_node(Tag::Text);
+            host.doc.set_class_list(text, "none");
+            host.doc.set_text(text, "aa");
+            host.doc.insert_node(root, text, std::ptr::null_mut());
+        }
+        host.commit_current();
+        let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
+        let node = &dump["nodes"][0];
+        assert_eq!(node["linesError"], "no content width", "{dump}");
+        assert!(node.get("lines").is_none(), "{dump}");
+    }
+}

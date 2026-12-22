@@ -60,6 +60,17 @@ class BakeRootGeometryLogicTest {
     }
 
     @Test
+    fun enrichLayoutDumpJsonKeepsTheErrorOfAFailedLineCount() {
+        val raw = """{"nodes": [{"path": "0", "node_ptr": 100, "linesError": "no line height"}]}"""
+        val out = JSONObject(
+            enrichLayoutDumpJson(raw) { _, _ -> DumpNodeViewMetrics(onScreen = true, dumpFontFamily = "Inter") },
+        )
+        val node = out.getJSONArray("nodes").getJSONObject(0)
+        assertEquals("no line height", node.getString("linesError"))
+        assertFalse(node.has("lines"))
+    }
+
+    @Test
     fun darkLuminanceUsesRec709Weights() {
         assertTrue(isDarkLuminance(0xFF000000.toInt()))
         assertTrue(isDarkLuminance(0xFF1A1A2E.toInt()))

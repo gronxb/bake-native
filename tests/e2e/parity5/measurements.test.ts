@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { recheck } from './recheck.ts';
-import { cellOutcome, requiredFields } from './measurements.ts';
+import { cellOutcome, requiredFields, zeroLineNodes } from './measurements.ts';
 import { expect, test } from 'vitest';
 import { compareTrees, platformMasks, controlShift, textAA } from './compare.ts';
 
@@ -115,6 +115,35 @@ test('0 lines is right only for a box that cannot show half a line', () => {
     expect(compareTrees(tree(hidden), tree(hidden)).ok).toBe(true);
   }
 });
+test('half a line is measured from the height and the line height of the same side', () => {
+  const zero = { ...sample, lines: 0, lineHeight: '30px' };
+  const box = (width: number, height: number) => tree({ ...zero, rect: [0, 0, width, height] });
+  expect(compareTrees(box(80, 15), box(80, 15)).ok).toBe(true);
+  // A paragraph that collapsed to no width still has the height of its lines.
+  for (const collapsed of [box(80, 16), box(0, 30)])
+    expect(() => compareTrees(collapsed, collapsed)).toThrow(/0 with visible text/);
+});
+test('a box that is too small for a line on one side only is a box difference', () => {
+  const small = tree({ ...sample, lines: 0, rect: [0, 0, 1, 1] });
+  const full = tree({ ...sample, rect: [0, 0, 80, 20] });
+  for (const [n, w] of [
+    [small, full],
+    [full, small],
+  ] as const) {
+    const tr = compareTrees(n, w);
+    expect(cellOutcome(tr)).toEqual({ passed: false, failed: true, notCompared: false });
+    expect(tr.rects.map((r) => [r.path, r.props])).toEqual([['0', ['width', 'height']]]);
+    expect(tr.paint.map((p) => p.prop)).toEqual(['line count']);
+  }
+});
+test('the nodes with text and 0 lines are listed by name', () => {
+  const hidden = { ...sample, lines: 0, rect: [0, 0, 1, 1], sel: '#root > span.sr-only' };
+  const field = { ...hidden, tag: 'textarea', sel: 'textarea' };
+  expect(zeroLineNodes({ nodes: [sample, hidden, { ...hidden, sel: undefined }, field] })).toEqual([
+    '#root > span.sr-only 1 x 1',
+    '0 1 x 1',
+  ]);
+});
 test('a count the core could not take is an error with its path and reason', () => {
   const failed = { ...sample, text: '', lines: undefined, linesError: 'no line height' };
   expect(() => compareTrees(tree(failed), tree(sample))).toThrow(/native 0\.lines \(no line height\)/);
@@ -191,6 +220,24 @@ test('read-only replay separates obsolete captures, changed results and measurem
     save('chromium', tree({ ...sample, lines: undefined }));
     expect(replay().errors).toBe(1);
     expect(JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'))).toEqual(report);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a replay names the nodes with 0 lines and the fields whose pixels are masked', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity-recheck-'));
+  try {
+    const save = (key: string, value: unknown) => writeFileSync(join(dir, key + '.json'), JSON.stringify(value));
+    const hidden = { ...sample, lines: 0, rect: [0, 0, 1, 1] };
+    const field = { ...sample, path: '1', tag: 'textarea', text: '', field: { shows: 'value', text: 'a' } };
+    save('report', { structure: { ok: true }, variant: 'old' });
+    save('native', { platform: 'windows', tree: { nodes: [hidden, { ...field, role: 'input' }] } });
+    save('chromium', { nodes: [{ ...hidden, sel: 'span.sr-only' }, field] });
+    const { errors, notCompared, zeroLines, maskedFields } = recheck([dir], () => {});
+    expect({ errors, notCompared }).toEqual({ errors: 0, notCompared: 0 });
+    expect(zeroLines).toEqual([dir + ' native 0 1 x 1', dir + ' web span.sr-only 1 x 1']);
+    expect(maskedFields).toEqual([dir + ' 1 textarea']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
