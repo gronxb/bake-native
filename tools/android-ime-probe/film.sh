@@ -33,4 +33,6 @@ for scale in ${SCALES:-1 5}; do
   echo "field open [$(bounds)]"
   film close keyevent 4
 done
-echo "Look at each .png: in which pictures does the keyboard cover the field? Their times are in the .txt, in the same order."
+echo "Look at each .png: from which to which picture does the keyboard cover a part of the field? Then, for each film:"
+echo "  node tools/android-ime-probe/film.mjs covered $O/$L-x1-open.txt <first> <last>"
+echo "Report the x1 number (one frame is 17 ms). The system's delay before the keyboard moves is not stretched, so x5 is only for a closer look."
