@@ -9,6 +9,7 @@ export const CHROMIUM_ARGS = [
   '--force-color-profile=srgb', // the native captures are sRGB
   '--disable-lcd-text', // grayscale glyph AA, like the native renderers
   '--hide-scrollbars',
+  '--disable-partial-raster', // REPAINT_ALL invalidates tiles after load; partial tile reuse races full raster on rounded-border AA
 ];
 
 /**
@@ -375,8 +376,9 @@ const IMAGES_READY = () =>
  * between the two, on every photo in the viewport (the photo's own pixels are identical). Waiting
  * for the decode does not help: the tile is already rasterized by then. So before the capture
  * every element's paint is invalidated once (a transparent outline: no layout, no pixels) and
- * then restored, and every tile in every layer is rasterized again with everything loaded: the
- * same pixels on every launch.
+ * then restored, and with `--disable-partial-raster` in `CHROMIUM_ARGS` every invalidated tile
+ * is rasterized from scratch instead of racing between partial-tile reuse and full rasterization
+ * (which otherwise varied rounded-border AA edges by 1/255 across launches, e.g. shadcn-account).
  */
 const FULL_REPAINT_CSS = '*, *::before, *::after { outline: 1px solid transparent !important; }';
 const REPAINT_ALL = async (css) => {
