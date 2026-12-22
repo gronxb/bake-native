@@ -148,6 +148,7 @@ final class BakeNativeUIKitHost {
     table.set_text = { ctx, ptr, runs in
       withPayload(ctx, ptr, runs) { _, v, runs in
         guard let runs else { return }
+        Probe514.applied += 1
         BakeHostText.apply(runs.pointee, to: v)
       }
     }

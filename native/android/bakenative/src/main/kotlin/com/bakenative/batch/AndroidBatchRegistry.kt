@@ -278,7 +278,10 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         })
     }
 
-    override fun setText(view: Long, runs: DecodedTextRuns) = host.applyBatchText(resolve(view), runs)
+    override fun setText(view: Long, runs: DecodedTextRuns) {
+        com.bakenative.Probe514.applied++
+        host.applyBatchText(resolve(view), runs)
+    }
 
     override fun setImage(view: Long, image: DecodedImage) {
         with(image) {

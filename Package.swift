@@ -37,7 +37,8 @@ targets.append(contentsOf: [
   .testTarget(
     name: "BakeNativeKitTests",
     dependencies: ["BakeNativeKit"],
-    path: "native/uikit-tests"
+    path: "native/uikit-tests",
+    resources: [.copy("Probe514/list514.js"), .copy("Probe514/edge514.js")]
   ),
 ])
 

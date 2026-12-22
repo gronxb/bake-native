@@ -16,7 +16,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.bakenative.demo"
+        applicationId = providers.gradleProperty("bench514.id").getOrElse("com.bakenative.demo")
         minSdk = 29
         targetSdk = 36
         versionCode = 1
@@ -38,6 +38,7 @@ android {
         jniLibs.useLegacyPackaging = false
     }
 
+    sourceSets.getByName("main").assets.srcDir("../../uikit-tests/Probe514")
     sourceSets.getByName("main").kotlin.directories += registryViewSources.get().asFile.path
 }
 

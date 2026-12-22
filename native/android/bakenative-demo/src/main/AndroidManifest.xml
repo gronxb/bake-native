@@ -3,6 +3,7 @@
     <application
         android:label="BakeNative"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name="com.bakenative.List514Activity" android:exported="true" />
         <!-- BakeNative Direct verification & benchmark Activity. -->
         <activity
             android:name=".BenchActivity"
