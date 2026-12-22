@@ -50,6 +50,10 @@ export interface ActionsCacheEntry {
  * Ordered path rules (first match wins), derived directly from the commands executed by
  * `hermes`, `signal-engine-and-rust`, and `apple-host` in `.github/workflows/parity.yml` and
  * `tools/check.ts`.
+ *
+ * Fail-closed invariant: any unknown/unclassified path under `native/**` (except `native/android/**`),
+ * `packages/**`, or `tools/**` falls through to explicit catch-all rules at the bottom and RUNS
+ * both macOS jobs rather than skipping them.
  */
 export const PARITY_MACOS_RULES: readonly PathRule[] = [
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
@@ -72,6 +76,13 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'workspace / toolchain / vendored dependency',
+  },
+  // Android-only host sources (tested by the Linux `android` job, never by macOS jobs).
+  {
+    test: /^native\/android\//,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'Android-only host (tested on Linux)',
   },
   // Apple-only Swift CoreText package + C header wrapper (`apple-text` and `CBakeNativeRust`).
   {
@@ -156,6 +167,41 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'CLI native / Hermes / desktop build modules',
+  },
+  // Explicit non-macOS `packages/**` allowlist (pure JS/web/Android/devtools/router/testing/UI-wrapper paths
+  // covered by Linux jobs and not touched by `signal-engine-and-rust` or `apple-host`).
+  {
+    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|screens|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|react\/(?:src\/ui\/|src\/[^/]+\.test\.ts$|(?:CHANGELOG|README)\.md$)|cli\/(?:src\/(?:(?:devtools|symbolication)\/|(?:build-web|build-web-prefetch|web-favicon|web-preview|dev-web-client|dev-web-waiting|migrate-[^/]+|baked-inspect[^/]*|baked-style-format|mobile-android[^/]*|aar-check|android-runtime|terminal|notices|third-party|devices|dev-report|dev-shortcuts|dev-symbolicate|first-screen-report)(?:\.test)?\.ts$)|test\/(?:compat|fail-closed|fail-closed-support-sync|devtools-cdp|cdp-cli|notices|cli|bundle-compat)\.test\.ts$|licenses\/|(?:CHANGELOG|README)\.md$))/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'proven non-macOS package path (tested on Linux)',
+  },
+  // Explicit non-macOS `tools/**` allowlist (docs, Android/Windows tooling, Linux-only repo/rule/scaffold checks).
+  {
+    test: /^tools\/(?:(?:build-android-aar|kotlin-api|oracle-mutants|perf|release)\/|build-hermes\/(?:android(?:\.sh|\/)|windows(?:\.ps1|\/)|hermesc\.ts$)|(?:doc-[^/]+|docs-[^/]+|app-prompt\.oracle\.test|norrow-demo-build|studio-params-model\.test|studio-share-url\.test|check-brownfield|check-changeset|check-deps|check-file-size-ratchet|check-flex-direction|check-ignored-imports|check-js-api|check-kotlin-api|check-legacy-names|check-module-copies|check-no-objc|check-no-ticket-ids|check-repo-rules|check-scaffold|check-swift-api|check-targets|check-versions|file-size-ratchet|host-coupling(?:-logic)?|line-endings|rn-doctor|verify-app|apple-boot-sim\.test|ci-parity-plan\.test|check-(?:plan|process|cache)\.test|launch-frame-model\.test)(?:\.test)?\.ts$|file-size-ratchet\.json$)/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'proven non-macOS tool (tested on Linux)',
+  },
+  // Fail-closed catch-alls: any unknown/new path under `native/**` (outside `native/android/**`),
+  // `packages/**`, or `tools/**` runs both macOS jobs so new native/package/tool files are never skipped.
+  {
+    test: /^native\//,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'unclassified native/ path (fail closed)',
+  },
+  {
+    test: /^packages\//,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'unclassified packages/ path (fail closed)',
+  },
+  {
+    test: /^tools\//,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'unclassified tools/ path (fail closed)',
   },
 ];
 

@@ -23,15 +23,22 @@ test('JS/web/docs-only pull requests skip hermes, signal-engine-and-rust, and ap
   const skippedPaths = [
     'tests/e2e/parity5/web.ts',
     'docs/content/docs/guides/writing-apps.mdx',
+    'docs/content/docs/index.mdx',
     'packages/cli/src/build-web.ts',
     'packages/cli/src/web-favicon.ts',
+    'packages/cli/src/migrate-defaults.ts',
     'packages/cli/src/migrate-primitives.ts',
     'packages/cli/src/terminal.ts',
     'packages/react/src/ui/elements.js',
     'packages/react/src/ui/swift-ui/index.js',
+    'native/android/bakenative/Foo.kt',
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeNativeRootView.kt',
+    'examples/shadcn/src/App.tsrx',
     'examples/app/src/App.tsrx',
     'tests/e2e/scenarios/router/basic.e2e.ts',
+    'tools/doc-page.ts',
+    'tools/check-repo-rules.ts',
+    'tools/build-android-aar/build.ts',
     'README.md',
   ];
 
@@ -207,6 +214,42 @@ test('push to main and workflow_dispatch always run all macOS test jobs regardle
     assert.equal(warm.signalEngineAndRust, true, `${eventName} warm: signal-engine-and-rust`);
     assert.equal(warm.appleHost, true, `${eventName} warm: apple-host`);
     assert.equal(warm.hermes, false, `${eventName} warm: hermes skipped on cache hit`);
+  }
+});
+
+test('fail-closed catch-alls: unknown paths in native/** (not native/android/**), packages/**, and tools/** run macOS jobs', () => {
+  for (const path of [
+    'native/new-crate/foo.rs',
+    'native/new-dir/foo.c',
+    'packages/new-pkg/src/index.ts',
+    'packages/cli/src/unknown-new-helper.ts',
+    'tools/new-tool.ts',
+    'tools/new-check.ts',
+  ]) {
+    const cold = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: false });
+    assert.equal(cold.signalEngineAndRust, true, `${path} must fail closed and run signal-engine-and-rust`);
+    assert.equal(cold.appleHost, true, `${path} must fail closed and run apple-host`);
+    assert.equal(cold.needsHermes, true, `${path} must need hermes`);
+    assert.equal(cold.hermes, true, `${path} must run hermes on cache miss`);
+
+    const warm = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: true });
+    assert.equal(warm.signalEngineAndRust, true, `${path} warm: signal-engine-and-rust`);
+    assert.equal(warm.appleHost, true, `${path} warm: apple-host`);
+    assert.equal(warm.hermes, false, `${path} warm: skip hermes on cache hit`);
+  }
+
+  // Proven non-macOS paths still skip even with fail-closed catch-alls enabled.
+  for (const path of [
+    'native/android/bakenative/Foo.kt',
+    'tests/e2e/parity5/web.ts',
+    'docs/content/docs/index.mdx',
+    'examples/shadcn/src/App.tsrx',
+    'packages/cli/src/migrate-defaults.ts',
+  ]) {
+    const d = decideParityJobs({ eventName: 'pull_request', changedFiles: [path], hermesCacheHit: false });
+    assert.equal(d.signalEngineAndRust, false, `${path} must skip signal-engine-and-rust`);
+    assert.equal(d.appleHost, false, `${path} must skip apple-host`);
+    assert.equal(d.hermes, false, `${path} must skip hermes`);
   }
 });
 
