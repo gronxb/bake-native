@@ -1,4 +1,4 @@
-"""#514 experiments only. Build in each of the three checkouts; run once per leased target."""
+"""#514 experiments only. Build in each of the four checkouts (b=B, o=A, a=A2, c=C); run once per leased target."""
 import json
 import os
 from pathlib import Path
@@ -28,7 +28,7 @@ def app(side):
 
 
 def build(platform, side, out):
-    assert side in ("a", "b", "c")
+    assert side in SIDES
     out.mkdir(parents=True, exist_ok=True)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if os.name == "nt":
@@ -56,10 +56,10 @@ def device(*args):
                                    text=True, timeout=180)
 
 
-def android_sample(side, rotation, validate):
+def android_sample(side, rotation, validate, alloc=False):
     token = uuid.uuid4().hex
     args = ["--es", "rotation", str(rotation), "--es", "run", token,
-            "--ez", "validate", str(validate).lower()]
+            "--ez", "validate", str(validate).lower(), "--ez", "alloc", str(alloc).lower()]
     device("open", app(side), "--activity", app(side) + "/com.bakenative.List514Activity",
            *["--launch-args=" + arg for arg in args], "--relaunch", "--no-snapshot")
     deadline = time.monotonic() + 180
@@ -68,25 +68,73 @@ def android_sample(side, rotation, validate):
         snapshot = " ".join(device("snapshot").split())
         if "FAILED514" in snapshot:
             raise RuntimeError(snapshot)
-        match = re.search(r"LIST514 " + token + r" (.*?) END514", snapshot)
+        match = re.search(("ALLOC514 " if alloc else "LIST514 ") + token + r" (.*?) END514", snapshot)
         if match:
-            return parse(match[1])
+            return match[1] if alloc else parse(match[1])
     raise TimeoutError(token)
 
 
-def ios_sample(side, rotation, validate, out):
+def ios_sample(side, rotation, validate, out, alloc=False):
     xctest, = (out / side / "Build/Products").glob("*.xctestrun")
     prefix = "-only-testing:BakeNativeKitTests/List514Tests/"
     args = ["xcodebuild", "test-without-building", "-xctestrun", str(xctest),
             "-parallel-testing-enabled", "NO", "-destination", os.environ["DESTINATION"],
-            prefix + TESTS[rotation]]
+            prefix + ("testAllocationPass" if alloc else TESTS[rotation])]
     if validate:
         args.append(prefix + "testBothSnapDirections")
     output = subprocess.check_output(args, text=True, cwd=ROOT, timeout=300)
-    found = re.search(r"LIST514 ios (.*?) END514", output)
+    found = re.search(("ALLOC514" if alloc else "LIST514") + r" ios (.*?) END514", output)
     if not found:
         raise RuntimeError(output[-3000:])
-    return parse(found[1])
+    return found[1] if alloc else parse(found[1])
+
+
+SIDES = {"b": "B", "o": "A", "a": "A2", "c": "C"}
+ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
+                 "managed_live", "native_live", "live_blocks")
+
+
+def allocation_pass(platform, out):
+    shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
+    assert len(set(shas.values())) == 4
+    with (out / "alloc.jsonl").open("x") as log:
+        for side, variant in SIDES.items():
+            if platform == "android":
+                device("install", str(out / (side + ".apk")))
+                line = android_sample(side, 0, False, alloc=True)
+            else:
+                line = ios_sample(side, 0, False, out, alloc=True)
+            seen = set()
+            for field in line.split():
+                name, raw = field.split("=")
+                assert name not in seen
+                seen.add(name)
+                values = [int(s) for s in raw.split(",")]
+                assert len(values) == len(ALLOC_COLUMNS)
+                totals = dict(zip(ALLOC_COLUMNS, values))
+                edits = totals["edits"]
+                assert totals["steps"] == 128
+                if name in ("idle", "control"):
+                    assert edits == 0 and totals["measures"] == 0
+                elif name == "row":
+                    assert edits > 0
+                else:
+                    assert edits == 128
+                if platform == "ios":
+                    totals.update(managed_live=None)
+                else:
+                    totals.update(live_blocks=None)
+                for counter in ("art_bytes", "art_objects"):
+                    if totals[counter] < 0:
+                        totals[counter] = None
+                unit = "text" if edits else "step"
+                mean = {key: value / (edits or 128) if value is not None else None
+                        for key, value in totals.items() if key in ALLOC_COLUMNS[3:]}
+                result = dict(platform=platform, variant=variant, sha=shas[side], case=name,
+                              totals=totals, native_allocated="unresolved", **{"per_" + unit: mean})
+                print(json.dumps(result), file=log, flush=True)
+                print(json.dumps(result), flush=True)
+            assert seen == {"control", "idle", "short", "five", "row"}
 
 
 def parse(line):
@@ -139,7 +187,7 @@ def report(blocks):
 def check(platform, out, save):
     # The exact preflight used by the full run, including all scripts and
     # the narrow control. Never create raw.jsonl or enter a paired block.
-    for side in "ac":
+    for side in "oac":
         print("validation", side, flush=True)
         if platform == "android":
             device("install", str(out / (side + ".apk")))
@@ -150,8 +198,8 @@ def check(platform, out, save):
 
 
 def measure(platform, out):
-    shas = {s: (out / (s + ".sha")).read_text().strip() for s in "bac"}
-    assert len(set(shas.values())) == 3
+    shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
+    assert len(set(shas.values())) == 4
     if platform == "android":
         device("install", str(out / "b.apk"))
     def trial(side, index):
@@ -184,9 +232,11 @@ if __name__ == "__main__":
         build(target, args[0], out)
     elif command == "check":
         check(target, out, lambda row: print(json.dumps(row), flush=True))
+    elif command == "alloc":
+        allocation_pass(target, out)
     elif command == "run":
         measure(target, out)
     elif command == "report":
-        report([json.loads(line) for line in (out / "raw.jsonl").read_text().splitlines()][3:])
+        report([json.loads(line) for line in (out / "raw.jsonl").read_text().splitlines()][4:])
     else:
         raise ValueError(command)

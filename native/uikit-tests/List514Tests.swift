@@ -174,6 +174,80 @@ final class List514Tests: XCTestCase {
     XCTAssertGreaterThan(text.bounds.height, 48)
   }
 
+  // Live bytes and live blocks in the default malloc zone. No cumulative allocation
+  // counter is available here. The control dispatches and draws without committing.
+  @MainActor func testAllocationPass() throws {
+    let box = CGRect(x: 0, y: 0, width: 320, height: 640)
+    let window = UIWindow(frame: box)
+    let vc = UIViewController()
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let cg = try XCTUnwrap(CGContext(
+      data: nil, width: 960, height: 1920, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    cg.scaleBy(x: 3, y: 3)
+    @MainActor func collect(_ name: String) throws -> String {
+      let row = name == "row"
+      let event = name == "control" ? "control514" : (name == "idle" ? "idle514" : "change514")
+      let resource = row ? "list514" : "alloc514"
+      let source = try String(contentsOf: XCTUnwrap(Bundle.module.url(
+        forResource: resource, withExtension: "js"
+      )), encoding: .utf8)
+      let data = Data(("var script514=0,empty514=false,five514=\(name == "five");\n" + source).utf8)
+      Probe514.reset()
+      let root = BakeNativeRootView(frame: box)
+      vc.view.addSubview(root)
+      defer { root.destroy(); root.removeFromSuperview() }
+      root.loadBundle(baked: nil, bundle: data, initialSize: box.size, deferHermes: false)
+      root.layoutIfNeeded()
+      root.layer.render(in: cg)
+      let rt = try XCTUnwrap(root.runtime)
+      let list = row ? try XCTUnwrap(self.list(in: root)) : nil
+      @MainActor func dispatch(_ type: String) throws {
+        let result = type.withCString { bake_jsi_dispatch_event(rt, nil, $0, 0, nil) }
+        if result != 1 { throw NSError(domain: type, code: Int(result)) }
+      }
+      @MainActor func step() throws {
+        try autoreleasepool {
+          if let list {
+            list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + 48), animated: false)
+            list.layoutIfNeeded()
+          } else {
+            try dispatch(event)
+          }
+          root.layoutIfNeeded()
+          root.layer.render(in: cg)
+        }
+      }
+      for _ in 0..<16 { try step() }
+      let calls = Probe514.applied, measures = Probe514.measured
+      var before = malloc_statistics_t(), after = malloc_statistics_t()
+      let zone = malloc_default_zone()
+      malloc_zone_statistics(zone, &before)
+      for _ in 0..<128 { try step() }
+      malloc_zone_statistics(zone, &after)
+      let edits = Probe514.applied - calls, measured = Probe514.measured - measures
+      switch name {
+      case "control", "idle":
+        XCTAssertEqual(edits, 0)
+        XCTAssertEqual(measured, 0)
+      case "row":
+        try dispatch("checked514")
+        XCTAssertGreaterThan(edits, 0)
+      default: XCTAssertEqual(edits, 128)
+      }
+      let bytes = Int(after.size_in_use) - Int(before.size_in_use)
+      let blocks = Int(after.blocks_in_use) - Int(before.blocks_in_use)
+      return "\(name)=128,\(edits),\(measured),-1,-1,-1,\(bytes),\(blocks)"
+    }
+    let parts = try ["control", "idle", "short", "five", "row"].map { name in
+      try autoreleasepool { try collect(name) }
+    }
+    print("ALLOC514 ios \(parts.joined(separator: " ")) END514")
+  }
+
   @MainActor private func runBlock(_ rotation: Int) throws {
     let source = try String(contentsOf: XCTUnwrap(Bundle.module.url(
       forResource: "list514", withExtension: "js"
