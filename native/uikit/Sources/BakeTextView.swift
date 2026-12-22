@@ -121,6 +121,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     guard want != hasAppliedLineHeight else { return }
     lastMeta = nil
     applyText(rawText, meta: meta)
+    acceptPreparedText(width: preparedWidth)
   }
 
   func applyTextExtras(
@@ -189,6 +190,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if fontChanged {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
+      acceptPreparedText(width: preparedWidth)
     }
     inlinePaint?.textDirty = true
     updateOverflowTextLayer()
