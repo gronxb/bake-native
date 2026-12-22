@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
-import { browserFrame } from '@bake-native/core/host';
+import { browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
 import { createRootHook } from './root-context.js';
 
 export const useAlert = createRootHook(createContext, useContext, 'alert');
@@ -70,4 +70,13 @@ export function useWebLayout(elRef, onLayout) {
       return () => ro.disconnect();
     }
   }, [onLayout]);
+}
+
+/** Dev-only web check for non-flex/non-grid `display` on `<Pressable>` (re-checks on class or inline display change). */
+export function useWebPressableDisplay(elRef, className, styleDisplay) {
+  const classKey = typeof className === 'string' ? className : '';
+  useEffect(() => {
+    if (typeof __BAKE_DEV__ !== 'undefined' && !__BAKE_DEV__) return;
+    checkWebPressableDisplay(elRef.current, classKey);
+  }, [classKey, styleDisplay]);
 }

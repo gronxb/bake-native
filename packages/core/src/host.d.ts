@@ -466,3 +466,14 @@ export declare function webViewProps<T extends WebViewProps>(
   onLoadError?: WebViewProps['onError'];
 };
 export declare const webViewSpec: Parameters<typeof customViewBindings>[0] & { name: string };
+export declare const PRESSABLE_ALLOWED_DISPLAYS: ReadonlySet<string>;
+export declare function pressableDisplayWarning(display: unknown): string | undefined;
+export declare function checkWebPressableDisplay(
+  el: unknown,
+  classKey: unknown,
+  options?: {
+    getComputedStyle?: (el: unknown) => { display?: string } | null | undefined;
+    warn?: (message: string) => void;
+    warned?: Set<string>;
+  },
+): string | undefined;

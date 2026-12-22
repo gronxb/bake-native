@@ -1,5 +1,5 @@
 import MagicString from 'magic-string';
-import { authoringIssue, checkElement, parseSync } from 'bake-native/compiler';
+import { authoringIssue, checkElement, parseSync, pressableStyleDisplayWarnings } from 'bake-native/compiler';
 import { bindings, loc, reference, propName, nameOf, unwrap } from './source-bindings.ts';
 
 const components = new Map(
@@ -109,6 +109,15 @@ export function lowerViews(
       if (imported && tag && !warned.has(tag) && !(imported === 'list' && opening.typeArguments)) {
         warned.add(tag);
         authoring?.warn?.(where(node) + `prefer <${imported}> to <${tag}>.`);
+      }
+      const isPressable =
+        tag === 'pressable' ||
+        ((binding?.module === '@bake-native/react' || binding?.module === 'react-native') &&
+          binding.name === 'Pressable');
+      if (isPressable && authoring?.warn) {
+        for (const item of pressableStyleDisplayWarnings(opening)) {
+          authoring.warn(where({ start: item.start }) + item.message);
+        }
       }
       if (tag && /^[a-z]/.test(tag) && !tag.startsWith('bake-')) {
         const issue = authoringIssue(tag, inSvg);
