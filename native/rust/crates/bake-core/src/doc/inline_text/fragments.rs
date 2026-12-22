@@ -27,6 +27,7 @@ impl ParagraphState {
                 utf16_end: utf16_end as u32,
                 line: f.line as u32,
                 rtl: self.runs[run].rtl,
+                append_ellipsis: false,
                 frame: Frame {
                     x: f.x as f32,
                     y: (f.baseline - f.ascent) as f32,
@@ -71,6 +72,7 @@ impl ParagraphState {
                     utf16_end: f.utf16_end,
                     line: line as u32,
                     rtl: f.rtl,
+                    append_ellipsis: false,
                     frame: Frame {
                         x: (x + dx) as f32 + f.frame.x,
                         y: (y + dy) as f32 + f.frame.y,

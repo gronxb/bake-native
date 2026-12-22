@@ -1,4 +1,5 @@
 use super::*;
+use crate::paint_effects::display::{BoxPaint, PaintList};
 use bake_host::{MockHostConfig, MockViewId, NativeHostConfig};
 use std::ffi::c_void;
 
@@ -17,6 +18,13 @@ unsafe fn fixed_measure(
     Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
 }
 
+unsafe fn decoded_paint(doc: &Doc<MockHostConfig>, node: *mut Node) -> BoxPaint {
+    let view: MockViewId = MockHostConfig::view_from_raw((*node).view);
+    let words = doc.host.paint.get(&view).expect("node paint span");
+    let span = (*node).paint_span;
+    PaintList::borrow(span, words).unwrap().box_paint().unwrap()
+}
+
 #[test]
 fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
     unsafe {
@@ -31,7 +39,6 @@ fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
         doc.set_class_list(p, "p");
         doc.insert_node(doc.root, p, std::ptr::null_mut());
 
-        // Anonymous `#text` node (has no CSS class / css_computed of its own).
         let lead = doc.create_node(Tag::Text);
         doc.set_attr(lead, "data-bake-text", Some("1"));
         doc.set_text(lead, "Hello ");
@@ -44,7 +51,6 @@ fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
 
         doc.commit(300., 200.);
 
-        // Style resolved for anonymous child must inherit parent font-family list and synthesis flags.
         let anon_style = style(&*lead, 1.0);
         assert_eq!(
             anon_style.text.font_family.as_slice(),
@@ -53,7 +59,6 @@ fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
         assert!(!anon_style.text.font_synthesis_weight);
         assert!(!anon_style.text.font_synthesis_style);
 
-        // ResolvedTextRuns must keep the full fallback CSV so hosts don't lose Hebrew/Arabic fallbacks.
         let view = MockHostConfig::view_from_raw((*p).view);
         let runs = doc.host.views[&view].text_runs.as_ref().expect("text runs");
         assert_eq!(runs.runs.len(), 2);
@@ -61,11 +66,15 @@ fn anonymous_text_run_inherits_paragraph_font_family_and_synthesis() {
             runs.runs[0].font_family,
             "Bake Parity Sans, Bake Parity Hebrew, Bake Parity Arabic"
         );
+        // Mixed text without boxes emits zero inline display-list items (zero-cost fast path).
+        let paint = decoded_paint(&doc, p);
+        assert!(paint.inline_boxes.is_empty());
+        assert!(paint.inline_texts.is_empty());
     }
 }
 
 #[test]
-fn inline_pill_highlight_dot_and_rtl_emit_shared_inline_paint_commands() {
+fn inline_pill_highlight_dot_and_per_side_border_colors_emit_shared_paint_commands() {
     unsafe {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.styled_measure = Some(fixed_measure);
@@ -73,7 +82,7 @@ fn inline_pill_highlight_dot_and_rtl_emit_shared_inline_paint_commands() {
             r#"
             .lead { width: 300px; font-size: 16px; line-height: 24px; white-space: normal; }
             .pill { display: inline-block; padding: 2px 6px; border: 1px solid #8a8a8e; border-radius: 6px; font-size: 12px; }
-            .highlight { padding: 0 4px; background-color: #fff3b0; }
+            .highlight { padding: 0 4px; background-color: #fff3b0; border: 1px solid #ff0000; border-right-color: #00ff00; border-bottom-color: #0000ff; border-left-color: #ff8800; }
             .dot { display: inline-block; overflow: hidden; width: 12px; height: 12px; background-color: #0a84ff; }
             "#,
         );
@@ -107,20 +116,190 @@ fn inline_pill_highlight_dot_and_rtl_emit_shared_inline_paint_commands() {
 
         doc.commit(300., 200.);
 
-        let view: MockViewId = MockHostConfig::view_from_raw((*p).view);
-        let words = doc.host.paint.get(&view).expect("paragraph paint span");
-        let items: &[bake_host::paint::PaintItem] =
-            std::slice::from_raw_parts(words.as_ptr().cast(), words.len() / 16);
-        let inline_boxes: Vec<_> = items.iter().filter(|it| it.tag == 11).collect();
-        let inline_texts: Vec<_> = items.iter().filter(|it| it.tag == 12).collect();
-        assert_eq!(inline_boxes.len(), 3, "expected pill, highlight, and dot inline boxes");
-        assert!(inline_texts.len() >= 3, "expected positioned inline text fragments");
-        // Pill border box includes padding (6+6) + border (1+1) = 14px around "new" (3 * 6 = 18px) -> 32px.
-        assert!((inline_boxes[0].xywh[2] - 32.0).abs() <= 0.5);
-        // Dot is 12x12 blue square.
-        assert_eq!(inline_boxes[2].xywh[2], 12.0);
-        assert_eq!(inline_boxes[2].xywh[3], 12.0);
-        assert_eq!(inline_boxes[2].payload[0], 0xff0a_84ff);
+        let paint = decoded_paint(&doc, p);
+        assert_eq!(paint.inline_boxes.len(), 3, "expected pill, highlight, and dot inline boxes");
+        assert!(paint.inline_texts.len() >= 3, "expected positioned inline text fragments");
+        assert!((paint.inline_boxes[0].xywh[2] - 32.0).abs() <= 0.5);
+        assert_eq!(
+            paint.inline_boxes[1].border_colors,
+            [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800]
+        );
+        assert_eq!(paint.inline_boxes[2].xywh[2], 12.0);
+        assert_eq!(paint.inline_boxes[2].xywh[3], 12.0);
+        assert_eq!(paint.inline_boxes[2].bg_argb, 0xff0a_84ff);
+    }
+}
+
+#[test]
+fn dirty_visual_only_updates_on_nested_span_refresh_inline_boxes_without_layout() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.styled_measure = Some(fixed_measure);
+        doc.load_stylesheet(
+            r#"
+            .p { width: 220px; height: 28px; font-size: 16px; line-height: 24px; }
+            .badge { padding: 0 4px; background-color: #112233; border: 1px solid #445566; transition: background-color 200ms linear; }
+            .badge.alt { background-color: #aabbcc; border-color: #778899; }
+            .badge:active { background-color: #ff0000; }
+            "#,
+        );
+        let p = doc.create_node(Tag::Text);
+        doc.set_class_list(p, "p");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        let span = doc.create_node(Tag::Text);
+        doc.set_class_list(span, "badge");
+        doc.set_text(span, "Tap");
+        doc.insert_node(p, span, std::ptr::null_mut());
+
+        doc.commit(300., 200.);
+        let initial = decoded_paint(&doc, p);
+        assert_eq!(initial.inline_boxes[0].bg_argb, 0xff11_2233);
+        assert_eq!(initial.inline_boxes[0].border_colors, [0xff44_5566; 4]);
+
+        // 1) Visual-only inline style change (no layout).
+        let runs_before = doc.layout_runs;
+        doc.set_style(span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+        doc.commit(300., 200.);
+        assert_eq!(doc.layout_runs, runs_before, "visual-only change must not re-run Taffy layout");
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff00_aa00);
+
+        // Clear inline override and settle before testing 2) class toggle + transition tick.
+        doc.set_style(span, StyleKey::BackgroundColor, 0.0, UNIT_UNSET);
+        doc.commit(300., 200.);
+        doc.tick_motion_and_flush(300.0);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff11_2233);
+        doc.set_class_list(span, "badge alt");
+        doc.commit(300., 200.);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].border_colors, [0xff77_8899; 4]);
+        // Advance transition halfway (400ms of 300..500ms) via tick_motion_and_flush.
+        doc.tick_motion_and_flush(400.0);
+        let mid_bg = decoded_paint(&doc, p).inline_boxes[0].bg_argb;
+        assert_ne!(mid_bg, 0xff11_2233, "transition tick must update inline box background");
+        doc.tick_motion_and_flush(550.0);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xffaa_bbcc);
+
+        // 3) :active pseudo-class update (DIRTY_VISUAL only on nested span).
+        doc.set_class_list(span, "badge");
+        doc.commit(300., 200.);
+        doc.tick_motion_and_flush(900.0);
+        let before_active_runs = doc.layout_runs;
+        doc.input.set_active(span);
+        doc.commit(300., 200.);
+        doc.tick_motion_and_flush(1200.0);
+        assert_eq!(doc.layout_runs, before_active_runs);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xffff_0000);
+    }
+}
+
+#[test]
+fn inline_box_appearing_later_on_identical_single_run_syncs_runs_and_paint() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.styled_measure = Some(fixed_measure);
+        doc.load_stylesheet(
+            r#"
+            .p { width: 200px; height: 24px; font-size: 16px; line-height: 24px; }
+            .box { background-color: #fff3b0; }
+            "#,
+        );
+        let p = doc.create_node(Tag::Text);
+        doc.set_class_list(p, "p");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        let span = doc.create_node(Tag::Text);
+        doc.set_text(span, "SameText");
+        doc.insert_node(p, span, std::ptr::null_mut());
+
+        doc.commit(300., 200.);
+        assert!(decoded_paint(&doc, p).inline_boxes.is_empty());
+        let view = MockHostConfig::view_from_raw((*p).view);
+        doc.host.calls.clear();
+
+        // Box appears later while text string is completely unchanged.
+        doc.set_class_list(span, "box");
+        doc.commit(300., 200.);
+        let paint = decoded_paint(&doc, p);
+        assert_eq!(paint.inline_boxes.len(), 1);
+        assert_eq!(paint.inline_texts.len(), 1);
+        let runs = doc.host.views[&view].text_runs.as_ref().expect("runs synced");
+        assert_eq!(runs.runs.len(), 1);
+        assert_eq!(runs.runs[0].text, "SameText");
+        assert!(
+            doc.host.calls.iter().any(|c| matches!(c, bake_host::HostCall::SetText { .. })),
+            "flipping has_inline_paint false->true must push fresh text runs to host"
+        );
+    }
+}
+
+#[test]
+fn nested_span_opacity_applies_to_box_text_and_descendant_spans() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.styled_measure = Some(fixed_measure);
+        doc.load_stylesheet(
+            r#"
+            .p { width: 260px; font-size: 16px; line-height: 24px; color: #ff0000; opacity: 0.8; }
+            .outer { opacity: 0.5; background-color: #0000ff; }
+            .inner { opacity: 0.5; background-color: #00ff00; }
+            "#,
+        );
+        let p = doc.create_node(Tag::Text);
+        doc.set_class_list(p, "p");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+
+        let outer = doc.create_node(Tag::Text);
+        doc.set_class_list(outer, "outer");
+        doc.insert_node(p, outer, std::ptr::null_mut());
+
+        let outer_txt = doc.create_node(Tag::Text);
+        doc.set_attr(outer_txt, "data-bake-text", Some("1"));
+        doc.set_text(outer_txt, "A ");
+        doc.insert_node(outer, outer_txt, std::ptr::null_mut());
+
+        let inner = doc.create_node(Tag::Text);
+        doc.set_class_list(inner, "inner");
+        doc.set_text(inner, "B");
+        doc.insert_node(outer, inner, std::ptr::null_mut());
+
+        doc.commit(300., 200.);
+
+        // Paragraph root opacity (0.8) stays on the view; span opacities multiply below it:
+        // outer = 0.5, inner = 0.5 * 0.5 = 0.25.
+        let paint = decoded_paint(&doc, p);
+        assert_eq!(paint.inline_boxes.len(), 2);
+        assert!((paint.inline_boxes[0].opacity - 0.5).abs() <= 0.01);
+        assert!((paint.inline_boxes[1].opacity - 0.25).abs() <= 0.01);
+
+        let view = MockHostConfig::view_from_raw((*p).view);
+        let runs = doc.host.views[&view].text_runs.as_ref().expect("text runs");
+        assert_eq!(runs.runs.len(), 2);
+        assert_eq!(runs.runs[0].argb >> 24, 128, "outer text alpha must reflect 0.5 span opacity");
+        assert_eq!(runs.runs[1].argb >> 24, 64, "nested descendant text alpha must reflect 0.25 opacity");
+    }
+}
+
+#[test]
+fn line_clamp_ellipsis_marks_final_visible_inline_fragment() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.styled_measure = Some(fixed_measure);
+        doc.load_stylesheet(
+            r#"
+            .p { width: 100px; font-size: 16px; line-height: 20px; -webkit-line-clamp: 1; text-overflow: ellipsis; overflow: hidden; }
+            .hl { background-color: #fff3b0; }
+            "#,
+        );
+        let p = doc.create_node(Tag::Text);
+        doc.set_class_list(p, "p");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        let span = doc.create_node(Tag::Text);
+        doc.set_class_list(span, "hl");
+        doc.set_text(span, "This long text wraps past line one");
+        doc.insert_node(p, span, std::ptr::null_mut());
+
+        doc.commit(200., 200.);
+        let paint = decoded_paint(&doc, p);
+        assert_eq!(paint.inline_texts.len(), 1);
+        assert!(paint.inline_texts[0].append_ellipsis);
     }
 }
 
@@ -141,7 +320,6 @@ fn wrapped_inline_span_reports_exact_fragment_line_count_in_layout_dump() {
         doc.set_text(lead, "I want to ");
         doc.insert_node(p, lead, std::ptr::null_mut());
 
-        // "I want to " = 10 * 8 = 80px. "commit" = 48px -> 128px fits on line 1 (132px), "to" wraps to line 2.
         let em = doc.create_node(Tag::Text);
         doc.set_class_list(em, "em");
         doc.set_text(em, "commit to");
@@ -180,19 +358,12 @@ fn plain_text_emits_zero_inline_paint_items_and_removing_spans_clears_them() {
         doc.commit(300., 200.);
 
         let count_tags = |doc: &Doc<MockHostConfig>, node: *mut Node| {
-            let view = MockHostConfig::view_from_raw((*node).view);
-            let words = doc.host.paint.get(&view).expect("paint span");
-            let items: &[bake_host::paint::PaintItem] =
-                std::slice::from_raw_parts(words.as_ptr().cast(), words.len() / 16);
-            (
-                items.iter().filter(|it| it.tag == bake_host::paint::INLINE_BOX).count(),
-                items.iter().filter(|it| it.tag == bake_host::paint::INLINE_TEXT).count(),
-            )
+            let paint = decoded_paint(doc, node);
+            (paint.inline_boxes.len(), paint.inline_texts.len())
         };
         assert_eq!(count_tags(&doc, plain), (0, 0));
         assert_eq!(count_tags(&doc, para), (1, 1));
 
-        // Removing the inline span at fixed height must clear stale INLINE_BOX/INLINE_TEXT items.
         doc.remove_node(para, span);
         doc.set_text(para, "Marked");
         doc.commit(300., 200.);
@@ -227,18 +398,12 @@ fn rtl_mixed_paragraph_with_pill_preserves_pill_border_and_rtl_fragments() {
 
         doc.commit(300., 200.);
 
-        let view = MockHostConfig::view_from_raw((*p).view);
-        let words = doc.host.paint.get(&view).expect("rtl paint span");
-        let items: &[bake_host::paint::PaintItem] =
-            std::slice::from_raw_parts(words.as_ptr().cast(), words.len() / 16);
-        let boxes: Vec<_> = items.iter().filter(|it| it.tag == bake_host::paint::INLINE_BOX).collect();
-        let texts: Vec<_> = items.iter().filter(|it| it.tag == bake_host::paint::INLINE_TEXT).collect();
-        assert_eq!(boxes.len(), 1);
-        // "RTL" at 12px (3 * 6 = 18px) + padding (5+5) + border (1+1) = 30px; height = 16 + 2 = 18px.
-        assert!((boxes[0].xywh[2] - 30.0).abs() <= 0.5);
-        assert!((boxes[0].xywh[3] - 18.0).abs() <= 0.5);
-        assert_eq!(boxes[0].payload[1], 0xff8a_8a8e);
-        assert_eq!(texts.len(), 2);
-        assert!(texts.iter().all(|it| (it.flags & (1 << 16)) != 0));
+        let paint = decoded_paint(&doc, p);
+        assert_eq!(paint.inline_boxes.len(), 1);
+        assert!((paint.inline_boxes[0].xywh[2] - 30.0).abs() <= 0.5);
+        assert!((paint.inline_boxes[0].xywh[3] - 18.0).abs() <= 0.5);
+        assert_eq!(paint.inline_boxes[0].border_colors, [0xff8a_8a8e; 4]);
+        assert_eq!(paint.inline_texts.len(), 2);
+        assert!(paint.inline_texts.iter().all(|it| it.rtl));
     }
 }

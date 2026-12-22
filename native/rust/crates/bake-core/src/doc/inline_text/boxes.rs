@@ -1,6 +1,9 @@
-//! Pure inline box decoration resolution and UTF-16/UTF-8 fragment range mapping.
+//! Pure inline box decoration resolution, opacity inheritance, and UTF-16/UTF-8 fragment mapping.
+use crate::node::Node;
 use crate::paint_effects::radii::clamp_css_radii;
-use crate::style::{Frame, StyleComputed};
+use crate::sticky::POSITION_RELATIVE;
+use crate::style::{Dim, Frame, StyleComputed};
+use crate::tags::{DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX};
 
 /// A resolved inline child box decoration in paragraph-view coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -8,11 +11,12 @@ pub struct InlineBoxPaint {
     pub layout_id: u64,
     pub rect: Frame,
     pub bg_argb: u32,
-    pub border_argb: u32,
-    /// `[top, right, bottom, left]` in logical px (zeroed on suppressed fragment sides).
+    /// `[top, right, bottom, left]` border colors (zeroed on suppressed/hidden sides).
+    pub border_colors: [u32; 4],
+    /// `[top, right, bottom, left]` border widths in logical px (zeroed on suppressed sides).
     pub border_widths: [f32; 4],
-    /// `0 = solid`, `1 = dashed`, `2 = dotted`, `3 = none`.
-    pub border_style: u8,
+    /// `[top, right, bottom, left]` border styles (`0 = solid`, `1 = dashed`, `2 = dotted`, `3 = none`).
+    pub border_styles: [u8; 4],
     /// Clamped `[tl, tr, br, bl]` corner radii in logical px.
     pub radii: [f32; 4],
     pub opacity: f32,
@@ -23,42 +27,135 @@ pub struct InlineBoxPaint {
 impl InlineBoxPaint {
     pub fn border_sides_mask(&self) -> u8 {
         let mut mask = 0u8;
-        for (i, &w) in self.border_widths.iter().enumerate() {
-            if w > 0.0 {
+        for i in 0..4 {
+            if self.border_widths[i] > 0.0
+                && self.border_styles[i] != 3
+                && (self.border_colors[i] >> 24) != 0
+            {
                 mask |= 1 << i;
             }
         }
         mask
     }
+
+    /// Returns the first visible border side's color and style (for compact single-item encoding).
+    pub fn primary_border(&self) -> (u32, u8) {
+        for i in 0..4 {
+            if self.border_widths[i] > 0.0
+                && self.border_styles[i] != 3
+                && (self.border_colors[i] >> 24) != 0
+            {
+                return (self.border_colors[i], self.border_styles[i]);
+            }
+        }
+        (0, 0)
+    }
+
+    /// True when visible border sides do not all share one color and style (requires `INLINE_BOX_BORDER`).
+    pub fn has_split_borders(&self) -> bool {
+        let mut first: Option<(u32, u8)> = None;
+        for i in 0..4 {
+            if self.border_widths[i] > 0.0
+                && self.border_styles[i] != 3
+                && (self.border_colors[i] >> 24) != 0
+            {
+                let pair = (self.border_colors[i], self.border_styles[i]);
+                if let Some(prev) = first {
+                    if prev != pair {
+                        return true;
+                    }
+                } else {
+                    first = Some(pair);
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Product of ancestor inline span opacities from `node` up to (excluding) `paragraph_root`.
+/// The paragraph root's own opacity is applied once by the host view/layer.
+pub(super) unsafe fn effective_span_opacity(mut node: *const Node, paragraph_root: *const Node) -> f32 {
+    let mut opacity = 1.0f32;
+    while !node.is_null() && node != paragraph_root {
+        opacity *= (*node).computed.opacity.clamp(0.0, 1.0);
+        node = (*node).parent;
+    }
+    opacity.clamp(0.0, 1.0)
+}
+
+/// Scale the alpha byte of an ARGB color by `opacity` in `[0.0, 1.0]`.
+#[inline]
+pub(super) fn scale_argb_alpha(argb: u32, opacity: f32) -> u32 {
+    let op = opacity.clamp(0.0, 1.0);
+    if op >= 0.999 {
+        return argb;
+    }
+    let a = (((argb >> 24) & 0xFF) as f32 * op).round().clamp(0.0, 255.0) as u32;
+    (a << 24) | (argb & 0x00FF_FFFF)
+}
+
+/// True when an inline child box introduces geometry (padding, border, margin, atomic sizing,
+/// or relative offset) that flat `UILabel`/`StaticLayout` mixed-run text cannot reproduce.
+pub(super) fn has_inline_box_geometry(s: &StyleComputed) -> bool {
+    let non_zero = |d: Dim| match d {
+        Dim::Point(v) | Dim::Percent(v) => v.abs() > 0.001,
+        _ => false,
+    };
+    matches!(s.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+        || (s.position == POSITION_RELATIVE
+            && (non_zero(s.left) || non_zero(s.right) || non_zero(s.top) || non_zero(s.bottom)))
+        || non_zero(s.padding_left)
+        || non_zero(s.padding_right)
+        || non_zero(s.padding_top)
+        || non_zero(s.padding_bottom)
+        || non_zero(s.margin_left)
+        || non_zero(s.margin_right)
+        || non_zero(s.margin_top)
+        || non_zero(s.margin_bottom)
+        || s.border_width_top > 0.0
+        || s.border_width_right > 0.0
+        || s.border_width_bottom > 0.0
+        || s.border_width_left > 0.0
 }
 
 /// Resolve a single inline box fragment's paint decoration per CSS Break 3 §5.4 (`slice`).
+/// `effective_opacity` is the product of ancestor inline span opacities up to the paragraph root.
 /// Returns `None` when the fragment has no visible fill or border.
 pub(super) fn resolve_inline_box_paint(
     layout_id: u64,
     rect: Frame,
     s: &StyleComputed,
+    effective_opacity: f32,
     first: bool,
     last: bool,
     rtl: bool,
     atomic: bool,
 ) -> Option<InlineBoxPaint> {
+    let opacity = effective_opacity.clamp(0.0, 1.0);
     if rect.w <= 0.0
         || rect.h <= 0.0
         || s.clip_path_empty
         || s.inherited.visibility == 1
-        || s.opacity <= 0.0
+        || opacity <= 0.0
     {
         return None;
     }
     let bg_argb = s.background_color;
-    let border_style = s.border_style & 0x0F;
+    let base_style = s.border_style & 0x0F;
     let mut border_widths = [
         s.border_width_top.max(0.0),
         s.border_width_right.max(0.0),
         s.border_width_bottom.max(0.0),
         s.border_width_left.max(0.0),
     ];
+    let mut border_colors = [
+        s.border_color_top,
+        s.border_color_right,
+        s.border_color_bottom,
+        s.border_color_left,
+    ];
+    let mut border_styles = [base_style; 4];
     let mut radii = [
         s.border_radius_tl.max(0.0),
         s.border_radius_tr.max(0.0),
@@ -90,9 +187,12 @@ pub(super) fn resolve_inline_box_paint(
             }
         }
     }
-    let border_argb = s.active_border_color();
-    if border_style == 3 || (border_argb >> 24) == 0 {
-        border_widths = [0.0; 4];
+    for i in 0..4 {
+        if border_widths[i] <= 0.0 || border_styles[i] == 3 || (border_colors[i] >> 24) == 0 {
+            border_widths[i] = 0.0;
+            border_colors[i] = 0;
+            border_styles[i] = 3;
+        }
     }
     let has_bg = (bg_argb >> 24) != 0;
     let has_border = border_widths.iter().any(|&w| w > 0.0);
@@ -104,11 +204,11 @@ pub(super) fn resolve_inline_box_paint(
         layout_id,
         rect,
         bg_argb,
-        border_argb: if has_border { border_argb } else { 0 },
+        border_colors,
         border_widths,
-        border_style: if has_border { border_style } else { 0 },
+        border_styles,
         radii,
-        opacity: s.opacity.clamp(0.0, 1.0),
+        opacity,
         background_clip: s.background_clip,
         border_is_ring: s.border_is_ring,
     })
@@ -169,21 +269,36 @@ mod tests {
         let s = base_style();
         let rect = Frame { x: 10.0, y: 20.0, w: 60.0, h: 24.0 };
 
-        let first_ltr = resolve_inline_box_paint(1, rect, &s, true, false, false, false).unwrap();
+        let first_ltr = resolve_inline_box_paint(1, rect, &s, 1.0, true, false, false, false).unwrap();
         assert_eq!(first_ltr.border_widths, [1.0, 0.0, 1.0, 3.0]);
+        assert_eq!(first_ltr.border_colors, [0xff8a_8a8e, 0, 0xff8a_8a8e, 0xff8a_8a8e]);
         assert_eq!(first_ltr.radii, [6.0, 0.0, 0.0, 6.0]);
 
-        let last_ltr = resolve_inline_box_paint(1, rect, &s, false, true, false, false).unwrap();
+        let last_ltr = resolve_inline_box_paint(1, rect, &s, 1.0, false, true, false, false).unwrap();
         assert_eq!(last_ltr.border_widths, [1.0, 2.0, 1.0, 0.0]);
         assert_eq!(last_ltr.radii, [0.0, 6.0, 6.0, 0.0]);
 
-        let first_rtl = resolve_inline_box_paint(1, rect, &s, true, false, true, false).unwrap();
+        let first_rtl = resolve_inline_box_paint(1, rect, &s, 1.0, true, false, true, false).unwrap();
         assert_eq!(first_rtl.border_widths, [1.0, 2.0, 1.0, 0.0]);
         assert_eq!(first_rtl.radii, [0.0, 6.0, 6.0, 0.0]);
 
-        let last_rtl = resolve_inline_box_paint(1, rect, &s, false, true, true, false).unwrap();
+        let last_rtl = resolve_inline_box_paint(1, rect, &s, 1.0, false, true, true, false).unwrap();
         assert_eq!(last_rtl.border_widths, [1.0, 0.0, 1.0, 3.0]);
         assert_eq!(last_rtl.radii, [6.0, 0.0, 0.0, 6.0]);
+    }
+
+    #[test]
+    fn per_side_border_colors_are_preserved_and_flag_split_borders() {
+        let mut s = base_style();
+        s.border_color_top = 0xffff_0000;
+        s.border_color_right = 0xff00_ff00;
+        s.border_color_bottom = 0xff00_00ff;
+        s.border_color_left = 0xffff_8800;
+        let rect = Frame { x: 0.0, y: 0.0, w: 50.0, h: 20.0 };
+        let bx = resolve_inline_box_paint(1, rect, &s, 0.5, true, true, false, true).unwrap();
+        assert!(bx.has_split_borders());
+        assert_eq!(bx.border_colors, [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800]);
+        assert_eq!(bx.opacity, 0.5);
     }
 
     #[test]
@@ -191,18 +306,25 @@ mod tests {
         let mut s = base_style();
         let rect = Frame { x: 0.0, y: 0.0, w: 40.0, h: 20.0 };
         s.inherited.visibility = 1;
-        assert!(resolve_inline_box_paint(1, rect, &s, true, true, false, true).is_none());
+        assert!(resolve_inline_box_paint(1, rect, &s, 1.0, true, true, false, true).is_none());
 
         s.inherited.visibility = 0;
         s.background_color = 0;
         s.border_style = 3; // none
-        assert!(resolve_inline_box_paint(1, rect, &s, true, true, false, true).is_none());
+        assert!(resolve_inline_box_paint(1, rect, &s, 1.0, true, true, false, true).is_none());
+    }
+
+    #[test]
+    fn scale_argb_alpha_multiplies_channel_cleanly() {
+        assert_eq!(scale_argb_alpha(0xffff_1122, 1.0), 0xffff_1122);
+        assert_eq!(scale_argb_alpha(0xffff_1122, 0.5), 0x80ff_1122);
+        assert_eq!(scale_argb_alpha(0x80ff_1122, 0.5), 0x40ff_1122);
+        assert_eq!(scale_argb_alpha(0xffff_1122, 0.0), 0x00ff_1122);
     }
 
     #[test]
     fn utf16_to_utf8_range_handles_hebrew_korean_and_emoji_surrogate_pairs() {
         let s = "A😀גרסהB";
-        // UTF-16: 'A'(0..1), '😀'(1..3), 'ג'(3..4), 'ר'(4..5), 'ס'(5..6), 'ה'(6..7), 'B'(7..8)
         let (a, b) = utf16_to_utf8_range(s, 1, 7);
         assert_eq!(&s[a..b], "😀גרסה");
         let (c, d) = utf16_to_utf8_range(s, 3, 8);

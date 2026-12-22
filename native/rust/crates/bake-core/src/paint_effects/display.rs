@@ -9,14 +9,14 @@ pub struct PaintList<'a> {
     content: &'a [u32],
 }
 
-/// Decoded inline child box command (`bake_host::paint::INLINE_BOX`).
+/// Decoded inline child box command (`bake_host::paint::INLINE_BOX` + optional `INLINE_BOX_BORDER`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InlineBoxCmd {
     pub xywh: [f32; 4],
     pub bg_argb: u32,
-    pub border_argb: u32,
+    pub border_colors: [u32; 4],
     pub border_widths: [f32; 4],
-    pub border_style: u8,
+    pub border_styles: [u8; 4],
     pub radii: [f32; 4],
     pub opacity: f32,
     pub background_clip: u8,
@@ -29,6 +29,7 @@ pub struct InlineTextCmd {
     pub xywh: [f32; 4],
     pub run: usize,
     pub rtl: bool,
+    pub append_ellipsis: bool,
     pub baseline: f32,
     pub ascent: f32,
     pub descent: f32,
@@ -125,12 +126,16 @@ impl<'a> PaintList<'a> {
                 INLINE_BOX => {
                     let (top, bottom) = unpack_width_pair(p[6]);
                     let (right, left) = unpack_width_pair(p[7]);
+                    let widths = [top, right, bottom, left];
+                    let style = (item.flags & 0x0F) as u8;
+                    let border_colors = std::array::from_fn(|i| if widths[i] > 0.0 { p[1] } else { 0 });
+                    let border_styles = std::array::from_fn(|i| if widths[i] > 0.0 { style } else { 3 });
                     paint.inline_boxes.push(InlineBoxCmd {
                         xywh: item.xywh,
                         bg_argb: p[0],
-                        border_argb: p[1],
-                        border_widths: [top, right, bottom, left],
-                        border_style: (item.flags & 0x0F) as u8,
+                        border_colors,
+                        border_widths: widths,
+                        border_styles,
                         radii: [
                             f32::from_bits(p[2]),
                             f32::from_bits(p[3]),
@@ -142,11 +147,19 @@ impl<'a> PaintList<'a> {
                         border_is_ring: (item.flags & (1 << 17)) != 0,
                     });
                 }
+                INLINE_BOX_BORDER => {
+                    if let Some(last) = paint.inline_boxes.last_mut() {
+                        last.border_colors.copy_from_slice(&p[..4]);
+                        last.border_widths = std::array::from_fn(|i| f32::from_bits(p[i + 4]));
+                        last.border_styles = item.flags.to_le_bytes();
+                    }
+                }
                 INLINE_TEXT => {
                     paint.inline_texts.push(InlineTextCmd {
                         xywh: item.xywh,
                         run: (item.flags & 0xFFFF) as usize,
                         rtl: (item.flags & (1 << 16)) != 0,
+                        append_ellipsis: (item.flags & (1 << 17)) != 0,
                         baseline: f32::from_bits(p[0]),
                         ascent: f32::from_bits(p[1]),
                         descent: f32::from_bits(p[2]),
@@ -247,15 +260,15 @@ mod tests {
     }
 
     #[test]
-    fn inline_box_and_inline_text_items_round_trip_exact_geometry() {
+    fn inline_box_split_borders_and_inline_text_items_round_trip_exact_geometry() {
         let items = [
             PaintItem {
                 tag: INLINE_BOX,
-                flags: (255 << 8) | (0b1111 << 4),
+                flags: (255 << 8) | (0b1111 << 4) | (1 << 18),
                 xywh: [12.5, 4.0, 48.0, 22.0],
                 payload: [
                     0xffff_f3b0,
-                    0xff8a_8a8e,
+                    0xffff_0000,
                     6.0f32.to_bits(),
                     6.0f32.to_bits(),
                     6.0f32.to_bits(),
@@ -266,8 +279,24 @@ mod tests {
                 ..Default::default()
             },
             PaintItem {
+                tag: INLINE_BOX_BORDER,
+                flags: u32::from_le_bytes([0, 1, 2, 0]),
+                xywh: [12.5, 4.0, 48.0, 22.0],
+                payload: [
+                    0xffff_0000,
+                    0xff00_ff00,
+                    0xff00_00ff,
+                    0xffff_8800,
+                    1.0f32.to_bits(),
+                    1.5f32.to_bits(),
+                    1.0f32.to_bits(),
+                    0.5f32.to_bits(),
+                ],
+                ..Default::default()
+            },
+            PaintItem {
                 tag: INLINE_TEXT,
-                flags: 2 | (1 << 16),
+                flags: 2 | (1 << 16) | (1 << 17),
                 xywh: [18.5, 6.0, 36.0, 18.0],
                 payload: [
                     20.0f32.to_bits(),
@@ -285,12 +314,17 @@ mod tests {
         let paint = PaintList { items: &items, content: &[] }.box_paint().unwrap();
         assert_eq!(paint.inline_boxes.len(), 1);
         assert_eq!(paint.inline_boxes[0].border_widths, [1.0, 1.5, 1.0, 0.5]);
+        assert_eq!(
+            paint.inline_boxes[0].border_colors,
+            [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800]
+        );
+        assert_eq!(paint.inline_boxes[0].border_styles, [0, 1, 2, 0]);
         assert_eq!(paint.inline_boxes[0].radii, [6.0; 4]);
         assert_eq!(paint.inline_boxes[0].bg_argb, 0xffff_f3b0);
-        assert_eq!(paint.inline_boxes[0].border_argb, 0xff8a_8a8e);
         assert_eq!(paint.inline_texts.len(), 1);
         assert_eq!(paint.inline_texts[0].run, 2);
         assert!(paint.inline_texts[0].rtl);
+        assert!(paint.inline_texts[0].append_ellipsis);
         assert_eq!(paint.inline_texts[0].baseline, 20.0);
         assert_eq!((paint.inline_texts[0].utf8_start, paint.inline_texts[0].utf8_end), (0, 9));
         assert_eq!((paint.inline_texts[0].utf16_start, paint.inline_texts[0].utf16_end), (0, 5));

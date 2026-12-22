@@ -189,21 +189,41 @@ impl NativeHostConfig for CHostVTable {
             overflow_clip: v.overflow_clip.into(),
             flat: span.flat.into(),
         };
-        // Normal boxes use a zero-allocation stack buffer; rich inline paragraphs spill to Vec.
+        // Normal boxes use a zero-allocation stack buffer; rich inline paragraphs reuse a
+        // thread-local spill buffer so steady-state commits avoid per-call heap allocations.
         let Some(n) = span.words() else { return };
         let mut stack = [0u32; 7 * 16 + 4 * 2];
-        let mut heap = Vec::new();
-        let words: &mut [u32] = if n <= stack.len() {
-            &mut stack[..n]
+        if n <= stack.len() {
+            let words = &mut stack[..n];
+            if span.count != 0 {
+                record(words);
+            }
+            unsafe {
+                apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
+            }
         } else {
-            heap.resize(n, 0);
-            &mut heap
-        };
-        if span.count != 0 {
-            record(words);
-        }
-        unsafe {
-            apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
+            thread_local! {
+                static SPILL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
+            }
+            SPILL.with(|cell| {
+                let mut heap = cell.borrow_mut();
+                heap.clear();
+                heap.resize(n, 0);
+                if span.count != 0 {
+                    record(&mut heap);
+                }
+                unsafe {
+                    apply(
+                        self.ctx,
+                        view,
+                        &props,
+                        heap.as_ptr().cast(),
+                        span.count,
+                        size_of_val(heap.as_slice()),
+                        0,
+                    )
+                }
+            });
         }
     }
 

@@ -98,6 +98,10 @@ struct BakePaintSpan {
         box.inlineBoxes.append(BakeInlineBoxPaint.decode(item))
       case 12:
         box.inlineFragments.append(BakeInlineTextFragment.decode(item))
+      case 13:
+        if !box.inlineBoxes.isEmpty {
+          box.inlineBoxes[box.inlineBoxes.count - 1].applySplitBorder(item)
+        }
       default:
         continue
       }

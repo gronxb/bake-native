@@ -43,10 +43,14 @@ pub(crate) struct ParagraphState {
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
-    paint: Vec<PaintFragment>,
+    pub(crate) paint: Vec<PaintFragment>,
     pub(crate) box_paint: Vec<InlineBoxPaint>,
     box_lines: Vec<u8>,
     pub(crate) insets: [f32; 4],
+    run_argbs: Vec<u32>,
+    has_box_layout: bool,
+    clamped: bool,
+    last_emitted_inline: bool,
     atoms: Vec<Atom>,
     basis: f32,
     positioned: bool,
@@ -86,6 +90,7 @@ pub struct PaintFragment {
     pub utf16_end: u32,
     pub line: u32,
     pub rtl: bool,
+    pub append_ellipsis: bool,
 }
 
 impl Node {
@@ -99,22 +104,35 @@ impl Node {
 }
 
 impl ParagraphState {
+    pub(crate) fn emits_inline_paint(&self) -> bool {
+        self.has_box_layout || !self.box_paint.is_empty()
+    }
+
+    pub(crate) fn inline_item_count(&self) -> u32 {
+        if !self.emits_inline_paint() {
+            return 0;
+        }
+        let split_borders = self.box_paint.iter().filter(|b| b.has_split_borders()).count();
+        (self.box_paint.len() + split_borders + self.paint.len()) as u32
+    }
+
     pub(crate) fn child_line_count(&self, child: *const Node) -> Option<u32> {
         let idx = self.boxes.iter().position(|&(n, _)| n as *const Node == child)?;
         let count = *self.box_lines.get(idx)?;
         (count > 0).then_some(u32::from(count))
     }
 
-    pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
+    pub(super) unsafe fn resolved_runs(&self, root: *const Node) -> Vec<ResolvedTextRun> {
         self.runs
             .iter()
             .map(|r| {
                 let n = &*r.node;
                 let m = build_applied_text_meta(n, [0.; 4]);
+                let op = boxes::effective_span_opacity(r.node as *const Node, root);
                 ResolvedTextRun::from_str(
                     &r.text,
                     &r.font_family,
-                    m.argb,
+                    boxes::scale_argb_alpha(m.argb, op),
                     m.font_size,
                     m.weight,
                     m.italic,
@@ -445,7 +463,8 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     };
     let metrics: Vec<AtomicMetrics> = state.atoms.iter().map(|a| a.geometry.metrics).collect();
     let mut result = state.shaped.as_ref().unwrap().layout(width, &metrics);
-    if limit > 0 && result.lines.len() > limit {
+    state.clamped = limit > 0 && result.lines.len() > limit;
+    if state.clamped {
         result.lines.truncate(limit);
         result.fragments.retain(|f| f.line < limit);
         result.boxes.retain(|f| f.line < limit);
@@ -455,12 +474,104 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.layout = result;
 }
 
+unsafe fn compute_run_argbs(p: &ParagraphState, root: *const Node) -> Vec<u32> {
+    p.runs
+        .iter()
+        .map(|r| {
+            let n = &*r.node;
+            let op = boxes::effective_span_opacity(r.node as *const Node, root);
+            boxes::scale_argb_alpha(n.computed.inherited.color, op)
+        })
+        .collect()
+}
+
+unsafe fn collect_inline_box_paint(
+    p: &mut ParagraphState,
+    ptr: *const Node,
+    width: f32,
+    top: f32,
+    left: f32,
+    ordered_boxes: &[usize],
+) {
+    p.box_paint.clear();
+    p.has_box_layout = false;
+    let clip_ellipsis = (*ptr).computed.text_overflow == 1;
+    for &idx in ordered_boxes {
+        let f = p.layout.boxes[idx];
+        let child = &*p.boxes[f.inline_box].0;
+        if is_text_run(child) {
+            continue;
+        }
+        if boxes::has_inline_box_geometry(&child.computed) {
+            p.has_box_layout = true;
+        }
+        let mut paint_rect = Frame {
+            x: left + f.x as f32,
+            y: top + f.y as f32,
+            w: f.width as f32,
+            h: f.height as f32,
+        };
+        if clip_ellipsis {
+            paint_rect.w = paint_rect.w.min((left + width - paint_rect.x).max(0.));
+        }
+        let atomic = matches!(child.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+            || (!child.parent.is_null()
+                && (*child.parent).computed.display == DISPLAY_INLINE_FLEX
+                && child.computed.display == DISPLAY_BLOCK);
+        let eff_opacity = boxes::effective_span_opacity(child as *const Node, ptr);
+        if let Some(cmd) = boxes::resolve_inline_box_paint(
+            u64::from(child.layout_id),
+            paint_rect,
+            &child.computed,
+            eff_opacity,
+            f.first,
+            f.last,
+            child.computed.inherited.direction == 1,
+            atomic,
+        ) {
+            p.box_paint.push(cmd);
+        }
+    }
+}
+
 impl<H: NativeHostConfig> Doc<H> {
-    pub(super) unsafe fn place_paragraph(&mut self, ptr: *mut Node, frame: Frame, stats: &mut CommitStats) {
+    /// Returns `(paint_changed, runs_changed)` for a `DIRTY_VISUAL`-only update on a paragraph
+    /// or its nested inline spans without re-shaping or re-running layout.
+    pub(super) unsafe fn refresh_paragraph_visuals(&mut self, ptr: *mut Node, frame: Frame) -> (bool, bool) {
+        let [top, right, _bottom, left] = self.text_insets(ptr);
+        let width = (frame.w - left - right).max(0.);
+        let p = (*ptr).paragraph.as_mut().unwrap();
+        let old_boxes = p.box_paint.clone();
+        let old_emits = p.last_emitted_inline;
+        let old_argbs = std::mem::take(&mut p.run_argbs);
+        let mut ordered_boxes: Vec<usize> = (0..p.layout.boxes.len()).collect();
+        ordered_boxes.sort_by_key(|&idx| (p.layout.boxes[idx].inline_box, p.layout.boxes[idx].line));
+        collect_inline_box_paint(p, ptr as *const Node, width, top, left, &ordered_boxes);
+        let new_argbs = compute_run_argbs(p, ptr as *const Node);
+        let now_emits = p.emits_inline_paint();
+        p.last_emitted_inline = now_emits;
+        let runs_changed = old_argbs != new_argbs || (!old_emits && now_emits);
+        p.run_argbs = new_argbs;
+        let paint_changed = old_boxes != p.box_paint || old_emits != now_emits;
+        for &(child, _) in &p.boxes {
+            (*child).dirty = 0;
+        }
+        (paint_changed, runs_changed)
+    }
+
+    /// Lays out and places a paragraph's inline boxes and fragments. Returns `true` if
+    /// `emits_inline_paint` transitioned `false -> true` or run colors/opacities changed.
+    pub(super) unsafe fn place_paragraph(&mut self, ptr: *mut Node, frame: Frame, stats: &mut CommitStats) -> bool {
         let [top, right, bottom, left] = self.text_insets(ptr);
         let width = (frame.w - left - right).max(0.);
         let styled = self.styled_measure;
         let font = self.styled_font_metrics;
+        let was_emitting = (*ptr).paragraph.as_deref().is_some_and(|p| p.last_emitted_inline);
+        let prev_argbs = (*ptr)
+            .paragraph
+            .as_mut()
+            .map(|p| std::mem::take(&mut p.run_argbs))
+            .unwrap_or_default();
         layout(
             ptr,
             MeasureWidth::Definite(width),
@@ -493,46 +604,35 @@ impl<H: NativeHostConfig> Doc<H> {
                 f.frame.x += x as f32;
                 f.frame.y += y as f32;
                 f.baseline += y as f32;
+                f.append_ellipsis = false;
+            }
+            if (*ptr).computed.text_overflow == 1 && p.clamped && !p.paint.is_empty() {
+                let last_line = p.layout.lines.len().saturating_sub(1) as u32;
+                if let Some(last_frag) = p.paint.iter_mut().rev().find(|f| f.line == last_line) {
+                    last_frag.append_ellipsis = true;
+                }
             }
         }
         p.hits.clear();
-        p.box_paint.clear();
         p.insets = [top, right, bottom, left];
         let mut bounds = vec![None; p.boxes.len()];
         let mut lines = vec![0u8; p.boxes.len()];
         let mut last_line: Vec<Option<usize>> = vec![None; p.boxes.len()];
         let mut ordered_boxes: Vec<usize> = (0..p.layout.boxes.len()).collect();
         ordered_boxes.sort_by_key(|&idx| (p.layout.boxes[idx].inline_box, p.layout.boxes[idx].line));
+        collect_inline_box_paint(p, ptr as *const Node, width, top, left, &ordered_boxes);
         for &idx in &ordered_boxes {
             let f = p.layout.boxes[idx];
             let child = &*p.boxes[f.inline_box].0;
-            let mut paint_rect = Frame {
+            let mut rect = Frame {
                 x: left + f.x as f32,
                 y: top + f.y as f32,
                 w: f.width as f32,
                 h: f.height as f32,
             };
             if (*ptr).computed.text_overflow == 1 {
-                paint_rect.w = paint_rect.w.min((left + width - paint_rect.x).max(0.));
+                rect.w = rect.w.min((left + width - rect.x).max(0.));
             }
-            if !is_text_run(child) {
-                let atomic = matches!(child.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
-                    || (!child.parent.is_null()
-                        && (*child.parent).computed.display == DISPLAY_INLINE_FLEX
-                        && child.computed.display == DISPLAY_BLOCK);
-                if let Some(cmd) = boxes::resolve_inline_box_paint(
-                    u64::from(child.layout_id),
-                    paint_rect,
-                    &child.computed,
-                    f.first,
-                    f.last,
-                    child.computed.inherited.direction == 1,
-                    atomic,
-                ) {
-                    p.box_paint.push(cmd);
-                }
-            }
-            let mut rect = paint_rect;
             if (*ptr).computed.number_of_lines > 0 {
                 let line = p.layout.lines[f.line];
                 rect.y = top + line.top as f32;
@@ -552,6 +652,11 @@ impl<H: NativeHostConfig> Doc<H> {
             *slot = Some(union(*slot, rect));
         }
         p.box_lines = lines.clone();
+        let new_argbs = compute_run_argbs(p, ptr as *const Node);
+        let now_emitting = p.emits_inline_paint();
+        p.last_emitted_inline = now_emitting;
+        let runs_need_sync = (!was_emitting && now_emitting) || prev_argbs != new_argbs;
+        p.run_argbs = new_argbs;
         for i in (0..p.boxes.len()).rev() {
             let (child, parent) = p.boxes[i];
             let mut rect = bounds[i].unwrap_or_default();
@@ -570,6 +675,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*child).applied.text_meta = Some(meta);
             (*child).dirty = 0;
         }
+        runs_need_sync
     }
 }
 

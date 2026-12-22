@@ -12,6 +12,12 @@ extension BakeText {
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
+    if hasInlinePaint {
+      guard !textShadows.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
+      return BakeTextOverflowPadding.forShadows(
+        textShadows, clamped: false, hasEffects: effectsOverlay != nil, requiresCoreText: true
+      )
+    }
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
     guard !hasStyledRuns, !rawText.isEmpty,
           bounds.width > 0.5,
@@ -162,7 +168,7 @@ extension BakeText {
 
   /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
   /// adding CSS `letter-spacing` after each glyph and painting CSS `text-shadow` layers underneath.
-  private func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
+  func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
     func strokeOrDraw(_ drawBlock: () -> Void) {
       if !textShadows.isEmpty {
         for s in textShadows.reversed() {
@@ -248,7 +254,7 @@ extension BakeText {
   /// Draws single-line or wrapped LTR/RTL text with CoreText and Blink's device-pixel
   /// baseline and line step, preventing UILabel from dropping the last line when a snapped box
   /// height is a subpixel shorter than `UIFont.lineHeight * lineCount`.
-  private func drawCoreTextDecorations(
+  func drawCoreTextDecorations(
     textDecoration: UInt8,
     font: CTFont,
     fontSize: Float,
