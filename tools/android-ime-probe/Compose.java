@@ -36,6 +36,23 @@ public class Compose extends InputMethodService {
         current = this;
     }
 
+    /** For film.sh, on the same clock as the log lines of the film's test build. */
+    private static void time(String what) {
+        Log.i("ImeTimes", what + " " + System.nanoTime() / 1000);
+    }
+
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        time("window");
+    }
+
+    @Override
+    public void onWindowHidden() {
+        super.onWindowHidden();
+        time("window");
+    }
+
     @Override
     public void onDestroy() {
         current = null;

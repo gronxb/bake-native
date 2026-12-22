@@ -1,13 +1,14 @@
 // For film.sh. What does not get slower with the animation scale is added in film-time.mjs.
 //   places <name>    stdin: a uiautomator dump. "left top right bottom" of the label, then of the text field with that name
 //   trace <atrace text> <open|close> <run> <scale> <ms of our movement> <pid of system_server> <pid of the app>
+//   log <log lines of ImeTimes> <open|close> <run> <scale>
 //   measure <film> <open|close> <run> <scale> <screen, WxH> <keyboard's bottom> <label before> <field before> <label after> <field after>
-//                    one line for each picture. Both end with a line of JSON
+//                    one line for each picture. All three end with a line of JSON
 //   table <label> <file>   the results of all runs
 //   follow <film> <left top right bottom>   where something was before it came to this place, picture by picture
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { atNormalSpeed, readTrace } from './film-time.mjs';
+import { atNormalSpeed, readLog, readTrace } from './film-time.mjs';
 
 const [mode, ...rest] = process.argv.slice(2);
 
@@ -204,23 +205,41 @@ function table(label, file) {
       }
     }
   }
+  console.log('\nFrom the log lines at normal speed, after the keyboard said its window is shown or hidden:\n');
+  console.log(
+    '| Movement | Our helper window was told | Our first moved frame | From told to moved | Runs |\n| --- | --- | --- | --- | --- |',
+  );
+  for (const way of ['open', 'close']) {
+    const runs = pick('log', way, 1);
+    const whole = runs.filter((r) => r.told !== null && r.moved !== null);
+    const cells = [(r) => r.told, (r) => r.moved, (r) => r.moved - r.told].map((of) =>
+      whole.length ? range(whole.map(of), 'ms') : '-',
+    );
+    console.log(
+      `| ${label}, ${way} | ${cells.join(' | ')} | ${whole.length} of ${runs.length}${whole.length ? '' : ', this app has no such log lines'} |`,
+    );
+  }
   console.log('\nWhat a user sees at 60 Hz, from the slow films with the delays of normal speed:\n');
   console.log(
-    '| Movement | Run | Field covered | At most covered | Largest visible step | Pictures of the movement | Check: covered in the film at normal speed |\n| --- | --- | --- | --- | --- | --- | --- |',
+    '| Movement | Run | Field covered, median delay | Field covered, worst delay | At most covered | Largest visible step | Pictures of the movement | Check: covered in the film at normal speed |\n| --- | --- | --- | --- | --- | --- | --- | --- |',
   );
   for (const way of ['open', 'close']) {
     const lag = (r) => r.delay + r.draw;
-    const normalLag = middle(pick('trace', way, 1).map(lag));
+    const lags = pick('trace', way, 1).map(lag);
+    // Opening, the field is covered until it moves away. Closing, it is covered when it comes down too early.
+    const worstLag = way === 'open' ? Math.max(...lags) : Math.min(...lags);
     const rows = pick('film', way, 10).map((film) => {
       const own = pick('trace', way, 10).find((r) => r.run === film.run);
       const check = pick('film', way, 1).find((r) => r.run === film.run);
       if (film.travel < 20) failures.push(`${way} ${film.run}: the field did not have to move`);
       const percent = (px) => (film.travel ? (px / film.travel) * 100 : 0);
-      const seen = atNormalSpeed(film, 10, normalLag - lag(own) / 10);
+      const seen = atNormalSpeed(film, 10, middle(lags) - lag(own) / 10);
+      const late = atNormalSpeed(film, 10, worstLag - lag(own) / 10);
       const raw = atNormalSpeed(check, 1, 0);
       return {
         ...seen,
         run: film.run,
+        late: late.covered,
         step: percent(seen.step),
         check: raw.covered,
         checkGap: raw.gap,
@@ -228,7 +247,7 @@ function table(label, file) {
     });
     for (const r of rows) {
       console.log(
-        `| ${label}, ${way} | ${r.run} | ${r.covered} ms | ${Math.round(r.worst)} px | ${way === 'open' ? 'about ' : ''}${Math.round(r.step)} % | ${r.moves}, at most ${Math.round(r.gap)} ms apart | ${r.check} ms, pictures up to ${Math.round(r.checkGap)} ms apart |`,
+        `| ${label}, ${way} | ${r.run} | ${r.covered} ms | ${r.late} ms | ${Math.round(r.worst)} px | ${way === 'open' ? 'about ' : ''}${Math.round(r.step)} % | ${r.moves}, at most ${Math.round(r.gap)} ms apart | ${r.check} ms, pictures up to ${Math.round(r.checkGap)} ms apart |`,
       );
       if (r.gap > 17)
         failures.push(`${way} ${r.run}: pictures ${Math.round(r.gap)} ms apart are too few, also in the slow film`);
@@ -236,6 +255,9 @@ function table(label, file) {
     console.log(
       `| **${label}, ${way}** | median (all) | ${range(
         rows.map((r) => r.covered),
+        'ms',
+      )} | ${range(
+        rows.map((r) => r.late),
         'ms',
       )} | | ${range(
         rows.map((r) => r.step),
@@ -255,6 +277,7 @@ function table(label, file) {
 
 if (mode === 'places') places(rest[0]);
 else if (mode === 'trace') console.log(JSON.stringify(readTrace(readFileSync(rest[0], 'utf8'), ...rest.slice(1))));
+else if (mode === 'log') console.log(JSON.stringify(readLog(readFileSync(rest[0], 'utf8'), ...rest.slice(1))));
 else if (mode === 'measure') measure(...rest);
 else if (mode === 'follow') follow(...rest);
 else table(...rest);

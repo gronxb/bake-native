@@ -7,7 +7,9 @@
 # The emulator records too few pictures for 160 ms, so each run is filmed at normal speed and ten times slower. The keyboard follows
 # window_animation_scale and our movement animator_duration_scale. What does not get slower is the delay between their starts and the time
 # to draw. Both come from Android's own trace at normal speed (ValueAnimator marks each start and end), and the table puts them back in.
-# It says FAIL when one of the two movements does not get ten times slower. About 4 minutes.
+# They are measured in TIMES=10 runs, and the table says what their median and their worst give. It says FAIL when one of the two movements
+# does not get ten times slower. A second table has the same steps from log lines: the keyboard's window, our helper window, our first moved
+# frame. Only the film's test build writes the last two (tag ImeTimes). About 6 minutes.
 # The keyboard is the probe's: 240 dp of one dark colour, so its edge can be measured in each picture. The system moves every keyboard alike.
 # Writes build/ime-film/<label>.txt (every picture), the last films and traces beside it, and prints the tables.
 set -eu
@@ -25,10 +27,12 @@ places() { # the label above the field, then the field: left top right bottom of
   $A shell cat /sdcard/kb.xml | $F places Company
 }
 film() { # name, seconds, then the input that starts the movement
-  local n=$O/$1 seconds=$2 answer; shift 2; rm -f "$n.webm"
+  local n=$O/$1 seconds=$2 answer=; shift 2; rm -f "$n.webm"; $A logcat -c
   $A shell atrace -b 8192 -t "$seconds" view gfx >"$n.trace" 2>&1 & local tracer=$!
-  answer=$($A emu screenrecord start --fps 60 --size "$size" --bit-rate 20000000 --time-limit "$seconds" "$here/$n.webm" 2>&1)
-  sleep 1.5; $A shell input "$@"; wait $tracer; sleep 1; $A emu screenrecord stop >/dev/null 2>&1 || true
+  [ "$filmed" = no ] || answer=$($A emu screenrecord start --fps 60 --size "$size" --bit-rate 20000000 --time-limit "$seconds" "$here/$n.webm" 2>&1)
+  sleep 1.5; $A shell input "$@"; wait $tracer; $A logcat -d -v raw -s ImeTimes:I | tr -d '\r' >"$n.log"
+  [ "$filmed" = yes ] || return 0
+  sleep 1; $A emu screenrecord stop >/dev/null 2>&1 || true
   [ -s "$n.webm" ] || { echo "FAIL: the emulator recorded no film: $answer"; exit 1; }
 }
 page() {
@@ -39,8 +43,9 @@ page() {
   set -- $closed; tap="$((($5 + $7) / 2)) $((($6 + $8) / 2))"
 }
 : >"$O/$L.txt"
-for run in $(seq "${RUNS:-5}"); do
-  for slower in 1 10; do
+for run in $(seq "${TIMES:-10}"); do
+  [ "$run" -le "${RUNS:-5}" ] && filmed=yes speeds="1 10" || filmed=no speeds=1
+  for slower in $speeds; do
     seconds=$((slower > 1 ? 7 : 4)); scale 1; page; scale $slower; sleep 0.5
     # shellcheck disable=SC2086
     film $L-open-$slower $seconds tap $tap
@@ -53,8 +58,10 @@ for run in $(seq "${RUNS:-5}"); do
     {
       $F trace $O/$L-open-$slower.trace open $run $slower "${OURS:-160}" $pids
       $F trace $O/$L-close-$slower.trace close $run $slower "${OURS:-160}" $pids
-      $F measure $O/$L-open-$slower.webm open $run $slower "$size" $((top + keys)) $closed $open
-      $F measure $O/$L-close-$slower.webm close $run $slower "$size" $((top + keys)) $open $end
+      $F log $O/$L-open-$slower.log open $run $slower
+      $F log $O/$L-close-$slower.log close $run $slower
+      [ $filmed = no ] || $F measure $O/$L-open-$slower.webm open $run $slower "$size" $((top + keys)) $closed $open
+      [ $filmed = no ] || $F measure $O/$L-close-$slower.webm close $run $slower "$size" $((top + keys)) $open $end
     } >>"$O/$L.txt"
   done
 done

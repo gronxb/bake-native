@@ -70,6 +70,21 @@ export function readTrace(text, way, run, scale, oursMs, systemPid, appPid) {
   };
 }
 
+/** The log lines "<window|told|moved> <µs>". In ms after the keyboard's window; null for what the app does not log. */
+export function readLog(text, way, run, scale) {
+  const lines = [...text.matchAll(/^(window|told|moved) (\d+)$/gm)].map(([, what, time]) => ({
+    what,
+    ms: Number(time) / 1000,
+  }));
+  const window = lines.find(({ what }) => what === 'window');
+  if (!window) throw new Error(`CANNOT ANSWER: ${way} ${run}, scale ${scale}: the keyboard logged nothing`);
+  const moved = lines.find(({ what }) => what === 'moved');
+  // The window is told more than once. The one that counts is the last before our movement.
+  const told = moved && lines.findLast(({ what, ms }) => what === 'told' && ms <= moved.ms);
+  const after = (line) => (line ? line.ms - window.ms : null);
+  return { kind: 'log', way, run: Number(run), scale: Number(scale), told: after(told), moved: after(moved) };
+}
+
 const FRAME_MS = 1000 / 60;
 const STILL_MS = 50;
 const changed = (a, b) => a.field !== b.field || a.keyboard !== b.keyboard;
