@@ -21,10 +21,6 @@ export function pressableDisplayWarning(display) {
 
 const warnedWebPressableClasses = new Set();
 
-export function resetPressableDisplayWarningsForTests() {
-  warnedWebPressableClasses.clear();
-}
-
 /**
  * Dev-only web check for a mounted `<Pressable>` element. Reads `getComputedStyle(el).display`
  * once and warns once per normalized class key when a non-flex/non-grid display is active.
