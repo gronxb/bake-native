@@ -104,7 +104,9 @@ class BrownfieldApp : Application() {
                 }
                 content.requestApplyInsets()
             }
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                if (activity is ExampleActivity) HostDialogTour.startIfAsked(activity)
+            }
             override fun onActivityStarted(activity: Activity) {}
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
