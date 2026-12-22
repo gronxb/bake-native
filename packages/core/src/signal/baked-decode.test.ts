@@ -9,8 +9,11 @@ import {
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
   BakedDecodeError,
+  HANDLER_BUTTON,
   HANDLER_PRESS,
   HANDLER_SCROLL,
+  HANDLER_WHEEL,
+  HEADER_SIZE,
   STYLE_KEY,
   TAG_ID,
   UNIT_PERCENT,
@@ -115,6 +118,18 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
   assert.equal(customNode.customTypeId, 1);
   assert.equal(customNode.payload, '{"chart":"spark"}');
   assert.deepEqual(customNode.floats, [1.5, 2.25, 3.75]);
+});
+
+// The same bytes as the Rust writer: bake-core/src/baked/handler_tests.rs.
+test('a row keeps every handler bit', () => {
+  const encode = (handlers: number) => encodeBaked({ children: [{ kind: TAG_ID.View, handlers, children: [] }] });
+  for (let bit = 0; bit < 24; bit++) {
+    assert.equal(decodeBaked(encode(1 << bit)).roots[0].handlers, 1 << bit);
+  }
+  const bytes = encode(HANDLER_BUTTON | HANDLER_WHEEL | HANDLER_SCROLL | HANDLER_PRESS);
+  assert.deepEqual([...bytes.subarray(HEADER_SIZE, HEADER_SIZE + 4)], [TAG_ID.View, 0x12, 0x03, 0x00]);
+  assert.deepEqual(decodeBaked(bytes).roots[0].handlerNames, ['press', 'scroll', 'wheel', 'button']);
+  assert.throws(() => encode(1 << 24), RangeError);
 });
 
 test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', () => {

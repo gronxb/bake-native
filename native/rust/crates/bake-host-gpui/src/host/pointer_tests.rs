@@ -490,6 +490,7 @@ fn a_dialog_shows_its_first_focus_on_load_and_from_a_key_but_not_from_a_click() 
     let mut host = BakeDesktopHost::new(320., 480., 1.);
     host.load_stylesheet(
         "body { margin: 0 } .button { width: 80px; height: 40px }
+         bake-modal:not([open]) { display: none }
          bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; width: 100vw; height: 100vh }",
     );
     let js = format!(
@@ -510,6 +511,7 @@ fn a_dialog_shows_its_first_focus_on_load_and_from_a_key_but_not_from_a_click() 
         function toggle() {{
             if (open) __bn.hideOverlay(dialog); else __bn.showModal(dialog);
             open = !open;
+            __bn.attr(dialog, "open", open ? "true" : null);
             __bn.commit();
         }}
         globalThis.__bnDispatch = function (key, type) {{ if (type === "press") toggle(); return 1; }};

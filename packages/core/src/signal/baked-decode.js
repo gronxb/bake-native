@@ -283,7 +283,7 @@ export function decodeBaked(input, options = {}) {
       throw new BakedDecodeError(BAKED_ERROR.BadKind, `node #${i} kind=${kind}`);
     }
     const tag = TAG_NAMES[kind];
-    const handlers = dv.getUint16(off + 2, true);
+    const handlers = (u8[off + 1] << 16) | dv.getUint16(off + 2, true);
     const parent = dv.getUint32(off + 4, true);
     if (parent !== NO_PARENT && parent >= i) {
       throw new BakedDecodeError(BAKED_ERROR.BadParentOrder, `node #${i} parent=${parent}`);

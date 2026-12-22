@@ -52,6 +52,7 @@ impl Page {
         let mut doc = mock_doc();
         doc.load_stylesheet(
             "body { margin: 0 } .box { width: 40px; height: 20px }
+             bake-modal:not([open]) { display: none }
              bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0; width: 100vw; height: 100dvh }",
         );
         let modal = doc.create_node(Tag::Modal);
@@ -114,8 +115,14 @@ impl Page {
                 let node = self.node(at);
                 self.doc.focus_node_from_script(node);
             }
-            Open => self.doc.show_modal(self.modal),
-            Hide => self.doc.hide_overlay(self.modal),
+            Open => {
+                self.doc.set_attr(self.modal, "open", Some("true"));
+                self.doc.show_modal(self.modal);
+            }
+            Hide => {
+                self.doc.hide_overlay(self.modal);
+                self.doc.set_attr(self.modal, "open", None);
+            }
         }
         self.doc.commit(320., 400.);
     }
