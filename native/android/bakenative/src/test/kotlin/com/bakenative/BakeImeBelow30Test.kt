@@ -1,0 +1,295 @@
+package com.bakenative
+
+import android.app.Activity
+import android.graphics.Insets
+import android.graphics.Rect
+import android.os.Build
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.widget.EditText
+import android.widget.FrameLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+
+/**
+ * The keyboard on Android 9 and 10. What Android tells a window is put in by hand here, from what
+ * PhoneWindowManager and DisplayPolicy do for each soft input mode. That a device says the same is for the
+ * device tests.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 29])
+class BakeImeBelow30Test {
+    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val decor = activity.window.decorView as ViewGroup
+    private val events = mutableListOf<Pair<String, Int>>()
+    private var visibleBottom = 0
+    private var reads = 0
+
+    /** A root at [top]..[bottom] of a window of 400 x 800, with a text field that has the focus. */
+    private fun root(top: Int = 0, bottom: Int = 800, focus: Boolean = true): BakeNativeRootView {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
+        root.imeState.below30.visibleBottom = VisibleBottom {
+            reads++
+            visibleBottom
+        }
+        decor.addView(root)
+        val field = EditText(activity)
+        root.pageScrollView.addView(field)
+        place(root, top, bottom)
+        field.layout(0, 0, 200, 40)
+        if (focus) assertTrue(field.requestFocus())
+        tell(decor, system = BAR)
+        return root
+    }
+
+    private fun place(root: View, top: Int, bottom: Int, width: Int = 400, height: Int = 800) {
+        decor.layout(0, 0, width, height)
+        root.layout(0, top, width, bottom)
+    }
+
+    /** What the system says to the window of [view]: the bottom system inset and the end of the visible frame. */
+    private fun tell(view: View, system: Int, visible: Int = 800 - BAR) {
+        visibleBottom = visible
+        val attachInfo = ReflectionHelpers.getField<Any>(view, "mAttachInfo")
+        val viewRoot = ReflectionHelpers.getField<Any>(attachInfo, "mViewRootImpl")
+        ReflectionHelpers.setField(viewRoot, "mLastWindowInsets", insets(system))
+    }
+
+    private fun insets(system: Int): WindowInsets {
+        val bars = Rect(0, 0, 0, system)
+        val stable = Rect(0, 0, 0, BAR)
+        if (Build.VERSION.SDK_INT >= 29) {
+            @Suppress("DEPRECATION")
+            return WindowInsets.Builder().setSystemWindowInsets(Insets.of(bars)).setStableInsets(Insets.of(stable)).build()
+        }
+        // Android 9 has no builder.
+        return ReflectionHelpers.callConstructor(
+            WindowInsets::class.java,
+            ClassParameter.from(Rect::class.java, bars),
+            ClassParameter.from(Rect::class.java, null),
+            ClassParameter.from(Rect::class.java, stable),
+            ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+            ClassParameter.from(android.view.DisplayCutout::class.java, null),
+        )
+    }
+
+    private fun laidOut(view: View = decor) = view.viewTreeObserver.dispatchOnGlobalLayout()
+
+    private fun BakeNativeRootView.isOpen() = handleKeyboardModuleCallTyped("isVisible") as Boolean
+
+    @Test
+    fun theKeyboardIsWhatReachesPastTheNavigationBar() {
+        // adjustResize has it in the system inset, adjustPan in the visible frame only.
+        assertEquals(300, imeBottomBelow30(300, 48, 800, 500))
+        assertEquals(300, imeBottomBelow30(48, 48, 800, 500))
+        // Closed. The bar alone is no keyboard, also not when the page is behind it.
+        assertEquals(0, imeBottomBelow30(48, 48, 800, 752))
+        assertEquals(0, imeBottomBelow30(0, 48, 800, 800))
+        // adjustNothing says nothing.
+        assertEquals(0, imeBottomBelow30(48, 48, 800, 752))
+        // The lower half of a split screen, and a window that ends above the keyboard.
+        assertEquals(300, imeBottomBelow30(48, 48, 1600, 1300))
+        assertEquals(0, imeBottomBelow30(0, 0, 800, 1300))
+        // A small floating keyboard is a keyboard too.
+        assertEquals(90, imeBottomBelow30(48, 48, 800, 710))
+        // The system gave no answer.
+        assertEquals(0, imeBottomBelow30(48, 48, 800, 0))
+    }
+
+    @Test
+    fun adjustPanReportsOpenAnotherHeightAndClosedOnceEach() {
+        val root = root()
+        laidOut()
+        assertEquals(emptyList<Any>(), events)
+        assertFalse(root.isOpen())
+
+        tell(decor, system = BAR, visible = 500)
+        repeat(3) { laidOut() }
+        assertTrue(root.isOpen())
+        tell(decor, system = BAR, visible = 540)
+        repeat(3) { laidOut() }
+        tell(decor, system = BAR)
+        repeat(3) { laidOut() }
+        assertFalse(root.isOpen())
+        assertEquals(listOf("didShow" to 300, "didShow" to 260, "didHide" to 0), events)
+        root.destroy()
+    }
+
+    @Test
+    fun adjustResizeReportsOpenAlsoWhenTheRootEndsAboveTheKeyboard() {
+        val root = root()
+        tell(decor, system = 300, visible = 500)
+        place(root, 0, 500)
+        laidOut()
+        assertTrue(root.isOpen())
+        assertEquals(listOf("didShow" to 0), events)
+        tell(decor, system = BAR)
+        place(root, 0, 800)
+        laidOut()
+        assertFalse(root.isOpen())
+        assertEquals(listOf("didShow" to 0, "didHide" to 0), events)
+        assertEquals("the system inset is enough", 1, reads)
+        root.destroy()
+    }
+
+    @Test
+    fun theKeyboardIsNoSafeAreaBehindTheBars() {
+        val root = root()
+        root.dispatchApplyWindowInsets(insets(BAR))
+        assertEquals(BAR, root.windowSafeBottomPx)
+        root.dispatchApplyWindowInsets(insets(300))
+        assertEquals(BAR, root.windowSafeBottomPx)
+        tell(decor, system = 300, visible = 500)
+        laidOut()
+        assertEquals("above the bar, as from Android 11 on", listOf("didShow" to 300 - BAR), events)
+        root.destroy()
+    }
+
+    @Test
+    fun anOffsetRootGetsOnlyThePartThatIsOverIt() {
+        val root = root(top = 100, bottom = 600)
+        tell(decor, system = BAR, visible = 500)
+        laidOut()
+        assertEquals(listOf("didShow" to 100), events)
+        // Moved by the host while the keyboard is open.
+        place(root, 0, 450)
+        laidOut()
+        assertEquals(listOf("didShow" to 100, "didShow" to 0), events)
+        assertTrue(root.isOpen())
+        root.destroy()
+    }
+
+    @Test
+    fun theNavigationBarOverThePageIsNoKeyboard() {
+        val root = root()
+        root.ignoresSafeArea = true
+        repeat(2) { laidOut() }
+        assertFalse(root.isOpen())
+        assertEquals(emptyList<Any>(), events)
+        root.destroy()
+    }
+
+    @Test
+    fun rotatingWithTheKeyboardOpenReportsTheNewHeightOnce() {
+        val root = root()
+        tell(decor, system = BAR, visible = 500)
+        laidOut()
+        place(root, 0, 400, width = 800, height = 400)
+        tell(decor, system = BAR, visible = 180)
+        repeat(2) { laidOut() }
+        assertEquals(listOf("didShow" to 300, "didShow" to 220), events)
+        root.destroy()
+    }
+
+    @Test
+    fun theSystemIsNotAskedWithoutATextEditor() {
+        val root = root(focus = false)
+        decor.findFocus()?.clearFocus()
+        repeat(5) { laidOut() }
+        assertEquals(0, reads)
+        root.destroy()
+    }
+
+    @Test
+    fun aHiddenOrRemovedRootKeepsNoListener() {
+        val root = root()
+        val watcher = checkNotNull(root.devState.imeWatcher)
+        assertTrue(watcher.isWatching)
+        tell(decor, system = BAR, visible = 500)
+        laidOut()
+        root.visibility = View.INVISIBLE
+        assertFalse(watcher.isWatching)
+        tell(decor, system = BAR)
+        laidOut()
+        assertEquals(listOf("didShow" to 300), events)
+        // Shown again without a layout: it learns that the keyboard has gone.
+        root.visibility = View.VISIBLE
+        assertTrue(watcher.isWatching)
+        assertEquals(listOf("didShow" to 300, "didHide" to 0), events)
+        decor.removeView(root)
+        assertFalse(watcher.isWatching)
+    }
+
+    @Test
+    fun twoRootsInOneWindowEachGetTheirPart() {
+        val upper = root(top = 0, bottom = 400)
+        val lower = root(top = 400, bottom = 800)
+        tell(decor, system = BAR, visible = 500)
+        laidOut()
+        assertEquals(setOf("didShow" to 0, "didShow" to 300), events.toSet())
+        assertEquals(2, events.size)
+        upper.destroy()
+        lower.destroy()
+    }
+
+    @Test
+    fun aDialogReportsTheKeyboardOfItsOwnWindow() {
+        for (sheet in listOf(false, true)) {
+            events.clear()
+            val root = root()
+            val panel = BakeModalView(activity)
+            val field = BakeTextInput(activity)
+            panel.addView(field)
+            panel.applyFrame(0, 0, 400, 800)
+            if (sheet) root.presentOrUpdateSheetDialog(panel) else root.presentOrUpdateModalDialog(panel, 0)
+            shadowOf(Looper.getMainLooper()).idle()
+            val dialog = checkNotNull(if (sheet) root.sheetState.dialog else root.modalState.dialog)
+            val window = dialog.window!!.decorView
+            window.layout(0, 0, 400, 800)
+            field.layout(0, 0, 200, 40)
+            assertTrue(field.requestFocus())
+            tell(window, system = BAR, visible = 500)
+            laidOut(window)
+            assertTrue("sheet=$sheet", root.isOpen())
+            assertEquals("sheet=$sheet", "didShow", events.single().first)
+            // The page behind has nothing to say while the dialog is there.
+            laidOut()
+            assertEquals("sheet=$sheet", 1, events.size)
+            // Gone with the dialog.
+            tell(decor, system = BAR)
+            if (sheet) root.dismissSheetDialog(notifyJs = false) else root.dismissModalDialog(clearNativeViewport = false)
+            assertEquals("sheet=$sheet", listOf("didShow", "didHide"), events.map { it.first })
+            assertFalse("sheet=$sheet", root.isOpen())
+            decor.removeView(root)
+        }
+    }
+
+    /** The other path: from Android 11 on the insets report, and nothing of this file runs. */
+    @Test
+    @Config(sdk = [30])
+    fun fromAndroid11OnThereIsNoWatcher() {
+        val root = root()
+        assertNull(root.devState.imeWatcher)
+        visibleBottom = 500
+        laidOut()
+        assertEquals(0, reads)
+        assertEquals(emptyList<Any>(), events)
+        root.applyImeWindowInsets(WindowInsets.Builder().setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 300)).build())
+        root.viewTreeObserver.dispatchOnPreDraw()
+        assertEquals(listOf("didShow" to 300), events)
+        root.destroy()
+    }
+
+    private companion object {
+        const val BAR = 48
+    }
+}
