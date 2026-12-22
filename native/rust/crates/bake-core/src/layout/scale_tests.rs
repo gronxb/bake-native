@@ -275,7 +275,7 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                      .row { display: flex; flex-direction: row; padding: 4px; gap: 6px }
                      .marker { width: 8px; height: 8px }
                      .label { font-size: 16px; font-family: Probe; line-height: 16px }
-                     .narrow { width: 36px } .nowrap { white-space: nowrap } .pre { white-space: pre }",
+                     .narrow { width: 36px } .nowrap { white-space: nowrap }",
                 );
                 let root = doc.root;
                 let mut add = |parent, tag, class: &str| {
@@ -290,27 +290,20 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                 let labels = [stack, row].map(|p| add(p, Tag::Text, "label"));
                 let runs = labels.map(|n| if kind == "inline" { add(n, Tag::Text, "label") } else { n });
                 let narrow = add(root, Tag::View, "stack narrow");
-                let overflow = ["label nowrap", "label pre"].map(|class| {
-                    let label = add(narrow, Tag::Text, class);
-                    let run = if kind == "inline" { add(label, Tag::Text, class) } else { label };
-                    (label, run)
-                });
-                for (_, run) in overflow {
-                    doc.set_text(run, "62.103905");
-                }
+                let label = add(narrow, Tag::Text, "label nowrap");
+                let run = if kind == "inline" { add(label, Tag::Text, "label nowrap") } else { label };
+                doc.set_text(run, "62.103905");
                 doc.commit(8192.0, 400.0);
-                for (label, _) in overflow {
-                    let frame = doc.layout.frame((*label).layout_id);
-                    let advance: f32 = match kind {
-                        "fallback" => 9.0 * (16.0 * 0.6),
-                        "inline" => 62.109375, // bake-text first rounds up to 1/64 CSS px.
-                        _ => 62.103_905,
-                    };
-                    let units = 64.0 * f64::from(dpr);
-                    let expected = ((f64::from(advance) * units).ceil() / units) as f32;
-                    assert_eq!(frame.w, expected, "{kind} {dpr} {frame:?}");
-                    assert_eq!(frame.h, 16.0, "{kind} {dpr} {frame:?}");
-                }
+                let frame = doc.layout.frame((*label).layout_id);
+                let advance: f32 = match kind {
+                    "fallback" => 9.0 * (16.0 * 0.6),
+                    "inline" => 62.109375, // bake-text first rounds up to 1/64 CSS px.
+                    _ => 62.103_905,
+                };
+                let units = 64.0 * f64::from(dpr);
+                let expected = ((f64::from(advance) * units).ceil() / units) as f32;
+                assert_eq!(frame.w, expected, "{kind} {dpr} {frame:?}");
+                assert_eq!(frame.h, 16.0, "{kind} {dpr} {frame:?}");
 
                 let mut seed = 493u32;
                 for i in 0..64 {

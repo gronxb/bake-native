@@ -305,7 +305,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let (w, mut h) = match width_mode {
             MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
             MeasureWidth::Definite(v) => {
-                let eff_max_w = if nowrap || pre { f32::INFINITY } else { v };
+                let eff_max_w = if nowrap { f32::INFINITY } else { v };
                 measure_slice(text, eff_max_w, max_lines)
             }
             MeasureWidth::MinContent => {

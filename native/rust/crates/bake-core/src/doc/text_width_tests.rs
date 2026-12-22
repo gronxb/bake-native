@@ -41,7 +41,7 @@ fn rounding_intrinsic_advances_never_narrows_the_returned_constraint() {
 }
 
 #[test]
-fn pre_keeps_explicit_breaks_and_the_widest_line_with_or_without_host_metrics() {
+fn pre_matches_host_wrapping_and_explicit_breaks_with_or_without_host_metrics() {
     unsafe extern "C" fn measure(
         _: *mut c_void,
         p: *const u8,
@@ -78,7 +78,7 @@ fn pre_keeps_explicit_breaks_and_the_widest_line_with_or_without_host_metrics() 
                 doc.set_device_scale(dpr);
                 doc.load_stylesheet(
                     "body {margin:0} .column {display:flex; flex-direction:column; width:36px; align-items:flex-start}
-                     .label {white-space:pre; font-size:16px; line-height:16px}",
+                     .label {width:36px; white-space:pre; font-size:16px; line-height:16px}",
                 );
                 let root = doc.root;
                 let column = doc.create_node(Tag::View);
@@ -88,14 +88,13 @@ fn pre_keeps_explicit_breaks_and_the_widest_line_with_or_without_host_metrics() 
                 doc.insert_node(root, column, null_mut());
                 doc.insert_node(column, label, null_mut());
                 doc.set_text(label, "a\n1234567\nend");
-                for (max_lines, height) in [(0, 48.0), (2, 32.0)] {
+                // Until every drawing path supports unwrapped pre, the long
+                // middle line wraps once in the fixed box, just as it does on the host.
+                for (max_lines, height) in [(0, 64.0), (2, 32.0)] {
                     if max_lines > 0 {
                         doc.set_style(label, StyleKey::NumberOfLines, f64::from(max_lines), UNIT_POINT);
                     }
                     doc.commit(390.0, 844.0);
-                    let width: f32 = if host_metrics { 7.0 * 9.29 } else { 7.0 * (16.0 * 0.6) };
-                    let units = f64::from(dpr) * 64.0;
-                    let expected = ((f64::from(width) * units).ceil() / units) as f32;
                     assert_eq!(doc.layout.frame((*label).layout_id).h, height);
                     let mut metrics = Measurement {
                         hooks: doc.core.hooks,
@@ -108,7 +107,7 @@ fn pre_keeps_explicit_breaks_and_the_widest_line_with_or_without_host_metrics() 
                     let mut measure = measurer(&mut metrics, None, None, &items);
                     assert_eq!(
                         measure(label, MeasureWidth::Definite(36.0)),
-                        (expected, height),
+                        (36.0, height),
                         "host={host_metrics} scale={dpr} max_lines={max_lines}"
                     );
                 }

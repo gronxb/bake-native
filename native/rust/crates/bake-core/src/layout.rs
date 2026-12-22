@@ -188,13 +188,6 @@ impl TaffyLayout {
     /// The border-box width of the box's min-content or max-content contribution: its content
     /// laid out without its own width, min-width and max-width (`max-width: max-content`). It
     /// lays the subtree out under that constraint; the next `compute` lays it out again.
-    pub fn intrinsic_width<F>(&mut self, id: LayoutNodeId, min: bool, measure: F) -> f32
-    where
-        F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
-    {
-        self.intrinsic_width_and_insets(id, min, measure).0
-    }
-
     pub(crate) fn intrinsic_width_and_insets<F>(
         &mut self, id: LayoutNodeId, min: bool, measure: F,
     ) -> (f32, [f32; 2])
