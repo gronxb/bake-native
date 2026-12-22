@@ -19,7 +19,7 @@ import android.widget.TextView;
 /**
  * What plain Android does when the keyboard makes a ScrollView smaller, for #563: the form of examples/keyboard with
  * EditTexts. adjustResize; extra edge lays the window out behind the bars. Extra shape: plain (Company is in the lower half), tall (Company has 40
- * lines and the caret in the line near the bottom of the screen), away (Company has the focus but is scrolled out of
+ * lines and the caret in the last line above 560 dp of the ScrollView, the same line on every version), away (Company has the focus but is scrolled out of
  * view before the keyboard comes), away-wrap (the same with wrap_content as Company's height, so that a smaller
  * ScrollView measures it again and TextView brings its caret into view by itself).
  */
@@ -86,24 +86,29 @@ public class Form extends Activity {
         scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> report("scrolled from " + oy));
 
         at(1500, "focus", () -> {
-            if (tall) company.setSelection(company.getLayout().getLineStart(caretLine()));
             company.requestFocus();
         });
         at(2300, "ready", () -> {
             if (away) scroll.scrollTo(0, company.getBottom() + dp(40));
+            // After the focus has scrolled the page, so that both versions start from the same place.
+            if (tall) {
+                int line = caretLine();
+                company.setSelection(company.getLayout().getLineStart(line));
+                Log.i("ImeForm", "caret line=" + line + " page height=" + scroll.getHeight());
+            }
         });
         at(4500, "open", () -> getSystemService(InputMethodManager.class).showSoftInput(company, 0));
         at(8500, "back", () -> { });
         at(13000, "done", () -> { });
     }
 
-    /** The last line that is completely on the screen while the keyboard is closed. */
+    /** The last line that is completely above 560 dp of the ScrollView: visible without the keyboard, covered with it. */
     private int caretLine() {
         int[] at = new int[2];
         int[] end = new int[2];
         company.getLocationInWindow(at);
         scroll.getLocationInWindow(end);
-        int bottom = end[1] + scroll.getHeight() - at[1] - company.getTotalPaddingTop();
+        int bottom = end[1] + Math.min(scroll.getHeight(), dp(560)) - at[1] - company.getTotalPaddingTop();
         return Math.max(0, company.getLayout().getLineForVertical(bottom) - 1);
     }
 

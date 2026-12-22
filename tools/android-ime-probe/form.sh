@@ -14,6 +14,7 @@ for s in ${SHAPES:-plain tall away away-wrap}; do
   $A shell dumpsys input_method | grep -m1 -o 'mInputShown=[a-z]*' >"$f.txt" || true
   reached back; $A shell input keyevent 4; sleep 2; $A exec-out screencap -p >"$f-back.png"
   reached done; $A logcat -d -v raw -s ImeForm:I AndroidRuntime:E | grep -v '^-' >>"$f.txt" || true
-  echo "== $f"; grep -E 'mInputShown|settled|resized|FATAL' "$f.txt"
+  echo "== $f"; grep -E 'mInputShown|caret line|settled|resized|FATAL' "$f.txt"
 done
+echo "tall: 'caret line' must be the same on both versions, and its page height at least 560 dp."
 echo "mInputShown must be true. Then compare field and caret with height: inside 0..height is visible."
