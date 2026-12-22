@@ -377,8 +377,7 @@ const STEPS = {
       '-p',
       'bake-wasm',
     ]),
-    // Build before starting the timed tests. A nested release build can block on the
-    // workspace's cargo lock. The CSS tool is built separately to keep it free of Hermes.
+    // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
       'build',
       '--manifest-path',
@@ -401,6 +400,7 @@ const STEPS = {
       [
         'run',
         'packages/cli/test/first-screen-bake.test.ts',
+        'packages/core/src/signal/baked-headless.test.ts',
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/resumable.test.ts',
         'packages/cli/test/formatjs-resumable.test.ts',
@@ -456,7 +456,7 @@ const STEPS = {
       : []),
     step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
       'run',
-      ...['signal', 'baked-headless', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
+      ...['signal', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
       'packages/react/src/native-host.test.ts',
       'packages/octane/src/signal/adapter.test.ts',
       'packages/octane/src/renderer.test.ts',
