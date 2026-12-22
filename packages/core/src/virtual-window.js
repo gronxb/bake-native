@@ -21,13 +21,6 @@ export function virtualLast(scrollY, top, height, itemHeight, overscan, count) {
   return Math.max(0, Math.min(count, Math.ceil((scrollY - top + vh + pad) / itemHeight)));
 }
 
-/** Page-document top of a List the page scrolls, from its native `layout` event: `layout.y` is in OS
- * window coordinates and `layout.rootTop` is the root's window top included in it (0 inside a
- * `<Modal>`, which already covers the window), so the result pairs with the root's `scrollY`. */
-export function listPageTop(layout, scrollY) {
-  return layout.y - (layout.rootTop ?? 0) + scrollY;
-}
-
 /** Slots in the pool: enough for the window plus two (it only grows, as the list keeps it). */
 export function virtualPool(height, itemHeight, overscan, previous) {
   const vh = height || 800;

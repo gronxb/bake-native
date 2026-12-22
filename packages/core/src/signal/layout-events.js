@@ -1,5 +1,7 @@
 // Pure border-box & parent-relative layout listener measurement and deduplication helpers.
 
+import { createLayoutEvent } from '../layout-event.js';
+
 export function sameLayoutBox(a, b) {
   return Boolean(a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height);
 }
@@ -71,10 +73,8 @@ export function flushNodeLayoutListeners({ bn, layoutListeners, root, boundEleme
           wx += originX;
           wy += originY;
         }
-        const delivered = { x: wx, y: wy, width, height };
         let allDelivered = true;
-        // `rootTop`: the root's window top included in `y` (listPageTop takes it out again).
-        const ev = { x: wx, y: wy, width, height, rootTop: wy - y, nativeEvent: { layout: delivered } };
+        const ev = createLayoutEvent(wx, wy, width, height, wy - y);
         for (const lid of [...set]) {
           try {
             root.dispatchEvent(lid, ev);

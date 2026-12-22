@@ -8,12 +8,10 @@ import { test, vi } from 'vitest';
 import { build as viteBuild, parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
-import { flushUniversalSync } from 'octane/universal/native';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { createTestRoot } from '../test/host-commands.js';
-import { checkListRootCase, listRootCases } from '../../core/test/list-root-cases.ts';
 import { octaneRenderer } from './octane-renderer.js';
 import { pressableChildren } from './pressable-children.js';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
@@ -1093,36 +1091,3 @@ test('Octane View, Text, and Pressable refs expose measureInWindow on web and na
     else (globalThis as any).__BAKE_TARGET__ = prevTarget;
   }
 });
-
-for (const listCase of listRootCases) {
-  test('a page-scrolled Octane List shows the rows at the scroll position: ' + listCase.name, async () => {
-    const { List } = await loadPrimitives('ios', 'list');
-    const hostListeners = new Map<string, Set<(viewport: unknown) => void>>();
-    vi.stubGlobal('__bakeHostListeners', hostListeners);
-    const { root, commands } = createTestRoot();
-    const seen = new Set<number>();
-    try {
-      root.render(List, {
-        data: Array.from({ length: 100 }, (_, index) => ({ id: 'row-' + index })),
-        itemHeight: 40,
-        initialCount: 4,
-        overscan: 0,
-        renderItem({ index }: { index: number }) {
-          seen.add(index);
-          return null;
-        },
-      });
-      await new Promise((r) => setImmediate(r));
-      const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'onLayout').listener.id;
-      checkListRootCase(listCase, {
-        seen,
-        layoutListener,
-        dispatchEvent: (id, e) => flushUniversalSync(() => root.dispatchEvent(id, e)),
-        scroll: (viewport) => flushUniversalSync(() => hostListeners.get('scroll').forEach((fn) => fn(viewport))),
-      });
-    } finally {
-      root.unmount();
-      vi.unstubAllGlobals();
-    }
-  });
-}

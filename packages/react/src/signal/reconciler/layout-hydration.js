@@ -1,4 +1,5 @@
 // Hydration child-pointer linking, layout listener flushing, and microtask commit coalescing.
+import { createLayoutEvent } from '@bake-native/core/host';
 
 export function linkHydrationChildren(state, bn, nodes, parentHandle) {
   if (!nodes || nodes.length === 0) return null;
@@ -68,10 +69,9 @@ export function collectChangedLayouts(state, bn) {
           wx += originX;
           wy += originY;
         }
-        const layout = { x: wx, y: wy, width, height };
         pending.push({
           fn: meta.onLayout,
-          ev: { x: wx, y: wy, width, height, rootTop: wy - y, nativeEvent: { layout } },
+          ev: createLayoutEvent(wx, wy, width, height, wy - y),
         });
       }
     }

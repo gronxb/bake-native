@@ -24,7 +24,8 @@ export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.j
 export { customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
-export { listPageTop, virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
+export { createLayoutEvent, listPageTop } from './layout-event.js';
+export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 export {
   LIST_FLAG_ALIGN_END,
   LIST_FLAG_DYNAMIC_HEIGHT,

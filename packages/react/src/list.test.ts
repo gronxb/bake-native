@@ -5,7 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
 import { List } from './index.js';
 import { reactRenderer } from './native-reconciler.js';
-import { checkListRootCase, listRootCases } from '../../core/test/list-root-cases.ts';
+import {
+  appLayoutPlacement,
+  checkAppLayoutEvent,
+  checkListRootCase,
+  listRootCases,
+  sendLayout,
+} from '../../core/test/list-root-cases.ts';
 
 const rows = Array.from({ length: 10_000 }, (_, index) => ({ id: 'coin-' + index }));
 
@@ -908,3 +914,13 @@ for (const listCase of listRootCases) {
     checkListRootCase(listCase, { seen, layoutListener, scroll, dispatchEvent: (id, e) => root.dispatchEvent(id, e) });
   });
 }
+
+test('a React onLayout handler under an offset root receives only the documented keys', (t) => {
+  const { root, commands } = mountList(t);
+  const events = [];
+  root.render(() => h('bake-container', { onLayout: (e) => events.push(e) } as any), {});
+  const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'layout').listener.id;
+  sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e));
+  assert.equal(events.length, 1);
+  checkAppLayoutEvent(events[0]);
+});

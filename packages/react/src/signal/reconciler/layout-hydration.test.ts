@@ -65,7 +65,6 @@ test('collectChangedLayouts skips zero rects, deduplicates unchanged rects, and 
     y: 20,
     width: 100,
     height: 40,
-    rootTop: 0,
     nativeEvent: { layout: { x: 10, y: 20, width: 100, height: 40 } },
   });
   assert.equal(state.layoutEntries.has(stale), false);
