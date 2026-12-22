@@ -62,8 +62,8 @@ jobs:
           save-if: ${{ env.SAVE_CACHES == 'true' }}
       - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
         run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
-      - name: Verify CI macOS parity job planner
-        run: pnpm exec vitest run tools/ci-parity-plan.test.ts
+      - name: Verify the CI job planner and the CI gate
+        run: pnpm exec vitest run tools/ci-parity-plan.test.ts tools/ci-gate.test.ts
 
   android:
     name: Android Host & Kotlin API (Linux)
