@@ -145,6 +145,17 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, density)
     }
+    if (hasInlinePaint) {
+        val save = if (box.overflowClip) canvas.save() else -1
+        if (save >= 0) canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
+        drawInlineBoxes(canvas)
+        val drewFragments = drawInlineFragments(canvas)
+        if (save >= 0) canvas.restoreToCount(save)
+        if (drewFragments || inlineFragments.isEmpty()) {
+            if (!hasEffects) box.drawBorder(canvas, w, h)
+            return
+        }
+    }
     if (textValue.isNotEmpty()) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)

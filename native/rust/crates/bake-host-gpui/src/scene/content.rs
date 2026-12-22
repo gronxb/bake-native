@@ -36,6 +36,7 @@ pub(super) unsafe fn build_node_content(
     doc: &Doc,
     node: *mut Node,
     view: &GpuiRetainedView,
+    paint: &bake_core::paint_effects::display::BoxPaint,
     vk: u32,
     text_edits: &HashMap<u64, TextEditState>,
     scale: PaintScale,
@@ -43,7 +44,7 @@ pub(super) unsafe fn build_node_content(
 ) -> PaintContent {
     let n = &*node;
     match vk {
-        VIEW_KIND_TEXT => build_text_content(n, view, scale, effective_bg_argb),
+        VIEW_KIND_TEXT => build_text_content(n, view, paint, scale, effective_bg_argb),
         VIEW_KIND_SVG => PaintContent::Svg {
             xml: n
                 .custom
@@ -85,9 +86,18 @@ pub(super) unsafe fn build_node_content(
     }
 }
 
+fn parse_family_csv(csv: &str) -> Vec<String> {
+    csv.split(',')
+        .map(|part| part.trim().trim_matches(|c| c == '"' || c == '\''))
+        .filter(|part| !part.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
 unsafe fn build_text_content(
     n: &Node,
     view: &GpuiRetainedView,
+    paint: &bake_core::paint_effects::display::BoxPaint,
     scale: PaintScale,
     effective_bg_argb: u32,
 ) -> PaintContent {
@@ -104,26 +114,62 @@ unsafe fn build_text_content(
     let font_family = text_css
         .map(|s| s.font_family.clone())
         .unwrap_or_else(|| std::sync::Arc::new(Vec::new()));
-    let fragments = n.text_fragments().iter().map(|fragment| {
-        let mut part = runs.runs[fragment.run].clone();
-        part.text.clone_from(&fragment.text);
-        part.font_size *= scale.font;
-        part.letter_spacing *= scale.x;
-        let families = if part.font_family.is_empty() {
-            font_family.clone()
-        } else {
-            std::sync::Arc::new(vec![part.font_family.clone()])
-        };
-        let mut frame = fragment.frame;
-        frame.x = (frame.x + runs.insets[3]) * scale.x;
-        frame.y = (frame.y + runs.insets[0]) * scale.y;
-        frame.w *= scale.x;
-        frame.h *= scale.y;
-        super::StyledFragment { frame, run: part, families }
-    }).collect();
+    let inline_boxes = paint
+        .inline_boxes
+        .iter()
+        .map(|bx| super::InlineBoxRecord {
+            frame: bake_core::style::Frame {
+                x: bx.xywh[0] * scale.x,
+                y: bx.xywh[1] * scale.y,
+                w: bx.xywh[2] * scale.x,
+                h: bx.xywh[3] * scale.y,
+            },
+            bg_argb: bx.bg_argb,
+            border_argb: bx.border_argb,
+            border_widths: scale.sides(bx.border_widths),
+            border_style: bx.border_style,
+            radii: bx.radii.map(|r| r * scale.font),
+            opacity: bx.opacity,
+            background_clip: bx.background_clip,
+            border_is_ring: bx.border_is_ring,
+        })
+        .collect();
+    let fragments = paint
+        .inline_texts
+        .iter()
+        .filter_map(|cmd| {
+            let src = runs.runs.get(cmd.run)?;
+            let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
+            let mut part = src.clone();
+            part.text.clear();
+            part.text.push_str(slice);
+            part.font_size *= scale.font;
+            part.letter_spacing *= scale.x;
+            let parsed = parse_family_csv(&part.font_family);
+            let families = if parsed.is_empty() {
+                font_family.clone()
+            } else {
+                std::sync::Arc::new(parsed)
+            };
+            let frame = bake_core::style::Frame {
+                x: cmd.xywh[0] * scale.x,
+                y: cmd.xywh[1] * scale.y,
+                w: cmd.xywh[2] * scale.x,
+                h: cmd.xywh[3] * scale.y,
+            };
+            Some(super::StyledFragment {
+                frame,
+                baseline: cmd.baseline * scale.y,
+                rtl: cmd.rtl,
+                run: part,
+                families,
+            })
+        })
+        .collect();
     PaintContent::Text {
         text: runs.runs.iter().map(|r| r.text.as_str()).collect(),
         fragments,
+        inline_boxes,
         color_argb: run.argb,
         font_size: run.font_size * scale.font,
         font_family,
@@ -345,8 +391,9 @@ mod tests {
             }
             doc.commit(320., 480.);
             let view = doc.host.retained(&*p).unwrap();
+            let paint = view.paint_list().unwrap().box_paint().unwrap();
             let PaintContent::Text { text, fragments, .. } =
-                build_text_content(&*p, view, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
+                build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
             assert_eq!(text, "Hi my long text end");
             let red: Vec<_> = fragments.iter().filter(|f| f.run.argb == 0xffff0000).collect();
             assert_eq!(red.len(), 2);
@@ -354,6 +401,51 @@ mod tests {
             for part in red {
                 assert_eq!(part.run.font_family, "TestFace");
                 assert_eq!((part.run.weight, part.run.italic, part.run.text_decoration), (700, 1, 1));
+            }
+        }
+    }
+
+    #[test]
+    fn inline_boxes_and_multi_family_fallback_flow_through_shared_paint_commands() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet(
+                "test",
+                r#"
+                .p { width: 260px; font-family: "Bake Parity Sans", "Bake Parity Hebrew"; font-size: 16px; line-height: 22px; direction: rtl; }
+                .pill { display: inline-block; padding: 0 5px; border: 1px solid #8a8a8e; border-radius: 6px; background-color: #eef0f4; font-size: 12px; }
+                "#,
+            );
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+
+            let t0 = doc.create_node(Tag::Text);
+            doc.set_attr(t0, "data-bake-text", Some("1"));
+            doc.set_text(t0, "עם ");
+            doc.insert_node(p, t0, std::ptr::null_mut());
+
+            let pill = doc.create_node(Tag::Text);
+            doc.set_attr(pill, "class", Some("pill"));
+            doc.set_text(pill, "RTL");
+            doc.insert_node(p, pill, std::ptr::null_mut());
+
+            doc.commit(320., 480.);
+            let view = doc.host.retained(&*p).unwrap();
+            let paint = view.paint_list().unwrap().box_paint().unwrap();
+            let PaintContent::Text { fragments, inline_boxes, .. } =
+                build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
+            assert_eq!(inline_boxes.len(), 1);
+            assert_eq!(inline_boxes[0].bg_argb, 0xffee_f0f4);
+            assert_eq!(inline_boxes[0].border_argb, 0xff8a_8a8e);
+            assert_eq!(inline_boxes[0].border_widths, [1.0; 4]);
+            assert_eq!(inline_boxes[0].radii, [6.0; 4]);
+            assert_eq!(fragments.len(), 2);
+            for frag in &fragments {
+                assert_eq!(frag.families.as_slice(), &["Bake Parity Sans", "Bake Parity Hebrew"]);
             }
         }
     }
@@ -387,7 +479,8 @@ mod tests {
 
             let display_text = |node: *mut Node| {
                 let view = doc.host.retained(&*node).unwrap();
-                match build_text_content(&*node, view, PaintScale::new(1., 1.), 0) {
+                let paint = view.paint_list().unwrap().box_paint().unwrap();
+                match build_text_content(&*node, view, &paint, PaintScale::new(1., 1.), 0) {
                     PaintContent::Text { text, .. } => text,
                     _ => panic!("expected Text"),
                 }

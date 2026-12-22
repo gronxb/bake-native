@@ -69,8 +69,10 @@ impl<'a> TextPaintParams<'a> {
             text_align: 0,
             insets: [0.; 4],
             max_lines: 1,
+            ellipsis: false,
             nowrap: true,
             preserve_spaces: true,
+            rtl: fragment.rtl,
             default_font: fragment.families.first().map(String::as_str).or(self.default_font),
             ..*self
         }

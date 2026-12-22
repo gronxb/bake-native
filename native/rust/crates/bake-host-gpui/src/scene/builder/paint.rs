@@ -118,7 +118,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
             spec: *spec,
         });
     let scale = PaintScale::new(scale_x, scale_y);
-    let content = build_node_content(doc, node, view, vk, env.text_edits, scale, backdrop.color);
+    let content = build_node_content(doc, node, view, &paint, vk, env.text_edits, scale, backdrop.color);
     let mut css_effects = paint_effects(n, &content);
     paint.apply_effects(&mut css_effects, layer.filter_blur);
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;

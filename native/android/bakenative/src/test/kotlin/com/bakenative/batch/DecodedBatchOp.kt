@@ -91,6 +91,8 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
             shadow = visual.shadow.copy(), gradient = visual.gradient.copy(
                 colors = visual.gradient.colors.copy(), stops = visual.gradient.stops.copy(),
             ),
+            inlineBoxes = ArrayList(visual.inlineBoxes),
+            inlineFragments = ArrayList(visual.inlineFragments),
         )))
     }
 

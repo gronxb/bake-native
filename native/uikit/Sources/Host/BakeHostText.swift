@@ -66,9 +66,37 @@ enum BakeHostText {
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+          if label.hasInlinePaint {
+            label.applyInlineRuns([BakeInlineRun(
+              text: BakeHostPayloads.string(run.text_ptr, run.text_len),
+              fontFamily: BakeHostPayloads.string(run.font_family_ptr, run.font_family_len),
+              argb: run.argb,
+              fontSize: run.font_size,
+              weight: run.weight,
+              italic: run.italic != 0,
+              textDecoration: run.text_decoration,
+              letterSpacing: run.letter_spacing,
+              lineHeight: run.line_height
+            )])
+          }
         } else {
           let value = NSMutableAttributedString()
+          var inlineRuns: [BakeInlineRun] = []
+          inlineRuns.reserveCapacity(buffer.count)
           for part in buffer {
+            let textStr = BakeHostPayloads.string(part.text_ptr, part.text_len)
+            let familyStr = BakeHostPayloads.string(part.font_family_ptr, part.font_family_len)
+            inlineRuns.append(BakeInlineRun(
+              text: textStr,
+              fontFamily: familyStr,
+              argb: part.argb,
+              fontSize: part.font_size,
+              weight: part.weight,
+              italic: part.italic != 0,
+              textDecoration: part.text_decoration,
+              letterSpacing: part.letter_spacing,
+              lineHeight: part.line_height
+            ))
             let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic)
             var attrs = attributes(face, part.letter_spacing, part.line_height)
             if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
@@ -81,10 +109,9 @@ enum BakeHostText {
             attrs[.foregroundColor] = bakeColor(part.argb)
             if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if part.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            value.append(NSAttributedString(
-              string: BakeHostPayloads.string(part.text_ptr, part.text_len), attributes: attrs
-            ))
+            value.append(NSAttributedString(string: textStr, attributes: attrs))
           }
+          label.applyInlineRuns(inlineRuns)
           label.applyParagraph(value, meta: meta)
         }
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }

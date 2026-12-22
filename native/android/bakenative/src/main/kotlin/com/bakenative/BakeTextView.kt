@@ -44,9 +44,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal var bgImgDrawer: BakeBackgroundImageDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
-    private var fontFamilies: List<String> = emptyList()
+    internal var fontFamilies: List<String> = emptyList()
     private var fontFamilyCsv: String = ""
-    private var fontSynthesis: Int = FONT_SYNTHESIS_ALL
+    internal var fontSynthesis: Int = FONT_SYNTHESIS_ALL
     internal var textShadows: List<BakeTextShadow> = emptyList()
     private var textShadowSpec: String = ""
     private var fontVariantNumeric: Int = 0
@@ -103,6 +103,12 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null
+    internal var inlineBoxes: List<BakeInlineBoxPaint> = emptyList()
+    internal var inlineFragments: List<BakeInlineTextFragment> = emptyList()
+    internal var inlineRuns: List<BakeInlineRun> = emptyList()
+    internal var inlineDrawState: BakeInlineDrawState? = null
+    internal val hasInlinePaint: Boolean
+        get() = inlineBoxes.isNotEmpty() || inlineFragments.isNotEmpty()
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

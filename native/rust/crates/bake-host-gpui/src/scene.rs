@@ -84,8 +84,23 @@ pub struct TabBarPaint {
 #[derive(Debug, Clone)]
 pub struct StyledFragment {
     pub frame: Frame,
+    pub baseline: f32,
+    pub rtl: bool,
     pub run: bake_host::OwnedTextRun,
     pub families: std::sync::Arc<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InlineBoxRecord {
+    pub frame: Frame,
+    pub bg_argb: u32,
+    pub border_argb: u32,
+    pub border_widths: [f32; 4],
+    pub border_style: u8,
+    pub radii: [f32; 4],
+    pub opacity: f32,
+    pub background_clip: u8,
+    pub border_is_ring: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -94,6 +109,7 @@ pub enum PaintContent {
     Text {
         text: String,
         fragments: Vec<StyledFragment>,
+        inline_boxes: Vec<InlineBoxRecord>,
         color_argb: u32,
         font_size: f32,
         font_family: std::sync::Arc<Vec<String>>,
