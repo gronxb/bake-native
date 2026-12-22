@@ -160,7 +160,7 @@ test(
     const close = screen.getByRole('button', 'Close full');
     await expect(trigger).toBeVisible();
     // After a cold start Android still moves the whole window for a second or two.
-    const initial = await atRest(trigger);
+    const initial = await atRest(trigger, 8000, 5);
     for (const value of ['First', 'Second']) {
       await trigger.tap();
       await expect(note).toBeVisible();
