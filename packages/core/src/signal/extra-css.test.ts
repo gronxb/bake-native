@@ -283,3 +283,17 @@ describe('release overlay of one value', () => {
     }
   });
 });
+
+// `{ ...base, [key]: value }` keeps the place of the key, so a shorthand after it still wins.
+it.each([
+  [{ paddingTop: 2, padding: 16 }, { paddingTop: 4 }],
+  [{ marginBottom: 2, margin: 10 }, { marginBottom: 8 }],
+  [{ left: 2, inset: 0 }, { left: 12 }],
+  [{ backgroundColor: 'red', background: 'blue' }, { backgroundColor: 'green' }],
+])('an overlay keeps the order of a base with a shorthand: %j then %j', (base, patch) => {
+  const [[key, val]] = Object.entries(patch);
+  const style = { ...base, ...patch };
+  setStyleOverlay(style, { base: Object.freeze(base), key, val });
+  const encode = (value: object) => encodePropsStyles({ style: value }, { checked: false });
+  expect(encode(style)).toEqual(encode({ ...style }));
+});
