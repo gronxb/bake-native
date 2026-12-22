@@ -33,9 +33,17 @@ package final class BakeRootFonts {
   }
 
   #if canImport(UIKit)
-  /// The font of text that names no CSS family.
+  /// The font of `system-ui`, and of text whose families are not found.
   func font(size: CGFloat, weight: UInt16, italic: Bool = false, fontVariantNumeric: UInt8 = 0) -> UIFont {
     current.defaults.font(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+  }
+
+  /// What text of the root gets for one family. Nil when there is no such font.
+  func font(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> UIFont? {
+    current.firstAvailableFont(
+      families: [family], size: size, weight: weight, italic: italic, synthesis: bakeFontSynthesisAll,
+      fallbackFont: font(size: size, weight: weight, italic: italic) as CTFont
+    ).map { $0.font as UIFont }
   }
 
   func ctAttributes(

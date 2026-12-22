@@ -50,6 +50,18 @@ final class BakeBundleFonts {
     lower == "monospace" || lower == "ui-monospace" || lower == "serif" || lower == "ui-serif"
   }
 
+  private static func isDefaultFamily(_ lower: String) -> Bool {
+    lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system"
+  }
+
+  /// The faces of a family in this bundle: its CSS rules, or the files that have the name inside.
+  private func faces(_ lower: String) -> [BakeFontFaceRule]? {
+    if let rules = rulesByFamily[lower] { return rules }
+    // These names never mean a file, so the files are not read for them.
+    if Self.isExplicitGenericFamily(lower) || Self.isDefaultFamily(lower) { return nil }
+    return files.rules(family: lower)
+  }
+
   /// The installed face for a CSS generic family (Menlo / Times New Roman, present on iOS and
   /// macOS), with bold (CSS weight >= 600) and italic applied as symbolic traits. CoreText only, so
   /// the shared Apple sources build for both UIKit and AppKit.
@@ -99,7 +111,7 @@ final class BakeBundleFonts {
     var sawDefault = false
     for fam in families {
       let lower = fam.lowercased()
-      if let rules = rulesByFamily[lower], !rules.isEmpty {
+      if faces(lower) != nil {
         if let defLower, lower == defLower {
           sawDefault = true
           continue
@@ -114,9 +126,9 @@ final class BakeBundleFonts {
         if !sawDefault { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
-      } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
+      } else if Self.isDefaultFamily(lower) {
         return false
-      } else if !sawDefault, resolvePlatformFont(family: fam, size: 12) != nil {
+      } else if !sawDefault, Self.resolveInstalledPlatformFont(family: fam, size: 12) != nil {
         return true
       }
     }
@@ -140,15 +152,13 @@ final class BakeBundleFonts {
       : rule.weightMin
     let applyOblique = italic && !rule.italic && (synthesis & bakeFontSynthesisStyle) != 0
     let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-    let cacheKey = "\(url.path)|\(safeSize.bitPattern)|\(clampedWeight)|\(applyOblique ? 1 : 0)|\(numericBits)"
+    let cacheKey = "\(url.path)|\(safeSize.bitPattern)|\(rule.isVariable ? "v" : "")\(clampedWeight)|\(applyOblique ? 1 : 0)|\(numericBits)"
     if let cached = ctFontCache[cacheKey] { return cached }
 
     var desc = baseDesc
     var attrs: [CFString: Any] = [:]
     if rule.isVariable {
-      // 'wght' OpenType variation axis tag = 0x77676874
-      let wghtTag = NSNumber(value: 0x7767_6874 as UInt32)
-      attrs[kCTFontVariationAttribute] = [wghtTag: NSNumber(value: Double(clampedWeight))]
+      attrs[kCTFontVariationAttribute] = BakeBundleFontFiles.variation(weight: clampedWeight)
     }
     if numericBits != 0 {
       let features = BakeTextTypography.ctFeatureSettings(for: numericBits)
@@ -189,16 +199,16 @@ final class BakeBundleFonts {
     return ok
   }
 
-  /// Builds the ordered fallback chain for `familiesCSV` at `(weight, italic)`.
+  /// Builds the ordered fallback chain for `families` at `(weight, italic)`.
   private func resolvedChain(
-    familiesCSV: String,
+    _ families: [String],
     weight: UInt16,
     italic: Bool
   ) -> [(rule: BakeFontFaceRule?, platformFamily: String?)] {
     var chain: [(BakeFontFaceRule?, String?)] = []
-    for fam in families(familiesCSV) {
+    for fam in families {
       let lower = fam.lowercased()
-      if let candidates = rulesByFamily[lower], !candidates.isEmpty {
+      if let candidates = faces(lower) {
         for r in matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic) {
           chain.append((r, nil))
         }
@@ -209,15 +219,12 @@ final class BakeBundleFonts {
     return chain
   }
 
-  /// Resolves a non-generic family that no CSS rule declares, without silent system-font fallback: the name
-  /// inside a font file of this bundle, then an installed font.
-  private func resolvePlatformFont(
+  /// Resolves an installed non-generic platform font family without silent system-font fallback.
+  private static func resolveInstalledPlatformFont(
     family: String,
     size: CGFloat,
     fontVariantNumeric: UInt8 = 0
   ) -> CTFont? {
-    if let face = files.face(family: family),
-       let font = files.font(face, size: size, fontVariantNumeric: fontVariantNumeric) { return font }
     let attrs: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
     let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
     guard var matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
@@ -238,7 +245,23 @@ final class BakeBundleFonts {
     fontVariantNumeric: UInt8 = 0
   ) -> (font: CTFont, familyName: String)? {
     guard !familiesCSV.isEmpty else { return nil }
-    let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
+    return firstAvailableFont(
+      families: families(familiesCSV), size: size, weight: weight, italic: italic,
+      synthesis: synthesis, fallbackFont: fallbackFont, fontVariantNumeric: fontVariantNumeric
+    )
+  }
+
+  /// `fallbackFont` answers `system-ui` and `sans-serif`.
+  func firstAvailableFont(
+    families: [String],
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8 = 0
+  ) -> (font: CTFont, familyName: String)? {
+    let chain = resolvedChain(families, weight: weight, italic: italic)
     for item in chain {
       if let rule = item.rule {
         if rule.coversCodePoint(0x20),
@@ -263,10 +286,10 @@ final class BakeBundleFonts {
         ) {
           return (generic, pf)
         }
-        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
+        if Self.isDefaultFamily(lower) {
           return (fallbackFont, pf)
         }
-        if let ct = resolvePlatformFont(
+        if let ct = Self.resolveInstalledPlatformFont(
           family: pf,
           size: size,
           fontVariantNumeric: fontVariantNumeric
@@ -292,6 +315,22 @@ final class BakeBundleFonts {
     return nil
   }
 
+  /// A font of this bundle by its CSS family or by a name inside its file. Installed fonts are not looked at.
+  /// Without a `weight`, a PostScript name keeps the weight of its file.
+  func bundleFont(named name: String, size: CGFloat, weight: Int?, italic: Bool) -> CTFont? {
+    let lower = name.lowercased()
+    let rule: BakeFontFaceRule?
+    if let faces = faces(lower) {
+      let matches = matchCssFontFaces(candidates: faces, targetWeight: weight ?? 400, italic: italic)
+      rule = matches.first { $0.coversCodePoint(0x20) } ?? matches.first
+    } else {
+      rule = files.face(named: name, weight: weight, italic: italic)?.rule
+    }
+    return rule.flatMap {
+      makeCTFont(for: $0, size: size, weight: UInt16(clamping: weight ?? 400), italic: italic, synthesis: bakeFontSynthesisAll)
+    }
+  }
+
   /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
   /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
   func buildAttributedString(
@@ -306,7 +345,7 @@ final class BakeBundleFonts {
     fontVariantNumeric: UInt8 = 0
   ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
     guard !familiesCSV.isEmpty else { return nil }
-    let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
+    let chain = resolvedChain(families(familiesCSV), weight: weight, italic: italic)
     guard !chain.isEmpty else { return nil }
 
     // Pre-resolve CTFonts for each chain entry once per string.
@@ -333,9 +372,9 @@ final class BakeBundleFonts {
           fontVariantNumeric: fontVariantNumeric
         ) {
           resolvedEntries.append((nil, generic, pf))
-        } else if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
+        } else if Self.isDefaultFamily(lower) {
           resolvedEntries.append((nil, fallbackFont, pf))
-        } else if let ct = resolvePlatformFont(
+        } else if let ct = Self.resolveInstalledPlatformFont(
           family: pf,
           size: size,
           fontVariantNumeric: fontVariantNumeric

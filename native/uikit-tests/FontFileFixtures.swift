@@ -15,6 +15,11 @@ enum FontFileFixtures {
     try Data(contentsOf: repository.appendingPathComponent("examples/codex-relay/assets/fonts/\(name).ttf"))
   }
 
+  /// The variable fonts that `@bake-native/core` ships.
+  static func core(_ name: String) throws -> Data {
+    try Data(contentsOf: repository.appendingPathComponent("packages/core/fonts/\(name).ttf"))
+  }
+
   /// The same font with every advance width doubled. Its names stay as they are.
   static func doubledWidths(_ font: Data) throws -> Data {
     var bytes = [UInt8](font)

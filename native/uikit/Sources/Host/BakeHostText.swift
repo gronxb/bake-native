@@ -26,6 +26,16 @@ enum BakeHostText {
     return [.font: font, .tracking: CGFloat(spacing), .paragraphStyle: paragraph]
   }
 
+  private static func ownFonts(of view: UIView) -> BakeRootFonts? {
+    switch view {
+    case let text as BakeText: text.fonts
+    case let field as BakeTextInput: field.fonts
+    case let area as BakeTextArea: area.fonts
+    case let control as BakeControlContainer: control.fonts
+    default: nil
+    }
+  }
+
   static func measure(_ req: BakeTextMeasureReq, fonts: BakeRootFonts) -> BakeHostSize {
     let text = BakeHostPayloads.string(req.text_ptr, req.text_len)
     let face = font(req.font_family_ptr, req.font_family_len, req.font_size, req.weight, req.italic, fonts)
@@ -44,6 +54,7 @@ enum BakeHostText {
   static func apply(_ runs: BakeResolvedTextRuns, to view: UIView, fonts: BakeRootFonts) {
     guard let ptr = runs.runs_ptr, runs.runs_len > 0 else { return }
     if view is BakeHostLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {
+      assert(ownFonts(of: view).map { $0 === fonts } ?? true, "a text view of a root without the fonts of the root")
       let buffer = UnsafeBufferPointer(start: ptr, count: runs.runs_len)
       let run = buffer[0]
       var meta = bake_text_meta()
