@@ -121,6 +121,15 @@ pub struct TransitionSpec {
     pub timing: TimingFunction,
 }
 
+impl TransitionSpec {
+    /// Shorthands select their longhands, including when a later zero duration cancels one.
+    pub fn matches(&self, property: &str) -> bool {
+        self.property == "all" || self.property == property
+            || (self.property == "border-color" && matches!(property,
+                "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color"))
+    }
+}
+
 /// One keyframe of a resolved `@keyframes` (values computed for the element).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct KeyframeValues {

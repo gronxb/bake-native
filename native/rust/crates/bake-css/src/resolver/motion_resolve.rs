@@ -13,6 +13,15 @@ use crate::types::{Length, Rgba};
 use super::StyleResolver;
 
 impl StyleResolver {
+    /// The winning rule's declarations, before synthetic compositor endpoints
+    /// or transform composition add values for other properties.
+    pub fn keyframe_properties<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a str> {
+        self.keyframes.get(name).into_iter()
+            .flat_map(|rule| &rule.blocks)
+            .flat_map(|(_, declarations)| declarations)
+            .map(|(property, _)| property.as_str())
+    }
+
     /// Turns the declared motion longhands into `transform`, `transitions` and `animations`
     /// (lists repeat cyclically, as CSS does; keyframes resolve against this element).
     pub(super) fn resolve_motion(&self, s: &mut ComputedStyle, c: &LenCtx, custom: &HashMap<String, String>) {
@@ -56,9 +65,8 @@ impl StyleResolver {
                 // Preserve a 0s override when an earlier entry (e.g. `all 200ms`, or a later `all 0s`)
                 // would otherwise match.
                 let overrides_earlier = (p == "all" && !resolved_transitions.is_empty())
-                    || resolved_transitions
-                        .iter()
-                        .any(|prev| prev.property == "all" || prev.property == p);
+                    || resolved_transitions.iter().any(|prev| prev.matches(&p))
+                    || (p == "border-color" && resolved_transitions.iter().any(|prev| prev.property.starts_with("border-")));
                 if !(d > 0.0 || del > 0.0) && !overrides_earlier {
                     continue;
                 }

@@ -240,6 +240,11 @@ test('createSyntheticEvent extracts transitionend and animationend names and ela
       now: () => 500,
     }).ev;
 
+  for (const name of ['translate', 'rotate', 'scale', 'border-top-color', 'box-shadow', 'filter']) {
+    const event = make('transitionend', 400, name);
+    assert.deepEqual(event.nativeEvent, { propertyName: name, elapsedTime: 0.4 });
+  }
+
   // Android / GPUI plain string extra
   const trStr = make('transitionend', 600, 'height');
   assert.equal(trStr.propertyName, 'height');

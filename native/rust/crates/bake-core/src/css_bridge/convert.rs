@@ -383,7 +383,7 @@ pub(super) fn count_grid_tracks(tracks: &[GridTrack]) -> u16 {
     total.min(u16::MAX as usize) as u16
 }
 
-pub(super) fn extract_box_shadow_and_ring(
+pub(crate) fn extract_box_shadow_and_ring(
     shadows: &[bake_css::CssShadow],
 ) -> (ShadowSpec, Option<(f32, u32)>) {
     let mut shadow = ShadowSpec::default();

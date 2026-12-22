@@ -742,6 +742,28 @@ for (const target of ['windows', 'web']) {
     }
   });
 
+  test(target + ' View keeps shortened transition and animation completions separate', async () => {
+    const { View } = await loadPrimitives(target, 'view');
+    const { root, commands } = createTestRoot();
+    try {
+      const seen: [string, number][] = [];
+      root.render(View, {
+        className: 'box on',
+        onTransitionEnd: (event) => seen.push([event.propertyName, event.elapsedTime]),
+        onAnimationEnd: (event) => seen.push([event.animationName, event.elapsedTime]),
+      });
+      const listener = (type: string) => commands.find((c) => c.op === 'event' && c.type === type).listener.id;
+      const names = ['translate', 'rotate', 'scale', 'border-top-color', 'box-shadow', 'filter'];
+      for (const propertyName of names) {
+        root.dispatchEvent(listener('onTransitionEnd'), { propertyName, elapsedTime: 0.4 });
+      }
+      root.dispatchEvent(listener('onAnimationEnd'), { animationName: 'fade', elapsedTime: 0.8 });
+      assert.deepEqual(seen, [...names.map((name) => [name, 0.4]), ['fade', 0.8]]);
+    } finally {
+      root.unmount();
+    }
+  });
+
   test(target + ' primitive templates forward attributes and listeners without inline button defaults', async () => {
     const { View, SafeAreaView, Text } = await loadPrimitives(target, 'view');
     const { Pressable } = await loadPrimitives(target, 'components');

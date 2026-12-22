@@ -31,7 +31,7 @@ pub use bake_css_backend::BakeCssBackend;
 
 pub use convert::extract_background_image;
 pub(crate) use convert::{
-    css_transform_has_percent, inline_has_transform, len_to_dim, rgba_to_argb,
+    extract_box_shadow_and_ring, css_transform_has_percent, inline_has_transform, len_to_dim, rgba_to_argb,
     transform_from_css_ops,
 };
 pub(crate) use diff::diff_css_computed;

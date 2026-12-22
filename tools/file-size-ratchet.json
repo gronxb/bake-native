@@ -1,6 +1,5 @@
 {
   "native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift": 1670,
-  "native/rust/crates/bake-core/src/motion.rs": 1019,
   "native/rust/crates/bake-core/src/url_whatwg.rs": 966,
   "native/rust/crates/bake-svg/src/boxes.rs": 990,
   "native/rust/crates/bake-text-windows/src/backend.rs": 837,

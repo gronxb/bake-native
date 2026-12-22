@@ -3,33 +3,19 @@
 use bake_css::{ComputedStyle as CssComputed, TransitionSpec};
 
 use super::*;
-use crate::motion_interp::{dim_approx_eq, is_interpolable_dim, ActiveDimTransition};
+use crate::motion_interp::{ActiveDimTransition, dim_approx_eq, is_interpolable_dim};
 use crate::motion_policy::{
     ColorTransitionAction, OPACITY_TRANSITION_EPS, ScalarTransitionAction, can_start_transition,
-    plan_color_transition, plan_scalar_transition,
+    find_transition, plan_color_transition, plan_scalar_transition,
 };
 
-/// Resolve the winning `TransitionSpec` for CSS property `prop`, respecting CSS cascade order
-/// (a later `height 0s` overrides an earlier `all 200ms`) and CSS Transitions §3 combined duration
-/// (`duration > 0` and `duration + delay > 0`).
-pub(crate) fn find_transition<'a>(
-    transitions: &'a [TransitionSpec],
-    prop: &str,
-) -> Option<&'a TransitionSpec> {
-    transitions
-        .iter()
-        .rev()
-        .find(|tr| tr.property == prop || tr.property == "all")
-        .filter(|tr| tr.duration > 0.0 && tr.duration + tr.delay > 0.0)
-}
-
 impl DocCore {
-    /// Synchronize CSS `@keyframes` animations and transitions (`opacity`, `background-color`,
-    /// `color`, `transform`, `height`) for `node`, holding Frame 0 at `old_computed` whenever a
+    /// Synchronize CSS animations and transitions, holding the previous sample whenever a
     /// transition starts or continues so the target value never flashes for a frame.
     pub(super) unsafe fn sync_node_motion(
         &mut self,
         node: *mut Node,
+        cx: StyleContext,
         prev_css: Option<&CssComputed>,
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
@@ -43,11 +29,13 @@ impl DocCore {
             return;
         };
 
-        if !css_ref.motion.animations.is_empty()
-            || prev_css.is_some_and(|p| !p.motion.animations.is_empty())
+        if !css_ref.motion.animations.is_empty() || prev_css.is_some_and(|p| !p.motion.animations.is_empty())
         {
-            self.motion.sync_animations(node, &css_ref.motion.animations);
+            let resolver = self.css.pick(cx).map(|(resolver, _)| resolver);
+            self.motion
+                .sync_css_animations(node, &css_ref.motion.animations, resolver);
             self.motion.apply_completed_fills(node, new_computed);
+            self.motion.hold_running_samples(node, old_computed, new_computed);
             if let Some(dt) = (*node).direct_transform {
                 new_computed.transform = dt;
             }
@@ -60,8 +48,7 @@ impl DocCore {
         // transition-suppressing reset (e.g. OS dark-mode flip / font-scale change). For zero-CSS
         // inline-only documents, fall back to `applied.frame.is_some()` so adding inline `transition`
         // alongside a style change on an already-rendered node still transitions.
-        let had_prior_style =
-            prev_css.is_some() || (self.css.is_empty() && (*node).applied.frame.is_some());
+        let had_prior_style = prev_css.is_some() || (self.css.is_empty() && (*node).applied.frame.is_some());
         if !can_start_transition(had_prior_style, old_in_display_none, new_in_display_none) {
             if old_in_display_none || new_in_display_none {
                 self.motion.cancel_node_transitions(node);
@@ -73,8 +60,19 @@ impl DocCore {
         self.sync_opacity_transition(node, transitions, old_computed, new_computed);
         self.sync_bg_color_transition(node, transitions, old_computed, new_computed);
         self.sync_text_color_transition(node, transitions, old_computed, new_computed);
-        self.sync_transform_transition(node, css_ref, prev_css, old_computed, new_computed);
         self.sync_height_transition(node, transitions, old_computed, new_computed);
+        let blocked = (*node).direct_transform.is_some();
+        let separate = self
+            .motion
+            .sync_properties(node, prev_css, old_computed, new_computed, blocked);
+        if blocked || separate || self.motion.keyframe_sets(node, |f| f.transform.is_some()) {
+            self.motion.cancel_transform_transition(node);
+        } else {
+            self.sync_transform_transition(node, css_ref, prev_css, old_computed, new_computed);
+        }
+        if !self.motion.properties.is_empty() {
+            self.motion.hold_properties(node, new_computed);
+        }
     }
 
     unsafe fn sync_opacity_transition(
@@ -86,7 +84,7 @@ impl DocCore {
     ) {
         let opacity_tr = find_transition(transitions, "opacity");
         let opacity_blocked =
-            (*node).direct_opacity.is_some() || self.motion.has_active_keyframe_opacity(node);
+            (*node).direct_opacity.is_some() || self.motion.keyframe_sets(node, |f| f.opacity.is_some());
         match plan_scalar_transition(
             opacity_tr.is_some(),
             opacity_blocked,
@@ -129,7 +127,8 @@ impl DocCore {
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
     ) {
-        let bg_tr = find_transition(transitions, "background-color");
+        let bg_tr = find_transition(transitions, "background-color")
+            .filter(|_| !self.motion.keyframe_sets(node, |f| f.background_color.is_some()));
         match plan_color_transition(
             bg_tr.is_some(),
             self.motion
@@ -174,11 +173,11 @@ impl DocCore {
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
     ) {
-        let color_tr = find_transition(transitions, "color");
+        let color_tr = find_transition(transitions, "color")
+            .filter(|_| !self.motion.keyframe_sets(node, |f| f.color.is_some()));
         match plan_color_transition(
             color_tr.is_some(),
-            self.motion
-                .active_prop_target_color(node, MotionProp::Color),
+            self.motion.active_prop_target_color(node, MotionProp::Color),
             old_computed.inherited.color,
             new_computed.inherited.color,
         ) {
@@ -228,8 +227,7 @@ impl DocCore {
             return;
         }
         let changed = old_computed.transform != new_computed.transform;
-        let (from_ops, to_ops) = if let Some(existing_to) = self.motion.active_transform_target(node)
-        {
+        let (from_ops, to_ops) = if let Some(existing_to) = self.motion.active_transform_target(node) {
             if existing_to == new_computed.transform {
                 new_computed.transform = old_computed.transform;
                 return;
@@ -259,18 +257,17 @@ impl DocCore {
                 (None, None)
             }
         };
-        self.motion
-            .start_transform_transition(ActiveTransformTransition {
-                node,
-                start_ms: f64::NAN,
-                duration_ms: tr.duration,
-                delay_ms: tr.delay,
-                easing: Easing::from_css(tr.timing),
-                from: old_computed.transform,
-                to: new_computed.transform,
-                from_ops,
-                to_ops,
-            });
+        self.motion.start_transform_transition(ActiveTransformTransition {
+            node,
+            start_ms: f64::NAN,
+            duration_ms: tr.duration,
+            delay_ms: tr.delay,
+            easing: Easing::from_css(tr.timing),
+            from: old_computed.transform,
+            to: new_computed.transform,
+            from_ops,
+            to_ops,
+        });
         new_computed.transform = old_computed.transform;
     }
 
@@ -283,9 +280,8 @@ impl DocCore {
     ) {
         // CSS Transitions §3: elements without a before- or after-change box (`display: none`)
         // do not start transitions and cancel any running transition.
-        let both_visible =
-            old_computed.display != DISPLAY_NONE && new_computed.display != DISPLAY_NONE;
-        if !both_visible || self.motion.has_height_animation(node) {
+        let both_visible = old_computed.display != DISPLAY_NONE && new_computed.display != DISPLAY_NONE;
+        if !both_visible || self.motion.keyframe_sets(node, |f| f.height.is_some()) {
             self.motion.cancel_height_transition(node);
             return;
         }
