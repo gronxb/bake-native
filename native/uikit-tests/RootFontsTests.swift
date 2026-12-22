@@ -97,6 +97,8 @@ final class RootFontsTests: XCTestCase {
 
     let two = load(first)
     defer { two.destroy() }
+    // As a restart by the dev server does it.
+    two.resetDocument()
     two.loadBundle(at: second, initialSize: two.bounds.size, deferHermes: false)
     two.sendEvent("change")
     XCTAssertEqual(try look(two), mono, "another bundle in the same root")
