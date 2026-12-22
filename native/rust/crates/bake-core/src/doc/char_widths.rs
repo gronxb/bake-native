@@ -1,9 +1,10 @@
-//! The character widths of each font a text field uses, kept until the fonts or the scale change:
-//! a commit that changes no font asks the host for none.
+//! The default width of a text field, kept on its node, and the character widths of each font one
+//! uses, kept until the fonts change: a new `size`, or a font used before, asks the host for none.
 use super::measurement::Measurement;
 use super::text_measure::node_font_families;
 use super::*;
-use crate::text_field_size::CharWidths;
+use crate::controls::input_size;
+use crate::text_field_size::{CharWidths, DefaultWidth, fallback_width, intrinsic_width};
 
 /// Enough for the fonts of one screen. A miss past it replaces the oldest entry.
 const CAPACITY: usize = 32;
@@ -21,12 +22,16 @@ struct Entry {
 pub(super) struct CharWidthCache {
     entries: Vec<Entry>,
     oldest: usize,
+    /// Changes when the fonts may have: a `DefaultWidth` of another generation is stale.
+    generation: u32,
+    default_widths: u64,
 }
 
 impl CharWidthCache {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.oldest = 0;
+        self.generation = self.generation.wrapping_add(1);
     }
 
     fn get(&self, families: &[String], size: f32, weight: u16, italic: bool, dpr: f32) -> Option<CharWidths> {
@@ -38,19 +43,55 @@ impl CharWidthCache {
             .map(|e| e.widths)
     }
 
-    fn insert(&mut self, entry: Entry) {
+    fn insert(&mut self, families: &[String], size: f32, weight: u16, italic: bool, dpr: f32, widths: CharWidths) {
         if self.entries.len() < CAPACITY {
-            self.entries.push(entry);
+            self.entries.push(Entry { families: families.to_vec(), size, weight, italic, dpr, widths });
         } else {
-            self.entries[self.oldest] = entry;
+            // Keep the names' buffers: an animated font size replaces an entry each frame.
+            let entry = &mut self.entries[self.oldest];
+            families.clone_into(&mut entry.families);
+            (entry.size, entry.weight, entry.italic) = (size, weight, italic);
+            (entry.dpr, entry.widths) = (dpr, widths);
             self.oldest = (self.oldest + 1) % CAPACITY;
         }
     }
 }
 
+impl DocCore {
+    /// How many default text field widths layout has computed.
+    pub fn default_width_runs(&self) -> u64 {
+        self.field_fonts.default_widths
+    }
+}
+
 impl<H: NativeHostConfig> Measurement<'_, H> {
+    /// The default content width of the text field `n`.
+    pub unsafe fn default_width(
+        &mut self,
+        n: &Node,
+        styled_measure: Option<StyledMeasureFn>,
+        styled_font_metrics: Option<StyledFontMetricsFn>,
+    ) -> f32 {
+        let (dpr, fonts) = (self.dpr, self.field_fonts.generation);
+        if let Some(kept) = n.default_width.get()
+            && kept.fonts == fonts
+            && kept.dpr == dpr
+        {
+            return kept.width;
+        }
+        self.field_fonts.default_widths += 1;
+        let size = input_size(n.get_attr("size"));
+        let width = if self.available() {
+            intrinsic_width(size, self.char_widths(n, styled_measure, styled_font_metrics), dpr)
+        } else {
+            fallback_width(size, n.computed.inherited.font_size, dpr)
+        };
+        n.default_width.set(Some(DefaultWidth { width, dpr, fonts }));
+        width
+    }
+
     /// The character widths of `n`'s font, with `n`'s letter-spacing.
-    pub unsafe fn char_widths(
+    unsafe fn char_widths(
         &mut self,
         n: &Node,
         styled_measure: Option<StyledMeasureFn>,
@@ -83,9 +124,9 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
                     max: if font.max_char_width > 0.0 { font.max_char_width } else { font.ascent },
                     zero,
                     letter_spacing: 0.0,
-                };
-                let families = families.to_vec();
-                self.field_fonts.insert(Entry { families, size, weight, italic, dpr: self.dpr, widths });
+                }
+                .for_family(families.first().map_or("", String::as_str));
+                self.field_fonts.insert(families, size, weight, italic, self.dpr, widths);
                 widths
             }
         };
@@ -98,16 +139,15 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
 mod tests {
     use super::*;
 
-    fn entry(families: &[&str], size: f32, weight: u16, italic: bool, dpr: f32, avg: f32) -> Entry {
-        let families = families.iter().map(|f| (*f).to_owned()).collect();
-        Entry { families, size, weight, italic, dpr, widths: CharWidths { avg, ..Default::default() } }
+    fn avg(avg: f32) -> CharWidths {
+        CharWidths { avg, ..Default::default() }
     }
 
     #[test]
     fn only_the_same_font_at_the_same_scale_shares_widths() {
         let mut cache = CharWidthCache::default();
         let inter = ["Inter".to_owned()];
-        cache.insert(entry(&["Inter"], 14.0, 400, false, 2.0, 7.0));
+        cache.insert(&inter, 14.0, 400, false, 2.0, avg(7.0));
         assert_eq!(cache.get(&inter, 14.0, 400, false, 2.0).unwrap().avg, 7.0);
         assert!(cache.get(&[], 14.0, 400, false, 2.0).is_none());
         assert!(cache.get(&inter, 15.0, 400, false, 2.0).is_none());
@@ -121,12 +161,14 @@ mod tests {
     #[test]
     fn a_full_cache_replaces_its_oldest_font() {
         let mut cache = CharWidthCache::default();
-        for n in 0..=CAPACITY {
-            cache.insert(entry(&[], n as f32, 400, false, 1.0, 1.0));
+        let inter = ["Inter".to_owned()];
+        for n in 0..CAPACITY {
+            cache.insert(&[], n as f32, 400, false, 1.0, avg(1.0));
         }
+        cache.insert(&inter, CAPACITY as f32, 700, true, 2.0, avg(9.0));
         assert_eq!(cache.entries.len(), CAPACITY);
         assert!(cache.get(&[], 0.0, 400, false, 1.0).is_none());
         assert!(cache.get(&[], 1.0, 400, false, 1.0).is_some());
-        assert!(cache.get(&[], CAPACITY as f32, 400, false, 1.0).is_some());
+        assert_eq!(cache.get(&inter, CAPACITY as f32, 700, true, 2.0).unwrap().avg, 9.0);
     }
 }

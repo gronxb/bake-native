@@ -84,7 +84,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                         let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                         content.chars().count() as f32 * fs * 0.6
                     } else if is_input {
-                        crate::text_field_size::fallback_width(crate::controls::input_size(n.get_attr("size")), fs, dpr)
+                        metrics.default_width(n, styled_measure, styled_font_metrics)
                     } else {
                         0.0
                     };
@@ -104,9 +104,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     return ((cw * dpr).ceil() / dpr, line_h);
                 }
                 let default_w = if is_input && !matches!(width_mode, MeasureWidth::Definite(_)) {
-                    let widths = metrics.char_widths(n, styled_measure, styled_font_metrics);
-                    let size = crate::controls::input_size(n.get_attr("size"));
-                    crate::text_field_size::intrinsic_width(size, widths, family(n), dpr)
+                    metrics.default_width(n, styled_measure, styled_font_metrics)
                 } else {
                     0.0
                 };

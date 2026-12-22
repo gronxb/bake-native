@@ -59,25 +59,43 @@ pub(crate) struct CharWidths {
     pub letter_spacing: f32,
 }
 
+impl CharWidths {
+    /// Without an average for a family Blink does not trust (`HasValidAvgCharWidth`). The family is
+    /// the first one the style names, whether or not it is installed, and Blink compares it
+    /// case-sensitively. An empty name is the host's default font.
+    pub fn for_family(self, primary_family: &str) -> Self {
+        if INVALID_AVG_CHAR_WIDTH_FAMILIES.contains(&primary_family) { Self { avg: 0.0, ..self } } else { self }
+    }
+}
+
+/// A field's default width, kept on its node: a commit that changes neither `size` nor the font
+/// computes none. A style change drops it; new fonts or another scale make it stale.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct DefaultWidth {
+    pub width: f32,
+    pub dpr: f32,
+    /// `CharWidthCache::generation` when it was computed.
+    pub fonts: u32,
+}
+
 fn positive(v: f32) -> bool {
     v > 0.0 && v.is_finite()
 }
 
-/// `HasValidAvgCharWidth`. The family is the first one the style names, whether or not it is
-/// installed, and Blink compares it case-sensitively. An empty name is the host's default font.
-fn has_valid_avg(w: CharWidths, primary_family: &str) -> bool {
-    positive(w.avg)
-        && !(positive(w.zero) && w.avg > w.zero * 1.7)
-        && !INVALID_AVG_CHAR_WIDTH_FAMILIES.contains(&primary_family)
+/// The rest of `HasValidAvgCharWidth` ([`CharWidths::for_family`] is its family list).
+fn has_valid_avg(w: CharWidths) -> bool {
+    positive(w.avg) && !(positive(w.zero) && w.avg > w.zero * 1.7)
 }
 
 /// `TextFieldIntrinsicInlineSize`: `ceil(char * size + max(0, max - char))` in device px, where
 /// `char` is `max(avg, round(avg))`, or the advance of `'0'` (and no `max`) without a valid average.
-pub(crate) fn intrinsic_width(size: u32, w: CharWidths, primary_family: &str, dpr: f32) -> f32 {
+pub(crate) fn intrinsic_width(size: u32, w: CharWidths, dpr: f32) -> f32 {
     let scale = if positive(dpr) { dpr } else { 1.0 };
-    let (char_width, max) = if has_valid_avg(w, primary_family) {
+    let (char_width, max) = if has_valid_avg(w) {
         let avg = w.avg * scale;
-        (avg.max(avg.round()), if positive(w.max) { w.max * scale } else { 0.0 })
+        // `PlatformInit` rounds the maximum in device px. A host hands it over in CSS px, and 56 device
+        // px at 3x come back as 56.000004, which `ceil` would make 57.
+        (avg.max(avg.round()), if positive(w.max) { (w.max * scale).round() } else { 0.0 })
     } else {
         ((w.zero + w.letter_spacing).max(0.0) * scale, 0.0)
     };
@@ -88,8 +106,8 @@ pub(crate) fn intrinsic_width(size: u32, w: CharWidths, primary_family: &str, dp
 /// ascent 0.8em).
 pub(crate) fn fallback_width(size: u32, font_size: f32, dpr: f32) -> f32 {
     let avg = font_size * 0.6;
-    let w = CharWidths { avg, max: (font_size * 0.8).round(), zero: avg, letter_spacing: 0.0 };
-    intrinsic_width(size, w, "", dpr)
+    let w = CharWidths { avg, max: font_size * 0.8, zero: avg, letter_spacing: 0.0 };
+    intrinsic_width(size, w, dpr)
 }
 
 #[cfg(test)]
@@ -104,7 +122,7 @@ mod tests {
     }
 
     fn width(size: u32, w: CharWidths, dpr: f32) -> f32 {
-        intrinsic_width(size, w, "Bake Parity Sans", dpr)
+        intrinsic_width(size, w.for_family("Bake Parity Sans"), dpr)
     }
 
     #[test]
@@ -134,16 +152,35 @@ mod tests {
     }
 
     #[test]
+    fn a_maximum_of_whole_device_pixels_adds_no_pixel_of_its_own() {
+        // 16px at 3x with `size=1`, the ascent as UIKit hands it over (`BakeTextMeasure.cssPx`):
+        // 24 + (56 - 24) = 56 device px, as in Chromium (18.667px).
+        let ascent = 56.0 * (1.0 / 3.0_f32);
+        assert!(ascent * 3.0 > 56.0, "calibration: this ascent comes back too large");
+        assert_eq!(width(1, CharWidths { max: ascent, ..parity(16.0, 3.0, false) }, 3.0), 56.0 / 3.0);
+
+        for scale in [1.0, 1.5, 2.0, 2.625, 2.75, 3.0, 3.5, 4.0_f32] {
+            for device in 4..=400 {
+                let device = device as f32;
+                for max in [device * (1.0 / scale), device / scale] {
+                    let w = CharWidths { avg: 1.0 / scale, max, zero: 0.0, letter_spacing: 0.0 };
+                    assert_eq!(width(1, w, scale), device / scale, "{device} device px at {scale}x");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn falls_back_to_the_zero_glyph_with_letter_spacing() {
         // Arial metrics at 13.333333px, measured in Chromium 159 on Windows.
         let arial = CharWidths { avg: 6.6667, max: 36.0, zero: 7.4154, letter_spacing: 0.0 };
         let spaced = CharWidths { letter_spacing: 5.0, ..arial };
-        assert_eq!(intrinsic_width(20, arial, "Arial", 1.0), 169.0);
-        assert_eq!(intrinsic_width(20, spaced, "Arial", 1.0), 169.0);
-        assert_eq!(intrinsic_width(20, arial, "Helvetica", 1.0), 149.0);
-        assert_eq!(intrinsic_width(20, spaced, "Helvetica", 1.0), 249.0);
+        assert_eq!(intrinsic_width(20, arial.for_family("Arial"), 1.0), 169.0);
+        assert_eq!(intrinsic_width(20, spaced.for_family("Arial"), 1.0), 169.0);
+        assert_eq!(intrinsic_width(20, arial.for_family("Helvetica"), 1.0), 149.0);
+        assert_eq!(intrinsic_width(20, spaced.for_family("Helvetica"), 1.0), 249.0);
         // Blink's list is case-sensitive.
-        assert_eq!(intrinsic_width(20, arial, "helvetica", 1.0), 169.0);
+        assert_eq!(intrinsic_width(20, arial.for_family("helvetica"), 1.0), 169.0);
     }
 
     #[test]

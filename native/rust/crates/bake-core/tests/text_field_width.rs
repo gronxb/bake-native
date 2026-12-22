@@ -54,9 +54,26 @@ thread_local! {
     static STRETCH: Cell<f32> = const { Cell::new(1.0) };
 }
 
-unsafe fn advances(_: *mut c_void, _: &[String], size: f32, _: u16, _: bool) -> Option<(f32, f32)> {
+/// Bold, italic and the family `Wide` are wider than the plain font.
+unsafe fn advances(
+    _: *mut c_void,
+    families: &[String],
+    size: f32,
+    weight: u16,
+    italic: bool,
+) -> Option<(f32, f32)> {
     ASKED.set(ASKED.get() + 1);
-    Some((advance("x", size) * STRETCH.get(), advance("0", size) * STRETCH.get()))
+    let mut scale = STRETCH.get();
+    if families.first().is_some_and(|f| f == "Wide") {
+        scale *= 1.5;
+    }
+    if weight >= 700 {
+        scale *= 1.2;
+    }
+    if italic {
+        scale *= 1.1;
+    }
+    Some((advance("x", size) * scale, advance("0", size) * scale))
 }
 
 unsafe fn document(css: &str) -> Box<Doc> {
@@ -147,6 +164,7 @@ fn a_commit_that_changes_no_font_asks_for_no_character_width() {
         }
         doc.commit(390.0, 844.0);
         assert_eq!(ASKED.get(), 1, "three fields share one font");
+        assert_eq!(doc.default_width_runs(), 3, "one width per field, however often layout asks");
 
         for (field, _) in &fields {
             doc.set_attr(*field, "value", Some("hello"));
@@ -160,8 +178,10 @@ fn a_commit_that_changes_no_font_asks_for_no_character_width() {
             doc.set_class_list(*row, "row narrow");
         }
         doc.commit(390.0, 844.0);
+        assert_eq!(doc.default_width_runs(), 3, "value, padding and row width change no default width");
         doc.set_attr(fields[0].0, "size", Some("5"));
         doc.commit(390.0, 844.0);
+        assert_eq!(doc.default_width_runs(), 4, "only the field whose size changed");
         assert_eq!(ASKED.get(), 1, "value, padding, row width and size change no font");
 
         doc.set_class_list(fields[0].0, "f big");
@@ -170,6 +190,7 @@ fn a_commit_that_changes_no_font_asks_for_no_character_width() {
         doc.set_class_list(fields[0].0, "f");
         doc.commit(390.0, 844.0);
         assert_eq!(ASKED.get(), 2, "the first font is still known");
+        assert_eq!(doc.default_width_runs(), 6);
     }
 }
 
@@ -188,5 +209,156 @@ fn registering_a_font_resizes_a_field_already_on_screen() {
         doc.invalidate_font_metrics();
         doc.commit(390.0, 844.0);
         assert!((width(field) - (907.0 / 3.0 + 8.0)).abs() < 0.01, "{}", width(field));
+    }
+}
+
+const FONTS: &str = "
+    .f { font-size: 15px } .size { font-size: 23px } .wide { font-family: Wide }
+    .bold { font-weight: 700 } .italic { font-style: italic } .content { field-sizing: content }
+    .heir { font-size: inherit; font-family: inherit; font-weight: inherit; font-style: inherit }
+    .zero { font-family: Helvetica } .spaced { letter-spacing: 2px } .rem { font-size: 1rem }
+    .compact .f { field-sizing: content }";
+
+#[derive(Clone, Copy)]
+struct Field {
+    parent: &'static str,
+    class: &'static str,
+    size: Option<&'static str>,
+    dpr: f32,
+    font_scale: f32,
+}
+
+const PLAIN: Field = Field { parent: "", class: "f", size: None, dpr: DPR, font_scale: 1.0 };
+
+unsafe fn apply(doc: &mut Doc, parent: *mut Node, field: *mut Node, to: Field) {
+    doc.set_class_list(parent, to.parent);
+    doc.set_class_list(field, to.class);
+    doc.set_attr(field, "size", to.size);
+    doc.set_environment(false, to.dpr, false, "en");
+    doc.set_font_scale(to.font_scale);
+    doc.commit(390.0, 844.0);
+}
+
+unsafe fn fresh(state: Field) -> (Box<Doc>, *mut Node, *mut Node) {
+    let mut doc = document(FONTS);
+    let root = doc.root;
+    let parent = add(&mut doc, root, Tag::View, "");
+    let field = add(&mut doc, parent, Tag::TextInput, "");
+    doc.set_attr(field, "value", Some("hi"));
+    apply(&mut doc, parent, field, state);
+    (doc, parent, field)
+}
+
+/// Changes one input of a field on screen and back. Each time its width must be the one a new
+/// document gives it.
+unsafe fn follows(what: &str, from: Field, to: Field) {
+    let want = [to, from].map(|state| width(fresh(state).2));
+    assert!((want[0] - want[1]).abs() > 0.3, "{what}: the case must change the width, not keep {}", want[0]);
+    let (mut doc, parent, field) = fresh(from);
+    for (state, want) in [to, from].into_iter().zip(want) {
+        apply(&mut doc, parent, field, state);
+        assert!((width(field) - want).abs() < 0.01, "{what}: {}, not {want}", width(field));
+    }
+}
+
+#[test]
+fn the_size_attribute_changes_the_width() {
+    unsafe { follows("size", PLAIN, Field { size: Some("5"), ..PLAIN }) }
+}
+
+#[test]
+fn the_font_family_changes_the_width() {
+    unsafe { follows("font-family", PLAIN, Field { class: "f wide", ..PLAIN }) }
+}
+
+#[test]
+fn the_font_size_changes_the_width() {
+    unsafe { follows("font-size", PLAIN, Field { class: "f size", ..PLAIN }) }
+}
+
+#[test]
+fn the_font_weight_changes_the_width() {
+    unsafe { follows("font-weight", PLAIN, Field { class: "f bold", ..PLAIN }) }
+}
+
+#[test]
+fn the_font_style_changes_the_width() {
+    unsafe { follows("font-style", PLAIN, Field { class: "f italic", ..PLAIN }) }
+}
+
+#[test]
+fn letter_spacing_changes_the_width_of_a_font_without_an_average() {
+    unsafe {
+        follows("letter-spacing", Field { class: "f zero", ..PLAIN }, Field { class: "f zero spaced", ..PLAIN })
+    }
+}
+
+#[test]
+fn the_device_scale_changes_the_width() {
+    unsafe { follows("device scale", PLAIN, Field { dpr: 2.0, ..PLAIN }) }
+}
+
+#[test]
+fn the_text_zoom_changes_the_width() {
+    let rem = Field { class: "rem", ..PLAIN };
+    unsafe { follows("font scale", rem, Field { font_scale: 1.5, ..rem }) }
+}
+
+#[test]
+fn field_sizing_changes_the_width() {
+    unsafe {
+        follows("field-sizing", PLAIN, Field { class: "f content", ..PLAIN });
+        follows("field-sizing from a parent's class", PLAIN, Field { parent: "compact", ..PLAIN });
+    }
+}
+
+/// The field's own class and box style do not change here, only what it inherits.
+#[test]
+fn a_font_inherited_from_the_parent_changes_the_width() {
+    let heir = Field { parent: "f", class: "heir", ..PLAIN };
+    for parent in ["f size", "f wide", "f bold", "f italic"] {
+        unsafe { follows(parent, heir, Field { parent, ..heir }) }
+    }
+}
+
+/// `cols` belongs to `<textarea>`, and the core gives that one width whatever its `cols`.
+#[test]
+fn cols_changes_no_width() {
+    unsafe {
+        for multiline in [None, Some("true")] {
+            let (mut doc, _, field) = fresh(PLAIN);
+            doc.set_attr(field, "multiline", multiline);
+            doc.commit(390.0, 844.0);
+            let before = (width(field), doc.default_width_runs());
+            doc.set_attr(field, "cols", Some("5"));
+            doc.commit(390.0, 844.0);
+            assert_eq!((width(field), doc.default_width_runs()), before, "multiline={multiline:?}");
+        }
+    }
+}
+
+/// CSS Flexbox 4.5: only an automatic minimum width needs the content's width.
+#[test]
+fn a_field_whose_width_the_layout_knows_computes_no_default_width() {
+    unsafe {
+        let mut doc = document(
+            ".row { flex-direction: row; width: 300px } .f { font-size: 15px; padding: 0; border: 0 }
+             .fixed { width: 200px } .grow { flex: 1 } .min { min-width: 0 }",
+        );
+        let root = doc.root;
+        let col = add(&mut doc, root, Tag::View, "");
+        let row = add(&mut doc, col, Tag::View, "row");
+        let fields = [
+            (add(&mut doc, col, Tag::TextInput, "f fixed"), 200.0),
+            (add(&mut doc, row, Tag::TextInput, "f fixed min"), 200.0),
+            (add(&mut doc, row, Tag::TextInput, "f grow min"), 100.0),
+        ];
+        doc.commit(390.0, 844.0);
+        for (field, want) in fields {
+            assert_eq!(width(field), want);
+            doc.set_attr(field, "value", Some("hello"));
+        }
+        doc.commit(390.0, 844.0);
+        assert_eq!((doc.default_width_runs(), ASKED.get()), (0, 0));
     }
 }

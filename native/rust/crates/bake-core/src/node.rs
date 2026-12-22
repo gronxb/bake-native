@@ -100,6 +100,8 @@ pub struct Node {
     pub image_natural_size: Option<(f32, f32)>,
     pub custom: Option<CustomViewData>,
     pub control: Option<ControlState>,
+    /// The default width of a text field. Only layout fills it, and only when it needs one.
+    pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
@@ -202,6 +204,7 @@ impl Node {
             paragraph: None,
             text_item_insets: [0.0; 4],
             shared_line_limit: None,
+            default_width: Default::default(),
             a11y: A11yProps::default(),
             tab_index: None,
             relational_key: None,
