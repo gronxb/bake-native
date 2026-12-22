@@ -1305,6 +1305,15 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
     states: [...ORDER_STATES],
     runs: 120,
     fixedSeeds: [20261210],
+    fixed: [
+      {
+        name: 'an overlay replacing env() keeps the other three sides of the padding shorthand',
+        history: {
+          form: 'overlay',
+          declIds: [idx('paddingTop', 'env(safe-area-inset-top)'), idx('padding', 16), idx('paddingTop', 4)],
+        },
+      },
+    ],
     constructed: constructedHistories,
   },
   model(h) {
