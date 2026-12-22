@@ -6,7 +6,7 @@ import { VIEWPORT } from '../../support/viewport.ts';
 // tests/visual-viewport/react, with a text field in focus (the initial viewport is the common test,
 // scenarios/visual-viewport):
 //  - iOS & Android: focusing the text field opens the software keyboard, shrinking
-//    the visible height by >= 120px and firing keyboard frame events; dismissing restores it.
+//    the visible height by >= 120px and firing keyboard frame events; a tap outside the field restores it.
 //  - Web & desktop: a hardware keyboard covers nothing, so focus leaves the visible area as it was.
 
 async function expectKeyboardHeight(screen: Fixtures['screen']) {
@@ -44,7 +44,7 @@ test(
 );
 
 test(
-  'The visible area shrinks when keyboard opens and restores when dismissed (mobile)',
+  'The visible area shrinks when the keyboard opens and comes back after a tap outside the field (mobile)',
   {
     tags: scenarioTags('visual-viewport'),
     ...only(['ios', 'android'], 'opens the software keyboard and reads how far it shrinks the visible area'),
@@ -69,7 +69,8 @@ test(
     await expectKeyboardHeight(screen);
     await expect(screen.getByText(sizeText!)).toBeHidden();
 
-    // Dismiss puts the keyboard away on its own. The checks below wait for the end of its animation.
+    // A tap outside the field already closes the keyboard, so this does not show what the button's own call does.
+    // The checks below wait for the end of the closing animation.
     await screen.getByRole('button', 'Dismiss').tap();
 
     await expect(screen.getByText(/^vv kb: [012]$/)).toBeVisible();
