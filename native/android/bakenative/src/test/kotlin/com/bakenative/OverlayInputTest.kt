@@ -382,4 +382,51 @@ class OverlayInputTest {
             root.dismissModalDialog(clearNativeViewport = false)
         }
     }
+
+    @Test
+    fun closingOverlaysClearsAllScratchViewReferences() {
+        activity.setContentView(root)
+        root.layout(0, 0, 390, 844)
+        root.pageScrollView.layout(0, 0, 390, 844)
+
+        val clip = BakeView(activity).apply { box.overflowClip = true }
+        val menu = BakeModalView(activity)
+        val modal = BakeModalView(activity)
+        root.pageScrollView.addView(clip)
+        clip.addView(menu)
+        root.pageScrollView.addView(modal)
+
+        // Seed activeScratch and singleModalScratch as syncOverlayAndScrollLock / presentOrUpdateModalDialog do.
+        root.modalState.activeScratch.add(
+            ResolvedOverlaySlot().apply { set(menu, 40f, 241f, 200f, 66f, isModal = false, explicitLayer = true, trapFocus = false) },
+        )
+        root.modalState.activeScratch.add(
+            ResolvedOverlaySlot().apply { set(modal, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true) },
+        )
+        root.syncInlineOverlays(root.modalState.activeScratch, 0, 1)
+        root.presentOrUpdateModalDialog(modal, 0x33000000)
+        // Single-modal helper must clear its scratch slot immediately after syncing.
+        assertTrue(root.modalState.singleModalScratch.all { it.view == null })
+        assertTrue(root.modalState.retainedScratch.isEmpty())
+
+        // Close both overlays via teardown/dismiss and syncOverlayAndScrollLock (no native doc -> empty stack).
+        root.dismissModalDialog(clearNativeViewport = false)
+        root.teardownInlineOverlays()
+        root.syncOverlayAndScrollLock()
+
+        assertTrue(
+            "activeScratch must not retain closed View references",
+            root.modalState.activeScratch.all { it.view == null },
+        )
+        assertTrue(
+            "singleModalScratch must not retain closed View references",
+            root.modalState.singleModalScratch.all { it.view == null },
+        )
+        assertTrue(
+            "retainedScratch must be empty after closing overlays",
+            root.modalState.retainedScratch.isEmpty(),
+        )
+        assertTrue(root.modalState.hoistedInlineOverlays.isEmpty())
+        assertTrue(root.modalState.hoistedModals.isEmpty())
+    }
 }

@@ -443,5 +443,13 @@ class BatchAllocationTest {
         assertEquals("Expected 0 reparenting calls", 0, opsSpy.reparentCount)
         assertEquals("Expected 0 frame writes", 0, opsSpy.frameWriteCount)
         assertEquals("Expected 0 a11y writes", 0, opsSpy.a11yWriteCount)
+
+        // Closing overlays shrinks active count to 0 and clears all scratch view references.
+        com.bakenative.restoreHoistedOverlayList(inlineRecords, inlineContainer, opsSpy)
+        com.bakenative.restoreHoistedOverlayList(modalRecords, modalContainer, opsSpy)
+        com.bakenative.clearTrailingOverlaySlots(activeScratch, 0)
+        assertEquals(null, activeScratch[0].view)
+        assertEquals(null, activeScratch[1].view)
+        assertEquals(0, retainedScratch.size)
     }
 }

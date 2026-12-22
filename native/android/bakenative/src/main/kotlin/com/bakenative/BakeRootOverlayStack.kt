@@ -51,6 +51,18 @@ internal class ResolvedOverlaySlot {
         this.explicitLayer = explicitLayer
         this.trapFocus = trapFocus
     }
+
+    fun clearView() {
+        view = null
+    }
+}
+
+/** Releases view references in reusable scratch slots from [fromIndex] onward (0 B allocated). */
+internal fun clearTrailingOverlaySlots(scratch: ArrayList<ResolvedOverlaySlot>, fromIndex: Int) {
+    for (i in fromIndex until scratch.size) {
+        val slot = scratch[i]
+        if (slot.view != null) slot.view = null
+    }
 }
 
 internal class HoistedOverlayRecord(
@@ -238,70 +250,73 @@ internal fun reconcileOverlaySlice(
     }
     val len = end - start
     retainedScratch.clear()
-    for (i in 0 until records.size) {
-        val rec = records[i]
-        var kept = false
-        for (j in start until end) {
-            if (entries[j].view === rec.view) {
-                kept = true
-                break
+    try {
+        for (i in 0 until records.size) {
+            val rec = records[i]
+            var kept = false
+            for (j in start until end) {
+                if (entries[j].view === rec.view) {
+                    kept = true
+                    break
+                }
+            }
+            if (kept) {
+                retainedScratch.add(rec)
+            } else {
+                restoreSingleHoistedOverlay(rec, container, ops)
             }
         }
-        if (kept) {
-            retainedScratch.add(rec)
-        } else {
-            restoreSingleHoistedOverlay(rec, container, ops)
-        }
-    }
-    records.clear()
-    for (i in 0 until len) {
-        val e = entries[start + i]
-        val v = e.view ?: continue
-        var rec: HoistedOverlayRecord? = null
-        for (k in 0 until retainedScratch.size) {
-            if (retainedScratch[k].view === v) {
-                rec = retainedScratch[k]
-                break
+        records.clear()
+        for (i in 0 until len) {
+            val e = entries[start + i]
+            val v = e.view ?: continue
+            var rec: HoistedOverlayRecord? = null
+            for (k in 0 until retainedScratch.size) {
+                if (retainedScratch[k].view === v) {
+                    rec = retainedScratch[k]
+                    break
+                }
             }
+            if (rec == null) {
+                val prevParent = ops.parentOf(v)
+                val prevIdx = if (prevParent != null) ops.indexOfChild(prevParent, v) else -1
+                val prevA11y = ops.getA11y(v)
+                rec = HoistedOverlayRecord(
+                    view = v,
+                    origParent = prevParent,
+                    origIndex = prevIdx,
+                    prevImportantForA11y = prevA11y,
+                    xDp = e.xDp,
+                    yDp = e.yDp,
+                    wDp = e.wDp,
+                    hDp = e.hDp,
+                    isModal = e.isModal,
+                    explicitLayer = e.explicitLayer,
+                    trapFocus = e.trapFocus,
+                    appliedA11y = prevA11y,
+                )
+            } else {
+                rec.xDp = e.xDp
+                rec.yDp = e.yDp
+                rec.wDp = e.wDp
+                rec.hDp = e.hDp
+                rec.isModal = e.isModal
+                rec.explicitLayer = e.explicitLayer
+                rec.trapFocus = e.trapFocus
+            }
+            ops.disableLightDismiss(v)
+            ops.setHoisted(v, true)
+            ops.clearStickyOffset(v)
+            val curParent = ops.parentOf(v)
+            if (curParent !== container) {
+                if (curParent != null) ops.removeFromParent(curParent, v)
+                ops.addChild(container, v)
+            }
+            records.add(rec)
         }
-        if (rec == null) {
-            val prevParent = ops.parentOf(v)
-            val prevIdx = if (prevParent != null) ops.indexOfChild(prevParent, v) else -1
-            val prevA11y = ops.getA11y(v)
-            rec = HoistedOverlayRecord(
-                view = v,
-                origParent = prevParent,
-                origIndex = prevIdx,
-                prevImportantForA11y = prevA11y,
-                xDp = e.xDp,
-                yDp = e.yDp,
-                wDp = e.wDp,
-                hDp = e.hDp,
-                isModal = e.isModal,
-                explicitLayer = e.explicitLayer,
-                trapFocus = e.trapFocus,
-                appliedA11y = prevA11y,
-            )
-        } else {
-            rec.xDp = e.xDp
-            rec.yDp = e.yDp
-            rec.wDp = e.wDp
-            rec.hDp = e.hDp
-            rec.isModal = e.isModal
-            rec.explicitLayer = e.explicitLayer
-            rec.trapFocus = e.trapFocus
-        }
-        ops.disableLightDismiss(v)
-        ops.setHoisted(v, true)
-        ops.clearStickyOffset(v)
-        val curParent = ops.parentOf(v)
-        if (curParent !== container) {
-            if (curParent != null) ops.removeFromParent(curParent, v)
-            ops.addChild(container, v)
-        }
-        records.add(rec)
+    } finally {
+        retainedScratch.clear()
     }
-    retainedScratch.clear()
 
     // Reorder ONLY starting from the first slot whose child in container does not match core order.
     var firstMismatch = records.size

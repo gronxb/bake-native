@@ -135,8 +135,11 @@ internal class SheetOverlayState {
 
 private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
     val count = jniOverlayCount(h)
-    if (count <= 0) return 0
     val scratch = modalState.activeScratch
+    if (count <= 0) {
+        clearTrailingOverlaySlots(scratch, 0)
+        return 0
+    }
     val meta = modalState.metaScratch
     var writeIdx = 0
     for (i in 0 until count) {
@@ -158,12 +161,18 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
         )
         writeIdx++
     }
+    clearTrailingOverlaySlots(scratch, writeIdx)
     return writeIdx
 }
 
 internal fun BakeNativeRootView.teardownInlineOverlays() {
     modalState.hasInlinePassThrough = false
     restoreHoistedOverlayList(modalState.hoistedInlineOverlays, modalState.inlineContainer)
+    if (modalState.hoistedModals.isEmpty()) {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+        modalState.retainedScratch.clear()
+    }
     val c = modalState.inlineContainer ?: return
     if (c.parent === this) removeView(c)
 }
@@ -302,6 +311,9 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         }
         syncDecorOuterScrim()
     } finally {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+        modalState.retainedScratch.clear()
         modalState.syncing = false
     }
 }
@@ -372,7 +384,11 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backd
         explicitLayer = false,
         trapFocus = true,
     )
-    presentOrUpdateModalDialog(scratch, 0, 1, backdropArgb)
+    try {
+        presentOrUpdateModalDialog(scratch, 0, 1, backdropArgb)
+    } finally {
+        slot.clearView()
+    }
 }
 
 internal fun BakeNativeRootView.presentOrUpdateModalDialog(
@@ -541,6 +557,11 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
 
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
     restoreHoistedModalViews()
+    clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+    if (modalState.hoistedInlineOverlays.isEmpty()) {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        modalState.retainedScratch.clear()
+    }
     val dlg = modalState.dialog
     modalState.dialog = null
     modalState.container = null

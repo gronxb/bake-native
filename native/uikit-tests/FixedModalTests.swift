@@ -466,6 +466,8 @@ final class FixedModalTests: XCTestCase {
     XCTAssertEqual(root.overlayReparentCount, 0, "steady-state sync must do zero reparenting")
     XCTAssertEqual(root.overlayReorderCount, 0, "steady-state sync must do zero bringSubviewToFront reordering")
     XCTAssertEqual(root.overlaySyncMutationCount, 0, "steady-state sync must early-return without mutating containers")
+    XCTAssertTrue(root.activeOverlayScratch.isEmpty, "activeOverlayScratch must release strong UIView refs between commits")
+    XCTAssertTrue(root.retainedOverlayScratch.isEmpty, "retainedOverlayScratch must release strong UIView refs between commits")
   }
 }
 #endif

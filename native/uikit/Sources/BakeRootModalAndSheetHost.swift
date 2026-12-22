@@ -144,6 +144,7 @@ extension BakeNativeRootView {
     records: inout [HoistedOverlayRecord]
   ) {
     retainedOverlayScratch.removeAll(keepingCapacity: true)
+    defer { retainedOverlayScratch.removeAll(keepingCapacity: true) }
     for rec in records {
       guard let v = rec.view else { continue }
       var kept = false
@@ -335,6 +336,7 @@ extension BakeNativeRootView {
 
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
+    defer { activeOverlayScratch.removeAll(keepingCapacity: true) }
 
     var activeCount = collectActiveOverlaysIntoScratch(doc: doc)
     if activeCount == 0 {
