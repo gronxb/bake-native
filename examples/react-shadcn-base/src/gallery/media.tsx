@@ -9,7 +9,7 @@ function Hours({ chart = false }: { chart?: boolean }) {
   const rows = weeks[week];
   return (
     <>
-      <Text>
+      <Text className="text-base">
         Week {week + 1} total: {rows.reduce((sum, row) => sum + row.hours, 0)} hours
       </Text>
       {chart ? (

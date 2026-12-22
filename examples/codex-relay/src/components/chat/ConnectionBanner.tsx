@@ -295,6 +295,7 @@ const styles = StyleSheet.create({
   pairHeader: {
     minHeight: 37,
     paddingLeft: 17,
+    position: "relative",
   },
   pairStatusDot: {
     backgroundColor: "#d84f4f",

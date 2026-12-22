@@ -124,7 +124,7 @@ export function Gallery({ close }: { close: () => void }) {
                   <ChevronRight size={14} />
                 </Button>
               ))}
-              {!list.length && <Text>No components found</Text>}
+              {!list.length && <Text className="text-base">No components found</Text>}
             </View>
           </>
         )}

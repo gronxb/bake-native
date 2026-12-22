@@ -54,7 +54,7 @@ function Draft({ kind }: { kind: 'input' | 'textarea' | 'group' | 'field' | 'lab
           <InputGroupInput {...attrs} />
         </InputGroup>
       )}
-      <Text>{value ? 'Preview: ' + value : 'No draft yet'}</Text>
+      <Text className="text-base">{value ? 'Preview: ' + value : 'No draft yet'}</Text>
       <Button variant="outline" disabled={!value} onClick={() => set('')}>
         Clear draft
       </Button>

@@ -110,7 +110,7 @@ function Menu({ kind }: { kind: 'dropdown' | 'context' | 'bar' }) {
           </ContextMenuContent>
         </ContextMenu>
       )}
-      <Text>Copies: {copies}</Text>
+      <Text className="text-base">Copies: {copies}</Text>
     </>
   );
 }
