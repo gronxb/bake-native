@@ -4,6 +4,8 @@
 mod flex_text;
 mod grid;
 mod measure;
+#[cfg(test)]
+mod scale_tests;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;

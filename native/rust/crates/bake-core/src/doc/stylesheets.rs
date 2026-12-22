@@ -63,15 +63,37 @@ impl DocCore {
         }
     }
 
+    fn update_dpr(&mut self, dpr: f32) -> bool {
+        if !dpr.is_finite() {
+            return false;
+        }
+        let next = dpr.max(0.5);
+        if self.dpr == next {
+            return false;
+        }
+        self.dpr = next;
+        true
+    }
+
+    /// Apply a viewport scale update without changing the host's other preferences.
+    /// Returns whether the effective scale changed.
+    ///
+    /// # Safety
+    /// Call on the document thread between commits with a live tree.
+    #[inline]
+    pub unsafe fn set_device_scale(&mut self, dpr: f32) -> bool {
+        if self.dpr == dpr || !self.update_dpr(dpr) {
+            return false;
+        }
+        self.invalidate_environment(false);
+        true
+    }
+
     pub unsafe fn set_environment(&mut self, dark_mode: bool, dpr: f32, rtl: bool, locale: &str) {
-        let mut changed = false;
+        let mut changed = self.update_dpr(dpr);
         let dark_changed = self.dark_mode != dark_mode;
         if dark_changed {
             self.dark_mode = dark_mode;
-            changed = true;
-        }
-        if dpr.is_finite() && self.dpr != dpr.max(0.5) {
-            self.dpr = dpr.max(0.5);
             changed = true;
         }
         if self.rtl != rtl {
@@ -84,15 +106,21 @@ impl DocCore {
             changed = true;
         }
         if changed {
-            self.text_cache.invalidate_all();
-            self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
-            if dark_changed {
-                self.motion.active.clear();
-                self.motion.active_heights.clear();
-                self.mark_all_dirty_reset_css();
-            } else {
-                self.mark_all_dirty();
-            }
+            self.invalidate_environment(dark_changed);
+        }
+    }
+
+    unsafe fn invalidate_environment(&mut self, dark_changed: bool) {
+        self.text_cache.invalidate_all();
+        self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
+        if dark_changed {
+            self.motion.active.clear();
+            self.motion.active_heights.clear();
+            self.mark_all_dirty_reset_css();
+        } else {
+            // Even unchanged CSS lengths need DIRTY_LAYOUT on every node: Taffy
+            // stores edges quantized at the previous DPR, including on the root.
+            self.mark_all_dirty();
         }
     }
 

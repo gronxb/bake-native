@@ -104,7 +104,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
         let _fonts = inst.services.enter();
         inst.doc.viewport_w = w_dp;
         inst.doc.viewport_h = h_dp;
-        inst.doc.dpr = dpr;
+        inst.doc.set_device_scale(dpr);
         #[cfg(feature = "hermes")]
         if let Some(rt) = &inst.runtime {
             rt.update_viewport(w_dp, h_dp, dpr);
