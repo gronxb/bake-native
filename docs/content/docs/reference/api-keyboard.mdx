@@ -149,7 +149,7 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
 
 <Callout title="Focus and keyboard visibility can differ">
   A hardware keyboard can leave the height at 0 while a field has focus.
-  On Android, a resized window can report zero overlap even while the keyboard is visible.
+  On Android, `visible: true` with `height: 0` means the keyboard is open and your screen already ends above it, for example with `adjustResize`.
   A floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
 
