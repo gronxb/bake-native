@@ -899,22 +899,24 @@ fn generate_anonymous_flex_items(
                 Size::ZERO
             };
             let preferred_size = child_style.size().maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis));
-            // A definite cross size can set the flex basis through the ratio. In the other
-            // direction the cross size depends on the final main size, after flexing.
-            let main_size = preferred_size.maybe_apply_aspect_ratio(aspect_ratio).main(constants.dir);
+            let min_size = child_style.min_size().maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis));
+            let max_size = child_style.max_size().maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis));
+            // Transfer the constrained cross size into an auto main size (CSS Sizing 4 §4.4).
+            // An explicit main size remains the unclamped flex basis. The reverse transfer
+            // depends on the final main size after flexing.
+            let main_size = preferred_size.main(constants.dir).or_else(|| {
+                preferred_size
+                    .maybe_clamp(min_size, max_size)
+                    .maybe_apply_aspect_ratio(aspect_ratio)
+                    .main(constants.dir)
+            });
             FlexItem {
                 node: child,
                 order: index as u32,
                 size: preferred_size.with_main(constants.dir, main_size).maybe_add(box_sizing_adjustment),
                 size_style: child_style.size(),
-                min_size: child_style
-                    .min_size()
-                    .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis))
-                    .maybe_add(box_sizing_adjustment),
-                max_size: child_style
-                    .max_size()
-                    .maybe_resolve(percent_resolution_size, |val, basis| tree.calc(val, basis))
-                    .maybe_add(box_sizing_adjustment),
+                min_size: min_size.maybe_add(box_sizing_adjustment),
+                max_size: max_size.maybe_add(box_sizing_adjustment),
                 aspect_ratio,
 
                 relative_inset: if child_style.position() == Position::Relative {

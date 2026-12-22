@@ -32,6 +32,22 @@
       "expect": { "line": [0, 0, 200, 24], "lead": [0, 1, 9.609375, 21], "label": [13.609375, -2, 38.8125, 29], "tail": [58.421875, 1, 9.609375, 21] }
     },
     {
+      "id": "layout/flex-cross-constraint-before-ratio-transfer",
+      "spec": "CSS Flexbox 1 §9.2, CSS Sizing 4 §4.4",
+      "css": "body { margin: 0 } .outer, .column { display: flex; flex-direction: column; width: 90px } .fluid { display: block; width: 120px; max-width: 100%; height: auto; aspect-ratio: 3 / 2 } .after { height: 10px }",
+      "tree": {
+        "tag": "div", "classes": ["outer"],
+        "children": [
+          {
+            "tag": "div", "key": "column", "classes": ["column"],
+            "children": [{ "tag": "div", "key": "fluid", "classes": ["fluid"] }]
+          },
+          { "tag": "div", "key": "after", "classes": ["after"] }
+        ]
+      },
+      "expect": { "column": [0, 0, 90, 60], "fluid": [0, 0, 90, 60], "after": [0, 60, 90, 10] }
+    },
+    {
       "id": "layout/nested-text-break-inside-bold",
       "spec": "CSS Text 3 §4, §5",
       "css": "body { margin: 0 } .outer { display: block; width: 171px; font: 16px/24px FixtureMono } .bold { font-weight: 700; color: red }",
