@@ -131,6 +131,16 @@ class ExampleActivity : FragmentActivity() {
             if (sharedElement != null) BakeNativeScreen.returnOnBack(this)
         }
 
+        if (intent.getBooleanExtra(EXTRA_PLAIN, false)) {
+            // Test page: one Android button in this same window and no BakeNative root.
+            val page = LinearLayout(this)
+            page.addView(android.widget.Button(this).apply { text = "Open full modal"; isAllCaps = false })
+            setContentView(page)
+            keepClearOfBars(page)
+            page.requestApplyInsets()
+            return
+        }
+
         val dp = resources.displayMetrics.density
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -484,6 +494,7 @@ class ExampleActivity : FragmentActivity() {
         const val EXTRA_PROMO = "promo"
         const val EXTRA_BUNDLE_FILE = "bundleFile"
         const val EXTRA_BAKED_FILE = "bakedFile"
+        const val EXTRA_PLAIN = "plain"
         const val EXTRA_SCREEN = "screen"
         const val EXTRA_SCREEN_PARAMS = "screenParams"
         const val EXTRA_HYDRATION = "BakeHydration"
