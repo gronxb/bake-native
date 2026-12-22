@@ -26,20 +26,19 @@ function collectPatternNames(pattern: any, out: string[]): void {
 /** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, computed literal,
  *  destructured, or through a `const` it was stored in) and `getPropertyValue('<literal>')` (the
  *  camelCase name, or a custom property `--name` as written, also when only its `--` start is
- *  literal), plus calls on the page's `<html>` / `<body>` and unsupported pseudoElement arguments. */
+ *  literal), plus unsupported pseudoElement arguments. */
 function computedStyleReads(
   program: any,
   dead: Set<any>,
   refs?: FreeReference[],
 ): {
   reads: { name: string; node: any }[];
-  page: { which: string; node: any }[];
   pseudo: { value: string; node: any }[];
 } {
   const isFree = new Set(
     (refs ?? freeReferences(program)).filter((r) => r.name === 'getComputedStyle' && !r.member).map((r) => r.node),
   );
-  if (!isFree.size) return { reads: [], page: [], pseudo: [] };
+  if (!isFree.size) return { reads: [], pseudo: [] };
   const isCall = (n: any): boolean =>
     n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
   const scopes: { map: Map<string, boolean>; hoistTarget: boolean }[] = [{ map: new Map(), hoistTarget: true }];
@@ -58,16 +57,7 @@ function computedStyleReads(
   };
   const isStyle = (n: any): boolean => isCall(n) || (n?.type === 'Identifier' && isStoredStyle(n.name));
   const camel = (name: string): string => name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-  const pageElement = (n: any): string | null =>
-    n?.type === 'MemberExpression' &&
-    !n.computed &&
-    n.object.type === 'Identifier' &&
-    n.object.name === 'globalThis' &&
-    (n.property.name === '__bakePageHtml' || n.property.name === '__bakePageBody')
-      ? n.property.name
-      : null;
   const reads: { name: string; node: any }[] = [];
-  const page: { which: string; node: any }[] = [];
   const collectVarNames = (node: any, out: string[]): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
     if (
@@ -118,8 +108,6 @@ function computedStyleReads(
   const walk = (node: any): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
     if (isCall(node)) {
-      if (pageElement(node.arguments[0]))
-        page.push({ which: pageElement(node.arguments[0])!, node: node.arguments[0] });
       const pseudoArg = node.arguments[1];
       if (pseudoArg) {
         const pv = lit(pseudoArg);
@@ -214,13 +202,13 @@ function computedStyleReads(
     if (pushed) scopes.pop();
   };
   walk(program);
-  return { reads, page, pseudo };
+  return { reads, pseudo };
 }
 
 /** `getComputedStyle(el)` reads outside the properties native elements answer. */
 export function computedStyleIssues(program: any, dead: Set<any>, refs?: FreeReference[]): any[] {
   const supported = new Set<string>(SUPPORT.element.computedStyle);
-  const { reads, page, pseudo } = computedStyleReads(program, dead, refs);
+  const { reads, pseudo } = computedStyleReads(program, dead, refs);
   const out: any[] = [];
   for (const { name, node } of reads) {
     if (name.startsWith('--') || supported.has(name)) continue;
@@ -232,20 +220,6 @@ export function computedStyleIssues(program: any, dead: Set<any>, refs?: FreeRef
         null,
         `native elements answer only ${[...supported].join(', ')} and custom properties (getPropertyValue('--name'))`,
         'one of those properties, or branch on import.meta.env.BAKE_TARGET',
-      ),
-      start: node.start,
-    });
-  }
-  for (const { which, node } of page) {
-    const name = which === '__bakePageHtml' ? 'document.documentElement' : 'document.body';
-    out.push({
-      ...issue(
-        'element-computed-style',
-        name,
-        `getComputedStyle(${name})`,
-        null,
-        'native targets compute styles only for elements the app renders',
-        "an element from a ref: custom properties set on :root inherit to it, so getComputedStyle(ref.current).getPropertyValue('--name') reads them",
       ),
       start: node.start,
     });
@@ -476,7 +450,7 @@ const ENDS_BLOCK = new Set(['EmptyStatement', 'BreakStatement', 'ContinueStateme
 export function dialogWarnings(program: any, refs?: FreeReference[]): { id: string; start: number; message: string }[] {
   const dead = deadBranches(program);
   const deadRanges: [number, number][] = dead.size ? [...dead].map((d) => [d.start, d.end]) : [];
-  const isDead = (pos: number): boolean => deadRanges.length > 0 && deadRanges.some(([a, b]) => pos >= a && pos < b);
+  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
   const out: { id: string; start: number; message: string }[] = [];
   for (const { node, ancestors } of globalCalls(program, 'alert', isDead, refs)) {
     const statement = ancestors[0];

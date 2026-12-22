@@ -99,3 +99,22 @@ test('other event types are a TypeError', () => {
   for (const type of ['pointerdown', 'pointerup', 'pointermove', 'click', 'focusin', 'keydown'])
     assert.throws(() => doc.addEventListener(type, noop), TypeError, type);
 });
+
+test('documentElement and body reads and writes throw TypeError on native document', () => {
+  const { doc } = sandbox();
+  for (const prop of ['documentElement', 'body']) {
+    assert.throws(() => doc[prop], {
+      name: 'TypeError',
+      message: /<View>\/<view>.*Appearance/,
+    });
+    assert.throws(
+      () => {
+        doc[prop] = {};
+      },
+      {
+        name: 'TypeError',
+        message: /<View>\/<view>.*Appearance/,
+      },
+    );
+  }
+});

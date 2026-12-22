@@ -208,6 +208,12 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
     viewport.errors[0].message,
     /useKeyboardFrame.*KeyboardController.*KeyboardAvoidingView.*KeyboardAwareScrollView/,
   );
+  const pageElements = results.find((r) => r.name === 'document-page-elements');
+  assert.equal(pageElements.errors.length, 4);
+  for (const err of pageElements.errors) {
+    assert.equal(err.id, 'global-document-member');
+    assert.match(err.message, /<View>\/<view>.*Appearance/);
+  }
   for (const tag of ['div', 'span', 'table', 'fieldset']) {
     const result = results.find((r) => r.name === 'element-' + tag);
     assert.equal(result.errors[0].id, 'element-' + tag);
@@ -404,7 +410,10 @@ test('Strong publishes only native frames that the device VM adopts, across targ
   source(
     "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <bake-text>Updated</bake-text> }",
   );
-  writeFileSync(config, "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['ko', 'en'] };");
+  writeFileSync(
+    config,
+    "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['ko', 'en'] };",
+  );
   const failed = run('build', 'mac,ios');
   assert.equal(failed.ok, false);
   assert.match(failed.targets.ios.diagnostics.join(' '), /ios[\s\S]*no Korean screen/);
@@ -437,11 +446,13 @@ test('Strong publishes only native frames that the device VM adopts, across targ
   );
   const clock = run('build', 'mac').targets.mac;
   assert.ok(clock.ok, JSON.stringify(clock));
-  const headless = process.env.BAKE_HEADLESS ?? join(
-    process.env.CARGO_TARGET_DIR ?? join(repo, 'native/rust/target'),
-    'debug',
-    process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless',
-  );
+  const headless =
+    process.env.BAKE_HEADLESS ??
+    join(
+      process.env.CARGO_TARGET_DIR ?? join(repo, 'native/rust/target'),
+      'debug',
+      process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless',
+    );
   const boot = () => JSON.parse(execFileSync(headless, ['--bundle', clock.artifacts['app.hbc']], { encoding: 'utf8' }));
   const adopted = boot();
   assert.equal(adopted.bakedLoaded, true);
@@ -735,8 +746,17 @@ test('a requested bake records the render without running effects', (t) => {
       chunks.set('chunks/' + file.replace(/\.js$/, '.hbc'), readFileSync(join(chunkDir, file), 'utf8'));
     }
   }
-  const bare = previewCommit('globalThis.__bakeBaking = true;\n' + js, 'src/App.tsrx', '', 'mac', false,
-    undefined, undefined, false, chunks);
+  const bare = previewCommit(
+    'globalThis.__bakeBaking = true;\n' + js,
+    'src/App.tsrx',
+    '',
+    'mac',
+    false,
+    undefined,
+    undefined,
+    false,
+    chunks,
+  );
 
   assert.match(bare.loadError ?? '', /the bake prelude is not loaded/);
 });

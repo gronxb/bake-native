@@ -65,3 +65,32 @@ test('offsetParent resolves the cached handle for slot 16 (including root id 0)'
   geom[16] = NaN;
   assert.equal(el.offsetParent, null);
 });
+
+test('ownerDocument.documentElement and ownerDocument.body throw TypeError on read and write', () => {
+  const g: Record<string, any> = {
+    __bakeElement: () => null,
+  };
+  const api = installElementApi(g, () => null);
+  const el = Object.create(api.proto);
+  el.id = 1;
+  const doc = el.ownerDocument;
+
+  assert.equal(doc.activeElement, null);
+  for (const prop of ['documentElement', 'body']) {
+    assert.throws(() => doc[prop], {
+      name: 'TypeError',
+      message: /<View>\/<view>.*Appearance/,
+    });
+    assert.throws(
+      () => {
+        doc[prop] = {};
+      },
+      {
+        name: 'TypeError',
+        message: /<View>\/<view>.*Appearance/,
+      },
+    );
+  }
+  assert.equal(g.__bakePageHtml, undefined);
+  assert.equal(g.__bakePageBody, undefined);
+});

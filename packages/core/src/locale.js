@@ -115,14 +115,14 @@ export function locale() {
   return (resolved = resolveWithSaved(savedOnWeb() ?? '', os, LOCALES));
 }
 
-/** `'rtl'` or `'ltr'`: the document's direction, the `dir` of its `<html>` element, which the
- *  host (and the bake, per locale) set from `locale()` before the first render; without one,
- *  the direction of `locale()`. */
+/** `'rtl'` or `'ltr'`: the screen's writing direction, set by the host (and the bake, per locale)
+ *  from `locale()` before the first render; on the web, the `<html dir>` attribute when set. */
 export function dir() {
   const g = globalThis;
-  const html = g.__bakePageHtml ?? g.document?.documentElement;
-  const set = html?.getAttribute?.('dir');
-  if (set === 'rtl' || set === 'ltr') return set;
+  if (typeof __BAKE_TARGET__ === 'undefined' || __BAKE_TARGET__ === 'web') {
+    const set = g.document?.documentElement?.getAttribute?.('dir');
+    if (set === 'rtl' || set === 'ltr') return set;
+  }
   return g.__bakeAppLocale?.dir ?? (isRtl(locale()) ? 'rtl' : 'ltr');
 }
 

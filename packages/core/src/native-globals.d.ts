@@ -326,25 +326,7 @@ interface Element {
 }
 type BakeComputedStyle = { readonly [K in 'display' | 'position' | 'visibility' | 'opacity' | 'overflow' | 'overflowX' | 'overflowY' | 'pointerEvents' | 'zIndex' | 'transform' | 'animationName' | 'animationDuration' | 'animationDelay' | 'animationIterationCount' | 'animationFillMode' | 'animationDirection' | 'transitionProperty' | 'transitionDuration' | 'transitionDelay' | 'width' | 'height' | 'boxSizing' | 'direction' | 'borderTopWidth' | 'borderRightWidth' | 'borderBottomWidth' | 'borderLeftWidth' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'translate' | 'scale' | 'rotate' | 'perspective' | 'containerType' | 'backdropFilter' | 'willChange' | 'contain']: string } & { getPropertyValue(name: string): string };
 declare function getComputedStyle(element: BakeElement | Element): BakeComputedStyle;
-interface BakeStyleDeclaration {
-  [property: string]: any;
-  cssText: string;
-  setProperty(name: string, value: string | null): void;
-  removeProperty(name: string): string;
-  getPropertyValue(name: string): string;
-}
-/** html / body: what JS sets on them (classes, id, attributes, inline style) styles the page. */
-interface BakePageElement {
-  readonly tagName: 'HTML' | 'BODY';
-  id: string;
-  className: string;
-  readonly classList: { add(...t: string[]): void; remove(...t: string[]): void; toggle(t: string, force?: boolean): boolean;
-    contains(t: string): boolean; replace(a: string, b: string): boolean; item(i: number): string | null; readonly length: number; readonly value: string };
-  readonly style: BakeStyleDeclaration;
-  setAttribute(name: string, value: string): void; getAttribute(name: string): string | null;
-  hasAttribute(name: string): boolean; removeAttribute(name: string): void;
-}
-declare var document: BakeDocument & { readonly activeElement: BakeElement | null; readonly documentElement: BakePageElement; readonly body: BakePageElement };
+declare var document: BakeDocument & { readonly activeElement: BakeElement | null };
 
 interface WorkerOptions { type?: 'classic' | 'module'; name?: string }
 interface WorkerMessageEvent<T = any> {

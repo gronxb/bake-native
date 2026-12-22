@@ -27,22 +27,44 @@ export function elementRefIssues(
   const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers);
   const out: any[] = [];
 
+  const pageElementUnsupported: Record<string, { why: string; instead: string }> =
+    SUPPORT.globals?.memberUnsupported ?? {};
+
   function checkMember(receiver: any, prop: string | undefined, start: number): void {
     if (!prop || OBJECT_PROTO_MEMBERS.has(prop) || prop === 'then' || prop.startsWith('__')) return;
     const kind = origin(receiver);
     if (kind !== 'element' && kind !== 'ownerDocument') return;
     const owner = kind === 'ownerDocument';
     if (owner ? prop === 'activeElement' : allowedMembers.has(prop)) return;
+    const pageMeta =
+      owner && (prop === 'documentElement' || prop === 'body')
+        ? (pageElementUnsupported[`document.${prop}`] ?? null)
+        : null;
     out.push({
       ...issue(
         'element-ref-member',
         prop,
         `${owner ? 'element.ownerDocument' : 'element handle'} member \`.${prop}\``,
-        owner ? null : (unsupportedMembers[prop] ?? null),
+        owner ? pageMeta : (unsupportedMembers[prop] ?? null),
         owner
           ? 'native element.ownerDocument exposes only activeElement'
           : 'native element handles expose only the documented element members (see the support list)',
         'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
+      ),
+      start,
+    });
+  }
+
+  function checkDynamicOwnerDocument(receiver: any, start: number): void {
+    if (origin(receiver) !== 'ownerDocument') return;
+    out.push({
+      ...issue(
+        'element-ref-member',
+        'ownerDocument[dynamic]',
+        'dynamic property access on `element.ownerDocument`',
+        null,
+        'native element.ownerDocument exposes only activeElement (there are no global documentElement/body elements because several roots can share one app)',
+        "put the class or CSS variable on the app's top <View>/<view>, and use the Appearance API for light and dark mode (or branch on import.meta.env.BAKE_TARGET === 'web')",
       ),
       start,
     });
@@ -89,14 +111,28 @@ export function elementRefIssues(
         }
       }
 
-      if (node.type === 'MemberExpression' && !isFeatureTestPosition(node, parent)) {
-        checkMember(node.object, staticPropName(node.property, node.computed), node.property.start);
+      if (node.type === 'MemberExpression') {
+        const prop = staticPropName(node.property, node.computed);
+        if (prop === 'documentElement' || prop === 'body') {
+          checkMember(node.object, prop, node.property.start);
+        } else if (node.computed && !prop) {
+          checkDynamicOwnerDocument(node.object, node.property.start);
+        } else if (!isFeatureTestPosition(node, parent)) {
+          checkMember(node.object, prop, node.property.start);
+        }
       }
 
       if (node.type === 'ObjectPattern') {
         for (const p of node.properties) {
-          if (p.type !== 'Property' || p.value?.type === 'AssignmentPattern') continue;
-          checkMember(node, staticPropName(p.key, p.computed), p.key.start);
+          if (p.type !== 'Property') continue;
+          const prop = staticPropName(p.key, p.computed);
+          if (prop === 'documentElement' || prop === 'body') {
+            checkMember(node, prop, p.key.start);
+          } else if (p.computed && !prop) {
+            checkDynamicOwnerDocument(node, p.key.start);
+          } else if (p.value?.type !== 'AssignmentPattern') {
+            checkMember(node, prop, p.key.start);
+          }
         }
       }
     },

@@ -1,4 +1,4 @@
-import { Text } from '@bake-native/react';
+import { Appearance, Text } from '@bake-native/react';
 import * as React from 'react';
 import { createHighlighterCore, type GrammarState, type HighlighterCore } from 'shiki/core';
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
@@ -77,7 +77,7 @@ export async function loadHighlighter(language: string) {
     // Returns one React node per line, and the grammar state after the last
     // line. Pass that state back to continue where the code left off.
     highlight(code: string, state?: GrammarState) {
-      const theme = globalThis.document?.documentElement.classList.contains('dark') ? 'github-dark' : 'github-light';
+      const theme = Appearance.getColorScheme() === 'dark' ? 'github-dark' : 'github-light';
       const tokenize = (text: string) =>
         shiki.codeToTokens(text, {
           lang,

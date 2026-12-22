@@ -326,7 +326,7 @@
     }
   },
   "element": {
-    "$comment": "Element handles (refs, event targets) on native targets: getComputedStyle answers `computedStyle` (bake_document::element::COMPUTED_STYLE_PROPERTIES; the last eight are properties the CSS lint rejects, so always their initial value) and custom properties through getPropertyValue('--name') (env() replaced; requires.globals `custom-properties`) and addEventListener takes `events` (REF_EVENT_TYPES); anything else throws E_UNSUPPORTED. `members` is the closed allow-list of properties/methods on element handles, and `pageMembers` / `pageClassListMembers` are the allow-lists for document.documentElement and document.body. The core's tests check computedStyle and events against these.",
+    "$comment": "Element handles (refs, event targets) on native targets: getComputedStyle answers `computedStyle` (bake_document::element::COMPUTED_STYLE_PROPERTIES; the last eight are properties the CSS lint rejects, so always their initial value) and custom properties through getPropertyValue('--name') (env() replaced; requires.globals `custom-properties`) and addEventListener takes `events` (REF_EVENT_TYPES); anything else throws E_UNSUPPORTED. `members` is the closed allow-list of properties/methods on element handles. The core's tests check computedStyle and events against these.",
     "computedStyle": ["display", "position", "visibility", "opacity", "overflow", "overflowX", "overflowY", "pointerEvents", "zIndex", "transform", "animationName", "animationDuration", "animationDelay", "animationIterationCount", "animationFillMode", "animationDirection", "transitionProperty", "transitionDuration", "transitionDelay", "width", "height", "boxSizing", "direction", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "translate", "scale", "rotate", "perspective", "containerType", "backdropFilter", "willChange", "contain"],
     "events": ["click", "change", "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout", "pointerenter", "pointerleave", "gotpointercapture", "lostpointercapture", "mousedown", "mouseup", "mousemove", "mouseover", "mouseout", "mouseenter", "mouseleave", "keydown", "keyup", "beforeinput", "focus", "blur", "focusin", "focusout", "wheel", "toggle", "cancel", "close", "animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel"],
     "members": ["id", "nodeType", "ownerDocument", "getBoundingClientRect", "getClientRects", "offsetLeft", "offsetTop", "offsetWidth", "offsetHeight", "offsetParent", "clientLeft", "clientTop", "clientWidth", "clientHeight", "scrollLeft", "scrollTop", "scrollWidth", "scrollHeight", "focus", "blur", "contains", "addEventListener", "removeEventListener", "setPointerCapture", "releasePointerCapture", "hasPointerCapture", "scrollTo", "scrollIntoView", "currentTime", "duration", "paused", "ended", "videoWidth", "videoHeight", "error", "play", "pause", "value", "checked", "disabled", "getContext", "width", "height"],
@@ -357,21 +357,19 @@
       "parentElement": { "why": "native element handles do not expose DOM parent links", "instead": "keep a ref on the parent element" },
       "children": { "why": "native element handles do not expose DOM child collections", "instead": "track child data or refs in component state" },
       "childNodes": { "why": "native element handles do not expose DOM child collections", "instead": "track child data or refs in component state" },
-      "classList": { "why": "imperative classList mutation is only supported on document.documentElement and document.body", "instead": "bind className in JSX from component state" },
-      "className": { "why": "imperative className mutation is only supported on document.documentElement and document.body", "instead": "bind className in JSX from component state" },
+      "classList": { "why": "imperative classList mutation is not supported on native targets", "instead": "bind className in JSX from component state" },
+      "className": { "why": "imperative className mutation is not supported on native targets", "instead": "bind className in JSX from component state" },
       "setTransform": { "why": "setTransform belongs to the built-in View's ViewRef", "instead": "attach the ref to View or bind transform in JSX" },
       "setOpacity": { "why": "setOpacity belongs to the built-in View's ViewRef", "instead": "attach the ref to View or bind opacity in JSX" },
-      "style": { "why": "imperative style mutation is only supported on document.documentElement and document.body (or ViewRef.setTransform / setOpacity)", "instead": "bind style in JSX from component state, or use ViewRef.setTransform / setOpacity" },
+      "style": { "why": "imperative style mutation is not supported on native targets (except ViewRef.setTransform / setOpacity)", "instead": "bind style in JSX from component state, or use ViewRef.setTransform / setOpacity" },
       "getAttribute": { "why": "native element handles do not expose DOM attribute maps", "instead": "keep the value in component state" },
-      "setAttribute": { "why": "imperative setAttribute is only supported on document.documentElement and document.body", "instead": "bind attributes in JSX from component state" },
-      "removeAttribute": { "why": "imperative removeAttribute is only supported on document.documentElement and document.body", "instead": "bind attributes in JSX from component state" },
+      "setAttribute": { "why": "imperative setAttribute is not supported on native targets", "instead": "bind attributes in JSX from component state" },
+      "removeAttribute": { "why": "imperative removeAttribute is not supported on native targets", "instead": "bind attributes in JSX from component state" },
       "dataset": { "why": "native element handles do not expose DOM dataset", "instead": "pass values through component state or event closures" },
       "dispatchEvent": { "why": "native element handles do not support synthetic DOM dispatchEvent", "instead": "call your handler or update component state directly" },
       "animate": { "why": "Web Animations API (element.animate) is not supported on native targets", "instead": "CSS animations/transitions, or ViewRef.setTransform / setOpacity" },
       "requestFullscreen": { "why": "Fullscreen API is not supported on native targets", "instead": "render a full-viewport layout or modal" }
-    },
-    "pageMembers": ["tagName", "id", "className", "classList", "style", "setAttribute", "getAttribute", "hasAttribute", "removeAttribute"],
-    "pageClassListMembers": ["add", "remove", "toggle", "contains", "replace", "item", "length", "value", "toString"]
+    }
   },
   "globals": {
     "$comment": "Free identifiers a native bundle may read. `hermes`: what Hermes itself defines (checked against the real VM by tests/fail-closed/hermes-globals). `runtime`: what BakeNative installs (host-runtime.js, the native bridge). `crypto`: the members of `crypto` (web-crypto.js); any other is an error (`crypto.subtle`: global-crypto-subtle). `alert`, `confirm` and `prompt` (dialogs.js) return a Promise: a confirm() or prompt() result must be awaited or returned (global-confirm-sync), and .then on any of them throws on the web (global-dialog-then). `typeof X` reads and `globalThis.X` feature tests are always allowed.",
@@ -419,13 +417,15 @@
       "URL.revokeObjectURL": { "why": "native URL does not support blob object URLs", "instead": "remove it or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "console.timeStamp": { "why": "console.timeStamp is a browser DevTools timeline hook", "instead": "performance.mark() or console.timeLog()" },
       "console.createTask": { "why": "console.createTask is a Chromium async stack DevTools hook", "instead": "remove it or guard with typeof console.createTask === 'function'" },
-      "console.dirxml": { "why": "native targets have no DOM or XML tree inspector for console.dirxml", "instead": "console.dir() or console.log()" }
+      "console.dirxml": { "why": "native targets have no DOM or XML tree inspector for console.dirxml", "instead": "console.dir() or console.log()" },
+      "document.documentElement": { "why": "there are no global html/body elements on native targets because several roots can share one app", "instead": "put the class or CSS variable on the app's top <View>/<view>, and use the Appearance API for light and dark mode" },
+      "document.body": { "why": "there are no global html/body elements on native targets because several roots can share one app", "instead": "put the class or CSS variable on the app's top <View>/<view>, and use the Appearance API for light and dark mode" }
     },
     "runtimePrefixes": ["__bake", "__BAKE", "__host", "__bn"],
     "intl": { "targets": ["ios", "mac", "android", "windows"], "note": "Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead" },
     "unsupported": {
       "CloseWatcher": { "why": "native overlays are controlled by application state", "instead": "BackHandler.addEventListener('hardwareBackPress', handler) or <Modal onRequestClose={close}>" },
-      "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange event, and the class, id, attributes and inline style of document.documentElement and document.body, are supported", "instead": "element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code" },
+      "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, and the visibilitychange event are supported (there are no global documentElement/body elements because several roots can share one app)", "instead": "put classes or CSS variables on the app's top <View>/<view>, use the Appearance API for light and dark mode, use element handles from refs, or isolate web-only code in *.web.* or import.meta.env.BAKE_TARGET === 'web'" },
       "visualViewport": { "why": "the visual viewport is a browser API", "instead": "useKeyboardState (backed by useKeyboardFrame) for keyboard frames, KeyboardController for focus and dismissal, KeyboardAvoidingView or KeyboardAwareScrollView for layout" },
       "window": { "why": "there is no DOM window on native targets", "instead": "globalThis, or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "self": { "why": "there is no DOM window on native targets", "instead": "globalThis" },

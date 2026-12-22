@@ -7,14 +7,7 @@ import {
   usesCustomProperties,
   usesVisibility,
 } from '../src/fail-closed/globals-rules.ts';
-import {
-  globalAllowed,
-  globalIssues,
-  globalUsage,
-  usesElementApi,
-  usesPageElements,
-  usesViewRef,
-} from '../src/fail-closed/globals.ts';
+import { globalAllowed, globalIssues, globalUsage, usesElementApi, usesViewRef } from '../src/fail-closed/globals.ts';
 import { nativeGlobalsDts } from '../src/fail-closed/native-globals-dts.ts';
 import { importLine, moduleIssue, SUPPORT, svgCssIssues, SYSTEM_MODULES } from '../src/fail-closed/support.ts';
 
@@ -35,7 +28,6 @@ describe('fail-closed/globals and support', () => {
     assert.equal(usesViewRef(parseAst('ref.current.focus()')), false);
     assert.equal(usesElementApi(parseAst('ref.current.getBoundingClientRect()')), true);
     assert.equal(usesElementApi(parseAst('getComputedStyle(el)')), true);
-    assert.equal(usesPageElements(parseAst('__bakePageHtml.className = "dark"')), true);
     assert.equal(usesVisibility(parseAst('__bakeDocument.visibilityState')), true);
     assert.equal(usesCustomProperties(parseAst('getComputedStyle(el).getPropertyValue("--bg")')), true);
     assert.equal(usesCustomProperties(parseAst('getComputedStyle(el).color')), false);
@@ -53,7 +45,6 @@ describe('fail-closed/globals and support', () => {
       visualViewport.addEventListener('click', fn);
       globalThis.__bakeDocument.addEventListener('keydown', fn);
       getComputedStyle(el).boxShadow;
-      getComputedStyle(globalThis.__bakePageBody).color;
       if (confirm('ok?')) {}
       alert('hi').then(() => {});
     `);
@@ -112,11 +103,11 @@ describe('fail-closed/globals and support', () => {
             return cs.float;
         }
       }
-      export const exportedStyle = getComputedStyle(globalThis.__bakePageHtml);
+      export const exportedStyle = getComputedStyle(el);
       exportedStyle.float;
     `;
     const extraIssues = computedStyleIssues(parseAst(hoistedAndExported), new Set());
-    assert.equal(extraIssues.length, 3);
+    assert.equal(extraIssues.length, 2);
   });
 
   test('generates native-globals.d.ts and checks system module / svg CSS helpers', () => {

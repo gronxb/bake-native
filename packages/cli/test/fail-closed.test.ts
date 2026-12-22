@@ -4,8 +4,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
-import { test } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { onTestFinished, test } from 'vitest';
 import { parseAst } from 'vite';
 import {
   allowed,
@@ -87,8 +89,19 @@ test('the native type definitions reject what native does not have', () => {
 
 test('HTML remains unsupported even with custom view metadata', () => {
   for (const tag of ['div', 'span', 'table', 'fieldset', 'button', 'canvas']) {
-    const issues = checkElement(tag, [['data-bake-view', 'Demo'], ['customTypeId', '101']], [], 'ios');
-    assert.deepEqual(issues.map((i) => i.id), ['element-' + tag]);
+    const issues = checkElement(
+      tag,
+      [
+        ['data-bake-view', 'Demo'],
+        ['customTypeId', '101'],
+      ],
+      [],
+      'ios',
+    );
+    assert.deepEqual(
+      issues.map((i) => i.id),
+      ['element-' + tag],
+    );
   }
 });
 
@@ -220,12 +233,10 @@ test('global issues use the allow list', () => {
     ),
     [],
   );
-  assert.deepEqual(ids(`document.body; new EventSource('/'); someThing; console.timeStamp('x'); __bakePost('x')`), [
-    'global-document',
-    'global-EventSource',
-    'global-unknown',
-    'global-console',
-  ]);
+  assert.deepEqual(
+    ids(`document.title; document.body; new EventSource('/'); someThing; console.timeStamp('x'); __bakePost('x')`),
+    ['global-document', 'global-EventSource', 'global-unknown', 'global-document-member', 'global-console'],
+  );
   assert.deepEqual(ids(`fetch('/'); new WebSocket('wss://example.com')`), []);
   assert.deepEqual(ids(`const ok = typeof WebSocket === 'function' ? WebSocket : null; ok;`), []);
 });
@@ -341,7 +352,17 @@ test('document events: visibilitychange; other document events fail (document-ev
   // Every other type, the other pointer events and the ones published Radix also listens for.
   assert.deepEqual(
     ids(
-      ['pointerdown', 'click', 'keydown', 'pointerup', 'pointermove', 'focusin', 'mousedown', 'touchstart', 'pointerDown']
+      [
+        'pointerdown',
+        'click',
+        'keydown',
+        'pointerup',
+        'pointermove',
+        'focusin',
+        'mousedown',
+        'touchstart',
+        'pointerDown',
+      ]
         .map((t) => `${doc}.addEventListener('${t}', () => {});`)
         .join('') + `${doc}.removeEventListener(\`keydown\`, () => {});`,
     ),
@@ -658,8 +679,9 @@ test('removed HTML overlay APIs point to controlled layers and BackHandler', () 
   assert.match(watcher.message, /BackHandler/);
   const [modal] = globalIssues(parseAst('__bakeActiveElement().showModal()'));
   assert.match(modal.message, /<Modal/);
-  const [lock] = globalIssues(parseAst("const body = __bakePageBody; body.style.overflow = 'hidden'"));
-  assert.match(lock.message, /<Modal/);
+  const [lock] = globalIssues(parseAst("document.body.style.overflow = 'hidden'"));
+  assert.equal(lock.id, 'global-document-member');
+  assert.match(lock.message, /<View>\/<view>.*Appearance/);
 });
 
 test('getComputedStyle properties native elements do not answer are build errors', () => {
@@ -685,17 +707,15 @@ test('getComputedStyle properties native elements do not answer are build errors
     ),
     [],
   );
-  // The page's <html> / <body> (document.documentElement / body after the build's rewrite) have no computed style.
+  // document.documentElement and document.body fail closed directly on native targets.
+  const pageErrors = globalIssues(
+    parseAst('getComputedStyle(document.documentElement).getPropertyValue("--a"); getComputedStyle(document.body)'),
+  ).filter((i) => i.id === 'global-document-member');
   assert.deepEqual(
-    ids(
-      'getComputedStyle(globalThis.__bakePageHtml).getPropertyValue("--a"); getComputedStyle(globalThis.__bakePageBody)',
-    ),
-    ['element-computed-style:document.documentElement', 'element-computed-style:document.body'],
+    pageErrors.map((i) => i.subject),
+    ['document.documentElement', 'document.body'],
   );
-  const [html] = globalIssues(parseAst('getComputedStyle(globalThis.__bakePageHtml)')).filter(
-    (i) => i.id === 'element-computed-style',
-  );
-  assert.match(html.message, /getComputedStyle\(ref\.current\)\.getPropertyValue\('--name'\)/);
+  assert.match(pageErrors[0].message, /<View>\/<view>.*Appearance/);
 });
 
 test('a custom property read requires a runtime that answers them', () => {
@@ -730,4 +750,97 @@ test('host.emit is removed: a build error naming the replacement', () => {
     hostEmitIssues(large).map((i) => [i.id, i.line, i.column]),
     [['host-emit', 2, 1]],
   );
+});
+
+function makePageElementFixture() {
+  const repo = fileURLToPath(new URL('../../..', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'bake-page-el-web-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'src'), { recursive: true });
+  mkdirSync(join(root, 'node_modules/@bake-native'), { recursive: true });
+  for (const dep of ['@bake-native/react', '@bake-native/core', 'react', 'react-dom', 'vite']) {
+    symlinkSync(join(repo, 'node_modules', dep), join(root, 'node_modules', dep), 'junction');
+  }
+  writeFileSync(
+    join(root, 'package.json'),
+    JSON.stringify({
+      name: 'page-el-web-fixture',
+      private: true,
+      type: 'module',
+      dependencies: { '@bake-native/react': '*', react: '*', 'react-dom': '*', vite: '*' },
+    }),
+  );
+  return { root, bin: join(repo, 'packages/cli/dist/bake.js') };
+}
+
+test('document.documentElement and document.body pass in *.web.* files and BAKE_TARGET === "web" branches', () => {
+  const { root, bin } = makePageElementFixture();
+  writeFileSync(
+    join(root, 'src/theme.web.ts'),
+    `export function applyTheme(dark: boolean) {
+  document.documentElement.classList.toggle('dark', dark);
+  document.body.dataset.theme = dark ? 'dark' : 'light';
+}
+`,
+  );
+  writeFileSync(join(root, 'src/theme.native.ts'), `export function applyTheme(_dark: boolean) {}\n`);
+  writeFileSync(
+    join(root, 'src/App.tsx'),
+    `import { Text, View } from '@bake-native/react';
+import { applyTheme } from './theme';
+export default function App() {
+  const onPress = () => {
+    applyTheme(true);
+    if (import.meta.env.BAKE_TARGET === 'web') {
+      document.documentElement.classList.add('dark');
+      document.body.style.overflow = 'hidden';
+    }
+  };
+  return <View className="dark" onClick={onPress}><Text>Theme</Text></View>;
+}
+`,
+  );
+
+  const webBuild = spawnSync(process.execPath, [bin, 'build', '--root', root, '--target', 'web', '--json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(webBuild.status, 0, webBuild.stdout + webBuild.stderr);
+  assert.equal(JSON.parse(webBuild.stdout).targets.web.ok, true);
+
+  const iosClean = spawnSync(process.execPath, [bin, 'check', '--root', root, '--target', 'ios', '--json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(iosClean.status, 0, iosClean.stdout + iosClean.stderr);
+  assert.equal(JSON.parse(iosClean.stdout).targets.ios.ok, true);
+});
+
+test('unguarded, typeof-guarded, and dynamic documentElement/body accesses fail closed on native check', () => {
+  const { root, bin } = makePageElementFixture();
+  writeFileSync(
+    join(root, 'src/App.tsx'),
+    `import { Text, View } from '@bake-native/react';
+export default function App() {
+  const key = Math.random() > 0.5 ? 'documentElement' : 'body';
+  const onPress = () => {
+    document.documentElement.classList.add('dark');
+    if (typeof document !== 'undefined') {
+      document.body.style.backgroundColor = '#000';
+    }
+    (document as any)[key].className = 'dark';
+  };
+  return <View onClick={onPress}><Text>Theme</Text></View>;
+}
+`,
+  );
+  const iosFail = spawnSync(process.execPath, [bin, 'check', '--root', root, '--target', 'ios', '--json'], {
+    encoding: 'utf8',
+  });
+  assert.equal(iosFail.status, 1, iosFail.stdout + iosFail.stderr);
+  const report = JSON.parse(iosFail.stdout).targets.ios;
+  assert.equal(report.ok, false);
+  assert.equal(report.errors.length, 3);
+  for (const err of report.errors) {
+    assert.equal(err.id, 'global-document-member');
+    assert.match(err.message, /<View>\/<view>.*Appearance/);
+  }
 });

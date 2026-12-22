@@ -30,11 +30,13 @@ function getFontScale() {
   if (vp && typeof vp.fontScale === 'number' && Number.isFinite(vp.fontScale) && vp.fontScale > 0) {
     return float32Decimal(vp.fontScale);
   }
-  const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
-  const root = typeof globalThis.document !== 'undefined' ? globalThis.document?.documentElement : null;
-  if (win && root && typeof win.getComputedStyle === 'function') {
-    const px = Number.parseFloat(win.getComputedStyle(root).fontSize);
-    if (Number.isFinite(px) && px > 0) return px / 16;
+  if (typeof __BAKE_TARGET__ === 'undefined' || __BAKE_TARGET__ === 'web') {
+    const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
+    const root = typeof globalThis.document !== 'undefined' ? globalThis.document?.documentElement : null;
+    if (win && root && typeof win.getComputedStyle === 'function') {
+      const px = Number.parseFloat(win.getComputedStyle(root).fontSize);
+      if (Number.isFinite(px) && px > 0) return px / 16;
+    }
   }
   return 1;
 }

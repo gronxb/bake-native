@@ -53,7 +53,6 @@ function makeFullBakeDefines(): Record<string, string> {
     __BAKE_HMR_RELOAD__: 'false',
     __BAKE_LOCALES__: JSON.stringify(['en']),
     __BAKE_MEDIA__: 'true',
-    __BAKE_PAGE_ELEMENTS__: 'true',
     __BAKE_PHASE_TIMINGS__: 'false',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',

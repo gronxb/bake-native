@@ -27,7 +27,6 @@ import { installVisibility } from './visibility.js';
 import { installElementApi } from './element-api.js';
 import { installCanvas } from './signal/canvas.js';
 import { installMediaElement } from './media-element.js';
-import { installPageElements } from './page-elements.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
 import { transformFunctions, unitOpacity } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
@@ -516,7 +515,6 @@ const driver = {
           }
         }
         mediaApi?.track(batch.commands);
-        if (typeof batch.version === 'number') lastBatchVersion = batch.version;
         if (signalSession) {
           signalSession.applyBatch(batch, mountedRoot, element);
           return;
@@ -542,22 +540,6 @@ const driver = {
     return elements.has(id);
   },
 };
-
-// --- document.documentElement / document.body (page-elements.js): their writes go to the core as
-// `update`s of their reserved ids (batch.oschema).
-const PAGE_IDS = [0xfffffff0, 0xfffffff1];
-let lastBatchVersion = 0;
-/** Sends the page elements' props (`page-elements.js`), as `update`s of their reserved ids. */
-function sendPage(elements) {
-  if (signalSession) return;
-  const commands = elements.map((el) => ({ op: 'update', id: PAGE_IDS[el.__index], props: el.__props() }));
-  // The renderer's last batch version (the core keeps the last one it saw; page batches repeat it).
-  const batch = { renderer: 'native', version: lastBatchVersion, commands };
-  post('batch', JSON.stringify(batch));
-}
-// Only in bundles that name document.documentElement or document.body (`bake build`:
-// __BAKE_PAGE_ELEMENTS__, fail-closed.ts usesPageElements): the rest pay nothing for it.
-if (__BAKE_PAGE_ELEMENTS__) installPageElements(globalThis, sendPage);
 
 // --- element handles: on Signal Engine, back __bakeElement directly via __bn.rect/focus/blur ---
 if (signalSession) {

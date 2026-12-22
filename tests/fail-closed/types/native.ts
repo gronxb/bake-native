@@ -68,6 +68,8 @@ console.log(
 // Each line below must be a type error (packages/cli/test/fail-closed.test.ts checks the lines).
 new HTMLDivElement(); // expect-error
 document.title = 'x'; // expect-error
+document.documentElement; // expect-error
+document.body; // expect-error
 window.scrollTo(0, 0); // expect-error
 new EventSource('https://example.com'); // expect-error
 localStorage.getItem('x'); // expect-error

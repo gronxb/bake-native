@@ -29,6 +29,7 @@ Import `platform` from `./platform` in your root component and render `<Text>{pl
 | Context | How to guard or allow |
 |---|---|
 | **JS / JSX / `.tsrx`** | Branch on `import.meta.env.BAKE_TARGET` — dead branches strip before checks and Hermes |
+| **Platform files** | Put browser DOM code (`document.documentElement`, `document.body`) in `*.web.*` with a `.native.*` or plain fallback so native bundles stay clean |
 | **CSS** | `@supports not (-bake-native: true)` (web-only) or `@supports (-bake-native: true)` (native-only) |
 | **Single line** | `// bake-allow <rule-id>` or `/* bake-allow <rule-id> */` on the line or line above |
 | **Editor types** | Extend `@bake-native/core/tsconfig.native.json` to flag unsupported globals in TypeScript |
@@ -58,9 +59,9 @@ For a raw upload, pass a `Blob`, `ArrayBuffer` or typed array as `body`. A view 
 
 - Use `Request`, `Response`, `Headers`, `URL` and `URLSearchParams` for ordinary text or JSON requests. Pass a string or `URLSearchParams` as the body. Combine cancellation and a deadline with `AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])`.
 - Network failures reject with `TypeError`. Calling `controller.abort()` on an `AbortController` produces `AbortError`. A timeout produces `TimeoutError`.
-- Read a response once with `text()`, `json()`, `arrayBuffer()`, `bytes()` or `blob()`. For server-sent events, send `Accept: text/event-stream` and read chunks with `response.body?.getReader()`.
+- Read a response once with `text()`, `json()`, `arrayBuffer()`, `bytes()`, `blob()` or `formData()`. For server-sent events, send `Accept: text/event-stream` and read chunks with `response.body?.getReader()`.
 - `FileReader` reads a `Blob` or `File` as an array buffer, data URL, binary string or UTF-8 text.
-- Native hosts buffer uploads. They do not accept stream request bodies or parse responses with `formData()`. Rebuild native hosts for binary fetch support.
+- Native hosts buffer uploads and do not accept stream request bodies. `formData()` parses `multipart/form-data` and `application/x-www-form-urlencoded` responses. Rebuild native hosts for binary fetch support.
 
 Use absolute HTTP(S) URLs on native and let the host follow redirects. Cookie storage depends on the host.
 
@@ -78,11 +79,11 @@ socket.onmessage = ({ data }) => console.log(data);
 socket.onclose = ({ code }) => console.log(code);
 ```
 
-Call `socket.close()` when the screen unmounts. Native hosts use code `1000` by default and allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
+Call `socket.close(1000)` when the screen unmounts (pass an explicit close code on native targets; peer clean closes without a status code report `1005`). Native hosts allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
 
 Binary messages default to `Blob`. Keep each socket's pending sends within 16 MiB and 16,384 messages. Exceeding either limit closes the connection.
 
-On Android, `bufferedAmount` tracks handoff to OkHttp. Native events are plain objects and `extensions` returns an empty string.
+On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
 ## Generate an ID and confirm an action
 
@@ -129,7 +130,7 @@ useEffect(() => {
 
 | Unavailable API | Replacement |
 |---|---|
-| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)), visibility (`visibilityState`, `hidden`, `visibilitychange`), and `documentElement`/`body` class, attributes, and inline style |
+| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use `Appearance` (in `@bake-native/react`) or CSS `@media (prefers-color-scheme)` for light and dark mode, or isolate web-only DOM code in `*.web.*` files or `import.meta.env.BAKE_TARGET === 'web'` |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
 | Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 

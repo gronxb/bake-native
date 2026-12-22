@@ -50,7 +50,6 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __BAKE_HMR_RELOAD__: 'false',
     __BAKE_LOCALES__: JSON.stringify(['en']),
     __BAKE_MEDIA__: String(enabled),
-    __BAKE_PAGE_ELEMENTS__: String(enabled),
     __BAKE_PHASE_TIMINGS__: 'false',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',

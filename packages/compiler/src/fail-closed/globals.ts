@@ -9,7 +9,6 @@ import {
   fetchAndBodyIssues,
   formDataArgIssues,
   globalMemberIssues,
-  pageElementIssues,
   timerStringIssues,
 } from './api-rules.ts';
 import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
@@ -43,18 +42,14 @@ export function globalUsage(programs: any[], include?: (ref: FreeReference, chun
 }
 
 /**
- * Single-pass capability scanner for native bundle Pass 1: computes `elementApi`, `pageElements`,
+ * Single-pass capability scanner for native bundle Pass 1: computes `elementApi`,
  * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
- * + one `walkAst` per chunk instead of seven separate full-bundle AST traversals.
+ * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
-export function scanBundleCapabilities(
-  programs: any[],
-  include?: (ref: FreeReference, chunk: number) => boolean,
-) {
+export function scanBundleCapabilities(programs: any[], include?: (ref: FreeReference, chunk: number) => boolean) {
   const bundles = new Set<string>();
   const names = new Set<string>();
   let elementApi = false;
-  let pageElements = false;
   let viewRef = false;
   let visibility = false;
   let customProperties = false;
@@ -63,8 +58,7 @@ export function scanBundleCapabilities(
     const program = programs[i];
     for (const ref of freeReferences(program)) {
       const rname = ref.name;
-      if (rname === '__bakePageHtml' || rname === '__bakePageBody') pageElements = true;
-      else if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
+      if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
       else if (rname === '__bakeDocument') visibility = true;
       const bundle = bundleByGlobal.get(rname);
       if (bundle && (!include || include(ref, i))) {
@@ -100,7 +94,6 @@ export function scanBundleCapabilities(
 
   return {
     elementApi,
-    pageElements,
     viewRef,
     visibility,
     customProperties,
@@ -169,12 +162,6 @@ export function usesElementApi(program: any): boolean {
   return found;
 }
 
-/** Whether a bundle names document.documentElement or document.body (`bake build` rewrites them to
- *  __bakePageHtml / __bakePageBody). `bake build` then includes page-elements.js. */
-export function usesPageElements(program: any): boolean {
-  return freeReferences(program).some((r) => r.name === '__bakePageHtml' || r.name === '__bakePageBody');
-}
-
 export function globalAllowed(name: string): boolean {
   const g = SUPPORT.globals;
   return (
@@ -201,9 +188,12 @@ export function globalIssues(
   const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);
   if (outRefs) outRefs.push(...refs);
   const refNames = new Set<string>();
+  for (const r of refs) refNames.add(r.name);
+  const handledDocumentRefs = new Set<any>();
+  const memberFindings = globalMemberIssues(program, dead, refs, scopes, guardedPaths, undefined, handledDocumentRefs);
   for (const r of refs) {
-    refNames.add(r.name);
     if (isDead(r.node.start)) continue;
+    if (r.name === 'document' && handledDocumentRefs.has(r.node)) continue;
     if ((r.guarded && r.name !== 'visualViewport') || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
     const entry = typeof e?.instead === 'object' ? { ...e, instead: e.instead[renderer] } : e;
@@ -221,10 +211,7 @@ export function globalIssues(
     });
   }
   if (refNames.has('getComputedStyle')) out.push(...computedStyleIssues(program, dead, refs));
-  out.push(...globalMemberIssues(program, dead, refs, scopes, guardedPaths));
-  if (refNames.has('__bakePageHtml') || refNames.has('__bakePageBody')) {
-    out.push(...pageElementIssues(program, dead, scopes, guardedPaths));
-  }
+  out.push(...memberFindings);
   if (refNames.has('setTimeout') || refNames.has('setInterval')) out.push(...timerStringIssues(program, dead, refs));
   if (refNames.has('FormData')) out.push(...formDataArgIssues(program, dead, refs));
   out.push(...fetchAndBodyIssues(program, dead, refs, scopes));

@@ -144,7 +144,7 @@
     "Document": {
       "status": "wontfix",
       "note": "Native targets have no Document constructor (supported members use compile-time rewrites)",
-      "instead": "document.visibilityState / activeElement / body / documentElement"
+      "instead": "document.visibilityState / activeElement"
     },
     "CharacterData": {
       "status": "wontfix",
