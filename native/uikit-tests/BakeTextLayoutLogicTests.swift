@@ -301,6 +301,17 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(makeCalls, 0)
   }
 
+  func testBreakWidthCoversTheSnappedPixel() {
+    let width = BakeTextLayoutLogic.breakWidth
+    // The measured width, narrower or wider than the box by less than a pixel.
+    XCTAssertEqual(width(100.25, 100, 2), 100.25, accuracy: 1e-5)
+    XCTAssertEqual(width(99.75, 100, 2), 99.75, accuracy: 1e-5)
+    // No measured width, or one of another box.
+    XCTAssertEqual(width(0, 100, 2), 100.5, accuracy: 1e-5)
+    XCTAssertEqual(width(80, 100, 2), 100.5, accuracy: 1e-5)
+    XCTAssertEqual(width(180, 100, 2), 100.5, accuracy: 1e-5)
+  }
+
   func testSingleLineFitAndAlignedLineX() {
     XCTAssertFalse(BakeTextLayoutLogic.isSingleLineFit(hasNewline: true, maxLines: 0, lineWidth: 10, availWidth: 100, availHeight: 20, lineHeight: 20))
     XCTAssertTrue(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 1, lineWidth: 200, availWidth: 100, availHeight: 20, lineHeight: 20))

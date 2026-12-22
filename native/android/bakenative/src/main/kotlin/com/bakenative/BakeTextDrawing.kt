@@ -13,6 +13,9 @@ import kotlin.math.min
 import kotlin.math.round
 import kotlin.math.roundToInt
 
+internal fun BakeText.breakWidthPx(): Int =
+    BakeTextLayoutMath.computeBreakWidth(preparedWidth * density, width - insetLeftPx - insetRightPx)
+
 internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == availW) return existing
@@ -240,7 +243,8 @@ private fun BakeText.drawMultiLineLayout(
     runs: List<BakeFontRun>?,
     hasMixedRuns: Boolean,
 ) {
-    val sl = preparedLayout ?: ensureLayout(contentW)
+    val breakW = breakWidthPx()
+    val sl = preparedLayout ?: ensureLayout(breakW)
     // StaticLayout retains the paint. Rebind drawing attributes for a shared layout.
     if (sl === preparedLayout) {
         sl.paint.color = paint.color
@@ -253,7 +257,11 @@ private fun BakeText.drawMultiLineLayout(
     val textH = (ascentPx + round(fm.descent)).coerceAtLeast(1f)
     val lineStep = if (lineHeightPx > 0f) lineHeightPx else textH
     if (styledText != null) {
-        canvas.translate(insetLeftPx, insetTopPx)
+        // The layout aligns its lines in the break width. Move them back into the content box.
+        val slack = if (sl.width == breakW) (breakW - contentW).toFloat() else 0f
+        val alignedRight = if (textDirection == 1) textAlign != 2 else textAlign == 2
+        val back = if (textAlign == 1) slack / 2f else if (alignedRight) slack else 0f
+        canvas.translate(insetLeftPx - back, insetTopPx)
         sl.draw(canvas)
     } else if (textDirection == 0 && textAlign != 3) {
         val src = sl.text

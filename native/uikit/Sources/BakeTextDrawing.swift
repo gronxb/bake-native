@@ -396,6 +396,8 @@ extension BakeText {
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
     var lines = preparedLines ?? []
     if preparedLines == nil {
+      let breakW = BakeTextLayoutLogic.breakWidth(
+        measured: preparedWidth, available: availW, scale: CGFloat(scale))
       let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
       outer: for para in paragraphs {
         if lines.count >= maxLinesLimit { break }
@@ -419,7 +421,7 @@ extension BakeText {
         var start = 0
         while start < totalLen {
           if lines.count >= maxLinesLimit { break outer }
-          let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 0.05)
+          let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(breakW) + 0.05)
           if count <= 0 { break }
           if hasTracking {
             let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
@@ -516,7 +518,7 @@ extension BakeText {
       while start < totalLen && lines.count < maxLines {
         let count = lines.count + 1 == maxLines
           ? (totalLen - start)
-          : CTTypesetterSuggestLineBreak(typesetter, start, Double(availW))
+          : CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 1 / Double(scale))
         if count <= 0 { break }
         lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
         start += count
@@ -606,6 +608,8 @@ extension BakeText {
       maxLines: lastMaxLines,
       ellipsis: lastEllipsis,
       availWidth: availWidth,
+      // The text can arrive before its width, so allow for the pixel that snapping can take.
+      breakSlack: 1 / CGFloat(textScale),
       primaryFont: primaryCTFont,
       fullAttributed: fullAttr,
       fullTypesetter: BakeTextLines.shared.paragraph(fullAttr, scale: textScale).typesetter,

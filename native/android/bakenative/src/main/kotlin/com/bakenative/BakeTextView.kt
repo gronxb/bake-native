@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
@@ -456,8 +455,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         preparedLayout?.let { return it.lineCount }
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
-        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
-        return ensureLayout(contentW).lineCount
+        return ensureLayout(breakWidthPx()).lineCount
     }
 
     internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()

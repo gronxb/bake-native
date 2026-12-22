@@ -1,5 +1,6 @@
 package com.bakenative
 
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -137,6 +138,17 @@ internal object BakeTextLayoutMath {
             val effItalic = italic && synthStyle
             BakeResolvedTypefaceStyle(key, effWeight, effItalic)
         }
+    }
+
+    /**
+     * The width to break lines at when the host has no measured layout. Snapping a box takes less
+     * than one pixel. Breaking at the snapped width can therefore wrap a word that measurement
+     * kept, and the box has no line for it (#514). [measuredPx] is the content width the core
+     * sent, 0 when it sent none. It counts only while it can belong to this box.
+     */
+    fun computeBreakWidth(measuredPx: Float, availPx: Float): Int {
+        val width = if (measuredPx > 0f && abs(measuredPx - availPx) < 1f) measuredPx else availPx + 1f
+        return max(1, ceil(width).toInt())
     }
 
     fun computeEffectiveLayoutWidth(

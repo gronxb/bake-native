@@ -239,6 +239,16 @@ enum BakeTextLayoutLogic {
     return BakeViewEdgeInsets(top: padTop, left: padLeft, bottom: padBottom, right: padRight)
   }
 
+  /// The width to break lines at when the host has no measured lines. Snapping a box to device
+  /// pixels takes less than one of them. Breaking at the snapped width can therefore wrap a word
+  /// that measurement kept, and the box has no line for it (#514). `measured` is the content width
+  /// the core sent, 0 when it sent none. It counts only while it can belong to this box.
+  static func breakWidth(measured: Float, available: CGFloat, scale: CGFloat) -> CGFloat {
+    let pixel = 1 / max(scale, 1)
+    let width = CGFloat(measured)
+    return width > 0 && abs(width - available) < pixel ? width : available + pixel
+  }
+
   /// Determines whether a single line of text fits inside the box without wrapping.
   static func isSingleLineFit(
     hasNewline: Bool,
@@ -295,6 +305,7 @@ enum BakeTextLayoutLogic {
     maxLines rawMaxLines: UInt8,
     ellipsis: Bool,
     availWidth: CGFloat,
+    breakSlack: CGFloat = 0,
     primaryFont: CTFont,
     fullAttributed: NSAttributedString? = nil,
     fullTypesetter: CTTypesetter? = nil,
@@ -331,7 +342,7 @@ enum BakeTextLayoutLogic {
           }
         }
       }
-      let count = CTTypesetterSuggestLineBreak(typesetter, lineStart, Double(availWidth))
+      let count = CTTypesetterSuggestLineBreak(typesetter, lineStart, Double(availWidth + breakSlack))
       if count <= 0 { break }
       lastStart = lineStart
       lastEnd = min(totalLen, lineStart + count)

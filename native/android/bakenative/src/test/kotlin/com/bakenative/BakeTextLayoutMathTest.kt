@@ -104,6 +104,17 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
+    fun breakWidthCoversTheSnappedPixel() {
+        // The measured width, narrower or wider than the box by less than a pixel.
+        assertEquals(101, BakeTextLayoutMath.computeBreakWidth(100.4f, 100f))
+        assertEquals(100, BakeTextLayoutMath.computeBreakWidth(99.6f, 100f))
+        // No measured width, or one of another box.
+        assertEquals(101, BakeTextLayoutMath.computeBreakWidth(0f, 100f))
+        assertEquals(101, BakeTextLayoutMath.computeBreakWidth(80f, 100f))
+        assertEquals(101, BakeTextLayoutMath.computeBreakWidth(180f, 100f))
+    }
+
+    @Test
     fun computeEffectiveLayoutWidthAndDropLastCodePoint() {
         // maxLines=1, overflow=clip(0) uses max(availW, desiredW)
         assertEquals(180, BakeTextLayoutMath.computeEffectiveLayoutWidth(100, 180, 6, 1, 0, false, true))
