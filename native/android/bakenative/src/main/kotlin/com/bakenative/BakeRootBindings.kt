@@ -112,6 +112,20 @@ internal fun BakeNativeRootView.bindViewHost() {
         defaultFocusHighlightEnabled = false
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
+    host.rootWindowOriginProvider = {
+        if (!pageScrollView.isAttachedToWindow) {
+            floatArrayOf(0f, 0f)
+        } else {
+            val pageLoc = IntArray(2)
+            pageScrollView.getLocationOnScreen(pageLoc)
+            val refView = modalState.container?.takeIf { it.isAttachedToWindow }
+                ?: hostActivity()?.window?.decorView?.takeIf { it.isAttachedToWindow }
+                ?: rootView
+            val refLoc = IntArray(2)
+            refView?.getLocationOnScreen(refLoc)
+            computeRootWindowOriginDp(pageLoc[0], pageLoc[1], refLoc[0], refLoc[1], density)
+        }
+    }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
     pageScrollView.setScrollDetailHandler { xDp, yDp, hDp ->

@@ -126,13 +126,17 @@ export function App() @{
     type: '(event: LayoutChangeEvent) => void',
     description: 'Receives the button’s x, y, width and height after layout.',
   },
+  ref: {
+    type: 'Ref<ViewRef>',
+    description: 'Call measureInWindow(cb) for window coordinates (including scroll offsets and transforms), or setTransform and setOpacity.',
+  },
   testID: {
     type: 'string',
     description: 'Identifies the button in a UI test.',
   },
 }} />
 
-`Pressable` also takes `className`, `nativeID` and `onKeyDown`, and it has no `ref`. It takes the accessibility props of [View](/docs/reference/api-view#props) except `aria-hidden`.
+`Pressable` also takes `className`, `nativeID` and `onKeyDown`. It takes the accessibility props of [View](/docs/reference/api-view#props).
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
 

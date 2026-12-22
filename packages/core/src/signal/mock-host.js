@@ -65,16 +65,17 @@ export function createMockHost(options = {}) {
     _stats: stats,
     platform: options.platform,
     // Web prefetch mounts browser primitives in the recording host, without a DOM.
-    webProbeTags: options.platform === 'web'
-      ? new Map([
-          ['div', 'View'],
-          ['span', 'Text'],
-          ['img', 'Image'],
-          ['button', 'View'],
-          ['input', 'TextInput'],
-          ['textarea', 'TextInput'],
-        ])
-      : undefined,
+    webProbeTags:
+      options.platform === 'web'
+        ? new Map([
+            ['div', 'View'],
+            ['span', 'Text'],
+            ['img', 'Image'],
+            ['button', 'View'],
+            ['input', 'TextInput'],
+            ['textarea', 'TextInput'],
+          ])
+        : undefined,
 
     evalChunk(chunkId) {
       if (
@@ -300,6 +301,18 @@ export function createMockHost(options = {}) {
 
     rect() {
       return { x: 0, y: 0, width: 0, height: 0 };
+    },
+
+    measureInWindow(h) {
+      if (!h || h.removed) return { x: 0, y: 0, width: 0, height: 0 };
+      const r = bn.rect(h) || { x: 0, y: 0, width: 0, height: 0 };
+      const origin = typeof bn.rootWindowOrigin === 'function' ? bn.rootWindowOrigin() : null;
+      return {
+        x: (Number(r.x) || 0) + (origin ? Number(origin.x) || 0 : 0),
+        y: (Number(r.y) || 0) + (origin ? Number(origin.y) || 0 : 0),
+        width: Number(r.width) || 0,
+        height: Number(r.height) || 0,
+      };
     },
 
     offsetMetrics(h) {

@@ -245,3 +245,22 @@ internal fun buildListScrollEventPayloadJson(
     put("viewportHeight", viewportH.toDouble())
     put("isAtEnd", isAtEnd)
 }.toString()
+
+/**
+ * Computes the BakeNative page viewport's top-left origin in window dp relative to the window
+ * reference view (`<Modal>` container when open, else the Activity's decorView) so both
+ * edge-to-edge and non-edge-to-edge modes count the status bar exactly once.
+ */
+internal fun computeRootWindowOriginDp(
+    pageScreenX: Int,
+    pageScreenY: Int,
+    refScreenX: Int,
+    refScreenY: Int,
+    density: Float,
+): FloatArray {
+    if (density <= 0f || !density.isFinite()) return floatArrayOf(0f, 0f)
+    return floatArrayOf(
+        (pageScreenX - refScreenX).toFloat() / density,
+        (pageScreenY - refScreenY).toFloat() / density,
+    )
+}

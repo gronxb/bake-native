@@ -21,6 +21,7 @@ const writtenView = styleKind('View', { isolation: 'isolate' });
 const blockText = styleKind('Text', undefined);
 const inlineText = styleKind('Text', undefined);
 const pressable = styleKind('Pressable', undefined);
+const writtenPressable = styleKind('Pressable', { isolation: 'isolate' });
 const images = new Map();
 function image(fit) {
   let kind = images.get(fit);
@@ -160,6 +161,8 @@ function applyPress(host, onPress) {
 
 function textHost(props) {
   // primitives.css tells a Text inside a Text apart with a selector.
+  const ref = props.ref;
+  const written = ref != null && isRef(ref);
   if (!checked) {
     const style = hostStyle(blockText, props.style);
     const children = props.children;
@@ -169,11 +172,13 @@ function textHost(props) {
     applyHostProps(host, props);
     applyLineClamp(host, props.numberOfLines);
     applyPress(host, props.onPress);
+    if (written) host.ref = viewRefCallback(ref);
     return host;
   }
   const host = attributes(blockText, props);
   applyLineClamp(host, props.numberOfLines);
   applyPress(host, props.onPress);
+  if (written) host.ref = viewRefCallback(ref);
   if (props.children !== undefined) host.children = props.children;
   return host;
 }
@@ -207,8 +212,8 @@ function imageHost(props) {
 }
 
 // Without its layout observer, which is a hook on the web.
-function pressableAttributes(props, direct = false) {
-  const host = attributes(pressable, props, direct ? undefined : 'bake-pressable');
+function pressableAttributes(props, direct = false, written = false) {
+  const host = attributes(written ? writtenPressable : pressable, props, direct ? undefined : 'bake-pressable');
   if (direct) {
     host.role ??= 'button';
     host.accessibilityRole = host.role;
@@ -233,8 +238,11 @@ function pressableAttributes(props, direct = false) {
 }
 
 function pressableHost(props) {
-  const host = pressableAttributes(props, true);
+  const ref = props.ref;
+  const written = ref != null && isRef(ref);
+  const host = pressableAttributes(props, true, written);
   if (props.onLayout != null) nativeLayout(host, props.onLayout);
+  if (written) host.ref = viewRefCallback(ref);
   return host;
 }
 
@@ -303,6 +311,8 @@ export const SafeAreaView = /* @__PURE__ */ primitive(function SafeAreaView(prop
 // Animated variants attach their writer to the same element, preserving inline
 // text nesting and image sizing without exposing refs on the plain primitives.
 function useTextElement(props, writer) {
+  const ref = writer ?? props.ref;
+  const written = ref != null && isRef(ref);
   if (useNativeHost()) {
     const host = textHost(props);
     if (writer) host.ref = viewRefCallback(writer);
@@ -311,7 +321,7 @@ function useTextElement(props, writer) {
   const nested = useContext(insideText);
   const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
-  if (writer) host.ref = viewRefCallback(writer);
+  if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
   if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
     host.style = {
@@ -369,7 +379,9 @@ function PressableDynamic(props) {
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const nextProps = { ...props, style: resolvedStyle, children: resolvedChildren };
   const direct = useNativeHost();
-  const host = direct ? pressableHost(nextProps) : pressableAttributes(nextProps);
+  const ref = props.ref;
+  const written = !direct && isRef(ref);
+  const host = direct ? pressableHost(nextProps) : pressableAttributes(nextProps, false, written);
   const disabled = host.disabled === true;
   const origClick = host.onClick;
   const origDown = host.onPointerDown;
@@ -411,7 +423,10 @@ function PressableDynamic(props) {
   };
   host.onPointerCancel = compose(cancelPointer, host.onPointerCancel);
   host.onPointerLeave = compose(cancelPointer, host.onPointerLeave);
-  if (!direct) useHostLayout(host, props.onLayout);
+  if (!direct) {
+    useHostLayout(host, props.onLayout);
+    if (written) host.ref = hostRef(ref, host.ref);
+  }
   return createElement(direct ? 'bake-container' : 'button', host);
 }
 
@@ -424,7 +439,10 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
     return createElement(PressableDynamic, props);
   }
   if (useNativeHost()) return createElement('bake-container', pressableHost(props));
-  const host = pressableAttributes(props);
+  const ref = props.ref;
+  const written = isRef(ref);
+  const host = pressableAttributes(props, false, written);
   useHostLayout(host, props.onLayout);
+  if (written) host.ref = hostRef(ref, host.ref);
   return createElement('button', host);
 }, pressableHost);

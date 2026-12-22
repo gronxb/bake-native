@@ -10,12 +10,14 @@ import {
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
+  writtenStyle,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { hostAttributes } from './host-attributes.js';
 import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
+  keepMark,
   mapAriaFlag,
   mapAriaHidden,
   mapRole,
@@ -156,11 +158,11 @@ export function Pressable(props) @{
       {...handlers}
       ref={props.ref == null ? elRef : (node) => {
         elRef.current = node;
-        if (node?.style) return viewRefCallback(props.ref)(node);
+        return node == null ? undefined : viewRefCallback(props.ref)(node);
       }}
       type="button"
       class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
-      style={style}
+      style={props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle)}
       disabled={typeof disabled === 'boolean' ? disabled : undefined}
     >{resolvedChildren}</button>
   } @else {

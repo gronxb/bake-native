@@ -371,6 +371,28 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
   bindFrame("rect", JSI_RECT);
   bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
+  bind("measureInWindow", 1,
+      [doc = ctx.doc, env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        float f[4]{};
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            float ox = 0.0f;
+            float oy = 0.0f;
+            if (root_origin) {
+              root_origin(env_ctx, &ox, &oy);
+            }
+            bake_jsi_core_measure_in_window(doc.ctx, node, ox, oy, f);
+          }
+        }
+        jsi::Object o(rt);
+        o.setProperty(rt, "x", static_cast<double>(f[0]));
+        o.setProperty(rt, "y", static_cast<double>(f[1]));
+        o.setProperty(rt, "width", static_cast<double>(f[2]));
+        o.setProperty(rt, "height", static_cast<double>(f[3]));
+        return o;
+      });
+
   bind("scrollSize", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         float f[4]{};

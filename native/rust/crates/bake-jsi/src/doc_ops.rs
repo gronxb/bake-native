@@ -463,6 +463,25 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
+    ctx: Ctx,
+    node: *mut Node,
+    root_x: f32,
+    root_y: f32,
+    out: *mut f32,
+) {
+    if out.is_null() {
+        return;
+    }
+    let Some(doc) = core_owner(ctx, node) else {
+        out.cast::<[f32; 4]>().write([0.0; 4]);
+        return;
+    };
+    let f = doc.measure_in_window(node, root_x, root_y);
+    out.cast::<[f32; 4]>().write([f.x, f.y, f.w, f.h]);
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_computed_style(
     ctx: Ctx,
     node: *mut Node,

@@ -3067,3 +3067,69 @@ fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_
         assert!(fh.motion_ends.contains(&(false, "transform".to_owned())));
     }
 }
+
+#[test]
+fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet("body { margin: 0; }");
+        let scroller = doc.create_node(Tag::ScrollView);
+        doc.set_style(scroller, StyleKey::Width, 300.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Height, 200.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingTop, 20.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingLeft, 16.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Overflow, 2.0, UNIT_POINT); // scroll
+
+        let card = doc.create_node(Tag::View);
+        doc.set_style(card, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::Height, 44.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::TranslateX, 10.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::TranslateY, 6.0, UNIT_POINT);
+
+        // Nested modal inside the offset/scrolled/transformed container.
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT); // fixed/absolute fill
+        for k in [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left] {
+            doc.set_style(modal, k, 0.0, UNIT_POINT);
+        }
+        let modal_child = doc.create_node(Tag::View);
+        doc.set_style(modal_child, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Left, 30.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Top, 140.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Height, 44.0, UNIT_POINT);
+
+        doc.insert_node(modal, modal_child, std::ptr::null_mut());
+        doc.insert_node(card, modal, std::ptr::null_mut());
+        doc.insert_node(scroller, card, std::ptr::null_mut());
+        doc.insert_node(doc.root, scroller, std::ptr::null_mut());
+
+        doc.set_scroll_offset(scroller, 4.0, 12.0);
+        doc.set_modal_viewport(390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
+        doc.show_modal(modal);
+        doc.commit(390.0, 700.0);
+
+        // Page node: padding (16, 20) - scroll (4, 12) + translate (10, 6) = (22, 14) in page root.
+        let page_rect = doc.node_rect(card);
+        assert!((page_rect.x - 22.0).abs() < 0.5 && (page_rect.y - 14.0).abs() < 0.5, "page_rect={page_rect:?}");
+        // With a Brownfield host root origin at (12, 98), measure_in_window adds (12, 98) -> (34, 112).
+        let win_rect = doc.measure_in_window(card, 12.0, 98.0);
+        assert!((win_rect.x - 34.0).abs() < 0.5, "win_rect.x={}", win_rect.x);
+        assert!((win_rect.y - 112.0).abs() < 0.5, "win_rect.y={}", win_rect.y);
+        assert!((win_rect.w - 120.0).abs() < 0.5 && (win_rect.h - 44.0).abs() < 0.5);
+
+        // Modal child: modal is laid out in window space; node_rect, measure_in_window, and hit_test
+        // must all agree at (30, 140, 120, 44) without adding DOM ancestor offsets OR double-adding root origin.
+        let modal_rect = doc.node_rect(modal_child);
+        assert!((modal_rect.x - 30.0).abs() < 0.5 && (modal_rect.y - 140.0).abs() < 0.5, "modal_rect={modal_rect:?}");
+        let modal_win = doc.measure_in_window(modal_child, 12.0, 98.0);
+        assert!((modal_win.x - 30.0).abs() < 0.5 && (modal_win.y - 140.0).abs() < 0.5, "modal_win={modal_win:?}");
+        assert!((modal_win.w - 120.0).abs() < 0.5 && (modal_win.h - 44.0).abs() < 0.5);
+        assert_eq!(doc.hit_test(30.0 + 10.0, 140.0 + 10.0), modal_child);
+
+        // Removed node returns zeros (0, 0, 0, 0).
+        doc.remove_node(scroller, card);
+        let removed_win = doc.measure_in_window(card, 12.0, 98.0);
+        assert_eq!((removed_win.x, removed_win.y, removed_win.w, removed_win.h), (0.0, 0.0, 0.0, 0.0));
+    }
+}

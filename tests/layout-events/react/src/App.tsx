@@ -1,5 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { PixelRatio, Pressable, Text, View, type LayoutChangeEvent } from '@bake-native/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Modal,
+  PixelRatio,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ScrollViewHandle,
+  type ViewRef,
+} from '@bake-native/react';
+
+type Rect = { x: number; y: number; width: number; height: number };
+const fmtRect = (r: Rect | null) =>
+  r ? `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}` : 'Pending';
 
 export default function App() {
   const [enabled, setEnabled] = useState(true);
@@ -15,6 +29,51 @@ export default function App() {
   // commit (first-screen-read).
   const [dpr, setDpr] = useState<number | null>(null);
   useEffect(() => setDpr(PixelRatio.get()), []);
+
+  // measureInWindow state: mount-effect freshness, transformed parent, scrolled box, Modal overlay alignment, detached ref.
+  const miwViewRef = useRef<ViewRef>(null);
+  const miwTextRef = useRef<ViewRef>(null);
+  const miwTargetRef = useRef<ViewRef>(null);
+  const miwPlainRef = useRef<ViewRef>(null);
+  const miwScrollRef = useRef<ScrollViewHandle>(null);
+  const miwScrollItemRef = useRef<ViewRef>(null);
+  const miwCoverRef = useRef<ViewRef>(null);
+  const miwRemovableRef = useRef<ViewRef>(null);
+  const retainedRemovable = useRef<ViewRef | null>(null);
+
+  const [mountViewRect, setMountViewRect] = useState<Rect | null>(null);
+  const [mountTextRect, setMountTextRect] = useState<Rect | null>(null);
+  const [mountPressRect, setMountPressRect] = useState<Rect | null>(null);
+  const [plainRect, setPlainRect] = useState<Rect | null>(null);
+  const [scrollItemRect, setScrollItemRect] = useState<Rect | null>(null);
+  const [overlayRect, setOverlayRect] = useState<Rect | null>(null);
+  const [modalCoverRect, setModalCoverRect] = useState<Rect | null>(null);
+  const [showRemovable, setShowRemovable] = useState(true);
+  const [detachedRect, setDetachedRect] = useState<Rect | null>(null);
+
+  useLayoutEffect(() => {
+    miwViewRef.current?.measureInWindow((x, y, width, height) => setMountViewRect({ x, y, width, height }));
+    miwTextRef.current?.measureInWindow((x, y, width, height) => setMountTextRect({ x, y, width, height }));
+    miwTargetRef.current?.measureInWindow((x, y, width, height) => setMountPressRect({ x, y, width, height }));
+    miwPlainRef.current?.measureInWindow((x, y, width, height) => setPlainRect({ x, y, width, height }));
+    miwScrollItemRef.current?.measureInWindow((x, y, width, height) => setScrollItemRect({ x, y, width, height }));
+    retainedRemovable.current = miwRemovableRef.current;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!overlayRect) {
+      setModalCoverRect(null);
+      return;
+    }
+    miwCoverRef.current?.measureInWindow((x, y, width, height) => setModalCoverRect({ x, y, width, height }));
+  }, [overlayRect]);
+
+  useEffect(() => {
+    if (!showRemovable) {
+      retainedRemovable.current?.measureInWindow((x, y, width, height) => setDetachedRect({ x, y, width, height }));
+    }
+  }, [showRemovable]);
+
   function measure({ nativeEvent: { layout } }: LayoutChangeEvent) {
     setReading([layout.x, layout.y, layout.width, layout.height].join(','));
     setCount((n) => n + 1);
@@ -91,6 +150,80 @@ export default function App() {
         <Text>Shrink</Text>
       </Pressable>
       <Text>Shrunk width {shrunkWidth}</Text>
+
+      <View nativeID="miw-section" style={{ paddingLeft: 20, paddingTop: 10 }}>
+        <View ref={miwViewRef} testID="miw-view" style={{ width: 92, height: 26 }}>
+          <Text ref={miwTextRef} testID="miw-text">
+            Window target text
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 12 }}>
+          <View ref={miwPlainRef} testID="miw-plain" style={{ width: 80, height: 32 }} />
+          <View style={{ transform: 'translate(18px, 12px)' }}>
+            <Pressable
+              ref={miwTargetRef}
+              testID="miw-target"
+              accessibilityLabel="Window target"
+              style={{ width: 112, height: 32 }}
+              onPress={() => {
+                miwTargetRef.current?.measureInWindow((x, y, width, height) => setOverlayRect({ x, y, width, height }));
+              }}
+            >
+              <Text>Window target</Text>
+            </Pressable>
+          </View>
+        </View>
+        <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
+          <View style={{ height: 40, flexShrink: 0 }} />
+          <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
+          <View style={{ height: 120, flexShrink: 0 }} />
+        </ScrollView>
+        {showRemovable ? <View ref={miwRemovableRef} testID="miw-removable" style={{ width: 60, height: 18 }} /> : null}
+        <Pressable
+          accessibilityLabel="Scroll and remeasure"
+          onPress={() => {
+            miwScrollRef.current?.scrollTo({ x: 0, y: 30, animated: false });
+            miwScrollItemRef.current?.measureInWindow((x, y, width, height) =>
+              setScrollItemRect({ x, y, width, height }),
+            );
+          }}
+        >
+          <Text>Scroll and remeasure</Text>
+        </Pressable>
+        <Pressable accessibilityLabel="Unmount and measure" onPress={() => setShowRemovable(false)}>
+          <Text>Unmount and measure</Text>
+        </Pressable>
+        <Text testID="miw-mount-view">MountView {fmtRect(mountViewRect)}</Text>
+        <Text testID="miw-mount-text">MountText {fmtRect(mountTextRect)}</Text>
+        <Text testID="miw-mount-press">MountPress {fmtRect(mountPressRect)}</Text>
+        <Text testID="miw-plain-reading">PlainRect {fmtRect(plainRect)}</Text>
+        <Text testID="miw-scroll-reading">ScrollItem {fmtRect(scrollItemRect)}</Text>
+        <Text testID="miw-detached-reading">Detached {fmtRect(detachedRect)}</Text>
+      </View>
+
+      <Modal visible={overlayRect !== null} transparent onRequestClose={() => setOverlayRect(null)}>
+        <View style={{ flex: 1 }}>
+          <Text testID="miw-modal-reading">ModalCover {fmtRect(modalCoverRect)}</Text>
+          {overlayRect ? (
+            <View
+              ref={miwCoverRef}
+              testID="miw-cover"
+              style={{
+                position: 'absolute',
+                left: overlayRect.x,
+                top: overlayRect.y,
+                width: overlayRect.width,
+                height: overlayRect.height,
+                backgroundColor: 'rgba(22, 163, 74, 0.35)',
+              }}
+            >
+              <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayRect(null)}>
+                <Text>Close overlay</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </View>
   );
 }

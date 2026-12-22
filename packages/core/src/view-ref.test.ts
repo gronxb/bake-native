@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { createSignalViewRefs } from './signal/view-ref.js';
+import { createMockHost } from './signal/mock-host.js';
+import { createSignalSession } from './signal/signal-driver.js';
 import { transform } from './transform.js';
-import { viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
+import { createFallbackViewRefs, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 
 test('a signal ref reuses the bound translation until the native handle changes and drops writes after removal', () => {
   const calls = [];
@@ -106,6 +108,108 @@ test('a native bundle built without the writer fails the write with the reason',
   const ref = viewRef({ id: 100 });
   assert.throws(() => ref.setTransform(transform().translate(1, 0)), /built without View refs.*\.setTransform\(/);
   assert.throws(() => ref.setOpacity(1), /built without View refs/);
+  assert.throws(() => ref.measureInWindow(() => {}), /built without View refs.*\.measureInWindow\(/);
+});
+
+test('web measureInWindow reads viewport getBoundingClientRect, returns zeros when detached, and skips callback when never attached', () => {
+  const el = {
+    style: {},
+    isConnected: true,
+    offsetLeft: 0,
+    offsetTop: 0,
+    getBoundingClientRect: () => ({ x: 142.5, y: 218.25, width: 96, height: 34 }),
+  };
+  const ref = viewRef(el);
+  const seen: number[][] = [];
+  ref.measureInWindow((x, y, width, height) => seen.push([x, y, width, height]));
+  assert.deepEqual(seen, [[142.5, 218.25, 96, 34]]);
+
+  // Detached node invokes callback(0, 0, 0, 0) per RN v0.89.1 DOM.cpp / NativeDOM.cpp semantics.
+  el.isConnected = false;
+  ref.measureInWindow((x, y, width, height) => seen.push([x, y, width, height]));
+  assert.deepEqual(seen.at(-1), [0, 0, 0, 0]);
+
+  // Ref with no DOM node (never attached) does not invoke callback per RN v0.89.1 ReactNativeElement.js.
+  let neverAttachedCalls = 0;
+  viewRef({ style: {} }).measureInWindow(() => {
+    neverAttachedCalls++;
+  });
+  assert.equal(neverAttachedCalls, 0);
+
+  // Non-function callback safely no-ops without throwing.
+  assert.doesNotThrow(() => ref.measureInWindow(null as any));
+  assert.doesNotThrow(() => ref.measureInWindow(undefined as any));
+});
+
+test('native SignalViewRef measureInWindow flushes pending layout, adds root window origin, returns zeros after unmount, and skips callback when never attached', () => {
+  const bn = createMockHost();
+  const rectByHandle = new WeakMap<object, { x: number; y: number; width: number; height: number }>();
+  let committed = false;
+  const origCommit = bn.commit;
+  bn.commit = () => {
+    committed = true;
+    return origCommit();
+  };
+  bn.rootWindowOrigin = () => ({ x: 12, y: 98 });
+  bn.rect = (h: any) => (committed ? rectByHandle.get(h) : null) ?? { x: 0, y: 0, width: 0, height: 0 };
+
+  const session = createSignalSession(bn);
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-container', props: {} },
+        { op: 'insert', id: 1, parent: null },
+      ],
+    },
+    null,
+    (id) => ({ id }),
+  );
+  const handle = session.getHandle(1);
+  rectByHandle.set(handle, { x: 24, y: 36, width: 120, height: 44 });
+
+  // Simulate a pending direct mutation before measuring: measureInWindow flushes synchronously.
+  committed = false;
+  session.scheduleDirectCommit();
+  const refs = createSignalViewRefs(session);
+  const ref = refs.ref({ id: 1 });
+  const results: number[][] = [];
+  ref.measureInWindow((x, y, width, height) => results.push([x, y, width, height]));
+  assert.equal(committed, true, 'measureInWindow must flush pending mutations before reading');
+  assert.deepEqual(results, [[36, 134, 120, 44]]);
+
+  // A ref that has never been attached to a native node does not invoke callback (RN ReactNativeElement.js).
+  let neverAttachedCalls = 0;
+  refs.ref({ id: 999 }).measureInWindow(() => {
+    neverAttachedCalls++;
+  });
+  assert.equal(neverAttachedCalls, 0);
+
+  // Removing / destroying a previously mounted node invokes callback(0, 0, 0, 0) (RN DOM.cpp).
+  session.applyBatch({ commands: [{ op: 'destroy', id: 1 }] }, null, (id) => ({ id }));
+  ref.measureInWindow((x, y, width, height) => results.push([x, y, width, height]));
+  assert.deepEqual(results.at(-1), [0, 0, 0, 0]);
+  assert.doesNotThrow(() => ref.measureInWindow(null as any));
+});
+
+test('fallback ViewRef measureInWindow reads __bakeElement when present, falls back to zeros, and skips callback without a native id', () => {
+  const refs = createFallbackViewRefs();
+  let noIdCalls = 0;
+  refs.ref({}).measureInWindow(() => {
+    noIdCalls++;
+  });
+  assert.equal(noIdCalls, 0);
+  const ref = refs.ref({ id: 7 });
+  const out: number[][] = [];
+  ref.measureInWindow((x, y, w, h) => out.push([x, y, w, h]));
+  assert.deepEqual(out, [[0, 0, 0, 0]]);
+  const prev = (globalThis as any).__bakeElement;
+  (globalThis as any).__bakeElement = (op: number, id: number) => (op === 0 && id === 7 ? [10, 20, 80, 30] : null);
+  try {
+    ref.measureInWindow((x, y, w, h) => out.push([x, y, w, h]));
+    assert.deepEqual(out.at(-1), [10, 20, 80, 30]);
+  } finally {
+    (globalThis as any).__bakeElement = prev;
+  }
 });
 
 test('a written View is a stacking context: object and text styles', () => {

@@ -34,6 +34,7 @@ export const callbacks = {
     ['setScreenGroup', '(Ljava/lang/String;)V'],
     ['loadChunk', '(Ljava/lang/String;)[B'],
     ['wakeMain', '()V'],
+    ['rootWindowOrigin', '()[F'],
   ],
 } as const;
 

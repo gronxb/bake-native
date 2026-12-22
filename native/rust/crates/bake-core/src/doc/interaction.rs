@@ -193,6 +193,47 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
+    /// Whether `node` lies inside an open modal currently laid out in the separate OS modal
+    /// viewport (`modal_viewport`). Such nodes' `node_rect` is already in OS window coordinates.
+    pub unsafe fn is_in_modal_viewport(&self, mut node: *const Node) -> bool {
+        if self.overlays.modal_viewport().is_none() {
+            return false;
+        }
+        while !node.is_null() {
+            if self.overlays.is_modal(node)
+                || (*node).element_state.contains(bake_css::ElementState::MODAL)
+            {
+                return true;
+            }
+            node = (*node).parent;
+        }
+        false
+    }
+
+    /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
+    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
+    /// an active modal viewport. Returns zeros for detached, removed, or `display: none` nodes.
+    pub unsafe fn measure_in_window(
+        &self,
+        node: *const Node,
+        root_origin_x: f32,
+        root_origin_y: f32,
+    ) -> Frame {
+        if node.is_null()
+            || !self.owns_node(node as *mut Node)
+            || (*node).removed
+            || (*node).computed.display == crate::tags::DISPLAY_NONE
+        {
+            return Frame::default();
+        }
+        let mut rect = self.node_rect(node);
+        if !self.is_in_modal_viewport(node) {
+            rect.x += root_origin_x;
+            rect.y += root_origin_y;
+        }
+        rect
+    }
+
     /// Last committed border box relative to the immediate parent, before paint transforms.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {

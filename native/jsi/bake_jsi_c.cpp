@@ -80,6 +80,10 @@ void c_on_commit(void *ctx, const bake_commit_stats &stats) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
   if (r->env_c.on_commit) r->env_c.on_commit(r->env_c.ctx, stats);
 }
+void c_root_window_origin(void *ctx, float *out_x, float *out_y) {
+  auto *r = static_cast<bake_jsi_runtime *>(ctx);
+  if (r->env_c.root_window_origin) r->env_c.root_window_origin(r->env_c.ctx, out_x, out_y);
+}
 void c_fetch_start(void *ctx, uint32_t req_id, const char *url, const char *method,
                    const bake_jsi_value *headers, const char *body) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
@@ -388,6 +392,7 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
     jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
     jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
     jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
+    jsi_env.root_window_origin = rt->env_c.root_window_origin ? c_root_window_origin : nullptr;
 
     rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
     bake_jsi_core_init_viewport(doc.ctx, viewport_w, viewport_h);

@@ -81,7 +81,7 @@ export function App() @{
 
 ## Props [#props]
 
-A `View` starts as a flex column, like a React Native view: `display: 'flex'`, `flexDirection: 'column'` and `flexShrink: 0`. Any style you set wins.
+A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `flexDirection: 'column'` and `boxSizing: 'border-box'` (keeping W3C CSS initial `flexShrink: 1`). Any style you set wins.
 
 <TypeTable id="view-props" type={{
   children: {
@@ -102,7 +102,7 @@ A `View` starts as a flex column, like a React Native view: `display: 'flex'`, `
   },
   ref: {
     type: 'Ref<ViewRef>',
-    description: 'Call setTransform or setOpacity from a frame loop without a render.',
+    description: 'Call setTransform, setOpacity, or measureInWindow(cb) on demand.',
   },
   onKeyDown: {
     type: '(event) => void',
@@ -133,6 +133,8 @@ A `View` starts as a flex column, like a React Native view: `display: 'flex'`, `
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
 
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
+
+To read window coordinates on demand (including scroll offsets and transforms, aligned with `<Modal>`), call `ref.current?.measureInWindow((x, y, width, height) => ...)`. Detached or unmounted refs call the callback with `(0, 0, 0, 0)`; a ref that was never attached does not call it.
 
 <Cards>
   <Card title="Text" href="/docs/reference/api-text" description="Show a string inside a view." />

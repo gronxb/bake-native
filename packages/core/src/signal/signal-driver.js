@@ -40,12 +40,7 @@ export { composeBakeTransformMatrix };
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
 function defaultHandlers(rec) {
-  if (
-    rec.type === 'swiftui-button' ||
-    isControlLabel(rec) ||
-    isCheckableRec(rec)
-  )
-    return EVENT_TO_MASK.click;
+  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
 }
 
@@ -606,7 +601,8 @@ export function createSignalSession(bn, opts = {}) {
           }
         } else {
           const nextProps = c.props || {};
-          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
+          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true')
+            ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
@@ -768,8 +764,9 @@ export function createSignalSession(bn, opts = {}) {
     applyBatch,
     ...direct.api,
     commitDirect: scheduler.commitDirect,
+    hasPendingChanges: scheduler.hasPendingChanges,
     scheduleDirectCommit,
-    ...createElementCommands({ bn, nodes, byKey, scheduleDirectCommit }),
+    ...createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
       if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {

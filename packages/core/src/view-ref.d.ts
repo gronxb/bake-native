@@ -1,17 +1,18 @@
 import type { Transform } from './transform.js';
 
 /**
- * What the `ref` of a `View` holds: the view's transform and opacity, set from a frame loop
- * without a render.
+ * What the `ref` of a `View`, `Text`, or `Pressable` holds: direct transform/opacity updates
+ * without a render, plus on-demand window measurement via `measureInWindow`.
  *
- *   const ball = useRef<ViewRef>(null);
- *   <View ref={ball} />
- *   ball.current?.setTransform(transform().translate(x, y));
+ *   const trigger = useRef<ViewRef>(null);
+ *   <Pressable ref={trigger} onPress={() => {
+ *     trigger.current?.measureInWindow((x, y, width, height) => { ... });
+ *   }} />
  *
- * Both write the view's inline style, as `element.style.transform = ...` does on the web. On
- * native targets the values go straight to the view: no render, no batch, no restyle and no
- * layout. A later render that changes the view's `style.transform` or `style.opacity` sets that
- * property again.
+ * `setTransform` and `setOpacity` write the inline style on web and update the native layer
+ * directly on native targets (no render, no batch, no restyle, no layout). `measureInWindow`
+ * measures the bounding box in OS window CSS px (the same coordinate space `<Modal>` uses),
+ * including scroll offsets and transforms.
  */
 export interface ViewRef {
   /** Sets the view's transform: `transform().translate(x, y).rotate(deg).scale(s)`. */
@@ -20,4 +21,10 @@ export interface ViewRef {
   setTransform(x: number, y: number): void;
   /** Sets the view's opacity, 0 ... 1. */
   setOpacity(opacity: number): void;
+  /**
+   * Measures the view's bounding box in OS window CSS px (matching `<Modal>` coordinates),
+   * including scroll offsets and transforms, and invokes `callback(x, y, width, height)`.
+   * Calls `callback(0, 0, 0, 0)` if the node is detached or unmounted.
+   */
+  measureInWindow(callback: (x: number, y: number, width: number, height: number) => void): void;
 }

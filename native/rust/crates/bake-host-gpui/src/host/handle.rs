@@ -457,6 +457,7 @@ pub(super) struct SharedHostState {
     pub(super) sockets: HashMap<u32, crate::websocket::Socket>,
     pub(super) next_stream_id: Arc<AtomicU32>,
     pub(super) prefetch: Arc<crate::prefetch::GpuiPrefetchStore>,
+    pub(super) root_window_origin: (f32, f32),
 }
 
 impl Default for SharedHostState {
@@ -499,6 +500,7 @@ impl Default for SharedHostState {
             sockets: HashMap::new(),
             next_stream_id: Arc::new(AtomicU32::new(1)),
             prefetch: Arc::new(crate::prefetch::GpuiPrefetchStore::new()),
+            root_window_origin: (0.0, 0.0),
         }
     }
 }

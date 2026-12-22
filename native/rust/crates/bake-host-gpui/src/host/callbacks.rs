@@ -148,6 +148,20 @@ pub(super) unsafe extern "C" fn gpui_wake_main(wake_ctx: *mut c_void) {
     handle.wake_worker_events();
 }
 
+pub(super) unsafe extern "C" fn gpui_root_window_origin(
+    ctx: *mut c_void,
+    out_x: *mut f32,
+    out_y: *mut f32,
+) {
+    let st = &*(ctx as *const SharedHostState);
+    if !out_x.is_null() {
+        *out_x = st.root_window_origin.0;
+    }
+    if !out_y.is_null() {
+        *out_y = st.root_window_origin.1;
+    }
+}
+
 pub(super) unsafe extern "C" fn gpui_load_chunk(
     ctx: *mut c_void,
     chunk_id: *const c_char,

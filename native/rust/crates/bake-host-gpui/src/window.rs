@@ -130,6 +130,7 @@ impl BakeGpuiView {
             WindowVisibilityObserver::attach(window, host.host_handle(), start_visible);
         host.set_modal_insets(desktop_modal_insets(show_titlebar));
         let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
+        host.set_root_window_origin(0.0, titlebar_offset);
         let host_handle = host.host_handle();
         let open_select_key = Arc::new(AtomicU64::new(0));
         let win_a11y_bridge = WinA11yBridge::attach(

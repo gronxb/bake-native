@@ -185,4 +185,23 @@ class BakeHostLogicTest {
         assertTrue(isPreventDefaultFlagged(3))
         assertFalse(isPreventDefaultFlagged(1))
     }
+
+    @Test
+    fun computeRootWindowOriginDpCountsStatusBarOnceAcrossWindowModes() {
+        // Edge-to-edge full-screen root behind status bar: page starts at decorView origin (0, 0).
+        val edgeToEdge = computeRootWindowOriginDp(0, 0, 0, 0, 2.5f)
+        assertEquals(0f, edgeToEdge[0], 0.001f)
+        assertEquals(0f, edgeToEdge[1], 0.001f)
+
+        // Non-edge-to-edge Brownfield root below 24dp status bar (60px) + 56dp toolbar (140px) at 2.5x:
+        // decorView is at screen (0, 0), pageScrollView is at screen (0, 200) -> 80dp (status bar counted once).
+        val nonEdge = computeRootWindowOriginDp(0, 200, 0, 0, 2.5f)
+        assertEquals(0f, nonEdge[0], 0.001f)
+        assertEquals(80f, nonEdge[1], 0.001f)
+
+        // Split-screen bottom Activity starting at screen y=1000px with 56dp (140px) toolbar above root:
+        val splitScreen = computeRootWindowOriginDp(20, 1140, 0, 1000, 2.5f)
+        assertEquals(8f, splitScreen[0], 0.001f)
+        assertEquals(56f, splitScreen[1], 0.001f)
+    }
 }
