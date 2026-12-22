@@ -19,13 +19,20 @@ function pageOn(platform, ...commands) {
   const shown = [];
   let focused = null;
   let onAttr = null;
+  let next;
   const session = createSignalSession({
     ...host,
     platform,
     focus: (h) => (focused = session.byKey.get(h._key).id),
-    blur: () => (focused = null),
+    blur: (h) => (focused = session.byKey.get(h._key).id === focused ? null : focused),
     attr: (h, name, value) => (host.attr(h, name, value), onAttr?.()),
-    commit: () => (shown.push(focused), host.commit()),
+    commit: () => {
+      const focusKey = next && session.keyForId(next);
+      if (next) focused = next;
+      next = undefined;
+      shown.push(focused);
+      return { ...host.commit(), focusKey };
+    },
   });
   let onEvent = null;
   const root = { dispatchEvent: () => onEvent?.(), eventScope: (_, fn) => fn() };
@@ -42,6 +49,9 @@ function pageOn(platform, ...commands) {
       session.dispatchFromNative(root, element, null, session.keyForId(id), type, 0, '');
     },
     duringWrite: (fn) => (onAttr = fn),
+    // What the core does by itself: moves its focus at once, or in the next commit.
+    dropFocus: (id = null) => (focused = id),
+    commitFocuses: (id) => (next = id),
   };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -106,12 +116,108 @@ test('focus() on the button a tap is on, and blur() of what had focus before the
   expect(shown).toEqual([2, 1, null]);
 });
 
-test('focus() on what the host reported as focused asks for nothing', async () => {
+test('focus() on what a desktop host, or a native text field, reported as focused asks for nothing', async () => {
+  const desktop = pageOn('windows');
+  desktop.send(1, 'focus');
+  desktop.session.focus(1);
+  await settle();
+  expect(desktop.shown).toEqual([]);
+
+  const field = [
+    { op: 'create', id: 5, type: 'bake-textinput', props: {} },
+    { op: 'insert', id: 5 },
+  ];
+  const mobile = page(...field);
+  mobile.send(5, 'focus');
+  await settle();
+  mobile.session.focus(5);
+  await settle();
+  expect(mobile.shown).toEqual([5]);
+});
+
+// Only native text fields report focus on mobile. The core would know nothing of any other.
+test('focus() on what a mobile host reported as focused, other than a text field, is committed', async () => {
   const { session, shown, send } = page();
   send(1, 'focus');
   session.focus(1);
   await settle();
-  expect(shown).toEqual([]);
+  expect(shown).toEqual([1]);
+});
+
+const dialog = (...children) => [
+  { op: 'create', id: 3, type: 'View', props: {} },
+  { op: 'insert', id: 3 },
+  ...children.flatMap((id) => [
+    { op: 'create', id, type: 'View', props: { role: 'button' } },
+    { op: 'insert', id, parent: 3 },
+  ]),
+];
+
+// The core drops the focus of a node that leaves the tree (InputState::clear_node).
+for (const [name, away, back] of [
+  ['removed and inserted', [{ op: 'remove', id: 4, parent: 3 }], [{ op: 'insert', id: 4, parent: 3 }]],
+  ['removed with its parent and inserted', [{ op: 'remove', id: 3 }], [{ op: 'insert', id: 3 }]],
+  ['moved', [], [{ op: 'move', id: 4, parent: 3, before: 6 }]],
+])
+  test('focus() on the same node after it was ' + name + ' is committed', async () => {
+    const { session, shown, apply, dropFocus } = page(...dialog(6, 4));
+    session.focus(4);
+    await settle();
+    dropFocus();
+    if (away.length) apply(...away);
+    apply(...back);
+    await settle();
+    expect(shown.at(-1)).toBe(null);
+    session.focus(4);
+    await settle();
+    expect(shown.at(-1)).toBe(4);
+  });
+
+// The core keeps the focus of a node that becomes disabled or hidden, so it stays shown.
+for (const [name, command] of [
+  ['disabled', { op: 'update', id: 1, props: { role: 'button', disabled: true } }],
+  ['display: none', { op: 'update', id: 1, props: { role: 'button', style: { display: 'none' } } }],
+  ['hidden by the renderer', { op: 'visibility', id: 1, state: 'hidden' }],
+])
+  test('focus stays shown on a node that becomes ' + name, async () => {
+    const { session, shown, apply } = page();
+    session.focus(1);
+    await settle();
+    apply(command);
+    session.focus(1);
+    await settle();
+    expect(shown.at(-1)).toBe(1);
+  });
+
+// A dialog with nothing to focus takes the focus away in the core. The commit reports only a new focus.
+test('focus() and blur() after a dialog opened or closed in the core are committed', async () => {
+  const { session, shown, apply, dropFocus, commitFocuses } = page();
+  session.focus(1);
+  await settle();
+  dropFocus();
+  apply({ op: 'update', id: 2, props: { role: 'button', 'aria-label': 'open' } });
+  session.focus(1);
+  await settle();
+  expect(shown.at(-1)).toBe(1);
+
+  // Closing gives focus back to the opener, and the commit reports it.
+  commitFocuses(2);
+  apply({ op: 'update', id: 2, props: { role: 'button', 'aria-label': 'closed' } });
+  await settle();
+  const commits = shown.length;
+  session.focus(2);
+  await settle();
+  expect(shown.length).toBe(commits);
+  session.blur(2);
+  await settle();
+  expect(shown.at(-1)).toBe(null);
+
+  // The core gave the focus back while the batch was written, so the commit reports no change.
+  apply({ op: 'update', id: 2, props: { role: 'button', 'aria-label': 'again' } });
+  dropFocus(1);
+  session.blur(1);
+  await settle();
+  expect(shown.at(-1)).toBe(null);
 });
 
 test('focus() while a batch is written uses the commit of that batch', async () => {
@@ -154,4 +260,16 @@ test("focus a desktop host reports is the core's own, so it asks for nothing", a
   send(5, 'blur');
   await settle();
   expect(shown).toEqual([]);
+});
+
+test('blur() of another element does not hide the blur() of the one that has focus', async () => {
+  const { session, shown, apply } = page();
+  session.focus(1);
+  await settle();
+  apply({ op: 'update', id: 2, props: { role: 'button', 'aria-label': 'Next' } });
+  session.blur(2);
+  await settle();
+  session.blur(1);
+  await settle();
+  expect(shown.at(-1)).toBe(null);
 });

@@ -133,9 +133,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let boundRoot = null;
   let boundElementFn = null;
   let activeElementId = null;
-  // The node whose `:focus` the core shows. A press moves activeElementId alone: a touch host keeps
-  // `:focus` where it was, and a desktop host reports the focus it moves.
-  let shownFocusId = null;
+  // The node whose `:focus` the core shows, null for none, undefined when that is not known. A press
+  // moves activeElementId alone: a touch host keeps `:focus`, a desktop host reports its move.
+  let shownFocusId;
   // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
   let reportedFocusedId = null;
   // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
@@ -161,10 +161,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
-    if (focusKey != null) {
-      committedFocus = byKey.get(focusKey);
-      shownFocusId = committedFocus?.id;
-    }
+    if (focusKey != null) committedFocus = byKey.get(focusKey);
+    // A batch can remove the focused node or close its dialog. The core then drops the focus unsaid.
+    shownFocusId = focusKey != null ? committedFocus?.id : undefined;
     if (postBatchFlushPending) return;
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
@@ -204,8 +203,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const rec = nodes.get(id);
     if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
     if (activeElementId === id) activeElementId = null;
-    if (shownFocusId !== id) return;
-    shownFocusId = null;
+    if (shownFocusId === id) shownFocusId = null;
+    else if (shownFocusId !== undefined) return;
     scheduleDirectCommit();
   }
 
@@ -720,7 +719,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const replay = isTextFieldRec(targetRec) && shownFocusId !== targetRec.id;
       if (!isMobileHost()) shownFocusId = targetRec.id;
       if (replay) focusNode(targetRec.id);
-      else activeElementId = shownFocusId = targetRec.id;
+      else activeElementId = targetRec.id;
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
