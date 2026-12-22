@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { acquireWindowsHost, tryWindowsHost } from './windows-host.ts';
+import { acquireWindowsHost, tryWindowsHost, withWindowsHostLock } from './windows-host.ts';
 import { classifyLockContention, parseLockOwner, parseWindowsLockTimeoutMs, windowsRun } from './windows-policy.ts';
 
 test('windowsRun activates only for main-process Windows run invocations', () => {
@@ -222,6 +222,38 @@ test('a process that exits normally or is killed releases or yields the lock to 
     assert.equal(existsSync(file), false);
   } finally {
     killed.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('withWindowsHostLock shares the env-configured lock for ad-hoc launches and releases on error', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'windows-host-adhoc-'));
+  const file = join(dir, 'desktop.lock');
+  const env = { E2E_WINDOWS_LOCK_FILE: file, E2E_WINDOWS_LOCK_TIMEOUT_MS: '2000' };
+  try {
+    const value = await withWindowsHostLock(
+      async () => {
+        assert.equal(parseLockOwner(readFileSync(file, 'utf8'))?.pid, process.pid);
+        assert.equal(tryWindowsHost(file), undefined);
+        return 'launched';
+      },
+      { env, pollMs: 25 },
+    );
+    assert.equal(value, 'launched');
+    assert.equal(existsSync(file), false);
+
+    await assert.rejects(
+      withWindowsHostLock(
+        async () => {
+          assert.equal(existsSync(file), true);
+          throw new Error('ad-hoc host failed');
+        },
+        { env, pollMs: 25 },
+      ),
+      /ad-hoc host failed/,
+    );
+    assert.equal(existsSync(file), false);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

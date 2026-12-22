@@ -9,7 +9,6 @@ import {
   classifyLockContention,
   DEFAULT_CORRUPT_GRACE_MS,
   DEFAULT_WINDOWS_LOCK_POLL_MS,
-  DEFAULT_WINDOWS_LOCK_TIMEOUT_MS,
   formatLockOwner,
   parseLockOwner,
   parseWindowsLockTimeoutMs,
@@ -18,6 +17,8 @@ import {
   type WindowsLockOwner,
   windowsRun,
 } from './windows-policy.ts';
+
+export type { Release, WindowsLockOwner } from './windows-policy.ts';
 
 export const DEFAULT_WINDOWS_LOCK_FILE = join(tmpdir(), 'bake-native-windows-desktop.lock');
 
@@ -195,14 +196,16 @@ function describeHolder(file: string): string {
 }
 
 export interface AcquireWindowsHostOptions extends TryWindowsHostOptions {
+  env?: Env;
   file?: string;
   timeoutMs?: number;
   pollMs?: number;
 }
 
 export async function acquireWindowsHost(options: AcquireWindowsHostOptions = {}): Promise<Release> {
-  const file = options.file ?? DEFAULT_WINDOWS_LOCK_FILE;
-  const timeoutMs = options.timeoutMs ?? DEFAULT_WINDOWS_LOCK_TIMEOUT_MS;
+  const env = options.env ?? process.env;
+  const file = options.file ?? windowsLockFile(env);
+  const timeoutMs = options.timeoutMs ?? parseWindowsLockTimeoutMs(env);
   const pollMs = options.pollMs ?? DEFAULT_WINDOWS_LOCK_POLL_MS;
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -259,6 +262,22 @@ export function bindWindowsHostRelease(release: Release): Release {
   return releaseAndCleanup;
 }
 
+/**
+ * Run an ad-hoc Windows desktop host launch while holding the same cross-process desktop lock used
+ * by `pnpm e2e:windows` and `pipeline.windows.config.ts`, releasing on completion, error, or exit.
+ */
+export async function withWindowsHostLock<T>(
+  fn: () => Promise<T> | T,
+  options: AcquireWindowsHostOptions = {},
+): Promise<T> {
+  const release = bindWindowsHostRelease(await acquireWindowsHost(options));
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
 export async function prepareWindowsHost(
   env: Env = process.env,
   argv: readonly string[] = process.argv,
@@ -267,9 +286,6 @@ export async function prepareWindowsHost(
   const selected = options.selected ?? targetSelected('windows', argv);
   const platform = options.platform ?? process.platform;
   if (!windowsRun(argv, typeof process.send !== 'function', selected, platform)) return () => {};
-  const release = await acquireWindowsHost({
-    file: windowsLockFile(env),
-    timeoutMs: parseWindowsLockTimeoutMs(env),
-  });
+  const release = await acquireWindowsHost({ env });
   return bindWindowsHostRelease(release);
 }

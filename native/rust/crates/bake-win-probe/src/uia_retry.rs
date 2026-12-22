@@ -5,6 +5,10 @@
 /// `TaskDialog` HWND closed while `ElementFromHandleBuildCache` was walking its subtree).
 pub const HRESULT_RPC_E_SERVER_DIED_DNE: i32 = 0x8001_0012_u32 as i32;
 
+/// `RPC_E_DISCONNECTED` (`0x80010108`): UIA object disconnected from its client mid-walk when a
+/// child/dialog HWND tore down (observed on PR #354 Run 5).
+pub const HRESULT_RPC_E_DISCONNECTED: i32 = 0x8001_0108_u32 as i32;
+
 /// `E_FAIL` (`0x80004005`): UIA returns `E_FAIL` (e.g. `Malformed Cacheresponse pTreeStructure
 /// String`) when a child/dialog HWND tears down mid-cache-response serialization.
 pub const HRESULT_E_FAIL: i32 = 0x8000_4005_u32 as i32;
@@ -15,10 +19,12 @@ pub const MAX_UIA_TREE_ATTEMPTS: usize = 3;
 /// Maximum owner-chain hops followed when matching top-level windows owned by the main HWND.
 pub const MAX_OWNER_CHAIN_DEPTH: usize = 16;
 
-/// Only `0x80010012` (`RPC_E_SERVER_DIED_DNE`) and `0x80004005` (`E_FAIL`) qualify as transient
-/// child-HWND-close UIA errors.
+/// Only `0x80010012` (`RPC_E_SERVER_DIED_DNE`), `0x80010108` (`RPC_E_DISCONNECTED`), and
+/// `0x80004005` (`E_FAIL`) qualify as transient child-HWND-close UIA errors.
 pub fn is_transient_child_close_hresult(hresult: i32) -> bool {
-    hresult == HRESULT_RPC_E_SERVER_DIED_DNE || hresult == HRESULT_E_FAIL
+    hresult == HRESULT_RPC_E_SERVER_DIED_DNE
+        || hresult == HRESULT_RPC_E_DISCONNECTED
+        || hresult == HRESULT_E_FAIL
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,7 +41,8 @@ pub enum RetryDecision {
 ///
 /// Re-walks ONLY when all four conditions hold:
 /// 1. `main_alive` is true (`IsWindow(main_hwnd)` — if false, FAIL AT ONCE with zero retries),
-/// 2. `hresult` is specifically `0x80010012` (`RPC_E_SERVER_DIED_DNE`) or `0x80004005` (`E_FAIL`),
+/// 2. `hresult` is specifically `0x80010012` (`RPC_E_SERVER_DIED_DNE`),
+///    `0x80010108` (`RPC_E_DISCONNECTED`), or `0x80004005` (`E_FAIL`),
 /// 3. A child/dialog HWND from before the walk actually closed (`!IsWindow(failing_hwnd)`),
 /// 4. `attempt` (1-indexed) is strictly below `max_attempts`.
 pub fn decide_uia_tree_retry(
@@ -141,13 +148,13 @@ mod tests {
     const SECOND_DIALOG_HWND: usize = 0x2001;
     const HRESULT_E_ACCESSDENIED: i32 = 0x8007_0005_u32 as i32;
     const HRESULT_E_INVALIDARG: i32 = 0x8007_0057_u32 as i32;
-    const HRESULT_RPC_E_DISCONNECTED: i32 = 0x8001_0108_u32 as i32;
 
     #[test]
-    fn only_rpc_server_died_dne_and_e_fail_are_retryable_hresults() {
+    fn only_transient_child_close_hresults_are_retryable() {
         assert!(is_transient_child_close_hresult(HRESULT_RPC_E_SERVER_DIED_DNE));
+        assert!(is_transient_child_close_hresult(HRESULT_RPC_E_DISCONNECTED));
         assert!(is_transient_child_close_hresult(HRESULT_E_FAIL));
-        for other in [0, 1, HRESULT_E_ACCESSDENIED, HRESULT_E_INVALIDARG, HRESULT_RPC_E_DISCONNECTED] {
+        for other in [0, 1, HRESULT_E_ACCESSDENIED, HRESULT_E_INVALIDARG] {
             assert!(!is_transient_child_close_hresult(other), "unexpected retryable HRESULT {other:#010x}");
         }
     }
@@ -155,12 +162,17 @@ mod tests {
     #[test]
     fn retry_decision_requires_live_main_closed_child_matching_hresult_and_remaining_budget() {
         assert_eq!(decide_uia_tree_retry(HRESULT_RPC_E_SERVER_DIED_DNE, true, true, 1, 3), RetryDecision::Retry);
+        assert_eq!(decide_uia_tree_retry(HRESULT_RPC_E_DISCONNECTED, true, true, 1, 3), RetryDecision::Retry);
         assert_eq!(decide_uia_tree_retry(HRESULT_E_FAIL, true, true, 2, 3), RetryDecision::Retry);
         // Attempt budget exhausted.
         assert_eq!(decide_uia_tree_retry(HRESULT_E_FAIL, true, true, 3, 3), RetryDecision::FailFatal);
         // Main window gone always fails immediately regardless of child state or HRESULT.
         assert_eq!(
             decide_uia_tree_retry(HRESULT_RPC_E_SERVER_DIED_DNE, false, true, 1, 3),
+            RetryDecision::FailMainWindowGone
+        );
+        assert_eq!(
+            decide_uia_tree_retry(HRESULT_RPC_E_DISCONNECTED, false, true, 1, 3),
             RetryDecision::FailMainWindowGone
         );
         assert_eq!(decide_uia_tree_retry(HRESULT_E_FAIL, false, false, 1, 3), RetryDecision::FailMainWindowGone);
@@ -194,11 +206,12 @@ mod tests {
         assert!(!owner_chain_reaches(MAX_OWNER_CHAIN_DEPTH + 1, 0, |h| h.checked_sub(1)));
     }
 
-    /// Calibration (a): a child dialog HWND closes mid-walk returning `0x80010012` or `0x80004005`
-    /// while the main window stays alive -> re-walk succeeds and returns the live main window tree.
+    /// Calibration (a): a child dialog HWND closes mid-walk returning `0x80010012`, `0x80010108`,
+    /// or `0x80004005` while the main window stays alive -> re-walk succeeds and returns the live
+    /// main window tree.
     #[test]
     fn closing_dialog_calibration_rewalks_and_returns_live_tree() {
-        for hresult in [HRESULT_RPC_E_SERVER_DIED_DNE, HRESULT_E_FAIL] {
+        for hresult in [HRESULT_RPC_E_SERVER_DIED_DNE, HRESULT_RPC_E_DISCONNECTED, HRESULT_E_FAIL] {
             let dialog_alive = Cell::new(true);
             let walks = Cell::new(0usize);
             let result = walk_uia_tree_with_retry(
@@ -223,10 +236,11 @@ mod tests {
     }
 
     /// Calibration (b): the app's main window dies during the walk -> fails at once with zero
-    /// retries, even when the HRESULT is `0x80010012` or `0x80004005` and a dialog also closed.
+    /// retries, even when the HRESULT is `0x80010012`, `0x80010108`, or `0x80004005` and a dialog
+    /// also closed.
     #[test]
     fn dying_app_calibration_fails_immediately_with_zero_retries() {
-        for hresult in [HRESULT_RPC_E_SERVER_DIED_DNE, HRESULT_E_FAIL] {
+        for hresult in [HRESULT_RPC_E_SERVER_DIED_DNE, HRESULT_RPC_E_DISCONNECTED, HRESULT_E_FAIL] {
             let main_alive = Cell::new(true);
             let dialog_alive = Cell::new(true);
             let walks = Cell::new(0usize);
