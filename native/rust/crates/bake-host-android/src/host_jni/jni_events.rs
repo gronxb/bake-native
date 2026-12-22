@@ -43,6 +43,18 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetTo
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown(
+    _env: JNIEnv<'_>,
+    _thiz: JClass<'_>,
+    handle: jlong,
+    shortcut: jboolean,
+) {
+    if let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() {
+        inst.doc.note_key_down(shortcut != JNI_FALSE);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput<
     'local,
 >(

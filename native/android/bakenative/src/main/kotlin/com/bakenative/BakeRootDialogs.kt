@@ -19,6 +19,11 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        root.noteKeyDown(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }

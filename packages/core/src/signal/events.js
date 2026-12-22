@@ -171,8 +171,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let activeElementId = null;
   // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
   let reportedFocusedId = null;
-  // Like Chromium, show programmatic focus until the first pointer interaction.
-  let focusVisible = true;
   // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
@@ -222,7 +220,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
-    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
+    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
     if (moved) focusChangeListener?.(id);
   }
@@ -575,8 +573,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
     const type = String(rawType || '').toLowerCase();
-    if (type === 'keydown') focusVisible = true;
-    if (type === 'pointerdown') focusVisible = false;
     // bake_jsi_dispatch_event passes (key, type, numericPayload, extraString).
     // Normalize so both (numericPayload, extraString) and (stringPayload, numericExtra) work!
     const strPayload = typeof extra === 'string' ? extra : typeof payload === 'string' ? payload : '';
@@ -707,10 +703,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
     const basePayload =
       parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {};
-
-    // A keyboard activation has a click count of zero. A native tap can
-    // arrive as a press alone when no one listens for pointer events.
-    if (type === 'press') focusVisible = basePayload.detail === 0;
 
     // Media events: update HTMLMediaElement state before invoking listeners
     const activeMediaApi = mediaApiArg || boundMediaApi;

@@ -4,6 +4,7 @@
 use bake_css::ElementState;
 
 use crate::doc::has_fixed_cb_ancestor;
+use crate::focus_visible::{FocusCause, TouchPress};
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
 use crate::style::{Frame, Transform2D};
@@ -45,6 +46,8 @@ pub struct InputState {
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
+    pub(crate) cause: FocusCause,
+    pub(crate) touch_press: Option<TouchPress>,
     pub pointer_capture: *mut Node,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
 }
@@ -89,10 +92,7 @@ impl InputState {
                 .without(ElementState::FOCUS_VISIBLE);
             mark_dirty(prev, DIRTY_STYLE);
         }
-        let is_text_input = !target.is_null()
-            && (*target).kind == crate::tags::Tag::TextInput
-            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
-        let effective_visible = visible || is_text_input;
+        let effective_visible = visible || is_text_entry(target);
         self.focused = target;
         self.focus_visible = effective_visible;
         if !target.is_null() {
@@ -132,6 +132,13 @@ impl InputState {
             set_ancestor_flag(target, ElementState::ACTIVE);
         }
     }
+}
+
+/// A field that takes typing, which shows focus however it got it.
+pub(crate) unsafe fn is_text_entry(node: *const Node) -> bool {
+    !node.is_null()
+        && (*node).kind == Tag::TextInput
+        && (*node).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL
 }
 
 unsafe fn set_ancestor_flag(mut node: *mut Node, flag: ElementState) {
@@ -648,6 +655,7 @@ pub unsafe fn move_focus_next(
         }
     };
     input.set_focus(next, true);
+    input.cause.navigate();
     next
 }
 

@@ -38,7 +38,7 @@ pub struct JsiDocOps {
     pub transform_direct: unsafe extern "C" fn(Ctx, *mut Node, *const Transform2D) -> u8,
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
     pub set_string: unsafe extern "C" fn(Ctx, *mut Node, u8, *const u8, usize),
-    pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8, u8),
+    pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8),
     pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8),
     pub publish_background: unsafe extern "C" fn(Ctx, *mut Node),
     pub publish_custom_floats: unsafe extern "C" fn(Ctx, *mut Node),
@@ -506,7 +506,6 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
     ctx: Ctx,
     node: *mut Node,
     action: u8,
-    visible: u8,
 ) {
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
@@ -515,7 +514,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => doc.focus_node(node, visible != 0),
+        0 => doc.focus_node_from_script(node),
         1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
         _ => return,
     };
@@ -584,6 +583,14 @@ unsafe extern "C" fn clear_children<H: NativeHostConfig>(ctx: Ctx, node: *mut No
 
 unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node) {
     (*ctx.cast::<Doc<H>>()).hide_overlay(node);
+}
+
+/// A key press, reported before the page hears of it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.note_key_down(shortcut != 0);
+    }
 }
 
 #[unsafe(no_mangle)]

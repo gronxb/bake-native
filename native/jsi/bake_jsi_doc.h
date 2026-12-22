@@ -19,7 +19,7 @@ typedef struct JsiDocOps {
   uint8_t (*transform_direct)(void *, bake_node *, const bake_transform2d *);
   void (*opacity_direct)(void *, bake_node *, float);
   void (*set_string)(void *, bake_node *, uint8_t, const uint8_t *, size_t);
-  void (*focus)(void *, bake_node *, uint8_t, uint8_t);
+  void (*focus)(void *, bake_node *, uint8_t);
   void (*scroll_to)(void *, bake_node *, float, float, uint8_t);
   void (*publish_background)(void *, bake_node *);
   void (*publish_custom_floats)(void *, bake_node *);
@@ -34,6 +34,7 @@ typedef struct JsiDocHandle {
   const JsiDocOps *ops;
 } JsiDocHandle;
 
+void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
 void bake_jsi_core_bind_keyboard(void *, bake_node *, uint8_t, float, float);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);

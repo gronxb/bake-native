@@ -458,6 +458,17 @@ pub unsafe extern "C" fn bake_native_doc_set_touch_active(
     )
 }
 
+/// A hardware key went down. `shortcut`: Control, Alt or Command is held.
+///
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_note_key_down(doc: *mut NativeDoc, shortcut: u8) {
+    if let Some(doc) = doc.as_mut() {
+        doc.note_key_down(shortcut != 0);
+    }
+}
+
 /// # Safety
 /// The caller owns the live document and writable result on its thread.
 #[unsafe(no_mangle)]

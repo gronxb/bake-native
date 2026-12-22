@@ -153,7 +153,7 @@ export function createDomElement(handle, ctx) {
     },
     focus() {
       const bn = getBn();
-      if (typeof bn.focus === 'function') bn.focus(handle, false);
+      if (typeof bn.focus === 'function') bn.focus(handle);
     },
     blur() {
       const bn = getBn();

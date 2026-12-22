@@ -901,9 +901,9 @@ test('signal-driver chains __bnOnViewportChange for onLayout', () => {
   }
 });
 
-test('dialog autofocus follows the last input method across reopens', async () => {
+test('dialog autofocus leaves :focus-visible to the core across reopens', async () => {
   const focused = [];
-  const bn = { ...createMockHost(), focus: (h, visible) => focused.push([h._key, visible]) };
+  const bn = { ...createMockHost(), focus: (h, ...rest) => focused.push([h._key, ...rest]) };
   const session = createSignalSession(bn);
   const root = { dispatchEvent() {} };
   const element = (id) => ({ id });
@@ -919,7 +919,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
   );
   await Promise.resolve();
   const closeKey = session.getHandle(3)._key;
-  assert.deepEqual(focused, [[closeKey, true]]);
+  assert.deepEqual(focused, [[closeKey]]);
   for (const type of ['pointerdown', 'keydown']) {
     apply({ op: 'update', id: 2, props: modal(false) });
     await Promise.resolve();
@@ -928,7 +928,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
     session.dispatchFromNative(root, element, null, trigger, 'press', 0, type === 'keydown' ? { detail: 0 } : '');
     apply({ op: 'update', id: 2, props: modal(true) });
     await Promise.resolve();
-    assert.deepEqual(focused.at(-1), [closeKey, type === 'keydown']);
+    assert.deepEqual(focused.at(-1), [closeKey]);
   }
 });
 

@@ -128,8 +128,12 @@ impl DocCore {
         };
         if surface == 0 {
             self.overlays.cancel_outside();
-        } else if !self.overlays.entries.is_empty() {
-            self.overlays.begin_outside(hit);
+            self.cancel_touch_press();
+        } else {
+            if !self.overlays.entries.is_empty() {
+                self.overlays.begin_outside(hit);
+            }
+            self.begin_touch_press(hit);
         }
         self.apply_touch_hit(hit)
     }
@@ -153,7 +157,9 @@ impl DocCore {
         let outside = self.overlays.take_outside().filter(|&blocker| {
             crate::events::outside_at(&self.overlays, blocker, x, y)
         });
-        (self.apply_touch_hit(std::ptr::null_mut()), outside.unwrap_or_default())
+        let ring = self.finish_touch_press();
+        let active = self.apply_touch_hit(std::ptr::null_mut());
+        (ring || active, outside.unwrap_or_default())
     }
 
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
@@ -272,6 +278,12 @@ impl<H: NativeHostConfig> Doc<H> {
         let change = self.input.set_focus(node, visible);
         self.sync_host_focus();
         change
+    }
+
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
     }
 
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {

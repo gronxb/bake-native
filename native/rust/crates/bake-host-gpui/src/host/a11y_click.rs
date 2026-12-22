@@ -8,6 +8,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use bake_core::focus_visible::press_focus_target;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
@@ -86,8 +87,10 @@ impl BakeDesktopHost {
     /// `(x, y)`, with focus moved first as a click on it moves it.
     fn dispatch_click_sequence(&mut self, target: *mut Node, x: f32, y: f32) -> bool {
         let id = unsafe { u64::from((*target).layout_id) };
-        let focus = unsafe { self.nearest_focusable_ancestor(target) };
-        self.set_focus_with_events(focus, false);
+        unsafe { self.doc.note_press(target) };
+        let focus = unsafe { press_focus_target(target, &self.doc.overlays) };
+        let visible = self.doc.press_shows_focus(focus);
+        self.set_focus_with_events(focus, visible);
         let nearest = |mask: u32| unsafe {
             let Some(mut cur) = self.live_node(id) else { return std::ptr::null_mut() };
             while !cur.is_null() && ((*cur).handlers & mask) == 0 {

@@ -80,7 +80,7 @@ test('getDomElement caches per handle and delegates DOM methods, transforms, and
   const bn = {
     key: () => 7,
     attr: (h: any, k: string, v: any) => calls.push(['attr', k, v]),
-    focus: (h: any, s: boolean) => calls.push(['focus', s]),
+    focus: (h: any, ...rest: any[]) => calls.push(['focus', ...rest]),
     blur: () => calls.push(['blur']),
     scrollTo: (h: any, x: number, y: number, a: boolean) => calls.push(['scrollTo', x, y, a]),
     rect: () => ({ x: 4, y: 8, width: 120, height: 40 }),
@@ -125,6 +125,7 @@ test('getDomElement caches per handle and delegates DOM methods, transforms, and
   assert.equal(commitCount, 1);
 
   el.focus();
+  assert.deepEqual(calls.at(-1), ['focus'], 'the core decides whether it shows');
   el.blur();
   el.scrollTo({ top: 50, behavior: 'smooth' });
   assert.equal(el.scrollTop, 50);
