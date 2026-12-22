@@ -388,13 +388,9 @@ oracleProperty<boolean, unknown>({
 });
 
 const malformed: unknown[][] = [
-  [],
-  [null],
   [42],
-  ['bad', null],
   ['bad', 1],
   ['bad', '', {}],
-  ['bad', '', null],
   ...[
     null,
     [],
@@ -407,9 +403,12 @@ const malformed: unknown[][] = [
     { onPress: false },
     { onPress: null },
   ].map((button) => ['bad', '', [button]]),
-  ...[false, null, [], { cancelable: null }, { cancelable: 1 }, { onDismiss: 0 }, { onDismiss: null }].map(
-    (options) => ['bad', '', [], options],
-  ),
+  ...[false, [], { cancelable: null }, { cancelable: 1 }, { onDismiss: 0 }, { onDismiss: null }].map((options) => [
+    'bad',
+    '',
+    [],
+    options,
+  ]),
 ];
 const limits = { android: 3, macos: 3, windows: 3, ios: Infinity, web: 2 };
 const counts = Object.keys(limits).flatMap((os) => [4, 3, 2, 1, 0, 5].map((count) => ({ os, count })));
@@ -490,7 +489,7 @@ oracleProperty<{ os: string; count: number }, unknown>({
       [4, 'first'],
       [4, 'first', 4, 'last'],
     ]),
-    wrong('P5', counts.length, 'coerce missing title', [
+    wrong('P5', counts.length, 'coerce numeric title', [
       'returned',
       [''],
       'returned',

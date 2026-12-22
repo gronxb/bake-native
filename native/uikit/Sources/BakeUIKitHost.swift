@@ -83,6 +83,7 @@ final class BakeUIKitHost {
   var onLog: ((Int32, String) -> Void)?
 
   weak var rootView: UIView?
+  var dialogs: [UInt32: (id: String?, controller: UIAlertController)] = [:]
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
   var docPtr: OpaquePointer?
   var applyingPatch = false

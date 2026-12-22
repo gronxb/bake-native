@@ -283,3 +283,47 @@ fn reload_discards_pending_js_timers_and_frames_before_ids_are_reused() {
     host.boot_hermes_and_eval(b"clearInterval(setInterval(function(){}, 0)); cancelAnimationFrame(requestAnimationFrame(function(){}));", "new.js").unwrap();
     assert!(!host.has_pending_timers_or_rafs());
 }
+
+#[test]
+fn dialogs_are_fenced_by_document_and_window_lifetime() {
+    use crate::host::{DesktopModuleResult::Sync, services};
+    let mut a = BakeDesktopHost::new(320., 240., 1.);
+    let b = BakeDesktopHost::new(320., 240., 1.);
+    a.boot_hermes_and_eval(b"console.log('booted')", "test.js").unwrap();
+    assert!(a.runtime.is_some());
+    b.set_native_window(22);
+    let front = b.state.dialogs.reserve(b.native_window(), "token".into());
+    assert_eq!(
+        services::invoke(&mut a.state, 0, "BakeDialogs", "canPresentAlert", &[]),
+        Sync(Ok(JsiValue::Bool(false)))
+    );
+    assert_eq!(
+        services::invoke(&mut a.state, 1, "BakeDialogs", "showAlert", &[]),
+        Sync(Err(crate::dialogs::ERR_NO_WINDOW.to_owned()))
+    );
+    a.set_native_window(11);
+    assert_eq!(a.native_window(), 11);
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        services::invoke(&mut a.state, 0, "BakeDialogs", "canPresentAlert", &[]),
+        Sync(Ok(JsiValue::Bool(true)))
+    );
+    let one = a.state.dialogs.reserve(a.native_window(), "token".into());
+    a.set_native_window(11);
+    assert!(one.pending());
+    assert_eq!(
+        services::invoke(&mut a.state, 0, "BakeDialogs", "dismissAlert", &[JsiValue::String("token".into())]),
+        Sync(Ok(JsiValue::Null))
+    );
+    assert!(!one.pending());
+    let two = a.state.dialogs.reserve(a.native_window(), "2".into());
+    a.reset_document();
+    assert!(!two.pending());
+    let three = a.state.dialogs.reserve(a.native_window(), "3".into());
+    a.clear_native_window();
+    assert_eq!(a.native_window(), 0);
+    assert!(!three.pending());
+    assert!(front.pending());
+    drop(b);
+    assert!(!front.pending());
+}

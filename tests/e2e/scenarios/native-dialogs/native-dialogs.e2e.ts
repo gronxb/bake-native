@@ -54,19 +54,38 @@ test(
 );
 
 test(
-  'useAlert serializes only the owning root and Alert rejects ambiguous calls',
+  'useAlert serializes the owning root across sibling disposal',
   { tags: scenarioTags('native-dialogs') },
   async ({ app, browser, device, platform, screen }: Fixtures) => {
     const dialogs = await systemDialogs({ browser, device, platform, screen });
     await openScenario({ app, device, platform }, 'native-dialogs');
     const accept = (message: string) => ({ kind: 'alert', message, press: 'ok', structured: true }) as const;
-    await dialogs.answer(() => screen.getByRole('button', 'Retire screen').tap(), accept('Old screen'));
-    await expect(screen.getByText('log: E_ROOT_CONTEXT')).toBeVisible();
     await dialogs.answer(
       () => screen.getByRole('button', 'Show choices').tap(),
       accept('First choice'),
       accept('Second choice'),
     );
-    await expect(screen.getByText('log: E_ROOT_CONTEXT first second')).toBeVisible();
+    await expect(screen.getByText('log: first second')).toBeVisible();
+  },
+);
+
+test(
+  'Alert rejects ambiguous calls and teardown dismisses the open alert without firing a callback',
+  { tags: scenarioTags('native-dialogs') },
+  async ({ app, browser, device, platform, screen }: Fixtures) => {
+    const dialogs = await systemDialogs({ browser, device, platform, screen });
+    await openScenario({ app, device, platform }, 'native-dialogs');
+    await screen.getByRole('button', 'Retire screen').tap();
+    await expect(screen.getByText('Old screen')).toBeVisible();
+    await expect(screen.getByText('Old screen')).toBeHidden();
+    await expect(screen.getByText('Discarded')).toBeHidden();
+    await expect(screen.getByText('log: E_ROOT_CONTEXT disposed')).toBeVisible();
+    const accept = (message: string) => ({ kind: 'alert', message, press: 'ok', structured: true }) as const;
+    await dialogs.answer(
+      () => screen.getByRole('button', 'Show choices').tap(),
+      accept('First choice'),
+      accept('Second choice'),
+    );
+    await expect(screen.getByText('log: E_ROOT_CONTEXT disposed first second')).toBeVisible();
   },
 );

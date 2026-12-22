@@ -9,7 +9,11 @@ function optional(value, type) {
   if (value !== undefined && typeof value !== type) throw new TypeError('Expected alert field of type ' + type);
 }
 
-function request(host, title, message = '', buttons = [], options = {}) {
+function request(host, title, message, buttons, options) {
+  title ??= '';
+  message ??= '';
+  buttons ??= [];
+  options ??= {};
   if (typeof title !== 'string' || typeof message !== 'string' || !Array.isArray(buttons)) {
     throw new TypeError('Expected a string title, string message and array of buttons');
   }
@@ -39,10 +43,16 @@ function request(host, title, message = '', buttons = [], options = {}) {
     callbacks.push(onPress);
     return { text: text || 'OK', style };
   });
+  const presenter = showAlert ?? (count === 2 ? confirm : alert);
+  if (typeof presenter !== 'function' || host.canPresent?.() === false) {
+    const error = new Error('E_UNAVAILABLE: no alert presenter for this root');
+    error.code = 'E_UNAVAILABLE';
+    throw error;
+  }
   if (showAlert) {
     const payload = JSON.stringify({ title, message, buttons: choices, cancelable });
     return {
-      present: () => showAlert(payload),
+      present: () => showAlert(payload, host.dialogId),
       answer(index) {
         if (index === -1 && cancelable) onDismiss?.();
         else if (Number.isInteger(index)) callbacks[index]?.();
@@ -76,14 +86,18 @@ export function createAlertQueue(root, getHost, report) {
     api: {
       alert(...args) {
         if (!root.live) return;
-        const entry = request(getHost(root), ...args);
+        const host = getHost(root);
+        const entry = request(host, ...args);
+        entry.dismiss = host.dismiss;
         // Reading user-supplied fields can synchronously tear down the root.
         if (!root.live) return;
         if (queue.push(entry) === 1) void drain();
       },
     },
     dispose() {
+      const active = queue[0];
       queue.length = 0;
+      active?.dismiss?.();
     },
   };
 }

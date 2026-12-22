@@ -72,7 +72,8 @@ Use `useAppState()` to select the owning screen.
 Standalone starter apps set `rootView.isAppRoot = true` before loading the bundle.
 Only a [single app root](/docs/reference/built-in-apis#app-state) supports global access, including before mount.
 
-For dialogs, call [`useAlert()`](/docs/reference/api-alert#root) inside the component. Global `Alert.alert` throws `E_ROOT_CONTEXT` in an embedded screen.
+For dialogs, import [`useAlert`](/docs/reference/api-alert#root) from `@bake-native/react` or `@bake-native/octane`.
+Call `useAlert()` inside the component. Global `Alert.alert` throws `E_ROOT_CONTEXT` in an embedded screen.
 
 Android supports [up to three buttons](/docs/reference/api-alert#limits). More buttons throw `E_UNSUPPORTED` before the dialog enters the queue.
 

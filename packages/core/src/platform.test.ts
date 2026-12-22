@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Alert, AppState, BackHandler, Dimensions, Linking } from './platform.js';
-import { syncDimensions } from './platform.js';
+import { syncDimensions } from './dimensions.js';
 
 type GlobalShim = typeof globalThis & {
   __bnViewport?: { width: number; height: number; scale?: number; fontScale?: number };
@@ -8,6 +8,7 @@ type GlobalShim = typeof globalThis & {
   __bakeHostListeners?: Map<string, Set<(payload: unknown) => void>>;
   __bnModules?: {
     BakeDialogs?: {
+      canPresentAlert?: () => boolean;
       showAlert?: (payload: string) => Promise<number>;
       alert?: (msg: string) => Promise<void>;
       confirm?: (msg: string) => Promise<boolean>;
@@ -99,6 +100,22 @@ describe('Dimensions production sync', () => {
 });
 
 describe('Alert.alert', () => {
+  it('accepts null in all four positions and rejects an unavailable presenter before enqueue', async () => {
+    const showAlert = vi.fn(async (_payload: string) => 0);
+    let attached = false;
+    g.__bnModules = { BakeDialogs: { showAlert, canPresentAlert: () => attached } };
+    expect(() => Alert.alert(null, null, null, null)).toThrow(/E_UNAVAILABLE/);
+    expect(showAlert).not.toHaveBeenCalled();
+    attached = true;
+    Alert.alert(null, null, null, null);
+    await Promise.resolve();
+    Alert.alert(undefined, undefined, undefined, undefined);
+    await Promise.resolve();
+    expect(showAlert).toHaveBeenCalledTimes(2);
+    expect(showAlert.mock.calls[0]).toEqual(showAlert.mock.calls[1]);
+    expect(JSON.parse(showAlert.mock.calls[0][0])).toEqual({ title: '', message: '', buttons: [], cancelable: false });
+  });
+
   it('passes title, message, custom buttons, styles, and cancelable to native.BakeDialogs.showAlert', async () => {
     let capturedPayload = '';
     const calls: string[] = [];

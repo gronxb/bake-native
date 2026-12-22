@@ -17,7 +17,11 @@ export function App() @{
     }
     embedded.alert.alert('Old screen', '', [{ onPress: () => note('stale') }]);
     embedded.alert.alert('Discarded');
-    embedded.dispose();
+    // Give the tester time to see the live dialog. No button is pressed.
+    setTimeout(() => {
+      embedded.dispose();
+      note('disposed');
+    }, 2000);
   };
   const owned = () => {
     const sibling = mountRootLifetime();
