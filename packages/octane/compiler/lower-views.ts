@@ -32,6 +32,20 @@ const rendererSource = fileURLToPath(new URL('../src/', import.meta.url)).replac
 type ViewComponent = 'View' | 'Text';
 
 const PACKAGES = new Set(['@bake-native/octane', 'react-native']);
+const SCOPED_PRIMITIVES = new Set([
+  ...[...primitiveTags.keys()].filter((name) => name !== 'Svg'),
+  'SafeAreaView',
+  'TouchableOpacity',
+  'TouchableHighlight',
+  'ImageBackground',
+  'SectionList',
+  'Overlay',
+  'Chart',
+  'KeyboardAvoidingView',
+  'KeyboardStickyView',
+  'KeyboardAwareScrollView',
+  'KeyboardToolbar',
+]);
 const HOST: Record<ViewComponent, { native: string; web: string }> = {
   View: { native: 'bake-container', web: 'div' },
   Text: { native: 'bake-text', web: 'span' },
@@ -217,6 +231,7 @@ function analyzeViews(
   app?: Authoring & { file: string; code: string },
 ) {
   const importedTags = new Map<string, string>();
+  const importedPrimitives = new Set<string>();
 
   const svgAliases: PrimitiveUse[] = [];
   const warned = new Set<string>();
@@ -233,19 +248,20 @@ function analyzeViews(
         const tag = primitiveTags.get(sp.imported.name);
         if (tag) importedTags.set(sp.local.name, tag);
       }
+      if (SCOPED_PRIMITIVES.has(sp.imported.name)) importedPrimitives.add(sp.local.name);
       if (Object.hasOwn(HOST, sp.imported.name)) locals.set(sp.local.name, sp.imported.name as ViewComponent);
     }
   }
-  const uses: { element: any; inScope: boolean }[] = [];
+  const uses: { element: any; inScope: boolean; importedPrimitive: boolean }[] = [];
   let scoped = false;
-  const visit = (n: any, inScope = false, inSvg = false, tags = importedTags): void => {
+  const visit = (n: any, inScope = false, inSvg = false, tags = importedTags, prims = importedPrimitives): void => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) {
-      for (const c of n) visit(c, inScope, inSvg, tags);
+      for (const c of n) visit(c, inScope, inSvg, tags, prims);
       return;
     }
     if (n.type === 'ImportDeclaration') return;
-    if (tags.size && (n.params || n.type === 'BlockStatement' || n.type === 'JSXCodeBlock')) {
+    if ((tags.size || prims.size) && (n.params || n.type === 'BlockStatement' || n.type === 'JSXCodeBlock')) {
       const names: string[] = [];
       for (const param of n.params ?? []) patternNames(param, names);
       if (Array.isArray(n.body)) {
@@ -257,6 +273,10 @@ function analyzeViews(
       if (names.some((name) => tags.has(name))) {
         tags = new Map(tags);
         for (const name of names) tags.delete(name);
+      }
+      if (names.some((name) => prims.has(name))) {
+        prims = new Set(prims);
+        for (const name of names) prims.delete(name);
       }
     }
     // The name outside a tag: a value use or another binding of it. The tags stay components.
@@ -292,7 +312,7 @@ function analyzeViews(
       if (inSvg && name === 'svg-text')
         svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
-      else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope });
+      else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
     }
     for (const k in n) {
       if (k === 'parent') continue;
@@ -304,19 +324,23 @@ function analyzeViews(
       const svg =
         inSvg ||
         (k === 'children' && (name === 'svg' || tags.get(name) === 'svg' || (name === 'Svg' && !bindings.has(name))));
-      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)), svg, tags);
+      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)), svg, tags, prims);
     }
   };
   visit(program);
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
-  for (const { element, inScope } of uses) {
+  const scopedElements: any[] = [];
+  for (const { element, inScope, importedPrimitive } of uses) {
     const opening = element.openingElement;
     const name = opening.name.name;
     if (hostMarkup && /^[a-z]/.test(name)) continue;
     const imported = locals.get(name);
     const component = imported ?? (bindings.has(name) && /^[A-Z]/.test(name) ? undefined : intrinsicComponent(opening));
-    if (!component) continue;
+    if (!component) {
+      if (inScope && importedPrimitive) scopedElements.push(element);
+      continue;
+    }
     // Web Text infers a heading from aria-level. A bare span cannot do that.
     const needsTextRole =
       target === 'web' && component === 'Text' && opening.attributes.some((a: any) => a.name?.name === 'aria-level');
@@ -329,8 +353,9 @@ function analyzeViews(
         hostTag: component === 'Svg' ? 'svg' : undefined,
         scoped: inScope && /^[a-z]/.test(name),
       });
+    else if (inScope && importedPrimitive) scopedElements.push(element);
   }
-  return { hosts, aliases, omitted };
+  return { hosts, aliases, omitted, scopedElements };
 }
 
 /**
@@ -350,8 +375,8 @@ export function lowerViews(
   const path = file.replaceAll('\\', '/');
   const hostMarkup = authoring === null || path.startsWith(rendererSource);
   const app = !hostMarkup && authoring ? { ...authoring, file, code } : undefined;
-  const { hosts, aliases, omitted } = analyzeViews(parsed.program, target, hostMarkup, app);
-  if (!hosts.length && !aliases.length && !omitted.length) return null;
+  const { hosts, aliases, omitted, scopedElements } = analyzeViews(parsed.program, target, hostMarkup, app);
+  if (!hosts.length && !aliases.length && !omitted.length && !scopedElements.length) return null;
   const kind = target === 'web' ? 'web' : 'native';
   for (const { element } of aliases) {
     const opening = element.openingElement;
@@ -363,7 +388,7 @@ export function lowerViews(
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
     throw new Error(file + ':' + code.slice(0, type.start).split('\n').length + ': ' + issue.message);
   }
-  const edits = aliasEdits(aliases, code, parsed.program);
+  const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)
     edits.push([attr.start, attr.end, code.slice(attr.start, attr.end).replace(/[^\n]/g, '')]);
   for (const { element, component } of hosts) {
@@ -386,5 +411,5 @@ export function lowerViews(
   }
   let out = code;
   for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0])) out = out.slice(0, start) + text + out.slice(end);
-  return { code: out, count: hosts.length + aliases.length };
+  return { code: out, count: hosts.length + aliases.length + scopedElements.length };
 }

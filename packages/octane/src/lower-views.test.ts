@@ -276,15 +276,60 @@ test('web aliases only receive the enclosing scope and keep explicit style() cal
   assert.match(code, new RegExp(`className['"]?: "${hash} " \\+ .*props\\.cls`));
 });
 
-test('imported components in a file with a scoped <style> block are left alone', () => {
-  // Octane adds the block's scope class to a template's host elements and not to a component's
-  // `class` prop, so the rewrite would change which of the block's rules match.
-  assert.equal(
-    lower(`import { Text, View } from '@bake-native/octane';
+test('imported BakeNative primitives in a file with a scoped <style> block carry the template scope on web and native', () => {
+  const source = `import { Pressable, Text, View } from '@bake-native/octane';
 
 export function App(props) @{
   <>
-    <View class="row"><Text class="name">{props.name}</Text></View>
+    <style>
+      .page { padding: 16px; }
+      .action { background: #eee; }
+      .out { color: #333; }
+    </style>
+    <View accessibilityRole="main" class="page">
+      <Pressable class="action" onPress={props.onPress}>Generate</Pressable>
+      <Text class={props.cls}>Ready</Text>
+    </View>
+  </>
+}
+`;
+  for (const target of ['web', 'ios']) {
+    const lowered = lower(source, target);
+    assert.ok(lowered, `${target}: imported primitives inside <style> must be rewritten with style()`);
+    assert.match(lowered.code, /<View accessibilityRole="main" class=\{style\("page"\)\}>/);
+    assert.match(lowered.code, /<Pressable class=\{style\("action"\)\} onPress=\{props\.onPress\}>/);
+    assert.match(lowered.code, /<Text class=\{style\(bakeNormalizeClass\(\(props\.cls\)\)\)\}>/);
+    const compiled = compile(
+      lowered.code,
+      '/app/src/App.tsrx',
+      target === 'web'
+        ? { mode: 'client', hmr: false }
+        : {
+            mode: 'client',
+            hmr: false,
+            renderer: {
+              id: 'native',
+              target: 'universal',
+              text: 'host',
+              module: 'bake:renderer',
+              capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
+            },
+          },
+    );
+    const hash = /\.page\.(tsrx-[\da-f]+)/.exec(compiled.code)?.[1];
+    assert.ok(hash, `${target}: expected scoped CSS hash`);
+    assert.ok(compiled.code.includes(`${hash} page`), `${target}: View receives scope hash ${hash}`);
+    assert.ok(compiled.code.includes(`${hash} action`), `${target}: Pressable receives scope hash ${hash}`);
+  }
+});
+
+test('user-defined imported components in a file with a scoped <style> block are left alone', () => {
+  assert.equal(
+    lower(`import { Card } from './Card.tsrx';
+
+export function App(props) @{
+  <>
+    <Card class="row">{props.name}</Card>
     <style>
       .row { padding: 8px; }
     </style>

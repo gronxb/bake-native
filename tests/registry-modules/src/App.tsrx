@@ -230,6 +230,8 @@ export function App({ module = undefined }) @{
         background-color: #ffffff;
         color: #0f172a;
         font-size: 13px;
+        align-items: center;
+        justify-content: center;
       }
       .out {
         margin: 0;

@@ -39,12 +39,12 @@ const iconPath = (it) => (it.systemImage ? ICONS?.[it.systemImage]?.path : undef
 export function Header(props) @{
   @if (WEB) {
     @if (!props.hidden) {
-      <header style={{
+      <header class="bake-ui-header" style={{
         position: props.transparent ? 'fixed' : 'sticky', top: '0px', left: '0px', right: '0px', zIndex: 900,
         display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 16px', minHeight: '44px', boxSizing: 'border-box',
-        background: props.transparent ? 'transparent' : (props.backgroundColor ?? 'rgba(249,249,249,0.85)'),
+        background: props.transparent ? 'transparent' : props.backgroundColor,
         backdropFilter: props.transparent ? 'none' : 'blur(20px)',
-        borderBottom: props.shadowVisible === false || props.transparent ? '0' : '1px solid rgba(0,0,0,0.12)',
+        borderBottom: props.shadowVisible === false || props.transparent ? '0' : undefined,
         color: props.titleColor, fontFamily: 'system-ui, -apple-system, sans-serif',
       }}>
         @for (const it of props.leftItems ?? []; key it.id) {
