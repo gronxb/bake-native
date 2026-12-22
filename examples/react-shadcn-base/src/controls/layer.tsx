@@ -99,7 +99,9 @@ export function DrawerContent({ children }: Part) {
   return (
     <Modal visible transparent onRequestClose={() => layer.set(false)}>
       <View className="flex-1 justify-end bg-black/30">
-        <View className="w-full rounded-t-2xl bg-card p-5">{children}</View>
+        <View className="w-full rounded-t-2xl bg-card p-5 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]">
+          {children}
+        </View>
       </View>
     </Modal>
   );
@@ -114,7 +116,7 @@ export function SheetContent({ children, side = 'right' }: Part & { side?: 'left
     </View>
   );
   const className = cn(
-    'absolute inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
+    'absolute inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5 pt-[calc(env(safe-area-inset-top)+1.25rem)] pb-[calc(env(safe-area-inset-bottom)+1.25rem)]',
     side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
   );
   return (

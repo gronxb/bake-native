@@ -1,5 +1,6 @@
 import { Pressable, View } from '@bake-native/react';
 import type { ComponentProps } from 'react';
+import { cn } from 'cn';
 import { buttonVariants } from './button-variants';
 import { panel } from '../../controls/parts';
 
@@ -19,7 +20,7 @@ export function PaginationLink({
 }: ComponentProps<'button'> & { isActive?: boolean; href?: string }) {
   return (
     <Pressable
-      className={buttonVariants({ variant: isActive ? 'outline' : 'ghost', size: 'icon', className: props.className })}
+      className={cn(buttonVariants({ variant: isActive ? 'outline' : 'ghost', size: 'icon' }), props.className)}
       aria-pressed={isActive}
       aria-label={props['aria-label']}
       nativeID={props.id}

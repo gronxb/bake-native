@@ -265,8 +265,8 @@ export function App() @{
           <Badge variant="secondary">{PLANS.find((p) => p.id === plan).name}</Badge>
         </View>
 
-        <Pressable accessibilityRole="button" accessibilityLabel="Open command palette" aria-haspopup="dialog" class="flex flex-row h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onPress={() => open('command')}>
-          <svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <Pressable accessibilityRole="search" aria-haspopup="dialog" class="flex flex-row h-9 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted-foreground" onPress={() => open('command')}>
+          <svg data-testid="command-search-icon" class="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="11" cy="11" r="8" />
             <path d="m21 21-4.3-4.3" />
           </svg>
