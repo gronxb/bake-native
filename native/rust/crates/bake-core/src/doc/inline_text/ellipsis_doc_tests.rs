@@ -16,6 +16,7 @@ const CSS: &str = r#"
 .right { text-align: right; }
 .left { text-align: left; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
+.chip { display: inline-block; background-color: #dcfce7; }
 .fixed { height: 20px; }
 .spaced { letter-spacing: 3px; }
 .own { font-size: 24px; font-weight: 700; font-family: Span; }
@@ -224,5 +225,61 @@ fn block_family_list_is_built_only_for_an_ellipsis() {
         assert!((*p).paragraph.as_ref().unwrap().block_font_family.is_empty());
         let (_doc, p) = paragraph("p family clamp1", "", "wraps past the first line");
         assert_eq!((*p).paragraph.as_ref().unwrap().block_font_family, "Block, Fallback");
+    }
+}
+
+#[test]
+fn an_inline_block_the_ellipsis_hides_is_not_painted_and_keeps_its_place() {
+    unsafe {
+        // The chip is ten glyphs, 80px. Chromium keeps the rectangle of a hidden one, also the line it is on.
+        for (rtl, text, x, visible) in [
+            ("", "Hello ", 48.0, Some(98.0)),                 // 48..128: partly past the edge
+            ("", "Hello many words ", 136.0, None),           // removed completely
+            ("rtl", "שלום ", 100.0 - 40.0 - 80.0, Some(2.0)), // -20..60
+        ] {
+            let (mut doc, p) = paragraph(&format!("p nowrap {rtl}"), "", text);
+            let chip = doc.create_node(Tag::Text);
+            doc.set_class_list(chip, "chip");
+            doc.set_text(chip, "ATOMICCHIP");
+            doc.insert_node(p, chip, std::ptr::null_mut());
+            doc.commit(300., 200.);
+
+            let paint = decoded_paint(&doc, p);
+            assert!(paint.inline_boxes.is_empty(), "{text}: not painted");
+            assert_eq!(paint.inline_texts.iter().filter(|t| t.is_ellipsis).count(), 1, "{text}");
+            let state = (*p).paragraph.as_ref().unwrap();
+            assert!(state.paint.iter().all(|f| !"ATOMICCHIP".contains(f.text.as_str())), "{text}: nor is its text");
+
+            let frame = (*chip).applied.frame.unwrap();
+            assert_eq!((frame.x, frame.y, frame.h), (x, 0.0, 20.0), "{text}");
+            assert_eq!(state.child_line_count(chip), Some(1), "{text}");
+            // The part inside the paragraph still takes a click.
+            if let Some(at) = visible {
+                assert_eq!(state.hit(&*p, at, 10.0), Some(chip), "{text}");
+            } else {
+                assert_ne!(state.hit(&*p, 98.0, 10.0), Some(chip), "{text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_inline_block_is_painted_again_when_the_paragraph_gets_room() {
+    unsafe {
+        let (mut doc, p) = paragraph("p nowrap", "", "Hello ");
+        let chip = doc.create_node(Tag::Text);
+        doc.set_class_list(chip, "chip");
+        doc.set_text(chip, "ATOMICCHIP");
+        doc.insert_node(p, chip, std::ptr::null_mut());
+        for (width, painted) in [(100., 0), (200., 1), (100., 0)] {
+            doc.set_style(p, StyleKey::Width, width, UNIT_POINT);
+            doc.commit(300., 200.);
+            assert_eq!(decoded_paint(&doc, p).inline_boxes.len(), painted, "{width}");
+            // A repaint without layout keeps it.
+            doc.set_style(p, StyleKey::Color, f64::from(0xff11_2233u32), UNIT_POINT);
+            doc.set_style(chip, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+            doc.commit(300., 200.);
+            assert_eq!(decoded_paint(&doc, p).inline_boxes.len(), painted, "{width}, repainted");
+        }
     }
 }
