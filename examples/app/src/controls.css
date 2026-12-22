@@ -113,6 +113,7 @@
 }
 .sheet-action {
   flex: 1;
+  align-items: center;
 }
 .controls-value {
   margin: 0;
@@ -122,5 +123,11 @@
 }
 
 .sheet-backdrop { position: absolute; inset: 0; background-color: rgba(0, 0, 0, 0.4); }
-.rating-sheet { margin-top: auto; padding: var(--space-3); background-color: var(--panel); color: var(--text); }
+.rating-sheet {
+  position: relative;
+  margin-top: auto;
+  padding: var(--space-3);
+  background-color: var(--panel);
+  color: var(--text);
+}
 .sheet-row .slider { width: 60%; }

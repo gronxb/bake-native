@@ -241,9 +241,6 @@ body {
   background-color: var(--accent);
   color: var(--on-accent);
 }
-.btn:disabled {
-  opacity: 0.45;
-}
 .btn-quiet {
   padding: var(--space-half) var(--space-1);
   border: 1px solid transparent;
@@ -254,7 +251,9 @@ body {
   font-weight: 500;
   line-height: 20px;
 }
-.btn-quiet:disabled {
+/* Pressable exposes aria-disabled on both the web button and the native container. */
+.btn[aria-disabled="true"],
+.btn-quiet[aria-disabled="true"] {
   opacity: 0.45;
 }
 .chip {

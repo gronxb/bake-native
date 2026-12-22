@@ -57,7 +57,7 @@ export default function App() {
   }, [query, onlyUp]);
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView className="screen">
       {/* RN Header */}
       <View style={[styles.header, width > 600 && styles.headerWide]}>
         <View>
@@ -129,10 +129,6 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: '#ffffff',
-  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -181,6 +177,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   row: {
+    width: '100%',
     height: 64,
     flexDirection: 'row',
     alignItems: 'center',

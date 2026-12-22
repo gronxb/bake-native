@@ -28,6 +28,9 @@ test(
       expect(after.y).toBeLessThan(before.y - 100);
     }
     await rate.tap();
-    await expect(screen.getByRole('button', 'Done')).toBeVisible();
+    const done = screen.getByRole('button', 'Done');
+    await expect(done).toBeVisible();
+    await done.tap();
+    await expect(done).toBeHidden();
   },
 );
