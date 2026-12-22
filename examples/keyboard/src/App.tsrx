@@ -1,9 +1,8 @@
 import { Pressable, Text, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import {
-  KeyboardAwareScrollView,
+  ScrollView,
   KeyboardController,
-  KeyboardToolbar,
   useFocusedInput,
   useFocusedInputHandler,
   useKeyboardHandler,
@@ -24,9 +23,6 @@ const FIELDS = [
   { id: 'city', label: 'City' },
   { id: 'zip', label: 'Postal code', keyboardType: 'numeric' },
 ];
-
-/** px kept between the focused field and the keyboard: the toolbar (44) and a margin. */
-const BOTTOM_OFFSET = 64;
 
 /** One labelled field; its focused id goes to `register` so the App can tell which one has focus. */
 function Field(props) @{
@@ -93,7 +89,7 @@ export function App() @{
       />
       <Text class="readout" testID="kb-sent">{'Sent: ' + sent}</Text>
     </View>
-    <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClass="form">
+    <ScrollView testID="form-scroll" contentContainerClass="form">
       @for (const f of FIELDS; key f.id) {
         <Field f={f} register={register} />
       }
@@ -102,7 +98,6 @@ export function App() @{
         <TextInput multiline={true} class="input notes" onFocus={() => register('notes')} testID="field-notes" accessibilityLabel="Notes" placeholder="Notes" />
       </View>
       <Text class="hint">{'The focused field stays above the keyboard and its toolbar.'}</Text>
-    </KeyboardAwareScrollView>
-    <KeyboardToolbar content={<Text class="toolbar-label" testID="toolbar-label">{focused}</Text>} />
+    </ScrollView>
   </View>
 }
