@@ -20,6 +20,8 @@ import kotlin.math.ceil
 
 private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 private const val LETTERS = "\u05d0\u05d1\u05d2\u05d3\u05d4"
+/** Closer than this is the same drawing. Reversing "abc", the smallest change here, moves the ink 0.9 px. */
+private const val SAME_PX = 0.5
 private const val OLAM = "\u05e2\u05d5\u05dc\u05dd"
 
 /**
@@ -110,11 +112,11 @@ class BakeBidiTextTest {
         val parts = case.parts.toList()
         val actual = draw(view)
         val distance = moved(reference(view.paint, parts, case.rtl), actual)
-        assertTrue("$name '${case.text}' rtl=${case.rtl}: the ink is $distance px away", distance < 1.0)
+        assertTrue("$name '${case.text}' rtl=${case.rtl}: the ink is $distance px away", distance < SAME_PX)
         // The check sees reversed letters and digits: "LTR" for "RTL" and "021" for "120".
         val reversed = parts.map { if (isHebrew(it)) it else it.reversed() }
         val wrong = moved(reference(view.paint, reversed, case.rtl), actual)
-        assertTrue("$name '${case.text}': reversed text is only $wrong px away", wrong > 1.0)
+        assertTrue("$name '${case.text}': reversed text is only $wrong px away", wrong > SAME_PX)
     }
 
     @Test
