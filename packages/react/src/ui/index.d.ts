@@ -88,6 +88,9 @@ export interface SliderProps {
   step?: number;
   disabled?: boolean;
   testID?: string;
+  style?: Style;
+  class?: string;
+  className?: string;
 }
 export declare function Slider(props: SliderProps): ReactNode;
 

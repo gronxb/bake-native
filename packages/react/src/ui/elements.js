@@ -146,7 +146,8 @@ export function Switch(p) {
 
 function RangeSlider(p) {
   return h('bake-slider', {
-    className: 'bake-ui-range',
+    className: cls('bake-ui-range', p.className, p.class),
+    style: p.style,
     'aria-label': p.accessibilityLabel,
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
@@ -177,7 +178,8 @@ function CssSlider(p) {
   return h(
     web ? 'div' : 'bake-container',
     {
-      className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled'),
+      className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled', p.className, p.class),
+      style: p.style,
       role: 'slider',
       'aria-label': p.accessibilityLabel,
       // The value a range input has of its own: read by assistive technology, moved by its keys.

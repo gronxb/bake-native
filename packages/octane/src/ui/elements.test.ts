@@ -1,10 +1,68 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { build as viteBuild } from 'vite';
+import { compile } from 'octane/compiler';
+import { lowerViews } from '../../compiler/lower-views.ts';
+import { createTestRoot } from '../../test/host-commands.js';
 
+const uiDir = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(new URL('./elements.tsrx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
+
+async function loadSlider(target: 'web' | 'windows' | 'android') {
+  const output = await viteBuild({
+    logLevel: 'silent',
+    define: { 'import.meta.env.BAKE_TARGET': JSON.stringify(target) },
+    plugins: [
+      {
+        name: 'compile-tsrx-slider-test',
+        transform(code, id) {
+          if (!id.endsWith('.tsrx')) return null;
+          const compiled = compile(lowerViews(code, id, target)?.code ?? code, id, {
+            mode: 'client',
+            hmr: false,
+            renderer: {
+              id: 'native',
+              target: 'universal',
+              text: 'host',
+              module: 'bake:renderer',
+              capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+            },
+          });
+          return { code: compiled.code, map: null };
+        },
+      },
+    ],
+    build: {
+      write: false,
+      minify: false,
+      lib: { entry: join(uiDir, 'slider.tsrx'), formats: ['es'] },
+      rollupOptions: {
+        external: [
+          'octane',
+          'bake:renderer',
+          '@bake-native/core',
+          '@bake-native/core/host',
+          '@bake-native/core/ui.css',
+        ],
+      },
+    },
+  });
+  const chunks = Array.isArray(output) ? output : [output];
+  const [chunk] = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
+  const linked = chunk.code.replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
+    const id =
+      specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
+        ? 'octane/universal/native'
+        : specifier;
+    return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
+  });
+  return import('data:text/javascript,' + encodeURIComponent(linked));
+}
 
 test('Octane BottomSheet anchors native sheet to bottom via Modal and scrollable body', () => {
   const sheetBlock = source.slice(source.indexOf('export function BottomSheet'));
@@ -19,4 +77,78 @@ test('Octane BottomSheet anchors native sheet to bottom via Modal and scrollable
   assert.doesNotMatch(nativeCss, /\.bake-ui-sheet\s*\{[^}]*position:\s*fixed;/);
   assert.match(nativeCss, /\.bake-ui-sheet-body\s*\{[\s\S]*overflow-y:\s*auto;/);
   assert.match(nativeCss, /\.bake-ui-sheet-body\s*\{[\s\S]*env\(safe-area-inset-bottom\)/);
+});
+
+test('Octane Slider forwards style and class/className across Web, Windows, and Android without clobbering defaults', async () => {
+  // Web (CssSlider + appearance="native" <input type="range">)
+  const { Slider: WebSlider } = await loadSlider('web');
+  for (const [props, expectedTag, expectedClass, expectedStyle] of [
+    [{ value: 0.5 }, 'div', 'bake-ui-slider', undefined],
+    [
+      { value: 0.5, disabled: true, class: 'custom', className: 'extra', style: { width: '100%' } },
+      'div',
+      'bake-ui-slider bake-ui-disabled custom extra',
+      { width: '100%' },
+    ],
+    [{ appearance: 'native', value: 0.5 }, 'input', undefined, undefined],
+    [
+      { appearance: 'native', value: 0.5, class: 'custom', style: { width: '100%' } },
+      'input',
+      'custom',
+      { width: '100%' },
+    ],
+  ] as const) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(WebSlider, props);
+      const creates = commands.filter((c) => c.op === 'create');
+      const host = creates[0];
+      assert.equal(host.type, expectedTag);
+      assert.equal(host.props.class, expectedClass);
+      assert.deepEqual(host.props.style, expectedStyle);
+      if (expectedTag === 'div') {
+        assert.deepEqual(creates.find((c) => c.props.class === 'bake-ui-slider-fill')?.props.style, { width: '50%' });
+        assert.deepEqual(creates.find((c) => c.props.class === 'bake-ui-slider-thumb')?.props.style, { left: '50%' });
+      }
+    } finally {
+      root.unmount();
+    }
+  }
+
+  // Windows (CssSlider on native bake-container)
+  const { Slider: WinSlider } = await loadSlider('windows');
+  {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(WinSlider, { value: 0.25, class: 'custom', style: { width: '100%' } });
+      const creates = commands.filter((c) => c.op === 'create');
+      assert.equal(creates[0].type, 'bake-container');
+      assert.equal(creates[0].props.class, 'bake-ui-slider custom');
+      assert.deepEqual(creates[0].props.style, { width: '100%' });
+      assert.deepEqual(creates.find((c) => c.props.class === 'bake-ui-slider-fill')?.props.style, { width: '25%' });
+    } finally {
+      root.unmount();
+    }
+  }
+
+  // Android (RangeSlider on native bake-slider)
+  const { Slider: AndroidSlider } = await loadSlider('android');
+  {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(AndroidSlider, { value: 0.5, class: 'custom', className: 'extra', style: { width: '100%' } });
+      const host = commands.find((c) => c.op === 'create');
+      assert.equal(host.type, 'bake-slider');
+      assert.equal(host.props.class, 'bake-ui-range custom extra');
+      assert.deepEqual(host.props.style, { width: '100%' });
+    } finally {
+      root.unmount();
+    }
+  }
+
+  const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
+  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
+  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
+  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
 });

@@ -56,6 +56,54 @@ test('Slider exposes its label and measures web pointer coordinates without a wi
   assert.doesNotMatch(source, /\bwindow\.scrollX\b/);
 });
 
+test('Slider forwards style and class/className cleanly on Web and Native without clobbering internal classes', () => {
+  const webDefault = renderToStaticMarkup(h(Slider, { value: 0.5 }));
+  assert.match(webDefault, /^<div class="bake-ui-slider" role="slider"/);
+  assert.doesNotMatch(webDefault, /^<div[^>]*\bstyle=/);
+  assert.match(webDefault, /class="bake-ui-slider-fill" style="width:50%"/);
+  assert.match(webDefault, /class="bake-ui-slider-thumb" style="left:50%"/);
+
+  const webStyled = renderToStaticMarkup(
+    h(Slider, {
+      value: 0.5,
+      disabled: true,
+      className: 'custom-slider',
+      class: 'extra-cls',
+      style: { width: '100%', marginTop: 8 },
+    }),
+  );
+  assert.match(
+    webStyled,
+    /^<div class="bake-ui-slider bake-ui-disabled custom-slider extra-cls" style="width:100%;margin-top:8px" role="slider"/,
+  );
+  assert.match(webStyled, /class="bake-ui-slider-fill" style="width:50%"/);
+  assert.match(webStyled, /class="bake-ui-slider-thumb" style="left:50%"/);
+
+  const nativeDefault = renderToStaticMarkup(h(DirectHost.Provider, { value: true }, h(Slider, { value: 0.5 })));
+  assert.match(nativeDefault, /^<bake-slider class="bake-ui-range"/);
+  assert.doesNotMatch(nativeDefault, /\bstyle=/);
+
+  const nativeStyled = renderToStaticMarkup(
+    h(
+      DirectHost.Provider,
+      { value: true },
+      h(Slider, {
+        value: 0.5,
+        className: 'custom-slider',
+        class: 'extra-cls',
+        style: { width: '100%' },
+      }),
+    ),
+  );
+  assert.match(nativeStyled, /^<bake-slider class="bake-ui-range custom-slider extra-cls" style="width:100%"/);
+
+  const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
+  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
+  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
+  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+});
+
 test('Picker overlays its transparent menu inside the field on both native and web', () => {
   const nativeOverlay = rule('.bake-ui-picker-menu', nativeCss);
   const webOverlay = rule('select:where(.bake-ui-picker-menu)');

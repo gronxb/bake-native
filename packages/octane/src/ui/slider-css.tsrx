@@ -29,7 +29,8 @@ export function CssSlider(props) @{
     if (next !== value) props.onValueChange?.(next);
   };
   <SliderTrack
-    class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '')}
+    class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '', props.class, props.className)}
+    style={props.style}
     role="slider"
     aria-label={props.accessibilityLabel}
     aria-valuemin={min}

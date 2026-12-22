@@ -4,11 +4,17 @@ import { hostEmitIssues, swiftUiIssues, swiftUiTargetMessage, uiIssues } from '.
 import { UI_COMPONENTS, UI_SCOPE, UI_SWIFT_STYLE_KEYS } from '../src/ui-scope.ts';
 
 describe('fail-closed/ui-issues and ui-scope', () => {
-  test('Slider accepts its accessibility label and rejects undeclared accessibility props', () => {
-    const check = (prop: string) =>
-      uiIssues(`import { Slider } from '@bake-native/octane/ui'; const s = <Slider ${prop}="Volume" />;`, UI_SCOPE, 'windows');
-    assert.deepEqual(check('accessibilityLabel'), []);
-    assert.deepEqual(check('accessibilityHint').map((i) => i.id), ['ui-prop']);
+  test('Slider accepts accessibilityLabel, style, class, and className and rejects undeclared props', () => {
+    const check = (attrs: string, target = 'windows') =>
+      uiIssues(`import { Slider } from '@bake-native/octane/ui'; const s = <Slider ${attrs} />;`, UI_SCOPE, target);
+    assert.deepEqual(check('accessibilityLabel="Volume"'), []);
+    assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'web'), []);
+    assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'windows'), []);
+    assert.deepEqual(check('style={{ width: 240 }}', 'ios'), []);
+    assert.deepEqual(
+      check('accessibilityHint="Volume"').map((i) => i.id),
+      ['ui-prop'],
+    );
   });
 
   test('validates @bake-native/octane/ui imports, props, values, spreads, and SwiftUI styles', () => {

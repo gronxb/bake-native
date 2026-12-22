@@ -123,6 +123,7 @@ export function Slider(p) {
     max: p.max ?? 1,
     step: p.step,
     modifiers: [
+      ...S.styleModifiers(p.style),
       ...S.common(p, p.disabled),
       ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
     ],

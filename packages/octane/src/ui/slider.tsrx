@@ -5,10 +5,12 @@
 import { CssSlider } from './slider-css.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+const cls = (...names) => names.filter(Boolean).join(' ');
 
 function RangeSlider(props) @{
   <bake-slider
-    class="bake-ui-range"
+    class={cls('bake-ui-range', props.class, props.className)}
+    style={props.style}
     aria-label={props.accessibilityLabel}
     min={String(props.min ?? 0)}
     max={String(props.max ?? 1)}
@@ -24,6 +26,8 @@ function TrackSlider(props) @{
   @if (WEB && props.appearance === 'native') {
     <input
       type="range"
+      class={cls(props.class, props.className) || undefined}
+      style={props.style}
       aria-label={props.accessibilityLabel}
       min={props.min ?? 0}
       max={props.max ?? 1}
