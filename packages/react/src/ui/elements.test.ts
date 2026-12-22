@@ -5,13 +5,14 @@ import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
-import { Slider, Text } from './elements.js';
+import { Picker, PickerItem, Slider, Text } from './elements.js';
 
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
-const rule = (selector: string) => {
-  const at = css.indexOf(selector + ' {');
+const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
+const rule = (selector: string, source = css) => {
+  const at = source.indexOf(selector + ' {');
   assert.ok(at >= 0, `ui.css has ${selector}`);
-  return css.slice(at, css.indexOf('}', at));
+  return source.slice(at, source.indexOf('}', at));
 };
 
 test('a Text with only a fontSize gets a line that grows with it, so a Row can align its box', () => {
@@ -52,4 +53,31 @@ test('Slider exposes its label and measures web pointer coordinates without a wi
   assert.match(renderToStaticMarkup(h(Slider, { accessibilityLabel: 'Volume' })), /aria-label="Volume"/);
   const source = readFileSync(new URL('./elements.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /\bwindow\.scrollX\b/);
+});
+
+test('Picker overlays its transparent menu inside the field on both native and web', () => {
+  const nativeOverlay = rule('.bake-ui-picker-menu', nativeCss);
+  const webOverlay = rule('select:where(.bake-ui-picker-menu)');
+  for (const decl of [
+    /position:\s*absolute;/,
+    /left:\s*0;/,
+    /top:\s*0;/,
+    /width:\s*100%;/,
+    /height:\s*100%;/,
+    /margin:\s*0;/,
+    /opacity:\s*0;/,
+  ]) {
+    assert.match(nativeOverlay, decl);
+    assert.match(webOverlay, decl);
+  }
+  const html = renderToStaticMarkup(
+    h(
+      Picker,
+      { accessibilityLabel: 'Color theme', selectedValue: 'system' },
+      h(PickerItem, { label: 'System', value: 'system' }),
+      h(PickerItem, { label: 'Dark mode', value: 'dark' }),
+    ),
+  );
+  assert.equal((html.match(/class="bake-ui-picker-menu"/g) ?? []).length, 1);
+  assert.match(html, /class="bake-ui-picker-menu"[^>]*aria-label="Color theme"/);
 });
