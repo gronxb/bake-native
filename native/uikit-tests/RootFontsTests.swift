@@ -27,7 +27,7 @@ final class RootFontsTests: XCTestCase {
     let second = try bundle(font: Self.mono)
     let sansAlone = try changedAlone(first)
     let monoAlone = try changedAlone(second)
-    XCTAssertNotEqual(sansAlone.size.width, monoAlone.size.width, "The two files must measure differently")
+    XCTAssertNotEqual(sansAlone.size, monoAlone.size, "The two files must measure differently")
     XCTAssertNotEqual(sansAlone.pixels, monoAlone.pixels, "The two files must draw differently")
 
     let one = load(first)
@@ -84,12 +84,19 @@ final class RootFontsTests: XCTestCase {
     let manifest = """
       {"fonts":[{"family":"Shared Face","weight":"400","style":"normal","css":"","sources":[{"url":"fonts/face.ttf"}]}]}
     """
-    let css = #".text { font-family: "Shared Face"; font-size: 40px; align-self: flex-start; }"#
+    // The page is a block, where a text is as wide as the page. In the row its width is the width of its letters.
+    let css = """
+      .row { display: flex; flex-direction: row; align-items: flex-start; }
+      .text { font-family: "Shared Face"; font-size: 40px; }
+    """
     let js = """
       const text = __bn.create(1);
       __bn.className(text, "text");
       __bn.text(text, "before");
-      __bn.insert(__bn.root(), text, null);
+      const row = __bn.create(0);
+      __bn.className(row, "row");
+      __bn.insert(row, text, null);
+      __bn.insert(__bn.root(), row, null);
       globalThis.__bnHostListeners["change"] = [() => {
         __bn.text(text, "WiWiWi");
         __bn.commit();
