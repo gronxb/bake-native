@@ -7,6 +7,7 @@ export const tokens = values as [string, string | null, boolean][];
 export const customProperties: [unknown, string | null, boolean][] = [
   ...tokens,
   ['  ', '', false],
+  ['/* x */', '', false],
   ['"bad\nstring"', null, false],
   ['a;b', null, false],
   ['blue /* ! */', 'blue', true],
