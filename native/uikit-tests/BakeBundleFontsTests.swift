@@ -126,6 +126,27 @@ final class BakeBundleFontsTests: XCTestCase {
     XCTAssertEqual(table.liveCount, 0)
   }
 
+  /// Sets that are not shared: each one goes with its own root, and the table keeps none of them.
+  func testASetThatIsNotSharedIsFreedWithItsRoot() throws {
+    let bundle = try makeBundle(sources: ["fonts/none.ttf", "fonts/a.ttf"])
+    let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table)
+    weak var first: BakeBundleFonts?
+    weak var second: BakeBundleFonts?
+    autoreleasepool {
+      first = one.open(bundle)
+      second = two.open(bundle)
+    }
+    XCTAssertNotNil(first)
+    XCTAssertNotNil(second)
+    XCTAssertFalse(first === second)
+    autoreleasepool { one.close() }
+    XCTAssertNil(first, "root 1 is closed")
+    XCTAssertNotNil(second, "root 2 still shows the bundle")
+    autoreleasepool { two.close() }
+    XCTAssertNil(second, "root 2 is closed")
+    XCTAssertEqual(table.liveCount, 0)
+  }
+
   // MARK: - Bundles
 
   private func manifest(family: String = "Brand", sources: [String] = ["fonts/a.ttf"]) -> String {
