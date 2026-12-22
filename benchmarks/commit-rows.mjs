@@ -7,12 +7,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runChecked } from './paired-runs.mjs';
 
 export const ROWS = [
-  'text-1x',
-  'scroll-1x',
-  'text-2.625x',
-  'scroll-2.625x',
-  'text-3x',
-  'scroll-3x',
+  'idle-commit-after-text-1x',
+  'idle-commit-after-scroll-1x',
+  'idle-commit-after-text-2.625x',
+  'idle-commit-after-scroll-2.625x',
+  'idle-commit-after-text-3x',
+  'idle-commit-after-scroll-3x',
+  'text-edit-2.625x',
+  'scroll-edit-2.625x',
   'color-2.625x',
   'balance-five-words',
 ];
@@ -43,6 +45,9 @@ function main([action, path]) {
   if (action === 'names') return console.log(ROWS.join(' '));
   if (!path) throw new Error('expected build OUTPUT, run BINARY or names');
   if (action === 'build') {
+    // Checkouts must not share a build directory: cargo would take one's crates as fresh in the other.
+    for (const name of ['CARGO_TARGET_DIR', 'CARGO_BUILD_BUILD_DIR'])
+      if (!process.env[name]) throw new Error('set ' + name + ' to a directory of this checkout');
     const manifest = fileURLToPath(new URL('../native/rust/Cargo.toml', import.meta.url));
     const args = ['test', '--release', '--locked', '-p', 'bake-core', '--lib', '--no-run'];
     copyFileSync(

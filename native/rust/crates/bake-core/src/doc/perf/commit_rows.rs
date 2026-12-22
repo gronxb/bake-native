@@ -1,5 +1,6 @@
 //! Repeated rows for the #498 comparison. `benchmarks/commit-rows.mjs` builds and runs them.
-//! This file is byte-identical on both revisions. Edits and checks stay outside the clock.
+//! This file is byte-identical on both revisions. Checks stay outside the clock. So do edits,
+//! except in the `*-edit-*` rows, which time the edit and its commit together.
 use super::*;
 use bake_host::HostCall;
 
@@ -9,6 +10,10 @@ const SAMPLES: usize = 31;
 const IDLE_ROUNDS: usize = 256;
 /// 1,024 commits per sample.
 const COLOR_ROUNDS: usize = 16;
+/// 8,192 edits and commits per sample. Every round uses another value.
+const TEXT_EDIT_ROUNDS: usize = 128;
+/// 65,536 edits and commits per sample.
+const SCROLL_EDIT_ROUNDS: usize = 1024;
 const BALANCE_CALLS: usize = 512;
 const MIN_SAMPLE: Duration = Duration::from_micros(100);
 
@@ -114,28 +119,31 @@ fn report(row: &str, repetitions: usize, mut sample: impl FnMut() -> Duration) {
     eprintln!("{row}: shortest sample {:?}", samples[0]);
 }
 
-/// Every round edits all scenes, times one loop of commits over them, then checks each scene.
+/// Every round prepares all scenes, times one loop over them, then checks each scene. The loop
+/// applies `timed_edit` and commits. The closures get the number of the round, across all samples.
 fn commits(
     row: &str,
     scale: f32,
     rounds: usize,
-    edit: impl Fn(&mut Scene, bool),
-    check: impl Fn(&Scene, bool),
+    prepare: impl Fn(&mut Scene, usize),
+    timed_edit: impl Fn(&mut Scene, usize),
+    check: impl Fn(&Scene, usize),
     expected_visits: impl Fn(u64) -> bool,
 ) {
     let mut scenes: Vec<_> = (0..SCENES).map(|_| scene(scale)).collect();
-    let mut changed = false;
+    let mut round = 0;
     report(row, SCENES * rounds, || {
         let mut total = Duration::ZERO;
         for _ in 0..rounds {
-            changed = !changed;
+            round += 1;
             for scene in &mut scenes {
                 scene.doc.host.calls.clear();
-                edit(scene, changed);
+                prepare(scene, round);
             }
             let mut visited = 0_u64;
             let start = Instant::now();
             for scene in &mut scenes {
+                timed_edit(scene, round);
                 // Android sends the current scale on each commit.
                 unsafe {
                     black_box(scene.doc.set_device_scale(black_box(scale)));
@@ -146,7 +154,7 @@ fn commits(
             assert!(expected_visits(visited), "{row}: visited {visited} nodes");
             for scene in &scenes {
                 assert_eq!(scene.doc.layout_runs, scene.layouts, "{row}: a layout ran");
-                check(scene, changed);
+                check(scene, round);
             }
         }
         total
@@ -156,16 +164,18 @@ fn commits(
 #[test]
 #[ignore = "release timings, run by benchmarks/commit-rows.mjs"]
 fn rows() {
+    let untimed = |_: &mut Scene, _: usize| {};
     println!();
     for (scale, name) in [(1.0, "1x"), (2.625, "2.625x"), (3.0, "3x")] {
         // The boxes have a fixed size, so set_text writes to the host at once. What remains for
         // the clock is a commit with nothing to do.
         commits(
-            &format!("text-{name}"),
+            &format!("idle-commit-after-text-{name}"),
             scale,
             IDLE_ROUNDS,
-            |s, changed| unsafe {
-                s.doc.set_text(s.cell, if changed { "B" } else { "A" });
+            |s, round| unsafe {
+                s.doc
+                    .set_text(s.cell, if round % 2 == 1 { "B" } else { "A" });
                 assert!(
                     matches!(s.doc.host.calls[..], [HostCall::SetText { .. }]),
                     "{:?}",
@@ -173,35 +183,73 @@ fn rows() {
                 );
                 s.doc.host.calls.clear();
             },
+            untimed,
             |s, _| assert!(s.doc.host.calls.is_empty(), "{:?}", s.doc.host.calls),
             |visited| visited == 0,
         );
         // The host scrolled already. This also ends in a commit with nothing to do.
         commits(
-            &format!("scroll-{name}"),
+            &format!("idle-commit-after-scroll-{name}"),
             scale,
             IDLE_ROUNDS,
-            |s, changed| unsafe {
+            |s, round| unsafe {
                 s.doc
-                    .set_scroll_offset(s.scroll, 0.0, if changed { 8.0 } else { 0.0 })
+                    .set_scroll_offset(s.scroll, 0.0, if round % 2 == 1 { 8.0 } else { 0.0 })
             },
-            |s, changed| {
+            untimed,
+            |s, round| {
                 assert_eq!(
                     unsafe { (*s.scroll).scroll_y },
-                    if changed { 8.0 } else { 0.0 }
+                    if round % 2 == 1 { 8.0 } else { 0.0 }
                 );
                 assert!(s.doc.host.calls.is_empty(), "{:?}", s.doc.host.calls);
             },
             |visited| visited == 0,
         );
     }
+    // The whole cost of a text change in a fixed box: set_text writes to the host, then the commit.
+    let texts: Vec<_> = (0..TEXT_EDIT_ROUNDS).map(|i| format!("{i:03}")).collect();
+    commits(
+        "text-edit-2.625x",
+        2.625,
+        TEXT_EDIT_ROUNDS,
+        |_, _| {},
+        |s, round| unsafe {
+            s.doc
+                .set_text(s.cell, black_box(&texts[round % texts.len()]))
+        },
+        |s, round| {
+            let [HostCall::SetText { runs, .. }] = &s.doc.host.calls[..] else {
+                panic!("expected exactly one text call: {:?}", s.doc.host.calls);
+            };
+            assert_eq!(runs.runs[0].text, texts[round % texts.len()]);
+        },
+        |visited| visited == 0,
+    );
+    // The whole core cost of a scroll step: store the offset the host reports, then the commit.
+    let offset = |round: usize| (round % SCROLL_EDIT_ROUNDS) as f32 / 8.0;
+    commits(
+        "scroll-edit-2.625x",
+        2.625,
+        SCROLL_EDIT_ROUNDS,
+        |_, _| {},
+        |s, round| unsafe {
+            s.doc
+                .set_scroll_offset(s.scroll, 0.0, black_box(offset(round)))
+        },
+        |s, round| {
+            assert_eq!(unsafe { (*s.scroll).scroll_y }, offset(round));
+            assert!(s.doc.host.calls.is_empty(), "{:?}", s.doc.host.calls);
+        },
+        |visited| visited == 0,
+    );
     // A commit that passes `layout.set_env` on the head but needs no layout.
     commits(
         "color-2.625x",
         2.625,
         COLOR_ROUNDS,
-        |s, changed| unsafe {
-            let color = if changed {
+        |s, round| unsafe {
+            let color = if round % 2 == 1 {
                 0xff11_2233_u32
             } else {
                 0xff44_5566
@@ -213,14 +261,19 @@ fn rows() {
                 "the commit must publish the colour"
             );
         },
-        |s, changed| {
+        untimed,
+        |s, round| {
             let [HostCall::SetText { runs, .. }, HostCall::OnCommitEnd] = &s.doc.host.calls[..]
             else {
                 panic!("expected exactly one publish: {:?}", s.doc.host.calls);
             };
             assert_eq!(
                 runs.runs[0].argb,
-                if changed { 0xff11_2233 } else { 0xff44_5566 }
+                if round % 2 == 1 {
+                    0xff11_2233
+                } else {
+                    0xff44_5566
+                }
             );
         },
         |visited| visited >= SCENES as u64,
