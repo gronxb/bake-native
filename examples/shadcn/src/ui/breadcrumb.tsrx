@@ -6,7 +6,7 @@ import { cn } from '@octanejs/shadcn/cn';
 // `wrap-break-word` (overflow-wrap other than normal is not drawn on Android).
 export function Breadcrumb(props) @{
   <View accessibilityRole="navigation" accessibilityLabel="breadcrumb" class={props.class}>
-    <View accessibilityRole="list" class="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+    <View accessibilityRole="list" class="flex flex-row flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
       @for (const item of props.items.map((label, i) => ({ label, i, last: i === props.items.length - 1 })); key item.i) {
         <BreadcrumbItem item={item} onNavigate={props.onNavigate} />
       }

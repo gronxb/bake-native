@@ -40,7 +40,7 @@ export function Slider(props) @{
     aria-valuemax={max}
     aria-valuenow={value}
     aria-valuetext={props.valueText}
-    class={cn('relative flex h-5 w-full items-center select-none', props.class)}
+    class={cn('relative flex flex-row h-5 w-full items-center select-none', props.class)}
     onLayout={({ nativeEvent: { layout: e } }) => {
       box.current = { x: e.x, width: e.width };
     }}
@@ -66,6 +66,6 @@ export function Slider(props) @{
     <View class="relative h-1.5 w-full grow overflow-hidden rounded-full bg-muted">
       <View class="absolute h-full bg-primary" style={{ width: pct + '%' }} />
     </View>
-    <View class="absolute -ml-2 flex size-4 shrink-0 rounded-full border border-primary bg-white" style={{ left: pct + '%' }} />
+    <View class="absolute -ml-2 flex flex-row size-4 shrink-0 rounded-full border border-primary bg-white" style={{ left: pct + '%' }} />
   </View>
 }

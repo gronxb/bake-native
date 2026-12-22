@@ -162,6 +162,7 @@ export default function App() {
                             borderRadius: 12,
                             backgroundColor: '#007aff',
                             display: 'flex',
+                            flexDirection: 'row',
                             alignItems: 'center',
                             justifyContent: 'center',
                           }}
