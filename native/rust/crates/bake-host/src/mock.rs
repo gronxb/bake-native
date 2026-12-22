@@ -164,8 +164,13 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::ReleaseView { view });
     }
 
+    fn can_move_children(&self) -> bool {
+        true
+    }
+
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
         if let Some(state) = self.views.get_mut(&parent) {
+            state.children.retain(|&c| c != child);
             let idx = (index as usize).min(state.children.len());
             state.children.insert(idx, child);
         }

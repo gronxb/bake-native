@@ -12,6 +12,7 @@ mod computed_style;
 mod font_metrics;
 mod host_apply;
 mod host_content;
+mod child_order;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;

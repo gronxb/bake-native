@@ -324,8 +324,9 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         bake_node *before = (count >= 3 && !args[2].isNull() && !args[2].isUndefined())
                                 ? unwrapNode(rt, args[2])
                                 : nullptr;
-        if (parent && child) bake_jsi_core_insert(doc, parent, child, before);
-        return jsi::Value::undefined();
+        // An accepted insert returns undefined. A refused one returns its reason.
+        uint8_t refused = parent && child ? bake_jsi_core_insert(doc, parent, child, before) : 0;
+        return refused ? jsi::Value(static_cast<int>(refused)) : jsi::Value::undefined();
       });
 
   bind("remove", 2,

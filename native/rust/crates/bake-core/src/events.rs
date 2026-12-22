@@ -44,6 +44,8 @@ pub struct InputState {
     pub focused: *mut Node,
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
+    /// A move took the focused view out of the window for a moment. The commit focuses it again.
+    pub(crate) focus_moved: bool,
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
@@ -69,6 +71,15 @@ impl InputState {
         if self.pointer_capture == node {
             self.pointer_capture = std::ptr::null_mut();
         }
+    }
+
+    /// Whether the focused view is `node` or in it.
+    pub(crate) unsafe fn is_focus_within(&self, node: *const Node) -> bool {
+        let mut at = self.host_focused as *const Node;
+        while !at.is_null() && at != node {
+            at = (*at).parent;
+        }
+        !at.is_null()
     }
 
     pub unsafe fn set_focus(&mut self, target: *mut Node, visible: bool) -> (*mut Node, *mut Node) {

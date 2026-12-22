@@ -154,6 +154,7 @@ final class BakeUIKitHost {
   var asyncModules: [String: AsyncModuleHandler] = [:]
   var onSetScreenGroup: ((String?) -> Void)?
   weak var pendingBlur: UIView?
+  var focusMove: BakeFocusMove?
   var onKeyboardCommand: ((String, [Any]) -> Any?)?
   var onLoadChunk: ((String) -> Data?)?
   var onDrainWorkerEvents: (() -> Void)?

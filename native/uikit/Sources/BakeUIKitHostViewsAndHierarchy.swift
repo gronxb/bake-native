@@ -306,9 +306,35 @@ extension BakeUIKitHost {
       return
     }
     if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
-      return
+      guard let root = rootView as? BakeNativeRootView else { return }
+      guard root.isHoistedFixed(child, from: parent) else {
+        root.moveHoistedOverlay(child, to: index, in: parent)
+        return
+      }
+      if root.moveHoistedFixedSibling(child, to: index, in: parent) { return }
+      // The scrim itself, or a view that goes behind it: back into the page first.
+      removeChild(parent: parent, child: child)
     }
-    if child.superview !== parent {
+    if child.superview === parent {
+      // A view that stays in its superview keeps first responder, touches and animations.
+      var index = index
+      if let root = rootView as? BakeNativeRootView {
+        root.willRemoveFixedSibling(child, from: parent)
+        index = root.fixedParentInsertionIndex(index, in: parent)
+      }
+      if let box = parent as? BakeView, let count = box.plainSubviewCount {
+        box.moveSubview(child, to: min(max(0, index), count - 1))
+      } else {
+        let others = parent.subviews.lazy.filter { !($0 is BakeDecorationView) && $0 !== child }
+        if let before = others.dropFirst(max(0, index)).first {
+          parent.insertSubview(child, belowSubview: before)
+        } else {
+          parent.bringSubviewToFront(child)
+        }
+      }
+    } else {
+      // A fixed child behind the scrim is still its child for the core: forget its old index first.
+      (rootView as? BakeNativeRootView)?.willRemoveFixedSibling(child, from: parent)
       let index = (rootView as? BakeNativeRootView)?.fixedParentInsertionIndex(index, in: parent) ?? index
       child.removeFromSuperview()
       // The core's index counts children only: a background the view draws in a subview
@@ -325,6 +351,7 @@ extension BakeUIKitHost {
         }
       }
       updateStickyOwners(in: child)
+      focusMove?.resume()
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
@@ -370,6 +397,7 @@ extension BakeUIKitHost {
     }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
+    beginFocusMove(in: child)
     child.removeFromSuperview()
     updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {

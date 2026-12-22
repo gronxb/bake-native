@@ -52,7 +52,8 @@ uint8_t bake_jsi_core_set_custom_floats(JsiDocHandle, bake_node *, const float *
 void bake_jsi_core_set_attr(void *, bake_node *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
 size_t bake_jsi_core_lint_inline_style(void *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_set_handlers(void *, bake_node *, uint32_t);
-void bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
+// 0, or why nothing changed.
+uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
