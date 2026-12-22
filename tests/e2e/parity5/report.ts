@@ -6,9 +6,10 @@
 // earlier sibling did are counted as cascades, boxes that grew only because a child did are
 // marked as containing one.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DESKTOP_VS_ANDROID } from './reference-raster.ts';
+import { pruneCellArtifacts, saveSweepArtifacts } from './sweep-artifacts.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '../.e2e/parity5');
@@ -456,3 +457,19 @@ writeFileSync(
 );
 console.log(md.slice(0, 12).join('\n'));
 console.log(`\n${list.length} differences → ${relative(process.cwd(), join(root, 'summary.md'))}`);
+
+const archiveIdx = process.argv.indexOf('--archive');
+const archiveArg =
+  archiveIdx >= 0 ? process.argv[archiveIdx + 1] : process.env.PARITY5_ARCHIVE_DIR?.trim() || undefined;
+if (archiveArg) {
+  const archiveDir = resolve(archiveArg);
+  const saved = saveSweepArtifacts(root, archiveDir);
+  console.log(
+    `saved re-judgeable sweep artifacts → ${archiveDir} ` +
+      `(${saved.cells} cells, ${saved.dumpsSaved} dumps, ${saved.pngCellsSaved} PNG cells: ` +
+      `${saved.maskedPassingSaved} masked passing + ${saved.failingSaved} failing)`,
+  );
+}
+if (process.argv.includes('--prune') || process.env.PARITY5_PRUNE === '1') {
+  for (const r of reports) pruneCellArtifacts(r.dir, r);
+}

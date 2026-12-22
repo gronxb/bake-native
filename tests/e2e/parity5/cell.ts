@@ -115,6 +115,11 @@ export async function judge(c) {
     notes = [];
   const h = c.hydrated.dump,
     tree = h.tree;
+  // Always persist the native layout dump (and hydrated capture if present) up front so every cell
+  // — passing, masked, or failing — stays re-judgeable even if a later step throws.
+  if (h) writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
+  if (c.hydrated.png && existsSync(c.hydrated.png))
+    copyFileSync(c.hydrated.png, join(c.dir, `${c.platform}-hydrated.png`));
   const injectCSS = referenceCSS(c.platform, h, v.platformUI);
   if (c.hydrated.dump2) dumpFontScale(c.platform, c.hydrated.dump2);
   if (c.snapshot) dumpFontScale(c.platform, c.snapshot.dump);
@@ -182,8 +187,6 @@ export async function judge(c) {
         `text ink judged against desktop Chromium: ${wv.engine} lays out ${check.differ} element(s) otherwise (first ${check.first})`,
       );
   }
-  writeFileSync(join(c.dir, `${c.platform}.json`), JSON.stringify(h, null, 2));
-  copyFileSync(c.hydrated.png, join(c.dir, `${c.platform}-hydrated.png`));
   // Noise floor: the same native screen captured twice (400 ms apart), same classifier.
   let noise = null;
   if (c.hydrated.png2 && existsSync(c.hydrated.png2)) {

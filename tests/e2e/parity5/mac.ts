@@ -12,11 +12,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, variantOf } from './cell.ts';
 import { platformChecks } from './platform.ts';
+import { pruneCellArtifacts } from './sweep-artifacts.ts';
 import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, out, repo, scrollCells } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SIZES = { phone: [390, 844], tablet: [820, 1180], desktop: [1280, 800] };
 const argv = process.argv.slice(2);
+const prune = argv.includes('--prune') || process.env.PARITY5_PRUNE === '1';
 const only = (argv.includes('--only') ? argv[argv.indexOf('--only') + 1] : process.env.PARITY5_ONLY)
   ?.split(',')
   .filter(Boolean);
@@ -119,6 +121,7 @@ for (const c of selected) {
     }
     report.failures = failures;
     writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
+    if (prune) pruneCellArtifacts(dir, report);
   } catch (e) {
     failures.push(String(e.stderr || e.message).trim());
     writeFileSync(
