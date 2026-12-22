@@ -170,6 +170,32 @@ test('View and Text send their own style and no defaults', () => {
   root.dispose();
 });
 
+test('every Pressable stands for a <button>; a View does not, whatever its role', () => {
+  const { root, batches } = nativeRoot();
+  const onPress = () => {};
+  root.render(
+    () =>
+      h(
+        View,
+        { role: 'button' },
+        h(Pressable, { onPress }),
+        h(Pressable, { role: 'tab', onPress }),
+        h(Pressable, { role: 'checkbox', disabled: true, onPress }),
+      ),
+    {},
+  );
+  assert.deepEqual(
+    created(batches[0]).map(([, props]) => [props.role, props.type]),
+    [
+      ['button', undefined],
+      ['button', 'button'],
+      ['tab', 'button'],
+      ['checkbox', 'button'],
+    ],
+  );
+  root.dispose();
+});
+
 test('a View with a ref adds its stacking context; Pressable sends only author styles', () => {
   const { root, batches } = nativeRoot();
   root.render(

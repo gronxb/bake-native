@@ -9,6 +9,7 @@ import {
   HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_KEY,
+  HANDLER_BUTTON,
   HANDLER_LIST_BIND_ONLY,
   HANDLER_SCROLL,
   HANDLER_POINTER,
@@ -899,6 +900,38 @@ test('signal-driver chains __bnOnViewportChange for onLayout', () => {
   } finally {
     globalThis.__bnOnViewportChange = prevHook;
   }
+});
+
+test('a view that stands for a <button> says so in its handler mask, whatever its role, at no extra call', () => {
+  const attrs = [];
+  const masks = [];
+  const host = createMockHost();
+  const bn = {
+    ...host,
+    attr: (h, name, value) => (attrs.push(name), host.attr(h, name, value)),
+    handlers: (h, mask) => (masks.push(mask), host.handlers(h, mask)),
+  };
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const mask = (props, ...events) => {
+    attrs.length = masks.length = 0;
+    const commands = [
+      { op: 'create', id: 1, type: 'bake-container', props },
+      ...events.map((type, i) => ({ op: 'event', id: 1, type, listener: { id: i + 1 } })),
+      { op: 'insert', id: 1, parent: null },
+    ];
+    session.applyBatch({ commands }, root, (id) => ({ id }));
+    session.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, (id) => ({ id }));
+    assert.ok(!attrs.includes('type'));
+    assert.ok(masks.length <= 1);
+    return masks[0] ?? 0;
+  };
+  assert.equal(mask({ type: 'button', role: 'button' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ type: 'button', role: 'tab' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ type: 'button', role: 'button', 'aria-disabled': 'true' }), HANDLER_BUTTON);
+  assert.equal(mask({ role: 'button' }, 'press'), HANDLER_PRESS);
+  assert.equal(mask({}, 'press'), HANDLER_PRESS);
+  assert.equal(mask({ role: 'button' }), 0);
 });
 
 test('dialog autofocus leaves :focus-visible to the core across reopens', async () => {

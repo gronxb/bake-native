@@ -6,6 +6,7 @@ import { BAKED_MAGIC, BAKED_VERSION, HEADER_SIZE, NODE_ROW_SIZE, NO_PARENT, STYL
 import {
   HANDLER_ANIMATION,
   HANDLER_BLUR,
+  HANDLER_BUTTON,
   HANDLER_CHANGE,
   HANDLER_DISMISS,
   HANDLER_FOCUS,
@@ -107,6 +108,7 @@ const HANDLER_FLAGS = [
   [HANDLER_WHEEL, 'wheel'],
   [HANDLER_LIST_BIND_ONLY, 'list-bind-only'],
   [HANDLER_SCROLL_BOX_NONE, 'scroll-box-none'],
+  [HANDLER_BUTTON, 'button'],
 ];
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });

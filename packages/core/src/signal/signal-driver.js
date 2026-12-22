@@ -9,6 +9,7 @@ import {
   HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_LAYOUT,
+  HANDLER_BUTTON,
   HANDLER_LIST_BIND_ONLY,
   STYLE_KEY,
   TAG_ID,
@@ -28,7 +29,7 @@ import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
-import { isControlLabel } from './focus-tree.js';
+import { isControlLabel, standsForButton } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
@@ -40,13 +41,9 @@ export { composeBakeTransformMatrix };
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
 function defaultHandlers(rec) {
-  if (
-    rec.type === 'swiftui-button' ||
-    isControlLabel(rec) ||
-    isCheckableRec(rec)
-  )
-    return EVENT_TO_MASK.click;
-  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
+  const button = standsForButton(rec) ? HANDLER_BUTTON : 0;
+  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click | button;
+  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : button;
 }
 
 export function createSignalSession(bn, opts = {}) {
@@ -606,7 +603,8 @@ export function createSignalSession(bn, opts = {}) {
           }
         } else {
           const nextProps = c.props || {};
-          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
+          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true')
+            ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);

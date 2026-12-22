@@ -97,7 +97,10 @@ export function Pressable(props) @{
     }
   };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
-  if (!WEB) host.role ??= 'button';
+  if (!WEB) {
+    host.type = 'button';
+    host.role ??= 'button';
+  }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
     delete host.onClick;

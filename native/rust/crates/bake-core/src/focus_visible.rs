@@ -7,11 +7,12 @@
 //! and the second does not. A press that moves focus nowhere new, on blank space or on what
 //! already has focus, leaves the first fact alone, so a page nobody has used shows its focus.
 
-use crate::a11y::AxRole;
 use crate::doc::DocCore;
 use crate::events::{is_focusable, is_text_entry};
+use crate::layout::LayoutNodeId;
 use crate::node::Node;
 use crate::overlay::OverlayStack;
+use crate::style_keys::HANDLER_BUTTON;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FocusCause {
@@ -46,21 +47,21 @@ impl FocusCause {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TouchPress {
     before: FocusCause,
-    /// The focused node the press is not on. Compared, never read.
-    leaves: *mut Node,
+    /// The focused node the press is not on. An id, since the node can be freed during the touch.
+    leaves: Option<LayoutNodeId>,
 }
 
 /// What a press on `node` gives focus to: its nearest focusable ancestor-or-self within the modal
-/// it is in, or null.
+/// it is in, or null. As in HTML the element decides, not its role: a `<div role="button">` or one
+/// with only a click listener takes no focus.
 pub unsafe fn press_focus_target(mut node: *mut Node, overlays: &OverlayStack) -> *mut Node {
     while !node.is_null() {
         let n = &*node;
         let disabled = n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled);
         if !n.removed && !n.computed.is_hidden() && !disabled
             && (n.tab_index.is_some()
-                || ((n.control.is_some() || is_text_entry(node)) && is_focusable(node))
-                // A press handler infers an AX button but does not request pointer focus.
-                || matches!(n.a11y.role_override, Some(AxRole::Button | AxRole::Link)))
+                || n.handlers & HANDLER_BUTTON != 0
+                || ((n.control.is_some() || is_text_entry(node)) && is_focusable(node)))
         {
             return node;
         }
@@ -100,7 +101,7 @@ impl DocCore {
         self.note_press(hit);
         let focused = self.input.focused;
         let stays = press_focus_target(hit, &self.overlays) == focused;
-        let leaves = if stays { std::ptr::null_mut() } else { focused };
+        let leaves = focused.as_ref().filter(|_| !stays).map(|n| n.layout_id);
         self.input.touch_press = Some(TouchPress { before, leaves });
     }
 
@@ -117,7 +118,8 @@ impl DocCore {
     pub(crate) unsafe fn finish_touch_press(&mut self) -> bool {
         let Some(touch) = self.input.touch_press.take() else { return false };
         let focused = self.input.focused;
-        if focused.is_null() || touch.leaves != focused || !self.input.focus_visible || is_text_entry(focused) {
+        let left = !focused.is_null() && touch.leaves == Some((*focused).layout_id);
+        if !left || !self.input.focus_visible || is_text_entry(focused) {
             return false;
         }
         self.input.set_focus(focused, false);

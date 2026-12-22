@@ -218,7 +218,7 @@ mod host_tests {
             var zip = make({input}, "zip");
             var next = make({button}, "next");
             __bn.attr(next, "role", "button");
-            __bn.handlers(next, {press});
+            __bn.handlers(next, {press} | {stands_for_button});
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "focus" || type === "blur" || type === "press") console.log("ev=" + type + "@" + names[key]);
                 if (type === "press") {{ __bn.focus(zip); __bn.commit(); }}
@@ -229,6 +229,7 @@ mod host_tests {
             input = Tag::TextInput as u32,
             button = Tag::View as u32,
             press = HANDLER_PRESS,
+            stands_for_button = bake_core::style_keys::HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "focus_report.js")
             .expect("eval");
