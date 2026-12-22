@@ -7,6 +7,7 @@ import {
   createTimelineLayout,
   detectPrependDelta,
   encodeListFlags,
+  observeWebListViewport,
   usesTimelineScrollport,
   validateListProps,
   virtualFirst,
@@ -488,25 +489,11 @@ export function BakeList(props) @{
   useEffect(() => {
     if (useNativeList || useTimelineWeb) return;
     if (WEB) {
-      const node = el.current;
-      const scroller = scrollInside ? node : window;
-      const onScroll = () => {
-        if (scrollInside) {
-          top.current = 0;
-          view.current = { y: node.scrollTop, height: node.clientHeight };
-        } else {
-          top.current = node.getBoundingClientRect().top + window.scrollY;
-          view.current = { y: window.scrollY, height: window.innerHeight };
-        }
+      return observeWebListViewport(el.current, scrollInside, ({ top: nextTop, y, height }) => {
+        top.current = nextTop;
+        view.current = { y, height };
         update();
-      };
-      onScroll();
-      scroller.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('resize', onScroll);
-      return () => {
-        scroller.removeEventListener('scroll', onScroll);
-        window.removeEventListener('resize', onScroll);
-      };
+      });
     }
     if (!view.current.height) view.current.height = globalThis.__bnViewport?.height ?? 0;
     update();

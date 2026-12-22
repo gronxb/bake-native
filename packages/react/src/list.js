@@ -17,6 +17,7 @@ import {
   createTimelineLayout,
   detectPrependDelta,
   encodeListFlags,
+  observeWebListViewport,
   usesTimelineScrollport,
   validateListProps,
   virtualFirst,
@@ -603,25 +604,11 @@ function VirtualDivList({
   }, [win, count, itemHeight, overscan]);
   useLayoutEffect(() => {
     if (web) {
-      const node = el.current;
-      const scroller = port ? node : window;
-      function readViewport() {
-        if (port) {
-          top.current = 0;
-          viewport.current = { y: node.scrollTop, height: node.clientHeight };
-        } else {
-          top.current = node.getBoundingClientRect().top + window.scrollY;
-          viewport.current = { y: window.scrollY, height: window.innerHeight };
-        }
+      return observeWebListViewport(el.current, port, ({ top: nextTop, y, height }) => {
+        top.current = nextTop;
+        viewport.current = { y, height };
         update();
-      }
-      readViewport();
-      scroller.addEventListener('scroll', readViewport, { passive: true });
-      window.addEventListener('resize', readViewport);
-      return () => {
-        scroller.removeEventListener('scroll', readViewport);
-        window.removeEventListener('resize', readViewport);
-      };
+      });
     }
     // A stationary page has a viewport before it sends its first scroll event.
     if (!viewport.current.height) viewport.current.height = globalThis.__bnViewport?.height ?? 0;

@@ -33,6 +33,20 @@ export declare function browserFrame(
   width: number;
   height: number;
 };
+export declare function isScrollableOverflow(value: unknown): boolean;
+export declare function findScrollableAncestor(node: unknown): unknown;
+export declare function readWebScrollViewport(
+  node: unknown,
+  scroller: unknown,
+  win?: unknown,
+): { top: number; y: number; height: number };
+export declare function observeWebListViewport(
+  node: unknown,
+  scrollInside: boolean,
+  onChange: (viewport: { top: number; y: number; height: number }) => void,
+): () => void;
+export declare function resolveWebScreenStackHeight(node: unknown): { height: string; container: unknown } | null;
+export declare function observeWebScreenStackHeight(node: unknown, onHeight: (height: string) => void): () => void;
 export declare const VIEW_UA_DECLARATIONS: Readonly<{
   display: 'flex';
   flexDirection: 'column';
@@ -458,7 +472,9 @@ export interface WebViewProps {
   onError?: (error: { message: string }) => void;
   onMessage?: (data: string) => void;
 }
-export declare function webViewProps<T extends WebViewProps>(props: T): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
+export declare function webViewProps<T extends WebViewProps>(
+  props: T,
+): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
   sourceUrl?: string;
   onLoadEnd?: WebViewProps['onLoad'];
   onLoadError?: WebViewProps['onError'];
