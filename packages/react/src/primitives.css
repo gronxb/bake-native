@@ -21,6 +21,9 @@
   :where(.bake-image) {
     display: block; box-sizing: border-box; border-width: 0; border-style: solid; object-fit: cover;
   }
+  :where(.bake-modal) {
+    outline: none;
+  }
   :where(.bake-pressable) {
     appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
     font: inherit; color: inherit; margin: 0;

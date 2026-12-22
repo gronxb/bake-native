@@ -3,4 +3,4 @@
 "@bake-native/octane": patch
 ---
 
-Suppress the browser focus outline and default border on the full-viewport web `Modal` container.
+Suppress the default browser focus outline on the web `Modal` container via a zero-specificity `:where(.bake-modal) { outline: none; }` rule so author `border` and `outline` styles are preserved.

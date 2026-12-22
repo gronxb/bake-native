@@ -126,7 +126,7 @@
   line-height: 20px;
 }
 
-.sheet-backdrop { position: absolute; inset: 0; border: none; outline: none; background-color: rgba(0, 0, 0, 0.4); }
+.sheet-backdrop { position: absolute; inset: 0; background-color: rgba(0, 0, 0, 0.4); }
 .rating-sheet {
   position: relative;
   width: 100%;

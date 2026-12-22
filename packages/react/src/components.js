@@ -304,7 +304,7 @@ export function Modal(props) {
   if (!visible) return null;
   const tag = isNative ? 'bake-modal' : 'div';
   const hostProps = buildHostProps('Modal', modalKind, props, null, {
-    marker: !isNative && 'bake-view',
+    marker: !isNative && 'bake-view bake-modal',
     extraStyle: [{ backgroundColor: options.color }],
   });
   hostProps.style = {
@@ -334,8 +334,6 @@ export function Modal(props) {
     hostProps.ref = ref;
     hostProps.style.pointerEvents = options.passThrough ? 'none' : 'auto';
     hostProps.style.overscrollBehavior = 'contain';
-    hostProps.style.outline = 'none';
-    hostProps.style.border = 'none';
   } else {
     hostProps['data-bake-level'] = String(options.level);
     hostProps['data-bake-listen'] = onRequestClose ? 'true' : undefined;

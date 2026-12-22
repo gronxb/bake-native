@@ -914,3 +914,55 @@ test('web Switch renders an accessible checkbox role="switch" while preserving r
     }
   }
 });
+
+test('web Modal attaches bake-modal without inline outline or border and preserves author overrides', async () => {
+  const { octaneRenderer } = await import('./octane-renderer.js');
+  const createModalRoot = () => {
+    const commands = [];
+    const root = octaneRenderer.createRoot(
+      {
+        id: 'native',
+        events: { classify: (type) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+        updates: { classify: () => 'update' },
+        getPublicInstance: () => null,
+        prepareBatch: (_, batch) => ({
+          apply: () => commands.push(...batch.commands),
+          abort() {},
+        }),
+      },
+      { scheduleMicrotask: queueMicrotask },
+    );
+    return { root, commands };
+  };
+  const { Modal } = await loadPrimitives('web', 'components');
+  const plain = createModalRoot();
+  try {
+    plain.root.render(Modal, { visible: true });
+    const host = plain.commands.find((cmd) => cmd.op === 'create');
+    assert.equal(host.type, 'div');
+    assert.equal(host.props.class, 'bake-modal');
+    assert.equal(host.props.tabIndex, -1);
+    assert.equal(host.props.style.outline, undefined);
+    assert.equal(host.props.style.border, undefined);
+  } finally {
+    plain.root.unmount();
+  }
+
+  const styled = createModalRoot();
+  try {
+    styled.root.render(Modal, {
+      visible: true,
+      class: 'author-modal',
+      style: { borderWidth: 2, borderStyle: 'solid', borderColor: '#dc2626', outline: '3px dashed #2563eb' },
+    });
+    const host = styled.commands.find((cmd) => cmd.op === 'create');
+    assert.equal(host.type, 'div');
+    assert.equal(host.props.class, 'bake-modal author-modal');
+    assert.equal(host.props.style.borderWidth, 2);
+    assert.equal(host.props.style.borderStyle, 'solid');
+    assert.equal(host.props.style.borderColor, '#dc2626');
+    assert.equal(host.props.style.outline, '3px dashed #2563eb');
+  } finally {
+    styled.root.unmount();
+  }
+});
