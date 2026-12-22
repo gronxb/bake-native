@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import {
-  PLATFORM_ROLES,
   PIXEL_TOLERANCES,
   TEXT_AA,
   compareFlicker,
@@ -15,6 +14,7 @@ import {
   controlShift,
   describe,
   platformMasks,
+  platformRolesFor,
   sameGlyphBackground,
   scrollEdgeMask,
   snapEdge,
@@ -212,12 +212,12 @@ export async function judge(c) {
     for (const n of tree.nodes)
       if (n.font && n.font !== 'Geist') failures.push(`native font at ${n.path}: expected Geist, got ${n.font}`);
   }
-  const geometry = exactGeometry(tree.nodes, web.nodes, PLATFORM_ROLES);
+  const geometry = exactGeometry(tree.nodes, web.nodes, platformRolesFor(c.platform));
   if (!geometry.compared) failures.push('no comparable node geometry');
   for (const d of geometry.differences.slice(0, 6))
     failures.push(`geometry ${d.path} ${d.sel ?? ''} ${d.field}: native ${d.native}, Chromium ${d.web}`);
   const paint = paintTree(tree, scale);
-  const tr = compareTrees(paint, web, { scale, fonts: v.fonts });
+  const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
@@ -233,10 +233,11 @@ export async function judge(c) {
     );
     if (!hydratedShift.ok && hydratedShift.reason) failures.push(hydratedShift.reason);
   }
-  const masks = platformMasks(judged, [
-    ...scrollEdgeMask(h, web.scroll, width, c.platform),
-    ...(hydratedShift?.masks ?? []),
-  ]);
+  const masks = platformMasks(
+    judged,
+    [...scrollEdgeMask(h, web.scroll, width, c.platform), ...(hydratedShift?.masks ?? [])],
+    c.platform,
+  );
   // Glyph anti-aliasing is the only pixel allowance (TEXT_AA): per text node, judged against the
   // same Chromium page without glyphs.
   const textCfg = TEXT_AA[c.platform] ?? null;
@@ -256,7 +257,7 @@ export async function judge(c) {
       paint,
       web,
       textCfg,
-      { byPlatformControl },
+      { byPlatformControl, platform: c.platform },
     );
     placed = new Set(
       cross.nodes.filter((n) => n.shift && Math.abs(n.shift[0]) <= 0.5 && Math.abs(n.shift[1]) <= 1).map((n) => n.path),
@@ -275,6 +276,7 @@ export async function judge(c) {
     if (!ink?.used || !textCfg) return textCfg;
     const r = textAA(png, join(c.dir, 'webview.png'), join(c.dir, 'webview-notext.png'), scale, paint, wv, textCfg, {
       byPlatformControl,
+      platform: c.platform,
     });
     // A differently styled control can have another background under its glyphs.
     const over = new Map(
@@ -287,6 +289,7 @@ export async function judge(c) {
   const text = (png) =>
     textAA(png, join(c.dir, 'chromium.png'), join(c.dir, 'chromium-notext.png'), scale, judged, web, inkOf(png), {
       byPlatformControl,
+      platform: c.platform,
     });
   const hydratedPNG = hydratedShift?.png ?? join(c.dir, `${c.platform}-hydrated.png`);
   const px = comparePixelsAttributed(

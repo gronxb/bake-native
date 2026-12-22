@@ -14,6 +14,7 @@ import {
   PIXEL_TOLERANCES,
   PLATFORM_ROLES,
   platformMasks,
+  platformRolesFor,
   SCROLL_EDGE_PT,
   scrollEdgeMask,
   TEXT_AA,
@@ -819,6 +820,96 @@ test('PR B calibration 6: controlShift reports copied height and fails closed wh
     assert.equal(solidShift.copiedHeight, 6);
     assert.equal(solidShift.copiedContentPixels, w * 6);
     assert.equal(solidShift.ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR B calibration 8: header role is masked only on iOS and Android, and compared on macOS and Windows GPUI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-prb-header-role-'));
+  try {
+    assert.equal(PLATFORM_ROLES.has('header'), false);
+    assert.equal(platformRolesFor('macos').has('header'), false);
+    assert.equal(platformRolesFor('mac').has('header'), false);
+    assert.equal(platformRolesFor('windows').has('header'), false);
+    assert.equal(platformRolesFor('ios').has('header'), true);
+    assert.equal(platformRolesFor('android').has('header'), true);
+
+    const w = 128;
+    const h = 128;
+    const headerRect: [number, number, number, number] = [0, 0, w, 48];
+    const webPng = join(dir, 'web.png');
+    const brokenHeaderPng = join(dir, 'broken-header.png');
+    writeRgbPng(webPng, w, h, [248, 250, 252], [{ rect: headerRect, color: [15, 23, 42] }]);
+    // Defect inside the header bar (red stripe) while body below matches Chromium identically.
+    writeRgbPng(
+      brokenHeaderPng,
+      w,
+      h,
+      [248, 250, 252],
+      [
+        { rect: headerRect, color: [15, 23, 42] },
+        { rect: [16, 12, 64, 24], color: [220, 38, 38] },
+      ],
+    );
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'header', sel: 'header.bar', rect: headerRect, background: '#0f172aff' },
+      ],
+    };
+    const native = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'bake-header', role: 'header', rect: headerRect, background: '#dc2626ff' },
+      ],
+    };
+
+    // On macOS and Windows (GPUI chrome.rs), header is NOT masked: both pixels and paint fail.
+    for (const platform of ['macos', 'mac', 'windows']) {
+      const masks = platformMasks(native, [], platform);
+      assert.deepEqual(masks, [], `${platform} must not mask header nodes`);
+      const px = comparePixelsAttributed(
+        brokenHeaderPng,
+        webPng,
+        join(dir, `diff-${platform}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, false, `${platform} must fail on a pixel defect inside the header`);
+      assert.ok(px.diffPixels >= 64 * 24);
+      assert.ok(px.nodesHit.some((n: { path: string }) => n.path === '0/0'));
+
+      const tr = compareTrees(native, web, { platform });
+      assert.equal(tr.ok, false, `${platform} must compare header paint/geometry against Chromium`);
+      assert.ok(
+        tr.paint.some((p: { path: string; prop: string }) => p.path === '0/0' && p.prop === 'background-color'),
+      );
+    }
+
+    // On iOS and Android (OS-drawn bars), header stays masked as platform UI.
+    for (const platform of ['ios', 'android']) {
+      const masks = platformMasks(native, [], platform);
+      assert.equal(masks.length, 1, `${platform} must mask OS-drawn header bar`);
+      assert.equal(masks[0].id, 'header 0/0');
+      const px = comparePixelsAttributed(
+        brokenHeaderPng,
+        webPng,
+        join(dir, `diff-${platform}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, true, `${platform} OS-drawn header stays masked`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

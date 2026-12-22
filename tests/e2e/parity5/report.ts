@@ -41,7 +41,7 @@ if (process.argv.includes('--recompare')) {
     const native = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8')).tree;
     const web = JSON.parse(readFileSync(f('chromium.json'), 'utf8'));
     // A variant's own @font-face families (font-face) are expected faces, as in cell.ts.
-    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts });
+    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts, platform: r.platform });
     // Content a platform control moved, judged where native drew it (as cell.ts).
     const shift = (n) =>
       controlShift(
@@ -55,7 +55,7 @@ if (process.argv.includes('--recompare')) {
       );
     const hydrated = shift('hydrated');
     const judged = hydrated?.tree ?? native;
-    const masks = platformMasks(judged, hydrated?.masks ?? []);
+    const masks = platformMasks(judged, hydrated?.masks ?? [], r.platform);
     const px = comparePixelsAttributed(
       hydrated?.png ?? f(`${r.platform}-hydrated.png`),
       f('chromium.png'),

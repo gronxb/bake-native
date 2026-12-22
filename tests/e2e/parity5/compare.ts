@@ -115,14 +115,21 @@ const MIN_CONTRAST = 24;
 /** Text whose glyph colour is under this many levels from its background is judged as pixels only. */
 const LOW_CONTRAST = 2 * MIN_CONTRAST;
 
-/** Roles drawn by the platform, not by CSS: their subtree is not compared across platforms, their
- *  box is (geometry) and its pixels are masked. `nativeView`: a spec'd native view (bake-<name>,
- *  docs/design/native-views.md). */
-export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'header', 'nativeView']);
+/** Roles drawn by the OS, not by CSS/GPUI, across targets: their subtree is not compared across
+ *  platforms, their box is (geometry) and its pixels are masked. `nativeView`: a spec'd native
+ *  view (bake-<name>, docs/design/native-views.md). `'header'` is OS-drawn only on iOS and Android
+ *  (UINavigationBar / Toolbar); macOS and Windows GPUI draw the header themselves (`chrome.rs`), so
+ *  use `platformRolesFor(platform)` to include `'header'` only where the OS draws it. */
+export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'nativeView']);
+export const OS_HEADER_PLATFORMS = new Set(['ios', 'android']);
+export function platformRolesFor(platform?: string | null) {
+  const p = platform ? String(platform).toLowerCase() : '';
+  return OS_HEADER_PLATFORMS.has(p) ? new Set([...PLATFORM_ROLES, 'header']) : PLATFORM_ROLES;
+}
 /** Roles whose web descendants are inline content of one native view (text runs, SVG, labels). */
 // `flow`: an inline formatting context draws its inline elements as line fragments, so
 // they have no node of their own; its atomic inlines are nodes and are compared.
-const LEAF_ROLES = new Set(['text', 'styledButton', 'button', 'svg', 'input', 'flow', ...PLATFORM_ROLES]);
+const BASE_LEAF_ROLES = ['text', 'styledButton', 'button', 'svg', 'input', 'flow'];
 
 const parent = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const hexRGBA = (h) => [1, 3, 5, 7].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -173,6 +180,8 @@ const WEB_TAG = new Map([
   ['bake-spinner', 'span'],
   ['bake-modal', 'div'],
   ['bake-webview', 'iframe'],
+  ['bake-header', 'header'],
+  ['bake-tabbar', 'nav'],
 ]);
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
 
@@ -201,6 +210,8 @@ function sameElement(n, w) {
 export function compareTrees(native, web, o = {}) {
   const tol = o.rectTolerance ?? RECT_TOLERANCE;
   const scale = o.scale ?? native.scale;
+  const roles = platformRolesFor(o.platform ?? native?.source);
+  const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
   if (scale) {
     const snap = (r) => {
       const x = snapEdge(r[0], scale),
@@ -221,7 +232,7 @@ export function compareTrees(native, web, o = {}) {
   let compared = 0,
     cascades = 0;
   const skipUnder = (p, by) => {
-    for (let q = parent(p); q; q = parent(q)) if (PLATFORM_ROLES.has(by.get(q)?.role)) return true;
+    for (let q = parent(p); q; q = parent(q)) if (roles.has(by.get(q)?.role)) return true;
     return false;
   };
   /** The nearest earlier element sibling present on both sides. */
@@ -246,12 +257,12 @@ export function compareTrees(native, web, o = {}) {
     }
     // Platform UI is a different element on each side by design (swiftui-host vs the web's HTML
     // approximation): only its box is compared.
-    if (!sameElement(n, w) && !PLATFORM_ROLES.has(n.role)) {
+    if (!sameElement(n, w) && !roles.has(n.role)) {
       shape.push({ path: n.path, sel: w.sel, kind: 'different element', native: n.tag, web: w.tag });
       continue;
     }
     compared++;
-    const platform = PLATFORM_ROLES.has(n.role);
+    const platform = roles.has(n.role);
     // Geometry.
     const props = ['x', 'y', 'width', 'height'].filter((_, i) => Math.abs(n.rect[i] - w.rect[i]) > tol);
     if (props.length) {
@@ -362,7 +373,7 @@ export function compareTrees(native, web, o = {}) {
       p = parent(p);
       owner = p ? natBy.get(p) : null;
     }
-    if (owner && LEAF_ROLES.has(owner.role)) continue;
+    if (owner && leafRoles.has(owner.role)) continue;
     if (skipUnder(w.path, natBy)) continue;
     shape.push({ path: w.path, sel: w.sel, kind: 'missing on native', native: null, web: w.tag, webRect: w.rect });
   }
@@ -439,7 +450,7 @@ export function compareTrees(native, web, o = {}) {
     platformContent.hosts++;
     // Where the view is on screen (`rect`), else the core's frame (`layout`).
     const box = (n) => n.rect ?? n.layout ?? [0, 0, 0, 0];
-    const content = native.nodes.filter((n) => n.path.startsWith(host.path + '/') && !PLATFORM_ROLES.has(n.role));
+    const content = native.nodes.filter((n) => n.path.startsWith(host.path + '/') && !roles.has(n.role));
     const drawn = content.filter((n) => box(n)[2] > 0 && box(n)[3] > 0 && n.onScreen !== false);
     platformContent.nodes += content.length;
     platformContent.drawn += drawn.length;
@@ -505,11 +516,13 @@ export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
  *  box stays in the structure comparison (it must be where Chromium has it). */
 const nativeField = (n) => n.role === 'input';
 
-/** Masks (CSS px rects) for nodes drawn by the platform. */
-export function platformMasks(native, extra = []) {
+/** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
+ *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`. */
+export function platformMasks(native, extra = [], platform = undefined) {
+  const roles = platformRolesFor(platform ?? native?.source);
   return [
     ...native.nodes
-      .filter((n) => (PLATFORM_ROLES.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
+      .filter((n) => (roles.has(n.role) || nativeField(n)) && !coreDrawn(n) && n.rect[2] > 0 && n.rect[3] > 0)
       .map((n) => ({ id: `${n.role} ${n.path}`, rect: n.rect })),
     ...extra,
   ];
@@ -532,8 +545,9 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   const W = Math.min(A.width, B.width, G.width),
     H = Math.min(A.height, B.height, G.height);
   const natBy = new Map(native.nodes.map((n) => [n.path, n]));
+  const roles = platformRolesFor(opts.platform ?? native?.source);
   const underPlatform = (p) => {
-    for (let q = parent(p); q; q = parent(q)) if (PLATFORM_ROLES.has(natBy.get(q)?.role)) return true;
+    for (let q = parent(p); q; q = parent(q)) if (roles.has(natBy.get(q)?.role)) return true;
     return false;
   };
   // Text nodes: leaf web elements with text, drawn by a native text view (their own node, or the
@@ -673,7 +687,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   for (const k of order) claim(k, nodes[k].own);
   // What the platform draws (a native field's value, a control: platformMasks, left out of the
   // pixel layer) is no text node's ink: a field inside a <label> is not the label's glyphs.
-  for (const m of platformMasks(native)) {
+  for (const m of platformMasks(native, [], opts.platform)) {
     const [mx, my, mw, mh] = m.rect;
     const x0 = Math.max(0, Math.floor((mx - sx) * scale)),
       x1 = Math.min(W, Math.ceil((mx - sx + mw) * scale));
@@ -1549,6 +1563,18 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
           node('1', 'dialog', [0, 0, 390, 844], { role: 'sheet' }),
         ],
       }).length === 0,
+  ]);
+  checks.push([
+    'header role is masked only on iOS and Android, never on macOS or Windows GPUI',
+    !PLATFORM_ROLES.has('header') &&
+      platformMasks({ nodes: [node('0', 'bake-header', [0, 0, 390, 56], { role: 'header' })] }, [], 'macos').length ===
+        0 &&
+      platformMasks({ nodes: [node('0', 'bake-header', [0, 0, 390, 56], { role: 'header' })] }, [], 'windows')
+        .length === 0 &&
+      platformMasks({ nodes: [node('0', 'bake-header', [0, 0, 390, 56], { role: 'header' })] }, [], 'ios').length ===
+        1 &&
+      platformMasks({ nodes: [node('0', 'bake-header', [0, 0, 390, 56], { role: 'header' })] }, [], 'android')
+        .length === 1,
   ]);
   const barDump = (y, os = '26.4') => ({
     os,
