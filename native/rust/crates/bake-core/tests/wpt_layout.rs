@@ -138,6 +138,7 @@ fn load_xfails() -> BTreeSet<String> {
 fn tag_from_name(name: &str) -> Tag {
     match name {
         "div" => Tag::View,
+        "input" => Tag::TextInput,
         "span" => Tag::Text,
         _ => panic!("unsupported layout fixture tag: {name}"),
     }

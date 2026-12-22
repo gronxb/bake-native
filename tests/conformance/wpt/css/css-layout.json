@@ -4,6 +4,27 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/text-input-box-sizing",
+      "spec": "CSS Box Sizing 3 §3.3 + HTML Rendering (input)",
+      "css": "body { margin: 0 } .panel { display: flex; flex-direction: column; width: 240px } input { flex: 0 0 auto; width: 150px; height: 36px; padding: 0 10px; border: 1px solid } .border { box-sizing: border-box } .content { box-sizing: content-box; padding-block: 3px }",
+      "tree": {
+        "tag": "div",
+        "classes": ["panel"],
+        "children": [
+          { "tag": "input", "key": "default" },
+          { "tag": "input", "key": "border", "attrs": { "type": "text" }, "classes": ["border"] },
+          { "tag": "input", "key": "search", "attrs": { "type": "search" } },
+          { "tag": "input", "key": "content", "attrs": { "type": "search" }, "classes": ["content"] }
+        ]
+      },
+      "expect": {
+        "default": [0, 0, 172, 38],
+        "border": [0, 38, 150, 36],
+        "search": [0, 74, 150, 36],
+        "content": [0, 110, 172, 44]
+      }
+    },
+    {
       "id": "layout/inline-block-asymmetric-edges",
       "spec": "CSS 2.2 §10.6.1, §10.8.1",
       "css": "body { margin: 0 } .line { display: block; width: 200px; font: 16px/24px FixtureMono } .label { display: inline-block; padding: 2px 5px 4px 3px; border: 1px solid; margin: 3px 6px 5px 4px }",

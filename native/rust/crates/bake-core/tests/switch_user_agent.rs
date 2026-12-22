@@ -70,6 +70,8 @@ fn an_author_type_attribute_still_wins_over_the_switch_default() {
         doc.insert_node(doc.root, b, std::ptr::null_mut());
         doc.commit(390.0, 844.0);
         assert_eq!((*a).applied.frame.unwrap().w, 20.0);
-        assert_eq!((*b).applied.frame.unwrap().w, 70.0);
+        // The text field's 70px content has 2px padding and a 2px border on each side.
+        assert_eq!(look(b).border_widths, [2.0; 4]);
+        assert_eq!((*b).applied.frame.unwrap().w, 70.0 + 2.0 * (2.0 + 2.0));
     }
 }

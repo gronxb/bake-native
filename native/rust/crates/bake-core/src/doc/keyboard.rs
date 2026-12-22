@@ -358,7 +358,7 @@ mod tests {
                 let field = view(&mut doc, content, Tag::TextInput);
                 doc.set_attr(scroll, "style", Some("height:100%"));
                 doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
-                doc.set_attr(field, "style", Some("position:absolute;height:40px"));
+                doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
                 doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
                 let gap: f32 = 20.;
                 doc.bind_keyboard(content, SCROLL, gap + 10., 0.); // extra space is only padding
@@ -378,6 +378,7 @@ mod tests {
                 let max = 1200. - viewport;
                 let actual = (*scroll).scroll_y;
                 let rect = doc.node_rect(field);
+                assert_eq!(rect.h, 40.);
                 assert_eq!(rect.y + rect.h, bottom - actual);
                 assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
             }
@@ -403,9 +404,10 @@ mod tests {
                 doc.set_style(scroll, StyleKey::Height, 500., UNIT_POINT);
                 doc.set_style(content, StyleKey::Height, 900., UNIT_POINT);
                 doc.set_style(content, StyleKey::FlexShrink, 0., UNIT_POINT);
-                doc.set_attr(field, "style", Some("margin-top:690px;height:40px;flex-shrink:0"));
+                doc.set_attr(field, "style", Some("margin-top:690px;box-sizing:border-box;height:40px;flex-shrink:0"));
                 doc.bind_keyboard(content, SCROLL, 20., 0.);
                 doc.commit(390., 844.);
+                assert_eq!(doc.node_rect(field).h, 40.);
                 doc.focus_node(field, true);
                 doc.scroll_to(scroll, 0., 40., false);
                 doc.keyboard.observers = 2;
