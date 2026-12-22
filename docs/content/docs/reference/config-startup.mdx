@@ -77,7 +77,7 @@ export default defineConfig({
 | `entry` | Selects the component file. Omit it to use the root App component. |
 | `default` | Mark at most one screen as the default. Otherwise the first key wins. |
 | `bake` | Defaults to `true`. Set `false` to wait for JavaScript on that screen. |
-| `firstScreen` | Set `'empty'` when the screen [shows nothing at first on purpose](/docs/guides/screens#empty-on-purpose). |
+| `firstScreen` | Set `'empty'` when the screen [shows nothing at first on purpose](/docs/guides/screens#empty-on-purpose). Use `{ android: 'empty' }` for [some platforms only](#first-screen-platforms). |
 
 Use unique IDs matching `^[a-z0-9][a-z0-9_-]*$`. Use `login` here and `/login` for [routes](/docs/guides/screens).
 
@@ -89,6 +89,19 @@ npx bake build
 ```
 
 Check the native [manifest](/docs/reference/manifest#defaultscreen-defaultgroup-groups-notfound-and-screens). In the two-file example, `defaultScreen` is `login` and `screens.main.baked` is `false`.
+
+### Allow an empty screen on some platforms [#first-screen-platforms]
+
+Name each platform on which the screen starts empty:
+
+```ts title="bake.config.ts"
+screens: {
+  home: {},
+  camera: { firstScreen: { android: 'empty' } },
+},
+```
+
+Use `ios`, `android`, `mac`, or `windows`. An empty screen still fails the build on the platforms you leave out.
 
 ## First screen [#bake]
 
@@ -107,7 +120,7 @@ export default defineConfig({
 
 Use this when the root needs host data on its first render. The Octane starter enables [Strong mode](/docs/reference/config-build#compiler), so change its existing `compiler.strong` setting.
 
-For an app with one screen that starts empty on purpose, keep `bake` and set `firstScreen: 'empty'` at the top level instead.
+For an app with one screen that starts empty on purpose, keep `bake` and set `firstScreen: 'empty'` at the top level instead. The top level takes `{ android: 'empty' }` too.
 
 With `bake: false`, run `npx bake build` and check for `"frame": null` in the native manifest.
 

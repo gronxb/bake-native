@@ -126,6 +126,8 @@ route('/camera', { component: CameraScreen, firstScreen: 'empty' })
 
 `CameraView` is a [registry view](/docs/modules/views#camera-view). The build then accepts the empty screen. It fails if the screen does show something, so an outdated setting cannot stay behind.
 
+If you declare screens in `bake.config.ts`, you can allow this [on some platforms only](/docs/reference/config-startup#first-screen-platforms).
+
 ## Try the same link
 
 | Platform | How to open the thread |
