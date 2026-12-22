@@ -97,8 +97,9 @@ int c_invoke_module(void *ctx, uint32_t req_id, const char *mod, const char *met
                     const bake_jsi_value *args, bake_jsi_value *out_sync, std::string *out_err) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
   if (!r->env_c.invoke_module) {
-    *out_err = "invoke_module callback not set";
-    return -1;
+    // Installed only for a live callback. During teardown return synchronous undefined.
+    *out_sync = bake_jsi_value{};
+    return 1;
   }
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
@@ -126,8 +127,9 @@ int c_invoke_view_command(void *ctx, uint32_t req_id, double node_key, const cha
                           bake_jsi_value *out_sync, std::string *out_err) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
   if (!r->env_c.invoke_view_command) {
-    *out_err = "invoke_view_command callback not set";
-    return -1;
+    // Installed only for a live callback. During teardown return synchronous undefined.
+    *out_sync = bake_jsi_value{};
+    return 1;
   }
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
@@ -408,8 +410,16 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
   if (!rt) return;
-  // Both reload and final teardown reach here with the document and bridge still live.
-  withBridge(rt, [&](bake::JsiBridge &) {
+  // iOS and Android have already cancelled document work. Keep logging and
+  // cancellation available to effect cleanups, but never start new host work.
+  withBridge(rt, [&](bake::JsiBridge &bridge) {
+    bridge.beginTeardown();
+    rt->env_c.schedule_timeout = nullptr;
+    rt->env_c.request_raf = nullptr;
+    rt->env_c.fetch_start = nullptr;
+    rt->env_c.invoke_module = nullptr;
+    rt->env_c.invoke_view_command = nullptr;
+    rt->env_c.set_screen_group = nullptr;
     auto &js = *rt->hermes;
     auto unmount = js.global().getProperty(js, "__bakeUnmount");
     if (unmount.isObject() && unmount.getObject(js).isFunction(js)) {

@@ -326,8 +326,9 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       });
 
   bind("commit", 0,
-      [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
+      [doc = ctx.doc, closing = ctx.closing, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
           jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        if (closing && *closing) return jsi::Value::undefined();
         bake_commit_stats stats{};
         bake_node *focus = nullptr;
         bool motion = doc.ops->commit_current(doc.ctx, &stats, &focus) != 0;

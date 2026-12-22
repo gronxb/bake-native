@@ -47,6 +47,7 @@ facebook::jsi::Value valueToJsi(facebook::jsi::Runtime &rt, const bake_jsi_value
 // lambda captures required fields by value so nothing dangles after install().
 struct DomBindingsContext {
   JsiDocHandle doc{};
+  const bool *closing = nullptr;
   void *env_ctx = nullptr;
   void (*on_commit)(void *, const bake_commit_stats &) = nullptr;
   void (*root_window_origin)(void *, float *, float *) = nullptr;

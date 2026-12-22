@@ -80,6 +80,7 @@ class JsiBridge {
 public:
   JsiBridge(facebook::jsi::Runtime &rt, JsiDocHandle doc, JsiEnv env);
   ~JsiBridge();
+  void beginTeardown() { closing_ = true; }
 
   JsiBridge(const JsiBridge &) = delete;
   JsiBridge &operator=(const JsiBridge &) = delete;
@@ -143,6 +144,7 @@ private:
   facebook::jsi::Runtime &rt_;
   JsiDocHandle doc_;
   JsiEnv env_;
+  bool closing_ = false;
   bool hydration_taken_ = false;
   bool baked_index_built_ = false;
   struct ReleaseNode {
