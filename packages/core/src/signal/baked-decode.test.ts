@@ -14,6 +14,7 @@ import {
   HANDLER_SCROLL,
   HANDLER_WHEEL,
   HEADER_SIZE,
+  NODE_ROW_SIZE,
   STYLE_KEY,
   TAG_ID,
   UNIT_PERCENT,
@@ -130,6 +131,21 @@ test('a row keeps every handler bit', () => {
   assert.deepEqual([...bytes.subarray(HEADER_SIZE, HEADER_SIZE + 4)], [TAG_ID.View, 0x12, 0x03, 0x00]);
   assert.deepEqual(decodeBaked(bytes).roots[0].handlerNames, ['press', 'scroll', 'wheel', 'button']);
   assert.throws(() => encode(1 << 24), RangeError);
+});
+
+test('an older file loads with the handlers it stored', () => {
+  const bytes = readFileSync(resolve(process.cwd(), 'docs/public/studio/samples/product-detail.baked'));
+  const { header, nodes } = decodeBaked(bytes);
+  const stored = nodes.map((_, i) => {
+    const row = header.nodesOffset + i * NODE_ROW_SIZE;
+    assert.equal(bytes[row + 1], 0);
+    return bytes.readUInt16LE(row + 2);
+  });
+  assert.ok(stored.some((mask) => mask !== 0));
+  assert.deepEqual(
+    nodes.map((node) => node.handlers),
+    stored,
+  );
 });
 
 test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', () => {
