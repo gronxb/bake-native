@@ -98,10 +98,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null
     private var fontGeneration = BakeTextLines.fontGeneration
+    /** The parts of the direct line in screen order, where that is not the text's order. */
+    internal var directVisual: List<BakeVisualRun>? = null
     internal var directMeasuredWidthPx: Int = -1
         set(value) {
             field = value
-            if (value < 0) directLine = null
+            if (value < 0) {
+                directLine = null
+                directVisual = null
+            }
         }
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null

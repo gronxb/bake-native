@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Typeface
+import android.text.TextPaint
 import java.text.Bidi
 
 /** A part of one line in one font and one direction. */
@@ -57,9 +58,36 @@ internal class BakeLevels(text: String) {
     }
 }
 
+/**
+ * The width of `text[start, end)`, one line of a paragraph in the direction [rtl], with every part shaped in
+ * its own direction. Kerning differs with the direction, so one direction for the whole line gives another width.
+ * With [runs] the paint is left with the font of the last one.
+ */
+internal fun bidiAdvance(
+    paint: TextPaint, text: CharSequence, start: Int, end: Int, rtl: Boolean, runs: List<BakeFontRun>? = null,
+): Float {
+    val bidi = Bidi(text.substring(start, end), if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT)
+    var total = 0f
+    for (i in 0 until bidi.runCount) {
+        val from = start + bidi.getRunStart(i)
+        val to = start + bidi.getRunLimit(i)
+        val backwards = bidi.getRunLevel(i) and 1 != 0
+        if (runs == null) {
+            total += paint.getRunAdvance(text, from, to, from, to, backwards, to)
+        } else for (run in runs) {
+            val a = maxOf(from, run.start)
+            val b = minOf(to, run.end)
+            if (a >= b) continue
+            paint.typeface = run.typeface
+            total += paint.getRunAdvance(text, a, b, a, b, backwards, b)
+        }
+    }
+    return total
+}
+
 /** False for text that cannot need another order: no right-to-left letter and no direction control. */
-internal fun mayNeedBidi(text: CharSequence): Boolean {
-    for (i in 0 until text.length) {
+internal fun mayNeedBidi(text: CharSequence, start: Int = 0, end: Int = text.length): Boolean {
+    for (i in start until end) {
         val c = text[i]
         if (c < '\u0590') continue
         if (c <= '\u08ff' || c == '\u200f' || c in '\u202a'..'\u202e' || c in '\u2066'..'\u2069' ||

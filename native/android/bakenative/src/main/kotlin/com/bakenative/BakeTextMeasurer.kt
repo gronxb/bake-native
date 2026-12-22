@@ -68,7 +68,14 @@ internal class BakeTextMeasurer(
             while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
             if (end > start) {
                 var width = 0f
-                if (runs == null) {
+                if (mayNeedBidi(text, start, end)) {
+                    // The core does not say which direction the paragraph has. It decides only where neutral
+                    // characters belong, so both widths are nearly always equal. The wider one never wraps.
+                    width = max(
+                        bidiAdvance(paint, text, start, end, rtl = false, runs),
+                        bidiAdvance(paint, text, start, end, rtl = true, runs),
+                    )
+                } else if (runs == null) {
                     width = advance(start, end)
                 } else for (run in runs) {
                     val from = max(start, run.start)

@@ -92,7 +92,11 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
             val rtl = textDirection == 1
             while (last.isNotEmpty()) {
                 val candidate = "$last…"
-                val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+                val adv = if (mayNeedBidi(candidate)) {
+                    bidiAdvance(paint, candidate, 0, candidate.length, rtl)
+                } else {
+                    paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+                }
                 if (adv <= limitW) break
                 last = BakeTextLayoutMath.dropLastCodePoint(last)
             }
@@ -108,9 +112,10 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
         buildLayout(layoutSource, clampLines, false)
     }
     staticLayout = sl
-    visualLines = if (styled == null && runs != null && runs.size > 1 && textDirection == 0 && textAlign != 3 && mayNeedBidi(sl.text)) {
+    visualLines = if (styled == null && textDirection == 0 && textAlign != 3 && mayNeedBidi(sl.text)) {
         val levels = BakeLevels(sl.text.toString())
-        Array(sl.lineCount) { visualRuns(levels, sl.getLineStart(it), drawnLineEnd(sl, it), runs) }
+        val fonts = runs?.takeIf { it.size > 1 } ?: listOf(BakeFontRun(0, sl.text.length, paint.typeface))
+        Array(sl.lineCount) { visualRuns(levels, sl.getLineStart(it), drawnLineEnd(sl, it), fonts) }
     } else {
         null
     }
@@ -160,12 +165,20 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
         if (directMeasuredWidthPx != contentW) {
             directLine = null
+            directVisual = null
             directMeasuredWidthPx = contentW
             if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
                 // measureText rounds up to a whole pixel, shifting aligned text.
                 val end = textValue.length
                 val shaped = measuredLines?.line(textValue, paint)
-                val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
+                val visual = if (mayNeedBidi(textValue)) {
+                    visualRuns(BakeLevels(textValue), 0, end, listOf(BakeFontRun(0, end, paint.typeface)))
+                } else {
+                    null
+                }
+                val tw = if (visual != null) {
+                    visualAdvance(textValue, end, visual)
+                } else if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
                     Text29.width(shaped, end)
                 } else {
                     paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
@@ -173,7 +186,10 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
                 measuredDirectW = tw
                 canUseDirectSingleLine = tw <= contentW + tolPx || (maxLines == 1 && textOverflow == 0)
-                if (canUseDirectSingleLine) directLine = shaped
+                if (canUseDirectSingleLine) {
+                    directLine = shaped
+                    directVisual = visual
+                }
             } else {
                 canUseDirectSingleLine = false
             }
@@ -207,9 +223,12 @@ private fun BakeText.drawDirectSingleLine(
     val save = if (box.overflowClip) canvas.save() else -1
     if (save >= 0) canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
     val line = directLine
+    val visual = directVisual
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (Build.VERSION.SDK_INT >= 29 && line != null) {
+        if (visual != null) {
+            drawVisualRuns(c, textValue, visual, drawX + ox, baselineY + oy, p)
+        } else if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
@@ -251,8 +270,9 @@ private fun BakeText.drawMultiLineLayout(
             val hasDecoration = (lastTextDecoration and 3) != 0
             val advance = when {
                 textAlign == 0 && !hasDecoration -> 0f
+                visual != null && lastLetterSpacingPx != 0f -> visualAdvance(src, sl.getLineVisibleEnd(i), visual)
                 hasMixedRuns && runs != null && lastLetterSpacingPx != 0f -> {
-                    measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs, visual)
+                    measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
                 }
                 lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                 else -> {
@@ -261,9 +281,14 @@ private fun BakeText.drawMultiLineLayout(
                 }
             }
             val lineX = lineOrigin(contentW, if (textAlign == 0) 0f else advance)
-            if (hasMixedRuns && runs != null) {
+            if (visual != null) {
+                // Canvas.drawText takes the direction from the first letter, not from the paragraph.
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
-                    drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs, visual)
+                    drawVisualRuns(c, src, visual, lineX + ox, baselineY + oy, p)
+                }
+            } else if (hasMixedRuns && runs != null) {
+                drawTextWithShadows(canvas) { c, p, ox, oy ->
+                    drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
                 }
             } else if (src.indexOf('\u200B', start).let { it in start until end }) {
                 val cleaned = src.substring(start, end).replace("\u200B", "")
@@ -350,25 +375,47 @@ private fun drawnLineEnd(layout: StaticLayout, line: Int): Int {
     return end
 }
 
+/** The width of the parts [visual] of a line up to [end]. */
+private fun BakeText.visualAdvance(src: CharSequence, end: Int, visual: List<BakeVisualRun>): Float {
+    val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
+    rp.set(paint)
+    var total = 0f
+    for (run in visual) {
+        val to = min(end, run.end)
+        if (to <= run.start) continue
+        rp.typeface = run.typeface
+        total += rp.getRunAdvance(src, run.start, to, run.start, to, run.rtl, to)
+    }
+    return total
+}
+
+private fun BakeText.drawVisualRuns(
+    canvas: Canvas,
+    src: CharSequence,
+    visual: List<BakeVisualRun>,
+    x: Float,
+    baselineY: Float,
+    basePaint: TextPaint,
+) {
+    val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
+    rp.set(basePaint)
+    var curX = x
+    for (run in visual) {
+        rp.typeface = run.typeface
+        canvas.drawTextRun(src, run.start, run.end, run.start, run.end, curX, baselineY, run.rtl, rp)
+        curX += rp.getRunAdvance(src, run.start, run.end, run.start, run.end, run.rtl, run.end)
+    }
+}
+
 private fun BakeText.measureMixedRunsAdvance(
     src: CharSequence,
     start: Int,
     end: Int,
     runs: List<BakeFontRun>,
-    visual: List<BakeVisualRun>?,
 ): Float {
     val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
     rp.set(paint)
     var total = 0f
-    if (visual != null) {
-        for (run in visual) {
-            val re = min(end, run.end)
-            if (re <= run.start) continue
-            rp.typeface = run.typeface
-            total += rp.getRunAdvance(src, run.start, re, run.start, re, run.rtl, re)
-        }
-        return total
-    }
     for (run in runs) {
         val rs = max(start, run.start)
         val re = min(end, run.end)
@@ -435,19 +482,10 @@ private fun BakeText.drawMixedRunsSegment(
     baselineY: Float,
     basePaint: TextPaint,
     runs: List<BakeFontRun>,
-    visual: List<BakeVisualRun>?,
 ) {
     val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
     rp.set(basePaint)
     var curX = x
-    if (visual != null) {
-        for (run in visual) {
-            rp.typeface = run.typeface
-            canvas.drawTextRun(src, run.start, run.end, run.start, run.end, curX, baselineY, run.rtl, rp)
-            curX += rp.getRunAdvance(src, run.start, run.end, run.start, run.end, run.rtl, run.end)
-        }
-        return
-    }
     for (run in runs) {
         val rs = max(start, run.start)
         val re = min(end, run.end)
