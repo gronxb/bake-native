@@ -13,6 +13,7 @@ import kotlin.math.roundToInt
 
 internal object Probe514 {
     var validate = false
+    var checkRanges: ((BakeText) -> Unit)? = null
     var measured = 0
     var afterMeasure = 0
     var finalPrepare = 0
@@ -114,6 +115,7 @@ class List514Activity : Activity() {
                 bitmap.recycle()
             }
             check(shrank && grew)
+            Probe514.checkRanges?.invoke(text)
             change("width514", advance / density - 20f)
             check(lines() >= 3) { "genuinely narrower label did not wrap" }
         } finally {
@@ -150,6 +152,16 @@ class List514Activity : Activity() {
             }
             dispatch("mounted514")
             val counts = listOf(Probe514.measured, Probe514.finalPrepare, Probe514.afterMeasure)
+            if (Probe514.validate) {
+                dispatch("change514")
+                dispatch("idle514")
+                repeat(128) {
+                    list.scrollBy(0, (48 * density).roundToInt())
+                    list.draw(canvas)
+                }
+                dispatch("checked514")
+                return "$script=" + (counts + Probe514.different).joinToString(",")
+            }
             val rows = mutableListOf<Long>(mount)
             fun phase(name: String, action: () -> Unit) {
                 repeat(30) { action() }
