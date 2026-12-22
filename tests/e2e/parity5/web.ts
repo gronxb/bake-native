@@ -446,6 +446,8 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     await page.goto(url, { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('root')?.children.length > 0, null, { timeout: 15000 });
     if (o.injectCSS) await page.addStyleTag({ content: o.injectCSS });
+    // A loading overlay can have stable geometry. Wait for the initial HUD before measuring or tapping.
+    if (o.readyText) await page.getByText(o.readyText, { exact: true }).waitFor({ state: 'visible', timeout: 30000 });
     await page.evaluate(() => document.fonts.ready);
     // Script that measured the layout before the test face loaded measures again (List
     // reads its own top once: with the fallback face's line heights it rendered 21 rows instead
