@@ -399,7 +399,7 @@ fn wrapped_bold_span_shares_both_lines_and_only_hits_its_fragments() {
     unsafe {
         let mut doc = make_doc(BASE_CSS);
         let root = doc.root;
-        doc.dpr = 3.;
+        doc.set_device_scale(3.);
         let outer = el(&mut doc, root, Tag::Text, "box");
         doc.set_attr(outer, "style", Some("width:170px;white-space:normal"));
         text_run(&mut doc, outer, "Hello  ");

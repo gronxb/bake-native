@@ -44,6 +44,22 @@ pub(super) unsafe fn single_line_height(
     (font.font_size * 1.25).ceil()
 }
 
+// Preserve the line constraint when the host filled it. Round only intrinsic advances.
+fn inline_width(width: f32, limit: f32, dpr: f32) -> f32 {
+    if width < limit {
+        let units = dpr * 64.0;
+        let steps = (width * units).floor();
+        let rounded = steps / units;
+        // Choose the first grid point whose logical f32 is at least the advance.
+        // Multiplication can round either side of an integer, even for an input
+        // that was already returned by a device-pixel shaper.
+        let fit = if rounded < width { (steps + 1.0) / units } else { rounded };
+        fit.min(limit)
+    } else {
+        width
+    }
+}
+
 pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     metrics: &'a mut Measurement<'_, H>,
     styled_measure: Option<StyledMeasureFn>,
@@ -52,7 +68,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
 ) -> impl FnMut(*mut Node, MeasureWidth) -> (f32, f32) + 'a {
     let dpr = metrics.dpr;
     let host = metrics.hooks;
-    move |node_ptr, width_mode| {
+    let mut measure = move |node_ptr: *mut Node, width_mode: MeasureWidth| {
         let n = &*node_ptr;
         if n.shared_line_limit == Some(0) {
             return (0.0, 0.0);
@@ -216,10 +232,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                             }
                             out_h = lines * line_h_override;
                         }
-                        if out_w < eff_max_w {
-                            let units = dpr * 64.0;
-                            out_w = ((out_w * units).ceil() / units).min(eff_max_w);
-                        }
                         return (out_w, out_h);
                     }
                 }
@@ -252,13 +264,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                         lines = lines.min(ml as f32);
                     }
                     out_h = lines * line_h_override;
-                }
-                // Blink rounds each shaped advance up to 1/64 of a device pixel
-                // before the next flex or inline item starts. Keep constrained
-                // widths intact when the host has filled the entire line.
-                if out_w < eff_max_w {
-                    let units = dpr * 64.0;
-                    out_w = ((out_w * units).ceil() / units).min(eff_max_w);
                 }
                 (out_w, out_h)
             } else {
@@ -342,6 +347,15 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             }
         }
         (w, h)
+    };
+    // Common exit for native runs, inline paragraphs, form fields and fallback text.
+    move |node, mode| {
+        let (width, height) = measure(node, mode);
+        let cap = match mode {
+            MeasureWidth::Definite(w) => w,
+            _ => f32::INFINITY,
+        };
+        (inline_width(width, cap, dpr), height)
     }
 }
 
@@ -378,5 +392,44 @@ impl<H: NativeHostConfig> Doc<H> {
         );
         let width = w + (left + right);
         (frame.x >= 0. && frame.w.max(width) <= limit && h + (top + bottom) == frame.h).then_some(width)
+    }
+}
+
+#[cfg(test)]
+mod width_tests {
+    use super::inline_width;
+
+    #[test]
+    fn rounding_intrinsic_advances_never_narrows_the_returned_constraint() {
+        for dpr in [1.0, 1.25, 1.5, 2.0, 2.625, 3.0, 3.5, 4.0] {
+            let mut seed = 493u32;
+            let mut next = || {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                f64::from(seed) / 4294967296.0
+            };
+            for range in [400.0, 4096.0] {
+                for _ in 0..200_000 {
+                    let raw = (next() * range) as f32;
+                    let css = inline_width(raw, f32::INFINITY, dpr);
+                    let device = css * dpr;
+                    assert!(device / dpr >= raw, "{raw} at {dpr}");
+                    // A second ceil used to advance 22,661 of 400,000 samples at 2.625x.
+                    assert_eq!(inline_width(css, f32::INFINITY, dpr), css);
+                    // CoreText and Android round shaped advances up in device space
+                    // before comparing the single line with the returned constraint.
+                    let u = f64::from(dpr) * 64.0;
+                    let ios = ((f64::from(raw) * u).ceil() / 64.0) as f32 * dpr.recip();
+                    let android = ((f64::from(raw * dpr) * 64.0).ceil() / u) as f32;
+                    for measured in [ios, android] {
+                        let fit = inline_width(measured, f32::INFINITY, dpr);
+                        assert!(fit * dpr / dpr >= measured);
+                    }
+                    assert_eq!(inline_width(raw, raw, dpr), raw);
+                }
+            }
+        }
+        let raw = 203.286_47_f32; // 203.28646850585938 in f32
+        assert_eq!(inline_width(raw, f32::INFINITY, 3.0), 39032.0 / 192.0);
+        assert_eq!(inline_width(raw, 203.287, 3.0), 203.287);
     }
 }

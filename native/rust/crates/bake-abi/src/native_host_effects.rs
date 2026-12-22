@@ -175,7 +175,7 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
     let (Some(doc), Some(s)) = (doc.as_ref(), state.as_mut()) else {
         return;
     };
-    let dpr = if dpr.is_finite() && dpr >= 1. { dpr } else { doc.dpr.max(1.) };
+    let dpr = if dpr.is_finite() && dpr >= 1. { dpr } else { doc.dpr().max(1.) };
     let mut stack = vec![(doc.root, false)];
     let mut visuals = HashMap::new();
     let mut host = doc.host;

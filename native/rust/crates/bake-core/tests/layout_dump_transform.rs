@@ -304,7 +304,7 @@ fn fractional_layout_survives_measure_accessibility_and_dump_at_each_scale() {
     unsafe {
         for dpr in [1.0, 2.0, 3.0] {
             let mut doc = mock_doc();
-            doc.dpr = dpr;
+            doc.set_device_scale(dpr);
             doc.load_stylesheet(
                 "body { margin: 0 }
                  .todo { position: absolute; left: 162.609375px; top: 61px;

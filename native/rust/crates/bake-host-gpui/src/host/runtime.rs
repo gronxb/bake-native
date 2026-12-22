@@ -94,7 +94,8 @@ impl BakeDesktopHost {
         doc.styled_font_metrics = Some(gpui_styled_font_metrics);
         doc.viewport_w = width;
         doc.viewport_h = height;
-        doc.dpr = dpr;
+        // SAFETY: the new document is owned solely by this window thread.
+        unsafe { doc.set_device_scale(dpr) };
         doc
     }
 
@@ -172,9 +173,9 @@ impl BakeDesktopHost {
             old.font_scale,
         );
         let (external_header, external_tabbar) = (old.external_header, old.external_tabbar);
-        let mut doc = Self::new_doc(st, old.viewport_w, old.viewport_h, old.dpr);
+        let mut doc = Self::new_doc(st, old.viewport_w, old.viewport_h, old.dpr());
         unsafe {
-            let dpr = doc.dpr;
+            let dpr = doc.dpr();
             doc.set_environment(dark, dpr, rtl, &locale);
             doc.set_font_scale(font_scale);
             doc.set_root_insets(insets[0], insets[1], insets[2], insets[3]);

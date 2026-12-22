@@ -266,7 +266,7 @@ impl StudioSession {
                 viewport: ViewportDto {
                     width: clean_f32(self.doc.viewport_w),
                     height: clean_f32(self.doc.viewport_h),
-                    dpr: clean_f32(self.doc.dpr),
+                    dpr: clean_f32(self.doc.dpr()),
                     dark_mode: self.doc.dark_mode,
                     rtl: self.doc.rtl,
                     safe_insets: self.doc.safe_insets.map(clean_f32),

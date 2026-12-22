@@ -85,12 +85,13 @@ impl DocCore {
         if self.dpr == dpr || !self.update_dpr(dpr) {
             return false;
         }
-        self.invalidate_environment(false);
+        self.invalidate_environment(false, true);
         true
     }
 
     pub unsafe fn set_environment(&mut self, dark_mode: bool, dpr: f32, rtl: bool, locale: &str) {
-        let mut changed = self.update_dpr(dpr);
+        let scale_changed = self.update_dpr(dpr);
+        let mut changed = scale_changed;
         let dark_changed = self.dark_mode != dark_mode;
         if dark_changed {
             self.dark_mode = dark_mode;
@@ -106,22 +107,18 @@ impl DocCore {
             changed = true;
         }
         if changed {
-            self.invalidate_environment(dark_changed);
+            self.invalidate_environment(dark_changed, scale_changed);
         }
     }
 
-    unsafe fn invalidate_environment(&mut self, dark_changed: bool) {
+    unsafe fn invalidate_environment(&mut self, dark_changed: bool, scale_changed: bool) {
         self.text_cache.invalidate_all();
         self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
         if dark_changed {
             self.motion.active.clear();
             self.motion.active_heights.clear();
-            self.mark_all_dirty_reset_css();
-        } else {
-            // Even unchanged CSS lengths need DIRTY_LAYOUT on every node: Taffy
-            // stores lengths in device pixels, including on the root.
-            self.mark_all_dirty();
         }
+        self.invalidate_tree(dark_changed, scale_changed);
     }
 
     /// Set the host's system text-size multiplier (Dynamic Type / Android `fontScale` / Windows
@@ -141,32 +138,38 @@ impl DocCore {
     }
 
     unsafe fn mark_all_dirty_reset_css(&mut self) {
-        self.layout_state.invalidate();
-        unsafe fn walk(n: *mut Node) {
-            if n.is_null() {
-                return;
-            }
-            (*n).css_computed = None;
-            (*n).dirty |= DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
-            for &c in &(*n).children {
-                walk(c);
-            }
-        }
-        walk(self.root);
+        self.invalidate_tree(true, false);
     }
 
     pub(super) unsafe fn mark_all_dirty(&mut self) {
+        self.invalidate_tree(false, false);
+    }
+
+    unsafe fn invalidate_tree(&mut self, reset_css: bool, scale_changed: bool) {
         self.layout_state.invalidate();
-        unsafe fn walk(n: *mut Node) {
+        unsafe fn walk(n: *mut Node, reset_css: bool, scale_changed: bool) {
             if n.is_null() {
                 return;
             }
+            if reset_css {
+                (*n).css_computed = None;
+            }
+            if scale_changed {
+                // Hosts cache snapped geometry even when the logical frame stays identical.
+                (*n).dirty |= DIRTY_IMAGE | DIRTY_CONTROL;
+                let applied = &mut (*n).applied;
+                applied.snapped_frame = None;
+                applied.visual = None;
+                applied.text_meta = None;
+                applied.transform = None;
+                applied.list_config = None;
+            }
             (*n).dirty |= DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
             for &c in &(*n).children {
-                walk(c);
+                walk(c, reset_css, scale_changed);
             }
         }
-        walk(self.root);
+        walk(self.root, reset_css, scale_changed);
     }
 
     pub unsafe fn set_class_list(&mut self, node: *mut Node, class_str: &str) {

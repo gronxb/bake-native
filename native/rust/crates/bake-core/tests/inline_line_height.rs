@@ -238,7 +238,6 @@ fn inline_normal_resets_inherited_line_height_and_dynamic_px_to_factor_updates_c
 fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
     unsafe {
         let mut src_doc = mock_doc();
-        src_doc.dpr = 1.0;
         src_doc.load_stylesheet("body { font-size: 16px; line-height: 20px; }");
 
         let parent = src_doc.create_node(Tag::View);
@@ -269,7 +268,6 @@ fn inline_unitless_line_height_matches_dpr_truncation_and_baked_round_trip() {
         let css = "body { font-size: 16px; line-height: 20px; }";
         let bytes = encode_baked_from_doc(&src_doc, css, 0, 0, 390.0, 600.0);
         let mut dst_doc = mock_doc();
-        dst_doc.dpr = 1.0;
         load_baked(&mut dst_doc, &bytes, None).expect("load .baked");
         dst_doc.commit(390.0, 600.0);
 

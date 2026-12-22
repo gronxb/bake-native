@@ -221,6 +221,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });
+        let refresh_geometry = (*node).applied.snapped_frame.is_none();
         let paint_resized = (*node).applied.snapped_frame.is_some_and(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
         });
@@ -380,7 +381,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {
-                if (*node).applied.sticky != sticky || !(*node).view_attached {
+                if refresh_geometry || (*node).applied.sticky != sticky || !(*node).view_attached {
                     if self.host.supports(|h| h.set_sticky.is_some()) {
                         self.host.set_sticky(H::view_from_raw(view), Some(&(*sc).into()));
                         stats.host_calls += 1;

@@ -168,7 +168,7 @@ pub struct DocCore {
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
-    pub dpr: f32,
+    dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
     pub rtl: bool,
@@ -221,6 +221,12 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// The document scale. Updates must invalidate layout styles and measurements together.
+    #[inline]
+    pub fn dpr(&self) -> f32 {
+        self.dpr
+    }
+
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),

@@ -355,7 +355,7 @@ fn binary_snapshot_mounts_and_font_invalidation_remeasures() {
         bake_native_doc_set_environment(doc, 1, 3., 1, c"ar-EG".as_ptr(), 5);
         bake_native_doc_set_environment(doc, 0, 1., 0, [255u8].as_ptr().cast(), 1);
         assert!((*doc).core.dark_mode && (*doc).core.rtl);
-        assert_eq!((*doc).core.dpr, 3.);
+        assert_eq!((*doc).core.dpr(), 3.);
         assert_eq!((*doc).core.locale, "ar-EG");
         bake_native_doc_commit(doc, 320., 480.);
         let layouts = (*doc).core.layout_runs;

@@ -79,7 +79,6 @@ fn main() {
         let mut key_paths = BTreeMap::new();
         let dump = unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-            doc.dpr = 1.0;
             mono::install(&mut doc);
             // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
             doc.load_stylesheet(&format!(

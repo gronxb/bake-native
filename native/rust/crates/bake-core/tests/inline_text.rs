@@ -140,7 +140,7 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
                  .fixed { font-size: 13px; line-height: 18.2px }
                  .total { font-size: 100px; line-height: 1.15 }",
             );
-            doc.dpr = dpr;
+            doc.set_device_scale(dpr);
             let root = doc.root;
             let order = el(&mut doc, root, Tag::View, "order");
             text(&mut doc, order, Tag::Text, "title", "Order #4821");

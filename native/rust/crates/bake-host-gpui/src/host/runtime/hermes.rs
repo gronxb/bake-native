@@ -53,7 +53,7 @@ impl BakeDesktopHost {
                 &jsi_env,
                 self.doc.viewport_w,
                 self.doc.viewport_h,
-                self.doc.dpr,
+                self.doc.dpr(),
             )
         };
         if let Some(ref screen) = self.active_screen {

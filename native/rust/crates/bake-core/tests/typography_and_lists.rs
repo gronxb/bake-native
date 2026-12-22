@@ -40,7 +40,6 @@ unsafe extern "C" fn measure_fixed(
 fn make_doc() -> Box<Doc> {
     let mut doc = mock_doc();
     unsafe { doc.hooks_mut().measure_text = Some(measure_fixed); }
-    doc.dpr = 1.0;
     doc
 }
 

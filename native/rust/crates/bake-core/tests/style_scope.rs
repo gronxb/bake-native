@@ -38,7 +38,6 @@ unsafe fn div(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
 unsafe fn tree() -> Tree {
     unsafe {
         let mut doc = mock_doc();
-        doc.dpr = 1.0;
         doc.set_stylesheet("app", APP_CSS);
         doc.set_stylesheet("overlay", SCOPED_CSS);
         let root = doc.root;

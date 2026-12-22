@@ -57,6 +57,8 @@ pub struct TaffyLayout {
     pub(crate) runs: u64,
     tree: TaffyTree<*mut Node>,
     env: LayoutEnv,
+    // Style sync can already be using the next scale while these frames are still live.
+    frame_scale: LayoutScale,
 }
 
 impl Default for TaffyLayout {
@@ -74,6 +76,7 @@ impl TaffyLayout {
         Self {
             tree,
             env: LayoutEnv::default(),
+            frame_scale: LayoutScale(1.0),
             runs: 0,
         }
     }
@@ -95,7 +98,7 @@ impl TaffyLayout {
     pub fn content_height(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| self.scale().logical(l.scrollable_overflow_rect.bottom().max(0.0)))
+            .map(|l| self.frame_scale.logical(l.scrollable_overflow_rect.bottom().max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -113,7 +116,7 @@ impl TaffyLayout {
                     - l.scrollbar_size.height)
                     .max(0.0);
                 let (rx, ry) = (l.scroll_width(), l.scroll_height());
-                let scale = self.scale();
+                let scale = self.frame_scale;
                 ((scale.logical(cw + rx), scale.logical(ch + ry)), (scale.logical(rx), scale.logical(ry)))
             })
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
@@ -125,7 +128,7 @@ impl TaffyLayout {
     pub fn rtl_left_overflow(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| self.scale().logical((-l.scrollable_overflow_rect.left()).max(0.0)))
+            .map(|l| self.frame_scale.logical((-l.scrollable_overflow_rect.left()).max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -139,8 +142,8 @@ impl TaffyLayout {
                     0.0
                 };
                 (
-                    self.scale().logical(l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow),
-                    self.scale().logical(l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0)),
+                    self.frame_scale.logical(l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow),
+                    self.frame_scale.logical(l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0)),
                 )
             })
             .unwrap_or((0.0, 0.0))
@@ -153,7 +156,7 @@ impl TaffyLayout {
         let env = self.env;
         let scale = self.scale();
         self.runs = self.runs.saturating_add(1);
-        let _ = self.tree.compute_layout_with_measure(
+        let result = self.tree.compute_layout_with_measure(
             root,
             avail.map(|v| v.map_definite_value(|px| scale.device(px))),
             |inputs, _node_id, node_ctx, style| {
@@ -179,6 +182,9 @@ impl TaffyLayout {
                 out
             },
         );
+        if result.is_ok() {
+            self.frame_scale = scale;
+        }
     }
 
     /// The border-box width of the box's min-content or max-content contribution: its content
@@ -198,7 +204,7 @@ impl TaffyLayout {
         self.compute_in(id, Size { width: space, height: AvailableSpace::MaxContent }, measure);
         let w = self.tree.layout(id).map_or(0.0, |l| l.size.width);
         let _ = self.tree.set_style(id, own);
-        self.scale().logical(w)
+        self.frame_scale.logical(w)
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
@@ -240,7 +246,7 @@ impl TaffyLayout {
                 l.padding.right + l.border.right,
                 l.padding.bottom + l.border.bottom,
                 l.padding.left + l.border.left,
-            ].map(|px| self.scale().logical(px)),
+            ].map(|px| self.frame_scale.logical(px)),
             Err(_) => [0.0; 4],
         }
     }
@@ -368,10 +374,10 @@ impl LayoutEngine for TaffyLayout {
     fn frame(&self, id: LayoutNodeId) -> Frame {
         match self.tree.layout(id) {
             Ok(l) => Frame {
-                x: self.scale().logical(l.location.x),
-                y: self.scale().logical(l.location.y),
-                w: self.scale().logical(l.size.width),
-                h: self.scale().logical(l.size.height),
+                x: self.frame_scale.logical(l.location.x),
+                y: self.frame_scale.logical(l.location.y),
+                w: self.frame_scale.logical(l.size.width),
+                h: self.frame_scale.logical(l.size.height),
             },
             Err(_) => Frame::default(),
         }

@@ -133,7 +133,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         return;
     }
     let Some(mut env) = inst.env() else { return };
-    let dpr = inst.doc.dpr.max(1.0);
+    let dpr = inst.doc.dpr().max(1.0);
     walk_node(inst, &mut env, root, dpr);
 }
 

@@ -43,7 +43,24 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
         let [_, stack, _, _, _] = nodes;
         let old_padding = doc.layout.tree.style((*stack).layout_id).unwrap().padding;
 
+        assert!((*stack).applied.snapped_frame.is_some());
         assert!(doc.set_device_scale(1.5));
+        assert!((*stack).applied.snapped_frame.is_none());
+        let id = (*stack).layout_id;
+        let geometry = |doc: &TestDoc| {
+            (
+                doc.layout.frame(id),
+                doc.layout.content_insets(id),
+                doc.layout.content_height(id),
+                doc.layout.scroll_metrics(id),
+                doc.layout.scrollable_size(id),
+            )
+        };
+        let previous = geometry(&doc);
+        let mut env = doc.layout.env;
+        env.dpr = doc.dpr();
+        doc.layout.set_env(env);
+        assert_eq!(geometry(&doc), previous);
         doc.commit(390.0, 844.0);
         assert_ne!(old_padding, doc.layout.tree.style((*stack).layout_id).unwrap().padding);
         for (node, expected) in nodes.into_iter().zip(reference) {
@@ -58,6 +75,7 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
             assert_eq!((*node).computed.inherited.line_height, (*expected).computed.inherited.line_height);
             assert_eq!(doc.layout.frame(id), fresh.layout.frame(other));
             assert_eq!((*node).applied.frame, (*expected).applied.frame);
+            assert_eq!((*node).applied.snapped_frame, (*expected).applied.snapped_frame);
         }
 
         let runs = doc.layout_runs;
@@ -199,5 +217,93 @@ fn rtl_overflow_and_scroll_ranges_stay_logical() {
         assert_eq!(doc.layout.scroll_metrics(id), ((240.0, 300.0), (0.0, 200.0)));
         assert_eq!(doc.layout.scrollable_size(id), (240.0, 300.0));
         assert_eq!(doc.layout.content_height(id), 300.0);
+    }
+}
+
+#[test]
+fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing() {
+    use crate::doc::HostCallbacks;
+    use std::ffi::c_void;
+
+    // Model a fractional GPUI advance with strict single-line fitting. The first
+    // word encodes the width, so the same text always has the same metrics.
+    fn measure(text: &str, limit: f32) -> (f32, f32) {
+        let width = text.split_whitespace().next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(8.0);
+        (width.min(limit), if width > limit { 32.0 } else { 16.0 })
+    }
+    unsafe extern "C" fn plain(
+        _: *mut c_void,
+        p: *const u8,
+        len: usize,
+        _: f32,
+        _: u16,
+        _: u8,
+        limit: f32,
+        w: *mut f32,
+        h: *mut f32,
+    ) {
+        unsafe {
+            let text = std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, len));
+            (*w, *h) = measure(text, limit);
+        }
+    }
+
+    unsafe {
+        for dpr in [1.0, 1.25, 1.5, 2.0, 2.625, 3.0, 3.5, 4.0] {
+            for kind in ["plain", "styled", "inline", "fallback"] {
+                let mut callbacks = HostCallbacks::default();
+                if kind != "fallback" {
+                    callbacks.measure_text = Some(plain);
+                }
+                let mut doc = Doc::new(callbacks, null_mut());
+                if kind == "styled" {
+                    doc.styled_measure =
+                        Some(|_, _, text, _, _, _, _, limit, _, _| Some(measure(text, limit)));
+                }
+                doc.set_device_scale(dpr);
+                doc.load_stylesheet(
+                    "body { margin: 0 }
+                     .stack { display: flex; flex-direction: column; align-items: flex-start }
+                     .row { display: flex; flex-direction: row; padding: 4px; gap: 6px }
+                     .marker { width: 8px; height: 8px }
+                     .label { font-size: 16px; font-family: Probe; line-height: 16px }",
+                );
+                let root = doc.root;
+                let mut add = |parent, tag, class: &str| {
+                    let n = doc.create_baked_node(tag);
+                    doc.insert_node(parent, n, null_mut());
+                    doc.set_class_list(n, class);
+                    n
+                };
+                let stack = add(root, Tag::View, "stack");
+                let row = add(stack, Tag::View, "row");
+                add(row, Tag::View, "marker");
+                let labels = [stack, row].map(|p| add(p, Tag::Text, "label"));
+                let runs = labels.map(|n| if kind == "inline" { add(n, Tag::Text, "label") } else { n });
+                let mut seed = 493u32;
+                for i in 0..64 {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let raw = match i {
+                        0 => 203.286_47,
+                        1 => 62.103_905,
+                        _ => 20.0 + (seed as f32 / u32::MAX as f32) * 4000.0,
+                    };
+                    let value = format!("{raw} {}", "text ".repeat((seed % 8) as usize + 1).trim_end());
+                    let expected = if kind == "fallback" { value.len() as f32 * (16.0 * 0.6) } else { raw };
+                    for n in runs {
+                        doc.set_text(n, &value);
+                    }
+                    doc.commit(8192.0, 400.0);
+                    for n in labels {
+                        let frame = doc.layout.frame((*n).layout_id);
+                        assert!(frame.w >= expected, "{kind} {dpr} {expected} {frame:?}");
+                        assert_eq!(frame.h, 16.0, "{kind} {dpr} {value} {frame:?}");
+                        if kind == "inline" {
+                            assert_eq!((*n).paragraph.as_ref().unwrap().layout.lines.len(), 1);
+                        }
+                    }
+                }
+            }
+        }
     }
 }

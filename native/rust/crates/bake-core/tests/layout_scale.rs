@@ -93,6 +93,8 @@ fn commit_scenes() {
                         _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
                     }
                     let start = Instant::now();
+                    // Android sends the current scale on each commit.
+                    doc.set_device_scale(std::hint::black_box(scale));
                     std::hint::black_box(doc.commit(390.0, 844.0));
                     let elapsed = start.elapsed().as_nanos();
                     if i >= 100 {

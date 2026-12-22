@@ -206,7 +206,6 @@ fn rects_match(actual: Option<[f32; 4]>, expected: Option<[f32; 4]>, tol: f32) -
 fn run_case(case: &LayoutCase) -> Result<(), Vec<String>> {
     unsafe {
         let mut doc = mock_doc();
-        doc.dpr = 1.0;
         mono::install(&mut doc);
         // Fixtures describe regular block boxes. Keep their initial CSS local to the harness.
         doc.load_stylesheet(&format!(
