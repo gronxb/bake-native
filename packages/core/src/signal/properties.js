@@ -163,6 +163,11 @@ function writeSingleAttr(bn, h, rec, prevAttrs, attrName, rawVal) {
   return prev !== undefined ? 1 : 0;
 }
 
+// Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
+function isInputSize(rec, k) {
+  return k === 'size' && rec.kind === TAG_ID.TextInput;
+}
+
 function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
   const bag = props['data-bake-attrs'];
   const hasBag = bag !== null && bag !== undefined && typeof bag === 'object';
@@ -176,6 +181,7 @@ function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
         : ((k === 'width' || k === 'height') &&
             (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Image)) ||
           PASSTHROUGH_ATTRS.has(k) ||
+          isInputSize(rec, k) ||
           dataOrAria;
       keep = eligible && v !== undefined && v !== null && (dataOrAria || v !== false);
     }
@@ -685,6 +691,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           if (v === false) continue;
           if (
             !PASSTHROUGH_ATTRS.has(k) &&
+            !isInputSize(rec, k) &&
             !(isSvgRoot
               ? k === 'preserveAspectRatio' || k === 'width' || k === 'height'
               : (k === 'width' || k === 'height') &&

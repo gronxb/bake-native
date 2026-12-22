@@ -8,11 +8,43 @@ function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
-function unwrapWebSupports(css: string): string {
+function splitControlSections(css: string): { shared: string; web: string; native: string } {
   const clean = stripComments(css).trim();
-  const m = /^@supports\s+not\s*\(-bake-native:\s*true\)\s*\{([\s\S]*)\}$/.exec(clean);
-  assert.ok(m, 'controls.css must keep all rules inside @supports not (-bake-native: true)');
-  return m[1];
+  const sharedParts: string[] = [];
+  const webParts: string[] = [];
+  const nativeParts: string[] = [];
+  let i = 0;
+  const len = clean.length;
+  while (i < len) {
+    while (i < len && /\s/.test(clean[i])) i++;
+    if (i >= len) break;
+    const open = clean.indexOf('{', i);
+    assert.ok(open > i, 'expected CSS rule or @supports block');
+    const prelude = clean.slice(i, open).trim();
+    let depth = 1;
+    let j = open + 1;
+    while (j < len && depth > 0) {
+      if (clean[j] === '{') depth++;
+      else if (clean[j] === '}') depth--;
+      j++;
+    }
+    assert.equal(depth, 0, `unclosed block: ${prelude}`);
+    const body = clean.slice(open + 1, j - 1);
+    if (/^@supports\s+not\s*\(-bake-native:\s*true\)$/.test(prelude)) {
+      webParts.push(body);
+    } else if (/^@supports\s*\(-bake-native:\s*true\)$/.test(prelude)) {
+      nativeParts.push(body);
+    } else {
+      sharedParts.push(clean.slice(i, j));
+    }
+    i = j;
+  }
+  assert.ok(webParts.length > 0, 'controls.css must include an @supports not (-bake-native: true) block');
+  return {
+    shared: sharedParts.join('\n'),
+    web: webParts.join('\n'),
+    native: nativeParts.join('\n'),
+  };
 }
 
 interface CssRule {
@@ -122,9 +154,8 @@ function compareSpecificity(x: [number, number, number], y: [number, number, num
   return 0;
 }
 
-test('Web Switch baseline rules live inside @supports not (-bake-native: true) with exact 51x31 box and states', () => {
-  const webCss = unwrapWebSupports(CONTROLS_CSS);
-  const rules = parseRules(webCss);
+test('Web Switch paint and states live inside @supports not (-bake-native: true)', () => {
+  const rules = parseRules(splitControlSections(CONTROLS_CSS).web);
   const bySelector = (selector: string, media: string | null = null) =>
     rules.find((r) => r.selector === selector && r.media === media);
 
@@ -132,14 +163,8 @@ test('Web Switch baseline rules live inside @supports not (-bake-native: true) w
   assert.ok(base, 'base switch track rule exists');
   assert.equal(base.decls.get('appearance'), 'none');
   assert.equal(base.decls.get('-webkit-appearance'), 'none');
-  assert.equal(base.decls.get('box-sizing'), 'border-box');
-  assert.equal(base.decls.get('width'), '51px');
-  assert.equal(base.decls.get('height'), '31px');
-  assert.equal(base.decls.get('margin'), '0');
-  assert.equal(base.decls.get('padding'), '0');
   assert.equal(base.decls.get('border'), '0');
   assert.equal(base.decls.get('border-radius'), '9999px');
-  assert.equal(base.decls.get('flex-shrink'), '0');
   assert.equal(base.decls.get('position'), 'relative');
   assert.ok(base.decls.get('background-color'), 'unchecked track has a background color');
 
@@ -191,9 +216,9 @@ test('Web Switch baseline rules live inside @supports not (-bake-native: true) w
   assert.equal(reducedThumb?.decls.get('transition'), 'none');
 });
 
-test('every Web Switch rule stays at zero specificity so any author selector wins', () => {
-  const webCss = unwrapWebSupports(CONTROLS_CSS);
-  const switchRules = parseRules(webCss).filter((r) => r.selector.includes("[role='switch']"));
+test('every Switch rule stays at zero specificity so any author selector wins', () => {
+  const { shared, web } = splitControlSections(CONTROLS_CSS);
+  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes("[role='switch']"));
   assert.ok(
     switchRules.length >= 6,
     'expected track, thumb, checked, disabled, focus-visible, and reduced-motion rules',
@@ -218,9 +243,9 @@ test('every Web Switch rule stays at zero specificity so any author selector win
   }
 });
 
-test('Web Switch selector scopes strictly to input[type=checkbox][role=switch]:not(.native)', () => {
-  const webCss = unwrapWebSupports(CONTROLS_CSS);
-  const switchRules = parseRules(webCss).filter((r) => r.selector.includes("[role='switch']"));
+test('Switch selectors scope strictly to input[type=checkbox][role=switch]:not(.native)', () => {
+  const { shared, web } = splitControlSections(CONTROLS_CSS);
+  const switchRules = parseRules(shared + web).filter((r) => r.selector.includes("[role='switch']"));
   for (const rule of switchRules) {
     assert.match(
       rule.selector,
@@ -230,28 +255,56 @@ test('Web Switch selector scopes strictly to input[type=checkbox][role=switch]:n
   }
 });
 
-test('Slider baseline rules stay at zero specificity on both Web and Native so author class/style override 160px', () => {
-  const clean = stripComments(CONTROLS_CSS);
-  const splitAt = clean.indexOf('@supports (-bake-native: true)');
-  assert.ok(splitAt > 0, 'controls.css has both web and native @supports blocks');
-  const webBlock = clean.slice(clean.indexOf('{') + 1, clean.lastIndexOf('}', splitAt));
-  const nativeOpen = clean.indexOf('{', splitAt);
-  const nativeBlock = clean.slice(nativeOpen + 1, clean.lastIndexOf('}'));
+test('Switch, range and slider geometry is shared by web and native, declared once', () => {
+  const { shared, web, native } = splitControlSections(CONTROLS_CSS);
+  assert.equal(native.trim(), '', 'no control needs a native-only rule');
 
-  const authorClass = specificity('.custom-slider');
-  for (const [label, block] of [
-    ['web', webBlock],
-    ['native', nativeBlock],
-  ] as const) {
-    const sliderRules = parseRules(block).filter((r) => r.selector.includes('.bake-ui-slider'));
-    assert.ok(sliderRules.length >= 5, `${label} block defines slider track/fill/thumb/disabled rules`);
-    const base = sliderRules.find((r) => r.selector === ':where(.bake-ui-slider)');
-    assert.ok(base, `${label} block wraps .bake-ui-slider in :where(...)`);
-    assert.equal(base.decls.get('width'), '160px');
-    for (const rule of sliderRules) {
-      const spec = specificity(rule.selector);
-      assert.deepEqual(spec, [0, 0, 0], `${label} ${rule.selector} must stay at (0,0,0) specificity`);
-      assert.ok(compareSpecificity(authorClass, spec) > 0, `.custom-slider beats ${label} ${rule.selector}`);
+  const boxes: Record<string, Record<string, string>> = {
+    [":where(input[type='checkbox'][role='switch']:not(.native))"]: {
+      'box-sizing': 'border-box',
+      'flex-shrink': '0',
+      width: '51px',
+      height: '31px',
+      margin: '0',
+      padding: '0',
+    },
+    ':where(.bake-ui-range)': { flex: 'none', width: '160px', height: '28px', margin: '0' },
+    ':where(.bake-ui-slider)': { position: 'relative', flex: 'none', width: '160px', height: '28px' },
+  };
+  const sharedRules = parseRules(shared);
+  for (const [selector, decls] of Object.entries(boxes)) {
+    const rules = sharedRules.filter((r) => r.selector === selector);
+    assert.equal(rules.length, 1, `${selector} has one shared rule`);
+    // Exact: a border here would turn off the native Switch's own appearance.
+    assert.deepEqual(Object.fromEntries(rules[0].decls), decls);
+  }
+
+  // A web rule may add to a shared one, but never repeats one of its declarations.
+  for (const rule of parseRules(web)) {
+    const base = sharedRules.find((r) => r.selector === rule.selector && r.media === rule.media);
+    for (const property of base?.decls.keys() ?? []) {
+      assert.ok(!rule.decls.has(property), `${rule.selector} repeats ${property} on web`);
+    }
+  }
+});
+
+test('every shared rule stays at zero specificity so author class and style win', () => {
+  const rules = parseRules(splitControlSections(CONTROLS_CSS).shared);
+  assert.ok(rules.length >= 7, 'switch, range, slider, track, fill, thumb and disabled');
+  for (const rule of rules) assert.deepEqual(specificity(rule.selector), [0, 0, 0], rule.selector);
+});
+
+test('no rule gives TextInput a width: it stays auto, so it stretches in a column and is intrinsic in a row', () => {
+  const { shared, web, native } = splitControlSections(CONTROLS_CSS);
+  for (const rule of parseRules(shared + web + native)) {
+    if (
+      !/^:where\(input|^input|^textarea|bake-textinput/.test(rule.selector) ||
+      rule.selector.includes("[role='switch']")
+    ) {
+      continue;
+    }
+    for (const property of ['width', 'min-width', 'max-width', 'inline-size', 'flex', 'align-self']) {
+      assert.ok(!rule.decls.has(property), `${rule.selector} sets ${property}`);
     }
   }
 });

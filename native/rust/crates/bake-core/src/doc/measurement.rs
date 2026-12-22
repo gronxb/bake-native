@@ -8,6 +8,8 @@ pub(super) struct Measurement<'a, H> {
     pub hooks: DocHooks,
     pub run_advances: Option<RunAdvancesFn>,
     pub cache: &'a mut TextMeasureCache,
+    pub char_advances: Option<CharAdvancesFn>,
+    pub field_fonts: &'a mut char_widths::CharWidthCache,
     pub dpr: f32,
 }
 
@@ -152,6 +154,8 @@ impl<H: NativeHostConfig> Doc<H> {
             run_advances: self.run_advances,
             host: &mut self.host,
             cache: &mut self.core.text_cache,
+            char_advances: self.core.char_advances,
+            field_fonts: &mut self.core.field_fonts,
             dpr: self.core.dpr,
         }
     }
@@ -207,6 +211,8 @@ mod tests {
             run_advances: None,
             host: &mut host,
             cache: &mut cache,
+            char_advances: None,
+            field_fonts: &mut Default::default(),
             dpr: 1.,
         };
         for (text, size, weight, lines, width) in [

@@ -777,6 +777,67 @@ test('native Modal, Pressable and TextInput forward focus scope, tab order and m
   }
 });
 
+test('TextInput size reaches the native node of a single-line field, and no other primitive sends one', async () => {
+  const { ActivityIndicator, CustomView, TextInput } = await loadPrimitives('ios', 'components');
+  for (const [Component, props, size] of [
+    [TextInput, { size: 10 }, '10'],
+    [TextInput, { size: 10, multiline: true }, undefined],
+    [ActivityIndicator, { size: 36 }, undefined],
+    [CustomView, { customTypeId: 201, size: 5 }, undefined],
+  ]) {
+    const session = createSignalSession(createMockHost());
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, props);
+      session.applyBatch({ commands }, root, (id: number) => ({ id }));
+      const { id } = commands.find((c) => c.op === 'create');
+      assert.equal(session.getHandle(id).attrs.get('size'), size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('TextInput drops size when it becomes multiline and takes it back', async () => {
+  const { TextInput } = await loadPrimitives('ios', 'components');
+  const session = createSignalSession(createMockHost());
+  const { root, commands } = createTestRoot();
+  try {
+    let id;
+    for (const [multiline, size] of [
+      [false, '10'],
+      [true, undefined],
+      [false, '10'],
+    ]) {
+      const from = commands.length;
+      root.render(TextInput, { size: 10, multiline });
+      session.applyBatch({ commands: commands.slice(from) }, root, (id: number) => ({ id }));
+      id ??= commands.find((c) => c.op === 'create').id;
+      assert.equal(session.getHandle(id).attrs.get('size'), size, `multiline ${multiline}`);
+    }
+  } finally {
+    root.unmount();
+  }
+});
+
+test('web TextInput passes size to its input and not to a textarea', async () => {
+  const { TextInput } = await loadPrimitives('web', 'components');
+  for (const [multiline, type, size] of [
+    [false, 'input', 10],
+    [true, 'textarea', undefined],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(TextInput, { size: 10, multiline });
+      const host = commands.find((c) => c.op === 'create');
+      assert.equal(host.type, type);
+      assert.equal(host.props.size, size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('native Picker.Item and both Slider hosts use supported attributes', async () => {
   const { PickerItem, Slider } = await loadPrimitives('android', 'ui/elements');
   const { Slider: CssSlider } = await loadPrimitives('windows', 'ui/slider');
@@ -792,6 +853,28 @@ test('native Picker.Item and both Slider hosts use supported attributes', async 
       } else {
         assert.equal(host.props['aria-label'], 'Volume');
       }
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('web TextInput and Switch leave their size to controls.css: no inline width, height, flex or margin', async () => {
+  const { Switch, TextInput } = await loadPrimitives('web', 'components');
+  for (const [component, props] of [
+    [TextInput, { value: 'a' }],
+    [TextInput, { value: 'a', multiline: true }],
+    [Switch, { value: true }],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(component, props);
+      const style = commands.find((cmd) => cmd.op === 'create').props.style ?? {};
+      const sizing = Object.keys(style).filter((key) => /width|height|^flex|alignSelf|^margin/i.test(key));
+      assert.deepEqual(
+        sizing.filter((key) => !/^(border|line)/.test(key)),
+        [],
+      );
     } finally {
       root.unmount();
     }
@@ -895,7 +978,6 @@ test('web Modal attaches bake-modal without inline outline or border and preserv
 
 test('Octane View, Text, and Pressable refs expose measureInWindow on web and native targets', async () => {
   const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
-  const { createSignalSession } = await import('@bake-native/core/host');
   const { usesViewRef } = await import('../../compiler/src/index.ts');
 
   // Compiler enables __BAKE_VIEW_REF__ when a bundle calls only .measureInWindow(.

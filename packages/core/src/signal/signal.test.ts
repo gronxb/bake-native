@@ -483,6 +483,32 @@ test('multiline TextInput and rows are forwarded on mount and reset when omitted
   assert.equal(attrs.has('multiline'), false);
 });
 
+test('size is an attribute of a TextInput only: set on mount, updated, and removed when omitted', () => {
+  const session = createSignalSession(createMockHost());
+  const apply = (...commands) => session.applyBatch({ commands }, { dispatchEvent() {} }, (id) => ({ id }));
+  apply(
+    { op: 'create', id: 1, type: 'bake-textinput', props: { size: 10 } },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'create', id: 2, type: 'bake-spinner', props: { size: 36 } },
+    { op: 'insert', id: 2, parent: null },
+    { op: 'create', id: 3, type: 'bake-custom', props: { customTypeId: 201, size: 5, customPayload: { size: 5 } } },
+    { op: 'insert', id: 3, parent: null },
+    { op: 'create', id: 4, type: 'bake-container', props: { size: 5 } },
+    { op: 'insert', id: 4, parent: null },
+  );
+  const attrs = session.getHandle(1).attrs;
+  assert.equal(attrs.get('size'), '10');
+  for (const id of [2, 3, 4]) assert.equal(session.getHandle(id).attrs.has('size'), false, `node ${id}`);
+  assert.equal(session.getHandle(3).customPayload, '{"size":5}');
+  apply({ op: 'update', id: 1, props: { size: 20, placeholder: 'Name' } });
+  assert.equal(attrs.get('size'), '20');
+  // Removing another attribute looks at every attribute again, and keeps this one.
+  apply({ op: 'update', id: 1, props: { size: 20 } });
+  assert.deepEqual([...attrs], [['size', '20']]);
+  apply({ op: 'update', id: 1, props: {} });
+  assert.equal(attrs.has('size'), false);
+});
+
 test('signal-driver forwards the hidden attribute ([hidden] is display: none) and removes it when false', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);

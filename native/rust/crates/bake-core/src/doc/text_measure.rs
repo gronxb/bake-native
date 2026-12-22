@@ -73,6 +73,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             {
                 let fs = n.computed.inherited.font_size;
                 let weight = n.computed.inherited.font_weight;
+                let is_input = ctrl.kind == crate::controls::ControlKind::TextInput;
                 if !metrics.available() {
                     let lh = if n.computed.inherited.line_height > 0.0 {
                         n.computed.inherited.line_height
@@ -82,16 +83,17 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let w = if n.computed.field_sizing_content {
                         let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                         content.chars().count() as f32 * fs * 0.6
+                    } else if is_input {
+                        metrics.default_width(n, styled_measure, styled_font_metrics)
                     } else {
                         0.0
                     };
                     return (w, lh);
                 };
-                let (_, one_h) = metrics.measure(Some(n), "Ag", fs, weight, 1, f32::INFINITY);
                 let line_h = if n.computed.inherited.line_height > 0.0 {
                     n.computed.inherited.line_height
                 } else {
-                    one_h
+                    metrics.measure(Some(n), "Ag", fs, weight, 1, f32::INFINITY).1
                 };
                 if n.computed.field_sizing_content {
                     let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
@@ -101,7 +103,12 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let (cw, _) = metrics.measure(Some(n), content, fs, weight, 1, f32::INFINITY);
                     return ((cw * dpr).ceil() / dpr, line_h);
                 }
-                return (0.0, one_h);
+                let default_w = if is_input && !matches!(width_mode, MeasureWidth::Definite(_)) {
+                    metrics.default_width(n, styled_measure, styled_font_metrics)
+                } else {
+                    0.0
+                };
+                return (default_w, line_h);
             }
             if ctrl.kind == crate::controls::ControlKind::TextArea && n.computed.field_sizing_content {
                 let fs = n.computed.inherited.font_size;
