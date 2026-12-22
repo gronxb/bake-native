@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Canvas
 import android.os.Build
 import android.text.TextPaint
+import com.bakenative.batch.ensureStyledText
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -167,6 +168,7 @@ internal fun BakeText.applyInlinePaint(
     if (boxesChanged) inlineBoxes = nextBoxes
     if (fragmentsChanged) inlineFragments = nextFragments
     if (!hasInlinePaint) {
+        ensureStyledText()
         inlineRuns = emptyList()
         preparedInlineBoxes = emptyList()
         preparedInlineFragments = emptyList()

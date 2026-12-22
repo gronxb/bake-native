@@ -32,7 +32,8 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     )
     if (view !is BakeText) return
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
-    if (view.hasInlinePaint || mixed) {
+    // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.
+    if (view.hasInlinePaint) {
         view.applyInlineRuns(
             text.runs.map { run ->
                 com.bakenative.BakeInlineRun(
@@ -52,19 +53,40 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         view.applyInlineRuns(emptyList())
     }
     if (!mixed) return
+    view.styledTextPending = view.hasInlinePaint
+    if (!view.hasInlinePaint) view.styledText = styledText(value, text.runs, density)
+    view.layoutDirty = true
+    view.directMeasuredWidthPx = -1
+    view.invalidate()
+}
+
+/** The styled string of a text with inline paint, built from its runs when something reads it. */
+internal fun BakeText.ensureStyledText() {
+    if (!styledTextPending) return
+    styledTextPending = false
+    styledText = styledText(
+        textValue,
+        inlineRuns.map {
+            DecodedTextRun(
+                it.text, it.fontFamily, it.argb, it.weight, if (it.italic) 1 else 0, it.textDecoration,
+                it.fontSizeDp, it.letterSpacingDp, it.lineHeightDp,
+            )
+        },
+        density,
+    )
+}
+
+private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float): SpannableString {
     val styled = SpannableString(value)
     var start = 0
-    for (run in text.runs) {
+    for (run in runs) {
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
         styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         start = end
     }
     styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    view.styledText = styled
-    view.layoutDirty = true
-    view.directMeasuredWidthPx = -1
-    view.invalidate()
+    return styled
 }
 
 // Spans outlive the borrowed run, so capture only the drawing values.
