@@ -82,6 +82,7 @@ internal class BakeImeWindow private constructor(private val decor: View) :
         params.gravity = Gravity.LEFT or Gravity.TOP
         params.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         params.token = token
+        params.title = TITLE
         val added = View(decor.context)
         added.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         added.viewTreeObserver.addOnGlobalLayoutListener(this)
@@ -109,6 +110,9 @@ internal class BakeImeWindow private constructor(private val decor: View) :
     }
 
     companion object {
+        /** What dumpsys calls it. */
+        const val TITLE = "BakeNativeKeyboard"
+
         /** By the decor view. An entry lives as long as a watcher in that window. Main thread only. */
         private val windows = HashMap<View, BakeImeWindow>()
 

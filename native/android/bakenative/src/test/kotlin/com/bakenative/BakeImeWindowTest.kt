@@ -227,6 +227,36 @@ class BakeImeWindowTest {
         }
     }
 
+    /** Unknown looks like closed: never open with height 0, and an open one does not stay open. */
+    @Test
+    fun aRefusedWindowSaysClosed() {
+        val root = root()
+        refuse = WindowManager.BadTokenException("gone")
+        // The host had another mode before, and its keyboard was open.
+        root.imeBottomInsetPx = 300
+        root.imeState.below30.overlapPx = 300
+        root.field.requestFocus()
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        repeat(2) { decor.viewTreeObserver.dispatchOnGlobalLayout() }
+        assertEquals(1, added)
+        assertEquals(listOf("didHide" to 0), events)
+        assertFalse(root.isOpen())
+        assertEquals(0, (root.handleKeyboardModuleCallTyped("getHeight") as Number).toInt())
+    }
+
+    /** The host's field had the keyboard first. Nothing told this window, so the root learns it with its own field. */
+    @Test
+    fun aKeyboardThatIsAlreadyOpenIsReportedWithTheFocus() {
+        val root = root()
+        hostField().requestFocus()
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+        assertEquals(emptyList<Any>(), events)
+        root.field.requestFocus()
+        tell(500)
+        assertEquals(listOf("didShow" to 300), events)
+        assertTrue(root.isOpen())
+    }
+
     @Test
     fun aHiddenRootHasNone() {
         val root = root()

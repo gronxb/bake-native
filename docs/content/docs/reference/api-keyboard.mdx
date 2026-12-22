@@ -157,7 +157,7 @@ On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothi
 
 - The field is in an Android `PopupWindow` of your host app.
 - Your host app changes the mode to `adjustNothing` while a field already has focus. The next focus change corrects it.
-- The user moves to a field inside a `WebView` that already has focus.
+- The user moves to a field inside a `WebView` that already has focus. Android 11 and newer report this keyboard as open, with its height.
 
 To track the focused field instead, use [FocusedInput](/docs/reference/api-focused-input). In a component, [useKeyboardState](/docs/reference/api-use-keyboard-state) re-renders on every change.
 

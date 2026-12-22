@@ -208,6 +208,38 @@ class BakeImeBelow30Test {
         root.destroy()
     }
 
+    /** The bar leaves and comes back while a field has the focus. The stable inset stays: the bar can return at any time. */
+    @Test
+    fun hidingAndShowingTheBarsIsNoKeyboard() {
+        val root = root()
+        repeat(2) {
+            tell(decor, system = 0, visible = 800)
+            laidOut()
+            // The bar shows over the page for a moment.
+            tell(decor, system = 0, visible = 800 - BAR)
+            laidOut()
+            tell(decor, system = BAR)
+            laidOut()
+        }
+        assertTrue("the system was asked", reads > 0)
+        assertFalse(root.isOpen())
+        assertEquals(emptyList<Any>(), events)
+        root.destroy()
+    }
+
+    @Test
+    fun aRotationAndASplitWithoutAKeyboardReportNone() {
+        val root = root()
+        for ((width, height) in listOf(800 to 400, 400 to 800, 400 to 390, 400 to 800)) {
+            place(root, 0, height, width = width, height = height)
+            tell(decor, system = BAR, visible = height - BAR)
+            repeat(2) { laidOut() }
+        }
+        assertFalse(root.isOpen())
+        assertEquals(emptyList<Any>(), events)
+        root.destroy()
+    }
+
     /** One row of keys, a tenth of the window: the old limit of 100 dp for Back did not count it as open. */
     @Test
     fun aSmallKeyboardIsOpenWithItsOwnHeight() {
