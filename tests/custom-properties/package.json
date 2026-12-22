@@ -1,0 +1,16 @@
+{
+  "name": "@bake-native/custom-properties-fixture",
+  "private": true,
+  "type": "module",
+  "description": "Inline custom properties inherited by two bars with case-sensitive widths",
+  "scripts": {
+    "build": "bake build --target web,ios,mac,windows,android"
+  },
+  "dependencies": {
+    "octane": "catalog:octane"
+  },
+  "devDependencies": {
+    "@bake-native/octane": "workspace:*",
+    "vite": "catalog:devtools"
+  }
+}

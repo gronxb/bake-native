@@ -2128,3 +2128,84 @@ oracleProperty({
     })),
   ],
 });
+
+import { customProperties } from '../test/custom-properties.ts';
+
+const customShapes = ['fresh', 'cached', 'reserved'];
+oracleProperty({
+  id: 'style-custom-properties',
+  owns: ['packages/core/src/style.js'],
+  law: {
+    statement:
+      'For every inline primitive style, checked and unchecked conversion preserve the same case-sensitive custom properties when accepted. The last entry wins, numbers are unitless text and nullish, boolean and empty values erase. Invalid or out-of-subset values throw when checked and are omitted otherwise.',
+    authority: 'CSS Custom Properties Level 1 §2, React DOM with Chromium (test/custom-properties.ts), #457.',
+    limits:
+      'Current styles only: invalid writes do not retain a previous DOM value. Objects and functions are rejected instead of stringified. Unlike CSS the engine excludes blank text, braces, line breaks, unclosed constructs at EOF, nonfinite numbers and unsupported units and functions.',
+  },
+  histories: {
+    ...campaign,
+    arbitrary: fc.record({
+      shape: fc.constantFrom(...customShapes),
+      n: dp,
+      index: fc.integer({ min: -1, max: customProperties.length - 1 }),
+    }),
+    states: customShapes,
+    constructed: customShapes.map((shape) => ({
+      name: shape,
+      enters: [shape],
+      build: ({ n }: { shape: string; n: number; index: number }) => ({ shape, n, index: -1 }),
+    })),
+  },
+  reached,
+  resolve({ shape, n, index }) {
+    return { shape, n, index };
+  },
+  model({ shape, n, index }) {
+    return (index < 0 ? customProperties : [customProperties[index]]).map(([, text, accepted]) => {
+      const valid = accepted && shape !== 'reserved';
+      const result: Style = { width: n, '--X': String(n) };
+      if (valid && text !== null) result['--x'] = text;
+      return [valid ? result : 'rejected', result, valid];
+    });
+  },
+  driver({ shape, n, index }, observe) {
+    const key = shape === 'reserved' ? '--' : '--x';
+    const modes = [engine(true), engine(false)];
+    observe(
+      'return',
+      (index < 0 ? customProperties : [customProperties[index]]).map(([value]) => {
+        const writes = modes.map(({ hostStyle, styleKind, StyleSheet }, index) => {
+          const base = { width: n, '--X': n, '--x': 'old' };
+          const patch = { [key]: value };
+          const style =
+            shape === 'cached' ? [StyleSheet.create({ base }).base, patch] : { width: n, '--X': n, ...patch };
+          try {
+            return hostStyle(styleKind('View'), style);
+          } catch (error) {
+            if (index === 0 && String(error).includes(key) && String(error).includes('supported subset'))
+              return 'rejected';
+            return String(error);
+          }
+        });
+        return [...writes, !rejection(() => modes[0].validateStyleProperty(key, value, 'View'), key)];
+      }),
+    );
+  },
+  check: check('custom properties'),
+  calibrations: [
+    {
+      law: 'custom properties',
+      name: 'keeps an erased declaration',
+      history: { constructed: 'cached' },
+      corrupt: (trace: Trace) =>
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: (value as [unknown, Style, boolean][]).map(([checked, host, valid]) => [
+            checked,
+            valid && !Object.hasOwn(host, '--x') ? { ...host, '--x': 'old' } : host,
+            valid,
+          ]),
+        })),
+    },
+  ],
+});

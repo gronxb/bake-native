@@ -186,7 +186,7 @@ test('a View with a ref adds its stacking context; Pressable sends only author s
   assert.deepEqual(written, { style: { isolation: 'isolate', width: 10 } });
   assert.equal(type, 'bake-container');
   assert.equal(button.role, 'button');
-  assert.equal(button.accessibilityRole, 'button');
+  assert.equal(Object.hasOwn(button, 'accessibilityRole'), false);
   assert.deepEqual(button.style, { borderRadius: 4 });
   root.dispose();
 });
@@ -716,5 +716,16 @@ test('native View, Text, and Pressable refs expose measureInWindow on mount with
     session.dispose();
     root.dispose();
     delete globalThis.__bakeViewRefs;
+  }
+});
+
+const { primitiveContract } = await import('../test/primitive-contract.ts');
+primitiveContract({ nativeRoot, created, TextInput, Pressable, View, checked: true });
+
+test('all primitive contracts accept data attributes and reject unknown names', async () => {
+  const { primitiveProps, validatePrimitiveProp } = await import('./primitives.contract.js');
+  for (const name of Object.keys(primitiveProps)) {
+    validatePrimitiveProp(name, 'data-invalid', '');
+    assert.throws(() => validatePrimitiveProp(name, 'dat-invalid', ''), /Unsupported/);
   }
 });

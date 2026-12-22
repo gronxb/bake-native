@@ -259,6 +259,7 @@ function checkDelimiters(s) {
     if (c === 34 || c === 39) quote = c;
     else if (c === 123 || c === 125) return `contains \`${s[i]}\`, which breaks inline CSS declaration parsing`;
     else if (c === 59 && stack.length === 0) return 'contains `;`, which splits inline CSS declarations';
+    else if (c === 33 && stack.length === 0) return 'contains a top-level `!`';
     else if (c === 40) stack.push(41);
     else if (c === 91) stack.push(93);
     else if (c === 41 || c === 93) {
@@ -307,6 +308,15 @@ function checkFunctions(slice, allowUrl) {
     i = close;
   }
   return null;
+}
+
+// CSS Syntax §4.3.6. Quoted url() uses ordinary function tokens. In an unquoted
+// URL, whitespace is only allowed at the ends or as part of a CSS escape.
+function badUrl(args) {
+  const body = args.replace(/^[ \t\f]+/, '');
+  if (body.startsWith('"') || body.startsWith("'")) return false;
+  const unescaped = body.replace(/\\(?:[\da-fA-F]{1,6}[ \t\f]?|.)/g, 'x');
+  return /["'(\x01-\x08\x0b\x0e-\x1f\x7f]|[ \t\f][^ \t\f]/.test(unescaped);
 }
 
 function checkOneFunction(fn, args, allowUrl) {
@@ -382,6 +392,12 @@ function stripCommentsAndCheckEscapes(s) {
       out += s[i];
       continue;
     }
+    // A comment-like sequence inside an unquoted URL is literal URL data.
+    // Inspect it before replacing comments with whitespace for subset validation.
+    if (c === 40 && i >= 3 && s.slice(i - 3, i).toLowerCase() === 'url' && !isIdentChar(s.charCodeAt(i - 4))) {
+      const close = findMatchingParen(s, i);
+      if (close >= 0 && badUrl(s.slice(i + 1, close))) return { error: 'contains a bad URL token' };
+    }
     if (c === 47 && s.charCodeAt(i + 1) === 42) {
       const end = s.indexOf('*/', i + 2);
       if (end < 0) return { error: 'contains an unclosed comment' };
@@ -399,6 +415,7 @@ function stripCommentsAndCheckEscapes(s) {
  * Returns `null` when valid, or a human-readable diagnostic reason when unreadable/unsupported.
  */
 export function validateInlineCssVarValue(name, value, options = {}) {
+  if (name === '--') return 'reserved property name';
   const { allowUrl = true, maxLength = Infinity } = options;
   if (typeof value === 'number') {
     return Number.isFinite(value) ? null : 'must be a finite number';
@@ -432,6 +449,29 @@ export function validateInlineCssVarValue(name, value, options = {}) {
   const badUnit = findBadUnit(clean);
   if (badUnit) return `unsupported CSS unit \`${badUnit}\``;
   return null;
+}
+
+// CSSOM strips outer whitespace and comments but retains them between tokens.
+function serializedValue(value) {
+  if (typeof value === 'number') return String(value);
+  let text = value.trim();
+  while (text.startsWith('/*')) text = text.slice(text.indexOf('*/', 2) + 2).trimStart();
+  while (text.endsWith('*/')) {
+    const comment = text.lastIndexOf('/*');
+    if (comment < 0) break;
+    text = text.slice(0, comment).trimEnd();
+  }
+  return text;
+}
+
+// Primitive styles are snapshots. Clearing or rejecting the winning declaration
+// must also remove a value inherited from an earlier style array entry.
+export function customPropertyText(name, value, checked) {
+  if (name !== '--' && (value == null || typeof value === 'boolean' || value === '')) return undefined;
+  const reason = validateInlineCssVarValue(name, value);
+  if (reason === null) return serializedValue(value);
+  if (checked) throw new Error(`Style "${name}" is outside the supported subset: ${reason}.`);
+  return undefined;
 }
 
 const reportedRuntimeCssVars = new Set();

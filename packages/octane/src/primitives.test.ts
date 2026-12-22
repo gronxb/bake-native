@@ -785,6 +785,29 @@ for (const target of ['windows', 'web']) {
   });
 }
 
+test('native TextInput and spread Pressable preserve data attributes without leaking an internal role', async () => {
+  const { TextInput, Pressable } = await loadPrimitives('ios', 'components');
+  const input = { 'aria-label': 'name', 'data-invalid': '' };
+  const pressable = { style: { width: 100, height: 40 }, 'data-invalid': '' };
+  for (const [Component, props, role] of [
+    [TextInput, input, undefined],
+    [Pressable, { ...pressable }, 'button'],
+    [Pressable, { ...pressable, role: 'link' }, 'link'],
+  ] as const) {
+    const { commands, root } = createTestRoot();
+    try {
+      root.render(Component, props);
+      const host = commands.find((c) => c.op === 'create').props;
+      assert.equal(host['data-bake-attrs']['data-invalid'], '');
+      if (Component === TextInput) assert.equal(host['aria-label'], 'name');
+      assert.equal(host.role, role);
+      assert.equal(Object.hasOwn(host, 'accessibilityRole'), false);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('native Pressable hands off only the long presses claimed by this host', async () => {
   const { Pressable } = await loadPrimitives('android', 'components');
   const { commands, root } = createTestRoot();
