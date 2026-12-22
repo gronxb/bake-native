@@ -3,11 +3,11 @@
 //!
 //!     cargo ndk -t arm64-v8a -P 28 build --release -p bake-host-android --example commit_bench
 //!     commit_bench                          one run: `row  median ns/op  p95 ns/op  heap bytes/op`
-//!     commit_bench compare base.txt head.txt
-//!
-//! To compare two builds, alternate single runs of each and append their output to one file per
-//! build. `compare` pairs the n-th run of both files. For each row it prints the median of the
-//! paired differences and its 95% range, from order statistics (no normal distribution assumed).
+//!     node benchmarks/paired-runs.mjs init log.jsonl 30 mount-512 width-1-of-512 opacity-512 text-fixed-box transform-direct scroll-offset
+//!     node benchmarks/paired-runs.mjs run log.jsonl base 1 adb shell /data/local/tmp/base
+//!     node benchmarks/paired-runs.mjs run log.jsonl head 1 adb shell /data/local/tmp/head
+//!     ... alternate base/head then head/base for each numbered pair ...
+//!     node benchmarks/paired-runs.mjs compare log.jsonl
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::doc::Doc;
@@ -420,88 +420,11 @@ fn median(sorted: &[f64]) -> f64 {
     }
 }
 
-/// The 1-based ranks of a range that holds the true median with at least 95% confidence:
-/// the largest k with P(Binomial(n, 1/2) < k) <= 2.5%, and its mirror. `None` below six pairs.
-fn median_range(n: usize) -> Option<(usize, usize)> {
-    let mut term = 0.5f64.powi(n as i32);
-    let (mut below, mut k) = (0.0, 0);
-    while below + term <= 0.025 {
-        below += term;
-        term *= (n - k) as f64 / (k + 1) as f64;
-        k += 1;
-    }
-    (k > 0).then(|| (k, n + 1 - k))
-}
-
-/// Row names in the order of the first run, each with its medians in run order.
-fn rows(text: &str) -> Vec<(&str, Vec<f64>)> {
-    let mut rows: Vec<(&str, Vec<f64>)> = Vec::new();
-    for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        let mut cells = line.split('\t');
-        let name = cells.next().unwrap();
-        let value = cells
-            .next()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or_else(|| panic!("not a result row: {line}"));
-        match rows.iter_mut().find(|(row, _)| *row == name) {
-            Some((_, values)) => values.push(value),
-            None => rows.push((name, vec![value])),
-        }
-    }
-    rows
-}
-
-fn compare(base: &str, head: &str) {
-    let (base, head) = (rows(base), rows(head));
-    let names = |rows: &[(&str, Vec<f64>)]| {
-        rows.iter()
-            .map(|(name, _)| name.to_string())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(names(&base), names(&head), "different rows");
-    println!("row\tpairs\tbase ns/op\thead ns/op\tmedian difference\t95% range");
-    for ((name, base), (_, head)) in base.iter().zip(&head) {
-        assert_eq!(base.len(), head.len(), "{name}: unpaired runs");
-        let sorted = |mut values: Vec<f64>| {
-            values.sort_unstable_by(f64::total_cmp);
-            values
-        };
-        let percent = sorted(
-            base.iter()
-                .zip(head)
-                .map(|(b, h)| (h / b - 1.0) * 100.0)
-                .collect(),
-        );
-        let (low, high) =
-            median_range(percent.len()).expect("a 95% range needs at least six pairs");
-        println!(
-            "{name}\t{}\t{:.1}\t{:.1}\t{:+.2}%\t{:+.2}% to {:+.2}%",
-            percent.len(),
-            median(&sorted(base.clone())),
-            median(&sorted(head.clone())),
-            median(&percent),
-            percent[low - 1],
-            percent[high - 1],
-        );
-    }
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        // SAFETY: each document is used by this thread only, and its nodes live as long as it does.
-        [] => unsafe { measure() },
-        ["compare", base, head] => {
-            // n = 30: P(X < 10) = 2.14% and P(X < 11) = 4.94%, so ranks 10 and 21.
-            assert_eq!(median_range(30), Some((10, 21)));
-            let read = |path: &str| {
-                std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
-            };
-            compare(&read(base), &read(head));
-        }
-        _ => {
-            eprintln!("usage: commit_bench [compare <base.txt> <head.txt>]");
-            std::process::exit(2);
-        }
+    if std::env::args_os().len() != 1 {
+        eprintln!("use node benchmarks/paired-runs.mjs for numbered pairs");
+        std::process::exit(2);
     }
+    // SAFETY: each document is used by this thread only, and its nodes live as long as it does.
+    unsafe { measure() }
 }
