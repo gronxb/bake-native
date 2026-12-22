@@ -84,6 +84,7 @@ internal data class DecodedTextRuns(
     var textTransform: Int = 0,
     val insets: FloatQuad = FloatQuad(),
     val runs: List<DecodedTextRun>,
+    var contentWidth: Float = 0f,
 )
 
 internal data class DecodedImage(

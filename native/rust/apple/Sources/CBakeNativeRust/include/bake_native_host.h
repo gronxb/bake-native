@@ -77,6 +77,7 @@ typedef struct BakeResolvedTextRuns {
   size_t runs_len;
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
   float insets[4];
+  float content_width;
 } BakeResolvedTextRuns;
 
 typedef struct BakeResolvedImage {

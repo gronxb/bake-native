@@ -99,7 +99,7 @@ class BatchAllocationTest {
         val applier = BakeCommitBatchApplier(registry)
         val tags = byteArrayOf(5, 8)
         val words = intArrayOf(2, 0, 2, 0, 2, 0, 0, 0, 0, 0, -1, 400, 0, 0, -65536, 700, 1, 1)
-        val values = FloatArray(14).apply { this[8] = 12f; this[11] = 18f }
+        val values = FloatArray(15).apply { this[9] = 12f; this[12] = 18f }
         val names = arrayOf("Hello ", "", "bold", "serif")
         val buffer = fixtureBuffer(tags, words, values, names)
         applier.flushCommitBatch(buffer, tags.size, words.size, values.size, names.size, 0, names)

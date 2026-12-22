@@ -205,8 +205,8 @@ impl<H: NativeHostConfig> Doc<H> {
                         let raw = (*node).text.as_deref().unwrap_or("");
                         let s =
                             text_breaks::format_host_display_text(&*node, raw, meta.text_transform);
-                        self.host
-                            .apply_text(view, &s, text_measure::family(&*node), meta);
+                        let width = (my_in_scroll.w - insets[1] - insets[3]).max(0.);
+                        self.host.apply_plain_text(view, &s, text_measure::family(&*node), meta, width);
                     }
                     stats.host_calls += 1;
                 }

@@ -29,15 +29,22 @@ extension BakeUIKitHost {
     )
     let scale = Double(textScale)
     let lineH = CGFloat(BakeTextMeasure.lineHeight(font as CTFont, scale: scale))
+    var prepared: [CTLine] = []
     let limitW: Float? = isBoundedW ? maxW : nil
 
     @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
-      if p.isEmpty { return (0, 1, false) }
+      if p.isEmpty {
+        if maxLines == 0 { prepared.append(CTLineCreateWithAttributedString(NSAttributedString(string: ""))) }
+        return (0, 1, false)
+      }
       let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
       let shaped = BakeTextLines.shared.paragraph(a as NSAttributedString, scale: scale)
       let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
-      guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
+      guard let limitW, Float(singleW) > limitW else {
+        if maxLines == 0 { prepared.append(shaped.line) }
+        return (singleW, 1, false)
+      }
       if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
       let ts = shaped.typesetter
@@ -47,6 +54,7 @@ extension BakeUIKitHost {
       while start < total {
         let n = CTTypesetterSuggestLineBreak(ts, start, Double(limitW))
         if n <= 0 { break }
+        if maxLines == 0 { prepared.append(CTTypesetterCreateLine(ts, CFRange(location: start, length: n))) }
         count += 1
         if lineBudget > 0 && count >= lineBudget { break }
         start += n
@@ -79,6 +87,11 @@ extension BakeUIKitHost {
       if wrapped, let limitW { measuredW = CGFloat(limitW) }
     }
     let clampedH = lineH * CGFloat(max(1, lineCount))
+    if maxLines == 0 && prepared.count == lineCount {
+      BakePreparedText.shared.record(
+        .init(s, font as CTFont, scale, numericBits), limit: maxW, width: Float(measuredW), lines: prepared
+      )
+    }
     return (Float(measuredW), Float(clampedH))
   }
 

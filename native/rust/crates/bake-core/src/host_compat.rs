@@ -41,6 +41,10 @@ pub(crate) trait HostExtras: NativeHostConfig {
     }
 
     fn apply_text(&mut self, view: *mut c_void, text: &str, family: &str, m: AppliedTextMeta) {
+        self.apply_plain_text(view, text, family, m, 0.);
+    }
+
+    fn apply_plain_text(&mut self, view: *mut c_void, text: &str, family: &str, m: AppliedTextMeta, width: f32) {
         let run = ResolvedTextRun::from_str(
             text,
             family,
@@ -52,11 +56,15 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.letter_spacing,
             m.line_height,
         );
-        self.apply_runs(view, std::slice::from_ref(&run), m);
+        self.apply_runs_at(view, std::slice::from_ref(&run), m, width);
     }
 
     fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta) {
-        let runs = ResolvedTextRuns::from_slice(
+        self.apply_runs_at(view, runs, m, 0.);
+    }
+
+    fn apply_runs_at(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta, width: f32) {
+        let mut runs = ResolvedTextRuns::from_slice(
             runs,
             m.max_lines,
             m.text_align,
@@ -65,6 +73,7 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.text_transform,
             [m.inset_top, m.inset_right, m.inset_bottom, m.inset_left],
         );
+        runs.content_width = width;
         self.set_text(Self::view_from_raw(view), &runs);
     }
 

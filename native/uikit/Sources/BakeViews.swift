@@ -187,6 +187,7 @@ enum BakeFontRegistry {
     bakeFontCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
     BakeTextLines.shared.clear()
+    BakePreparedText.shared.reset()
   }
 }
 

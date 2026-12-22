@@ -329,7 +329,10 @@ extension BakeText {
     let alignKind = BakeTextAlignmentKind(textAlignment)
 
     let hasNewline = rawText.utf8.contains(0x0A)
-    if !hasNewline {
+    if preparedWidth > 0 && preparedGeneration != BakePreparedText.shared.generation {
+      acceptPreparedText(width: preparedWidth)
+    }
+    if preparedLines == nil && !hasNewline {
       let line = BakeTextLines.shared.paragraph(fullBuilt.attr, scale: scale).line
       let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let glyphCount = CTLineGetGlyphCount(line)
@@ -391,40 +394,42 @@ extension BakeText {
     var wrapAttrs = baseAttrs
     if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
-    var lines: [CTLine] = []
-    let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
-    outer: for para in paragraphs {
-      if lines.count >= maxLinesLimit { break }
-      let paraStr = String(para)
-      if paraStr.isEmpty {
-        lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
-        continue
-      }
-      let attrStr: NSAttributedString
-      if fullBuilt.isCustom {
-        let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
-        if hasTracking {
-          mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
+    var lines = preparedLines ?? []
+    if preparedLines == nil {
+      let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
+      outer: for para in paragraphs {
+        if lines.count >= maxLinesLimit { break }
+        let paraStr = String(para)
+        if paraStr.isEmpty {
+          lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
+          continue
         }
-        attrStr = mut
-      } else {
-        attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
-      }
-      let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
-      let totalLen = (paraStr as NSString).length
-      var start = 0
-      while start < totalLen {
-        if lines.count >= maxLinesLimit { break outer }
-        let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 0.05)
-        if count <= 0 { break }
-        if hasTracking {
-          let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
-          let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
-          lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
+        let attrStr: NSAttributedString
+        if fullBuilt.isCustom {
+          let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
+          if hasTracking {
+            mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
+          }
+          attrStr = mut
         } else {
-          lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+          attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
         }
-        start += count
+        let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
+        let totalLen = (paraStr as NSString).length
+        var start = 0
+        while start < totalLen {
+          if lines.count >= maxLinesLimit { break outer }
+          let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 0.05)
+          if count <= 0 { break }
+          if hasTracking {
+            let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
+            let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
+            lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
+          } else {
+            lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+          }
+          start += count
+        }
       }
     }
     guard !lines.isEmpty else { return false }

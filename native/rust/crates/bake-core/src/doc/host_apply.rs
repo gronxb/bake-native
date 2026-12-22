@@ -218,6 +218,11 @@ impl<H: NativeHostConfig> Doc<H> {
             my_frame
         };
         // The host retains percentage pivots, even for CSS lengths in pixels.
+        if vk == VIEW_KIND_TEXT && (*node).paragraph.is_none()
+            && (*node).applied.frame.is_some_and(|old| old.w != exact_frame.w)
+        {
+            dirty |= DIRTY_TEXT;
+        }
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });

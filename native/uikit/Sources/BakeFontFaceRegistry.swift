@@ -185,6 +185,7 @@ final class BakeFontFaceRegistry {
     if path == registeredBundlePath { return }
     registeredBundlePath = path
     BakeTextLines.shared.clear()
+    BakePreparedText.shared.reset()
     rulesByFamily.removeAll(keepingCapacity: true)
     ctFontCache.removeAll(keepingCapacity: true)
     glyphCoverageCache.removeAll(keepingCapacity: true)
@@ -632,10 +633,14 @@ final class BakeFontFaceRegistry {
 
     let lineH = CGFloat(BakeTextMeasure.lineHeight(first.font, scale: scale))
     let isBoundedW = maxW.isFinite && maxW >= 0
+    var prepared: [CTLine] = []
     let limitW: Float? = isBoundedW ? maxW : nil
 
     func measureParagraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
-      if p.isEmpty { return (0, 1, false) }
+      if p.isEmpty {
+        if maxLines == 0 { prepared.append(CTLineCreateWithAttributedString(NSAttributedString(string: ""))) }
+        return (0, 1, false)
+      }
       guard let built = buildAttributedString(
         text: p,
         familiesCSV: familiesCSV,
@@ -649,7 +654,10 @@ final class BakeFontFaceRegistry {
       let shaped = BakeTextLines.shared.paragraph(built.attributed, scale: scale)
       let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
-      guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
+      guard let limitW, Float(singleW) > limitW else {
+        if maxLines == 0 { prepared.append(shaped.line) }
+        return (singleW, 1, false)
+      }
       if limitW <= 0.5 { return (0, 1, false) }
       if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
       let ts = shaped.typesetter
@@ -659,6 +667,7 @@ final class BakeFontFaceRegistry {
       while start < total {
         let n = CTTypesetterSuggestLineBreak(ts, start, Double(limitW))
         if n <= 0 { break }
+        if maxLines == 0 { prepared.append(CTTypesetterCreateLine(ts, CFRange(location: start, length: n))) }
         count += 1
         if lineBudget > 0 && count >= lineBudget { break }
         start += n
@@ -689,6 +698,11 @@ final class BakeFontFaceRegistry {
         wrapped = wrapped || r.wrapped
       }
       if wrapped, let limitW { measuredW = CGFloat(limitW) }
+    }
+    if maxLines == 0 && prepared.count == lineCount {
+      BakePreparedText.shared.record(
+        .init(text, first.font, scale, fontVariantNumeric), limit: maxW, width: Float(measuredW), lines: prepared
+      )
     }
     return (Float(measuredW), Float(lineH * CGFloat(max(1, lineCount))))
   }

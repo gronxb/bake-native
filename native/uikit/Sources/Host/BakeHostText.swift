@@ -66,6 +66,7 @@ enum BakeHostText {
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+          label.acceptPreparedText(width: runs.content_width)
           if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
         } else {
           let value = NSMutableAttributedString()

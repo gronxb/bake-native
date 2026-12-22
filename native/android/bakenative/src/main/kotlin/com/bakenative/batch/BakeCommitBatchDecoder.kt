@@ -257,6 +257,7 @@ internal class BakeCommitBatchDecoder(
         val direction = byte()
         val transform = byte()
         val insets = takeFloats(4)
+        val contentWidth = input.float(takeFloats(1))
         require(count >= 0 && count <= (input.ints - i) / 4 &&
             count <= (input.floats - f) / 3 && count <= (input.ids - s) / 2) {
             "op $op invalid text run count $count"
@@ -291,6 +292,7 @@ internal class BakeCommitBatchDecoder(
         text.textOverflow = overflow
         text.direction = direction
         text.textTransform = transform
+        text.contentWidth = contentWidth
         quad(text.insets, insets)
         sink.setText(view, text)
     }

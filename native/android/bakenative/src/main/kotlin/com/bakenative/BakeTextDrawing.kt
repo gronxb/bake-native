@@ -169,6 +169,11 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
+        if (preparedLayout != null) {
+            drawMultiLineLayout(canvas, w, h, contentW, contentH, runs, hasMixedRuns)
+            if (!hasEffects) box.drawBorder(canvas, w, h)
+            return
+        }
         if (directMeasuredWidthPx != contentW) {
             directLine = null
             directMeasuredWidthPx = contentW
@@ -235,7 +240,12 @@ private fun BakeText.drawMultiLineLayout(
     runs: List<BakeFontRun>?,
     hasMixedRuns: Boolean,
 ) {
-    val sl = ensureLayout(contentW)
+    val sl = preparedLayout ?: ensureLayout(contentW)
+    // StaticLayout retains the paint. Rebind drawing attributes for a shared layout.
+    if (sl === preparedLayout) {
+        sl.paint.color = paint.color
+        sl.paint.shader = paint.shader
+    }
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
     val fm = paint.fontMetrics

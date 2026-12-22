@@ -14,6 +14,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var lastVisual: bake_applied_visual?
   var lastMeta: bake_text_meta?
   private(set) var hasStyledRuns = false
+  var preparedLines: [CTLine]?
+  var preparedWidth: Float = 0
+  var preparedGeneration = 0
   var rawText: String = ""
   var clampedPrefix: String?
   private var lastClampedWidth: CGFloat = -1
@@ -357,6 +360,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   func applyText(_ str: String, meta: bake_text_meta) {
+    preparedLines = nil
     if hasStyledRuns {
       hasStyledRuns = false
       lastMeta = nil

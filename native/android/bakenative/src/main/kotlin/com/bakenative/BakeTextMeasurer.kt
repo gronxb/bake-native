@@ -17,6 +17,7 @@ internal class BakeTextMeasurer(
     textLocale: Locale? = null,
 ) {
     val lines = BakeTextLines()
+    val prepared = BakePreparedText(density)
 
     // Rust caches layout sizes. Reuse the paint needed to shape a miss.
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
@@ -101,6 +102,13 @@ internal class BakeTextMeasurer(
             }
             val desiredDp = measureDesiredDp(text, fontSizeDp, face, runs)
             val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
+
+            if (maxLines == 0 && desiredDp > 0f) {
+                paint.textSize = fontSizeDp * density
+                val layout = prepared.measure(text, paint, runs, desiredDp, maxWidthDp)
+                val width = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
+                return BakeTextLayoutMath.packFloats(width, layout.lineCount * naturalLineHDp)
+            }
 
             if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
                 val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp

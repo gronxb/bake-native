@@ -20,6 +20,8 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     if (view is BakeText) {
         view.directLine = null
         view.measuredLines = null
+        view.preparedLayout = null
+        view.preparedOwner = null
     }
     if (view is BakeTextInput) view.setFocusHandlers(null, null)
     if (view is BakeRecyclerList) {

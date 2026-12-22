@@ -72,6 +72,7 @@ impl PackedCommitBatch {
             t.text_transform.into(),
         ]);
         self.floats.extend(t.insets);
+        self.floats.push(t.content_width);
         for run in runs {
             self.ints.extend([
                 run.argb as i32,

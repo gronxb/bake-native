@@ -30,8 +30,8 @@ class BakeCommitBatchDecoderTest {
     )
     private val floats = floatArrayOf(
         11f, 12f, 13f, 14f,
-        1f, 2f, 3f, 4f, 18.5f, -0.25f, 24f, 12f, 0.5f, 15f,
-        0f, 0f, 0f, 0f,
+        1f, 2f, 3f, 4f, 0f, 18.5f, -0.25f, 24f, 12f, 0.5f, 15f,
+        0f, 0f, 0f, 0f, 0f,
         0.25f, 6f, 0.75f, -5f, 4f, 3f, 2f, 1f,
         -Float.MAX_VALUE, 2f, Float.MAX_VALUE,
         1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f, 11f, 12f,

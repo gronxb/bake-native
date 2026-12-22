@@ -352,7 +352,8 @@ impl<H: NativeHostConfig> Doc<H> {
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
-            self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
+            let width = (*node).applied.frame.map_or(0., |f| (f.w - meta.inset_left - meta.inset_right).max(0.));
+            self.host.apply_plain_text((*node).view, &s, text_measure::family(&*node), meta, width);
         }
     }
 

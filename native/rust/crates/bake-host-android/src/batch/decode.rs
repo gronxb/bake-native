@@ -294,7 +294,11 @@ impl Reader<'_> {
             text_overflow: self.byte(),
             direction: self.byte(),
             text_transform: self.byte(),
-            insets: self.quad(),
+            insets: {
+                let edges = self.quad();
+                let _content_width = self.float();
+                edges
+            },
             runs: (0..count)
                 .map(|_| OwnedTextRun {
                     text: self.string(),

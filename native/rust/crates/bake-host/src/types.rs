@@ -266,6 +266,8 @@ pub struct ResolvedTextRuns {
     pub direction: u8,
     pub text_transform: u8,
     pub insets: [f32; 4],
+    /// Prototype C: accepted content width for prepared plain text, in logical px.
+    pub content_width: f32,
 }
 
 impl Default for ResolvedTextRuns {
@@ -279,6 +281,7 @@ impl Default for ResolvedTextRuns {
             direction: 0,
             text_transform: 0,
             insets: [0.0; 4],
+            content_width: 0.,
         }
     }
 }
@@ -304,6 +307,7 @@ impl ResolvedTextRuns {
             direction,
             text_transform,
             insets,
+            content_width: 0.,
         }
     }
 

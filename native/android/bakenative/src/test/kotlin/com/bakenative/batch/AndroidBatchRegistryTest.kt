@@ -372,7 +372,7 @@ class AndroidBatchRegistryTest {
         text.applyTextExtras("sans-serif, serif, monospace", 3, "", 0, 3f)
         host.flushCommitBatch(
             byteArrayOf(8), intArrayOf(2, 0, 1, 1, 0, 0, 0, 0, -1, 400, 0, 0),
-            floatArrayOf(0f, 0f, 0f, 0f, 16f, 0f, 20f), arrayOf("updated", "sans-serif"),
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 16f, 0f, 20f), arrayOf("updated", "sans-serif"),
         )
         assertEquals("updated", text.textValue)
         val families = BakeText::class.java.getDeclaredField("fontFamilies").apply { isAccessible = true }
@@ -496,7 +496,7 @@ class AndroidBatchRegistryTest {
                 -1, 400, 0, 0, -65536, 700, 1, 1,
                 2, 0, 0, 0, 0,
             ),
-            floatArrayOf(0f, 0f, 0f, 0f, 12f, 0f, 18f, 18f, 1f, 22f),
+            floatArrayOf(0f, 0f, 0f, 0f, 0f, 12f, 0f, 18f, 18f, 1f, 22f),
             arrayOf("🌄", "", "가", "serif", "label", "", "title", "hint"),
         )
         val text = host.resolveView(2) as BakeText
@@ -515,7 +515,7 @@ class AndroidBatchRegistryTest {
         val metrics = paint.fontMetricsInt
         heights.chooseHeight(source, 0, source.length, 0, 0, metrics)
         assertEquals(22f * host.density, (metrics.descent - metrics.ascent).toFloat(), 0.5f)
-        host.flushCommitBatch(byteArrayOf(8), intArrayOf(2, 0, 0, 0, 0, 0, 0, 0), FloatArray(4), emptyArray())
+        host.flushCommitBatch(byteArrayOf(8), intArrayOf(2, 0, 0, 0, 0, 0, 0, 0), FloatArray(5), emptyArray())
         assertEquals("", text.textValue)
         assertNull(text.styledText)
     }

@@ -87,6 +87,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
+    internal var preparedLayout: StaticLayout? = null
+    internal var preparedWidth = 0f
+    internal var preparedOwner: BakePreparedText? = null
     internal var staticLayout: StaticLayout? = null
     internal var styledText: CharSequence? = null
     internal var layoutWidthPx: Int = -1
@@ -207,6 +210,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
         if (famChanged || synthChanged || numericChanged) {
             if (famChanged || synthChanged) refreshResolvedFont()
+            preparedLayout = preparedOwner?.accept(this, preparedWidth)
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
@@ -218,6 +222,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal fun refreshFontIfNeeded() {
         if (fontGeneration == BakeTextLines.fontGeneration || styledText != null) return
         refreshResolvedFont()
+        preparedLayout = preparedOwner?.accept(this, preparedWidth)
         layoutDirty = true
         directMeasuredWidthPx = -1
     }
@@ -391,6 +396,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val colorChanged = !hasAppliedText || lastArgb != argb
         if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
 
+        preparedLayout = null
         val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
         hasAppliedText = true
         if (colorChanged) {
@@ -447,6 +453,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpLineCount(): Int {
         if (textValue.isEmpty()) return 0
+        preparedLayout?.let { return it.lineCount }
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())

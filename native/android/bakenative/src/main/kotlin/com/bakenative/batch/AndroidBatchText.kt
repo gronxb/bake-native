@@ -51,6 +51,10 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     } else if (view.inlineRuns.isNotEmpty()) {
         view.applyInlineRuns(emptyList())
     }
+    view.preparedOwner = measurer.prepared
+    view.preparedWidth = text.contentWidth
+    view.preparedLayout = if (mixed) null else measurer.prepared.accept(view, text.contentWidth)
+    if (view.preparedLayout != null) view.invalidate()
     if (!mixed) return
     val styled = SpannableString(value)
     var start = 0

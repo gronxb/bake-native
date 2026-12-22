@@ -123,6 +123,7 @@ export const operations: Operation[] = [
             ],
           },
           { quad: 't.insets' },
+          { floats: ['t.content_width'] },
         ],
         each: [
           { ints: [word('run.argb'), small('run.weight'), small('run.italic'), small('run.text_decoration')] },
