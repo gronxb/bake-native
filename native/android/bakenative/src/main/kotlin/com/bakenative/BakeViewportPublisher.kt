@@ -1,5 +1,7 @@
 package com.bakenative
 
+import android.view.ViewTreeObserver
+
 /**
  * The page viewport has one published value, `viewportWDp` x `viewportHDp`. Layout and JS
  * (`innerHeight`, `useWindowDimensions()`) both read the size of the native commit made here, and
@@ -7,17 +9,27 @@ package com.bakenative
  *
  * Rust holds the document while a batch or any JNI call runs, so a request made then is only noted.
  * It is served when the outermost call has returned.
+ *
+ * Android dispatches insets before it lays the root out, often together with a new size, and a host
+ * bar gives its space back in the next layout pass. The viewport waits for that layout, so the old
+ * size is never published with the new insets or header.
  */
 internal class BakeViewportRequests {
     /** Chrome is being arranged: sizes between its steps are not settled. */
     var arrangingChrome = false
+    /** New insets or a host bar change asked for a layout that has not run yet. */
+    var awaitingLayout = false
     var size = false
+    /** The document has new insets that no commit has applied. */
+    var insets = false
     var resize = false
+    var safeArea = false
     var resizesSent = 0
 }
 
 private fun BakeNativeRootView.canPublishViewport() =
-    !viewportRequests.arrangingChrome && !host.deferListSync && !host.batchRegistry.applying
+    !viewportRequests.arrangingChrome && !viewportRequests.awaitingLayout &&
+        !host.deferListSync && !host.batchRegistry.applying
 
 private fun BakeNativeRootView.publishViewportAfterNativeCall() {
     // A batch always ends in onNativeCommit; another JNI call needs to be told to come back.
@@ -39,7 +51,49 @@ internal inline fun BakeNativeRootView.arrangeChrome(arrange: () -> Unit) {
 internal fun BakeNativeRootView.publishRequestedViewport() {
     if (!canPublishViewport()) return
     if (viewportRequests.size) syncViewportForSize(width, height)
+    if (viewportRequests.insets) commitInsets()
     if (viewportRequests.resize) notifyJsViewportChange()
+    if (viewportRequests.safeArea) notifyJsSafeAreaChange()
+}
+
+/**
+ * Holds the viewport until the next layout. That layout releases it ([onLayoutImpl]). If none comes
+ * (the root is `GONE`, or a layout pass dropped the request), the next frame releases it before it
+ * is drawn. A root outside a window gets neither, so it holds nothing.
+ */
+internal fun BakeNativeRootView.holdViewportUntilLayout() {
+    requestLayout()
+    if (!isAttachedToWindow || viewportRequests.awaitingLayout) return
+    viewportRequests.awaitingLayout = true
+    viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            viewTreeObserver.removeOnPreDrawListener(this)
+            if (viewportRequests.awaitingLayout) {
+                viewportRequests.awaitingLayout = false
+                publishRequestedViewport()
+            }
+            return true
+        }
+    })
+}
+
+/** Applies new insets to the page; `resize` only follows when the size changes too. */
+internal fun BakeNativeRootView.commitInsets() {
+    val h = nativeHandle
+    if (h == 0L || viewportWDp <= 0f || viewportHDp <= 0f) return
+    if (!canPublishViewport()) {
+        viewportRequests.insets = true
+        publishViewportAfterNativeCall()
+        return
+    }
+    viewportRequests.insets = false
+    jniCommit(h, viewportWDp, viewportHDp, density)
+    onAfterNativeMutation()
+}
+
+internal fun BakeNativeRootView.notifyJsSafeAreaChange() {
+    viewportRequests.safeArea = !canPublishViewport()
+    if (viewportRequests.safeArea) publishViewportAfterNativeCall() else sendEvent("safeArea", null)
 }
 
 internal fun BakeNativeRootView.notifyJsViewportChange() {
@@ -74,6 +128,7 @@ internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
         val handle = nativeHandle
         if (handle != 0L) {
             val sent = viewportRequests.resizesSent
+            viewportRequests.insets = false
             jniCommit(handle, viewportWDp, viewportHDp, density)
             onAfterNativeMutation()
             // The commit itself can change the chrome; then the newer size was already sent.

@@ -22,7 +22,7 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowViewGroup
 
 /** What crossed JNI. `sizeInJs` is what `innerHeight` reads: the size of the last native commit. */
-private object NativeCalls {
+internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
     var js: (() -> Unit)? = null
