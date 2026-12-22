@@ -9,6 +9,7 @@ mod scale_tests;
 mod style_map;
 mod units;
 use units::LayoutScale;
+pub(crate) use units::RectSpace;
 
 use bake_css::ComputedStyle as CssComputed;
 use taffy::prelude::{

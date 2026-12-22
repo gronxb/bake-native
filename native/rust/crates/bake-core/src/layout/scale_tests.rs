@@ -119,7 +119,100 @@ fn client_rect_matches_chromium_at_fractional_device_scales() {
             doc.commit(100.0, 100.0);
             let raw = doc.layout.tree.layout((*node).layout_id).unwrap();
             assert_eq!(raw.size.width, device_width, "{dpr}x");
-            assert_eq!(doc.node_rect(node).w, f32::from_bits(css_bits), "{dpr}x");
+            assert_eq!(doc.measure_in_window(node, 0.0, 0.0).w, f32::from_bits(css_bits), "{dpr}x");
+            assert_eq!(doc.node_rect(node).w.to_bits(), (device_width / dpr).to_bits());
+        }
+    }
+}
+
+#[test]
+fn client_reads_match_applied_frames_at_one_and_two_times_scale() {
+    for dpr in [1.0, 2.0] {
+        unsafe {
+            let (doc, nodes) = committed(dpr);
+            for node in nodes {
+                let bits = |f: crate::style::Frame| [f.x, f.y, f.w, f.h].map(f32::to_bits);
+                assert_eq!(bits(doc.client_rect(node)), bits(doc.node_rect(node)));
+                assert_eq!(bits(doc.node_layout_frame(node)), bits((*node).applied.frame.unwrap()));
+            }
+        }
+    }
+}
+
+#[test]
+fn client_reads_compose_device_offsets_without_changing_host_frames() {
+    use bake_host::{HostCall, NativeHostConfig};
+
+    // Reproduce the three distinct Chromium values in seven Pixel 9 readings
+    // from react-view-defaults and app-inline. Heights are 61 and 2410 device
+    // pixels. The row and its field both start after a 1815.5px spacer.
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.set_device_scale(2.625);
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .stack { display: block; height: 1000px; overflow-y: auto }
+             .moved { transform: translateY(16px) }
+             .spacer { height: 69.162% }
+             .row { height: 2.324% }
+             .field { height: 100% }
+             .demo { height: 91.81% }",
+        );
+        let root = doc.root;
+        let mut add = |parent, class: &str| {
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, class);
+            doc.insert_node(parent, node, null_mut());
+            node
+        };
+        let stack = add(root, "stack");
+        add(stack, "spacer");
+        let row = add(stack, "row");
+        let field = add(row, "field");
+        let demo = add(stack, "demo");
+        doc.commit(400.0, 1000.0);
+
+        // The exact applied frame and the snapped set_frame call must retain
+        // the division and edge subtraction used before the JS conversion.
+        let host = doc.layout.frame((*row).layout_id);
+        assert_eq!(host.y.to_bits(), 0x442c_e79e);
+        assert_eq!(host.h.to_bits(), 0x41b9_e79e);
+        assert_eq!((*row).applied.frame, Some(host));
+        assert_eq!(doc.node_rect(demo).h.to_bits(), 0x4465_8618);
+        let id = MockHostConfig::view_from_raw((*row).view);
+        let emitted = doc.host.calls.iter().find_map(|call| match call {
+            HostCall::SetFrame { view, frame } if *view == id => Some(*frame),
+            _ => None,
+        }).unwrap();
+        let edges = [0.0, 1816.0 / 2.625, 400.0, 1877.0 / 2.625 - 1816.0 / 2.625];
+        assert_eq!([emitted.x, emitted.y, emitted.w, emitted.h].map(f32::to_bits), edges.map(f32::to_bits));
+
+        let y = f32::from_bits(0x442c_e79f);
+        let h = f32::from_bits(0x41b9_e79f);
+        let tall = f32::from_bits(0x4465_8619);
+        for offset in [0.0, 8.0] {
+            if offset != 0.0 {
+                doc.set_class_list(stack, "stack moved");
+                doc.commit(400.0, 1000.0);
+                doc.set_scroll_offset(stack, 0.0, 8.0);
+            }
+            let dump: serde_json::Value = serde_json::from_str(&doc.layout_dump_json()).unwrap();
+            let component = |index: usize, axis: usize| {
+                dump["nodes"][index]["rect"][axis].as_f64().unwrap() as f32
+            };
+            for (node, index) in [(row, 2), (field, 3)] {
+                let local = doc.client_rect(node);
+                let window = doc.measure_in_window(node, 24.0, 72.0);
+                assert_eq!((local.y, local.h), (y + offset, h));
+                assert_eq!((window.x, window.y, window.h), (24.0, local.y + 72.0, h));
+                assert_eq!((component(index, 1), component(index, 3)), (local.y, h));
+            }
+            assert_eq!(doc.node_layout_frame(row).y, y);
+            assert_eq!(doc.node_layout_frame(field).y, 0.0);
+            assert_eq!(doc.node_layout_frame(field).h, h);
+            assert_eq!(doc.client_rect(demo).h, tall);
+            assert_eq!(component(4, 3), tall);
+            assert_eq!((*row).applied.frame, Some(host));
         }
     }
 }

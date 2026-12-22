@@ -4,6 +4,7 @@
 use bake_css::ElementState;
 
 use crate::doc::has_fixed_cb_ancestor;
+use crate::layout::RectSpace;
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
 use crate::style::{Frame, Transform2D};
@@ -421,30 +422,30 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
 
 /// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
 #[inline]
-fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
+fn node_local_transform(n: &Node, space: RectSpace<'_>) -> Transform2D {
     let tf = n.presented_transform();
     if tf.is_identity() {
         return Transform2D::IDENTITY;
     }
+    let Frame { w, h, .. } = n.applied.frame.unwrap_or_default();
     let (opx, opy) = n.computed.transform_origin_pct(w, h);
     let px = w * opx / 100.0;
     let py = h * opy / 100.0;
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
-    Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py)))
+    space.transform(Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py))))
 }
 
-/// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into root logical coordinates,
+/// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into the chosen root coordinates,
 /// including ancestor and self 2D affine transforms (`rotate()`, `scale()`, `skew()`, `translate()`),
 /// scroll offsets, sticky offsets, virtualized list slot offsets, overlays, and fixed positioning.
-unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
-    let f = (*node).applied.frame.unwrap_or_default();
+unsafe fn local_to_root_transform(node: *const Node, f: Frame, space: RectSpace<'_>) -> Transform2D {
     let (sdx, sdy) = sticky_offset_for_node(node);
     let (lx, ly) = crate::node::list_slot_offset(node);
     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
 
     let mut m = Transform2D::multiply(
-        at(f.x + sdx + lx, f.y + sdy + ly),
-        node_local_transform(&*node, f.w, f.h),
+        at(f.x + space.length(sdx) + space.length(lx), f.y + space.length(sdy) + space.length(ly)),
+        node_local_transform(&*node, space),
     );
 
     let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
@@ -454,7 +455,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         if (*cur).computed.display == crate::tags::DISPLAY_NONE {
             return Transform2D::IDENTITY;
         }
-        let cf = (*cur).applied.frame.unwrap_or_default();
+        let cf = space.frame(&*cur);
         if in_top_layer {
             m = Transform2D::multiply(at(cf.x, cf.y), m);
         } else {
@@ -463,13 +464,15 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
             let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
             let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
             if sx != 0.0 || sy != 0.0 {
-                m = Transform2D::multiply(at(-sx, -sy), m);
+                m = Transform2D::multiply(at(space.length(-sx), space.length(-sy)), m);
             }
-            let cur_tf = node_local_transform(&*cur, cf.w, cf.h);
+            let cur_tf = node_local_transform(&*cur, space);
             if !cur_tf.is_identity() {
                 m = Transform2D::multiply(cur_tf, m);
             }
-            m = Transform2D::multiply(at(cf.x + csdx + clx, cf.y + csdy + cly), m);
+            let dx = cf.x + space.length(csdx) + space.length(clx);
+            let dy = cf.y + space.length(csdy) + space.length(cly);
+            m = Transform2D::multiply(at(dx, dy), m);
             in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
         }
         if !viewport_fixed
@@ -484,14 +487,21 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
 }
 
 /// Absolute bounding rect of `node` in root logical coordinates (internal engine geometry).
-/// Use [`bounding_client_rect_in_window`] (or `DocCore::measure_in_window`)
-/// for JS-facing `getBoundingClientRect()` and `measureInWindow()` OS window coordinates.
+/// Use `DocCore::measure_in_window` for JS-facing `getBoundingClientRect()` and `measureInWindow()` OS window coordinates.
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
+    bounding_rect_in(node, RectSpace::HOST)
+}
+
+pub(crate) unsafe fn bounding_rect_in(node: *const Node, space: RectSpace<'_>) -> Frame {
     if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
         return Frame::default();
     }
-    let f = (*node).applied.frame.unwrap_or_default();
-    let m = local_to_root_transform(node);
+    let f = space.frame(&*node);
+    let m = local_to_root_transform(node, f, space);
+    space.finish(transformed_bounds(f, m))
+}
+
+fn transformed_bounds(f: Frame, m: Transform2D) -> Frame {
     // Fast path for pure translation (including identity).
     if (m.a - 1.0).abs() <= f32::EPSILON
         && m.b.abs() <= f32::EPSILON

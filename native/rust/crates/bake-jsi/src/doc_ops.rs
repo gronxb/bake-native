@@ -471,7 +471,7 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
     };
     let values = match query {
         0 => {
-            let f = doc.node_rect(node);
+            let f = doc.client_rect(node);
             [f.x, f.y, f.w, f.h]
         }
         1 => {

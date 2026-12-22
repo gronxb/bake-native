@@ -193,6 +193,12 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
+    /// Root-relative client rectangle for JS. Native hit testing and keyboard
+    /// avoidance continue to use the applied host coordinates in node_rect.
+    pub unsafe fn client_rect(&self, node: *const Node) -> Frame {
+        crate::events::bounding_rect_in(node, crate::layout::RectSpace::client(&self.layout))
+    }
+
     /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
     /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
     /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
@@ -225,12 +231,12 @@ impl DocCore {
         {
             return Frame::default();
         }
-        crate::events::bounding_client_rect_in_window(
-            node,
-            self.is_in_modal_overlay(node),
-            root_origin_x,
-            root_origin_y,
-        )
+        let mut rect = self.client_rect(node);
+        if !self.is_in_modal_overlay(node) {
+            rect.x += root_origin_x;
+            rect.y += root_origin_y;
+        }
+        rect
     }
 
     /// Last committed border box relative to the immediate parent, before paint transforms.
@@ -238,7 +244,8 @@ impl DocCore {
         if node.is_null() || (*node).removed {
             return Frame::default();
         }
-        (*node).applied.frame.unwrap_or_default()
+        let space = crate::layout::RectSpace::client(&self.layout);
+        space.finish(space.frame(&*node))
     }
 
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its

@@ -158,6 +158,7 @@ impl DocCore {
             first: &mut bool,
             out: &mut String,
         ) {
+            let space = crate::layout::RectSpace::client(&doc.layout);
             let mut idx = 0usize;
             let mut anon_idx = 0usize;
             for &ptr in children {
@@ -201,22 +202,26 @@ impl DocCore {
                     continue;
                 }
                 // The host's snapped frame is only for painting.
-                let f = n.applied.frame.unwrap_or_default();
+                let css = n.applied.frame.unwrap_or_default();
+                let f = space.frame(n);
                 let (lx, ly) = crate::node::list_slot_offset(ptr);
                 // Sticky follows the nearest scrollport. A viewport-fixed view cancels all
                 // ancestor scroll, including the page scroll, and carries its children with it.
                 let fixed = n.applied.sticky.is_some_and(|sc| sc.edge_mask & 16 != 0);
                 let (dx, dy) = if fixed { accumulated_scroll } else { crate::events::sticky_offset_for_node(ptr) };
-                let child_base = (origin.0 + f.x + lx + dx, origin.1 + f.y + ly + dy);
+                let child_base = (
+                    origin.0 + f.x + space.length(lx) + space.length(dx),
+                    origin.1 + f.y + space.length(ly) + space.length(dy),
+                );
                 let (x, y) = child_base;
                 // As getBoundingClientRect: the box where its own and its ancestors' transforms
                 // paint it (the bounds of its transformed corners).
                 let top_layer = doc.overlays.is_open(ptr);
                 let acc = if top_layer { Transform2D::IDENTITY } else { acc };
                 let own_tf = n.direct_transform.is_some() || n.computed.has_transform;
-                let tf = n.direct_transform.unwrap_or(n.computed.transform);
+                let tf = space.transform(n.direct_transform.unwrap_or(n.computed.transform));
                 let m = if own_tf && !tf.is_identity() {
-                    let (opx, opy) = n.computed.transform_origin_pct(f.w, f.h);
+                    let (opx, opy) = n.computed.transform_origin_pct(css.w, css.h);
                     let (px, py) = (x + f.w * opx / 100.0, y + f.h * opy / 100.0);
                     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
                     Transform2D::multiply(
@@ -235,6 +240,7 @@ impl DocCore {
                     let (y0, y1) = pts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
                     (x0, y0, x1 - x0, y1 - y0)
                 };
+                let Frame { x, y, w, h } = space.finish(Frame { x, y, w, h });
                 if x + w > *doc_w {
                     *doc_w = x + w;
                 }
@@ -326,7 +332,7 @@ impl DocCore {
                     out.push_str("\"normal\"");
                 }
                 if matches!(role, "text" | "styledButton" | "button") && !txt.is_empty() {
-                    if let Some(lines) = doc.text_line_count(n, raw_for_lines, f.w, f.h) {
+                    if let Some(lines) = doc.text_line_count(n, raw_for_lines, css.w, css.h) {
                         let _ = write!(out, ",\"lines\":{lines}");
                     }
                 }
@@ -339,7 +345,7 @@ impl DocCore {
                     walk(
                         doc,
                         &n.children,
-                        (child_base.0 - n.scroll_x, child_base.1 - n.scroll_y),
+                        (child_base.0 - space.length(n.scroll_x), child_base.1 - space.length(n.scroll_y)),
                         (accumulated_scroll.0 - dx + n.scroll_x, accumulated_scroll.1 - dy + n.scroll_y),
                         &p,
                         has_elements && !is_leaf_role,
