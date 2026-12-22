@@ -374,7 +374,6 @@ extension BakeBorderPaint {
   }
 }
 
-@MainActor
 /// The font of a "…" that core places, to measure and to draw it: the first family of the block,
 /// else the default font.
 @MainActor
@@ -388,6 +387,7 @@ func inlineEllipsisFont(
   )?.font ?? fallback
 }
 
+@MainActor
 extension BakeText {
   /// Two empty lists drop the inline paint, and the label draws itself again.
   func applyInlinePaint(boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {

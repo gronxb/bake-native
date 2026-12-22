@@ -39,14 +39,56 @@ unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Box<Doc<Moc
     (doc, p)
 }
 
-/// Like `fixed_measure`, but "…" is 10px as the inserted ellipsis and 14px as content.
-/// Fonts can have two glyphs for it, and the host draws the first one here.
-unsafe fn two_ellipsis_glyphs(
+/// Like `fixed_measure`, but a "…" in the text is 14px. The inserted one is 10px
+/// (`inserted_ellipsis`): fonts can have two glyphs for it.
+unsafe fn wide_ellipsis_in_text(
     ctx: *mut std::ffi::c_void, families: &[String], text: &str, size: f32, weight: u16, italic: bool,
     word_break: u8, spacing: f32, white_space: u8, numeric: u8,
 ) -> Option<(f32, f32)> {
     let (w, h) = fixed_measure(ctx, families, text, size, weight, italic, word_break, spacing, white_space, numeric)?;
-    Some((if text != "…" { w } else if numeric & INSERTED_ELLIPSIS != 0 { 10.0 } else { 14.0 }, h))
+    TEXTS.with_borrow_mut(|texts| texts.push(text.to_owned()));
+    Some((if text == "…" { 14.0 } else { w }, h))
+}
+
+thread_local! {
+    /// The texts `wide_ellipsis_in_text` measured, and the calls of `inserted_ellipsis`.
+    static TEXTS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static INSERTED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+unsafe fn inserted_ellipsis(_: *mut std::ffi::c_void, _: &[String], _: f32, _: u16, _: bool, _: u8) -> Option<f32> {
+    INSERTED.set(INSERTED.get() + 1);
+    Some(10.0)
+}
+
+#[test]
+fn no_css_value_is_taken_for_the_inserted_ellipsis() {
+    unsafe {
+        for numeric in ["normal", "stacked-fractions", "diagonal-fractions ordinal", "tabular-nums slashed-zero"] {
+            for (text, calls) in [("word", 0), ("a long line of words", 1)] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.styled_measure = Some(wide_ellipsis_in_text);
+                doc.ellipsis_width = Some(inserted_ellipsis);
+                doc.load_stylesheet(&format!("{CSS} .n {{ font-variant-numeric: {numeric}; }}"));
+                let p = doc.create_node(Tag::Text);
+                doc.set_class_list(p, "p nowrap n");
+                doc.insert_node(doc.root, p, std::ptr::null_mut());
+                let span = doc.create_node(Tag::Text);
+                doc.set_text(span, text);
+                doc.insert_node(p, span, std::ptr::null_mut());
+                TEXTS.set(Vec::new());
+                INSERTED.set(0);
+                doc.commit(300., 200.);
+                assert_eq!(INSERTED.get(), calls, "{numeric}: {text}");
+                let measured = TEXTS.take();
+                assert!(measured.iter().any(|t| t == text), "{numeric}: {measured:?}");
+                assert!(!measured.iter().any(|t| t == "…"), "{numeric}: {measured:?}");
+                let paint = decoded_paint(&doc, p);
+                let kept = &paint.inline_texts[0];
+                assert!((kept.xywh[2] - if calls == 0 { 32.0 } else { 88.0 }).abs() <= 0.05, "{numeric}: {text}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -56,7 +98,8 @@ fn the_cut_uses_the_width_of_the_inserted_ellipsis() {
         // Letter spacing belongs to the text (8px glyphs, 11px apart: eight), not to the ellipsis.
         for (class, kept) in [("", 88.0), ("spaced", 88.0)] {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-            doc.styled_measure = Some(two_ellipsis_glyphs);
+            doc.styled_measure = Some(wide_ellipsis_in_text);
+            doc.ellipsis_width = Some(inserted_ellipsis);
             doc.load_stylesheet(CSS);
             let p = doc.create_node(Tag::Text);
             doc.set_class_list(p, &format!("p nowrap {class}"));

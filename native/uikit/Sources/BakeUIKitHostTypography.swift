@@ -102,7 +102,7 @@ extension BakeUIKitHost {
   /// can take another one for the script, with another width.
   func measureInsertedEllipsis(
     familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8
-  ) -> (Float, Float) {
+  ) -> Float {
     let font = inlineEllipsisFont(
       familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
       synthesis: 0, fontVariantNumeric: fontVariantNumeric
@@ -111,13 +111,9 @@ extension BakeUIKitHost {
       return measureDefaultFontText(
         "…", fontSize: fontSize, weight: weight, italic: italic,
         maxLines: 1, maxW: .infinity, fontVariantNumeric: fontVariantNumeric
-      )
+      ).0
     }
-    let scale = Double(textScale)
-    return (
-      Float(BakeTextMeasure.width(advance: Double(ellipsis.advance), scale: scale)),
-      Float(BakeTextMeasure.lineHeight(font, scale: scale))
-    )
+    return Float(BakeTextMeasure.width(advance: Double(ellipsis.advance), scale: Double(textScale)))
   }
 
   func installDocumentHooks(doc: OpaquePointer) {
@@ -151,11 +147,6 @@ extension BakeUIKitHost {
       let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
       let bits = numeric & BakeFontVariantNumeric.supportedMask
       let result = MainActor.assumeIsolated { () -> (Float, Float) in
-        if numeric & BakeFontVariantNumeric.insertedEllipsis != 0 {
-          return host.measureInsertedEllipsis(
-            familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0, fontVariantNumeric: bits
-          )
-        }
         if !names.isEmpty, let measured = BakeFontFaceRegistry.shared.measureStyledText(
           familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
           italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
@@ -202,7 +193,19 @@ extension BakeUIKitHost {
       (x.pointee, zero.pointee) = result
       return true
     }
-    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics)
+    let ellipsisWidth: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+      guard let ctx, let w else { return false }
+      let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      w.pointee = MainActor.assumeIsolated {
+        host.measureInsertedEllipsis(
+          familiesCSV: names, fontSize: size, weight: weight, italic: italic != 0,
+          fontVariantNumeric: numeric & BakeFontVariantNumeric.supportedMask
+        )
+      }
+      return true
+    }
+    styleContext = bake_native_doc_set_styled_text_hooks(doc, measure, styledMetrics, ellipsisWidth)
     bake_native_doc_set_char_advances_hook(doc, styleContext, advances)
   }
 }

@@ -443,12 +443,13 @@ unsafe fn prepare(
         }
         for (i, item) in b.items.iter().enumerate() {
             match item {
-                InlineItem::Atomic { .. } => backend.widths.push(0.),
+                // One unit each: `append` takes its place in `levels` from the count of widths.
+                InlineItem::Atomic { .. } | InlineItem::Break { .. } => backend.widths.push(0.),
                 InlineItem::Text { text, .. } => {
                     let run = b.state.runs.partition_point(|r| r.item < i);
                     backend.append(&*b.state.runs[run].node, text, levels.as_deref(), metrics, styled);
                 }
-                _ => {}
+                InlineItem::Open(_) | InlineItem::Close(_) => {}
             }
         }
         Arc::new(backend)

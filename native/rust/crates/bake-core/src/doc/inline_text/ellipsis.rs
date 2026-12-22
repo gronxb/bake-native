@@ -4,12 +4,13 @@
 //! styled with the block's run and aligned to the line's baseline.
 use super::{measure_inline_str, style, PaintFragment, ParagraphState};
 use crate::doc::measurement::Measurement;
-use crate::doc::{DocHooks, INSERTED_ELLIPSIS, StyledFontMetricsFn, StyledMeasureFn};
+use crate::doc::{DocHooks, EllipsisWidthFn, StyledFontMetricsFn, StyledMeasureFn};
 use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
 use bake_text::inline::{BoxFragment, InlineLine};
 use bake_text::{TextSystem, cluster_boundary, hangs};
+use std::ops::Range;
 
 /// The width of the "…" a cut line of `n` ends in, as Blink sets it up: the font's glyph for it
 /// without the forms of a script, and no letter spacing.
@@ -17,12 +18,16 @@ unsafe fn measure_ellipsis(
     n: &Node,
     m: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
+    own: Option<EllipsisWidthFn>,
 ) -> f32 {
     if TextSystem::installed().is_some() {
         return TextSystem::ellipsis(&style(n, m.dpr).text).1 as f32;
     }
     let i = &n.computed.inherited;
-    let numeric = crate::text_extras::inherited_font_variant_numeric(n) | INSERTED_ELLIPSIS;
+    let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+    if let Some(width) = own.and_then(|width| m.ellipsis_width(width, n, numeric)) {
+        return width;
+    }
     styled
         .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
         .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
@@ -40,6 +45,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     metrics: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
+    own: Option<EllipsisWidthFn>,
 ) -> bool {
     let text_overflow = (*ptr).computed.text_overflow == 1;
     let Some(&line) = p.layout.lines.last() else { return false };
@@ -52,7 +58,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     let (box_atomic_root, frag_atomic_root) =
         if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
 
-    let ell_w = measure_ellipsis(&*ptr, metrics, styled);
+    let ell_w = measure_ellipsis(&*ptr, metrics, styled, own);
     let (block_ascent, block_descent) = hooks
         .query_node_font_metrics(font, &*ptr)
         .map(|fm| (fm.ascent, fm.descent))
@@ -183,7 +189,7 @@ pub(super) fn apply_inline_ellipsis(
     text_overflow_ellipsis: bool,
     ellipsis_w: f32,
     block_run: usize,
-    mut measure_prefix: impl FnMut(usize, &str, bool) -> f32,
+    mut measure_part: impl FnMut(usize, &str, bool) -> f32,
 ) -> bool {
     let last_u32 = last_line as u32;
     if !fragments.iter().any(|f| f.line == last_u32) && !boxes.iter().any(|b| b.line == last_line) {
@@ -231,17 +237,24 @@ pub(super) fn apply_inline_ellipsis(
                     }
                     let f = &mut fragments[frag];
                     let (run, piece_rtl) = (f.run, f.rtl);
-                    if let Some((bytes, w)) = fit_prefix_bytes(&f.text, end - start, cut - start, !kept_any, |s| {
-                        measure_prefix(run, s, piece_rtl)
-                    }) {
-                        f.text.truncate(bytes);
-                        f.utf8_end = f.utf8_start + bytes as u32;
-                        f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
+                    // The text stays where it is, so the letters at the end of the line go: the last
+                    // ones of a piece in the line's direction, the first ones of any other piece.
+                    let keep_last = piece_rtl != rtl;
+                    if let Some((kept, w)) =
+                        fit_piece(&f.text, end - start, cut - start, !kept_any, keep_last, |s| measure_part(run, s, piece_rtl))
+                    {
+                        let utf16 = |s: &str| s.encode_utf16().count() as u32;
+                        f.utf8_end = f.utf8_start + kept.end as u32;
+                        f.utf8_start += kept.start as u32;
+                        f.utf16_start += utf16(&f.text[..kept.start]);
+                        f.text = f.text[kept].to_owned();
+                        f.utf16_end = f.utf16_start + utf16(&f.text);
                         (f.frame.x, f.frame.w) = to_physical(start, start + w, content_width, rtl);
                         // As in `split_trailing_space`: the space of a right-to-left piece is on its own.
+                        // A piece that keeps its last letters has no such space.
                         let text = f.text.trim_end_matches(|c: char| u16::try_from(c as u32).is_ok_and(hangs)).len();
                         if f.rtl && text > 0 && text < f.text.len() {
-                            let width = measure_prefix(run, &f.text[..text], piece_rtl).min(w);
+                            let width = measure_part(run, &f.text[..text], piece_rtl).min(w);
                             let space = split_piece(f, text, width);
                             fragments.push(space);
                         }
@@ -338,21 +351,22 @@ fn line_items(
     items
 }
 
-/// The longest prefix of `text` (`width` wide), cut at a grapheme boundary
-/// (`bake_text::cluster_boundary`, the rule line breaking uses), no wider than `avail`:
-/// `(byte_len, width)`. When not even the first grapheme fits, that grapheme if `keep_first`, else
-/// `None`.
-fn fit_prefix_bytes(
+/// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
+/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
+/// uses) and no wider than `avail`: its bytes and its width. When not even one grapheme fits, that
+/// grapheme if `keep_one`, else `None`.
+fn fit_piece(
     text: &str,
     width: f32,
     avail: f32,
-    keep_first: bool,
+    keep_one: bool,
+    keep_last: bool,
     mut measure: impl FnMut(&str) -> f32,
-) -> Option<(usize, f32)> {
-    if text.is_empty() || (avail <= 0.0 && !keep_first) {
+) -> Option<(Range<usize>, f32)> {
+    if text.is_empty() || (avail <= 0.0 && !keep_one) {
         return None;
     }
-    // The byte ends of the prefixes. Every ASCII character is a grapheme, except in "\r\n".
+    // The byte ends of the graphemes. Every ASCII character is a grapheme, except in "\r\n".
     let ascii = text.is_ascii() && !text.contains('\r');
     let mut ends: Vec<usize> = Vec::new();
     if !ascii {
@@ -368,6 +382,12 @@ fn fit_prefix_bytes(
     }
     let count = if ascii { text.len() } else { ends.len() };
     let end = |i: usize| if ascii { i + 1 } else { ends[i] };
+    // The part with `i + 1` graphemes.
+    let part = |i: usize| match count - 1 - i {
+        _ if !keep_last => 0..end(i),
+        0 => 0..text.len(),
+        gone => end(gone - 1)..text.len(),
+    };
     // Every probe measures text. Start where an average character width puts the cut, go away
     // from there in doubling steps, and halve what is left once a step passes its middle.
     let (mut lo, mut hi) = (0, count);
@@ -375,9 +395,9 @@ fn fit_prefix_bytes(
     let mut step = 1;
     let mut best = None;
     while lo < hi {
-        let w = measure(&text[..end(mid)]);
+        let w = measure(&text[part(mid)]);
         if w <= avail + 0.05 {
-            best = Some((end(mid), w));
+            best = Some((part(mid), w));
             lo = mid + 1;
             mid = (mid + step).min((lo + hi) / 2);
         } else {
@@ -386,7 +406,7 @@ fn fit_prefix_bytes(
         }
         step *= 2;
     }
-    best.or_else(|| keep_first.then(|| (end(0), measure(&text[..end(0)]))))
+    best.or_else(|| keep_one.then(|| (part(0), measure(&text[part(0)]))))
 }
 
 #[cfg(test)]
@@ -465,25 +485,23 @@ mod tests {
     }
 
     #[test]
-    fn a_prefix_cut_is_the_longest_that_fits_and_takes_few_measurements() {
+    fn a_cut_keeps_the_longest_part_that_fits_and_takes_few_measurements() {
         // "i" is 2px, "W" 20px, anything else 10px: averages that point well off the cut too.
         let width = |s: &str| s.chars().map(|c| match c { 'i' => 2.0, 'W' => 20.0, _ => 10.0 }).sum::<f32>();
         let (thin_first, wide_first) = ("i".repeat(60) + &"W".repeat(60), "W".repeat(60) + &"i".repeat(60));
         for text in ["abcdefghij", "가나다라마바사", thin_first.as_str(), wide_first.as_str()] {
             let full = width(text);
-            for tenth in 0..=11 {
+            for (tenth, keep_last) in (0..=11).flat_map(|t| [(t, false), (t, true)]) {
                 let avail = full * tenth as f32 / 10.0;
                 let mut probes = 0;
-                let cut = fit_prefix_bytes(text, full, avail, false, |s| {
+                let cut = fit_piece(text, full, avail, false, keep_last, |s| {
                     probes += 1;
                     width(s)
                 });
-                let want = text
-                    .char_indices()
-                    .map(|(at, c)| at + c.len_utf8())
-                    .filter(|&end| width(&text[..end]) <= avail + 0.05)
-                    .last();
-                assert_eq!(cut.map(|(end, _)| end), want.filter(|_| avail > 0.0), "{text} {avail}");
+                let fits = |part: &Range<usize>| width(&text[part.clone()]) <= avail + 0.05;
+                let mut parts = text.char_indices().map(|(at, c)| if keep_last { at..text.len() } else { 0..at + c.len_utf8() });
+                let want = if keep_last { parts.find(fits) } else { parts.filter(fits).last() };
+                assert_eq!(cut.map(|(part, _)| part), want.filter(|_| avail > 0.0), "{text} {avail} {keep_last}");
                 assert!(probes <= 16, "{text} {avail}: {probes} measurements");
                 if full == 10.0 * text.chars().count() as f32 {
                     assert!(probes <= 4, "{text} {avail}: {probes} measurements");

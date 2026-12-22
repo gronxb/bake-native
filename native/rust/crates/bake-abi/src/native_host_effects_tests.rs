@@ -76,7 +76,7 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
     mock.with_c_vtable(|table| unsafe {
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         assert!((&(*doc)).char_advances.is_none());
         bake_native_doc_set_char_advances_hook(doc, state, Some(fake_advances));
         let hook = (&(*doc)).char_advances.unwrap();
@@ -86,6 +86,38 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
         assert_eq!(hook(state.cast(), &families, 10., 400, false), Some((2.5, 10.)));
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
         assert!((&(*doc)).char_advances.is_none());
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
+unsafe extern "C" fn fake_ellipsis(
+    ctx: *mut c_void, _: *const c_char, families_len: usize, font_size: f32, _: u16, _: u8, _: u8, out_w: *mut f32,
+) -> bool {
+    MEASURE_CTX.set(ctx as usize);
+    *out_w = font_size + families_len as f32;
+    families_len != 0
+}
+
+#[test]
+fn the_inserted_ellipsis_has_a_callback_of_its_own() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    let mut sentinel = 0u8;
+    let ctx: Ptr = std::ptr::from_mut(&mut sentinel).cast();
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, Some(fake_ellipsis));
+        assert!((*doc).core.ellipsis_width.is_some() && (*doc).core.styled_measure.is_none());
+        MEASURE_CTX.set(0);
+        assert_eq!(ellipsis_width(state.cast(), &["Ab".into()], 10., 400, false, 0), Some(12.));
+        assert_eq!(MEASURE_CTX.get(), ctx as usize);
+        assert_eq!(ellipsis_width(state.cast(), &[], 10., 400, false, 0), None);
+        // Installing other hooks drops it.
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        assert!((*doc).core.ellipsis_width.is_none());
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
@@ -102,7 +134,7 @@ fn layout_passes_service_context_to_both_styled_callbacks() {
     mock.with_c_vtable(|table| unsafe {
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics));
+        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics), None);
         let hooks = state.cast();
         assert_eq!(
             measure_styled(hooks, &[], "1234", 10., 400, false, 0, 100., 0, 8),
@@ -212,7 +244,7 @@ fn native_paint_tracks_gradient_pixels_typography_and_resets() {
         let ctx = std::ptr::from_mut(&mut events).cast();
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics));
+        let state = bake_native_doc_set_styled_text_hooks(doc, Some(fake_measure), Some(fake_metrics), None);
         assert_eq!(bake_native_style_context(state), ctx);
         (*doc).load_stylesheet(STYLE);
         let add = |tag, class: &str| {
@@ -278,10 +310,11 @@ fn null_callbacks_and_null_style_context_are_ignored_safely() {
     host.with_c_vtable(|table| unsafe {
         assert!(bake_native_style_context(std::ptr::null()).is_null());
         let doc = bake_native_doc_new(table, root);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         assert!(!state.is_null());
         assert!((*doc).core.styled_measure.is_none());
         assert!((*doc).core.styled_font_metrics.is_none());
+        assert!((*doc).core.ellipsis_width.is_none());
         (*doc).load_stylesheet(STYLE);
         let strip = (*doc).create_node(Tag::View);
         (*doc).set_class_list(strip, "strip");
@@ -307,7 +340,7 @@ fn filter_chain_reaches_paint_as_premultiplied_pixels_and_clears_once() {
         let mut events = Events::default();
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         let node = (*doc).create_node(Tag::View);
         (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
         let commit = |filter: &str| {
@@ -356,7 +389,7 @@ fn backdrop_only_changes_reach_the_visual_callback_and_reset() {
     let root = host.root_view().0 as Ptr;
     host.with_c_vtable(|table| unsafe {
         let doc = bake_native_doc_new(table, root);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         let node = (*doc).create_node(Tag::View);
         (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
         for value in ["blur(8px)", "blur(4px)", "none"] {
@@ -388,7 +421,7 @@ fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
         let mut events = Events::default();
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         let panel = (*doc).create_node(Tag::View);
         let child = (*doc).create_node(Tag::View);
         (*doc).set_class_list(panel, "panel");
@@ -419,7 +452,7 @@ fn inline_accessibility_follows_the_paragraph_without_mounting_more_labels() {
     let root = host.root_view().0 as Ptr;
     host.with_c_vtable(|table| unsafe {
         let doc = bake_native_doc_new(table, root);
-        let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
         let paragraph = (*doc).create_node(Tag::Text);
         let price = (*doc).create_node(Tag::Text);
         (*doc).insert_node((*doc).core.root, paragraph, std::ptr::null_mut());
