@@ -38,6 +38,7 @@ beforeEach(() => {
     'DIRECT',
   ])
     vi.stubGlobal('__BAKE_' + name + '__', false);
+  vi.stubGlobal('__bakeClosing', false);
   vi.stubGlobal('__bakeElement', undefined);
   vi.stubGlobal('__bakeFinishReactCommit', vi.fn());
   vi.stubGlobal('__bnHostEvent', undefined);
@@ -65,7 +66,7 @@ afterEach(() => {
 
 for (const renderer of ['react', 'octane', 'vanilla'])
   describe(renderer, () => {
-    async function start(effects = () => {}) {
+    async function start(effects = () => {}, cleanups: Array<() => void> = []) {
       let target: any;
       const hit = vi.fn((event: any) => {
         target = event.target;
@@ -78,7 +79,10 @@ for (const renderer of ['react', 'octane', 'vanilla'])
             : await import('../packages/octane/src/renderer.js');
       const app =
         renderer === 'vanilla'
-          ? ({ add }: any) => add(null, 'bake-container', {}, { click: hit })
+          ? ({ add, onCleanup }: any) => {
+              for (const cleanup of cleanups) onCleanup(cleanup);
+              add(null, 'bake-container', {}, { click: hit });
+            }
           : renderer === 'react'
             ? () => {
                 effects();
@@ -106,9 +110,37 @@ for (const renderer of ['react', 'octane', 'vanilla'])
     const layout = renderer === 'react' ? useLayoutEffect : octaneLayoutEffect;
     const passive = renderer === 'react' ? useEffect : octaneEffect;
 
+    test('a throwing first cleanup does not prevent the second', async () => {
+      const calls: string[] = [];
+      const errors: string[] = [];
+      vi.stubGlobal('__bakeReportError', ({ message }: any) => errors.push(message));
+      const first = () => {
+        calls.push('first');
+        throw Error('first failure');
+      };
+      const second = () => {
+        calls.push('second');
+      };
+      await start(() => {
+        passive(() => first, []);
+        passive(() => second, []);
+      }, [first, second]);
+      await new Promise((resolve) => setImmediate(resolve));
+      try {
+        env.__bakeUnmount();
+      } catch (error) {
+        errors.push((error as Error).message);
+      }
+      expect(calls).toEqual(['first', 'second']);
+      expect(errors).toContain('first failure');
+      expect(env.__bakeRoot).toBeNull();
+    });
+
     if (renderer !== 'vanilla') {
       test('host teardown finishes layout and passive effects without a native write', async () => {
         const mounted = vi.fn();
+        const widths: number[] = [];
+        env.__bn.rect = () => ({ x: 5, y: 6, width: 107, height: 32 });
         const layoutCleanup = vi.fn();
         const passiveCleanup = vi.fn();
         let ref: any;
@@ -116,6 +148,7 @@ for (const renderer of ['react', 'octane', 'vanilla'])
           layout(() => {
             mounted('layout');
             return () => {
+              widths.push(ref.getBoundingClientRect().width);
               layoutCleanup();
               writeRef(ref);
             };
@@ -144,6 +177,7 @@ for (const renderer of ['react', 'octane', 'vanilla'])
         const check = watchWrites();
         env.__bakeUnmount();
         expect(layoutCleanup).toHaveBeenCalledTimes(1);
+        expect(widths).toEqual([107]);
         expect(passiveCleanup).toHaveBeenCalledTimes(1);
         check();
       });
@@ -209,6 +243,7 @@ for (const renderer of ['react', 'octane', 'vanilla'])
       env.__bakeUnmount();
       // The host discards both the document and its runtime.
       vi.resetModules();
+      vi.stubGlobal('__bakeClosing', false);
       vi.stubGlobal('__bakeElement', undefined);
       vi.stubGlobal('__bn', createMockHost());
       const next = await start();
@@ -277,6 +312,31 @@ for (const renderer of ['react', 'octane', 'vanilla'])
       expect(env.__bn.root().children).toHaveLength(0);
     });
   });
+
+test('cleanup can stop a subscription and a recorder but cannot subscribe again', async () => {
+  const onLevel = vi.fn();
+  const stop = vi.fn(async () => true);
+  vi.stubGlobal('__bnModules', { Recorder: { onLevel, stop } });
+  const { host, NativeModuleRegistry } = await import('../packages/core/src/native.js');
+  const recorder = NativeModuleRegistry.getEnforcing('Recorder');
+  const { mountNative } = await import('../packages/core/src/host-runtime.js');
+  const off = recorder.onLevel(() => {});
+  const createRoot = () => ({
+    render() {},
+    dispose() {
+      off();
+      recorder.stop().catch(() => {});
+      recorder.onLevel(() => {})();
+      const remove = host.on('late', () => {});
+      expect(env.__bakeHostListeners.has('late')).toBe(false);
+      remove();
+    },
+  });
+  mountNative(() => {}, { createRoot });
+  env.__bakeUnmount();
+  expect(onLevel.mock.calls).toEqual([[true], [false]]);
+  expect(stop).toHaveBeenCalledTimes(1);
+});
 
 test('a failing first render is reported before reentrant, throwing cleanup', async () => {
   const order: string[] = [];

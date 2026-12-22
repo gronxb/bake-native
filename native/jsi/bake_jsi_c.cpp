@@ -96,10 +96,17 @@ void c_fetch_cancel(void *ctx, uint32_t req_id) {
 int c_invoke_module(void *ctx, uint32_t req_id, const char *mod, const char *meth,
                     const bake_jsi_value *args, bake_jsi_value *out_sync, std::string *out_err) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (!r->env_c.invoke_module) {
-    // Installed only for a live callback. During teardown return synchronous undefined.
-    *out_sync = bake_jsi_value{};
-    return 1;
+  if (r->bridge->closing()) {
+    // Module calls can release external resources. Only refuse new event
+    // sources. The generated onX(true/false) protocol reserves these names.
+    const bool open = std::strcmp(meth, "open") == 0 &&
+        (std::strcmp(mod, "WebSocket") == 0 || std::strcmp(mod, "HttpStream") == 0);
+    const bool subscribe = meth[0] == 'o' && meth[1] == 'n' && meth[2] >= 'A' && meth[2] <= 'Z' &&
+        args && !args->items.empty() && args->items[0].kind == BAKE_JSI_BOOL && args->items[0].boolean;
+    if (open || subscribe) {
+      *out_sync = bake_jsi_value{};
+      return 1;
+    }
   }
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
@@ -410,14 +417,13 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
   if (!rt) return;
-  // iOS and Android have already cancelled document work. Keep logging and
-  // cancellation available to effect cleanups, but never start new host work.
+  // iOS and Android have already cancelled document work. Keep module
+  // results intact for cleanups, but do not enqueue work against this document.
   withBridge(rt, [&](bake::JsiBridge &bridge) {
     bridge.beginTeardown();
     rt->env_c.schedule_timeout = nullptr;
     rt->env_c.request_raf = nullptr;
     rt->env_c.fetch_start = nullptr;
-    rt->env_c.invoke_module = nullptr;
     rt->env_c.invoke_view_command = nullptr;
     rt->env_c.set_screen_group = nullptr;
     auto &js = *rt->hermes;

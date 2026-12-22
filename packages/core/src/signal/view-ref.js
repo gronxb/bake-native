@@ -15,6 +15,7 @@ export function createSignalViewRefs(signalSession) {
       this._translate = null;
     }
     setTransform(t, y) {
+      if (signalSession.closing) return false;
       let x = t;
       if (typeof t !== 'number') {
         if (t?._pure === 1) {
@@ -49,13 +50,18 @@ export function createSignalViewRefs(signalSession) {
       return signalSession.setTransformDirect(this._id, typeof t === 'number' ? transform().translate(x, y) : t);
     }
     setOpacity(o) {
+      if (signalSession.closing) return false;
       unitOpacity(o);
       return signalSession.setOpacityDirect(this._id, o);
     }
     measureInWindow(callback) {
       if (typeof callback !== 'function') return;
       if (!this.$$bakeView) return;
-      if (typeof signalSession.hasPendingChanges === 'function' && signalSession.hasPendingChanges()) {
+      if (
+        !signalSession.closing &&
+        typeof signalSession.hasPendingChanges === 'function' &&
+        signalSession.hasPendingChanges()
+      ) {
         signalSession.commitDirect?.();
       }
       let r = null;

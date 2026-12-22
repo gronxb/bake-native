@@ -339,8 +339,9 @@ fn teardown_runs_cleanup_once_without_commits_or_new_work() {
         &rt,
         "const commit = __bn.commit;
          globalThis.__bakeUnmount = function () {
-             setTimeout(function () {}, 1);
-             __bn.fetchStart('data:text/plain,late', 'GET', {}, '');
+             if (typeof setTimeout(function () {}, 1) !== 'number') throw Error('timer id');
+             if (typeof requestAnimationFrame(function () {}) !== 'number') throw Error('frame id');
+             __bn.fetchStart('data:text/plain,late', 'GET', {}, '').catch(function () {});
              commit();
              console.log('cleanup');
          };",
@@ -351,6 +352,80 @@ fn teardown_runs_cleanup_once_without_commits_or_new_work() {
     assert_eq!(probe.commits, 0);
     assert_eq!(probe.timers, 0);
     assert_eq!(probe.fetches, 0);
+}
+
+#[test]
+fn cleanup_can_stop_native_work_without_settling_a_new_runtime() {
+    use bake_jsi::{BakeJsiValueRaw, JsiValue};
+    use std::ffi::{CStr, c_char};
+
+    #[derive(Default)]
+    struct Recorder {
+        calls: Vec<String>,
+        pending: Vec<u32>,
+        logs: Vec<String>,
+    }
+    unsafe extern "C" fn log(ctx: *mut c_void, _: i32, msg: *const c_char) {
+        let recorder = unsafe { &mut *ctx.cast::<Recorder>() };
+        recorder.logs.push(unsafe { CStr::from_ptr(msg) }.to_string_lossy().into_owned());
+    }
+    unsafe extern "C" fn invoke(
+        ctx: *mut c_void,
+        id: u32,
+        module: *const c_char,
+        method: *const c_char,
+        _: *const BakeJsiValueRaw,
+        out: *mut *mut BakeJsiValueRaw,
+        _: *mut c_char,
+        _: usize,
+    ) -> i32 {
+        let recorder = unsafe { &mut *ctx.cast::<Recorder>() };
+        let name = unsafe { CStr::from_ptr(module) }.to_string_lossy();
+        let method = unsafe { CStr::from_ptr(method) }.to_string_lossy();
+        recorder.calls.push(format!("{name}.{method}"));
+        if method == "stop" {
+            recorder.pending.push(id);
+            return 2;
+        }
+        unsafe { *out = JsiValue::from("saved").to_raw() };
+        1
+    }
+    let mut recorder = Recorder::default();
+    let env = JsiEnvC {
+        ctx: std::ptr::from_mut(&mut recorder).cast(),
+        invoke_module: Some(invoke),
+        console_log: Some(log),
+        ..Default::default()
+    };
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    eval(
+        &rt,
+        "globalThis.__bakeUnmount = function () {
+             __bn.invokeModule('Recorder', 'onLevel', [true]);
+             __bn.invokeModule('Recorder', 'onLevel', [false]);
+             __bn.invokeModule('WebSocket', 'open', []);
+             __bn.invokeModule('WebSocket', 'close', [1]);
+             __bn.invokeModule('HttpStream', 'open', []);
+             __bn.invokeModule('HttpStream', 'abort', [2]);
+             console.log(__bn.invokeModule('Storage', 'set', ['state', 'done']));
+             __bn.invokeModule('Recorder', 'stop', []).catch(function () {});
+             console.log('done');
+         };",
+    );
+    drop(rt);
+    assert_eq!(
+        recorder.calls,
+        ["Recorder.onLevel", "WebSocket.close", "HttpStream.abort", "Storage.set", "Recorder.stop"]
+    );
+    assert_eq!(recorder.logs, ["saved", "done"]);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
+    eval(&rt, "__bn.invokeModule('Recorder', 'stop', []).then(v => console.log(v))");
+    let [old, new] = recorder.pending[..] else { panic!("expected two stop calls") };
+    rt.settle_promise(old, Ok(&JsiValue::from("stale")));
+    assert_eq!(recorder.logs, ["saved", "done"]);
+    rt.settle_promise(new, Ok(&JsiValue::from("fresh")));
+    assert_eq!(recorder.logs, ["saved", "done", "fresh"]);
 }
 
 #[test]
