@@ -259,6 +259,8 @@ private fun BakeNativeRootView.windowSafeAreaPx(insets: WindowInsets): IntArray 
         val pos = IntArray(2)
         getLocationInWindow(pos)
         val b = computeContainerInsetBounds(pos[0], pos[1], width, height, rootView.width, rootView.height)
+        // Android 9 has no public WindowInsets.inset, and the one of AndroidX leaves the display cutout as it is.
+        if (Build.VERSION.SDK_INT < 29) return insetSafeAreaPx(extractSafeAreaInsetsPx(insets), b)
         insets.inset(b[0], b[1], b[2], b[3])
     } else {
         insets
