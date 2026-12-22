@@ -33,7 +33,10 @@ export interface SystemDialogs {
 
 type Button = 'ok' | 'cancel';
 
-async function browserDialogs(browser: NonNullable<Fixtures['browser']>): Promise<SystemDialogs> {
+async function browserDialogs(
+  browser: NonNullable<Fixtures['browser']>,
+  screen: Fixtures['screen'],
+): Promise<SystemDialogs> {
   const pending: DialogAnswer[] = [];
   const seen: string[] = [];
   await browser.onDialog(async (dialog: any) => {
@@ -46,6 +49,14 @@ async function browserDialogs(browser: NonNullable<Fixtures['browser']>): Promis
   });
   return {
     async answer(trigger, ...answers) {
+      if (answers[0]?.structured) {
+        await trigger();
+        for (const answer of answers) {
+          await expect(screen.getByText(answer.message)).toBeVisible();
+          await screen.getByRole('button', answer.press === 'ok' ? 'OK' : 'Cancel').tap();
+        }
+        return;
+      }
       const from = seen.length;
       pending.push(...answers);
       await trigger();
@@ -93,7 +104,7 @@ export async function systemDialogs({
 }: Pick<Fixtures, 'browser' | 'device' | 'platform' | 'screen'>): Promise<SystemDialogs> {
   if (platform === 'web') {
     if (!browser) throw new Error('system dialogs: the browser fixture is required on web');
-    return browserDialogs(browser);
+    return browserDialogs(browser, screen);
   }
   return hostDialogs({ device, platform, screen });
 }

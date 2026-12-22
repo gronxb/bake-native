@@ -3,8 +3,16 @@ use std::mem::size_of;
 use std::ptr::{null, null_mut};
 
 use super::win32_template::{CTRL_EDIT, IDCANCEL, IDOK, build_prompt_template};
-use super::{DialogKind, ERR_NO_WINDOW};
+use super::{DialogKind, ERR_NO_WINDOW, owner::Presentation};
 use crate::host::{DesktopHostHandle, DesktopModuleResult};
+
+#[cfg(test)]
+#[cfg(not(windows))]
+#[path = "win32_test_api.rs"]
+mod test_api;
+#[cfg(test)]
+#[cfg(not(windows))]
+use test_api::*;
 
 type HWND = *mut c_void;
 type HINSTANCE = *mut c_void;
@@ -19,9 +27,6 @@ const TDF_ALLOW_DIALOG_CANCELLATION: i32 = 0x0008;
 const TDF_POSITION_RELATIVE_TO_WINDOW: i32 = 0x1000;
 const TDCBF_OK_BUTTON: i32 = 0x0001;
 const TDCBF_CANCEL_BUTTON: i32 = 0x0008;
-
-const MB_OK: u32 = 0x0000_0000;
-const MB_OKCANCEL: u32 = 0x0000_0001;
 
 const WM_CLOSE: u32 = 0x0010;
 const WM_INITDIALOG: u32 = 0x0110;
@@ -107,22 +112,19 @@ struct NonClientMetricsW {
     i_padded_border_width: i32,
 }
 
-type EnumWindowsProc = unsafe extern "system" fn(HWND, LPARAM) -> BOOL;
 type DlgProc = unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> isize;
 
 type TaskDialogIndirectFn =
     unsafe extern "system" fn(*const TaskDialogConfig, *mut i32, *mut i32, *mut BOOL) -> HRESULT;
 
+#[cfg(windows)]
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn EnumWindows(lp_enum_func: EnumWindowsProc, l_param: LPARAM) -> BOOL;
-    fn GetWindowThreadProcessId(hwnd: HWND, lpdw_process_id: *mut u32) -> u32;
+    fn PostMessageW(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> BOOL;
     fn IsWindowVisible(hwnd: HWND) -> BOOL;
     fn IsWindow(hwnd: HWND) -> BOOL;
-    fn GetClassNameW(hwnd: HWND, lp_class_name: *mut u16, n_max_count: i32) -> i32;
     fn GetWindowTextLengthW(hwnd: HWND) -> i32;
     fn GetWindowTextW(hwnd: HWND, lp_string: *mut u16, n_max_count: i32) -> i32;
-    fn MessageBoxW(hwnd: HWND, text: *const u16, caption: *const u16, u_type: u32) -> i32;
     fn DialogBoxIndirectParamW(
         h_instance: HINSTANCE,
         h_dialog_template: *const c_void,
@@ -147,21 +149,25 @@ unsafe extern "system" {
     fn ReleaseDC(hwnd: HWND, hdc: *mut c_void) -> i32;
 }
 
+#[cfg(windows)]
 #[link(name = "gdi32")]
 unsafe extern "system" {
     fn GetDeviceCaps(hdc: *mut c_void, index: i32) -> i32;
 }
 
+#[cfg(windows)]
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn GetCurrentProcessId() -> u32;
     fn LoadLibraryW(lp_lib_file_name: *const u16) -> *mut c_void;
     fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *const c_void;
 }
 
-/// Resolve `TaskDialogIndirect` dynamically from `comctl32.dll` so binaries without a
-/// Common Controls v6 manifest (such as test harnesses) still load cleanly and fall back
-/// to `MessageBoxW`, while binaries with the v6 manifest use native `TaskDialogIndirect`.
+/// Cache the Common Controls v6 entry point for synchronous availability checks.
+fn task_dialog() -> Option<TaskDialogIndirectFn> {
+    static ENTRY: std::sync::OnceLock<Option<TaskDialogIndirectFn>> = std::sync::OnceLock::new();
+    *ENTRY.get_or_init(|| unsafe { load_task_dialog_indirect() })
+}
+
 unsafe fn load_task_dialog_indirect() -> Option<TaskDialogIndirectFn> {
     let dll = to_wide("comctl32.dll");
     let hmod = LoadLibraryW(dll.as_ptr());
@@ -181,38 +187,35 @@ fn to_wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn find_process_visible_window() -> usize {
-    struct Search {
-        pid: u32,
-        found: usize,
+pub(super) fn available(window: usize) -> bool {
+    let hwnd = window as HWND;
+    unsafe { IsWindow(hwnd) != 0 && IsWindowVisible(hwnd) != 0 && task_dialog().is_some() }
+}
+
+struct TaskOwner<'a> {
+    ticket: &'a Presentation,
+    button: usize,
+}
+
+// TaskDialogIndirect reports the exact dialog HWND in TDN_CREATED. A
+// non-cancelable panel ignores WM_CLOSE, so click its default button.
+// The disposed queue has already released the corresponding JS callback.
+unsafe extern "system" fn task_callback(
+    hwnd: HWND,
+    notification: u32,
+    _: WPARAM,
+    _: LPARAM,
+    data: isize,
+) -> HRESULT {
+    if notification == 0 {
+        let task = &*(data as *const TaskOwner);
+        let window = hwnd as usize;
+        let button = task.button;
+        task.ticket.attach(move || {
+            PostMessageW(window as HWND, 0x0400 + 102, button, 0);
+        });
     }
-    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
-        let s = &mut *(lparam as *mut Search);
-        let mut wpid: u32 = 0;
-        GetWindowThreadProcessId(hwnd, &mut wpid);
-        if wpid == s.pid && IsWindowVisible(hwnd) != 0 {
-            let mut cls = [0u16; 64];
-            let n = GetClassNameW(hwnd, cls.as_mut_ptr(), cls.len() as i32);
-            let name = if n > 0 {
-                String::from_utf16_lossy(&cls[..n as usize])
-            } else {
-                String::new()
-            };
-            if name != "ConsoleWindowClass" {
-                s.found = hwnd as usize;
-                return 0;
-            }
-        }
-        1
-    }
-    let mut search = Search {
-        pid: unsafe { GetCurrentProcessId() },
-        found: 0,
-    };
-    unsafe {
-        EnumWindows(enum_proc, (&mut search as *mut Search) as LPARAM);
-    }
-    search.found
+    0
 }
 
 fn read_window_title(hwnd: HWND) -> String {
@@ -236,6 +239,7 @@ fn read_window_title(hwnd: HWND) -> String {
     "BakeNative".to_owned()
 }
 
+#[cfg(windows)]
 fn system_message_font() -> (u16, String) {
     unsafe {
         let mut ncm = NonClientMetricsW {
@@ -279,11 +283,14 @@ fn system_message_font() -> (u16, String) {
     (9, "Segoe UI".to_owned())
 }
 
+#[cfg(windows)]
 struct PromptState {
+    ticket: std::sync::Arc<Presentation>,
     default_value: Vec<u16>,
     result: Option<String>,
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn prompt_dlg_proc(
     hwnd: HWND,
     msg: u32,
@@ -294,6 +301,10 @@ unsafe extern "system" fn prompt_dlg_proc(
         WM_INITDIALOG => {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, lparam);
             let state = &*(lparam as *const PromptState);
+            let window = hwnd as usize;
+            state.ticket.attach(move || {
+                PostMessageW(window as HWND, WM_CLOSE, 0, 0);
+            });
             SetDlgItemTextW(hwnd, CTRL_EDIT as i32, state.default_value.as_ptr());
             let edit = GetDlgItem(hwnd, CTRL_EDIT as i32);
             if !edit.is_null() {
@@ -352,20 +363,15 @@ pub fn present_dialog(
     kind: DialogKind,
     message: String,
     default_value: String,
-    native_window: usize,
+    ticket: std::sync::Arc<Presentation>,
     handle: DesktopHostHandle,
 ) -> DesktopModuleResult {
-    let hwnd_raw = if native_window != 0 && unsafe { IsWindow(native_window as HWND) != 0 } {
-        native_window
-    } else {
-        find_process_visible_window()
-    };
-    if hwnd_raw == 0 {
-        return DesktopModuleResult::Sync(Err(ERR_NO_WINDOW.to_owned()));
-    }
-
     std::thread::spawn(move || {
-        let owner = hwnd_raw as HWND;
+        if !ticket.pending() || !available(ticket.window) {
+            handle.settle_promise(req_id, Err(ERR_NO_WINDOW.to_owned()));
+            return;
+        }
+        let owner = ticket.window as HWND;
         let title = read_window_title(owner);
         let result_val = match kind {
             DialogKind::Alert | DialogKind::Confirm => {
@@ -375,6 +381,10 @@ pub fn present_dialog(
                     TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON
                 } else {
                     TDCBF_OK_BUTTON
+                };
+                let task = TaskOwner {
+                    ticket: &ticket,
+                    button: IDOK as usize,
                 };
                 let cfg = TaskDialogConfig {
                     cb_size: size_of::<TaskDialogConfig>() as u32,
@@ -398,26 +408,20 @@ pub fn present_dialog(
                     psz_collapsed_control_text: null(),
                     h_footer_icon: null_mut(),
                     psz_footer: null(),
-                    pf_callback: null(),
-                    lp_callback_data: 0,
+                    pf_callback: task_callback as *const c_void,
+                    lp_callback_data: (&task as *const TaskOwner) as isize,
                     cx_width: 0,
                 };
                 let mut pressed_btn: i32 = 0;
                 let hr = unsafe {
-                    match load_task_dialog_indirect() {
+                    match task_dialog() {
                         Some(td_fn) => td_fn(&cfg, &mut pressed_btn, null_mut(), null_mut()),
                         None => -1,
                     }
                 };
                 if hr < 0 {
-                    // Fallback when Common Controls v6 manifest isn't active in a custom host binary.
-                    let flags = if kind == DialogKind::Confirm {
-                        MB_OKCANCEL
-                    } else {
-                        MB_OK
-                    };
-                    pressed_btn =
-                        unsafe { MessageBoxW(owner, content_w.as_ptr(), title_w.as_ptr(), flags) };
+                    handle.settle_promise(req_id, Err(ERR_NO_WINDOW.to_owned()));
+                    return;
                 }
                 match kind {
                     DialogKind::Alert => bake_jsi::JsiValue::Null,
@@ -457,6 +461,10 @@ pub fn present_dialog(
                     } else {
                         0
                     };
+                let task = TaskOwner {
+                    ticket: &ticket,
+                    button: 1000,
+                };
                 let cfg = TaskDialogConfig {
                     cb_size: size_of::<TaskDialogConfig>() as u32,
                     hwnd_parent: owner,
@@ -479,53 +487,20 @@ pub fn present_dialog(
                     psz_collapsed_control_text: null(),
                     h_footer_icon: null_mut(),
                     psz_footer: null(),
-                    pf_callback: null(),
-                    lp_callback_data: 0,
+                    pf_callback: task_callback as *const c_void,
+                    lp_callback_data: (&task as *const TaskOwner) as isize,
                     cx_width: 0,
                 };
                 let mut pressed_btn: i32 = 0;
                 let hr = unsafe {
-                    match load_task_dialog_indirect() {
+                    match task_dialog() {
                         Some(td_fn) => td_fn(&cfg, &mut pressed_btn, null_mut(), null_mut()),
                         None => -1,
                     }
                 };
                 if hr < 0 {
-                    let fallback_text = if !spec.title.is_empty() && !spec.message.is_empty() {
-                        format!("{}\n{}", spec.title, spec.message)
-                    } else if !spec.message.is_empty() {
-                        spec.message.clone()
-                    } else {
-                        spec.title.clone()
-                    };
-                    let fallback_w = to_wide(&fallback_text);
-                    let mb_flags = if spec.buttons.len() >= 2 {
-                        MB_OKCANCEL
-                    } else {
-                        MB_OK
-                    };
-                    let rc = unsafe {
-                        MessageBoxW(
-                            owner,
-                            fallback_w.as_ptr(),
-                            window_title_w.as_ptr(),
-                            mb_flags,
-                        )
-                    };
-                    if spec.buttons.is_empty() {
-                        bake_jsi::JsiValue::Number(0.0)
-                    } else if rc == IDOK {
-                        let confirm_idx = spec
-                            .buttons
-                            .iter()
-                            .position(|b| b.style != "cancel")
-                            .unwrap_or(0);
-                        bake_jsi::JsiValue::Number(confirm_idx as f64)
-                    } else if let Some(ci) = cancel_idx {
-                        bake_jsi::JsiValue::Number(ci as f64)
-                    } else {
-                        bake_jsi::JsiValue::Number(-1.0)
-                    }
+                    handle.settle_promise(req_id, Err(ERR_NO_WINDOW.to_owned()));
+                    return;
                 } else if pressed_btn >= 1000 && ((pressed_btn - 1000) as usize) < labels.len() {
                     bake_jsi::JsiValue::Number((pressed_btn - 1000) as f64)
                 } else if pressed_btn == IDCANCEL {
@@ -538,10 +513,14 @@ pub fn present_dialog(
                     bake_jsi::JsiValue::Number(-1.0)
                 }
             }
+            #[cfg(not(windows))]
+            DialogKind::Prompt => unreachable!("only Windows can host an edit control"),
+            #[cfg(windows)]
             DialogKind::Prompt => {
                 let (size, face) = system_message_font();
                 let template = build_prompt_template(&title, &message, size, &face);
                 let mut state = PromptState {
+                    ticket: ticket.clone(),
                     default_value: to_wide(&default_value),
                     result: None,
                 };

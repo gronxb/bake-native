@@ -473,6 +473,7 @@ public final class BakeNativeRootView: UIView {
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
   /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
   func releaseDocument() {
+    host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()
     deferredHermesFallback = nil

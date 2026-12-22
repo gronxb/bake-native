@@ -678,23 +678,18 @@ enum BakeResourceLoader {
     return nil
   }
 
-  /// Finds the topmost presented view controller in the active window scene.
-  static func topViewController(from anchorView: UIView? = nil) -> UIViewController? {
-    var root: UIViewController?
-    if let window = anchorView?.window {
-      root = window.rootViewController
+  /// Only the calling view's responder chain and its own window can supply a presenter.
+  static func topViewController(from anchorView: UIView?) -> UIViewController? {
+    guard let anchorView, let window = anchorView.window else { return nil }
+    var responder: UIResponder? = anchorView
+    while let current = responder, !(current is UIViewController) {
+      responder = current.next
     }
-    if root == nil {
-      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-      let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
-        ?? scenes.flatMap(\.windows).first
-      root = keyWindow?.rootViewController
-    }
-    var top = root
-    while let presented = top?.presentedViewController {
+    guard var top = responder as? UIViewController ?? window.rootViewController else { return nil }
+    while let presented = top.presentedViewController, !presented.isBeingDismissed {
       top = presented
     }
-    return top
+    return top.viewIfLoaded?.window === window ? top : nil
   }
 
   /// Parses a CSS color string (`#rgb`, `#rrggbb`, `#rrggbbaa`, `rgba(...)`, `rgb(...)`, named) into `UIColor`.

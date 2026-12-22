@@ -109,6 +109,7 @@ class BakeViewHost(
     @Volatile internal var bundleAssetPrefix: String? = null
     @Volatile internal var bundleDir: File? = null
     internal var initialUrl: String? = null
+    internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null

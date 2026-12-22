@@ -441,6 +441,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
 internal fun BakeNativeRootView.releaseDocumentChrome() {
+    host.alerts.dismiss()
     backDispatcher.setHasTargets(false)
     screenStack?.dispose()
     dismissModalDialog(clearNativeViewport = false)
