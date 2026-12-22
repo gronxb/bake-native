@@ -16,6 +16,7 @@
 // attributed to the deepest node that contains it, so a pixel failure also names nodes.
 // Only glyph pixels get an allowance (TEXT_AA, `textAA`); every other pixel is exact within the
 // channel threshold (no neighbour or blur tolerance: a 1 px box shift fails at 1x too).
+import { type MeasuredNode, finite, unmeasuredField, validateTree, validateGeometry, vector } from './measurements.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -166,7 +167,7 @@ const fmt = (r) => `[${r.map((v) => +(+v).toFixed(2)).join(', ')}]`;
 
 /** Chromium's paint snapping of a document-space edge at `scale` device px per CSS px:
  *  LayoutUnit (1/64 device px), then round half up (`ToPixelSnappedRect`). */
-export const snapEdge = (v, scale) => Math.floor(Math.round(v * scale * 64) / 64 + 0.5) / scale;
+export const snapEdge = (v, scale) => finite(Math.floor(Math.round(v * scale * 64) / 64 + 0.5) / scale, 'rect edge');
 
 // Native host aliases (core/src/signal/tags.js) and their React/Octane web elements.
 // Octane emits plain div/span, including nested Text. The selector is diagnostic
@@ -208,8 +209,12 @@ function sameElement(n, w) {
  * @returns { ok, shape, rects, paint, fonts, causes, cascades, compared }
  */
 export function compareTrees(native, web, o = {}) {
+  validateTree(native, 'native');
+  validateTree(web, 'web');
   const tol = o.rectTolerance ?? RECT_TOLERANCE;
   const scale = o.scale ?? native.scale;
+  finite(tol, 'rectTolerance');
+  if (scale != null) finite(scale, 'scale');
   const roles = platformRolesFor(o.platform ?? native?.source);
   const leafRoles = new Set([...BASE_LEAF_ROLES, ...roles]);
   if (scale) {
@@ -223,8 +228,9 @@ export function compareTrees(native, web, o = {}) {
     // wide paints anti-aliased edges at x + 119.33).
     web = { ...web, nodes: web.nodes.map((n) => (n.rect && !n.transformed ? { ...n, rect: snap(n.rect) } : n)) };
   }
-  const webBy = new Map(web.nodes.map((n) => [n.path, n]));
+  const webBy = new Map<string, MeasuredNode>(web.nodes.map((n) => [n.path, n]));
   const natBy = new Map(native.nodes.map((n) => [n.path, n]));
+  const notCompared: string[] = [];
   const shape = [],
     rects = [],
     paint = [],
@@ -264,7 +270,9 @@ export function compareTrees(native, web, o = {}) {
     compared++;
     const platform = roles.has(n.role);
     // Geometry.
-    const props = ['x', 'y', 'width', 'height'].filter((_, i) => Math.abs(n.rect[i] - w.rect[i]) > tol);
+    const props = ['x', 'y', 'width', 'height'].filter(
+      (_, i) => finite(Math.abs(n.rect[i] - w.rect[i]), n.path + '.rect[' + i + ']') > tol,
+    );
     if (props.length) {
       const pn = natBy.get(parent(n.path)),
         pw = webBy.get(parent(n.path));
@@ -310,7 +318,7 @@ export function compareTrees(native, web, o = {}) {
       // Chromium's visible box even when their unclipped layout rect matches (#392).
       const wVis = visibleRect(w);
       const visProps = ['visibleX', 'visibleY', 'visibleWidth', 'visibleHeight'].filter(
-        (_, i) => Math.abs(n.visibleRect[i] - wVis[i]) > tol,
+        (_, i) => finite(Math.abs(n.visibleRect[i] - wVis[i]), n.path + '.visibleRect[' + i + ']') > tol,
       );
       if (visProps.length && wVis[2] > tol && wVis[3] > tol) {
         rects.push({
@@ -342,7 +350,19 @@ export function compareTrees(native, web, o = {}) {
       pd.push(['font-size', n.fontSize, w.fontSize]);
     if (n.fontWeight != null && (n.text || w.text) && n.fontWeight !== w.fontWeight)
       pd.push(['font-weight', n.fontWeight, w.fontWeight]);
-    if (n.lines != null && w.lines != null && n.lines !== w.lines) pd.push(['line count', n.lines, w.lines]);
+    // Folded controls own their whole label. A leaf's own text is sufficient in older dumps.
+    const folded = n.role === 'styledButton' || n.role === 'button';
+    const label = folded && w.label ? w.label : w;
+    if (folded && (w.label || w.text) && (n.text ?? '') !== label.text) pd.push(['label text', n.text, label.text]);
+    // Text beside inline children (`<p>a <b>b</b></p>`): two absent counts are not an agreement.
+    const uncounted = w.ownText && n.lines === undefined && label.lines === undefined;
+    if (uncounted || unmeasuredField(n) || unmeasuredField(w)) notCompared.push(n.path + '.lines');
+    else if ((n.lines ?? null) !== (label.lines ?? null)) {
+      // Old captures omitted lines for both non-text boxes and unmeasured labels.
+      // Never infer agreement or a screen difference from a one-sided omission.
+      if (n.lines === undefined || label.lines === undefined) notCompared.push(n.path + '.lines');
+      else pd.push(['line count', n.lines, label.lines]);
+    }
     for (const [prop, nv, wv] of pd)
       paint.push({
         path: n.path,
@@ -388,7 +408,7 @@ export function compareTrees(native, web, o = {}) {
   }
   shape.length = 0;
   shape.push(...top);
-  const docDelta = Math.abs((native.document?.[1] ?? 0) - (web.document?.[1] ?? 0));
+  const docDelta = finite(Math.abs((native.document?.[1] ?? 0) - (web.document?.[1] ?? 0)), 'documentDelta');
   // Platform controls (switches, checkboxes...) keep their platform size by design: a box that
   // differs only because a platform control next to it (same parent) or inside it is another
   // size is listed as such, not as an engine difference.
@@ -467,14 +487,18 @@ export function compareTrees(native, web, o = {}) {
   }
   const order = (a, b) => a.contains - b.contains || a.path.localeCompare(b.path, 'en', { numeric: true });
   rects.sort(order);
+  const different = !!(
+    shape.length ||
+    rects.some((r) => !r.platform && !r.byPlatformControl) ||
+    paint.length ||
+    fonts.length
+  );
   return {
-    ok:
-      !shape.length &&
-      !rects.filter((r) => !r.platform && !r.byPlatformControl).length &&
-      !paint.length &&
-      !fonts.length,
+    ok: !different && !notCompared.length,
+    different,
     compared,
     cascades,
+    notCompared,
     documentDelta: docDelta,
     shape,
     rects,
@@ -519,6 +543,8 @@ const nativeField = (n) => n.role === 'input';
 /** Masks (CSS px rects) for nodes drawn by the OS/platform. `'header'` is masked only on iOS and
  *  Android (where the OS draws the bar); macOS and Windows GPUI draw the header in `chrome.rs`. */
 export function platformMasks(native, extra = [], platform = undefined) {
+  validateGeometry(native, 'native');
+  for (const mask of extra) vector(mask.rect, 'mask.rect');
   const roles = platformRolesFor(platform ?? native?.source);
   return [
     ...native.nodes
@@ -538,6 +564,9 @@ export function platformMasks(native, extra = [], platform = undefined) {
  * @returns { allow(x, y), nodes: [{ path, sel, text, smoothing, ink, inkRatio, shift: [dx, dy], colour, ok, why, platformControl? } or { path, sel, text, cut: true, ok: true, why } for one cut by the viewport], failures }
  */
 export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, opts = {}) {
+  validateGeometry(native, 'native');
+  validateGeometry(web, 'web');
+  finite(scale, 'scale');
   const byControl = opts.byPlatformControl ?? new Set();
   const A = readPNG(nativePNG),
     B = readPNG(webPNG),
@@ -1001,6 +1030,8 @@ export function comparePixelsAttributed(
   text = null,
   opts = {},
 ) {
+  finite(scale, 'scale');
+  for (const mask of masks) vector(mask.rect, 'mask.rect');
   masks = shiftMasks(masks, web?.scroll);
   const p = comparePixels(
     nativePNG,
@@ -1091,6 +1122,9 @@ export function comparePixelsAttributed(
  */
 export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG = null) {
   if (!native || !web || !tr?.ok) return null;
+  validateGeometry(native, 'native');
+  validateGeometry(web, 'web');
+  finite(scale, 'scale');
   const sized = tr.rects.filter((r) => r.platform && (r.native[2] !== r.web[2] || r.native[3] !== r.web[3]));
   if (!sized.length) return null;
   const nat = new Map(native.nodes.map((n) => [n.path, n]));
@@ -1382,7 +1416,7 @@ export function compareFlicker(snapshotPNG, hydratedPNG, diffPNG, scale, web) {
 }
 
 export function describe(r) {
-  const out = [];
+  const out = (r.notCompared ?? []).map((field) => 'not compared, measure again: ' + field);
   for (const s of r.shape.slice(0, 5))
     out.push(`shape ${s.path} ${s.sel ?? ''}: ${s.kind} (native ${s.native ?? '—'}, web ${s.web ?? '—'})`);
   for (const x of r.rects.filter((y) => !y.platform && !y.byPlatformControl).slice(0, 8))
@@ -1408,6 +1442,7 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
     background: '#00000000',
     fontSize: 16,
     fontWeight: 400,
+    lines: 'text' in extra && extra.text ? 1 : null,
     ...extra,
   });
   const web = {
@@ -1783,17 +1818,20 @@ function pixelSelfTest() {
     };
     const webPNG = file('web', paint()),
       noText = file('notext', paint({ text: false }));
+    const style = { fontSize: 16, fontWeight: 400, color: '#000000ff', background: '#00000000' };
     const tree = {
       document: [72, 32],
       nodes: [
-        { path: '0', tag: 'p', role: 'text', rect: textRect },
-        { path: '1', tag: 'div', role: 'box', rect: boxRect },
+        { ...style, lines: 1, text: 'glyphs', color: '#1c2027ff', path: '0', tag: 'p', role: 'text', rect: textRect },
+        { ...style, path: '1', tag: 'div', role: 'box', rect: boxRect },
       ],
     };
     const web = {
       document: [72, 32],
       nodes: [
         {
+          ...style,
+          lines: 1,
           path: '0',
           tag: 'p',
           sel: 'p.t',
@@ -1802,7 +1840,7 @@ function pixelSelfTest() {
           color: '#1c2027ff',
           smoothing: 'antialiased',
         },
-        { path: '1', tag: 'div', sel: 'div.box', rect: boxRect, text: '', color: '#000000ff' },
+        { ...style, path: '1', tag: 'div', sel: 'div.box', rect: boxRect, text: '', color: '#000000ff' },
       ],
     };
     const restyled = (name, area) => {
@@ -1909,13 +1947,21 @@ function pixelSelfTest() {
     // 4 px from the text box. The glyphs are where Chromium has them, so they keep the text
     // allowance; a text box narrowed by any other amount does not.
     const judgeCtl = (name, textWidth) => {
-      const ctlWeb = { path: '2', tag: 'input', sel: 'input', rect: [46, 10, 4, 4], text: '', color: '#000000ff' };
+      const ctlWeb = {
+        ...style,
+        path: '2',
+        tag: 'input',
+        sel: 'input',
+        rect: [46, 10, 4, 4],
+        text: '',
+        color: '#000000ff',
+      };
       const nat = {
         document: [72, 32],
         nodes: [
           { ...tree.nodes[0], rect: [textRect[0], textRect[1], textWidth, textRect[3]] },
           tree.nodes[1],
-          { path: '2', tag: 'input', role: 'control', rect: [42, 10, 8, 4] },
+          { ...style, path: '2', tag: 'input', role: 'control', rect: [42, 10, 8, 4] },
         ],
       };
       const wb = { ...web, nodes: [...web.nodes, ctlWeb] };

@@ -1,0 +1,81 @@
+// Read-only replay of the structure verdict. Pixel, accessibility and mutation verdicts are separate.
+// node tests/e2e/parity5/recheck.ts <report directory> [...]
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { validateTree } from './measurements.ts';
+import { paintTree, variantOf } from './cell.ts';
+import { compareTrees, platformRolesFor } from './compare.ts';
+import { exactGeometry } from './exact-geometry.ts';
+
+export function recheck(roots: string[], print = console.log) {
+  const seen = new Set<string>();
+  let cells = 0,
+    changed = 0,
+    errors = 0,
+    failed = 0,
+    notCompared = 0,
+    incomplete = 0;
+  function scan(dir: string) {
+    if (seen.has(dir)) return;
+    seen.add(dir);
+    const entries = readdirSync(dir, { withFileTypes: true });
+    for (const e of entries)
+      if (e.isDirectory() && !['node_modules', '.git', 'vendor'].includes(e.name)) scan(join(dir, e.name));
+    const file = (name: string) => join(dir, name + '.json');
+    if (!existsSync(file('report'))) return;
+    const read = (name: string) => JSON.parse(readFileSync(file(name), 'utf8'));
+    let before = 'unknown';
+    try {
+      const r = read('report');
+      if (!r.structure && !existsSync(file('chromium'))) return;
+      if (
+        typeof r.structure?.ok !== 'boolean' ||
+        !existsSync(file('chromium')) ||
+        !existsSync(file(r.platform ?? 'native'))
+      ) {
+        incomplete++;
+        print(dir, 'incomplete, recapture');
+        return;
+      }
+      cells++;
+      before = r.structure.ok ? 'pass' : 'fail';
+      const dump = read(r.platform ?? 'native');
+      const platform = r.platform ?? dump.platform;
+      const web = read('chromium');
+      const scale = r.platform ? r.scale : 1;
+      if (!Number.isFinite(scale) || scale <= 0) throw new Error('invalid scale');
+      validateTree(dump.tree, 'native');
+      const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
+      const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
+      const geometry = !r.geometry || exactGeometry(dump.tree.nodes, web.nodes, platformRolesFor(platform)).ok;
+      if (tr.different || !geometry) failed++;
+      if (tr.notCompared.length) {
+        notCompared++;
+        print(
+          dir,
+          before,
+          tr.different || !geometry ? '-> fail + not compared, measure again' : '-> not compared, measure again',
+          tr.notCompared.join(', '),
+        );
+        return;
+      }
+      const after = tr.ok && geometry ? 'pass' : 'fail';
+      if (before !== after) {
+        changed++;
+        print(dir, before, '->', after);
+      }
+    } catch (e) {
+      errors++;
+      print(dir, before, '-> error', String(e));
+    }
+  }
+  roots.forEach((root) => scan(resolve(root)));
+  return { cells, changed, failed, errors, notCompared, incomplete };
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  if (process.argv.length < 3) throw new Error('Pass one or more report directories');
+  const result = recheck(process.argv.slice(2));
+  console.log(result);
+  if (result.errors || result.notCompared || result.incomplete || !result.cells) process.exitCode = 1;
+}

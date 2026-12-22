@@ -1,3 +1,4 @@
+import { validateTree } from './measurements.ts';
 // One parity5 cell's verdict, shared by the iOS e2e test and the macOS runner: the native host's
 // dumps (snapshot frame + post-hydration, each a viewport PNG; post-hydration also the laid-out
 // tree, dumped twice) against Chromium at the same viewport / scale / scheme.
@@ -136,6 +137,8 @@ export async function judge(c) {
   if (!tree) throw new Error(`no laid-out tree in the post-hydration dump (phase ${h.phase})`);
   // Determinism: the same tree twice.
   const t2 = c.hydrated.dump2?.tree;
+  validateTree(tree, 'native');
+  if (t2) validateTree(t2, 'second native');
   const deterministic = !t2 || JSON.stringify(t2.nodes) === JSON.stringify(tree.nodes);
   if (!deterministic)
     failures.push(
@@ -180,6 +183,7 @@ export async function judge(c) {
     wv = null;
   try {
     web = await chromiumSnap({ ...snapOptions, browser });
+    validateTree(web, 'web');
   } finally {
     await browser.close();
   }
@@ -190,6 +194,7 @@ export async function judge(c) {
       png: join(c.dir, 'webview.png'),
       pngNoText: join(c.dir, 'webview-notext.png'),
     });
+    validateTree(wv, 'webview');
     const check = sameLayout(wv, web);
     ink = { engine: wv.engine, used: check.ok, layout: check };
     if (!check.ok)
@@ -404,6 +409,8 @@ export async function judge(c) {
     geometry,
     structure: {
       ok: tr.ok && geometry.ok,
+      different: tr.different || !geometry.ok,
+      notCompared: tr.notCompared,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,

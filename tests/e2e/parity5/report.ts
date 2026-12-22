@@ -5,6 +5,7 @@
 // grouped across cells. Only causes are listed: nodes that moved only because an ancestor or an
 // earlier sibling did are counted as cascades, boxes that grew only because a child did are
 // marked as containing one.
+import { cellOutcome } from './measurements.ts';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -137,6 +138,8 @@ if (process.argv.includes('--recompare')) {
       );
     r.structure = {
       ok: tr.ok,
+      different: tr.different,
+      notCompared: tr.notCompared,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
@@ -287,17 +290,32 @@ for (const r of reports) {
     snapshot: 0,
     invalid: 0,
     errors: 0,
+    notCompared: 0,
+    failed: 0,
+    unmeasuredOnly: 0,
     mutated: 0,
     caught: 0,
     refInk: 0,
     refInkOnly: 0,
   };
   t.cells++;
+  if (r.structure?.notCompared?.length) {
+    t.notCompared++;
+    process.exitCode = 1;
+  }
   if (!r.structure) t.errors++;
   else if (isMut(r)) {
     t.mutated++;
     if (r.selftest?.startsWith('all')) t.caught++;
   } else {
+    const outcome = cellOutcome(
+      r.structure,
+      !r.pixels.hydrated.ok ||
+        r.pixels.snapshot?.ok === false ||
+        r.failures?.some((f) => !f.startsWith('structure: not compared, measure again')),
+    );
+    if (outcome.failed) t.failed++;
+    else if (outcome.notCompared) t.unmeasuredOnly++;
     if (r.structure.ok) t.structureOk++;
     if (r.pixels.hydrated.ok) t.pixelsOk++;
     if (r.pixels.snapshot) {
@@ -321,13 +339,13 @@ const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
 const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
-  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
+  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
 );
-md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
 for (const [k, t] of byTarget) {
   const n = t.cells - t.mutated - t.errors;
   md.push(
-    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
+    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
   );
 }
 // The web leg (web-cells.ts): the reference itself, deterministic and on the test face.
