@@ -241,6 +241,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             }
         }
 
+    /** Scratch bench. 10, 11: build plain, boxes. 1: one commit, returns its ns. 0: remove the scene. */
+    fun benchStep(command: Int): Long = withDeferredListSync { nativeCommit(nativeHandle, -1f, command.toFloat(), density) }!![0]
     val isHydrated: Boolean get() = hermesStarted
     val isSnapshotHeld: Boolean get() = metrics.bakedLoaded && !hermesStarted
     var measureHermesPss: Boolean = false
