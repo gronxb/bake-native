@@ -29,7 +29,7 @@ import java.nio.ByteOrder
  * A commit that changes the pieces writes into the objects the view already has.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class InlineRunsTest {
     private val root = BakeView(RuntimeEnvironment.getApplication())

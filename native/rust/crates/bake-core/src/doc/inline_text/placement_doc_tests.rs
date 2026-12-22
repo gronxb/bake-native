@@ -252,3 +252,42 @@ fn a_run_uses_its_live_font_list_after_it_shrinks_and_grows_back() {
         }
     }
 }
+
+/// The contract with a host that keeps either the runs or one styled string: the paint comes
+/// before the runs, and a paint that takes the last inline item away comes alone.
+#[test]
+fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_paint() {
+    unsafe {
+        let mut m = mixed("p", "");
+        let end = *(*m.p).children.last().unwrap();
+        m.doc.remove_node(m.p, end);
+        m.commit();
+        let view = MockHostConfig::view_from_raw((*m.p).view);
+        assert_eq!((*m.p).inline_items, 0);
+        let layouts = m.doc.layout_runs;
+        // This paragraph's paint and text calls, in their order.
+        let sent = |m: &Mixed| {
+            m.doc.host.calls.iter().filter_map(|c| match c {
+                HostCall::SetVisual { view: v, .. } if *v == view => Some("paint".to_owned()),
+                HostCall::SetText { view: v, runs } if *v == view => {
+                    Some(runs.runs.iter().map(|r| r.text.as_str()).collect::<Vec<_>>().join("|"))
+                }
+                _ => None,
+            }).collect::<Vec<_>>()
+        };
+        // Twice: a pill that comes back needs the runs again.
+        for _ in 0..2 {
+            m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+            m.commit();
+            assert_eq!(sent(&m), ["paint", "Hi |one"]);
+            let paint = decoded_paint(&m.doc, m.p);
+            assert_eq!((paint.inline_boxes.len(), paint.inline_texts.len()), (1, 2));
+
+            m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+            m.commit();
+            assert_eq!(sent(&m), ["paint"]);
+            assert_eq!((*m.p).inline_items, 0);
+        }
+        assert_eq!(m.doc.layout_runs, layouts, "only the style changed");
+    }
+}
