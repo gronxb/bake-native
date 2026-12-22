@@ -294,6 +294,8 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     owner.view.frame = window.bounds
     owner.view.layoutIfNeeded()
 
+    XCTAssertGreaterThan(window.safeAreaInsets.top, 0, "the window must have a status bar inset to leak")
+
     let card = BakeNativeRootView(frame: CGRect(x: 40, y: 160, width: 300, height: 180))
     card.ignoresSafeArea = true
     owner.view.addSubview(card)
@@ -333,7 +335,11 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
   /// must lay out the Modal at OS window width while keeping the sheet at its own sheet width
   /// (never collapsing the sheet back to the 280pt embedded card width), even after closing the Modal.
   func testModalOpenedFromInsideSheetPreservesSheetWidthAcrossOpenAndClose() throws {
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 768, height: 1024))
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1024, height: 1366))
+    // UIKit centers a page sheet narrower than a window of regular width, as on an iPad.
+    window.traitOverrides.horizontalSizeClass = .regular
+    window.traitOverrides.verticalSizeClass = .regular
+    window.traitOverrides.userInterfaceIdiom = .pad
     let owner = UIViewController()
     window.rootViewController = owner
     window.makeKeyAndVisible()
@@ -397,12 +403,14 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 
     let sheetVC = try XCTUnwrap(card.presentedSheetVC)
-    // Simulate a tablet sheet narrower than the 768pt window (540pt) but wider than the 280pt card.
-    card.applySheetViewportAndCommit(size: CGSize(width: 540, height: 1024), insets: .zero)
+    sheetVC.view.layoutIfNeeded()
+    let width = sheetVC.view.bounds.width
+    XCTAssertGreaterThan(width, 280, "the sheet is wider than the card")
+    XCTAssertLessThan(width, window.bounds.width, "the sheet is narrower than the window")
     let sheetView = try XCTUnwrap(findView(in: sheetVC.view, id: "tablet-sheet"))
     let rowView = try XCTUnwrap(findView(in: sheetVC.view, id: "tablet-sheet-row"))
-    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5)
-    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, width, accuracy: 0.5)
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, width - 32, accuracy: 0.5)
 
     // Open Modal from inside the sheet.
     try evalJS(card, "globalThis.__openChildModal()")
@@ -415,10 +423,10 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     XCTAssertTrue(card.modalViewportActive)
     XCTAssertTrue(card.sheetViewportActive)
     XCTAssertEqual(modalView.frame.width, window.bounds.width, accuracy: 0.5, "Modal must lay out at full OS window width")
-    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5, "Sheet must NOT collapse to 280pt card width while Modal is open")
-    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, width, accuracy: 0.5, "Sheet must NOT collapse to 280pt card width while Modal is open")
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, width - 32, accuracy: 0.5)
 
-    // Close Modal; sheet remains open at 540pt width.
+    // Close Modal; sheet remains open at its own width.
     try evalJS(card, "globalThis.__closeChildModal()")
     card.syncOverlayBackdrop()
     RunLoop.main.run(until: Date().addingTimeInterval(0.05))
@@ -426,8 +434,8 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     XCTAssertNil(card.presentedModalVC)
     XCTAssertFalse(card.modalViewportActive)
     XCTAssertTrue(card.sheetViewportActive)
-    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5, "Sheet must stay 540pt wide after Modal closes")
-    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, width, accuracy: 0.5, "Sheet must keep its width after Modal closes")
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, width - 32, accuracy: 0.5)
   }
 }
 #endif

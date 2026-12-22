@@ -497,7 +497,7 @@ fn overlay_above_modal_keeps_modal_in_window_and_shares_window_coordinates() {
 }
 
 #[test]
-fn native_open_sheet_uses_sheet_viewport_and_does_not_inflate_card_content_height() {
+fn native_open_sheet_uses_window_width_and_does_not_inflate_card_content_height() {
     unsafe {
         let mut doc = mock_doc();
         doc.load_stylesheet(
@@ -701,5 +701,56 @@ fn measure_in_window_skips_card_origin_for_modal_and_overlay_above_modal() {
         let above_m = doc.measure_in_window(above_box, 40., 200.);
         assert_eq!((modal_m.x, modal_m.y, modal_m.w, modal_m.h), (20., 40., 120., 48.));
         assert_eq!(above_m, modal_m);
+    }
+}
+
+/// Two dialogs and a wrapper: only one shown dialog is the sheet, whatever order they opened in.
+#[test]
+fn the_open_sheet_is_the_last_connected_shown_dialog() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet("body { margin: 0 } .gone { display: none } .w { width: 100% }");
+        doc.set_sheet_viewport(540., 700., 0., 0., 20., 0.);
+        let tab = doc.create_node(Tag::View);
+        let first = doc.create_node(Tag::Modal);
+        let second = doc.create_node(Tag::Modal);
+        let detached = doc.create_node(Tag::Modal);
+        let row = doc.create_node(Tag::View);
+        doc.set_class_list(row, "w");
+        doc.insert_node(first, row, null_mut());
+        doc.insert_node(doc.root, first, null_mut());
+        doc.insert_node(tab, second, null_mut());
+        doc.insert_node(doc.root, tab, null_mut());
+        doc.commit(280., 140.);
+        assert!(doc.open_sheet().is_null());
+
+        for sheet in [second, first, detached] {
+            doc.set_attr(sheet, "open", Some("true"));
+        }
+        doc.commit(280., 140.);
+        assert_eq!(doc.open_sheet(), second, "document order decides, not the order of opening");
+
+        // The tab holding it is hidden: the other dialog takes over, already at the sheet's width.
+        doc.set_class_list(tab, "gone");
+        doc.commit(280., 140.);
+        assert_eq!(doc.open_sheet(), first);
+        assert_eq!((*first).applied.frame.unwrap().w, 540.);
+        doc.set_class_list(tab, "");
+        doc.commit(280., 140.);
+        assert_eq!(doc.open_sheet(), second);
+
+        // Leaving the tree with an ancestor, closing and becoming modal all end the presentation.
+        doc.remove_node(doc.root, tab);
+        assert!(doc.open_sheet().is_null(), "a removed sheet must not reach a host");
+        doc.commit(280., 140.);
+        assert_eq!(doc.open_sheet(), first);
+        doc.show_modal(first);
+        assert!(doc.open_sheet().is_null());
+        doc.hide_overlay(first);
+        assert_eq!(doc.open_sheet(), first);
+        doc.set_attr(first, "open", None);
+        assert!(doc.open_sheet().is_null());
+        doc.commit(280., 140.);
+        assert_eq!((*first).applied.frame.unwrap().w, 280., "a closed dialog returns to the page's width");
     }
 }

@@ -365,7 +365,7 @@ impl DocCore {
                     self.configure_overlay(node, self.overlays.focus_scope());
                 }
                 if name.eq_ignore_ascii_case("open") || name.eq_ignore_ascii_case("data-bake-level") {
-                    self.sync_open_sheet_candidate(node);
+                    self.sync_open_sheet(node);
                 }
             }
             if !self.css.is_empty()

@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -330,7 +331,8 @@ internal fun refreshBackdropBlur(
  * `Bitmap.Config.HARDWARE`, `SurfaceView`, Maps, or Video never crash software `Canvas` rendering.
  *
  * Keeps the previous blurred bitmap intact until the asynchronous copy finishes, and performs zero
- * repeated captures when [sceneGeneration], capture bounds, and blur sigma are unchanged.
+ * repeated captures when [sceneGeneration], capture bounds, and blur sigma are unchanged. A scene
+ * that changes during a copy is not captured here: [onCopyFinished] lets the caller refresh again.
  * Returns `true` when a new window capture was started.
  */
 internal fun refreshWindowBackdropBlur(
@@ -341,6 +343,7 @@ internal fun refreshWindowBackdropBlur(
     sceneGeneration: Long,
     overlayContainer: ViewGroup? = null,
     pixelCopyFn: WindowPixelCopyFn = ::defaultWindowPixelCopy,
+    onCopyFinished: () -> Unit = {},
     blurFn: (ByteBuffer, Int, Int, Float) -> Unit,
 ): Boolean {
     val state = target.backdropBlur ?: return false
@@ -366,7 +369,6 @@ internal fun refreshWindowBackdropBlur(
     val cw = cap.width()
     val ch = cap.height()
     val staging = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
-    staging.eraseColor(if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt())
     state.inFlightWindowCopy = true
     val offsetX = (cap.left - rectInRoot.left).toFloat()
     val offsetY = (cap.top - rectInRoot.top).toFloat()
@@ -377,8 +379,13 @@ internal fun refreshWindowBackdropBlur(
         }
         if (copyResult != PixelCopy.SUCCESS) {
             // Keep the previous blurred bitmap intact; never fall back to decorView.draw(softwareCanvas).
+            onCopyFinished()
             return@pixelCopyFn
         }
+        val canvas = Canvas(staging)
+        // A SurfaceView is a transparent hole in the window's own surface: show the page color there.
+        val fallback = if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt()
+        canvas.drawColor(fallback, PorterDuff.Mode.DST_OVER)
         if (overlayContainer != null && overlayContainer !== decor) {
             val hiddenOverlay = collectForegroundViewsForBackdrop(target, overlayContainer)
             val oLoc = IntArray(2)
@@ -387,11 +394,15 @@ internal fun refreshWindowBackdropBlur(
             decor.getLocationOnScreen(rLoc)
             val ox = (oLoc[0] - rLoc[0]).toFloat()
             val oy = (oLoc[1] - rLoc[1]).toFloat()
-            val canvas = Canvas(staging)
             BackdropCaptureSuppression.withHidden(hiddenOverlay) {
                 val save = canvas.save()
                 canvas.translate(ox - cap.left.toFloat(), oy - cap.top.toFloat())
-                overlayContainer.draw(canvas)
+                try {
+                    overlayContainer.draw(canvas)
+                } catch (_: IllegalArgumentException) {
+                    // An app's own native view behind the target drew a hardware bitmap. The window
+                    // capture stays; what that layer had not drawn yet is missing from the blur.
+                }
                 canvas.restoreToCount(save)
             }
         }
@@ -403,6 +414,7 @@ internal fun refreshWindowBackdropBlur(
         state.update(bmp = staging, offsetXPx = offsetX, offsetYPx = offsetY)
         state.recordWindowCapture(sceneGeneration, cap, sigmaPx)
         target.invalidate()
+        onCopyFinished()
     }
     return true
 }

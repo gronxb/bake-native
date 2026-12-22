@@ -699,6 +699,10 @@ final class EmbeddedOffsetCardViewController: UIViewController {
     let bottomSpacer = UIView()
     bottomSpacer.translatesAutoresizingMaskIntoConstraints = false
     scrollView.addSubview(bottomSpacer)
+    // Native content below the card: what a layer of the card must not cover, and a window blur must.
+    let nativeStrip = UIView(frame: CGRect(x: 32, y: 0, width: 280, height: 80))
+    nativeStrip.backgroundColor = .systemRed
+    bottomSpacer.addSubview(nativeStrip)
 
     NSLayoutConstraint.activate([
       topBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),

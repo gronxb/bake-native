@@ -14,7 +14,7 @@ impl DocCore {
 
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
-            let sheet = self.tracked_open_sheet(false, true);
+            let sheet = self.open_sheet();
             {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,

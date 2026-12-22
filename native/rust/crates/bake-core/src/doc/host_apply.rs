@@ -101,7 +101,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // it, or an OS-presented `<BottomSheet>`) into its own OS presentation surface. Its CSSOM
         // frame stays parent-relative, while the host frame and scroll origin start at the surface.
         let window_modal = (self.overlays.modal_viewport().is_some() && self.overlays.is_window_layer(node))
-            || (self.overlays.sheet_viewport().is_some() && self.is_open_native_sheet(node));
+            || (self.overlays.sheet_viewport().is_some() && node == self.open_sheet());
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {

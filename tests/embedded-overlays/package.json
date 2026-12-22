@@ -1,0 +1,13 @@
+{
+  "name": "@bake-native/test-embedded-overlays",
+  "private": true,
+  "type": "module",
+  "description": "Layers opened from a card that is offset and smaller than the window: a fixed layer, a docked Overlay, a Modal, a native sheet, an Overlay above a Modal and a blurred Modal",
+  "dependencies": {
+    "octane": "catalog:octane"
+  },
+  "devDependencies": {
+    "@bake-native/octane": "workspace:*",
+    "vite": "catalog:devtools"
+  }
+}

@@ -375,6 +375,7 @@ class CatalogActivity : ComponentActivity() {
             "order" -> OrderActivity::class.java
             "home" -> HomeActivity::class.java
             "offset-card" -> OffsetCardActivity::class.java
+            "embedded-overlays" -> OffsetCardActivity::class.java
             else -> return null
         }
         return Intent(this, target)

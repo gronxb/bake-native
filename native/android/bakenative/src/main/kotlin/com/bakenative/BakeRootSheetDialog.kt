@@ -37,6 +37,7 @@ internal fun BakeNativeRootView.updateSheetViewport(
     forceSyncCommit: Boolean = false,
 ): Boolean {
     if (wPx <= 0 || hPx <= 0) return false
+    val attached = sheetState.container?.isAttachedToWindow == true
     val wDp = wPx.toFloat() / density
     val hDp = hPx.toFloat() / density
     val insPx = when {
@@ -44,7 +45,9 @@ internal fun BakeNativeRootView.updateSheetViewport(
         else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
             ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
     }
-    val topDp = insPx[0].toFloat() / density
+    // Before the sheet has a window the insets are the Activity's. A sheet starts below the status
+    // bar; one that reaches it gets its own top inset when it attaches.
+    val topDp = if (attached) insPx[0].toFloat() / density else 0f
     val rightDp = insPx[1].toFloat() / density
     val bottomDp = insPx[2].toFloat() / density
     val leftDp = insPx[3].toFloat() / density

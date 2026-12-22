@@ -22,6 +22,7 @@ mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
+mod open_sheet;
 mod overlays;
 pub use overlays::HostOverlayEntry;
 mod paint;
@@ -191,9 +192,7 @@ pub struct DocCore {
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
-    /// Open native `<dialog open>` sheet candidates tracked incrementally so layout/commit never
-    /// walks the document tree when no sheet is open (O(1) empty check).
-    open_sheets: Vec<*mut Node>,
+    open_sheets: open_sheet::OpenSheets,
     pub input: InputState,
     pub motion: MotionEngine,
     // Includes detached and never-mounted nodes until their last handle is released.
@@ -260,7 +259,7 @@ impl DocCore {
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
-            open_sheets: Vec::new(),
+            open_sheets: Default::default(),
             input: InputState::default(),
             motion: MotionEngine::default(),
             nodes: Default::default(),
@@ -331,7 +330,7 @@ impl DocCore {
                 && !(*c).computed.is_hidden()
                 && (*c).computed.position != POSITION_FIXED
                 && !self.overlays.is_open(c)
-                && !self.is_open_native_sheet(c)
+                && c != self.open_sheet()
             {
                 let f = (*c)
                     .applied

@@ -216,7 +216,7 @@ impl BakeDesktopHost {
         if self.doc.has_modal() {
             return None;
         }
-        let sheet = unsafe { find_open_sheet_node(&self.doc)? };
+        let sheet = find_open_sheet_node(&self.doc)?;
         // Top-layer popovers paint above the host-positioned sheet. Do not hit the page behind it.
         let top = unsafe { bake_core::events::hit_test(std::ptr::null_mut(), &self.doc.overlays, x, y) };
         if !top.is_null() {

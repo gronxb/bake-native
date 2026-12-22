@@ -105,14 +105,21 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs(includeWindowOverlays
                 }
                 val overlayContainer = if (inModal) modalContainer else sheetContainer
                 if (hasWindow) {
+                    val generation = devState.backdropSceneGeneration
                     refreshWindowBackdropBlur(
                         target = bv,
                         window = actWindow!!,
                         fallbackBgArgb = fallbackBg,
                         density = density,
-                        sceneGeneration = devState.backdropSceneGeneration,
+                        sceneGeneration = generation,
                         overlayContainer = overlayContainer,
                         pixelCopyFn = devState.windowPixelCopyFn,
+                        onCopyFinished = {
+                            // The page changed while the copy ran: capture what it shows now.
+                            if (devState.backdropSceneGeneration != generation) {
+                                post { refreshActiveBackdropBlurs(includeWindowOverlays = true) }
+                            }
+                        },
                         blurFn = devState.backdropBlurFn,
                     )
                 } else if (overlayContainer != null) {

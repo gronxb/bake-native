@@ -193,19 +193,19 @@ fn pointer_events_follow_the_centered_sheet_and_only_a_click_dismisses_its_backd
     );
     host.boot_hermes_and_eval(js.as_bytes(), "sheet_pointer.js").unwrap();
     host.build_scene(320.0, 480.0, 1.0);
-    let sheet = unsafe { find_open_sheet_node(&host.doc) }.unwrap();
+    let sheet = find_open_sheet_node(&host.doc).unwrap();
     // Centered at (60, 180) by the desktop host, independent of the DOM frame.
     host.handle_pointer_down(90.0, 196.0);
     host.handle_pointer_up(90.0, 196.0);
     host.handle_pointer_down(10.0, 10.0);
     assert!(host.doc.input.active.is_null());
     host.handle_pointer_up(10.0, 10.0);
-    assert_eq!(unsafe { find_open_sheet_node(&host.doc) }, Some(sheet));
+    assert_eq!(find_open_sheet_node(&host.doc), Some(sheet));
     let events: Vec<_> = host.logs().iter().filter_map(|(_, m)| m.strip_prefix("event=")).collect();
     // A release over the backdrop must still reach the renderer's pointer capture table.
     assert_eq!(events, ["pointerdown:44", "pointerup:34", "pointerup:capture-only"]);
     assert!(host.handle_click(10.0, 10.0));
-    assert!(unsafe { find_open_sheet_node(&host.doc) }.is_none());
+    assert!(find_open_sheet_node(&host.doc).is_none());
 }
 
 #[test]
@@ -265,7 +265,7 @@ fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_be
         .expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
 
-    let sheet = unsafe { find_open_sheet_node(&host.doc) }.expect("open sheet");
+    let sheet = find_open_sheet_node(&host.doc).expect("open sheet");
     let sb = unsafe {
         compute_sheet_bounds(
             sheet,
