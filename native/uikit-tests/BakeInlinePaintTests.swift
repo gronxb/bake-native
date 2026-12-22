@@ -31,6 +31,7 @@ final class BakeInlinePaintTests: XCTestCase {
     _ text: String,
     argb: UInt32 = 0xff00_0000,
     fontSize: Float = 20,
+    weight: UInt16 = 400,
     textDecoration: UInt8 = 0,
     letterSpacing: Float = 0,
     fontFamily: String = ""
@@ -40,7 +41,7 @@ final class BakeInlinePaintTests: XCTestCase {
       fontFamily: fontFamily,
       argb: argb,
       fontSize: fontSize,
-      weight: 400,
+      weight: weight,
       italic: false,
       textDecoration: textDecoration,
       letterSpacing: letterSpacing,
@@ -50,6 +51,7 @@ final class BakeInlinePaintTests: XCTestCase {
 
   private func makeFrag(
     _ text: String,
+    runIndex: Int = 0,
     x: CGFloat = 4,
     baseline: Float = 24,
     width: CGFloat = 60,
@@ -58,7 +60,7 @@ final class BakeInlinePaintTests: XCTestCase {
   ) -> BakeInlineTextFragment {
     BakeInlineTextFragment(
       rect: CGRect(x: x, y: 4, width: width, height: 24),
-      runIndex: 0,
+      runIndex: runIndex,
       rtl: rtl,
       isEllipsis: isEllipsis,
       baseline: baseline,
@@ -153,19 +155,27 @@ final class BakeInlinePaintTests: XCTestCase {
 
   func testInlineEllipsisAndLineClampAttachesCmapEllipsis() throws {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 140, height: 40))
-    label.applyInlineRuns([makeRun("Clamped")])
+    // Run 0: 24px bold red nested span at the cut; Run 1: synthetic empty-text 16px regular block run.
+    label.applyInlineRuns([
+      makeRun("Clamped", argb: 0xffff_0000, fontSize: 24, weight: 700),
+      makeRun("", argb: 0xff11_2233, fontSize: 16, weight: 400),
+    ])
     label.applyInlinePaint(
       boxes: [],
       fragments: [
-        makeFrag("Clamped", x: 4, width: 52, isEllipsis: false),
-        makeFrag("", x: 56, width: 12, isEllipsis: true),
+        makeFrag("Clamped", runIndex: 0, x: 4, baseline: 26, width: 52, isEllipsis: false),
+        makeFrag("", runIndex: 1, x: 56, baseline: 26, width: 12, isEllipsis: true),
       ]
     )
     label.ensureInlineTextCache()
     XCTAssertEqual(label.preparedInlineFragments.count, 2)
     XCTAssertNil(label.preparedInlineFragments[0].cmapEllipsis)
-    XCTAssertNotNil(label.preparedInlineFragments[1].cmapEllipsis, "core-positioned ellipsis fragment must attach cmap glyph")
-    XCTAssertEqual(label.preparedInlineFragments[1].originX, 56)
+    let ell = label.preparedInlineFragments[1]
+    XCTAssertNotNil(ell.cmapEllipsis, "core-positioned ellipsis fragment must attach cmap glyph")
+    XCTAssertEqual(ell.originX, 56)
+    XCTAssertEqual(ell.baselineY, 26, "ellipsis must align to the line's baseline")
+    XCTAssertEqual(ell.fontSize, 16, "ellipsis must use the 16px block style, not the 24px cut span")
+    XCTAssertEqual(ell.color, bakeColor(0xff11_2233), "ellipsis must use the block color, not the red cut span")
   }
 
   func testWrappedRoundedSemiTransparentInlineBoxDoesNotDoublePaintCorners() throws {

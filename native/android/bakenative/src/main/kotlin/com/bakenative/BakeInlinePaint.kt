@@ -3,8 +3,6 @@ package com.bakenative
 import android.graphics.Canvas
 import android.os.Build
 import android.text.TextPaint
-import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -105,34 +103,6 @@ internal class PreparedInlineFragment(
     val strikeTopPx: Float,
     val strikeBottomPx: Float,
 )
-
-/** Pure outsets (dp) where inline boxes extend past paragraph bounds (e.g. tall padded pills). */
-internal data class InlineBoxOverflowOutsets(
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-)
-
-internal fun computeInlineBoxOverflowOutsets(
-    boxes: List<BakeInlineBoxPaint>,
-    widthDp: Float,
-    heightDp: Float,
-): InlineBoxOverflowOutsets {
-    var l = 0f
-    var t = 0f
-    var r = 0f
-    var b = 0f
-    for (i in boxes.indices) {
-        val bx = boxes[i]
-        if (bx.w <= 0f || bx.h <= 0f || bx.opacity <= 0.001f) continue
-        if (bx.x < 0f) l = max(l, ceil(-bx.x))
-        if (bx.y < 0f) t = max(t, ceil(-bx.y))
-        if (bx.x + bx.w > widthDp) r = max(r, ceil(bx.x + bx.w - widthDp))
-        if (bx.y + bx.h > heightDp) b = max(b, ceil(bx.y + bx.h - heightDp))
-    }
-    return InlineBoxOverflowOutsets(l, t, r, b)
-}
 
 /**
  * Independent box vs text dirty-state tracker (`fontGeneration` is `Long`).

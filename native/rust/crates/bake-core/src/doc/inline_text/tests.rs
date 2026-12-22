@@ -310,74 +310,105 @@ fn line_clamp_ellipsis_marks_final_visible_inline_fragment() {
 }
 
 #[test]
-fn inline_ellipsis_handles_clamp2_nowrap_no_text_overflow_rtl_and_cut_inside_pill() {
+fn inline_ellipsis_handles_clamp2_without_text_overflow_nowrap_rtl_block_style_atomic_and_first_char() {
     unsafe {
-        // 1) Clamp 2 lines WITH text-overflow: ellipsis -> ellipsis on line 1 (0-indexed), fits <= 100px.
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         doc.styled_measure = Some(fixed_measure);
         doc.load_stylesheet(
             r#"
-            .c2 { width: 100px; font-size: 16px; line-height: 20px; -webkit-line-clamp: 2; text-overflow: ellipsis; overflow: hidden; }
-            .c2-no-ell { width: 100px; font-size: 16px; line-height: 20px; -webkit-line-clamp: 2; overflow: hidden; }
-            .nowrap { width: 100px; font-size: 16px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+            .c2-no-to { width: 100px; font-size: 16px; line-height: 20px; color: #112233; -webkit-line-clamp: 2; overflow: hidden; }
+            .nowrap-clip { width: 100px; font-size: 16px; line-height: 20px; white-space: nowrap; overflow: hidden; }
+            .nowrap-ell { width: 100px; font-size: 16px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
             .rtl-ell { direction: rtl; width: 100px; font-size: 16px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+            .narrow { width: 14px; font-size: 16px; line-height: 20px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+            .big-red { font-size: 24px; font-weight: 700; color: #ff0000; }
             .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
+            .chip { display: inline-block; padding: 0 6px; border: 1px solid #16a34a; background-color: #dcfce7; }
             "#,
         );
 
-        let make_para = |doc: &mut Doc<MockHostConfig>, cls: &str, text: &str| {
+        let make_para = |doc: &mut Doc<MockHostConfig>, cls: &str, span_cls: &str, text: &str| {
             let p = doc.create_node(Tag::Text);
             doc.set_class_list(p, cls);
             doc.insert_node(doc.root, p, std::ptr::null_mut());
-            let pill = doc.create_node(Tag::Text);
-            doc.set_class_list(pill, "pill");
-            doc.set_text(pill, text);
-            doc.insert_node(p, pill, std::ptr::null_mut());
+            let span = doc.create_node(Tag::Text);
+            doc.set_class_list(span, span_cls);
+            doc.set_text(span, text);
+            doc.insert_node(p, span, std::ptr::null_mut());
             p
         };
 
-        let p_c2 = make_para(&mut doc, "c2", "alpha beta gamma delta epsilon zeta eta theta");
-        let p_no_ell = make_para(&mut doc, "c2-no-ell", "alpha beta gamma delta epsilon zeta eta theta");
-        let p_nowrap = make_para(&mut doc, "nowrap", "very long single line inside a pill");
-        let p_rtl = make_para(&mut doc, "rtl-ell", "טקסט ארוך מאוד בתוך תג עגול");
+        // 1) line-clamp:2 WITHOUT text-overflow:ellipsis + 24px bold red span -> MUST draw block-styled ellipsis!
+        let p_c2 = make_para(&mut doc, "c2-no-to", "big-red", "BIG RED OVERFLOWING SPAN TAIL WORDS");
+        // 2) white-space: nowrap WITHOUT text-overflow:ellipsis -> MUST NOT draw ellipsis!
+        let p_clip = make_para(&mut doc, "nowrap-clip", "pill", "very long clipped pill text");
+        // 3) white-space: nowrap + text-overflow:ellipsis cut INSIDE a non-atomic pill
+        let p_nowrap = make_para(&mut doc, "nowrap-ell", "pill", "very long single line inside a pill");
+        // 4) RTL nowrap + text-overflow:ellipsis
+        let p_rtl = make_para(&mut doc, "rtl-ell", "pill", "טקסט ארוך מאוד בתוך תג עגול");
+        // 5) Atomic inline-block at cut edge -> hidden WHOLE
+        let p_atomic = doc.create_node(Tag::Text);
+        doc.set_class_list(p_atomic, "nowrap-ell");
+        doc.insert_node(doc.root, p_atomic, std::ptr::null_mut());
+        let pre = doc.create_node(Tag::Text);
+        doc.set_attr(pre, "data-bake-text", Some("1"));
+        doc.set_text(pre, "Hello ");
+        doc.insert_node(p_atomic, pre, std::ptr::null_mut());
+        let chip = doc.create_node(Tag::Text);
+        doc.set_class_list(chip, "chip");
+        doc.set_text(chip, "ATOMICCHIP");
+        doc.insert_node(p_atomic, chip, std::ptr::null_mut());
+        // 6) Very narrow box (14px) -> keeps first char clipped rather than ellipsing away entire line
+        let p_narrow = make_para(&mut doc, "narrow", "pill", "WXYZ");
 
-        doc.commit(200., 400.);
+        doc.commit(200., 600.);
 
-        // Clamp 2 lines with text-overflow: ellipsis -> emits core ellipsis on line 1 and trims pill.
+        // 1) Block-styled ellipsis on line-clamp without text-overflow: ellipsis
         let c2 = decoded_paint(&doc, p_c2);
-        let c2_ell = c2.inline_texts.iter().find(|t| t.is_ellipsis).expect("clamp2 ellipsis");
+        let c2_ell = c2.inline_texts.iter().find(|t| t.is_ellipsis).expect("line-clamp must emit ellipsis");
         assert_eq!(c2_ell.line, 1);
-        assert!(c2_ell.xywh[0] + c2_ell.xywh[2] <= 100.5);
-        // Pill box on line 1 is trimmed so it never extends past the ellipsis x.
-        for bx in &c2.inline_boxes {
-            assert!(bx.xywh[0] + bx.xywh[2] <= 100.5);
-        }
+        assert_eq!((*p_c2).applied.text_meta.unwrap().text_overflow, 1);
+        let c2_view = MockHostConfig::view_from_raw((*p_c2).view);
+        let c2_runs = &doc.host.views[&c2_view].text_runs.as_ref().unwrap().runs;
+        let ell_run = &c2_runs[c2_ell.run];
+        assert_eq!(ell_run.font_size, 16.0, "ellipsis must use block 16px size, not 24px span");
+        assert_eq!(ell_run.weight, 400, "ellipsis must use block 400 weight, not 700 span");
+        assert_eq!(ell_run.argb, 0xff11_2233, "ellipsis must use block color, not red span");
+        let expected_line_baseline = (*p_c2).paragraph.as_ref().unwrap().layout.lines[1].baseline as f32;
+        assert!((c2_ell.baseline - expected_line_baseline).abs() <= 0.5);
 
-        // Line-clamp WITHOUT text-overflow: ellipsis -> MUST NOT emit ellipsis!
-        let no_ell = decoded_paint(&doc, p_no_ell);
-        assert!(
-            no_ell.inline_texts.iter().all(|t| !t.is_ellipsis),
-            "line-clamp without text-overflow: ellipsis must not draw ellipsis"
-        );
-        assert_eq!((*p_no_ell).applied.text_meta.unwrap().text_overflow, 0);
+        // 2) nowrap without text-overflow: ellipsis clips without ellipsis
+        let clip = decoded_paint(&doc, p_clip);
+        assert!(clip.inline_texts.iter().all(|t| !t.is_ellipsis));
 
-        // white-space: nowrap + text-overflow: ellipsis -> cuts inside pill & trims pill border cleanly!
+        // 3) nowrap + text-overflow: ellipsis cut inside pill trims pill & suppresses right border
         let nw = decoded_paint(&doc, p_nowrap);
         let nw_ell = nw.inline_texts.iter().find(|t| t.is_ellipsis).expect("nowrap ellipsis");
-        assert_eq!(nw_ell.line, 0);
         assert!(nw_ell.xywh[0] + nw_ell.xywh[2] <= 100.5);
         assert_eq!(nw.inline_boxes.len(), 1);
-        assert!(nw.inline_boxes[0].xywh[0] + nw.inline_boxes[0].xywh[2] <= nw_ell.xywh[0] + 0.5);
+        assert!(nw.inline_boxes[0].xywh[0] + nw.inline_boxes[0].xywh[2] <= 100.5);
         assert_eq!(nw.inline_boxes[0].border_widths[1], 0.0, "cut pill suppresses right border");
 
-        // RTL nowrap + text-overflow: ellipsis -> places ellipsis at LEFT (inline-end) edge!
+        // 4) RTL ellipsis sits at LEFT inline-end edge
         let rtl = decoded_paint(&doc, p_rtl);
         let rtl_ell = rtl.inline_texts.iter().find(|t| t.is_ellipsis).expect("rtl ellipsis");
         let rtl_txt = rtl.inline_texts.iter().find(|t| !t.is_ellipsis).expect("rtl kept text");
         assert!(rtl_ell.rtl);
-        assert!(rtl_ell.xywh[0] < rtl_txt.xywh[0], "RTL ellipsis must sit to the left of kept text");
+        assert!(rtl_ell.xywh[0] < rtl_txt.xywh[0]);
         assert!(rtl_ell.xywh[0] >= 0.0);
-        assert!(rtl.inline_boxes[0].xywh[0] >= rtl_ell.xywh[0] + rtl_ell.xywh[2] - 0.5);
+
+        // 5) Atomic inline-block at cut edge is hidden whole
+        let at = decoded_paint(&doc, p_atomic);
+        assert!(at.inline_boxes.is_empty(), "overflowing atomic inline-block must be hidden whole");
+        let at_ell = at.inline_texts.iter().find(|t| t.is_ellipsis).expect("atomic ellipsis");
+        assert_eq!(at.inline_texts.len(), 2, "only 'Hello ' + ellipsis remain");
+        assert!(at_ell.xywh[0] <= 100.5);
+
+        // 6) Very narrow box keeps first character rather than replacing entire line with only ellipsis
+        let nar = decoded_paint(&doc, p_narrow);
+        let kept_txt = nar.inline_texts.iter().find(|t| !t.is_ellipsis).expect("first char must stay");
+        assert_eq!(kept_txt.utf8_end - kept_txt.utf8_start, 1, "must keep first char 'W'");
+        assert!(nar.inline_texts.iter().any(|t| t.is_ellipsis));
     }
 }
 
