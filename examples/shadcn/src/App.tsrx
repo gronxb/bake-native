@@ -247,7 +247,7 @@ export function App() @{
                 <AvatarFallback class="font-medium text-foreground">MK</AvatarFallback>
               </Avatar>
           </Anchor>
-          <DropdownMenu open={popup?.kind === 'account'} anchor={accountAnchor} align="end" class="w-56" aria-label="Account" onOpenChange={() => setPopup(null)}>
+          <DropdownMenu open={popup?.kind === 'account'} anchor={accountAnchor} class="w-56" aria-label="Account" onOpenChange={() => setPopup(null)}>
             <DropdownMenuLabel>{name}</DropdownMenuLabel>
             <DropdownMenuItem onSelect={() => { setPopup(null); setTab('account'); }}>Profile</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => { setPopup(null); setSection('Billing'); }}>Billing</DropdownMenuItem>

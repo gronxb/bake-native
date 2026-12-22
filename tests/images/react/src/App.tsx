@@ -14,7 +14,7 @@ import './styles.css';
 // project only), imported: a React screen names its assets by import.
 const STRIP = [0, 1, 2, 3];
 const TILES = Array.from({ length: 12 }, (_, i) => i);
-const BACKDROP = Array.from({ length: 320 }, (_, i) => i);
+const BACKDROP = Array.from({ length: 800 }, (_, i) => i);
 const DOT =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
 const APNG_DOT =

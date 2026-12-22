@@ -24,9 +24,8 @@ export default function App() {
     if (width > 0) setLevel(Math.round(Math.min(1, Math.max(0, (e.clientX - x) / width)) * 10));
   };
   return (
-    <View accessibilityRole="main" className="viewport">
-      <ScrollView className="page">
-        <View accessibilityRole="banner" className="bar" testID="bar">
+    <View accessibilityRole="main" className="page">
+      <View accessibilityRole="banner" className="bar" testID="bar">
           <Text accessibilityRole="heading" className="title">
             Sticky
           </Text>
@@ -78,7 +77,6 @@ export default function App() {
           </View>
         </View>
         <View className="spacer">The page scrolls past this block.</View>
-      </ScrollView>
       <View className="edge-pad" testID="edge-pad" onPointerMove={() => setEdgeMoves((n) => n + 1)}>
         {edgeMoves > 0 ? 'Edge moved' : 'Edge'}
       </View>

@@ -28,9 +28,8 @@ export function App() @{
     const { x, width } = box.current;
     if (width > 0) setLevel(Math.round(Math.min(1, Math.max(0, (e.clientX - x) / width)) * 10));
   };
-  <View accessibilityRole="main" class="viewport">
-    <ScrollView class="page">
-      <View accessibilityRole="banner" class="bar" testID="bar">
+  <View accessibilityRole="main" class="page">
+    <View accessibilityRole="banner" class="bar" testID="bar">
         <Text accessibilityRole="heading" class="title">Sticky</Text>
       </View>
       <View class="pop-anchor">
@@ -57,7 +56,6 @@ export function App() @{
         <View class="card-toast" testID="card-toast">Fixed in the card</View>
       </View>
       <View class="spacer">The page scrolls past this block.</View>
-    </ScrollView>
     <Pressable accessibilityRole="none" tabIndex={-1}
       class="edge-pad"
       testID="edge-pad"

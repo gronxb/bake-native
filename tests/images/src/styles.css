@@ -1,7 +1,7 @@
 .page { display: flex; flex-direction: column; padding: 16px; }
 .img-demo { gap: 8px; }
 .bg-text { position: relative; overflow: hidden; background-color: #263238; }
-.caption { padding: 8px; color: #fff; font-weight: 700; }
+.caption { position: relative; padding: 8px; color: #fff; font-weight: 700; }
 .pattern { position: absolute; inset: 0; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
 .small-tile { width: 8px; height: 8px; flex-shrink: 0; }
 .spacer { height: 1600px; background-color: #eceff1; }

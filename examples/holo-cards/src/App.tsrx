@@ -252,7 +252,7 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
     </View>
     <View class="details">
       <View class="caption"><Text class="series">{`${SET} · ${RARITY[card.rarity].label}`}</Text><Text class="serial">{serial(card)}</Text></View>
-      <View class="name-row"><Text accessibilityRole="heading">{card.name}</Text><Pressable class="turn" onPress={flip}>Flip ↻</Pressable></View>
+      <View class="name-row"><Text accessibilityRole="heading" class="pack-heading">{card.name}</Text><Pressable class="turn" onPress={flip}>Flip ↻</Pressable></View>
       <Text class="hint">Drag to tilt. Swipe from one side edge to the other to flip. Pinch and twist to zoom and rotate. Double-tap to reset.</Text>
       <View class="binder-picks">
         @for (const [i, item] of cards.entries(); key item.id) {
