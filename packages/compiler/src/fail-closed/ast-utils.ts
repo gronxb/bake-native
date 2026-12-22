@@ -293,13 +293,57 @@ function staticCustomPropDecl(name: string, n: any): string | null {
   return null;
 }
 
-/** CSS text for a style binding value (object or string literal), declarations whose value is not literal checked by name only. */
-export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
-  if (node?.type === 'ObjectExpression') {
-    const decls: string[] = [];
-    for (const p of node.properties) {
+const RN_NON_CSS_STYLE_KEYS = new Set([
+  'shadowColor',
+  'shadowOffset',
+  'shadowOffsetX',
+  'shadowOffsetY',
+  'shadowRadius',
+  'shadowOpacity',
+  'elevation',
+  'borderCurve',
+  'filterBlur',
+  'backdropBlur',
+  'translateX',
+  'translateY',
+  'scaleX',
+  'scaleY',
+  'skewX',
+  'skewY',
+  'transformOriginX',
+  'transformOriginY',
+  'numberOfLines',
+  'lineColor',
+  'listItemCount',
+  'listItemHeight',
+  'listHorizontal',
+  'listFlags',
+  'gridColumns',
+  'gridRows',
+  'tintColor',
+  'includeFontPadding',
+  'textAlignVertical',
+  'writingDirection',
+  'borderTopStartRadius',
+  'borderTopEndRadius',
+  'borderBottomStartRadius',
+  'borderBottomEndRadius',
+]);
+
+function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) => any[], seen = new Set<any>()): void {
+  const n = unwrapExpr(node);
+  if (!n || seen.has(n)) return;
+  seen.add(n);
+  if (n.type === 'ObjectExpression') {
+    for (const p of n.properties) {
+      if (p.type === 'SpreadElement') {
+        collectStyleCssDecls(p.argument, decls, resolve, seen);
+        continue;
+      }
       if (p.type !== 'Property' || p.computed) continue;
-      const name = camelToKebab(p.key.type === 'Identifier' ? p.key.name : String(lit(p.key)));
+      const rawKey = p.key.type === 'Identifier' ? p.key.name : String(lit(p.key));
+      if (RN_NON_CSS_STYLE_KEYS.has(rawKey)) continue;
+      const name = camelToKebab(rawKey);
       if (name.startsWith('--')) {
         const branches = resolve ? resolve(p.value) : [p.value];
         for (const branch of branches) {
@@ -323,13 +367,67 @@ export function styleCss(node: any, resolve?: (expr: any) => any[]): string | nu
           }
         }
       }
-      if (typeof v === 'number') v = v === 0 || UNITLESS.has(name) ? String(v) : `${v}px`;
-      decls.push(`${name}: ${typeof v === 'string' ? v : 'initial'}`);
+      if (rawKey === 'pointerEvents' && (v === 'box-none' || v === 'box-only')) continue;
+      if (rawKey === 'textAlign' && v === 'auto') continue;
+      if (typeof v === 'number' && /(?:^color$|Color$)/.test(rawKey)) continue;
+      const fmtVal = (propName: string) => {
+        if (typeof v === 'number') return v === 0 || UNITLESS.has(propName) ? String(v) : `${v}px`;
+        return typeof v === 'string' ? v : 'initial';
+      };
+      if (rawKey === 'paddingHorizontal') {
+        const fv = fmtVal('padding-left');
+        decls.push(`padding-left: ${fv}`, `padding-right: ${fv}`);
+      } else if (rawKey === 'paddingVertical') {
+        const fv = fmtVal('padding-top');
+        decls.push(`padding-top: ${fv}`, `padding-bottom: ${fv}`);
+      } else if (rawKey === 'marginHorizontal') {
+        const fv = fmtVal('margin-left');
+        decls.push(`margin-left: ${fv}`, `margin-right: ${fv}`);
+      } else if (rawKey === 'marginVertical') {
+        const fv = fmtVal('margin-top');
+        decls.push(`margin-top: ${fv}`, `margin-bottom: ${fv}`);
+      } else if (rawKey === 'resizeMode') {
+        const mapped = v === 'stretch' ? 'fill' : typeof v === 'string' ? v : 'initial';
+        decls.push(`object-fit: ${mapped}`);
+      } else {
+        decls.push(`${name}: ${fmtVal(name)}`);
+      }
     }
-    return decls.length ? `x { ${decls.join('; ')} }` : null;
+    return;
   }
-  const s = lit(node);
-  return typeof s === 'string' && s.trim() ? `x { ${s} }` : null;
+  if (n.type === 'ArrayExpression') {
+    for (const el of n.elements) {
+      if (!el) continue;
+      collectStyleCssDecls(el.type === 'SpreadElement' ? el.argument : el, decls, resolve, seen);
+    }
+    return;
+  }
+  if (n.type === 'ConditionalExpression') {
+    collectStyleCssDecls(n.consequent, decls, resolve, seen);
+    collectStyleCssDecls(n.alternate, decls, resolve, seen);
+    return;
+  }
+  if (n.type === 'LogicalExpression') {
+    if (n.operator === '&&') collectStyleCssDecls(n.right, decls, resolve, seen);
+    else if (n.operator === '||' || n.operator === '??') {
+      collectStyleCssDecls(n.left, decls, resolve, seen);
+      collectStyleCssDecls(n.right, decls, resolve, seen);
+    }
+    return;
+  }
+  if ((n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression') && n.body) {
+    if (n.body.type !== 'BlockStatement') collectStyleCssDecls(n.body, decls, resolve, seen);
+    return;
+  }
+  const s = lit(n);
+  if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
+}
+
+/** CSS text for a style binding value (object, array, conditional, Pressable fn, or string literal), declarations whose value is not literal checked by name only. */
+export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
+  const decls: string[] = [];
+  collectStyleCssDecls(node, decls, resolve);
+  return decls.length ? `x { ${decls.join('; ')} }` : null;
 }
 
 // A bundle declaration that creates a signal handle: the compiler's signal declarations

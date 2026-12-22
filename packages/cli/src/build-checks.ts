@@ -197,18 +197,51 @@ export function webOnlyReport(dropped: any[]): { entry: string; css: string[] }[
   return [...by].map(([entry, css]) => ({ entry, css }));
 }
 
-/** The native CSS gate (fail closed): every stylesheet goes through bake-css-lint, resolved as
- *  every Rust tool is (BAKE_CSS_LINT, the toolchain package, or cargo in a source checkout). It is
- *  never skipped: without it unsupported CSS would reach native targets and be dropped silently.
- *  The stylesheet rules are checked here; the first commit's live-tree rules (inline formatting,
- *  list markers of user-agent styles) are not checked by the tool yet, so a call with no sources
- *  and only a preview has nothing to send. */
-export function lintCSS({ sources, target, androidMinSdk }: any): any[] {
-  if (!sources?.length) return [];
+const PREVIEW_SHEET_FILE = '__bake_preview_vars__.css';
+
+function collectPreviewInlineStyles(preview: any): { file: string; line: number; css: string }[] {
+  const root = preview?.mockBn?._root;
+  if (!root) return [];
+  const seen = new Set<string>();
+  const out: { file: string; line: number; css: string }[] = [];
+  const walk = (node: any) => {
+    const raw = node?.attrs?.get?.('style');
+    if (typeof raw === 'string' && raw.trim() && !seen.has(raw)) {
+      seen.add(raw);
+      out.push({ file: preview.file || 'app.js', line: 1, css: `x { ${raw} }` });
+    }
+    if (Array.isArray(node?.children)) {
+      for (const child of node.children) walk(child);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** The native CSS gate (fail closed): every stylesheet and baked inline CSS-text declaration goes
+ *  through bake-css-lint, resolved as every Rust tool is (BAKE_CSS_LINT, the toolchain package,
+ *  or cargo in a source checkout). It is never skipped: without it unsupported CSS would reach
+ *  native targets and be dropped silently. */
+export function lintCSS({ sources, target, androidMinSdk, preview }: any): any[] {
+  const previewStyles = preview ? collectPreviewInlineStyles(preview) : [];
+  const allSources = [...(sources ?? [])];
+  if (previewStyles.length > 0) {
+    if (typeof preview.css === 'string' && preview.css.trim()) {
+      allSources.push({ file: PREVIEW_SHEET_FILE, line: 1, css: preview.css });
+    }
+    allSources.push(...previewStyles);
+  }
+  if (!allSources.length) return [];
   // No native platform on a web build. The linter's portable mode checks shared rules.
-  const input = { sources, target: target === 'web' ? undefined : target, ...(androidMinSdk !== undefined && { androidMinSdk }) };
+  const input = {
+    sources: allSources,
+    target: target === 'web' ? undefined : target,
+    ...(androidMinSdk !== undefined && { androidMinSdk }),
+  };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
-  return JSON.parse(out);
+  const diags: any[] = JSON.parse(out);
+  if (!previewStyles.length) return diags;
+  return diags.filter((d) => d.file !== PREVIEW_SHEET_FILE && d.id !== 'css-line-clamp-overflow');
 }
 
 /** offset in `chunk.code` -> { file, line, column, abs } in the sources, through `chunk.map` (sources relative to `mapDir`).

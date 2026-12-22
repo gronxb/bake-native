@@ -108,7 +108,7 @@ extension BakeNativeRootView {
       if let header = sub as? BakeHeaderView {
         return header
       }
-      if let nested = findHeaderView(in: sub, depth: depth + 1) {
+      if !sub.isHidden, let nested = findHeaderView(in: sub, depth: depth + 1) {
         return nested
       }
     }
@@ -225,6 +225,8 @@ extension BakeNativeRootView {
         syncPageScrollBottomInset()
         onNeedsFullScreenTopLayout?(false)
         syncSystemBarsToPageBackground()
+        setNeedsLayout()
+        commitViewportIfNeeded()
       }
       return
     }
@@ -261,6 +263,7 @@ extension BakeNativeRootView {
       if pageScrollView.contentInsetAdjustmentBehavior != wantAdjustment {
         pageScrollView.contentInsetAdjustmentBehavior = wantAdjustment
         syncPageScrollBottomInset()
+        setNeedsLayout()
       }
       vc.setContentScrollView(pageScrollView, for: .top)
     }
@@ -278,6 +281,10 @@ extension BakeNativeRootView {
     nav.navigationBar.tintColor = spec.tintColor ?? savedNavBar?.tintColor
     if nav.isNavigationBarHidden != spec.hidden {
       nav.setNavigationBarHidden(spec.hidden, animated: false)
+      setNeedsLayout()
+    }
+    if usesPageScrollView {
+      commitViewportIfNeeded()
     }
   }
 
