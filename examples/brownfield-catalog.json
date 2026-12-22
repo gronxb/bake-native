@@ -1163,6 +1163,50 @@
       "e2e": {
         "padStatements": 132000
       }
+    },
+    {
+      "id": "probe-477",
+      "renderer": "octane",
+      "category": "a11y",
+      "section": "screen",
+      "order": 92,
+      "title": "Probe 477",
+      "description": "Focus ring probe, never merge",
+      "example": "tests/a11y-overlays/probe-octane",
+      "bundle": "probe-477"
+    },
+    {
+      "id": "probe-477",
+      "renderer": "react",
+      "category": "a11y",
+      "section": "screen",
+      "order": 93,
+      "title": "Probe 477",
+      "description": "Focus ring probe, never merge",
+      "example": "tests/a11y-overlays/react/probe-react",
+      "bundle": "probe-477"
+    },
+    {
+      "id": "probe-477-view",
+      "renderer": "octane",
+      "category": "a11y",
+      "section": "screen",
+      "order": 94,
+      "title": "Probe 477 View",
+      "description": "Script focus probe, never merge",
+      "example": "tests/a11y-overlays/probe-view-octane",
+      "bundle": "probe-477-view"
+    },
+    {
+      "id": "probe-477-view",
+      "renderer": "react",
+      "category": "a11y",
+      "section": "screen",
+      "order": 95,
+      "title": "Probe 477 View",
+      "description": "Script focus probe, never merge",
+      "example": "tests/a11y-overlays/react/probe-view-react",
+      "bundle": "probe-477-view"
     }
   ]
 }
