@@ -18,7 +18,7 @@ const tree = (...children: object[]) => ({ children });
 test('a baked tree is interactive only when a live node has a handler user input dispatches', () => {
   assert.equal(hasInteractiveNode(undefined), false);
   assert.equal(hasInteractiveNode(tree()), false);
-  // These fire without input, are flags rather than events, or are dropped by frame.baked (wheel).
+  // These fire without input, are flags rather than events, or need a mouse (wheel).
   const inert = HANDLER_LAYOUT | HANDLER_LOAD | HANDLER_ANIMATION | HANDLER_TRANSITION | HANDLER_TOUCH_ACTION_NONE | HANDLER_WHEEL;
   assert.equal(hasInteractiveNode(tree({ handlers: inert })), false);
   assert.equal(hasInteractiveNode(tree({ children: [{ children: [{ handlers: HANDLER_PRESS }] }] })), true);

@@ -48,6 +48,8 @@ for (const prefix of ['UNIT_', 'HANDLER_', 'VIEW_KIND_', 'CUSTOM_TYPE_', 'A11Y_'
     if (ids.has(id)) throw new Error(`${name} collides with ${ids.get(id)} at ${id}`);
     if ((prefix === 'HANDLER_' || prefix === 'A11Y_') && (!id || (id & (id - 1)) !== 0))
       throw new Error(`${name} must use a single bit`);
+    if (prefix === 'HANDLER_' && id > 0xffffff)
+      throw new Error(`${name} does not fit the 24 handler bits of a .baked row`);
     ids.set(id, name);
   }
   if (prefix === 'UNIT_' && (!maxUnit || values[maxUnit] !== Math.max(...ids.keys())))

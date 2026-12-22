@@ -47,6 +47,35 @@ pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
 /// hosts never see it.
 pub const HANDLER_BUTTON: u32 = 1 << 20;
 
+// A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
+// without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.
+const _: () = assert!(
+    (HANDLER_PRESS
+        | HANDLER_SCROLL
+        | HANDLER_INPUT
+        | HANDLER_CHANGE
+        | HANDLER_FOCUS
+        | HANDLER_BLUR
+        | HANDLER_KEY
+        | HANDLER_POINTER
+        | HANDLER_SUBMIT
+        | HANDLER_LAYOUT
+        | HANDLER_LOAD
+        | HANDLER_ANIMATION
+        | HANDLER_TRANSITION
+        | HANDLER_DISMISS
+        | HANDLER_TOUCH_ACTION_NONE
+        | HANDLER_TOUCH_ACTION_PAN_X
+        | HANDLER_TOUCH_ACTION_PAN_Y
+        | HANDLER_WHEEL
+        | HANDLER_LIST_BIND_ONLY
+        | HANDLER_SCROLL_BOX_NONE
+        | HANDLER_BUTTON)
+        >> 24
+        == 0,
+    "a HANDLER_* flag does not fit the 24 handler bits of a .baked row"
+);
+
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
 pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
