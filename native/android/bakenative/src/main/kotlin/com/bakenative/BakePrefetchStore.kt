@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
@@ -26,6 +27,12 @@ internal class BakePrefetchStore(
     private val onClaimed: ((Int) -> Unit)? = null,
     private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val nowNanos: () -> Long = System::nanoTime,
+    private val netPool: ExecutorService = Executors.newCachedThreadPool { r ->
+        Thread(r, "BakePrefetch-net").apply { isDaemon = true }
+    },
+    private val cleanupExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "BakePrefetch-cleanup").apply { isDaemon = true }
+    },
 ) {
     companion object {
         private const val MAX_REDIRECTS = 5
@@ -63,12 +70,6 @@ internal class BakePrefetchStore(
         val refreshedHeaders = LinkedHashMap<String, String>()
     }
 
-    private val netPool = Executors.newCachedThreadPool { r ->
-        Thread(r, "BakePrefetch-net").apply { isDaemon = true }
-    }
-    private val cleanupExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "BakePrefetch-cleanup").apply { isDaemon = true }
-    }
     private val lock = Any()
     private val unclaimed = ArrayList<Entry>()
     private val claimedEntries = HashMap<Int, Entry>()
