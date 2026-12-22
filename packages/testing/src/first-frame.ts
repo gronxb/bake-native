@@ -18,11 +18,14 @@
 //   }
 // A frame is compared below the status bar and a large-title navigation bar (`top`, share of
 // the height: 0.2, an iPhone's large title ends near 0.18) and above
-// the home indicator (`bottom`). Needs ffmpeg.
+// the home indicator or navigation bar (`bottom`). Only the tap is looked for down to `tapBottom`
+// (0: the edge), because the tapped row can stand at the very bottom. Blank frames and content keep
+// `bottom`: a navigation bar of another color would make a blank screen look drawn. Needs ffmpeg;
+// analyzeFrames takes the frames themselves.
 import { execFileSync } from 'node:child_process';
 
-const W = 72;
-const H = 156;
+export const W = 72;
+export const H = 156;
 
 /** Gray frames of `video` resampled to `fps`, W x H each. */
 export function grayFrames(video, fps = 60) {
@@ -81,13 +84,18 @@ export function changedBand(a, b, y0, y1) {
   return first < 0 ? 0 : (last - first + 1) / (y1 - y0);
 }
 
-export function analyzeFirstFrame(
-  video,
-  { fps = 60, top = 0.2, bottom = 0.05, blank = 0.985, content = 0.15, band = 0.6, afterMs = 0 } = {},
+export function analyzeFirstFrame(video, options = {}) {
+  return analyzeFrames(grayFrames(video, options.fps), options);
+}
+
+/** analyzeFirstFrame on gray frames of W x H. */
+export function analyzeFrames(
+  fs,
+  { fps = 60, top = 0.2, bottom = 0.05, tapBottom = 0, blank = 0.985, content = 0.15, band = 0.6, afterMs = 0 } = {},
 ) {
-  const fs = grayFrames(video, fps);
   const y0 = Math.round(H * top);
   const y1 = H - Math.round(H * bottom);
+  const tapY1 = H - Math.round(H * tapBottom);
   const result = {
     frames: fs.length,
     fps,
@@ -103,7 +111,7 @@ export function analyzeFirstFrame(
   // caller taps no earlier), so a change before it (a counter, a scroll settling) is not the tap.
   const from = Math.min(fs.length - 1, Math.floor((afterMs * fps) / 1000));
   const list = fs[from];
-  result.tapFrame = fs.findIndex((f, i) => i > from && changed(f, list, y0, y1) > 0.01);
+  result.tapFrame = fs.findIndex((f, i) => i > from && changed(f, list, y0, tapY1) > 0.01);
   if (result.tapFrame < 0) return result;
   for (let i = result.tapFrame; i < fs.length; i++) {
     const { flat, level } = flatness(fs[i], y0, y1);

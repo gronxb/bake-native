@@ -5,7 +5,9 @@ screen recording (`app.startRecording`: simctl on iOS, screenrecord on Android),
 report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds in it:
 
 - **tap**: the first frame after 400 ms (the test taps at 600 ms) that differs from the list at
-  400 ms: the row's highlight, or the new screen when the push comes in the same frame;
+  400 ms: the row's highlight. It is looked for down to the bottom edge, where the tapped row can
+  stand. On iOS and Android a run whose first changed frame is already the new screen (0 ms) fails
+  as "start not seen"; the macOS list has no highlight, so 0 ms is normal there;
 - **blank frames**: frames after the tap whose content area (below the bars, above the home
   indicator) is flat (98.5 % of it within 8 gray levels of one level): white, or the page's
   background before its first frame;
@@ -68,8 +70,9 @@ iOS simulator (iPhone 17 Pro, iOS 26.4, Debug app, M-series Mac at a 1-minute lo
 
 No run had a blank frame. \* Runs near 1 s took the tap from a change before it (a frame of the
 list that moved early in the recording, e.g. run 3 of padded/cached: "tap" at frame 6); the
-analyzer now takes its reference at 400 ms (`afterMs`), which these runs predate. 0 ms: the new
-screen was the first changed frame.
+analyzer now takes its reference at 400 ms (`afterMs`), which these runs predate. The 0 ms values
+are not reliable: the new screen was the first changed frame, so the start was not seen. Such a
+run fails now.
 
 Every screen but pretext shows its content within 120 ms of the tap. Pretext's first screen has
 its header and an empty body (its text is laid out by JS, which the snapshot does not contain),

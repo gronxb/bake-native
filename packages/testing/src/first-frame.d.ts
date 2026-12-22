@@ -14,17 +14,21 @@ export interface FirstFrame {
   /** Frames from the content on that differ from the last frame (another screen first). */
   jumpFrames: number;
 }
-export function analyzeFirstFrame(
-  video: string,
-  options?: {
-    fps?: number;
-    afterMs?: number;
-    top?: number;
-    bottom?: number;
-    blank?: number;
-    content?: number;
-    band?: number;
-  },
-): FirstFrame;
+export interface FirstFrameOptions {
+  fps?: number;
+  afterMs?: number;
+  top?: number;
+  /** Share of the height left out at the bottom when looking for blank frames and content. */
+  bottom?: number;
+  /** The same for the tap (0: the tapped row can stand at the very bottom). */
+  tapBottom?: number;
+  blank?: number;
+  content?: number;
+  band?: number;
+}
+export const W: number;
+export const H: number;
+export function analyzeFirstFrame(video: string, options?: FirstFrameOptions): FirstFrame;
+export function analyzeFrames(frames: Uint8Array[], options?: FirstFrameOptions): FirstFrame;
 export function changedBand(a: Uint8Array, b: Uint8Array, y0: number, y1: number): number;
 export function grayFrames(video: string, fps?: number): Uint8Array[];

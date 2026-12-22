@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'e2e';
 import { createAdb } from '@bake-native/testing/adb';
 import { analyzeFirstFrame } from '@bake-native/testing/first-frame';
+import { runFault } from './run-fault.ts';
 import { guardFocus } from '../android/focus.ts';
 
 // "The screen's first frame is there as soon as it is tapped": from the tap on a catalog row to
@@ -163,7 +164,8 @@ for (const example of EXAMPLES) {
           copyFileSync(video.path, kept);
           // The tap comes 600 ms into the recording: the list at 400 ms is the reference.
           const r = analyzeFirstFrame(kept, { afterMs: 400 });
-          runs.push({ run: i + 1, video: kept, ...r });
+          const fault = runFault(r);
+          runs.push({ run: i + 1, video: kept, ...r, fault, tapToContentMs: fault ? null : r.tapToContentMs });
         }
         const report = {
           example,
@@ -175,16 +177,16 @@ for (const example of EXAMPLES) {
           runs,
         };
         writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
-        const ms = runs.map((r) => r.tapToContentMs ?? Infinity).sort((a, b) => a - b);
+        const ms = runs.flatMap((r) => r.tapToContentMs ?? []).sort((a, b) => a - b);
+        const faults = runs.filter((r) => r.fault);
         console.log(
-          `${platform} ${example} ${cache}${THROTTLE ? ' throttled' : ''}${WARMUP_OFF ? ' no-warmup' : ''}: blank runs ${runs.filter((r) => r.blankFrames > 0).length}/${runs.length}, tap->content ms p50 ${ms[Math.floor(ms.length / 2)]} max ${ms[ms.length - 1]}`,
+          `${platform} ${example} ${cache}${THROTTLE ? ' throttled' : ''}${WARMUP_OFF ? ' no-warmup' : ''}: blank runs ${runs.filter((r) => r.blankFrames > 0).length}/${runs.length}, tap->content ms p50 ${ms[Math.floor(ms.length / 2)]} max ${ms[ms.length - 1]}${faults.length ? `, not measured ${faults.length}/${runs.length}` : ''}`,
         );
-        for (const r of runs) {
-          assert.ok(
-            r.tapFrame >= 0 && r.contentFrame >= 0,
-            `run ${r.run}: no tap or no content in ${r.video} (${JSON.stringify(r)})`,
-          );
-        }
+        assert.equal(
+          faults.length,
+          0,
+          `not measured: ${faults.map((r) => `run ${r.run} ${r.fault} ${r.video} (${JSON.stringify(r)})`).join('; ')}`,
+        );
         if (THROTTLE || WARMUP_OFF) return;
         const blank = runs.filter((r) => r.blankFrames > 0);
         assert.equal(
