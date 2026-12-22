@@ -14,6 +14,7 @@ android {
 
     defaultConfig {
         minSdk = 29
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "BAKENATIVE_RUNTIME_AAR", runtimeAar.toString())
         consumerProguardFiles("consumer-rules.pro")
         if (runtimeAar) consumerProguardFiles("runtime-consumer-rules.pro")
@@ -40,6 +41,8 @@ dependencies {
     implementation(libs.zxing.core)
     implementation("com.squareup.okhttp3:okhttp:5.3.2")
     compileOnly(libs.androidx.annotation)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(libs.junit)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.json)

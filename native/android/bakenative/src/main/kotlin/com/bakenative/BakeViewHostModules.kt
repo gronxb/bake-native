@@ -64,8 +64,10 @@ internal fun BakeViewHost.readStorageScalar(key: String): String? {
     }
 }
 
-internal fun BakeViewHost.hostActivity(): Activity? {
-    var ctx = context
+internal fun BakeViewHost.hostActivity(): Activity? = context.findHostActivity()
+
+internal fun Context.findHostActivity(): Activity? {
+    var ctx = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx
         ctx = ctx.baseContext
