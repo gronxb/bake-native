@@ -132,6 +132,26 @@ impl OverlayStack {
             .any(|e| e.is_modal && e.node as *const Node == node)
     }
 
+    /// Index of the first live modal entry in the top layer, if any.
+    /// Every entry at or above this index shares the OS modal window so an
+    /// `<Overlay>` above a `<Modal>` stays in the same OS window coordinate space.
+    pub fn first_modal_index(&self) -> Option<usize> {
+        self.entries.iter().position(|e| {
+            e.is_modal && !e.node.is_null() && unsafe { !(*e.node).removed }
+        })
+    }
+
+    /// True when `node` is a top-layer entry hosted in the OS modal window
+    /// (a `<Modal>` itself or an `<Overlay>` stacked above an open `<Modal>`).
+    pub fn is_window_layer(&self, node: *const Node) -> bool {
+        let Some(first) = self.first_modal_index() else {
+            return false;
+        };
+        self.entries[first..]
+            .iter()
+            .any(|e| e.node as *const Node == node)
+    }
+
     pub fn request_close(&mut self) -> CloseAction {
         if let Some(top) = self.entries.last().copied() {
             if !top.explicit && top.is_modal {

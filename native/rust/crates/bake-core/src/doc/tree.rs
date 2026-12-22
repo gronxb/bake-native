@@ -2,7 +2,9 @@ use super::*;
 
 impl DocCore {
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        let prev_window = self.snapshot_window_layer_nodes();
         self.overlays.remove_node(node);
+        self.dirty_window_scope_changes(&prev_window);
         self.input.clear_node(node);
         self.motion.remove_node(node);
         self.keyboard.remove(node);

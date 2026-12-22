@@ -293,6 +293,52 @@ extension BakeNativeRootView {
     )
   }
 
+  var pageViewportView: UIView {
+    usesPageScrollView ? pageScrollView : pageContentView
+  }
+
+  /// Single-source conversion of the root's page viewport origin into `target` coordinates.
+  func pageViewportOrigin(in target: UIView) -> CGPoint {
+    target.convert(pageViewportView.frame.origin, from: self)
+  }
+
+  func hostChromeAllowedInsets(in hostContainer: UIView) -> BakeRootInsets {
+    let hostSafe = hostContainer.safeAreaInsets
+    let vc = nearestViewController()
+    let vcSafe = vc?.viewIfLoaded?.safeAreaInsets ?? .zero
+    var navTop: CGFloat = 0
+    if let nav = vc?.navigationController,
+       !nav.isNavigationBarHidden,
+       let barSuper = nav.navigationBar.superview
+    {
+      navTop = max(0, hostContainer.convert(nav.navigationBar.frame, from: barSuper).maxY)
+    }
+    var tabBottom: CGFloat = 0
+    if let tab = vc?.tabBarController,
+       !tab.tabBar.isHidden,
+       let barSuper = tab.tabBar.superview
+    {
+      let minY = hostContainer.convert(tab.tabBar.frame, from: barSuper).minY
+      tabBottom = max(0, hostContainer.bounds.height - minY)
+    }
+    return BakeRootInsets(
+      top: max(hostSafe.top, vcSafe.top, navTop),
+      left: max(hostSafe.left, vcSafe.left),
+      bottom: max(hostSafe.bottom, vcSafe.bottom, tabBottom),
+      right: max(hostSafe.right, vcSafe.right)
+    )
+  }
+
+  func isFullScreenInHost(_ hostContainer: UIView) -> Bool {
+    let rootFrameInHost = hostContainer.convert(bounds, from: self)
+    return BakeRootLayoutLogic.isFullScreenHostRoot(
+      rootFrameInHost: rootFrameInHost,
+      hostBounds: hostContainer.bounds.size,
+      allowedChromeInsets: hostChromeAllowedInsets(in: hostContainer),
+      fitsContent: fitsContent
+    )
+  }
+
   func syncFixedScrimTopBand() {
     guard !fitsContent,
           window != nil,
@@ -305,15 +351,19 @@ extension BakeNativeRootView {
       }
       return
     }
-    let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
-    let rootOrigin = hostContainer.convert(viewportView.frame.origin, from: self)
+    let viewportView = pageViewportView
+    let rootOrigin = pageViewportOrigin(in: hostContainer)
+    let rootFrameInHost = hostContainer.convert(bounds, from: self)
     let needsHoist = BakeRootLayoutLogic.needsFixedScrimHoist(
       rootOrigin: rootOrigin,
       viewportBounds: viewportView.bounds.size,
       rootBounds: bounds.size,
       hostBounds: hostContainer.bounds.size,
       usesPageScrollView: usesPageScrollView,
-      pageScrollFrameMatchesRootBounds: pageScrollView.frame == bounds
+      pageScrollFrameMatchesRootBounds: pageScrollView.frame == bounds,
+      rootFrameInHost: rootFrameInHost,
+      allowedChromeInsets: hostChromeAllowedInsets(in: hostContainer),
+      fitsContent: fitsContent
     )
     guard needsHoist else {
       if fixedOverlayContainer != nil || activeFixedScrimView != nil {

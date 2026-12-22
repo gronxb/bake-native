@@ -36,7 +36,7 @@ internal class ModalOverlayState {
     val activeScratch = ArrayList<ResolvedOverlaySlot>(4)
     val retainedScratch = ArrayList<HoistedOverlayRecord>(4)
     val singleModalScratch = ArrayList<ResolvedOverlaySlot>(1)
-    val metaScratch = FloatArray(7)
+    val metaScratch = FloatArray(8)
     var lastBackdropArgb: Int = 0
     var hasBackdropArgb: Boolean = false
     var lastInlinePassThrough: Boolean = false
@@ -62,6 +62,7 @@ internal class BakeModalDialogContainer(
     private val activePress: BakeActivePress? = null,
     private val singleViewFallback: (() -> View?)? = null,
     private val onHoverEvent: ((ViewGroup, MotionEvent) -> Unit)? = null,
+    private val onLayoutSettled: (() -> Unit)? = null,
 ) : BakeView(context) {
     constructor(
         context: android.content.Context,
@@ -117,8 +118,13 @@ internal class BakeModalDialogContainer(
             val density = resources.displayMetrics.density
             for (i in 0 until hoistedEntries.size) {
                 val entry = hoistedEntries[i]
-                if (entry.isModal) {
-                    (entry.androidView as? BakeView)?.reapplyLastFrame()
+                if (entry.isModal || entry.inWindow) {
+                    val bv = entry.androidView as? BakeView
+                    if (bv != null && (bv.frameWidthPx() > 0 || bv.frameHeightPx() > 0)) {
+                        bv.reapplyLastFrame()
+                    } else {
+                        applyOverlayViewportFrame(entry.androidView, entry.xDp, entry.yDp, entry.wDp, entry.hDp, density)
+                    }
                 } else {
                     applyOverlayViewportFrame(entry.androidView, entry.xDp, entry.yDp, entry.wDp, entry.hDp, density)
                 }
@@ -126,6 +132,7 @@ internal class BakeModalDialogContainer(
         } else {
             (singleViewFallback?.invoke() as? BakeView)?.reapplyLastFrame()
         }
+        onLayoutSettled?.invoke()
     }
 }
 
@@ -165,6 +172,7 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
             isModal = meta[4] != 0f,
             explicitLayer = meta[5] != 0f,
             trapFocus = meta[6] != 0f,
+            inWindow = meta[7] != 0f,
         )
         writeIdx++
     }
@@ -423,6 +431,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             hoistedEntries = modalState.hoistedModals,
             activePress = activePress,
             onHoverEvent = { modalView, ev -> host.routeHover(ev, modalView.width, modalView.height, modalView) },
+            onLayoutSettled = { invalidateBackdropBlurs() },
         ).apply {
             clipChildren = false
             clipToPadding = false
@@ -543,6 +552,21 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     )
 }
 
+private fun BakeNativeRootView.clearModalViewportState(clearNativeViewport: Boolean) {
+    modalState.lastVpW = 0f
+    modalState.lastVpH = 0f
+    modalState.lastInsetTop = 0f
+    modalState.lastInsetRight = 0f
+    modalState.lastInsetBottom = 0f
+    modalState.lastInsetLeft = 0f
+    if (clearNativeViewport) {
+        val h = nativeHandle
+        if (h != 0L) {
+            jniClearModalViewport(h)
+        }
+    }
+}
+
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
     restoreHoistedModalViews()
     clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
@@ -555,20 +579,11 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
     modalState.container = null
     modalState.backdropView = null
     modalState.hasBackdropArgb = false
-    modalState.lastVpW = 0f
-    modalState.lastVpH = 0f
-    modalState.lastInsetTop = 0f
-    modalState.lastInsetRight = 0f
-    modalState.lastInsetBottom = 0f
-    modalState.lastInsetLeft = 0f
     if (dlg != null) {
         runCatching { if (dlg.isShowing) dlg.dismiss() }
     }
-    if (clearNativeViewport) {
-        val h = nativeHandle
-        if (h != 0L) {
-            jniClearModalViewport(h)
-        }
+    if (sheetState.dialog == null) {
+        clearModalViewportState(clearNativeViewport)
     }
     reconcileImeAfterModalDismiss()
 }
@@ -603,11 +618,19 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     if (act == null || act.isFinishing || act.isDestroyed) {
         return
     }
+    val decor = act.window?.decorView
+    val winW = decor?.width?.takeIf { it > 0 } ?: width
+    val winH = decor?.height?.takeIf { it > 0 } ?: height
+    if (winW > 0 && winH > 0) {
+        updateModalViewport(winW, winH, decor?.rootWindowInsets, forceSyncCommit = true)
+    }
     // WindowManager moves a floating bottom window above the IME even
-    // with ADJUST_NOTHING. Give page-sized sheets a stable layout viewport.
-    val fillsPage = height > 0 && sheetView is BakeView && sheetView.frameHeightPx() >= height
+    // with ADJUST_NOTHING. Give window-sized sheets a stable layout viewport.
+    val fillsPage = winH > 0 && sheetView is BakeView && sheetView.frameHeightPx() >= winH
     val previous = sheetState.dialog?.window
-    if (previous != null && previous.isFloating == fillsPage) dismissSheetDialog(notifyJs = false)
+    if (previous != null && previous.isFloating == fillsPage) {
+        dismissSheetDialog(notifyJs = false, clearNativeViewport = false)
+    }
     var dlg = sheetState.dialog
     var container = sheetState.container
     if (dlg == null || !dlg.isShowing || container == null) {
@@ -642,12 +665,22 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         }.apply {
             clipChildren = false
             clipToPadding = false
+            var lastSheetInsets: WindowInsets? = null
             if (Build.VERSION.SDK_INT >= 30) {
                 setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
             }
-            setOnApplyWindowInsetsListener { _, insets ->
+            setOnApplyWindowInsetsListener { v, insets ->
+                lastSheetInsets = insets
+                val wPx = v.width.takeIf { it > 0 } ?: decor?.width?.takeIf { it > 0 } ?: this@presentOrUpdateSheetDialog.width
+                val hPx = decor?.height?.takeIf { it > 0 } ?: this@presentOrUpdateSheetDialog.height
+                updateModalViewport(wPx, hPx, insets)
                 applyImeWindowInsets(insets)
                 insets
+            }
+            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val hPx = decor?.height?.takeIf { it > 0 } ?: this@presentOrUpdateSheetDialog.height
+                updateModalViewport(v.width, hPx, v.rootWindowInsets ?: lastSheetInsets)
+                invalidateBackdropBlurs()
             }
         }
         val theme = if (fillsPage) android.R.style.Theme_Translucent_NoTitleBar else 0
@@ -664,6 +697,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
                 if (sheetState.dialog === this) {
                     sheetState.dialog = null
                     sheetState.container = null
+                    if (modalState.dialog == null) clearModalViewportState(clearNativeViewport = true)
                     reconcileImeAfterModalDismiss()
                 }
                 if (!wasProgrammatic && dismissedView != null) {
@@ -704,11 +738,17 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     container.requestLayout()
 }
 
-internal fun BakeNativeRootView.dismissSheetDialog(notifyJs: Boolean) {
+internal fun BakeNativeRootView.dismissSheetDialog(
+    notifyJs: Boolean,
+    clearNativeViewport: Boolean = true,
+) {
     val dlg = sheetState.dialog
     if (dlg == null) {
         val v = restoreHoistedSheetView()
         sheetState.container = null
+        if (clearNativeViewport && modalState.dialog == null) {
+            clearModalViewportState(clearNativeViewport = true)
+        }
         if (notifyJs && v != null) host.dispatchDialogDismissForView(v)
         return
     }
@@ -719,6 +759,9 @@ internal fun BakeNativeRootView.dismissSheetDialog(notifyJs: Boolean) {
         sheetState.dialog = null
         sheetState.container = null
         runCatching { if (dlg.isShowing) dlg.dismiss() }
+        if (clearNativeViewport && modalState.dialog == null) {
+            clearModalViewportState(clearNativeViewport = true)
+        }
         reconcileImeAfterModalDismiss()
         if (notifyJs && v != null) host.dispatchDialogDismissForView(v)
     } finally {

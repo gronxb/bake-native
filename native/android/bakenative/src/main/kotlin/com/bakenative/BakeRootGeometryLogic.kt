@@ -89,7 +89,22 @@ internal fun shouldPaintOuterScrim(
     rootB: Int,
     decorW: Int,
     decorH: Int,
-): Boolean = decorW > 0 && decorH > 0 && !(rootL <= 0 && rootT <= 0 && rootR >= decorW && rootB >= decorH)
+    allowedLeftPx: Int = 0,
+    allowedTopPx: Int = 0,
+    allowedRightPx: Int = 0,
+    allowedBottomPx: Int = 0,
+): Boolean {
+    if (decorW <= 0 || decorH <= 0 || rootR <= rootL || rootB <= rootT) return false
+    if (rootL <= 0 && rootT <= 0 && rootR >= decorW && rootB >= decorH) return false
+    val leftGap = rootL
+    val rightGap = decorW - rootR
+    val topGap = rootT
+    val bottomGap = decorH - rootB
+    return leftGap >= -1 && leftGap <= allowedLeftPx + 1 &&
+        rightGap >= -1 && rightGap <= allowedRightPx + 1 &&
+        topGap >= -1 && topGap <= allowedTopPx + 1 &&
+        bottomGap >= -1 && bottomGap <= allowedBottomPx + 1
+}
 
 internal class BakeTapOutsideTracker(private val touchSlopPx: Int) {
     private var downRawX: Float = 0f

@@ -358,7 +358,50 @@ final class BakeRootLayoutLogicTests: XCTestCase {
         rootBounds: CGSize(width: 390, height: 785),
         hostBounds: CGSize(width: 390, height: 844),
         usesPageScrollView: true,
-        pageScrollFrameMatchesRootBounds: true
+        pageScrollFrameMatchesRootBounds: true,
+        rootFrameInHost: CGRect(x: 0, y: 59, width: 390, height: 785),
+        allowedChromeInsets: BakeRootInsets(top: 59, left: 0, bottom: 0, right: 0),
+        fitsContent: false
+      )
+    )
+    // Embedded cards (offset, narrower, shorter than window, or fitsContent) must NEVER hoist fixed scrims.
+    XCTAssertFalse(
+      BakeRootLayoutLogic.needsFixedScrimHoist(
+        rootOrigin: CGPoint(x: 20, y: 120),
+        viewportBounds: CGSize(width: 350, height: 240),
+        rootBounds: CGSize(width: 350, height: 240),
+        hostBounds: CGSize(width: 390, height: 844),
+        usesPageScrollView: true,
+        pageScrollFrameMatchesRootBounds: true,
+        rootFrameInHost: CGRect(x: 20, y: 120, width: 350, height: 240),
+        allowedChromeInsets: BakeRootInsets(top: 59, left: 0, bottom: 34, right: 0),
+        fitsContent: false
+      )
+    )
+    XCTAssertFalse(
+      BakeRootLayoutLogic.needsFixedScrimHoist(
+        rootOrigin: CGPoint(x: 0, y: 120),
+        viewportBounds: CGSize(width: 390, height: 240),
+        rootBounds: CGSize(width: 390, height: 240),
+        hostBounds: CGSize(width: 390, height: 844),
+        usesPageScrollView: true,
+        pageScrollFrameMatchesRootBounds: true,
+        rootFrameInHost: CGRect(x: 0, y: 120, width: 390, height: 240),
+        allowedChromeInsets: BakeRootInsets(top: 59, left: 0, bottom: 34, right: 0),
+        fitsContent: false
+      )
+    )
+    XCTAssertFalse(
+      BakeRootLayoutLogic.needsFixedScrimHoist(
+        rootOrigin: CGPoint(x: 0, y: 59),
+        viewportBounds: CGSize(width: 390, height: 785),
+        rootBounds: CGSize(width: 390, height: 785),
+        hostBounds: CGSize(width: 390, height: 844),
+        usesPageScrollView: true,
+        pageScrollFrameMatchesRootBounds: true,
+        rootFrameInHost: CGRect(x: 0, y: 59, width: 390, height: 785),
+        allowedChromeInsets: BakeRootInsets(top: 59, left: 0, bottom: 0, right: 0),
+        fitsContent: true
       )
     )
 

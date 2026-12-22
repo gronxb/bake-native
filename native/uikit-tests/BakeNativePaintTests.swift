@@ -260,11 +260,17 @@ final class BakeNativePaintTests: XCTestCase {
 
   func testFixedScrimKeepsCoreOrderWhenMiddleSiblingAppearsAndMoves() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let owner = UIViewController()
+    owner.additionalSafeAreaInsets = UIEdgeInsets(top: 40, left: 0, bottom: 0, right: 0)
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    owner.view.frame = window.bounds
+    owner.view.layoutIfNeeded()
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
     // Match the 320×480 core viewport regardless of the simulator's top inset.
     root.ignoresSafeArea = true
-    window.addSubview(root)
-    defer { root.destroy() }
+    owner.view.addSubview(root)
+    defer { root.destroy(); window.isHidden = true }
     let scrim = try add("scrim", to: root)
     let high = try add("high", to: root)
     let low = try add("low", to: root)
@@ -302,6 +308,36 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertEqual(container.subviews, expected)
     root.teardownFixedOverlay()
     XCTAssertEqual(root.pageContentView.subviews, expected)
+  }
+
+  func testEmbeddedCardFixedScrimDoesNotDarkenScreenOrStealOuterTaps() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    owner.view.frame = window.bounds
+    owner.view.layoutIfNeeded()
+
+    let nativeButton = UIView(frame: CGRect(x: 16, y: 60, width: 120, height: 44))
+    owner.view.addSubview(nativeButton)
+
+    // Offset, smaller embedded card inside the host screen.
+    let card = BakeNativeRootView(frame: CGRect(x: 20, y: 160, width: 350, height: 240))
+    card.ignoresSafeArea = true
+    owner.view.addSubview(card)
+    defer { card.destroy(); window.isHidden = true }
+
+    let scrim = try add("scrim", to: card)
+    try commit(card, ".scrim {position:fixed;inset:0;background-color:rgba(0,0,0,0.5)}")
+    card.syncFixedScrimTopBand()
+
+    XCTAssertNil(card.fixedOverlayContainer, "embedded card must NOT hoist a position:fixed scrim to the host window")
+    let scrimView = try view(scrim)
+    XCTAssertTrue(scrimView.isDescendant(of: card), "position:fixed scrim must remain inside the embedded card")
+    XCTAssertTrue(
+      window.hitTest(CGPoint(x: 40, y: 80), with: nil) === nativeButton,
+      "native views outside the embedded card must continue receiving taps"
+    )
   }
 
   func testPaintOrderDoesNotSwapCustomContainerSlots() throws {

@@ -27,11 +27,11 @@ final class BakeOverlayContainerView: UIView {
 
   // UIKit hides siblings of the modal branch from accessibility. Keep the
   // foreground layer inside that branch, above the page's scrolling content.
-  func attach(to host: UIView, aboveInlineModalIn root: UIView?) {
+  func attach(to host: UIView, aboveInlineModalIn root: UIView?, isolateModal: Bool = true) {
     let parent = root ?? host
     if superview !== parent { parent.addSubview(self) }
     if frame != parent.bounds { frame = parent.bounds }
-    isolateModalBranch(containing: root, in: host)
+    isolateModalBranch(containing: isolateModal ? root : nil, in: host)
   }
 
   // UIKit limits accessibilityViewIsModal to siblings. With a floating layer
@@ -179,6 +179,9 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
   private var snapshotScheduled: Bool = false
   private var contentHeight: CGFloat = 240
   private var sheetConfigured: Bool = false
+  private var lastReportedSize: CGSize = .zero
+  private var lastReportedInsets: UIEdgeInsets = .zero
+  var onViewportChange: (@MainActor (CGSize, UIEdgeInsets) -> Void)?
   var onUserDismiss: (@MainActor () -> Void)?
   private var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
 
@@ -251,7 +254,7 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
         scrollContainer.addSubview(contentView)
       }
     }
-    let w = frame.width > 0 ? frame.width : max(view.bounds.width, 320)
+    let w = view.bounds.width > 0 ? view.bounds.width : (frame.width > 0 ? frame.width : 320)
     let h = max(frame.height, 1)
     let targetFrame = (isScrollableContent && !view.bounds.isEmpty)
       ? view.bounds
@@ -361,19 +364,49 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     scrollContainer.frame = view.bounds
-    if let hosted = hostedView, hosted is UIScrollView, hosted.superview === view {
-      let targetFrame = view.bounds
-      if hosted.frame != targetFrame {
+    if let hosted = hostedView {
+      if hosted is UIScrollView, hosted.superview === view {
+        let targetFrame = view.bounds
+        if hosted.frame != targetFrame {
+          if let framed = hosted as? BakeFramedView {
+            framed.applyFrame(targetFrame)
+          } else {
+            bakeApplyFrame(hosted, targetFrame)
+          }
+        }
+      } else if hosted.superview === scrollContainer, view.bounds.width > 0,
+                abs(hosted.frame.width - view.bounds.width) > 0.5
+      {
+        let targetFrame = CGRect(x: 0, y: 0, width: view.bounds.width, height: max(hosted.frame.height, 1))
         if let framed = hosted as? BakeFramedView {
           framed.applyFrame(targetFrame)
         } else {
           bakeApplyFrame(hosted, targetFrame)
         }
+        scrollContainer.contentSize = targetFrame.size
       }
     }
+    reportViewportIfChanged()
     if lastOpenSnapshot == nil && view.window != nil && !view.bounds.isEmpty && !isBeingDismissed {
       scheduleOpenSnapshot()
     }
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    reportViewportIfChanged()
+  }
+
+  private func reportViewportIfChanged() {
+    let sz = view.bounds.size
+    let insets = view.safeAreaInsets
+    guard sz.width > 0, sz.height > 0 else { return }
+    let sizeChanged = BakeRootLayoutLogic.viewportSizeChanged(next: sz, previous: lastReportedSize, fitsContent: false)
+    let insetsChanged = !BakeRootInsets.insetsEqual(insets.bakeRootInsets, lastReportedInsets.bakeRootInsets)
+    guard sizeChanged || insetsChanged else { return }
+    lastReportedSize = sz
+    lastReportedInsets = insets
+    onViewportChange?(sz, insets)
   }
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {

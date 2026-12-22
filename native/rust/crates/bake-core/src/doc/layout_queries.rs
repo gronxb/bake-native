@@ -83,7 +83,7 @@ impl DocCore {
                 &(*c).computed,
                 line_clamp::ClampContext::default(),
             );
-            let in_modal = self.overlays.is_modal(c);
+            let in_modal = self.is_in_modal_subtree(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
             let mut parent_hidden = false;
@@ -141,10 +141,14 @@ impl DocCore {
         let mut changed = false;
         for (n, css) in anchored {
             let refs = css.c1.anchors.as_ref().unwrap();
+            let in_window_vp = self.is_in_modal_subtree(n)
+                .then(|| self.overlays.modal_viewport().map(|vp| vp.size))
+                .flatten();
+            let (eff_w, eff_h) = in_window_vp.unwrap_or((vw, vh));
             let cb = if self.overlays.is_open(n)
                 || ((*n).computed.position == POSITION_FIXED && !has_fixed_cb_ancestor(n))
             {
-                Frame { x: 0.0, y: 0.0, w: vw, h: vh }
+                Frame { x: 0.0, y: 0.0, w: eff_w, h: eff_h }
             } else {
                 // The padding box of the containing block, as the content in it scrolls.
                 let c = containing_block_of(n, (*n).computed.position);
@@ -194,8 +198,8 @@ impl DocCore {
             // Numeric inline styles win over the stylesheet here as in the initial cascade.
             // In particular, top:auto clears [popover]'s inset:0 for a bottom-anchored tooltip.
             let ctx = crate::style::ResolveCtx {
-                viewport_w: vw,
-                viewport_h: vh,
+                viewport_w: eff_w,
+                viewport_h: eff_h,
                 root_font_size: self.effective_root_font_size(),
                 font_size: next.inherited.font_size,
             };
@@ -288,7 +292,7 @@ impl DocCore {
                 *c = next;
                 changed = true;
                 let is_top_layer = self.overlays.is_open(n);
-                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
+                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, eff_w, eff_h);
                 mark_dirty(n, DIRTY_LAYOUT);
             }
         }

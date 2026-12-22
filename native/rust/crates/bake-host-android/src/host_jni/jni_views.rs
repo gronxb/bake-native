@@ -136,8 +136,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
             f32::from(entry.is_modal),
             f32::from(entry.explicit_layer),
             f32::from(entry.trap_focus),
+            f32::from(entry.in_window),
         ];
-        let _ = env.set_float_array_region(&out_meta, 0, &meta);
+        let len = env.get_array_length(&out_meta).unwrap_or(0).max(0) as usize;
+        let write_len = len.min(meta.len());
+        if write_len > 0 {
+            let _ = env.set_float_array_region(&out_meta, 0, &meta[..write_len]);
+        }
     }
     inst.view(&mut env, entry.view).into_raw()
 }

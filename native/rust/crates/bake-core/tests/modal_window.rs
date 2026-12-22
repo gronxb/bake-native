@@ -400,3 +400,143 @@ fn baked_open_overlay_registers_in_top_layer_on_frame_zero_without_sheet_hijack(
         assert_eq!(doc.overlay_count(), 2);
     }
 }
+
+#[test]
+fn overlay_above_modal_keeps_modal_in_window_and_shares_window_coordinates() {
+    unsafe {
+        let mut doc = mock_doc();
+        // Embedded card viewport is 300x200; OS modal window is 390x844 with safe insets (59, 0, 34, 0).
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .card-content { width: 300px; height: 200px }
+             bake-modal {
+                 position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+                 width: 100vw; height: 100dvh; max-width: none; max-height: none;
+             }
+             .box { position: absolute; top: 40px; left: 20px; width: 120px; height: 48px }
+             .safe-hdr { box-sizing: content-box; padding-top: env(safe-area-inset-top); height: 44px }",
+        );
+        let card = doc.create_node(Tag::View);
+        doc.set_class_list(card, "card-content");
+        doc.insert_node(doc.root, card, null_mut());
+
+        // 1. Root-scoped pass-through <Overlay> below the modal (level 0)
+        let below = doc.create_node(Tag::Modal);
+        doc.set_attr(below, "data-bake-level", Some("0"));
+        doc.set_attr(below, "data-bake-pass", Some("true"));
+        doc.insert_node(card, below, null_mut());
+
+        // 2. Blocking <Modal> (level 1)
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_attr(modal, "data-bake-level", Some("1"));
+        doc.set_attr(modal, "aria-modal", Some("true"));
+        let modal_box = doc.create_node(Tag::View);
+        doc.set_class_list(modal_box, "box");
+        doc.insert_node(modal, modal_box, null_mut());
+        doc.insert_node(card, modal, null_mut());
+
+        // 3. Pass-through <Overlay> ABOVE the modal (level 2)
+        let above = doc.create_node(Tag::Modal);
+        doc.set_attr(above, "data-bake-level", Some("2"));
+        doc.set_attr(above, "data-bake-pass", Some("true"));
+        let above_box = doc.create_node(Tag::View);
+        doc.set_class_list(above_box, "box");
+        let above_hdr = doc.create_node(Tag::View);
+        doc.set_class_list(above_hdr, "safe-hdr");
+        doc.insert_node(above, above_box, null_mut());
+        doc.insert_node(above, above_hdr, null_mut());
+        doc.insert_node(card, above, null_mut());
+
+        doc.show_modal(below);
+        doc.show_modal(modal);
+        doc.show_modal(above);
+        doc.set_modal_viewport(390., 844., 59., 0., 34., 0.);
+        doc.commit(300., 200.);
+
+        // top_modal_view MUST remain non-null even with pass-through <Overlay> above <Modal>.
+        assert!(doc.has_modal());
+        assert_eq!(doc.top_modal_view(), (*modal).view);
+        assert!(!doc.top_overlay_is_modal());
+        assert_eq!(doc.overlay_count(), 3);
+
+        let e_below = doc.overlay_entry(0).expect("below overlay");
+        let e_modal = doc.overlay_entry(1).expect("modal entry");
+        let e_above = doc.overlay_entry(2).expect("above overlay");
+
+        // Entry below modal stays root-scoped (card 300x200).
+        assert_eq!((e_below.in_window, e_below.is_modal), (0, 0));
+        assert_eq!((e_below.x, e_below.y, e_below.width, e_below.height), (0., 0., 300., 200.));
+
+        // Modal AND pass-through <Overlay> above it BOTH use OS window coordinates (390x844)!
+        assert_eq!((e_modal.in_window, e_modal.is_modal), (1, 1));
+        assert_eq!((e_modal.x, e_modal.y, e_modal.width, e_modal.height), (0., 0., 390., 844.));
+        assert_eq!((e_above.in_window, e_above.is_modal), (1, 0));
+        assert_eq!((e_above.x, e_above.y, e_above.width, e_above.height), (0., 0., 390., 844.));
+
+        // Identical `.box` CSS lands at the EXACT same window coordinates in both Modal and Overlay above it.
+        assert_eq!(doc.node_rect(modal_box), doc.node_rect(above_box));
+        assert_eq!((doc.node_rect(above_box).x, doc.node_rect(above_box).y), (20., 40.));
+        // Safe-area env() inside the overlay above the modal resolves against window insets (59px).
+        let hdr_f = (*above_hdr).applied.frame.expect("above_hdr frame");
+        assert!((hdr_f.h - (44. + 59.)).abs() < 0.5, "hdr_f={hdr_f:?}");
+        // Hit-testing reaches `above_box` through the pass-through overlay above the modal.
+        assert_eq!(doc.hit_test(50., 60.), above_box);
+        // Embedded card content height is unaffected by the hoisted modal/overlays.
+        assert!((doc.content_height() - 200.).abs() < 0.5);
+
+        // Closing the modal reverts `above` back to root-scoped (card 300x200).
+        doc.hide_overlay(modal);
+        doc.clear_modal_viewport();
+        doc.commit(300., 200.);
+        assert!(!doc.has_modal());
+        assert!(doc.top_modal_view().is_null());
+        let e_above_after = doc.overlay_entry(1).expect("above reverted");
+        assert_eq!(e_above_after.in_window, 0);
+        assert_eq!((e_above_after.width, e_above_after.height), (300., 200.));
+    }
+}
+
+#[test]
+fn native_open_sheet_uses_window_width_and_does_not_inflate_card_content_height() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             .card { width: 280px; height: 140px }
+             bake-modal { margin: 0; padding: 16px; border: 0; display: flex; flex-direction: column }
+             .row { width: 100%; height: 48px }",
+        );
+        let card = doc.create_node(Tag::View);
+        doc.set_class_list(card, "card");
+        doc.insert_node(doc.root, card, null_mut());
+
+        let sheet = doc.create_node(Tag::Modal);
+        doc.set_attr(sheet, "open", Some("true"));
+        let row = doc.create_node(Tag::View);
+        doc.set_class_list(row, "row");
+        doc.insert_node(sheet, row, null_mut());
+        doc.insert_node(doc.root, sheet, null_mut());
+
+        // Host opens native sheet in 390x844 OS window from 280x140 embedded card.
+        doc.set_modal_viewport(390., 844., 59., 0., 34., 0.);
+        doc.commit(280., 140.);
+
+        assert_eq!(doc.open_sheet_view(), (*sheet).view);
+        let sheet_f = (*sheet).applied.frame.expect("sheet frame");
+        let row_f = (*row).applied.frame.expect("sheet row frame");
+        assert!(
+            (sheet_f.w - 390.).abs() < 0.5,
+            "native sheet must use OS window width (390), not card width (280): {sheet_f:?}"
+        );
+        assert!(
+            (row_f.w - (390. - 32.)).abs() < 0.5,
+            "sheet children must lay out against OS window width: {row_f:?}"
+        );
+        assert!(
+            (sheet_f.h - (48. + 32.)).abs() < 0.5,
+            "content-sized sheet keeps its natural height (80): {sheet_f:?}"
+        );
+        // Embedded card content height stays 140px (not inflated by the hoisted sheet).
+        assert!((doc.content_height() - 140.).abs() < 0.5);
+    }
+}
