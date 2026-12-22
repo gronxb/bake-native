@@ -1,0 +1,43 @@
+diff --git a/tools/bench-build.ts b/tools/bench-build.ts
+--- a/tools/bench-build.ts
++++ b/tools/bench-build.ts
+@@ -244,20 +244,22 @@
+   __bn.commit();
+
+-  var tick = 0;
+-  setInterval(function() {
+-    tick++;
+-    for (var k = 0; k < 4; k++) {
+-      var s = (tick + k) % slots.length;
+-      var r = slotRow[s];
+-      if (r >= 0 && r < COUNT) {
+-        var delta = coins[r].price * (tick % 2 === 0 ? 0.0014 : -0.0011);
+-        coins[r].price = Math.max(0.0001, coins[r].price + delta);
+-        __bn.text(slots[s].priceT, fmtPrice(coins[r].price));
+-      }
+-    }
+-    var st = __bn.commit();
+-    if (tick <= 5 || tick % 20 === 0) {
+-      console.log("quoteTick=" + tick + " layoutMs=" + st.layoutMs.toFixed(4) + " hostCalls=" + st.hostCalls);
+-    }
+-  }, 100);
++  if (!tree || !tree.children.length || slots.length !== 18) throw Error("invalid CoinList snapshot");
++  var resolution = Infinity, prev = performance.now();
++  for (var r = 0; r < 10000; r++) {
++    var now = performance.now();
++    if (now > prev) resolution = Math.min(resolution, now - prev);
++    prev = now;
++  }
++  var t0 = performance.now(), maxLayout = 0;
++  for (var tick = 0; tick < 100; tick++) {
++    for (var k = 0; k < 4; k++) {
++      var idx = (tick + k) % POOL;
++      coins[idx].price += 0.13;
++      __bn.text(slots[idx].priceT, "$" + coins[idx].price.toFixed(2));
++    }
++    var st = __bn.commit();
++    maxLayout = Math.max(st.layoutMs, maxLayout);
++  }
++  var elapsed = performance.now() - t0;
++  console.log("PR475 " + JSON.stringify({TICKS100_MS:elapsed, resolution:resolution, maxLayout:maxLayout}));
+ })();

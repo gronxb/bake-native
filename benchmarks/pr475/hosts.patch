@@ -1,0 +1,51 @@
+diff --git a/native/android/bakenative-demo/src/main/kotlin/com/bakenative/demo/BenchActivity.kt b/native/android/bakenative-demo/src/main/kotlin/com/bakenative/demo/BenchActivity.kt
+--- a/native/android/bakenative-demo/src/main/kotlin/com/bakenative/demo/BenchActivity.kt
++++ b/native/android/bakenative-demo/src/main/kotlin/com/bakenative/demo/BenchActivity.kt
+@@ -48,4 +48,27 @@
+         val hDp = dm.heightPixels.toFloat() / dm.density
+
+-        val bundlePath = intent.getStringExtra("bundle")
++        val trial = intent.getStringExtra("trial")
++        if (trial != null) {
++            val path = "bundles/$trial"
++            if (trial == "native") {
++                val frame = assets.open("$path/frame.baked").use { it.readBytes() }
++                val hbc = assets.open("$path/app.hbc").use { it.readBytes() }
++                root.loadBundle(frame, hbc, wDp, hDp)
++            } else {
++                if (trial.endsWith("-norrow")) {
++                    var reported = false
++                    root.onMetricsUpdated = { m ->
++                        if (!reported && root.isHydrated) {
++                            val ready = SystemClock.elapsedRealtimeNanos() / 1e6 - android.os.Process.getStartElapsedRealtime()
++                            reported = true
++                            Log.i(TAG, "PR475_START baked=${m.bakedLoaded} viewsCreatedOnAdopt=${m.viewsCreatedOnAdopt} " +
++                                "firstCommitMs=${m.firstCommitMs} processHydratedMs=$ready")
++                        }
++                    }
++                }
++                root.loadBundleFromAssets(path, wDp, hDp)
++            }
++            return
++        }
++        val bundlePath = intent.getStringExtra("bundle")
+         val bakedPath = intent.getStringExtra("baked")
+diff --git a/benchmarks/ios-device/App/App.swift b/benchmarks/ios-device/App/App.swift
+--- a/benchmarks/ios-device/App/App.swift
++++ b/benchmarks/ios-device/App/App.swift
+@@ -435,4 +435,5 @@
+     }
+
+-    root.onJsLog = { [weak self] _, msg in
++    root.onJsLog = { [weak self] _, msg in
++      if msg.hasPrefix("PR475 ") { print(msg); fflush(stdout) }
+       if msg.hasPrefix("quoteTick=") || msg.hasPrefix("BAKE_BALLS_") {
+@@ -517,3 +518,7 @@
+     bakedLoadStartMs = processAgeMs()
+-    root.loadBundle(at: resURL, initialSize: sz, deferHermes: true)
++    if launchArg("-BenchBundle") == "native" {
++      root.loadBundle(hbcURL: hbcURL, bakedURL: resURL.appendingPathComponent("frame.baked"), initialSize: sz)
++    } else {
++      root.loadBundle(at: resURL, initialSize: sz, deferHermes: true)
++    }
+     if let firstBg = root.subviews.first?.backgroundColor, firstBg != .clear {
