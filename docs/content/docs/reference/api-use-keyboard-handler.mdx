@@ -113,7 +113,8 @@ All three handlers are optional. The hook always calls the latest handlers you p
 
 ## Platform differences [#platforms]
 
-- iOS and Android report frames, so `onMove` runs during the animation.
+- iOS and Android report frames, so `onMove` runs during the animation. On Android 10 and older BakeNative times the movement, so it does not follow the keyboard frame by frame.
+- With animations turned off in the settings of Android 10 and older, only the end of a change is reported.
 - Browsers report only the end of a change. `onStart` and `onEnd` still run for every show and hide, but `onMove` does not.
 - On macOS and Windows no keyboard is reported, so no handler runs.
 

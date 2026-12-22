@@ -142,14 +142,22 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
 
 | Platform | What `Keyboard` reports |
 | --- | --- |
-| iOS, Android | The host's keyboard visibility, height and animation. |
+| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. |
+| Android 10 and older | Visibility, height and a 160 ms movement with the curves of AndroidX. BakeNative times it, so it does not follow the keyboard frame by frame. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
 
 <Callout title="Focus and keyboard visibility can differ">
   A hardware keyboard can leave the height at 0 while a field has focus.
-  On Android, a resized window can report zero overlap even while the keyboard is visible.
+  On Android, `visible: true` with `height: 0` means the keyboard is open and your screen already ends above it, for example with `adjustResize`.
+  A floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
+
+On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothing"` has three more limits. The keyboard is reported as closed in these cases:
+
+- The field is in an Android `PopupWindow` of your host app.
+- Your host app changes the mode to `adjustNothing` while a field already has focus. The next focus change corrects it.
+- The user moves to a field inside a `WebView` that already has focus. Android 11 and newer report this keyboard as open, with its height.
 
 To track the focused field instead, use [FocusedInput](/docs/reference/api-focused-input). In a component, [useKeyboardState](/docs/reference/api-use-keyboard-state) re-renders on every change.
 
