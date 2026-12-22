@@ -349,6 +349,22 @@ class HeaderViewportCommitTest {
     }
 
     @Test
+    fun prependInTheDensityCommitKeepsTheSameRowsVisible() {
+        mount(inHostBar = true)
+        val list = recycler(116f)
+        NativeCalls.inNextCommit = {
+            root.host.batchRegistry.commit {
+                root.host.applyListPrepend(list, 1, 2)
+                root.host.setListConfig(list, 22, 50f, false)
+                root.host.batchRegistry.setFrame(4L, 0f, 0f, 240f, 160f)
+            }
+        }
+        heldDensityChange(2.5f)
+        assertEquals(216f, list.currentScrollOffsetDp().second, 0f)
+        assertEquals(-40, list.getChildAt(0).top)
+    }
+
+    @Test
     fun commandsIssuedDuringTheHoldWinOverBothRestores() {
         mount(inHostBar = true)
         val view = scrollView()

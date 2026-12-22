@@ -562,3 +562,54 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
         assert_eq!(unsafe { host.document().hit_test(50.0, 136.0 - scroll_y) }, badge);
     }
 }
+
+// Hermes reads the actual client rects synchronously, then issues a programmatic
+// scroll that must be clamped against the new bounds, even before the next frame.
+fn resize_scroll(height: f32, scale: f32) {
+    let mut host = BakeDesktopHost::new(320.0, 300.0, 1.0);
+    host.load_stylesheet(
+        ".scroller { width: 100%; height: 100%; overflow-y: auto; }
+         .content { height: 600px; flex-shrink: 0; }",
+    );
+    let js = format!(
+        r#"
+        var scroller = __bn.create({view}), content = __bn.create({view});
+        __bn.className(scroller, "scroller");
+        __bn.className(content, "content");
+        __bn.insert(scroller, content, null);
+        __bn.insert(__bn.root(), scroller, null);
+        __bn.commit();
+        __bn.scrollTo(scroller, 0, 116, false);
+        globalThis.__bnHostEvent = function(name) {{
+            if (name !== "resize") return;
+            var vp = __bnViewport, box = __bn.rect(scroller);
+            var offset = box.y - __bn.rect(content).y;
+            console.log("resize=" + [vp.width, vp.height, vp.scale, box.height, offset].join(","));
+            __bn.scrollTo(scroller, 0, 600 - vp.height - 4, false);
+        }};
+        "#,
+        view = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "resize_scroll.js").expect("eval");
+    host.build_scene(320.0, 300.0, 1.0);
+    let scroller = unsafe { (&(*host.document().root).children)[0] };
+    assert_eq!(unsafe { (*scroller).scroll_y }, 116.0);
+    host.build_scene(320.0, height, scale);
+    host.build_scene(320.0, height, scale);
+    let logs = host.logs();
+    let sizes: Vec<_> = logs.iter().filter(|(_, msg)| msg.starts_with("resize="))
+        .map(|(_, msg)| msg.as_str()).collect();
+    assert_eq!(sizes, [format!("resize=320,{height},{scale},{height},116")]);
+    assert_eq!(unsafe { (*scroller).scroll_y }, 600.0 - height - 4.0);
+}
+
+#[test]
+fn gpui_resize_scroll_after_scale_change() {
+    resize_scroll(300.0, 1.5);
+}
+
+#[test]
+fn gpui_resize_scroll_after_window_resize() {
+    // The new range extends beyond the old end at 300.
+    resize_scroll(200.0, 1.0);
+}
