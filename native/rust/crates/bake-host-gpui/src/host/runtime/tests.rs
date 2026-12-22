@@ -327,3 +327,26 @@ fn dialogs_are_fenced_by_document_and_window_lifetime() {
     drop(b);
     assert!(!front.pending());
 }
+
+#[test]
+fn screen_size_is_published_separately_from_window_viewport_and_preserved_across_reload() {
+    let mut host = BakeDesktopHost::new(400., 300., 2.);
+    host.set_screen_size(1920., 1080., 2.);
+    let script = br#"
+        console.log("init:" + globalThis.__bnViewport.width + "x" + globalThis.__bnViewport.height
+            + "/" + globalThis.__bnScreenMetrics.width + "x" + globalThis.__bnScreenMetrics.height);
+        globalThis.__bnHostListeners.resize = [function() {
+            console.log("resize:" + globalThis.__bnViewport.width + "x" + globalThis.__bnViewport.height
+                + "/" + globalThis.__bnScreenMetrics.width + "x" + globalThis.__bnScreenMetrics.height);
+        }];
+    "#;
+    host.boot_hermes_and_eval(script, "dims.js").unwrap();
+    host.set_screen_size(2560., 1440., 2.);
+    let logs: Vec<String> = host.logs().iter().map(|(_, s)| s.clone()).collect();
+    assert_eq!(logs, vec!["init:400x300/1920x1080", "resize:400x300/2560x1440"]);
+
+    host.reset_document();
+    host.boot_hermes_and_eval(script, "dims-reload.js").unwrap();
+    let last = host.logs().last().map(|(_, s)| s.as_str());
+    assert_eq!(last, Some("init:400x300/2560x1440"));
+}

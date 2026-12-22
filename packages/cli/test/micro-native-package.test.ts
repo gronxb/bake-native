@@ -65,6 +65,9 @@ test('iOS packageEntrySwift and appEntrySwift target BakeNativeRootView with ful
     assert.match(src, /rootView\.fitsContent = fitsContent/, label);
     assert.match(src, /rootView\.onContentHeight/, label);
     assert.match(src, /public static func use\(update directory: URL\?\)/, label);
+    // Packaged SwiftUI wrapper defers to the container's real laid-out size instead of UIScreen.main.bounds.
+    assert.doesNotMatch(src, /UIScreen\.main\.bounds/, `${label} must not pass UIScreen.main.bounds as initialSize`);
+    assert.match(src, /initialSize:\s*nil,/, `${label} must defer SwiftUI initial load to layout`);
     // Must not reference removed pre-Signal-Engine types.
     assert.doesNotMatch(
       src,
@@ -90,6 +93,17 @@ test('androidFeatureEntryJava and androidFeatureManifestXml expose full-screen, 
   assert.match(java, /rootView\.setBundleDir\(null\);\s*rootView\.loadBundleFromAssets\(ASSET_PREFIX,/);
   assert.match(java, /rootView\.loadBundleFromAssets\(ASSET_PREFIX, widthDp, heightDp, screen, params\);/);
   assert.match(java, /public static void useUpdate\(File directory\)/);
+  // createView defers initial sizing to first layout instead of reading device DisplayMetrics.
+  assert.doesNotMatch(java, /DisplayMetrics/);
+  assert.match(java, /load\(rootView, 0f, 0f, screen, params, directory\);/);
+
+  const androidDoc = readFileSync(new URL('../../../docs/content/docs/guides/android.mdx', import.meta.url), 'utf8');
+  const microNativeDoc = readFileSync(
+    new URL('../../../docs/content/docs/concepts/micro-native.mdx', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(androidDoc, /resources\.displayMetrics/);
+  assert.doesNotMatch(microNativeDoc, /resources\.displayMetrics/);
 
   const xml = androidFeatureManifestXml('com.acme.checkout', 29, {
     androidUsesPermissions: ['android.permission.CAMERA'],

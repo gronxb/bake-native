@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
-import android.view.WindowInsets
 import android.view.WindowInsetsController
 import java.lang.ref.WeakReference
 import kotlin.math.max
@@ -164,25 +163,6 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     }
 }
 
-internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
-    if (insets == null) return intArrayOf(0, 0, 0, 0)
-    if (Build.VERSION.SDK_INT >= 30) {
-        val ins = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        return intArrayOf(ins.top, ins.right, ins.bottom, ins.left)
-    }
-    @Suppress("DEPRECATION")
-    val cutout = insets.displayCutout
-    @Suppress("DEPRECATION")
-    val top = max(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
-    @Suppress("DEPRECATION")
-    val right = max(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
-    @Suppress("DEPRECATION")
-    val bottom = max(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
-    @Suppress("DEPRECATION")
-    val left = max(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
-    return intArrayOf(top, right, bottom, left)
-}
-
 internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
     val h = nativeHandle
     if (h != 0L) jniSetExternalChrome(h, !value, !value)
@@ -217,102 +197,6 @@ internal fun BakeNativeRootView.onSyncsHostWindowChromeChanged(value: Boolean) {
     }
 }
 
-internal fun BakeNativeRootView.syncAutoSafeAreaInsets() {
-    val auto = computeAutoSafeAreaDp(
-        fitsContent, hasExplicitSafeAreaInsets, ignoresSafeArea,
-        windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx, density,
-    ) ?: return
-    applyEffectiveNativeInsets(auto[0], auto[1], auto[2], auto[3])
-}
-
-internal fun BakeNativeRootView.applyEffectiveNativeInsets(
-    topDp: Float,
-    rightDp: Float,
-    bottomDp: Float,
-    leftDp: Float,
-) {
-    if (topDp == insetTopDp && rightDp == insetRightDp && bottomDp == insetBottomDp && leftDp == insetLeftDp) {
-        return
-    }
-    insetTopDp = topDp
-    insetRightDp = rightDp
-    insetBottomDp = bottomDp
-    insetLeftDp = leftDp
-    if (width > 0 && height > 0 && (pinnedHeader != null || pinnedTabBar != null || screenStack != null)) {
-        screenStack?.syncPageHeaders()
-        layoutRootChildren(width, height)
-    }
-    val h = nativeHandle
-    if (h == 0L) return
-    jniSetInsets(h, topDp, rightDp, bottomDp, leftDp)
-    if (viewportWDp > 0f && viewportHDp > 0f) {
-        jniCommit(h, viewportWDp, viewportHDp, density)
-        onAfterNativeMutation()
-    }
-}
-
-internal fun BakeNativeRootView.updateWindowSafeArea(insets: WindowInsets): Boolean {
-    // WindowInsets can arrive before layout. A nested container only needs the
-    // portion of the system bars that actually overlaps its bounds.
-    val local = if (isContainerMounted && width > 0 && height > 0) {
-        val pos = IntArray(2)
-        getLocationInWindow(pos)
-        val b = computeContainerInsetBounds(pos[0], pos[1], width, height, rootView.width, rootView.height)
-        insets.inset(b[0], b[1], b[2], b[3])
-    } else {
-        insets
-    }
-    val safePx = extractSafeAreaInsetsPx(local)
-    val safeChanged = safePx[0] != windowSafeTopPx ||
-        safePx[1] != windowSafeRightPx ||
-        safePx[2] != windowSafeBottomPx ||
-        safePx[3] != windowSafeLeftPx
-    if (safeChanged) {
-        windowSafeTopPx = safePx[0]
-        windowSafeRightPx = safePx[1]
-        windowSafeBottomPx = safePx[2]
-        windowSafeLeftPx = safePx[3]
-    }
-    if (!fitsContent) syncAutoSafeAreaInsets()
-    return safeChanged
-}
-
-internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
-    applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
-    if (isContainerMounted) mountedInsets = insets
-    val safeChanged = updateWindowSafeArea(insets)
-    if (safeChanged && !fitsContent) {
-        var notified = false
-        if (!ignoresSafeArea) {
-            screenStack?.syncPageHeaders()
-            requestLayout()
-            if (width > 0 && height > 0) {
-                layoutRootChildren(width, height)
-                val prevW = viewportWDp
-                val prevH = viewportHDp
-                syncViewportForSize(width, height)
-                notified = prevW != viewportWDp || prevH != viewportHDp
-            }
-        }
-        if (!notified) {
-            notifyJsViewportChange()
-        }
-        sendEvent("safeArea", null)
-    }
-}
-
-internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
-    val hdr = pinnedHeader
-    val headerVisible = (hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE) || hasActiveInlineHeader()
-    val bar = pinnedTabBar
-    val tabVisible = bar != null && bar.visibility == View.VISIBLE &&
-        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
-    return computeEffectiveSafeInsetsPx(
-        fitsContent, ignoresSafeArea, headerVisible, tabVisible,
-        windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
-    )
-}
-
 internal fun BakeNativeRootView.notifyJsViewportChange() {
     val h = nativeHandle
     if (!hermesStarted || h == 0L || viewportWDp <= 0f || viewportHDp <= 0f) return
@@ -337,21 +221,36 @@ internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
 }
 
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
-    if (mountedInsets?.let { updateWindowSafeArea(it) } == true) {
+    val safeChanged = hasWindowInsets && recomputeClippedWindowSafeArea()
+    if (safeChanged) {
         screenStack?.syncPageHeaders()
     }
     layoutRootChildren(w, h)
     if (w > 0 && h > 0) {
         syncViewportForSize(w, h)
-        val loader = pendingMount
-        if (loader != null && parent != null) {
-            // Content-sized roots have no document height until the first load.
-            val heightDp = if (fitsContent) h / density else viewportHDp
-            if (viewportWDp > 0f && heightDp > 0f) {
+    }
+    if (hasUsableLayoutSize(w, h, fitsContent)) {
+        val widthDp = if (viewportWDp > 0f) viewportWDp else w / density
+        val heightDp = if (fitsContent) {
+            if (h > 0) h / density else 1f
+        } else {
+            viewportHDp
+        }
+        if (widthDp > 0f && heightDp > 0f) {
+            val mountLoader = pendingMount
+            if (mountLoader != null && parent != null) {
                 pendingMount = null
-                loader.load(this, viewportWDp, heightDp)
+                mountLoader.load(this, widthDp, heightDp)
+            }
+            val deferredLoader = pendingDeferredLoad
+            if (deferredLoader != null) {
+                pendingDeferredLoad = null
+                deferredLoader.load(this, widthDp, heightDp)
             }
         }
+    }
+    if (safeChanged && !fitsContent) {
+        sendEvent("safeArea", null)
     }
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
@@ -434,6 +333,9 @@ internal fun BakeNativeRootView.syncPageHeaderImpl(container: BakePageContainer,
         val pad = computePageHeaderTopPadPx(
             fitsContent, ignoresSafeArea, insetTopDp,
             windowSafeTopPx, windowSafeLeftPx, windowSafeRightPx, density,
+            hasExplicitSafeAreaInsets = hasExplicitSafeAreaInsets,
+            insetLeftDp = insetLeftDp,
+            insetRightDp = insetRightDp,
         )
         container.applyHeader(
             source = hdr,
@@ -559,6 +461,9 @@ private fun BakeNativeRootView.layoutHostedTabBar(w: Int, h: Int, forceLayout: B
     val frame = computeHostedTabBarFrame(
         w, h, ignoresSafeArea, windowSafeLeftPx, windowSafeRightPx, windowSafeBottomPx,
         insetBottomDp, bar.desiredHeightPx, density, dx, dy, hostView.scrollX, hostView.scrollY,
+        hasExplicitSafeAreaInsets = hasExplicitSafeAreaInsets,
+        insetLeftDp = insetLeftDp,
+        insetRightDp = insetRightDp,
     ) ?: return
     bar.applyPinnedFrame(
         frame.left, frame.top, frame.right, frame.bottom,
@@ -664,6 +569,9 @@ internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
             insetTopDp, insetBottomDp,
             headerVisible, hdr?.desiredHeightPx ?: 0, hdr?.isTransparentHeader == true,
             inlineHeaderVisible, tabVisible, hostedTabVisible, bar?.desiredHeightPx ?: 0,
+            hasExplicitSafeAreaInsets = hasExplicitSafeAreaInsets,
+            insetRightDp = insetRightDp,
+            insetLeftDp = insetLeftDp,
         ),
     )
     if (headerVisible) {

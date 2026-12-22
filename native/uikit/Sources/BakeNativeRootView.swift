@@ -72,10 +72,18 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
+  struct PendingDeferredLoad {
+    let baked: Data?
+    let bundle: Data
+    let deferHermes: Bool
+  }
+
   var doc: OpaquePointer?
   var runtime: OpaquePointer?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
+  var pendingDeferredLoad: PendingDeferredLoad?
+  var lastReportedScreenMetrics: BakeScreenMetrics?
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
   var hermesStarted = false
@@ -438,7 +446,10 @@ public final class BakeNativeRootView: UIView {
       BakeReadyQueue.shared.drain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
-      if bounds.width > 0 && pendingDeferredHermes {
+      if let rt = runtime, syncJsScreenMetrics(rt: rt) {
+        notifyJsViewportChange()
+      }
+      if BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: bounds.size, fitsContent: fitsContent) && pendingDeferredHermes {
         scheduleHermesAfterFirstFrame()
       }
       schedulePostCommitChromeSync()
@@ -494,9 +505,19 @@ public final class BakeNativeRootView: UIView {
 
   public override func layoutSubviews() {
     super.layoutSubviews()
-    if let load = pendingMount, superview != nil, bounds.width > 0, bounds.height > 0 {
+    let usableSize = BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: bounds.size, fitsContent: fitsContent)
+    if let load = pendingMount, superview != nil, usableSize {
       pendingMount = nil
       load(self, bounds.size)
+    }
+    if let deferred = pendingDeferredLoad, usableSize {
+      pendingDeferredLoad = nil
+      loadBundle(
+        baked: deferred.baked,
+        bundle: deferred.bundle,
+        initialSize: bounds.size,
+        deferHermes: deferred.deferHermes
+      )
     }
     let cssChanged = syncEffectiveCssSafeInsets()
     let effInsets = effectiveLayoutSafeInsets()

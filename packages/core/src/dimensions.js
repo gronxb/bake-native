@@ -41,6 +41,54 @@ function getFontScale() {
   return 1;
 }
 
+function readScreenMetrics(vp, win, windowMetrics) {
+  const rawScreen = globalThis.__bnScreenMetrics;
+  if (
+    rawScreen &&
+    typeof rawScreen === 'object' &&
+    typeof rawScreen.width === 'number' &&
+    Number.isFinite(rawScreen.width) &&
+    rawScreen.width > 0 &&
+    typeof rawScreen.height === 'number' &&
+    Number.isFinite(rawScreen.height) &&
+    rawScreen.height > 0
+  ) {
+    const rawScale =
+      typeof rawScreen.scale === 'number' && Number.isFinite(rawScreen.scale) && rawScreen.scale > 0
+        ? rawScreen.scale
+        : windowMetrics.scale;
+    const cleaned = hostViewport({
+      width: rawScreen.width,
+      height: rawScreen.height,
+      scale: rawScale,
+    });
+    return {
+      width: cleaned.width,
+      height: cleaned.height,
+      scale: cleaned.scale ?? windowMetrics.scale,
+      fontScale: windowMetrics.fontScale,
+    };
+  }
+  if (
+    !vp &&
+    win?.screen &&
+    typeof win.screen.width === 'number' &&
+    Number.isFinite(win.screen.width) &&
+    win.screen.width > 0 &&
+    typeof win.screen.height === 'number' &&
+    Number.isFinite(win.screen.height) &&
+    win.screen.height > 0
+  ) {
+    return {
+      width: win.screen.width,
+      height: win.screen.height,
+      scale: windowMetrics.scale,
+      fontScale: windowMetrics.fontScale,
+    };
+  }
+  return { ...windowMetrics };
+}
+
 export function readDimensions() {
   const vp = globalThis.__bnViewport ? hostViewport(globalThis.__bnViewport) : null;
   const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
@@ -48,8 +96,9 @@ export function readDimensions() {
   const height = vp?.height ?? (win ? win.innerHeight : 844);
   const scale = vp?.scale ?? (win ? win.devicePixelRatio || 1 : 2);
   const fontScale = vp?.fontScale ?? getFontScale();
-  const metrics = { width, height, scale, fontScale };
-  return { window: metrics, screen: metrics };
+  const windowMetrics = { width, height, scale, fontScale };
+  const screenMetrics = readScreenMetrics(vp, win, windowMetrics);
+  return { window: windowMetrics, screen: screenMetrics };
 }
 
 function dimsEqual(a, b) {
@@ -63,8 +112,12 @@ function dimsEqual(a, b) {
   );
 }
 
+function payloadEqual(a, b) {
+  return a != null && b != null && dimsEqual(a.window, b.window) && dimsEqual(a.screen, b.screen);
+}
+
 function emitDimensions(payload) {
-  lastNotifiedDims = payload.window;
+  lastNotifiedDims = payload;
   for (const fn of [...dimListeners]) {
     try {
       fn(payload);
@@ -77,7 +130,7 @@ function emitDimensions(payload) {
 export function syncDimensions() {
   if (dimListeners.size === 0) return;
   const payload = readDimensions();
-  if (dimsEqual(lastNotifiedDims, payload.window)) return;
+  if (payloadEqual(lastNotifiedDims, payload)) return;
   emitDimensions(payload);
 }
 
@@ -114,7 +167,7 @@ export const Dimensions = {
     if (type === 'change' && typeof handler === 'function') {
       ensureDimensionsBridge();
       if (dimListeners.size === 0 || lastNotifiedDims === null) {
-        lastNotifiedDims = readDimensions().window;
+        lastNotifiedDims = readDimensions();
       }
       dimListeners.add(handler);
     }

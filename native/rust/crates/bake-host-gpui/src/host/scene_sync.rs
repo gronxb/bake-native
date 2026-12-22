@@ -39,6 +39,33 @@ impl BakeDesktopHost {
         }
     }
 
+    pub fn set_screen_size(&mut self, w: f32, h: f32, dpr: f32) {
+        if !w.is_finite() || w <= 0.0 || !h.is_finite() || h <= 0.0 || !dpr.is_finite() || dpr <= 0.0 {
+            return;
+        }
+        let changed = match self.screen_size {
+            Some((pw, ph, pdpr)) => {
+                (pw - w).abs() > 0.5 || (ph - h).abs() > 0.5 || (pdpr - dpr).abs() > 0.01
+            }
+            None => true,
+        };
+        if !changed {
+            return;
+        }
+        self.screen_size = Some((w, h, dpr));
+        if let Some(rt) = &self.runtime {
+            rt.set_global(
+                "__bnScreenMetrics",
+                &JsiValue::Object(vec![
+                    ("width".to_owned(), JsiValue::Number(w as f64)),
+                    ("height".to_owned(), JsiValue::Number(h as f64)),
+                    ("scale".to_owned(), JsiValue::Number(dpr as f64)),
+                ]),
+            );
+            self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
+        }
+    }
+
     pub fn commit_current(&mut self) -> CommitStats {
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;

@@ -149,6 +149,7 @@ extension BakeNativeRootView {
   ) {
     guard let doc else { return }
     pendingPreHermesEvents.removeAll()
+    pendingDeferredLoad = nil
     bundleInitialSize = initialSize
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     connectDevServerFromEnvironmentIfNeeded()
@@ -162,15 +163,19 @@ extension BakeNativeRootView {
       BakeResourceLoader.registerBundleFonts(in: dir)
     }
 
-    let fallbackSize = CGSize(width: 390, height: 844)
-    let rawSize = initialSize ?? (bounds.size.width > 0 ? bounds.size : fallbackSize)
+    let rawSize = initialSize ?? bounds.size
+    guard BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: rawSize, fitsContent: fitsContent) else {
+      pendingDeferredLoad = PendingDeferredLoad(baked: baked, bundle: bundle, deferHermes: deferHermes)
+      return
+    }
     let effInsets = effectiveLayoutSafeInsets()
     appliedLayoutSafeInsets = effInsets
+    let screenBounds = (window?.windowScene?.screen ?? window?.screen ?? UIScreen.main).bounds
     let sz = BakeRootLayoutLogic.initialViewportSize(
       rawSize: rawSize,
       effectiveInsets: effInsets.bakeRootInsets,
       fitsContent: fitsContent,
-      screenHeight: UIScreen.main.bounds.height
+      screenHeight: screenBounds.height
     )
     _ = syncEffectiveCssSafeInsets()
     viewportSize = sz
@@ -219,15 +224,8 @@ extension BakeNativeRootView {
         #endif
       } else if deferHermes {
         pendingDeferredHermes = true
-        if window != nil && bounds.width > 0 {
+        if window != nil && BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: bounds.size, fitsContent: fitsContent) {
           scheduleHermesAfterFirstFrame()
-        } else {
-          // Fallback for headless tests where the view is never attached to a UIWindow.
-          let fallback = DispatchWorkItem { [weak self] in
-            self?.startHermesIfNeeded()
-          }
-          deferredHermesFallback = fallback
-          DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: fallback)
         }
       } else {
         startHermesIfNeeded()
@@ -253,7 +251,9 @@ extension BakeNativeRootView {
   }
 
   func scheduleHermesAfterFirstFrame() {
-    guard pendingDeferredHermes, !hermesStarted, window != nil, bounds.width > 0 else { return }
+    guard pendingDeferredHermes, !hermesStarted, window != nil,
+          BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: bounds.size, fitsContent: fitsContent)
+    else { return }
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()
     deferredHermesFallback = nil
@@ -352,6 +352,7 @@ extension BakeNativeRootView {
       }
       updateAppRootBinding()
       injectBootstrapPrelude(rt: rt)
+      _ = syncJsScreenMetrics(rt: rt, force: true)
       let evaluated = bundle.withUnsafeBytes { raw -> Int32 in
         guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return -1 }
         return "app.hbc".withCString { urlPtr in

@@ -103,8 +103,18 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
-    internal var mountedInsets: WindowInsets? = null
+    internal var hasWindowInsets = false
+    internal var rawWindowSafeTopPx = 0
+    internal var rawWindowSafeRightPx = 0
+    internal var rawWindowSafeBottomPx = 0
+    internal var rawWindowSafeLeftPx = 0
+    internal val windowLocationScratch = IntArray(2)
+    internal val clippedSafeAreaScratch = IntArray(4)
+    internal var lastScreenWidthDp: Double = 0.0
+    internal var lastScreenHeightDp: Double = 0.0
+    internal var lastScreenScale: Double = 0.0
     internal var pendingMount: MountLoader? = null
+    internal var pendingDeferredLoad: MountLoader? = null
 
     internal var viewportWDp: Float = 0f
     internal var viewportHDp: Float = 0f
@@ -374,21 +384,23 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     fun handleBackPress(): Boolean = handleBackPressImpl()
 
     fun setSafeAreaInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
-        hasExplicitSafeAreaInsets = true
-        applyEffectiveNativeInsets(topDp, rightDp, bottomDp, leftDp)
+        setSafeAreaInsetsImpl(topDp, rightDp, bottomDp, leftDp)
     }
 
     fun loadBundle(
-        directory: File, initialWidthDp: Float, initialHeightDp: Float,
+        directory: File, initialWidthDp: Float = 0f, initialHeightDp: Float = 0f,
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleDirectoryImpl(directory, initialWidthDp, initialHeightDp, screen, params) }
 
     fun loadBundleFromAssets(
-        assetPrefix: String, initialWidthDp: Float, initialHeightDp: Float,
+        assetPrefix: String, initialWidthDp: Float = 0f, initialHeightDp: Float = 0f,
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleFromAssetsImpl(assetPrefix, initialWidthDp, initialHeightDp, screen, params) }
 
-    fun loadBundle(bakedBytes: ByteArray?, hbcBytes: ByteArray, initialWidthDp: Float, initialHeightDp: Float) {
+    fun loadBundle(
+        bakedBytes: ByteArray?, hbcBytes: ByteArray,
+        initialWidthDp: Float = 0f, initialHeightDp: Float = 0f,
+    ) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
 

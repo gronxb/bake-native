@@ -17,8 +17,9 @@ internal fun computeEffectiveSafeInsetsPx(
     windowSafeRightPx: Int,
     windowSafeBottomPx: Int,
     windowSafeLeftPx: Int,
+    hasExplicitSafeAreaInsets: Boolean = false,
 ): IntArray {
-    if (fitsContent || ignoresSafeArea) return intArrayOf(0, 0, 0, 0)
+    if (fitsContent || ignoresSafeArea || hasExplicitSafeAreaInsets) return intArrayOf(0, 0, 0, 0)
     val top = if (headerVisible) 0 else windowSafeTopPx
     val bottom = if (tabVisible) 0 else windowSafeBottomPx
     return intArrayOf(top, windowSafeRightPx, bottom, windowSafeLeftPx)
@@ -70,6 +71,95 @@ internal fun computeContainerInsetBounds(
     max(0, rootWidth - posX - viewWidth),
     max(0, rootHeight - posY - viewHeight),
 )
+
+/**
+ * Computes the portion of window system-bar insets (`[top, right, bottom, left]`) that actually
+ * overlaps a view positioned at `(posX, posY)` with size `(viewWidth, viewHeight)` inside a
+ * window of size `(rootWidth, rootHeight)`. Writes into [out] without allocating.
+ */
+internal fun clipSafeAreaInsetsPx(
+    rawTopPx: Int,
+    rawRightPx: Int,
+    rawBottomPx: Int,
+    rawLeftPx: Int,
+    posX: Int,
+    posY: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+    rootWidth: Int,
+    rootHeight: Int,
+    out: IntArray,
+) {
+    if (viewWidth <= 0 || viewHeight <= 0 || rootWidth <= 0 || rootHeight <= 0) {
+        out[0] = rawTopPx
+        out[1] = rawRightPx
+        out[2] = rawBottomPx
+        out[3] = rawLeftPx
+        return
+    }
+    val viewRight = posX + viewWidth
+    val viewBottom = posY + viewHeight
+    out[0] = when {
+        rawTopPx <= 0 || viewBottom <= 0 || posY >= rawTopPx -> 0
+        posY >= 0 -> (rawTopPx - posY).coerceAtMost(viewHeight)
+        else -> rawTopPx.coerceAtMost(viewBottom)
+    }
+    out[1] = when {
+        rawRightPx <= 0 || posX >= rootWidth || viewRight <= rootWidth - rawRightPx -> 0
+        viewRight <= rootWidth -> (rawRightPx - (rootWidth - viewRight)).coerceAtMost(viewWidth)
+        else -> rawRightPx.coerceAtMost(rootWidth - posX)
+    }
+    out[2] = when {
+        rawBottomPx <= 0 || posY >= rootHeight || viewBottom <= rootHeight - rawBottomPx -> 0
+        viewBottom <= rootHeight -> (rawBottomPx - (rootHeight - viewBottom)).coerceAtMost(viewHeight)
+        else -> rawBottomPx.coerceAtMost(rootHeight - posY)
+    }
+    out[3] = when {
+        rawLeftPx <= 0 || viewRight <= 0 || posX >= rawLeftPx -> 0
+        posX >= 0 -> (rawLeftPx - posX).coerceAtMost(viewWidth)
+        else -> rawLeftPx.coerceAtMost(viewRight)
+    }
+}
+
+internal fun computeClippedSafeAreaInsetsPx(
+    rawTopPx: Int,
+    rawRightPx: Int,
+    rawBottomPx: Int,
+    rawLeftPx: Int,
+    posX: Int,
+    posY: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+    rootWidth: Int,
+    rootHeight: Int,
+): IntArray {
+    val out = IntArray(4)
+    clipSafeAreaInsetsPx(
+        rawTopPx, rawRightPx, rawBottomPx, rawLeftPx,
+        posX, posY, viewWidth, viewHeight, rootWidth, rootHeight, out,
+    )
+    return out
+}
+
+internal fun hasUsableLayoutSize(widthPx: Int, heightPx: Int, fitsContent: Boolean): Boolean =
+    widthPx > 0 && (fitsContent || heightPx > 0)
+
+internal fun hasUsableInitialSizeDp(widthDp: Float, heightDp: Float, fitsContent: Boolean): Boolean =
+    widthDp.isFinite() && widthDp > 0f && (fitsContent || (heightDp.isFinite() && heightDp > 0f))
+
+internal fun computeScreenSizeDp(
+    realWidthPx: Int,
+    realHeightPx: Int,
+    fallbackWidthPx: Int,
+    fallbackHeightPx: Int,
+    density: Float,
+): Pair<Double, Double>? {
+    if (!density.isFinite() || density <= 0f) return null
+    val wPx = if (realWidthPx > 0) realWidthPx else fallbackWidthPx
+    val hPx = if (realHeightPx > 0) realHeightPx else fallbackHeightPx
+    if (wPx <= 0 || hPx <= 0) return null
+    return (wPx.toDouble() / density.toDouble()) to (hPx.toDouble() / density.toDouble())
+}
 
 internal fun computeFitsContentMeasuredHeightPx(
     fitsContent: Boolean,
@@ -128,6 +218,9 @@ internal data class RootChildrenLayoutInput(
     val tabVisible: Boolean,
     val hostedTabVisible: Boolean,
     val tabDesiredHeightPx: Int,
+    val hasExplicitSafeAreaInsets: Boolean = false,
+    val insetRightDp: Float = 0f,
+    val insetLeftDp: Float = 0f,
 )
 
 internal data class RootChildrenLayoutResult(
@@ -146,9 +239,13 @@ internal data class RootChildrenLayoutResult(
 internal fun computeRootChildrenLayout(input: RootChildrenLayoutInput): RootChildrenLayoutResult {
     val w = input.widthPx
     val h = input.heightPx
-    val protectSafeArea = !input.fitsContent && !input.ignoresSafeArea
-    val effLeftPx = if (protectSafeArea) input.windowSafeLeftPx else 0
-    val effRightPx = if (protectSafeArea) input.windowSafeRightPx else 0
+    val protectSafeArea = !input.fitsContent && !input.ignoresSafeArea && !input.hasExplicitSafeAreaInsets
+    val leftInsetPx = (input.insetLeftDp * input.density).roundToInt().coerceAtLeast(0)
+    val rightInsetPx = (input.insetRightDp * input.density).roundToInt().coerceAtLeast(0)
+    val scrollLeft = if (protectSafeArea) input.windowSafeLeftPx else 0
+    val scrollRightInset = if (protectSafeArea) input.windowSafeRightPx else 0
+    val effLeftPx = if (protectSafeArea) max(leftInsetPx, input.windowSafeLeftPx) else leftInsetPx
+    val effRightPx = if (protectSafeArea) max(rightInsetPx, input.windowSafeRightPx) else rightInsetPx
 
     val topInsetPx = (input.insetTopDp * input.density).roundToInt().coerceAtLeast(0)
     val effTopPx = if (protectSafeArea && !input.headerVisible && !input.inlineHeaderVisible) input.windowSafeTopPx else 0
@@ -170,7 +267,7 @@ internal fun computeRootChildrenLayout(input: RootChildrenLayoutInput): RootChil
     } else {
         0
     }
-    val scrollRight = (w - effRightPx).coerceAtLeast(effLeftPx)
+    val scrollRight = (w - scrollRightInset).coerceAtLeast(scrollLeft)
     val scrollBottom = if (!input.ignoresSafeArea && input.tabVisible) {
         (h - tabH).coerceAtLeast(scrollTop)
     } else {
@@ -181,7 +278,7 @@ internal fun computeRootChildrenLayout(input: RootChildrenLayoutInput): RootChil
         effRightPx = effRightPx,
         headerTopPadPx = headerTopPadPx,
         headerTotalHeightPx = headerTotalH,
-        scrollLeftPx = effLeftPx,
+        scrollLeftPx = scrollLeft,
         scrollTopPx = scrollTop,
         scrollRightPx = scrollRight,
         scrollBottomPx = scrollBottom,
@@ -214,11 +311,16 @@ internal fun computeHostedTabBarFrame(
     offsetFromRootY: Int,
     hostScrollX: Int,
     hostScrollY: Int,
+    hasExplicitSafeAreaInsets: Boolean = false,
+    insetLeftDp: Float = 0f,
+    insetRightDp: Float = 0f,
 ): HostedTabBarFrame? {
     if (rootW <= 0 || rootH <= 0) return null
-    val protectSafeArea = !ignoresSafeArea
-    val effLeftPx = if (protectSafeArea) windowSafeLeftPx else 0
-    val effRightPx = if (protectSafeArea) windowSafeRightPx else 0
+    val protectSafeArea = !ignoresSafeArea && !hasExplicitSafeAreaInsets
+    val leftInsetPx = (insetLeftDp * density).roundToInt().coerceAtLeast(0)
+    val rightInsetPx = (insetRightDp * density).roundToInt().coerceAtLeast(0)
+    val effLeftPx = if (protectSafeArea) max(leftInsetPx, windowSafeLeftPx) else leftInsetPx
+    val effRightPx = if (protectSafeArea) max(rightInsetPx, windowSafeRightPx) else rightInsetPx
     val bottomInsetPx = (insetBottomDp * density).roundToInt().coerceAtLeast(0)
     val tabBottomPadPx = if (protectSafeArea) max(bottomInsetPx, windowSafeBottomPx) else bottomInsetPx
     val baseH = if (desiredHeightPx > 0) desiredHeightPx else (80f * density).roundToInt()
@@ -251,10 +353,15 @@ internal fun computePageHeaderTopPadPx(
     windowSafeLeftPx: Int,
     windowSafeRightPx: Int,
     density: Float,
+    hasExplicitSafeAreaInsets: Boolean = false,
+    insetLeftDp: Float = 0f,
+    insetRightDp: Float = 0f,
 ): PageHeaderLayoutMetrics {
-    val protectSafeArea = !fitsContent && !ignoresSafeArea
-    val effLeftPx = if (protectSafeArea) windowSafeLeftPx else 0
-    val effRightPx = if (protectSafeArea) windowSafeRightPx else 0
+    val protectSafeArea = !fitsContent && !ignoresSafeArea && !hasExplicitSafeAreaInsets
+    val leftInsetPx = (insetLeftDp * density).roundToInt().coerceAtLeast(0)
+    val rightInsetPx = (insetRightDp * density).roundToInt().coerceAtLeast(0)
+    val effLeftPx = if (protectSafeArea) max(leftInsetPx, windowSafeLeftPx) else leftInsetPx
+    val effRightPx = if (protectSafeArea) max(rightInsetPx, windowSafeRightPx) else rightInsetPx
     val topInsetPx = (insetTopDp * density).roundToInt().coerceAtLeast(0)
     val headerTopPadPx = if (protectSafeArea) max(topInsetPx, windowSafeTopPx) else topInsetPx
     return PageHeaderLayoutMetrics(headerTopPadPx, effLeftPx, effRightPx)

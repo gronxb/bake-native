@@ -45,6 +45,7 @@ internal class RootDevState {
     var displayListener: DisplayManager.DisplayListener? = null
     var lastDisplayRotation: Int = -1
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    var scrollChangedListener: ViewTreeObserver.OnScrollChangedListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
@@ -256,6 +257,11 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         devState.globalLayoutListener = listener
         viewTreeObserver.addOnGlobalLayoutListener(listener)
     }
+    if (devState.scrollChangedListener == null) {
+        val listener = ViewTreeObserver.OnScrollChangedListener { onAncestorScrollChanged() }
+        devState.scrollChangedListener = listener
+        viewTreeObserver.addOnScrollChangedListener(listener)
+    }
     backDispatcher.onAttached()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -267,6 +273,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 override fun onDisplayChanged(displayId: Int) {
                     val currentDisplay = display ?: return
                     if (currentDisplay.displayId != displayId) return
+                    syncScreenMetricsToJs(notifyIfChanged = true)
                     val nextRotation = currentDisplay.rotation
                     if (nextRotation != devState.lastDisplayRotation) {
                         devState.lastDisplayRotation = nextRotation
@@ -301,6 +308,12 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
         }
     }
     devState.globalLayoutListener = null
+    devState.scrollChangedListener?.let { listener ->
+        if (viewTreeObserver.isAlive) {
+            viewTreeObserver.removeOnScrollChangedListener(listener)
+        }
+    }
+    devState.scrollChangedListener = null
     devState.displayListener?.let { listener ->
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.unregisterDisplayListener(listener)
@@ -434,6 +447,10 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
+    pendingDeferredLoad = null
+    lastScreenWidthDp = 0.0
+    lastScreenHeightDp = 0.0
+    lastScreenScale = 0.0
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
     devState.devShown = null
@@ -485,6 +502,7 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     syncEnvironmentFromContext(newConfig)
+    syncScreenMetricsToJs(notifyIfChanged = true)
     val h = nativeHandle
     if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
         jniCommit(h, viewportWDp, viewportHDp, density)
@@ -513,7 +531,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
-    mountedInsets = null
+    pendingDeferredLoad = null
+    hasWindowInsets = false
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
     host.onConsoleLog = null

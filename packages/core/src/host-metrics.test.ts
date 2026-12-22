@@ -58,4 +58,25 @@ describe('Dimensions on a native host', () => {
     expect(Dimensions.get('window')).toEqual({ width: 390, height: 844, scale: 3, fontScale: 1.3 });
     expect(PixelRatio.getFontScale()).toBe(1.3);
   });
+
+  it('reports real screen metrics separately without float32 noise when __bnScreenMetrics is set', () => {
+    vi.stubGlobal('__bnViewport', {
+      width: 300,
+      height: 200,
+      scale: Math.fround(2.625),
+      fontScale: 1,
+    });
+    vi.stubGlobal('__bnScreenMetrics', {
+      width: Math.fround(1080 / 2.625),
+      height: Math.fround(2400 / 2.625),
+      scale: Math.fround(2.625),
+    });
+    expect(Dimensions.get('window')).toEqual({ width: 300, height: 200, scale: 2.625, fontScale: 1 });
+    expect(Dimensions.get('screen')).toEqual({
+      width: 1080 / 2.625,
+      height: 2400 / 2.625,
+      scale: 2.625,
+      fontScale: 1,
+    });
+  });
 });

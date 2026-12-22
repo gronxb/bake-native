@@ -403,9 +403,18 @@ impl Element for BakeGpuiRootElement {
         let w: f32 = bounds.size.width.into();
         let h: f32 = bounds.size.height.into();
         let dpr = window.scale_factor();
+        let screen_size = window.display(cx).or_else(|| cx.primary_display()).map(|d| {
+            let b = d.bounds();
+            let sw: f32 = b.size.width.into();
+            let sh: f32 = b.size.height.into();
+            (sw, sh)
+        });
         let mut h_mut = self.host.borrow_mut();
         h_mut.set_root_window_origin(f32::from(bounds.origin.x), f32::from(bounds.origin.y));
         h_mut.ensure_text_system(window.text_system().clone());
+        if let Some((sw, sh)) = screen_size {
+            h_mut.set_screen_size(sw, sh, dpr);
+        }
         let include_modals = !h_mut.separate_modal_layer();
         let scene = h_mut.build_scene_split(w, h, dpr, include_modals);
         drop(h_mut);

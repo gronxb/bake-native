@@ -103,6 +103,8 @@ pub struct BakeDesktopHost {
     separate_modal_layer: bool,
     /// Safe-area insets (top, right, bottom, left) of the full-window modal layer.
     modal_insets: [f32; 4],
+    /// Physical monitor/display bounds `(width, height, scale)` in logical points for `Dimensions.get('screen')`.
+    screen_size: Option<(f32, f32, f32)>,
     pub views_before_hermes: u32,
     pub views_created_on_adopt: u32,
     pub baked_loaded: bool,

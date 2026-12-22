@@ -115,9 +115,9 @@ fun com.bakenative.BakeNativeRootView.handleBackPress(): Boolean
 fun com.bakenative.BakeNativeRootView.hydrate(): Unit
 fun com.bakenative.BakeNativeRootView.installScreenStack(activity: FragmentActivity, templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = default): Unit
 fun com.bakenative.BakeNativeRootView.layoutDumpJson(): String
-fun com.bakenative.BakeNativeRootView.loadBundle(bakedBytes: ByteArray?, hbcBytes: ByteArray, initialWidthDp: Float, initialHeightDp: Float): Unit
-fun com.bakenative.BakeNativeRootView.loadBundle(directory: File, initialWidthDp: Float, initialHeightDp: Float, screen: String? = default, params: Map<String, String>? = default): Unit
-fun com.bakenative.BakeNativeRootView.loadBundleFromAssets(assetPrefix: String, initialWidthDp: Float, initialHeightDp: Float, screen: String? = default, params: Map<String, String>? = default): Unit
+fun com.bakenative.BakeNativeRootView.loadBundle(bakedBytes: ByteArray?, hbcBytes: ByteArray, initialWidthDp: Float = default, initialHeightDp: Float = default): Unit
+fun com.bakenative.BakeNativeRootView.loadBundle(directory: File, initialWidthDp: Float = default, initialHeightDp: Float = default, screen: String? = default, params: Map<String, String>? = default): Unit
+fun com.bakenative.BakeNativeRootView.loadBundleFromAssets(assetPrefix: String, initialWidthDp: Float = default, initialHeightDp: Float = default, screen: String? = default, params: Map<String, String>? = default): Unit
 fun com.bakenative.BakeNativeRootView.loadStylesheet(css: String): Boolean
 fun com.bakenative.BakeNativeRootView.mount(container: ViewGroup, load: MountLoader): Unit
 fun com.bakenative.BakeNativeRootView.onTrimMemory(): Unit

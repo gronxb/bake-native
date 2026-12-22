@@ -136,6 +136,16 @@ impl BakeDesktopHost {
         if self.state.module_handler.is_some() {
             rt.set_global("__bnAllowUnregisteredModules", &JsiValue::Bool(true));
         }
+        if let Some((sw, sh, sdpr)) = self.screen_size {
+            rt.set_global(
+                "__bnScreenMetrics",
+                &JsiValue::Object(vec![
+                    ("width".to_owned(), JsiValue::Number(sw as f64)),
+                    ("height".to_owned(), JsiValue::Number(sh as f64)),
+                    ("scale".to_owned(), JsiValue::Number(sdpr as f64)),
+                ]),
+            );
+        }
         if let Some(pre) = prelude_js {
             if !pre.trim().is_empty() {
                 rt.eval_bundle(pre.as_bytes(), "prelude.js")?;

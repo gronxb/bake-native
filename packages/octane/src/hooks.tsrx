@@ -9,16 +9,17 @@ export const useAppState = createRootHook(createContext, useContext, 'appState')
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));
   useEffect(() => {
-    const current = Dimensions.get('window');
-    setDims((prev) =>
-      prev.width === current.width &&
-      prev.height === current.height &&
-      prev.scale === current.scale &&
-      prev.fontScale === current.fontScale
-        ? prev
-        : current,
-    );
-    const sub = Dimensions.addEventListener('change', ({ window: w }) => setDims(w));
+    const sync = (next) =>
+      setDims((prev) =>
+        prev.width === next.width &&
+        prev.height === next.height &&
+        prev.scale === next.scale &&
+        prev.fontScale === next.fontScale
+          ? prev
+          : next,
+      );
+    sync(Dimensions.get('window'));
+    const sub = Dimensions.addEventListener('change', ({ window: w }) => sync(w));
     return () => sub.remove();
   }, []);
   return dims;

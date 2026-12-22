@@ -22,8 +22,52 @@ struct BakeRootInsets: Equatable, Sendable {
   }
 }
 
+/// Pure value representation of device screen dimensions in points, usable without UIKit.
+struct BakeScreenMetrics: Equatable, Sendable {
+  var width: CGFloat
+  var height: CGFloat
+  var scale: CGFloat
+}
+
 /// Pure layout, safe-area, viewport, scrim, and luminance calculations for `BakeNativeRootView`.
 enum BakeRootLayoutLogic {
+  static func hasUsableLayoutSize(boundsSize: CGSize, fitsContent: Bool) -> Bool {
+    if fitsContent {
+      return boundsSize.width > 0
+    }
+    return boundsSize.width > 0 && boundsSize.height > 0
+  }
+
+  static func resolveScreenMetrics(
+    windowScreenBounds: CGRect?,
+    windowScreenScale: CGFloat?,
+    mainScreenBounds: CGRect,
+    mainScreenScale: CGFloat
+  ) -> BakeScreenMetrics? {
+    let bounds: CGRect
+    if let wb = windowScreenBounds, wb.width > 0, wb.height > 0 {
+      bounds = wb
+    } else if mainScreenBounds.width > 0, mainScreenBounds.height > 0 {
+      bounds = mainScreenBounds
+    } else {
+      return nil
+    }
+    let rawScale = windowScreenScale ?? mainScreenScale
+    let scale = rawScale > 0 ? rawScale : (mainScreenScale > 0 ? mainScreenScale : 1)
+    return BakeScreenMetrics(width: bounds.width, height: bounds.height, scale: scale)
+  }
+
+  static func screenMetricsChanged(
+    _ next: BakeScreenMetrics,
+    previous: BakeScreenMetrics?,
+    sizeTolerance: CGFloat = 0.5,
+    scaleTolerance: CGFloat = 0.01
+  ) -> Bool {
+    guard let previous else { return true }
+    return abs(next.width - previous.width) > sizeTolerance
+      || abs(next.height - previous.height) > sizeTolerance
+      || abs(next.scale - previous.scale) > scaleTolerance
+  }
   /// The insets the page box keeps clear. The bottom is never one of them: the page runs to
   /// the bottom edge, under the home indicator, as a page does in mobile Safari, and
   /// `env(safe-area-inset-bottom)` (`cssSafeInsets`) tells it how much to clear.

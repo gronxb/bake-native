@@ -177,7 +177,6 @@ export function androidFeatureEntryJava(androidPackage: string, product: string,
 package ${androidPackage};
 
 import android.content.Context;
-import android.util.DisplayMetrics;
 import android.view.ViewGroup;
 import com.bakenative.BakeNativeRootView;
 import java.io.File;
@@ -247,10 +246,8 @@ public final class ${product} {
         Configurator configure
     ) {
         BakeNativeRootView rootView = configuredView(context, fitsContent, initialProps, configure);
-        DisplayMetrics dm = context.getResources().getDisplayMetrics();
-        float widthDp = dm.widthPixels / dm.density;
-        float heightDp = fitsContent ? 1f : (dm.heightPixels / dm.density);
-        load(rootView, widthDp, heightDp, screen, params);
+        File directory = updateDirectory;
+        load(rootView, 0f, 0f, screen, params, directory);
         return rootView;
     }
 
@@ -299,24 +296,8 @@ public final class ${product} {
 
 /** Minimal compile-only stubs so `javac` compiles the feature entry class without bundling Android/BakeNative runtime classes. */
 const COMPILE_ONLY_STUBS: Record<string, string> = {
-  'android/util/DisplayMetrics.java': `package android.util;
-public class DisplayMetrics {
-    public float density;
-    public int widthPixels;
-    public int heightPixels;
-}
-`,
-  'android/content/res/Resources.java': `package android.content.res;
-import android.util.DisplayMetrics;
-public class Resources {
-    public DisplayMetrics getDisplayMetrics() { return null; }
-}
-`,
   'android/content/Context.java': `package android.content;
-import android.content.res.Resources;
-public class Context {
-    public Resources getResources() { return null; }
-}
+public class Context {}
 `,
   'android/view/ViewGroup.java': `package android.view;
 import android.content.Context;

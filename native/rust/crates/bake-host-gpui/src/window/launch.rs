@@ -222,6 +222,12 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
                 host.set_environment(dark, scale, false, "en-US");
+                if let Some(display) = window.display(cx).or_else(|| cx.primary_display()) {
+                    let b = display.bounds();
+                    let sw: f32 = b.size.width.into();
+                    let sh: f32 = b.size.height.into();
+                    host.set_screen_size(sw, sh, scale);
+                }
                 host.set_viewport(w, h, scale);
                 host.commit_current();
                 host.report_dev_shown();

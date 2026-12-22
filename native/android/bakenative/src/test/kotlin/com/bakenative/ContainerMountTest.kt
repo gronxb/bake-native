@@ -164,4 +164,58 @@ class ContainerMountTest {
         root.destroy()
         layout(420, 260)
     }
+
+    @Test
+    fun embeddedCardWithoutMountClipsSystemBarsAndUpdatesOnScrollAndExplicitOverride() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get())
+        container.addView(root, FrameLayout.LayoutParams(420, 96))
+        val insets = WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96))
+            .build()
+        window.layout(0, 0, 420, 900)
+        root.dispatchApplyWindowInsets(insets)
+
+        // Card in the middle of the window gets zero bar insets even without mount().
+        layout(420, 96, top = 160)
+        assertEquals(0, root.pageScrollView.top)
+        assertEquals(96, root.pageScrollView.bottom)
+        assertEquals(210f to 48f, root.viewportDpForTest)
+
+        // Parent scrolls card up so its top 28px overlaps the 48px status bar.
+        container.offsetTopAndBottom(-140)
+        root.onAncestorScrollChanged()
+        assertEquals(28, root.pageScrollView.top)
+        assertEquals(96, root.pageScrollView.bottom)
+        assertEquals(210f to 34f, root.viewportDpForTest)
+
+        // Explicit setSafeAreaInsets(0, 0, 0, 0) removes that top bar space immediately.
+        root.setSafeAreaInsets(0f, 0f, 0f, 0f)
+        assertEquals(0, root.pageScrollView.top)
+        assertEquals(96, root.pageScrollView.bottom)
+        assertEquals(210f to 48f, root.viewportDpForTest)
+
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun zeroInitialSizeDefersLoadUntilFirstUsableLayout() {
+        val root = newRoot()
+        container.addView(root, FrameLayout.LayoutParams(420, 260))
+        root.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertTrue(root.pendingDeferredLoad != null)
+
+        // Zero-height layout keeps the load deferred for non-fitsContent roots.
+        layout(420, 0)
+        assertTrue(root.pendingDeferredLoad != null)
+
+        // First nonempty layout consumes the deferred load with the container's real size.
+        layout(420, 260)
+        assertEquals(null, root.pendingDeferredLoad)
+        assertEquals(210f to 130f, root.viewportDpForTest)
+        root.destroy()
+    }
 }

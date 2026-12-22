@@ -574,13 +574,11 @@ private struct ${product}RootRepresentable: UIViewRepresentable {
         }
       }
     }
-    let width = max(320, UIScreen.main.bounds.width)
-    let height: CGFloat = fitsContent ? 320 : max(400, UIScreen.main.bounds.height)
     rootView.loadBundle(
       at: ${product}.activeBundleDirectory,
       screen: screen,
       params: params,
-      initialSize: CGSize(width: width, height: height),
+      initialSize: nil,
       deferHermes: deferHermes
     )
     return rootView

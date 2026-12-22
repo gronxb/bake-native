@@ -155,6 +155,8 @@ extension BakeNativeRootView {
     hermesStarted = false
     cssAutoLoaded = false
     pendingBundle = nil
+    pendingDeferredLoad = nil
+    lastReportedScreenMetrics = nil
     pendingHostEvents.removeAll()
     pendingPreHermesEvents.removeAll()
     metrics = BakeNativeMetrics()
@@ -183,6 +185,8 @@ extension BakeNativeRootView {
   public func destroy() {
     screenStack?.removeTabs()
     pendingMount = nil
+    pendingDeferredLoad = nil
+    lastReportedScreenMetrics = nil
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     devClient?.close()
     devClient = nil

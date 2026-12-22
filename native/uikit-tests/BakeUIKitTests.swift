@@ -1530,5 +1530,43 @@ final class BakeUIKitTests: XCTestCase {
     XCTAssertFalse(cb.accessibilityActivate())
     XCTAssertTrue(events.isEmpty)
   }
+
+  @MainActor
+  func testUnattachedRootDefersLoadAndHermesUntilUsableLayoutAndPublishesSeparateScreenMetrics() throws {
+    let js = """
+      console.log("dims:" + JSON.stringify({
+        win: globalThis.__bnViewport,
+        screen: globalThis.__bnScreenMetrics
+      }));
+      __bn.commit();
+    """
+    let bundle = Data(js.utf8)
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    var logs: [String] = []
+    root.onJsLog = { _, msg in logs.append(msg) }
+
+    // Calling loadBundle with zero bounds and nil initialSize must wait for layout (never boot at screen size).
+    root.loadBundle(baked: nil, bundle: bundle, initialSize: nil, deferHermes: true)
+    XCTAssertFalse(root.isHydrated)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    XCTAssertFalse(root.isHydrated, "unattached zero-bounds view must not boot Hermes on a 0.25s fallback timer")
+    XCTAssertTrue(logs.isEmpty)
+
+    // First nonempty layout loads at the container's real size and publishes separate screen metrics.
+    root.frame = CGRect(x: 0, y: 0, width: 280, height: 180)
+    root.layoutIfNeeded()
+    XCTAssertTrue(root.isHydrated)
+    let line = try XCTUnwrap(logs.first { $0.hasPrefix("dims:") })
+    let payload = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(line.dropFirst(5).utf8)) as? [String: Any]
+    )
+    let win = try XCTUnwrap(payload["win"] as? [String: Any])
+    let screen = try XCTUnwrap(payload["screen"] as? [String: Any])
+    XCTAssertEqual(win["width"] as? Double ?? 0, 280, accuracy: 0.5)
+    XCTAssertEqual(win["height"] as? Double ?? 0, 180, accuracy: 0.5)
+    XCTAssertEqual(screen["width"] as? Double ?? 0, Double(UIScreen.main.bounds.width), accuracy: 0.5)
+    XCTAssertEqual(screen["height"] as? Double ?? 0, Double(UIScreen.main.bounds.height), accuracy: 0.5)
+  }
 }
 #endif

@@ -785,4 +785,41 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(nodes[2]["onScreen"] as? Bool, false)
     XCTAssertEqual((nodes[2]["rect"] as? [Double]), [0, 0, 0, 0])
   }
+
+  func testHasUsableLayoutSizeAndScreenMetricsResolution() {
+    XCTAssertFalse(BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: .zero, fitsContent: false))
+    XCTAssertFalse(BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: CGSize(width: 320, height: 0), fitsContent: false))
+    XCTAssertTrue(BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: CGSize(width: 320, height: 0), fitsContent: true))
+    XCTAssertTrue(BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: CGSize(width: 320, height: 200), fitsContent: false))
+
+    let fromWindow = BakeRootLayoutLogic.resolveScreenMetrics(
+      windowScreenBounds: CGRect(x: 0, y: 0, width: 1024, height: 1366),
+      windowScreenScale: 2,
+      mainScreenBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+      mainScreenScale: 3
+    )
+    XCTAssertEqual(fromWindow, BakeScreenMetrics(width: 1024, height: 1366, scale: 2))
+
+    let fallbackMain = BakeRootLayoutLogic.resolveScreenMetrics(
+      windowScreenBounds: nil,
+      windowScreenScale: nil,
+      mainScreenBounds: CGRect(x: 0, y: 0, width: 393, height: 852),
+      mainScreenScale: 3
+    )
+    XCTAssertEqual(fallbackMain, BakeScreenMetrics(width: 393, height: 852, scale: 3))
+
+    XCTAssertNil(
+      BakeRootLayoutLogic.resolveScreenMetrics(
+        windowScreenBounds: nil,
+        windowScreenScale: nil,
+        mainScreenBounds: .zero,
+        mainScreenScale: 2
+      )
+    )
+
+    let a = BakeScreenMetrics(width: 393, height: 852, scale: 3)
+    XCTAssertTrue(BakeRootLayoutLogic.screenMetricsChanged(a, previous: nil))
+    XCTAssertFalse(BakeRootLayoutLogic.screenMetricsChanged(a, previous: BakeScreenMetrics(width: 393.2, height: 852, scale: 3)))
+    XCTAssertTrue(BakeRootLayoutLogic.screenMetricsChanged(BakeScreenMetrics(width: 852, height: 393, scale: 3), previous: a))
+  }
 }

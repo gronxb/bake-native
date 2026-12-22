@@ -141,17 +141,43 @@ extension BakeNativeRootView {
     }
   }
 
+  @discardableResult
+  func syncJsScreenMetrics(rt: OpaquePointer, force: Bool = false) -> Bool {
+    let winScreen = window?.windowScene?.screen ?? window?.screen
+    guard let metrics = BakeRootLayoutLogic.resolveScreenMetrics(
+      windowScreenBounds: winScreen?.bounds,
+      windowScreenScale: winScreen?.scale,
+      mainScreenBounds: UIScreen.main.bounds,
+      mainScreenScale: UIScreen.main.scale
+    ) else { return false }
+    let changed = BakeRootLayoutLogic.screenMetricsChanged(metrics, previous: lastReportedScreenMetrics)
+    guard force || changed else { return false }
+    lastReportedScreenMetrics = metrics
+    let payload: [String: Any] = [
+      "width": Double(metrics.width),
+      "height": Double(metrics.height),
+      "scale": Double(metrics.scale),
+    ]
+    let raw = BakeJsiValueCodec.toRaw(payload)
+    defer { bake_jsi_value_free(raw) }
+    "__bnScreenMetrics".withCString { bake_jsi_set_global(rt, $0, raw) }
+    return changed
+  }
+
   func commitViewportIfNeeded(forceCommit: Bool = false, notifySafeAreaChange: Bool = false) {
     let safeFrame = effectiveSafeFrame()
     guard safeFrame.width > 0, let doc else { return }
-    if window != nil && pendingDeferredHermes {
+    if window != nil && pendingDeferredHermes
+      && BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: bounds.size, fitsContent: fitsContent)
+    {
       scheduleHermesAfterFirstFrame()
     }
 
+    let screenBounds = (window?.windowScene?.screen ?? window?.screen ?? UIScreen.main).bounds
     let effectiveHeight = BakeRootLayoutLogic.effectiveViewportHeight(
       safeFrameHeight: safeFrame.height,
       fitsContent: fitsContent,
-      screenHeight: UIScreen.main.bounds.height,
+      screenHeight: screenBounds.height,
       hasPinnedTabBarInRoot: pinnedTabBar != nil && tabBarHostView == nil,
       tabBarBottomInset: tabBarBottomInset
     )
@@ -163,10 +189,14 @@ extension BakeNativeRootView {
       previous: viewportSize,
       fitsContent: fitsContent
     )
+    let screenChanged = runtime.map { syncJsScreenMetrics(rt: $0) } ?? false
     guard sizeChanged || forceCommit else {
       layoutPinnedTabBarIfNeeded()
       syncOverlayBackdrop()
       syncSystemBarsToPageBackground()
+      if screenChanged {
+        notifyJsViewportChange()
+      }
       return
     }
 
@@ -181,7 +211,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
-    if sizeChanged || notifySafeAreaChange {
+    if sizeChanged || notifySafeAreaChange || screenChanged {
       notifyJsViewportChange()
     }
   }

@@ -46,6 +46,25 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     return frameRelPath
 }
 
+private fun BakeNativeRootView.resolveInitialLoadSizeDp(
+    initialWidthDp: Float,
+    initialHeightDp: Float,
+): Pair<Float, Float>? {
+    if (hasUsableInitialSizeDp(initialWidthDp, initialHeightDp, fitsContent)) {
+        val hDp = if (fitsContent && initialHeightDp <= 0f) 1f else initialHeightDp
+        return initialWidthDp to hDp
+    }
+    if (!hasUsableLayoutSize(width, height, fitsContent)) return null
+    val (effW, effH) = computeViewportSizePx(width, height, effectiveSafeInsetsPx())
+    val wDp = if (effW > 0) effW / density else width / density
+    val hDp = if (fitsContent) {
+        if (height > 0) height / density else 1f
+    } else {
+        effH / density
+    }
+    return if (wDp > 0f && hDp > 0f) wDp to hDp else null
+}
+
 internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     directory: File,
     initialWidthDp: Float,
@@ -53,8 +72,17 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    val resolvedSize = resolveInitialLoadSizeDp(initialWidthDp, initialHeightDp)
+    if (resolvedSize == null) {
+        pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
+            root.loadBundleDirectoryImpl(directory, wDp, hDp, screen, params)
+        }
+        return
+    }
+    pendingDeferredLoad = null
     val h = nativeHandle
     if (h == 0L) return
+    val (resolvedWDp, resolvedHDp) = resolvedSize
     bundleDir = directory
     bundleAssetPrefix = null
     devState.bundleScreen = screen
@@ -82,7 +110,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
             bakedBytes = runCatching { if (legacy.isFile) legacy.readBytes() else null }.getOrNull()
         }
     }
-    loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
+    loadBundle(bakedBytes, hbcBytes, resolvedWDp, resolvedHDp)
 }
 
 internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
@@ -92,8 +120,17 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    val resolvedSize = resolveInitialLoadSizeDp(initialWidthDp, initialHeightDp)
+    if (resolvedSize == null) {
+        pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
+            root.loadBundleFromAssetsImpl(assetPrefix, wDp, hDp, screen, params)
+        }
+        return
+    }
+    pendingDeferredLoad = null
     val h = nativeHandle
     if (h == 0L) return
+    val (resolvedWDp, resolvedHDp) = resolvedSize
     val prefix = assetPrefix.trimEnd('/')
     bundleDir = null
     bundleAssetPrefix = prefix
@@ -120,7 +157,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
             }.getOrNull()
         }
     }
-    loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
+    loadBundle(bakedBytes, hbcBytes, resolvedWDp, resolvedHDp)
 }
 
 private fun BakeNativeRootView.startPrefetchesForManifest(
@@ -164,12 +201,21 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     initialWidthDp: Float,
     initialHeightDp: Float,
 ) {
+    val resolvedSize = resolveInitialLoadSizeDp(initialWidthDp, initialHeightDp)
+    if (resolvedSize == null) {
+        pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
+            root.loadBundleBytesImpl(bakedBytes, hbcBytes, wDp, hDp)
+        }
+        return
+    }
+    pendingDeferredLoad = null
     val h = nativeHandle
     if (h == 0L) return
+    val (resolvedWDp, resolvedHDp) = resolvedSize
     devState.pendingPreHermesEvents.clear()
 
-    viewportWDp = initialWidthDp
-    viewportHDp = initialHeightDp
+    viewportWDp = resolvedWDp
+    viewportHDp = resolvedHDp
     pendingHbc = hbcBytes
     connectDevServerFromIntentIfNeeded()
 
@@ -190,7 +236,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
 
     if (bakedRc == 0) {
         val tCommit0 = SystemClock.elapsedRealtimeNanos()
-        val stats = jniCommit(h, initialWidthDp, initialHeightDp, density)
+        val stats = jniCommit(h, resolvedWDp, resolvedHDp, density)
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
@@ -319,6 +365,7 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
     jniSetGlobal(handle, "__bnAllowedModules", knownModules)
     jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
     if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
+    syncScreenMetricsToJs(force = true)
 }
 
 internal fun BakeNativeRootView.startHermesIfNeeded() {

@@ -4,6 +4,7 @@ import { syncDimensions } from './dimensions.js';
 
 type GlobalShim = typeof globalThis & {
   __bnViewport?: { width: number; height: number; scale?: number; fontScale?: number };
+  __bnScreenMetrics?: { width: number; height: number; scale?: number };
   __bnPlatform?: string;
   __bakeHostListeners?: Map<string, Set<(payload: unknown) => void>>;
   __bnModules?: {
@@ -26,6 +27,7 @@ function emitHostEvent(name: string, payload: unknown) {
 
 afterEach(() => {
   delete g.__bnViewport;
+  delete g.__bnScreenMetrics;
   delete g.__bnPlatform;
   delete g.__bnModules;
 });
@@ -96,6 +98,51 @@ describe('Dimensions production sync', () => {
     emitHostEvent('__bakeFontScale', { fontScale: 1.5 });
     expect(seen).toEqual([1.5]);
     sub.remove();
+  });
+
+  it('separates Dimensions.get("screen") from Dimensions.get("window") on native hosts and notifies on screen-only changes', () => {
+    g.__bnPlatform = 'android';
+    g.__bnViewport = { width: 320, height: 240, scale: 3, fontScale: 1.2 };
+    g.__bnScreenMetrics = { width: 393, height: 852, scale: 3 };
+
+    expect(Dimensions.get('window')).toEqual({ width: 320, height: 240, scale: 3, fontScale: 1.2 });
+    expect(Dimensions.get('screen')).toEqual({ width: 393, height: 852, scale: 3, fontScale: 1.2 });
+
+    const seen: Array<{ winW: number; screenW: number; screenH: number }> = [];
+    const sub = Dimensions.addEventListener('change', ({ window: w, screen: s }) => {
+      seen.push({ winW: w.width, screenW: s.width, screenH: s.height });
+    });
+
+    // Unchanged window + unchanged screen emits nothing
+    emitHostEvent('resize', null);
+    expect(seen).toEqual([]);
+
+    // Rotate device while embedded card stays 320x240: screen changes and notifies listeners
+    g.__bnScreenMetrics = { width: 852, height: 393, scale: 3 };
+    emitHostEvent('resize', null);
+    expect(seen).toEqual([{ winW: 320, screenW: 852, screenH: 393 }]);
+
+    // Duplicate after screen update emits nothing
+    syncDimensions();
+    expect(seen).toHaveLength(1);
+    sub.remove();
+  });
+
+  it('uses window.screen for Dimensions.get("screen") and window.innerWidth/innerHeight for window on web', () => {
+    g.__bnPlatform = 'web';
+    vi.stubGlobal('window', {
+      innerWidth: 640,
+      innerHeight: 480,
+      devicePixelRatio: 2,
+      screen: { width: 1920, height: 1080 },
+      addEventListener() {},
+    });
+    try {
+      expect(Dimensions.get('window')).toEqual({ width: 640, height: 480, scale: 2, fontScale: 1 });
+      expect(Dimensions.get('screen')).toEqual({ width: 1920, height: 1080, scale: 2, fontScale: 1 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

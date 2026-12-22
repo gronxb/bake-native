@@ -269,4 +269,167 @@ class BakeRootViewportMathTest {
         )
         assertEquals(0, computeImeOverlapDisplayFramePx(2000, 0, 0, 1800, 100))
     }
+
+    @Test
+    fun clipSafeAreaInsetsMatchesOverlapWithSystemBarsAcrossPositions() {
+        // Full-window root keeps all system bar insets.
+        assertArrayEquals(
+            intArrayOf(80, 24, 60, 16),
+            computeClippedSafeAreaInsetsPx(80, 24, 60, 16, 0, 0, 1080, 2400, 1080, 2400),
+        )
+        // Card in the middle of the screen gets zero bar insets.
+        assertArrayEquals(
+            intArrayOf(0, 0, 0, 0),
+            computeClippedSafeAreaInsetsPx(80, 24, 60, 16, 100, 300, 880, 400, 1080, 2400),
+        )
+        // Card touching only the top bar gets only the overlapping top portion.
+        assertArrayEquals(
+            intArrayOf(60, 0, 0, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, 20, 1080, 400, 1080, 2400),
+        )
+        // Card touching only the bottom bar gets only the overlapping bottom portion.
+        assertArrayEquals(
+            intArrayOf(0, 0, 40, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, 2020, 1080, 360, 1080, 2400),
+        )
+        // Card scrolled partially past the top edge never exceeds the bar height.
+        assertArrayEquals(
+            intArrayOf(80, 0, 0, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, -20, 1080, 400, 1080, 2400),
+        )
+        // Card scrolled completely above or below the window gets zero insets.
+        assertArrayEquals(
+            intArrayOf(0, 0, 0, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, -500, 1080, 400, 1080, 2400),
+        )
+        assertArrayEquals(
+            intArrayOf(0, 0, 0, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, 2500, 1080, 400, 1080, 2400),
+        )
+        // Landscape side cutouts clip horizontally too.
+        assertArrayEquals(
+            intArrayOf(0, 15, 0, 30),
+            computeClippedSafeAreaInsetsPx(0, 40, 0, 80, 50, 100, 2325, 800, 2400, 1080),
+        )
+        // Before layout (zero view or root size), raw insets are preserved until layout runs.
+        assertArrayEquals(
+            intArrayOf(80, 0, 60, 0),
+            computeClippedSafeAreaInsetsPx(80, 0, 60, 0, 0, 0, 0, 0, 1080, 2400),
+        )
+    }
+
+    @Test
+    fun explicitSafeAreaInsetsOverrideWindowBarSpaceInViewportAndLayout() {
+        assertArrayEquals(
+            intArrayOf(0, 0, 0, 0),
+            computeEffectiveSafeInsetsPx(
+                fitsContent = false,
+                ignoresSafeArea = false,
+                headerVisible = false,
+                tabVisible = false,
+                windowSafeTopPx = 80,
+                windowSafeRightPx = 24,
+                windowSafeBottomPx = 60,
+                windowSafeLeftPx = 16,
+                hasExplicitSafeAreaInsets = true,
+            ),
+        )
+
+        // setSafeAreaInsets(0, 0, 0, 0) removes all window safe-area space from scroll, header, and tab bar.
+        val zeroed = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 1080,
+                heightPx = 2400,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 80,
+                windowSafeRightPx = 20,
+                windowSafeBottomPx = 60,
+                windowSafeLeftPx = 16,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = true,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 160,
+                hasExplicitSafeAreaInsets = true,
+            ),
+        )
+        assertEquals(0, zeroed.effLeftPx)
+        assertEquals(0, zeroed.effRightPx)
+        assertEquals(0, zeroed.headerTopPadPx)
+        assertEquals(112, zeroed.headerTotalHeightPx)
+        assertEquals(0, zeroed.scrollLeftPx)
+        assertEquals(112, zeroed.scrollTopPx)
+        assertEquals(1080, zeroed.scrollRightPx)
+        assertEquals(2400 - 160, zeroed.scrollBottomPx)
+        assertEquals(0, zeroed.tabBottomPadPx)
+        assertEquals(160, zeroed.tabHeightPx)
+
+        // Explicit non-zero insets pad chrome without shrinking scroll by stale window bars.
+        val custom = computePageHeaderTopPadPx(
+            fitsContent = false,
+            ignoresSafeArea = false,
+            insetTopDp = 12f,
+            windowSafeTopPx = 80,
+            windowSafeLeftPx = 20,
+            windowSafeRightPx = 20,
+            density = 2f,
+            hasExplicitSafeAreaInsets = true,
+            insetLeftDp = 4f,
+            insetRightDp = 6f,
+        )
+        assertEquals(24, custom.headerTopPadPx)
+        assertEquals(8, custom.effLeftPx)
+        assertEquals(12, custom.effRightPx)
+
+        val hostedTab = computeHostedTabBarFrame(
+            rootW = 1080,
+            rootH = 2400,
+            ignoresSafeArea = false,
+            windowSafeLeftPx = 20,
+            windowSafeRightPx = 20,
+            windowSafeBottomPx = 64,
+            insetBottomDp = 0f,
+            desiredHeightPx = 140,
+            density = 2f,
+            offsetFromRootX = 0,
+            offsetFromRootY = 0,
+            hostScrollX = 0,
+            hostScrollY = 0,
+            hasExplicitSafeAreaInsets = true,
+        )
+        assertNotNull(hostedTab)
+        assertEquals(0, hostedTab!!.bottomPadPx)
+        assertEquals(0, hostedTab.effLeftPx)
+        assertEquals(0, hostedTab.effRightPx)
+    }
+
+    @Test
+    fun screenSizeAndUsableLayoutSizeHelpers() {
+        assertEquals(
+            (1080.0 / 2.625) to (2400.0 / 2.625),
+            computeScreenSizeDp(1080, 2400, 1080, 2274, 2.625f),
+        )
+        assertEquals(
+            360.0 to 780.0,
+            computeScreenSizeDp(0, 0, 720, 1560, 2f),
+        )
+        assertNull(computeScreenSizeDp(0, 0, 0, 0, 2f))
+        assertNull(computeScreenSizeDp(1080, 2400, 1080, 2400, 0f))
+
+        assertFalse(hasUsableLayoutSize(0, 400, fitsContent = false))
+        assertFalse(hasUsableLayoutSize(400, 0, fitsContent = false))
+        assertTrue(hasUsableLayoutSize(400, 0, fitsContent = true))
+        assertTrue(hasUsableLayoutSize(400, 200, fitsContent = false))
+
+        assertFalse(hasUsableInitialSizeDp(0f, 0f, fitsContent = false))
+        assertFalse(hasUsableInitialSizeDp(320f, 0f, fitsContent = false))
+        assertTrue(hasUsableInitialSizeDp(320f, 0f, fitsContent = true))
+        assertTrue(hasUsableInitialSizeDp(320f, 200f, fitsContent = false))
+    }
 }
