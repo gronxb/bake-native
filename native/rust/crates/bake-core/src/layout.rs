@@ -31,6 +31,7 @@ pub type LayoutNodeId = taffy::NodeId;
 pub trait LayoutEngine {
     fn create(&mut self, node_ptr: *mut Node) -> LayoutNodeId;
     fn remove(&mut self, id: LayoutNodeId);
+    #[allow(clippy::too_many_arguments)]
     fn set_style(
         &mut self,
         id: LayoutNodeId,
@@ -40,6 +41,7 @@ pub trait LayoutEngine {
         is_top_layer: bool,
         w: f32,
         h: f32,
+        dpr: f32,
     );
     fn set_children(&mut self, id: LayoutNodeId, children: &[LayoutNodeId]);
     fn mark_dirty(&mut self, id: LayoutNodeId);
@@ -256,8 +258,9 @@ impl LayoutEngine for TaffyLayout {
         is_top_layer: bool,
         w: f32,
         h: f32,
+        dpr: f32,
     ) {
-        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h);
+        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h, dpr);
         // Resolve physical alignment against the effective layout parent.
         if let Some(&node_ptr) = self.tree.get_node_context(id) {
             if !node_ptr.is_null() {
@@ -308,6 +311,7 @@ impl LayoutEngine for TaffyLayout {
                                     false,
                                     w,
                                     h,
+                                    dpr,
                                 );
                                 ts.display = Display::Flex;
                                 ts.flex_direction = parent_ts.flex_direction;

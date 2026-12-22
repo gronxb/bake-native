@@ -288,7 +288,7 @@ impl DocCore {
                 *c = next;
                 changed = true;
                 let is_top_layer = self.overlays.is_open(n);
-                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
+                self.layout.set_style((*n).layout_id, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh, self.dpr);
                 mark_dirty(n, DIRTY_LAYOUT);
             }
         }
@@ -301,12 +301,14 @@ impl DocCore {
     /// Collect line-clamp roots in the same walk for sharing after line wrapping.
     /// Share the same Taffy solver as layout_pass for intrinsic-width probes.
     #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn prepare_layout_limits(
         layout: &mut TaffyLayout,
         root: *mut Node,
         overlays: &OverlayStack,
         vw: f32,
         vh: f32,
+        dpr: f32,
         measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
         first: bool,
     ) -> Vec<*mut Node> {
@@ -384,7 +386,7 @@ impl DocCore {
             }
             // The probe laid the subtree out; the box itself is laid out again either way.
             let is_top_layer = overlays.is_open(n);
-            layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh);
+            layout.set_style(lid, &(*n).computed, (*n).css_computed.as_deref(), (*n).is_root, is_top_layer, vw, vh, dpr);
             if changed {
                 mark_dirty(n, DIRTY_LAYOUT);
             }

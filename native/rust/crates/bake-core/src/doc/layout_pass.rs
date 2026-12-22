@@ -24,7 +24,7 @@ impl DocCore {
                         &mut metrics, self.styled_measure, self.styled_font_metrics, &text_items,
                     );
                     let clamps = Self::prepare_layout_limits(
-                        layout, self.root, &self.overlays, w, h, &mut measure, pass == 0,
+                        layout, self.root, &self.overlays, w, h, dpr, &mut measure, pass == 0,
                     );
                     Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
                     clamps
@@ -199,6 +199,7 @@ impl DocCore {
                 is_top_layer,
                 eff_w,
                 eff_h,
+                self.dpr,
             );
         }
     }

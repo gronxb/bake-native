@@ -32,6 +32,38 @@ pub(super) fn math_calc_handle(id: MathId) -> taffy::CalcHandle {
     taffy::custom_calc_handle(id.raw())
 }
 
+/// Quantizes a CSS length in logical px to Blink's `LayoutUnit` grid (`1 / (64 * dpr)`),
+/// truncating toward zero to match Blink's `LayoutUnit(float)` conversion for positive and
+/// negative box edges (`margin`, `padding`, `gap`, `inset`).
+#[inline]
+pub(crate) fn quantize_layout_unit(px: f32, dpr: f32) -> f32 {
+    if !px.is_finite() {
+        return px;
+    }
+    let scale = if dpr.is_finite() { dpr.max(1.0) } else { 1.0 };
+    let scale_unit = f64::from(scale) * 64.0;
+    let quantized = ((f64::from(px) * scale_unit).trunc() / scale_unit) as f32;
+    if quantized == 0.0 { 0.0 } else { quantized }
+}
+
+fn edge_lp(d: Dim, dpr: f32) -> LengthPercentage {
+    match d {
+        Dim::Point(px) => LengthPercentage::length(quantize_layout_unit(px, dpr)),
+        Dim::Calc(px, pct) if pct == 0.0 => LengthPercentage::length(quantize_layout_unit(px, dpr)),
+        _ => to_lp(d),
+    }
+}
+
+fn edge_lpa(d: Dim, dpr: f32) -> LengthPercentageAuto {
+    match d {
+        Dim::Point(px) => LengthPercentageAuto::length(quantize_layout_unit(px, dpr)),
+        Dim::Calc(px, pct) if pct == 0.0 => {
+            LengthPercentageAuto::length(quantize_layout_unit(px, dpr))
+        }
+        _ => to_lpa(d),
+    }
+}
+
 pub(super) fn to_dim(d: Dim) -> Dimension {
     match d {
         Dim::Auto => Dimension::auto(),
@@ -117,6 +149,7 @@ pub(super) fn to_taffy_style(
     is_top_layer: bool,
     root_w: f32,
     root_h: f32,
+    dpr: f32,
 ) -> Style {
     let mut ts = Style::default();
 
@@ -146,10 +179,10 @@ pub(super) fn to_taffy_style(
             };
         }
         ts.padding = Rect {
-            top: to_lp(s.padding_top),
-            right: to_lp(s.padding_right),
-            bottom: to_lp(s.padding_bottom),
-            left: to_lp(s.padding_left),
+            top: edge_lp(s.padding_top, dpr),
+            right: edge_lp(s.padding_right, dpr),
+            bottom: edge_lp(s.padding_bottom, dpr),
+            left: edge_lp(s.padding_left, dpr),
         };
         return ts;
     }
@@ -310,9 +343,9 @@ pub(super) fn to_taffy_style(
 
     let gap_lp = |explicit: Option<f32>, css_len: Option<bake_css::Length>| {
         if let Some(v) = explicit.or(s.gap) {
-            LengthPercentage::length(v)
+            LengthPercentage::length(quantize_layout_unit(v, dpr))
         } else if let Some(l) = css_len {
-            to_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
+            edge_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)), dpr)
         } else {
             LengthPercentage::length(0.0)
         }
@@ -323,17 +356,17 @@ pub(super) fn to_taffy_style(
     };
 
     ts.padding = Rect {
-        top: to_lp(s.padding_top),
-        right: to_lp(s.padding_right),
-        bottom: to_lp(s.padding_bottom),
-        left: to_lp(s.padding_left),
+        top: edge_lp(s.padding_top, dpr),
+        right: edge_lp(s.padding_right, dpr),
+        bottom: edge_lp(s.padding_bottom, dpr),
+        left: edge_lp(s.padding_left, dpr),
     };
 
     ts.margin = Rect {
-        top: to_lpa(s.margin_top),
-        right: to_lpa(s.margin_right),
-        bottom: to_lpa(s.margin_bottom),
-        left: to_lpa(s.margin_left),
+        top: edge_lpa(s.margin_top, dpr),
+        right: edge_lpa(s.margin_right, dpr),
+        bottom: edge_lpa(s.margin_bottom, dpr),
+        left: edge_lpa(s.margin_left, dpr),
     };
 
     ts.border = if s.border_is_ring {
@@ -360,17 +393,13 @@ pub(super) fn to_taffy_style(
         }
     };
 
-    // Blink stores fixed CSS offsets in 1/64px layout units before adding the
-    // containing block's origin. Percentages still need the containing size.
-    let inset = |d| match d {
-        Dim::Point(px) => LengthPercentageAuto::length((px * 64.0).trunc() / 64.0),
-        _ => to_lpa(d),
-    };
+    // Blink quantizes fixed CSS box edges and offsets in 1/(64*dpr) layout units;
+    // percentages still resolve against the containing block's size in Taffy.
     ts.inset = Rect {
-        top: inset(s.top),
-        right: inset(s.right),
-        bottom: inset(s.bottom),
-        left: inset(s.left),
+        top: edge_lpa(s.top, dpr),
+        right: edge_lpa(s.right, dpr),
+        bottom: edge_lpa(s.bottom, dpr),
+        left: edge_lpa(s.left, dpr),
     };
 
     let map_ov = |v: u8| match v {
@@ -433,7 +462,7 @@ mod tests {
         s.margin_bottom = Dim::Auto;
         s.margin_left = Dim::Auto;
         s.margin_right = Dim::Auto;
-        let ts = to_taffy_style(&s, None, false, true, 390.0, 844.0);
+        let ts = to_taffy_style(&s, None, false, true, 390.0, 844.0, 1.0);
         assert_eq!(ts.position, Position::Viewport);
         assert_eq!(ts.size.width, Dimension::fit_content());
         assert_eq!(ts.size.height, Dimension::fit_content());
@@ -443,7 +472,7 @@ mod tests {
         s.margin_bottom = Dim::Point(0.0);
         s.margin_left = Dim::Point(0.0);
         s.margin_right = Dim::Point(0.0);
-        let full = to_taffy_style(&s, None, false, true, 390.0, 844.0);
+        let full = to_taffy_style(&s, None, false, true, 390.0, 844.0, 1.0);
         assert_eq!(full.size.width, Dimension::auto());
         assert_eq!(full.size.height, Dimension::auto());
 
@@ -451,7 +480,7 @@ mod tests {
         let mut spec = StyleSpecified::default();
         spec.set(crate::style_keys::StyleKey::Flex, 2.0, crate::style_keys::UNIT_POINT);
         let flex_s = StyleComputed::resolve(Tag::View, &spec, InheritedStyle::default(), 390.0, 844.0, 16.0);
-        let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0);
+        let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0, 1.0);
         assert_eq!(fts.flex_grow, 2.0);
         assert_eq!(fts.flex_shrink, 1.0);
         assert_eq!(fts.flex_basis, Dimension::length(0.0));
@@ -460,8 +489,98 @@ mod tests {
         let mut ring_s = default_computed();
         ring_s.border_width_top = 2.0;
         ring_s.border_is_ring = true;
-        let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0);
+        let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0, 1.0);
         assert_eq!(rts.border, Rect::zero());
+    }
+
+    #[test]
+    fn chromium_probed_box_edges_quantize_at_1_over_64_dpr() {
+        // Measured in Playwright Chromium (`--force-device-scale-factor={1,2,3}`) across
+        // margin, padding, gap, position:absolute inset, and position:relative inset:
+        // (px, units_at_dpr1, units_at_dpr2, units_at_dpr3) where quantized = units / (64 * dpr).
+        const CASES: &[(f32, i32, i32, i32)] = &[
+            (2.4, 153, 307, 460), // 0.15rem
+            (1.3, 83, 166, 249),
+            (3.7, 236, 473, 710),
+            (0.5, 32, 64, 96),
+            (10.125, 648, 1296, 1944),
+            (0.7, 44, 89, 134),
+            (0.1, 6, 12, 19),
+            (0.01, 0, 1, 1),
+            (0.333, 21, 42, 63),
+            (5.25, 336, 672, 1008),
+            (7.89, 504, 1009, 1514),
+            (12.345, 790, 1580, 2370),
+            (1.5, 96, 192, 288),
+            (1.999, 127, 255, 383),
+            (0.0078125, 0, 1, 1),
+            (0.015625, 1, 2, 3),
+            (0.0234375, 1, 3, 4),
+            // Negative fractional values truncate toward zero (not floor).
+            (-2.4, -153, -307, -460),
+            (-1.3, -83, -166, -249),
+            (-3.7, -236, -473, -710),
+            (-0.5, -32, -64, -96),
+            (-10.125, -648, -1296, -1944),
+            (-0.7, -44, -89, -134),
+            (-0.1, -6, -12, -19),
+            (-0.01, 0, -1, -1),
+            (-0.333, -21, -42, -63),
+            (-5.25, -336, -672, -1008),
+            (-7.89, -504, -1009, -1514),
+            (-12.345, -790, -1580, -2370),
+            (-1.5, -96, -192, -288),
+            (-1.999, -127, -255, -383),
+            (-0.0078125, 0, -1, -1),
+            (-0.015625, -1, -2, -3),
+            (-0.0234375, -1, -3, -4),
+        ];
+
+        for &(px, u1, u2, u3) in CASES {
+            for (dpr, expected_units) in [(1.0f32, u1), (2.0f32, u2), (3.0f32, u3)] {
+                let scale_unit = f64::from(dpr) * 64.0;
+                let expected = (f64::from(expected_units) / scale_unit) as f32;
+                let got = quantize_layout_unit(px, dpr);
+                assert_eq!(got, expected, "quantize_layout_unit({px}, {dpr})");
+                if expected == 0.0 {
+                    assert!(got.is_sign_positive(), "zero must normalize -0.0 to +0.0");
+                }
+
+                // Verify all four box edges route through the shared 1/(64*dpr) helper.
+                let mut s = default_computed();
+                s.margin_top = Dim::Point(px);
+                s.margin_left = Dim::Calc(px, 0.0);
+                s.top = Dim::Point(px);
+                s.left = Dim::Point(px);
+                if px >= 0.0 {
+                    s.padding_top = Dim::Point(px);
+                    s.padding_left = Dim::Calc(px, 0.0);
+                    s.gap = Some(px);
+                }
+                let ts = to_taffy_style(&s, None, false, false, 390.0, 844.0, dpr);
+                assert_eq!(ts.margin.top, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.margin.left, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.inset.top, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.inset.left, LengthPercentageAuto::length(expected));
+                if px >= 0.0 {
+                    assert_eq!(ts.padding.top, LengthPercentage::length(expected));
+                    assert_eq!(ts.padding.left, LengthPercentage::length(expected));
+                    assert_eq!(ts.gap.width, LengthPercentage::length(expected));
+                    assert_eq!(ts.gap.height, LengthPercentage::length(expected));
+                    let root_ts = to_taffy_style(&s, None, true, false, 390.0, 844.0, dpr);
+                    assert_eq!(root_ts.padding.top, LengthPercentage::length(expected));
+                }
+            }
+        }
+        // Percentages stay symbolic for Taffy resolution against containing block size.
+        let mut pct_s = default_computed();
+        pct_s.margin_left = Dim::Percent(10.0);
+        pct_s.padding_left = Dim::Percent(5.0);
+        pct_s.left = Dim::Percent(25.0);
+        let pts = to_taffy_style(&pct_s, None, false, false, 390.0, 844.0, 3.0);
+        assert_eq!(pts.margin.left, LengthPercentageAuto::percent(0.1));
+        assert_eq!(pts.padding.left, LengthPercentage::percent(0.05));
+        assert_eq!(pts.inset.left, LengthPercentageAuto::percent(0.25));
     }
 
     #[test]
