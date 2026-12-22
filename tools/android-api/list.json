@@ -8,18 +8,11 @@
   "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/HomeActivity.kt": {
     "android.view.HapticFeedbackConstants#CONFIRM": 1
   },
-  "examples/android-brownfield/app/src/main/res/values/themes.xml": {
-    "@android:style/Theme.DeviceDefault.DayNight": 1
-  },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostModules.kt": {
     "android.os.VibrationEffect#EFFECT_CLICK": 1,
     "android.os.VibrationEffect#EFFECT_DOUBLE_CLICK": 1,
     "android.os.VibrationEffect#EFFECT_TICK": 1,
     "android.os.VibrationEffect#createPredefined": 3
-  },
-  "packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml": {
-    "@android:style/Theme.DeviceDefault.DayNight": 1,
-    "android:enforceNavigationBarContrast": 1
   },
   "registry/modules/biometrics/Biometrics.kt": {
     "android.hardware.biometrics.BiometricManager": 1,

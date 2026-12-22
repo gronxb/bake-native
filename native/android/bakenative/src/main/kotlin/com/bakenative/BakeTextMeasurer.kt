@@ -34,8 +34,13 @@ internal class BakeTextMeasurer(
         maxLines: Int,
         maxWidthDp: Float,
     ): Long {
-        val face = BakeTypefaceCache.getForText(text, weight)
-        return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp)
+        val resolved = if (Build.VERSION.SDK_INT < 29) {
+            BakeFontRegistry.resolveWithFallback(emptyList(), weight, false, FONT_SYNTHESIS_ALL, text)
+        } else {
+            null
+        }
+        val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight)
+        return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp, runs = resolved?.runs)
     }
 
     /**
@@ -144,7 +149,7 @@ internal class BakeTextMeasurer(
     fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
     ): FloatArray {
-        val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
+        val resolved = resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
         val chars = text.toCharArray()
         val widths = FloatArray(chars.size)
         paint.textSize = size * density
@@ -167,6 +172,13 @@ internal class BakeTextMeasurer(
         return widths
     }
 
+    private fun resolve(families: List<String>, weight: Int, italic: Boolean, fontSynthesis: Int, text: String) =
+        if (Build.VERSION.SDK_INT < 29) {
+            BakeFontRegistry.resolveWithFallback(families, weight, italic, fontSynthesis, text)
+        } else {
+            BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
+        }
+
     fun measureStyled(
         fontFamilyCsv: String,
         text: String,
@@ -182,7 +194,7 @@ internal class BakeTextMeasurer(
         // A named stack ending in the default face still needs a measured width.
         // Canvas has no mutable host fallback when the styled query declines.
         if (families.isEmpty() && fontVariantNumeric == 0) return 0L
-        val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
+        val resolved = resolve(families, weight, italic, fontSynthesis, text)
         val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         return measureFace(
             text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs?.takeIf { it.size > 1 },

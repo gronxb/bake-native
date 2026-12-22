@@ -13,6 +13,7 @@ import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
 import android.text.style.TypefaceSpan
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
 
 internal const val FONT_SYNTHESIS_WEIGHT = 1
@@ -34,6 +35,9 @@ internal data class BakeFontFaceRule(
     val assets: AssetManager?,
     val isVariable: Boolean,
 ) {
+    /** Names the font file in the caches. */
+    val sourceId: String? get() = file?.path ?: assetPath
+
     fun coversCodePoint(cp: Int): Boolean {
         if (unicodeRanges.isEmpty()) return true
         for (r in unicodeRanges) {
@@ -187,6 +191,7 @@ internal object BakeFontRegistry {
         BakeTextLines.fontsChanged()
         for (r in rules) {
             manifestRules.add(r)
+            if (Build.VERSION.SDK_INT < 29) offerFontFile(r)
             rulesByFamily.getOrPut(r.familyLower) { ArrayList() }.add(r)
         }
     }
@@ -251,6 +256,24 @@ internal object BakeFontRegistry {
             }
         }
         return null
+    }
+
+    /**
+     * [resolve] for drawing and measuring below Android 10: also when no rule matches, and with the
+     * registered script fonts as runs. The typeface stays the primary one, which gives the line its
+     * height. An empty run of it keeps a text that is all in one other font a text with several runs.
+     */
+    fun resolveWithFallback(
+        families: List<String>, weight: Int, italic: Boolean, fontSynthesis: Int, text: String,
+    ): BakeResolvedFont? {
+        val resolved = resolve(families, weight, italic, fontSynthesis, text)
+        if (text.isEmpty()) return resolved
+        val primary = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic, fontSynthesis)
+        val runs = resolved?.runs ?: listOf(BakeFontRun(0, text.length, primary))
+        val split = BakeTypefaceCache.splitForFallback(text, runs, weight.coerceIn(100, 900), italic)
+        if (split === runs) return resolved
+        val family = resolved?.family ?: BakeTypefaceCache.currentDefaultFamily()
+        return BakeResolvedFont(family, primary, if (split.size > 1) split else listOf(BakeFontRun(0, 0, primary)) + split)
     }
 
     private fun resolveGenericTypeface(
@@ -406,8 +429,9 @@ internal object BakeFontRegistry {
         }
 
         if (base == null) return null
+        if (Build.VERSION.SDK_INT < 29) BakeScriptFallback.remember(base, checkNotNull(rule.sourceId))
         if (!fakeBold && !fakeItalic) return base
-        return if (Build.VERSION.SDK_INT >= 28) {
+        val styled = if (Build.VERSION.SDK_INT >= 28) {
             Typeface.create(base, if (fakeBold) 700 else targetWeight.coerceIn(100, 900), fakeItalic)
         } else {
             val style = when {
@@ -416,6 +440,19 @@ internal object BakeFontRegistry {
                 else -> Typeface.ITALIC
             }
             Typeface.create(base, style)
+        }
+        if (Build.VERSION.SDK_INT < 29) BakeScriptFallback.remember(styled, checkNotNull(rule.sourceId))
+        return styled
+    }
+
+    private fun offerFontFile(rule: BakeFontFaceRule) {
+        val id = rule.sourceId ?: return
+        BakeFontFiles.offer(id) {
+            if (rule.file != null) {
+                BakeScriptFallback.mapFile(rule.file)
+            } else {
+                ByteBuffer.wrap(checkNotNull(rule.assets).open(id).use { it.readBytes() })
+            }
         }
     }
 

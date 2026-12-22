@@ -74,7 +74,9 @@ class BrownfieldApp : Application() {
             bakenative.app.enrichedmarkdown.EnrichedMarkdownView(ctx)
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
+            override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) = keepClearOfBars(activity)
+
+            private fun keepClearOfBars(activity: Activity) {
                 if (activity is ExampleActivity) return
                 val content = activity.findViewById<android.view.View>(android.R.id.content) ?: return
                 content.setOnApplyWindowInsetsListener { v, insets ->
@@ -104,7 +106,10 @@ class BrownfieldApp : Application() {
                 content.requestApplyInsets()
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityStarted(activity: Activity) {
+                // Android 9 has no onActivityPostCreated. The content view is there from onStart too.
+                if (Build.VERSION.SDK_INT < 29) keepClearOfBars(activity)
+            }
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {}

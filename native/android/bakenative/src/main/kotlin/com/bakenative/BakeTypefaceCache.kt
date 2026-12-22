@@ -16,6 +16,8 @@ internal object BakeTypefaceCache {
     private val bundledFamilyTypefaces = LinkedHashMap<String, Typeface>()
     private val puaGlyphCache = HashMap<Int, Typeface?>()
     private val glyphProbePaint = Paint()
+    // Android 9 only: a typeface cannot hold several of our files there.
+    private val scriptFallback = BakeScriptFallback()
     @Volatile
     private var defaultFamily: String? = null
     @Volatile
@@ -31,6 +33,7 @@ internal object BakeTypefaceCache {
         val list = registeredFiles.getOrPut(family) { ArrayList() }
         if (list.none { it.absolutePath == file.absolutePath }) {
             list.add(file)
+            if (Build.VERSION.SDK_INT < 29) scriptFallback.register(file)
         }
         val tf = runCatching { Typeface.createFromFile(file) }.getOrNull()
         if (tf != null) {
@@ -135,6 +138,20 @@ internal object BakeTypefaceCache {
             }
         }
         customBaseTypeface = runCatching { Typeface.createFromFile(primaryFiles.first()) }.getOrNull()
+        if (Build.VERSION.SDK_INT < 29) {
+            customHasBoldFace = scriptFallback.hasBold(primaryFiles)
+            customHasItalicFace = scriptFallback.hasItalic(primaryFiles)
+        }
+    }
+
+    /**
+     * Below Android 10: [runs] with the registered fonts of other families where the run's font lacks a
+     * character. From Android 10 [addFallbackFamiliesTo] puts those fonts into the typeface.
+     */
+    @Synchronized
+    fun splitForFallback(text: String, runs: List<BakeFontRun>, weight: Int, italic: Boolean): List<BakeFontRun> {
+        val families = registeredFiles.filterKeys { it != defaultFamily }.values.filter { it.isNotEmpty() }
+        return scriptFallback.split(text, runs, families, weight, italic)
     }
 
     @Synchronized
@@ -173,7 +190,11 @@ internal object BakeTypefaceCache {
         )
         if (custom != null) {
             return cache.getOrPut(resolved.cacheKey) {
-                if ((resolved.effectiveWeight != 400 || resolved.effectiveItalic) && Build.VERSION.SDK_INT >= 28) {
+                val files = if (Build.VERSION.SDK_INT < 29) defaultFamily?.let { registeredFiles[it] } else null
+                val closest = files?.let { scriptFallback.typeface(it, resolved.effectiveWeight, resolved.effectiveItalic) }
+                if (closest != null) {
+                    closest
+                } else if ((resolved.effectiveWeight != 400 || resolved.effectiveItalic) && Build.VERSION.SDK_INT >= 28) {
                     Typeface.create(custom, resolved.effectiveWeight, resolved.effectiveItalic)
                 } else {
                     custom

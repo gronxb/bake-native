@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Day/night window background (no flash of the wrong color before the first frame). -->
-    <style name="Theme.App" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Theme.App" parent="@style/Theme.App.Base">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
-        <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 </resources>

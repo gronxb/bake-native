@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- The platform action bar is the navigation bar of every screen (title, up). -->
-    <style name="Theme.Brownfield" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Theme.Brownfield" parent="@style/Theme.Brownfield.Base">
         <item name="android:windowActionBar">true</item>
     </style>
     <!-- The zoom between gallery screens is set in code (BakeNativeScreen.zoomTransitions). -->

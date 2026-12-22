@@ -1,11 +1,13 @@
 package com.bakenative.batch
 
 import android.graphics.Paint
+import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
+import android.text.style.TypefaceSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
 import com.bakenative.BakeText
@@ -38,6 +40,18 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
         if (run.text.isEmpty()) continue
         val end = start + run.text.length
         styled.setSpan(RunSpan(run, density), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (Build.VERSION.SDK_INT < 29) {
+            val font = BakeFontRegistry.resolveWithFallback(
+                parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, FONT_SYNTHESIS_ALL, run.text,
+            )
+            // Later spans win: only the parts in another font change.
+            font?.runs?.forEach { part ->
+                if (part.end > part.start) {
+                    val span = TypefaceSpan(part.typeface)
+                    styled.setSpan(span, start + part.start, start + part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+        }
         start = end
     }
     styled.setSpan(RunHeights, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)

@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Build
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
@@ -227,7 +228,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private fun refreshResolvedFont() {
         fontGeneration = BakeTextLines.fontGeneration
         val w = if (lastWeight > 0) lastWeight else 400
-        val resolved = if (fontFamilies.isNotEmpty()) {
+        val resolved = if (Build.VERSION.SDK_INT < 29) {
+            BakeFontRegistry.resolveWithFallback(fontFamilies, w, lastItalic, fontSynthesis, textValue)
+        } else if (fontFamilies.isNotEmpty()) {
             BakeFontRegistry.resolve(fontFamilies, w, lastItalic, fontSynthesis, textValue)
         } else {
             null
