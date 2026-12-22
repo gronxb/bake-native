@@ -25,33 +25,50 @@ fn row(count: usize) -> (Box<Doc<MockHostConfig>>, Vec<*mut Node>) {
     (doc, children)
 }
 
+/// Test only, for #477, never merge. One call takes too little time to compare two builds, so a sample
+/// is one call in each of many equal documents, timed as one interval.
 fn measure_siblings(count: usize, source: usize, selector: &str) {
-    let (mut doc, nodes) = row(count);
-    let affected = if source == 0 {
-        &nodes[1..]
-    } else {
-        &nodes[..source]
-    };
+    let documents = 32 * 1024 / count;
+    let affected = if source == 0 { 1..count } else { 0..source };
+    let mut docs: Vec<_> = (0..documents).map(|_| row(count)).collect();
     unsafe {
-        doc.load_stylesheet(&format!("{selector} {{ opacity: 0.5 }}"));
-        for &node in &nodes {
-            doc.set_class_list(node, "item");
+        for (doc, nodes) in &mut docs {
+            doc.load_stylesheet(&format!("{selector} {{ opacity: 0.5 }}"));
+            for &node in nodes.iter() {
+                doc.set_class_list(node, "item");
+            }
+            doc.commit(390.0, 844.0);
         }
-        doc.commit(390.0, 844.0);
         let mut active = false;
-        median(&format!("invalidate {selector} across {count} children"), || {
+        let mut sample = || {
             active = !active;
-            doc.set_class_list(nodes[source], if active { "active" } else { "" });
+            for (doc, nodes) in &mut docs {
+                doc.set_class_list(nodes[source], if active { "active" } else { "" });
+            }
             // Exclude the CSS cascade, layout and output checks from invalidation time.
             let start = Instant::now();
-            doc.invalidate_selectors();
+            for (doc, _) in &mut docs {
+                doc.invalidate_selectors();
+            }
             let elapsed = start.elapsed();
-            assert!(affected.iter().all(|&n| (*n).dirty & DIRTY_STYLE != 0));
-            doc.commit(390.0, 844.0);
             let opacity = if active { 0.5 } else { 1.0 };
-            assert!(affected.iter().all(|&n| (*n).computed.opacity == opacity));
+            for (doc, nodes) in &mut docs {
+                let affected = &nodes[affected.clone()];
+                assert!(affected.iter().all(|&n| (*n).dirty & DIRTY_STYLE != 0));
+                doc.commit(390.0, 844.0);
+                assert!(affected.iter().all(|&n| (*n).computed.opacity == opacity));
+            }
             elapsed
-        });
+        };
+        sample(); // warm up
+        let mut samples: [_; 31] = std::array::from_fn(|_| sample());
+        samples.sort_unstable();
+        // `paired.mjs` reads the first value. The second one must be at least 100 µs.
+        eprintln!(
+            "invalidate {selector} across {count} children: median {}ns/op, sample {}us, {documents} calls",
+            samples[15].as_nanos() as f64 / documents as f64,
+            samples[15].as_nanos() as f64 / 1000.0,
+        );
     }
 }
 
