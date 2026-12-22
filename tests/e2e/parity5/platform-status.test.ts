@@ -3,13 +3,13 @@
 // and indicators with its own timing, so the same screen captured twice can differ there (iPhone
 // Duo's side rail in dark mode). Anything else in the region still has to match.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { PNG } from 'pngjs';
 import { comparePixels } from '../../parity/lib/compare.ts';
-import { BASELINE_TOL, statusBarMasks } from './platform.ts';
+import { BASELINE_TOL, platformChecks, statusBarMasks } from './platform.ts';
 
 // iPhone Duo as parity5 dumps it: a 2 pt status bar frame, the page ending at x 382, the side
 // rail's back button platter at y 174.
@@ -116,6 +116,72 @@ test('a status bar that changed between captures passes; a change on the page st
       'a page change still fails',
     );
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missing per-device platform baseline fails closed unless PARITY5_UPDATE_BASELINES=1', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'platform-baseline-'));
+  const prev = process.env.PARITY5_UPDATE_BASELINES;
+  try {
+    const w = 80;
+    const h = 60;
+    const writeSolid = (name: string, rgb: [number, number, number]) => {
+      const img = new PNG({ width: w, height: h });
+      for (let i = 0; i < img.data.length; i += 4) {
+        img.data[i] = rgb[0];
+        img.data[i + 1] = rgb[1];
+        img.data[i + 2] = rgb[2];
+        img.data[i + 3] = 255;
+      }
+      const p = join(dir, name);
+      writeFileSync(p, PNG.sync.write(img));
+      return p;
+    };
+    const screenA = writeSolid('screen-a.png', [32, 48, 80]);
+    const screenB = writeSolid('screen-b.png', [200, 40, 40]);
+    const baselinesDir = join(dir, 'baselines');
+    const expectedBase = join(baselinesDir, 'mac-Test-Mac', 'swift-ui-light-phone.png');
+    const common = {
+      platform: 'mac',
+      device: 'Test Mac',
+      variant: 'swift-ui',
+      cell: 'swift-ui-light-phone',
+      dump: { window: [w, h], viewportInWindow: [0, 0, w, h] },
+      dir,
+      baselinesDir,
+    };
+
+    delete process.env.PARITY5_UPDATE_BASELINES;
+    const missing = platformChecks({ ...common, screen: screenA });
+    assert.equal(missing.baseline?.status, 'missing');
+    assert.equal(existsSync(expectedBase), false, 'must not silently auto-record a missing baseline');
+    assert.ok(missing.failures.some((f: string) => f.includes('missing baseline')));
+    assert.ok(missing.checks.some((c: { pass: boolean | null }) => c.pass === false));
+
+    process.env.PARITY5_UPDATE_BASELINES = '0';
+    const disabled = platformChecks({ ...common, screen: screenA });
+    assert.equal(disabled.baseline?.status, 'missing');
+    assert.equal(existsSync(expectedBase), false, 'PARITY5_UPDATE_BASELINES=0 must still fail closed');
+    assert.ok(disabled.failures.length > 0);
+
+    process.env.PARITY5_UPDATE_BASELINES = '1';
+    const recorded = platformChecks({ ...common, screen: screenA });
+    assert.equal(recorded.baseline?.status, 'recorded');
+    assert.equal(recorded.failures.length, 0);
+    assert.equal(existsSync(expectedBase), true);
+
+    delete process.env.PARITY5_UPDATE_BASELINES;
+    const matched = platformChecks({ ...common, screen: screenA });
+    assert.equal(matched.baseline?.status, 'match');
+    assert.equal(matched.failures.length, 0);
+
+    const changed = platformChecks({ ...common, screen: screenB });
+    assert.equal(changed.baseline?.status, 'changed');
+    assert.ok(changed.failures.length > 0);
+  } finally {
+    if (prev === undefined) delete process.env.PARITY5_UPDATE_BASELINES;
+    else process.env.PARITY5_UPDATE_BASELINES = prev;
     rmSync(dir, { recursive: true, force: true });
   }
 });

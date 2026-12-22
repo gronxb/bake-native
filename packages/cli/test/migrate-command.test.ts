@@ -83,3 +83,19 @@ test('keeps the external card and button styles in a single-screen Octane app', 
   migrateCommand('app', true);
   expect(write).not.toHaveBeenCalled();
 });
+
+test('resolves imported Tailwind Preflight CSS and preserves flex-row without editing the stylesheet', () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const css = join('app', 'index.css');
+  const appFile = join('app', 'App.tsx');
+  files.set(css, '@import "tailwindcss";\n');
+  files.set(
+    appFile,
+    'import \'./index.css\';\nexport const App = () => <div className="flex items-center"><h1>Title</h1></div>;',
+  );
+  migrateCommand('app', true);
+  expect(files.get(css)).toBe('@import "tailwindcss";\n');
+  expect(files.get(appFile)).toBe(
+    'import \'./index.css\';\nexport const App = () => <view className="flex flex-row items-center"><text accessibilityRole="heading" aria-level={1}>Title</text></view>;',
+  );
+});

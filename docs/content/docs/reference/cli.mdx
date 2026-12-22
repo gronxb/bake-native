@@ -133,19 +133,27 @@ npx bake migrate-primitives --root .
 npx bake migrate-primitives --root . --write
 ```
 
-The command converts HTML and imported React or Octane primitives to lowercase tags.
-For example, both `<div>` and an imported `<View>` become `<view>`.
+Converts HTML tags, React Native `View` imports and BakeNative primitives to lowercase tags.
+Because `<view>` and `<pressable>` default to a column, it adds only missing differing defaults.
 
-| Source | Result |
-|---|---|
-| `div`, `section`, `main` | `<view>` |
-| `h1`–`h6`, `p`, inline `span` inside text | `<text>` |
-| `img`, `button` | `<image>`, `<pressable>` |
-| Text `input`, `textarea` | `<input>`, `<input multiline>` |
-| `text` inside `svg` | `<svg-text>` |
+| Source | Target | Defaults added when missing |
+| --- | --- | --- |
+| `div`, `section`, `main`, `header`, `footer`, `nav`, `aside`, `article` | `<view>` | Row direction (`flex-row` or `flexDirection: 'row'`) when `flex` is set; none otherwise. |
+| Block tags and standalone `span` with `inline-flex` | `<view>` | Row direction plus content-fit width (`w-fit` / `self-start`, or inline `width: 'fit-content'` / `alignSelf: 'flex-start'`) when the parent would stretch or blockify it. |
+| `button` | `<pressable>` | Centered content (or row direction when flex), content-fit width when needed, and padding, border and background without a reset. |
+| `h1`–`h6`, `p` | `<text>` | `h1`–`h6`: browser font size, bold weight and vertical margins; `p`: vertical margins (without a reset). |
+| `View` from `react-native` | `<view>` | `flexShrink: 0`, `minWidth: 0`, `minHeight: 0`, `position: 'relative'`, `alignContent: 'flex-start'`. |
+| `View` from `@bake-native/react` or `@bake-native/octane` | `<view>` | None; both share `<view>` defaults. |
+| `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
+| `<input type="text">`, `textarea` | `<input>`, `<input multiline>` | `box-content` or `boxSizing: 'content-box'` without a reset (bare `<input>` stays untouched). |
 
-It preserves generic lists such as `<List<Item>>`, imports still used as values and browser-only `.web.*` files.
-Review the `file:line` messages for cases that need a decision, such as links or submit buttons.
+It resolves inline styles, Tailwind, `<style>` blocks and stylesheets first.
+With Tailwind Preflight or a base reset, heading and button defaults stay omitted.
+Tags with an explicit axis (`flex-col`) keep their direction declaration untouched when converted.
+
+Elements convert only when every matching rule is understood, never beating CSS with inline styles.
+Spread props, dynamic class or layout style props, conditional/complex CSS (`@media`, `@supports`, `!important`, `@apply`), unknown Tailwind tokens, links and submit buttons stay reported.
+It preserves generic lists (`<List<Item>>`), value imports and `.web.*` files.
 
 ## Build bundles [#options]
 

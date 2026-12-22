@@ -7,14 +7,13 @@ export function intrinsicComponent(opening: any): string | undefined {
   return primitiveName(opening.name.name);
 }
 
+export function isClassPropName(name: string): boolean {
+  return name === 'class' || name === 'className' || name.endsWith('Class') || name.endsWith('ClassName');
+}
+
 // Generate fresh bindings once per component. An alias must never refer to a local
 // component called Text, View, etc. Keep line numbers intact for AOT diagnostics.
-export function aliasEdits(
-  aliases: PrimitiveUse[],
-  code: string,
-  program: any,
-  scopedElements: any[] = [],
-): Edit[] {
+export function aliasEdits(aliases: PrimitiveUse[], code: string, program: any, scopedElements: any[] = []): Edit[] {
   const edits: Edit[] = [];
   const imports = new Map<string, string>();
   let normalize = '';
@@ -25,28 +24,35 @@ export function aliasEdits(
     }
     return normalize;
   };
-  const scopeClass = (element: any) => {
-    // Let Octane resolve style() in the final source. The hashes depend on the
-    // positions of the style blocks after our imports and tag edits.
-    const opening = element.openingElement.name;
-    const attrs = element.openingElement.attributes;
-    const attr = attrs.find((a: any) => a.name?.name === 'class' || a.name?.name === 'className');
-    if (!attr) {
-      if (!attrs.some((a: any) => a.type === 'JSXSpreadAttribute'))
-        edits.push([opening.end, opening.end, ' class={style("")}']);
-      return;
-    }
+  const wrapClassAttr = (attr: any) => {
     const value = attr.value;
-    if (value?.type === 'Literal') {
+    if (value?.type === 'Literal' && typeof value.value === 'string') {
       const lines = code.slice(value.start, value.end).split('\n').length - 1;
       edits.push([value.start, value.end, '{style(' + JSON.stringify(value.value) + '\n'.repeat(lines) + ')}']);
     } else if (value?.type === 'JSXExpressionContainer') {
       const expr = value.expression;
+      if (!expr || expr.type === 'JSXEmptyExpression') return;
       if (expr.type === 'CallExpression' && expr.callee.name === 'style') return;
       // Normalize nullable values, arrays and objects before style() concatenates the scope.
       const helper = getNormalize();
       edits.push([value.start + 1, value.start + 1, 'style(' + helper + '((']);
       edits.push([value.end - 1, value.end - 1, ')))']);
+    }
+  };
+  const scopeClass = (element: any) => {
+    // Let Octane resolve style() in the final source. The hashes depend on the
+    // positions of the style blocks after our imports and tag edits.
+    const opening = element.openingElement.name;
+    const attrs = element.openingElement.attributes;
+    let hasPrimaryClass = false;
+    for (const attr of attrs) {
+      if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier') continue;
+      const name = attr.name.name;
+      if (name === 'class' || name === 'className') hasPrimaryClass = true;
+      if (isClassPropName(name)) wrapClassAttr(attr);
+    }
+    if (!hasPrimaryClass && !attrs.some((a: any) => a.type === 'JSXSpreadAttribute')) {
+      edits.push([opening.end, opening.end, ' class={style("")}']);
     }
   };
   for (const { element, component, hostTag, scoped } of aliases) {

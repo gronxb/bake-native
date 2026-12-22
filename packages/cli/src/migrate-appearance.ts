@@ -1,4 +1,5 @@
 import { parseSync } from '@bake-native/compiler';
+import { migrationDefaults } from './migrate-defaults.ts';
 
 type Edit = { start: number; end: number; text: string };
 type Match = { tag: string; content: boolean; primary: boolean };
@@ -50,6 +51,13 @@ export function scopedRules(render: any): Rule[] {
   return (render?.children ?? []).flatMap((node: any) =>
     node.type === 'JSXStyleElement' ? rulesOf(node, node.openingElement.end) : [],
   );
+}
+
+export function scopedCss(render: any): string {
+  return (render?.children ?? [])
+    .filter((node: any) => node.type === 'JSXStyleElement' && typeof node.css === 'string')
+    .map((node: any) => node.css)
+    .join('\n');
 }
 
 function elements(node: any) {
@@ -138,6 +146,57 @@ export class Appearance {
     }
   }
 
+  isParagraphReset(node: any): boolean {
+    const names = classNames(node);
+    if (names.some((name) => this.resetParagraphs.has(name))) return true;
+    return this.rules.some(
+      (rule) =>
+        rule.selector.split(/\s*,\s*/).includes('p') && /(?:^|;)\s*margin\s*:\s*0\s*(?:;|$)/.test(rule.declarations),
+    );
+  }
+
+  coveredFor(node: any, tag: string): Set<string> {
+    const covered = new Set<string>();
+    const names = classNames(node);
+    if (!names.length || !this.rules.length) return covered;
+    const ownsRule = this.rules.some((rule) => {
+      const selectors = rule.selector.split(/\s*,\s*/);
+      return (
+        selectors.some((sel) => names.includes(sel)) && selectors.every((sel) => this.classes.get(sel)?.tag === tag)
+      );
+    });
+    if (!ownsRule) return covered;
+    covered.add('flexDirection');
+    if (tag === 'button') {
+      for (const key of [
+        'fontSize',
+        'paddingTop',
+        'paddingBottom',
+        'paddingLeft',
+        'paddingRight',
+        'borderWidth',
+        'borderStyle',
+        'borderColor',
+        'borderRadius',
+        'backgroundColor',
+        'textAlign',
+        'alignItems',
+        'justifyContent',
+        'alignSelf',
+        'width',
+      ]) {
+        covered.add(key);
+      }
+    } else if (/^h[1-6]$/.test(tag)) {
+      covered.add('fontWeight').add('fontSize').add('marginTop').add('marginBottom');
+    } else if (tag === 'p') {
+      covered.add('marginTop').add('marginBottom');
+    } else if (tag === 'input' || tag === 'textarea') {
+      covered.add('boxSizing');
+    }
+    return covered;
+  }
+
   edits() {
     const edits: Edit[] = [];
     const seen = new Set<string>();
@@ -190,30 +249,41 @@ function migratedDefaults({ tag, content, primary }: Match, declarations: string
   const add = (key: string, value: string) => {
     if (!has(key)) defaults.push(key + ': ' + value + ';');
   };
+  const flexMatch = /(?:^|;)\s*display\s*:\s*((?:inline-)?flex)\s*(?:;|$)/i.exec(declarations);
+  const shared = migrationDefaults(tag, {
+    preflight: reset,
+    display: flexMatch?.[1]?.toLowerCase(),
+  });
   if (tag === 'button' || tag === 'input' || tag === 'textarea') {
     if (primary) {
       if (tag === 'button') add('display', 'inline-block');
       if (!has('font')) {
-        add('font-size', '0.875em');
+        add('font-size', String(shared.fontSize ?? '0.875em'));
         add('line-height', 'normal');
       }
-      if (tag === 'button') add('text-align', 'center');
+      if (tag === 'button') add('text-align', String(shared.textAlign ?? 'center'));
       else add('color', 'inherit');
-      if (!has('background')) add('background-color', tag === 'button' ? 'rgba(127, 127, 127, 0.16)' : 'transparent');
-      if (!has('border-(width|color|style)')) add('border', '1px solid rgba(127, 127, 127, 0.32)');
-      add('border-radius', '6px');
+      if (!has('background'))
+        add(
+          'background-color',
+          tag === 'button' ? String(shared.backgroundColor ?? 'rgba(127, 127, 127, 0.16)') : 'transparent',
+        );
+      if (!has('border-(width|color|style)'))
+        add('border', '1px solid ' + String(shared.borderColor ?? 'rgba(127, 127, 127, 0.32)'));
+      add('border-radius', String(shared.borderRadius ?? 6) + 'px');
       if (!has('padding-\\w+')) add('padding', tag === 'button' ? '4px 12px' : '4px 8px');
       if (tag !== 'button') add('margin', '0');
     }
   } else if (/^h[1-6]$/.test(tag)) {
-    if (primary && !has('font')) add('font-weight', 'bold');
+    if (primary && !has('font')) {
+      if (shared.fontWeight) add('font-weight', String(shared.fontWeight));
+    }
   } else if (tag === 'p') {
-    if (primary && !reset && !has('margin[-\\w]*')) add('margin', '1em 0');
+    if (primary && !reset && !has('margin[-\\w]*') && shared.marginTop) add('margin', shared.marginTop + ' 0');
   } else {
     if (primary && content) add('display', 'block');
     if (!sizing && has('width|height') && has('border|border-width|padding')) add('box-sizing', 'content-box');
   }
-  if (/(?:^|;)\s*display\s*:\s*(?:inline-)?flex\s*(?:;|$)/i.test(declarations) && !has('flex-flow'))
-    add('flex-direction', 'row');
+  if (shared.flexDirection && !has('flex-flow')) add('flex-direction', String(shared.flexDirection));
   return defaults.join(' ');
 }

@@ -1,9 +1,11 @@
+import { RN_VIEW_COMPAT_DEFAULTS } from '@bake-native/core/host';
+
 // Pure, renderer-independent inputs. The caller resolves selectors, utilities and
 // inline styles in the source cascade before asking which defaults to preserve.
-type Declarations = Record<string, string | number>;
-type Primitive = 'view' | 'scroll-view' | 'pressable' | 'text' | 'input';
+export type Declarations = Record<string, string | number>;
+export type Primitive = 'view' | 'scroll-view' | 'pressable' | 'text' | 'input';
 
-interface MigrationContext {
+export interface MigrationContext {
   /** Use only for a real Preflight reset, not for a utilities-only stylesheet. */
   preflight?: boolean;
   display?: string;
@@ -63,12 +65,13 @@ const buttonBox = {
   paddingLeft: 12,
   paddingRight: 12,
   borderWidth: 1,
+  borderStyle: 'solid',
   borderColor: 'rgba(127, 127, 127, 0.32)',
   borderRadius: 6,
   backgroundColor: 'rgba(127, 127, 127, 0.16)',
 };
 
-interface Source {
+export interface Source {
   target: Primitive;
   defaults?: Declarations;
   reset?: Declarations;
@@ -91,6 +94,7 @@ export const migrationSources: Readonly<Record<string, Source>> = {
   ul: view,
   ol: view,
   li: view,
+  label: view,
   span: { target: 'text', defaults: text, flex: htmlFlex },
   p: { target: 'text', defaults: { ...text, marginTop: '1em', marginBottom: '1em' }, reset: text, flex: htmlFlex },
   h1: heading('2em', '0.67em'),
@@ -110,7 +114,7 @@ export const migrationSources: Readonly<Record<string, Source>> = {
   textarea: { target: 'input', defaults: { boxSizing: 'content-box' }, reset: { boxSizing: 'border-box' } },
   'react-native:View': {
     target: 'view',
-    defaults: { flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' },
+    defaults: { ...RN_VIEW_COMPAT_DEFAULTS },
   },
 };
 
@@ -125,7 +129,7 @@ function explicitProperties(authored: Iterable<string>) {
     if (key === 'flexFlow') keys.add('flexDirection');
     if (key === 'font') keys.add('fontSize').add('fontWeight');
     if (key === 'background') keys.add('backgroundColor');
-    if (key === 'border') keys.add('borderWidth').add('borderColor');
+    if (key === 'border') keys.add('borderWidth').add('borderColor').add('borderStyle');
     for (const prop of ['padding', 'margin']) {
       if ([prop, prop + 'Vertical', prop + 'Block'].includes(key)) keys.add(prop + 'Top').add(prop + 'Bottom');
       if ([prop, prop + 'Horizontal', prop + 'Inline'].includes(key)) keys.add(prop + 'Left').add(prop + 'Right');
@@ -135,9 +139,13 @@ function explicitProperties(authored: Iterable<string>) {
 }
 
 /** Return only missing declarations. Unknown source tags carry no inferred defaults. */
-export function migrationDefaults(tag: string, context: MigrationContext = {}): Declarations {
-  if (!Object.hasOwn(migrationSources, tag)) return {};
-  const source = migrationSources[tag];
+export function migrationDefaults(
+  tag: string,
+  context: MigrationContext = {},
+  sources: Readonly<Record<string, Source>> = migrationSources,
+): Declarations {
+  if (!Object.hasOwn(sources, tag)) return {};
+  const source = sources[tag];
   const flex = context.display === 'flex' || context.display === 'inline-flex';
   const target = context.target ?? (tag === 'span' && flex ? 'view' : source.target);
   const baseline = { ...targets[target], ...context.targetDefaults };
