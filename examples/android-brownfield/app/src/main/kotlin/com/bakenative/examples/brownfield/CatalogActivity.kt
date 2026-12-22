@@ -469,6 +469,10 @@ class CatalogActivity : ComponentActivity() {
             )
         }
         val tapNs = SystemClock.elapsedRealtimeNanos()
+        if (bundleRelDir == null && intent.getStringExtra("window") == "fitted") {
+            launchWithOptions(FittedWindowActivity.intent(this, row), tapNs)
+            return
+        }
         if (bundleRelDir == null && openName == "gallery") {
             val target = ExampleActivity.galleryIntent(this, row, "gallery")
             if (intent.getBooleanExtra(FrameProbe.EXTRA, false)) target.putExtra(FrameProbe.EXTRA, true)

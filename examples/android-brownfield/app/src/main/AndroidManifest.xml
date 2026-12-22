@@ -72,6 +72,13 @@
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustNothing" />
+        <!-- A window that ends at the system bars and shrinks for the keyboard, as many existing apps have it. -->
+        <activity
+            android:name=".FittedWindowActivity"
+            android:theme="@style/Theme.Brownfield.NativeScreen"
+            android:exported="false"
+            android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
+            android:windowSoftInputMode="adjustResize" />
         <!-- Test host for tools/android-ime-probe/window.sh. -->
         <activity
             android:name=".PlainHostActivity"
