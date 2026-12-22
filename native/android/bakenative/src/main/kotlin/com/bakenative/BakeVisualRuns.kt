@@ -14,48 +14,89 @@ internal class BakeVisualRun(val start: Int, val end: Int, val typeface: Typefac
  * or an isolate that starts on an earlier line still counts.
  */
 internal fun visualRuns(levelsOfText: BakeLevels, start: Int, end: Int, runs: List<BakeFontRun>): List<BakeVisualRun>? {
-    if (start >= end) return null
-    val bidi = levelsOfText.line(start, end)
-    if (bidi.isLeftToRight) return null
+    val levels = levelsOfText.line(start, end) ?: return null
     val parts = ArrayList<BakeVisualRun>()
-    val levels = ArrayList<Byte>()
-    for (i in 0 until bidi.runCount) {
-        val level = bidi.getRunLevel(i)
+    val partLevels = ArrayList<Byte>()
+    var from = 0
+    while (from < levels.size) {
+        var to = from + 1
+        while (to < levels.size && levels[to] == levels[from]) to++
         for (run in runs) {
-            val from = maxOf(start + bidi.getRunStart(i), run.start)
-            val to = minOf(start + bidi.getRunLimit(i), run.end)
-            if (from >= to) continue
-            parts.add(BakeVisualRun(from, to, run.typeface, level and 1 != 0))
-            levels.add(level.toByte())
+            val a = maxOf(start + from, run.start)
+            val b = minOf(start + to, run.end)
+            if (a >= b) continue
+            parts.add(BakeVisualRun(a, b, run.typeface, levels[from].toInt() and 1 != 0))
+            partLevels.add(levels[from])
         }
+        from = to
     }
     val ordered = parts.toTypedArray<Any>()
-    Bidi.reorderVisually(levels.toByteArray(), 0, ordered, 0, ordered.size)
+    Bidi.reorderVisually(partLevels.toByteArray(), 0, ordered, 0, ordered.size)
     return ordered.map { it as BakeVisualRun }
 }
 
-/** The direction levels of a text in left-to-right paragraphs. */
-internal class BakeLevels(text: String) {
-    private val starts = ArrayList<Int>()
-    private val paragraphs = ArrayList<Bidi>()
+/**
+ * Where the paragraph that starts at [start] ends, without its line break. StaticLayout breaks lines at this
+ * character only, so the order and the width of a line use the same rule.
+ */
+internal fun paragraphEnd(text: CharSequence, start: Int): Int {
+    var end = start
+    while (end < text.length && text[end] != '\n') end++
+    return end
+}
+
+/**
+ * The direction level of each character of a text in left-to-right paragraphs. The separators of Unicode, such as
+ * U+2029, end a paragraph for Bidi, but the line goes on, as in Chromium: a level for each character has an answer
+ * for every line, whatever paragraphs it covers.
+ */
+internal class BakeLevels(private val text: String) {
+    private val levels = ByteArray(text.length)
 
     init {
         var start = 0
         while (start < text.length) {
-            var end = start
-            while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+            val end = paragraphEnd(text, start)
             if (end > start) {
-                starts.add(start)
-                paragraphs.add(Bidi(text.substring(start, end), Bidi.DIRECTION_LEFT_TO_RIGHT))
+                val bidi = bidiOf(text, start, end, rtl = false)
+                for (i in start until end) levels[i] = bidi.getLevelAt(i - start).toByte()
             }
             start = end + 1
         }
     }
 
-    fun line(start: Int, end: Int): Bidi {
-        val at = starts.binarySearch(start).let { if (it >= 0) it else -it - 2 }
-        return paragraphs[at].createLineBidi(start - starts[at], end - starts[at])
+    /** The levels of the line from [start] to [end], or null when it has no right-to-left text. */
+    fun line(start: Int, end: Int): ByteArray? {
+        if (start >= end) return null
+        val line = levels.copyOfRange(start, end)
+        // Spaces at the end of a line take the direction of the paragraph (UAX #9, rule L1).
+        var at = end
+        while (at > start) {
+            val code = Character.codePointBefore(text, at)
+            if (!isSpaceForBidi(code)) break
+            at = maxOf(start, at - Character.charCount(code))
+            line.fill(0, at - start)
+        }
+        return line.takeIf { it.any { level -> level.toInt() and 1 != 0 } }
     }
+}
+
+/** A carriage return that does not break the line has no part in the order, as in Chromium: a space without width stands for it. */
+private fun bidiOf(text: CharSequence, start: Int, end: Int, rtl: Boolean): Bidi = Bidi(
+    text.substring(start, end).replace('\r', '\u200b'),
+    if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT,
+)
+
+/** White space, separators and the controls of direction, which rule L1 treats alike. */
+private fun isSpaceForBidi(code: Int): Boolean = when (Character.getDirectionality(code)) {
+    Character.DIRECTIONALITY_WHITESPACE, Character.DIRECTIONALITY_SEGMENT_SEPARATOR,
+    Character.DIRECTIONALITY_PARAGRAPH_SEPARATOR, Character.DIRECTIONALITY_BOUNDARY_NEUTRAL,
+    Character.DIRECTIONALITY_LEFT_TO_RIGHT_EMBEDDING, Character.DIRECTIONALITY_LEFT_TO_RIGHT_OVERRIDE,
+    Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING, Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE,
+    Character.DIRECTIONALITY_POP_DIRECTIONAL_FORMAT,
+    -> true
+    // The isolates, U+2066 to U+2069: Character has names for their classes only since Java 9.
+    else -> code in 0x2066..0x2069
 }
 
 /**
@@ -66,7 +107,7 @@ internal fun bidiAdvance(
     paint: TextPaint, text: CharSequence, start: Int, end: Int, rtl: Boolean, runs: List<BakeFontRun>? = null,
 ): Float {
     val face = paint.typeface
-    val bidi = Bidi(text.substring(start, end), if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT)
+    val bidi = bidiOf(text, start, end, rtl)
     var total = 0f
     for (i in 0 until bidi.runCount) {
         val from = start + bidi.getRunStart(i)
@@ -91,8 +132,7 @@ internal fun widestBidiLine(paint: TextPaint, text: CharSequence, rtl: Boolean, 
     var widest = 0f
     var start = 0
     while (start < text.length) {
-        var end = start
-        while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+        val end = paragraphEnd(text, start)
         if (end > start) widest = maxOf(widest, bidiAdvance(paint, text, start, end, rtl, runs))
         start = end + 1
     }
