@@ -14,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -98,6 +99,29 @@ class ModuleRegistrationTest {
             assertTrue(root.host.activeFetches.isEmpty())
             assertEquals(1, cancelled)
             assertTrue(root.moduleSubscriptions.isEmpty())
+        } finally {
+            root.destroy()
+        }
+    }
+
+    @Test
+    fun queuedCleartextFailureCannotReachTheNextDocument() {
+        val root = testRoot()
+        val errors = mutableListOf<String?>()
+        // Observe delivery before the test root's missing JNI handle can mask a stale result.
+        val resolve: (Int, Int, Map<String, String>, ByteArray, String?) -> Unit =
+            { _, _, _, _, error -> errors.add(error) }
+        ReflectionHelpers.setField(root.host, "onResolveFetch", resolve)
+        fun request() = root.host.startHttp(7, "http://example.com", "GET", "{}", ByteArray(0), 0, false)
+        try {
+            request()
+            root.releaseDocument {}
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(errors.isEmpty())
+
+            request()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("Cleartext HTTP disabled"), errors)
         } finally {
             root.destroy()
         }

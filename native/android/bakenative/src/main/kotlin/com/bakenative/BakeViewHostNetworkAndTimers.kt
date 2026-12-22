@@ -181,7 +181,12 @@ internal fun BakeViewHost.startHttpImpl(
     id: Int, url: String, method: String, headers: String, body: ByteArray, timeout: Int, allowHttp: Boolean,
 ) {
     if (!allowHttp && url.startsWith("http:", ignoreCase = true)) {
-        mainHandler.post { onResolveFetch(id, 0, emptyMap(), ByteArray(0), "Cleartext HTTP disabled") }
+        val generation = networkGeneration
+        mainHandler.post {
+            if (networkGeneration == generation) {
+                onResolveFetch(id, 0, emptyMap(), ByteArray(0), "Cleartext HTTP disabled")
+            }
+        }
         return
     }
     val parsed = fromStorageJson(org.json.JSONObject(headers.ifBlank { "{}" }))
