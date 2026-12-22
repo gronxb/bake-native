@@ -20,7 +20,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
 import java.lang.ref.WeakReference
 import java.time.Duration
-import java.util.concurrent.TimeUnit
 
 /**
  * A screen that leaves under the next one is drawn in an underlay of the root while the transition runs
@@ -35,8 +34,11 @@ class ScreenUnderlayReleaseTest {
     @Before
     fun framesFollowTheClock() {
         ShadowChoreographer.setPaused(true)
-        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+        ShadowChoreographer.setFrameDelay(FRAME)
     }
+
+    /** The clock moves frame by frame: however long one `idleFor` is, it gives a single frame. */
+    private fun frames(ms: Long) = repeat((ms / FRAME.toMillis()).toInt()) { main.idleFor(FRAME) }
 
     /** A root in an activity whose screens leave with a 200 ms `UNDER` transition. */
     private class Stage {
@@ -99,18 +101,15 @@ class ScreenUnderlayReleaseTest {
     private fun runAndClose(left: MutableList<String>, scenario: (Stage) -> Unit): Map<String, WeakReference<Any>> {
         val stage = Stage()
         stage.addScreen()
-        layOut()
+        frames(LAYOUT)
         scenario(stage)
-        main.idleFor(1, TimeUnit.SECONDS)
+        frames(1_000)
         repeat(stage.underlays().size) { left.add("underlay") }
         stage.closeRoot()
         stage.controller.pause().stop().destroy()
-        main.idle()
+        frames(LAYOUT)
         return stage.references()
     }
-
-    /** The next frame. A transition only starts in a root that was laid out. */
-    private fun layOut() = main.idleFor(32, TimeUnit.MILLISECONDS)
 
     private fun Stage.leaveAndCheckUnderlay(onEnd: () -> Unit = {}) {
         leave(screens.single(), onEnd)
@@ -119,7 +118,7 @@ class ScreenUnderlayReleaseTest {
     }
 
     private fun Stage.untilTheMiddle() {
-        main.idleFor(100, TimeUnit.MILLISECONDS)
+        frames(100)
         assertEquals("setup: the transition is over already", 1, underlays().size)
     }
 
@@ -193,14 +192,21 @@ class ScreenUnderlayReleaseTest {
         emptyList<String>(),
         afterClosing { stage ->
             val next = stage.addScreen()
-            layOut()
+            frames(LAYOUT)
             stage.leave(stage.screens.first()) {
                 Handler(Looper.getMainLooper()).post { stage.leave(next) }
             }
             val first = stage.underlays().single()
-            main.idleFor(300, TimeUnit.MILLISECONDS)
+            frames(300)
             assertSame("the second transition runs in the same underlay", first, stage.underlays().single())
             assertSame("below everything else", first, stage.root.getChildAt(0))
         },
     )
+
+    private companion object {
+        val FRAME: Duration = Duration.ofMillis(16)
+
+        /** Enough for a layout. A transition only starts in a root that was laid out. */
+        const val LAYOUT = 48L
+    }
 }
