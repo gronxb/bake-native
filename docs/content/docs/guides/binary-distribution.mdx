@@ -176,8 +176,6 @@ android {
 
 <Callout type="warn" title="Limits of armeabi-v7a">
   It has not been tested on a 32-bit phone yet. The runtime needs Android 10 (API 29) or newer on every architecture.
-
-  Some `Intl` APIs do not build for it yet when a host compiles the generated `.bake/native/android` module and the app sets `locales`. These are `Intl.PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Segmenter`, `Locale`, `DurationFormat` and `supportedValuesOf`.
 </Callout>
 
 ## Share one runtime across features
