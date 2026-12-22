@@ -106,10 +106,11 @@ internal object BakeStickyHelper {
         )
         m.setValues(st.matrixVals)
         if (BakeAndroid9Calls.setAnimationMatrix(view, m)) return
-        // The view is drawn without the matrix, so touch must not use it either. Only the position is kept.
+        // The device cannot draw the matrix. Everything but the skew goes into the view's own properties,
+        // which touch reads too, so both use the same transform.
         st.useMatrix = false
-        view.translationX = st.baseTxPx + st.stickyTxPx
-        view.translationY = st.baseTyPx + st.stickyTyPx
+        val (sx, sy, degrees) = BakeTransformMath.decomposeWithoutSkew(st.mA, st.mB, st.mC, st.mD)
+        applyBaseTransform(view, st.baseTxPx, st.baseTyPx, sx, sy, degrees, st.originXPct, st.originYPct)
     }
 
     fun applyBaseTransformMatrix(
