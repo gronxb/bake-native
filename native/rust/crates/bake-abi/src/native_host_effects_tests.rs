@@ -77,15 +77,15 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None);
-        assert!((*doc).char_advances.is_none());
+        assert!((&(*doc)).char_advances.is_none());
         bake_native_doc_set_char_advances_hook(doc, state, Some(fake_advances));
-        let hook = (*doc).char_advances.unwrap();
+        let hook = (&(*doc)).char_advances.unwrap();
         assert_eq!(hook(state.cast(), &[], 10., 400, false), Some((5., 10.)));
         assert_eq!(MEASURE_CTX.get(), ctx as usize);
         let families = ["Probe".to_owned(), "Other".to_owned()];
         assert_eq!(hook(state.cast(), &families, 10., 400, false), Some((2.5, 10.)));
         bake_native_doc_set_hooks(doc, ctx, None, None, None);
-        assert!((*doc).char_advances.is_none());
+        assert!((&(*doc)).char_advances.is_none());
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
