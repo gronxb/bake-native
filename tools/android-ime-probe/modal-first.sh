@@ -2,6 +2,7 @@
 # modal-first.sh <adb serial> <label>   from the repository root, with this branch's example app installed (react/modal-dialog).
 # API 28, 34 and one of 35 or newer. Two questions in one cold start:
 #   1. Does the full modal draw its first frame with its final size and safe area, and what does onLayout say meanwhile?
+#      With times: was onLayout not called, or was it called and only the text on the screen waits (#579)?
 #   2. Why does the page still move for a second or two after a cold start? Once as it is and once with window animations off:
 #      a movement that the page's own numbers do not have, and that is gone without animations, is the system's animation.
 # Writes build/modal-first/<label>-<on|off>.txt and prints the findings. About 60 s.
@@ -22,8 +23,9 @@ for run in on off; do
   open=$(sed -n 's/^seen \([0-9].*\)/\1/p' "$f" | tail -1); [ -n "$open" ] || { echo "FAIL: 'Open full modal' was not found"; exit 1; }
   $A shell input tap $(center "$open"); sleep 2
   note=$(place 'Modal note'); [ -n "$note" ] || { echo "FAIL: the modal did not open"; exit 1; }
+  echo "text $($A shell cat /sdcard/kb.xml | grep -oE '(full frame|safe top): [^"]*' | tr '\n' ' ')" >>"$f"
   $A shell log -t DrawLog -p i "== typing"; $A shell input tap $(center "$note"); sleep 1; $A shell input text a; sleep 1.5
   $A exec-out screencap -p >"$O/$L-$run.png"
-  $A logcat -d -v raw -s DrawLog:I bn:I AndroidRuntime:E | tr -d '\r' | grep -E 'draw=|MODAL|== typing|FATAL|Exception' >>"$f" || true
+  $A logcat -d -v epoch -s DrawLog:I bn:I AndroidRuntime:E | tr -d '\r' | sed -E 's/^ *([0-9]+)\.([0-9]{3}) .* (DrawLog|bn|AndroidRuntime) *: /@\1\2 /' | grep -E 'draw=|MODAL|== typing|FATAL|Exception' >>"$f" || true
 done
 node tools/android-ime-probe/modal-first.mjs report "$O/$L-on.txt" "$O/$L-off.txt"

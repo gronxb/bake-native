@@ -4,5 +4,6 @@ import { reactRenderer } from './native-reconciler.js';
 export { reactRenderer };
 
 export function mount(App) {
-  return mountNative(App, reactRenderer);
+  // This test branch only (tests/no-touch/plain): an app without React brings its own adapter.
+  return mountNative(App, App.adapter ?? reactRenderer);
 }

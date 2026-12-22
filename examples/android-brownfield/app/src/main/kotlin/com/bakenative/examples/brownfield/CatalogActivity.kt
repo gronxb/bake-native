@@ -497,6 +497,7 @@ class CatalogActivity : ComponentActivity() {
         if (bundleRelDir != null) {
             target.putExtra(ExampleActivity.EXTRA_BUNDLE, bundleRelDir)
         }
+        if (intent.getStringExtra("window") == "plain") target.putExtra(ExampleActivity.EXTRA_PLAIN, true)
         if (intent.getBooleanExtra(FrameProbe.EXTRA, false)) {
             target.putExtra(FrameProbe.EXTRA, true)
         }
