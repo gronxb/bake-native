@@ -196,20 +196,14 @@ function encodeOneStyleObject(obj, map, checked) {
   const overlay = getStyleOverlay(obj);
   if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base, checked);
-    const baseExtra = frozenMayHaveExtra.has(overlay.base);
-    if (!baseExtra) {
-      for (const [k, v] of cached) map.set(k, v);
+    if (!frozenMayHaveExtra.has(overlay.base)) {
       const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
+      // Any other value can remove entries of the base, so the whole style is encoded below.
       if (single !== null) {
+        for (const [k, v] of cached) map.set(k, v);
         map.set(single.keyId, { value: single.value, unit: single.unit });
         return false;
       }
-      const ovFlags = encodePlainStyleObject({ [overlay.key]: overlay.val }, map, checked);
-      if ((ovFlags & 1) !== 0) {
-        const bit = familyTriggerBit(styleKey(overlay.key));
-        if (bit !== 0) stripFamilyStyleKeys(map, bit, STYLE_KEY);
-      }
-      return (ovFlags & 1) !== 0;
     }
   }
   if (Object.isFrozen(obj)) {
