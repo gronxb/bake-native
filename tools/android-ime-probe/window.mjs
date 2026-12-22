@@ -10,7 +10,9 @@ if (mode === 'bounds') {
   const field = (readFileSync(0, 'utf8').match(/<node [^>]*>/g) ?? []).find(
     (node) =>
       attribute(node, 'class') === 'android.widget.EditText' &&
-      ['text', 'content-desc', 'hint'].some((key) => attribute(node, key) === value),
+      (['text', 'content-desc', 'hint'].some((key) => attribute(node, key) === value) ||
+        // Stays when there is text, on every version.
+        attribute(node, 'resource-id')?.endsWith(`field-${value.toLowerCase()}`)),
   );
   if (field) console.log(attribute(field, 'bounds').match(/\d+/g).join(' '));
 } else if (mode === 'keyboard') {
