@@ -106,6 +106,10 @@ final class BakePaintSpanTests: XCTestCase {
     XCTAssertEqual(start, CGPoint(x: 70, y: 0))
   }
 
+  func testDecodedBoxNeedsNoReferenceCounting() {
+    XCTAssertTrue(_isPOD(BakeBoxPaint.self), "every painted view copies it")
+  }
+
   func testInlineBoxAndInlineTextItemsDecodeExactGeometry() throws {
     var words = [UInt32](repeating: 0, count: 3 * 16)
     // Item 0: INLINE_BOX (tag 11) with split border flag (bit 18)
@@ -150,16 +154,18 @@ final class BakePaintSpanTests: XCTestCase {
     try words.withUnsafeBytes { bytes in
       let span = try XCTUnwrap(BakePaintSpan(bytes, count: 3))
       let box = try XCTUnwrap(span.box())
-      XCTAssertEqual(box.inlineBoxes.count, 1)
-      let ib = box.inlineBoxes[0]
+      XCTAssertTrue(box.hasInlinePaint)
+      let inline = span.inlinePaint()
+      XCTAssertEqual(inline.boxes.count, 1)
+      let ib = inline.boxes[0]
       XCTAssertEqual(ib.rect, CGRect(x: 14.5, y: 3.0, width: 37.0, height: 30.0))
       XCTAssertEqual(ib.bgArgb, 0xffee_f0f4)
       XCTAssertEqual(ib.borderColors, SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800))
       XCTAssertEqual(ib.borderWidths, SIMD4(1.0, 1.5, 1.0, 0.5))
       XCTAssertEqual(ib.borderStyles, SIMD4(0, 1, 2, 0))
       XCTAssertEqual(ib.radii, SIMD4(6.0, 6.0, 6.0, 6.0))
-      XCTAssertEqual(box.inlineFragments.count, 1)
-      let it = box.inlineFragments[0]
+      XCTAssertEqual(inline.fragments.count, 1)
+      let it = inline.fragments[0]
       XCTAssertEqual(it.runIndex, 1)
       XCTAssertTrue(it.rtl)
       XCTAssertTrue(it.isEllipsis)

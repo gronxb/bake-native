@@ -66,37 +66,11 @@ enum BakeHostText {
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
-          if label.hasInlinePaint {
-            label.applyInlineRuns([BakeInlineRun(
-              text: BakeHostPayloads.string(run.text_ptr, run.text_len),
-              fontFamily: BakeHostPayloads.string(run.font_family_ptr, run.font_family_len),
-              argb: run.argb,
-              fontSize: run.font_size,
-              weight: run.weight,
-              italic: run.italic != 0,
-              textDecoration: run.text_decoration,
-              letterSpacing: run.letter_spacing,
-              lineHeight: run.line_height
-            )])
-          }
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
         } else {
           let value = NSMutableAttributedString()
-          var inlineRuns: [BakeInlineRun] = []
-          inlineRuns.reserveCapacity(buffer.count)
           for part in buffer {
             let textStr = BakeHostPayloads.string(part.text_ptr, part.text_len)
-            let familyStr = BakeHostPayloads.string(part.font_family_ptr, part.font_family_len)
-            inlineRuns.append(BakeInlineRun(
-              text: textStr,
-              fontFamily: familyStr,
-              argb: part.argb,
-              fontSize: part.font_size,
-              weight: part.weight,
-              italic: part.italic != 0,
-              textDecoration: part.text_decoration,
-              letterSpacing: part.letter_spacing,
-              lineHeight: part.line_height
-            ))
             let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic)
             var attrs = attributes(face, part.letter_spacing, part.line_height)
             if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
@@ -113,7 +87,8 @@ enum BakeHostText {
               value.append(NSAttributedString(string: textStr, attributes: attrs))
             }
           }
-          label.applyInlineRuns(inlineRuns)
+          // The core paints before it sends text, and sends the runs again when inline paint appears.
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
           label.applyParagraph(value, meta: meta)
         }
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }

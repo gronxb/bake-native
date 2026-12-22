@@ -42,17 +42,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
   var underlineOffset: CGFloat?
   var resolvedFontFamily: String?
-  var inlineBoxes: [BakeInlineBoxPaint] = []
-  var inlineFragments: [BakeInlineTextFragment] = []
-  var inlineRuns: [BakeInlineRun] = []
-  var preparedInlineBoxes: [BakePreparedInlineBox] = []
-  var preparedInlineFragments: [BakePreparedInlineFragment] = []
-  var inlineBoxesDirty: Bool = false
-  var inlineTextDirty: Bool = false
-  var inlineCacheScale: Double = 0
-  var inlineBoxPrepareCount: Int = 0
-  var inlineTextPrepareCount: Int = 0
-  var hasInlinePaint: Bool { !inlineBoxes.isEmpty || !inlineFragments.isEmpty }
+  /// Nil for a label without inline paint. `applyInlinePaint` alone creates and drops it.
+  var inlinePaint: BakeInlinePaintState?
+  var hasInlinePaint: Bool { inlinePaint != nil }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -195,7 +187,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       lastClampedWidth = -1
       refreshClampedTextIfNeeded()
     }
-    invalidateInlineTextCache()
+    inlinePaint?.textDirty = true
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
@@ -296,9 +288,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
-    if hasInlinePaint, let ctx = UIGraphicsGetCurrentContext() {
+    if let inline = inlinePaint, let ctx = UIGraphicsGetCurrentContext() {
       drawInlineBoxes(in: ctx)
-      if drawInlineFragments(in: ctx) || inlineFragments.isEmpty {
+      if drawInlineFragments(in: ctx) || inline.fragments.isEmpty {
         return
       }
     }
@@ -368,9 +360,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if hasStyledRuns {
       hasStyledRuns = false
       lastMeta = nil
-    }
-    if !hasInlinePaint && !inlineRuns.isEmpty {
-      inlineRuns.removeAll(keepingCapacity: false)
     }
     let rawChanged = rawText != str
     rawText = str

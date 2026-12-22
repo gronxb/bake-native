@@ -12,7 +12,7 @@ extension BakeText {
   /// Vertical/horizontal overflow padding (pt) needed when an unclipped CoreText label's
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
-    if hasInlinePaint {
+    if let inline = inlinePaint {
       guard bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
       let shadowPad = textShadows.isEmpty ? BakeTextOverflowPadding.zero : BakeTextOverflowPadding.forShadows(
         textShadows, clamped: false, hasEffects: effectsOverlay != nil, requiresCoreText: true
@@ -22,7 +22,7 @@ extension BakeText {
       var padT = shadowPad.top
       var padR = shadowPad.right
       var padB = shadowPad.bottom
-      for box in inlineBoxes {
+      for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
         if box.rect.minY < 0 { padT = max(padT, ceil(-box.rect.minY)) }

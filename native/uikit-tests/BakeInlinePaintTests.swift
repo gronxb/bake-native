@@ -79,8 +79,8 @@ final class BakeInlinePaintTests: XCTestCase {
       fontSynthesis: bakeFontSynthesisAll,
       textShadowSpec: "24 0 0 #ff0000"
     )
-    label.applyInlineRuns([makeRun("H", argb: 0xff00_0000, fontSize: 22)])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("H", x: 2, baseline: 26, width: 20)])
+    label.applyInlineRuns([makeRun("H", argb: 0xff00_0000, fontSize: 22)])
     let pixels = try render(label, width: 90, height: 40)
     let hasRedShadow = (0..<40).contains { y in
       (24..<56).contains { x in
@@ -99,10 +99,10 @@ final class BakeInlinePaintTests: XCTestCase {
       textShadowSpec: "",
       fontVariantNumeric: BakeFontVariantNumeric.tabularNums
     )
-    label.applyInlineRuns([makeRun("1111")])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("1111")])
+    label.applyInlineRuns([makeRun("1111")])
     label.ensureInlineTextCache()
-    let frag = try XCTUnwrap(label.preparedInlineFragments.first)
+    let frag = try XCTUnwrap(label.inlinePaint?.preparedFragments.first)
     let desc = CTFontCopyFontDescriptor(frag.primaryFont)
     let features = CTFontDescriptorCopyAttribute(desc, kCTFontFeatureSettingsAttribute) as? [[CFString: Any]]
     XCTAssertNotNil(features, "font-variant-numeric must propagate to prepared inline fragment CTFont")
@@ -116,8 +116,8 @@ final class BakeInlinePaintTests: XCTestCase {
       textShadowSpec: "",
       underlineOffset: 8
     )
-    label.applyInlineRuns([makeRun("A", argb: 0xff00_00ff, fontSize: 16, textDecoration: 1)])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("A", x: 10, baseline: 22, width: 50)])
+    label.applyInlineRuns([makeRun("A", argb: 0xff00_00ff, fontSize: 16, textDecoration: 1)])
     let pixels = try render(label, width: 100, height: 44)
     // Explicit underlineOffset: 8 below baseline 22 -> blue pixels around y = 30..34 across x = 15..55.
     let hasOffsetUnderline = (28..<36).contains { y in
@@ -131,10 +131,10 @@ final class BakeInlinePaintTests: XCTestCase {
 
   func testInlineLetterSpacingOffsetsPreparedGlyphPositions() throws {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 160, height: 40))
-    label.applyInlineRuns([makeRun("AB", fontSize: 16, letterSpacing: 6.0)])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("AB", width: 80)])
+    label.applyInlineRuns([makeRun("AB", fontSize: 16, letterSpacing: 6.0)])
     label.ensureInlineTextCache()
-    let frag = try XCTUnwrap(label.preparedInlineFragments.first)
+    let frag = try XCTUnwrap(label.inlinePaint?.preparedFragments.first)
     XCTAssertFalse(frag.spacedRuns.isEmpty, "letter-spacing must precompute spaced glyph runs")
     let positions = frag.spacedRuns.flatMap(\.positions)
     XCTAssertGreaterThanOrEqual(positions.count, 2)
@@ -144,10 +144,10 @@ final class BakeInlinePaintTests: XCTestCase {
   func testInlineEmojiAndMultiFamilyFallbackPreservedInSingleFragment() throws {
     let text = "Hi 😀 שלום"
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
-    label.applyInlineRuns([makeRun(text, fontFamily: "MissingFontA, MissingFontB")])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag(text, width: 160)])
+    label.applyInlineRuns([makeRun(text, fontFamily: "MissingFontA, MissingFontB")])
     label.ensureInlineTextCache()
-    let frag = try XCTUnwrap(label.preparedInlineFragments.first)
+    let frag = try XCTUnwrap(label.inlinePaint?.preparedFragments.first)
     let line = try XCTUnwrap(frag.line)
     XCTAssertGreaterThan(CTLineGetGlyphCount(line), 0)
     XCTAssertGreaterThan(CTLineGetTypographicBounds(line, nil, nil, nil), 10.0)
@@ -156,10 +156,6 @@ final class BakeInlinePaintTests: XCTestCase {
   func testInlineEllipsisAndLineClampAttachesCmapEllipsis() throws {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 140, height: 40))
     // Run 0: 24px bold red nested span at the cut; Run 1: synthetic empty-text 16px regular block run.
-    label.applyInlineRuns([
-      makeRun("Clamped", argb: 0xffff_0000, fontSize: 24, weight: 700),
-      makeRun("", argb: 0xff11_2233, fontSize: 16, weight: 400),
-    ])
     label.applyInlinePaint(
       boxes: [],
       fragments: [
@@ -167,10 +163,15 @@ final class BakeInlinePaintTests: XCTestCase {
         makeFrag("", runIndex: 1, x: 56, baseline: 26, width: 12, isEllipsis: true),
       ]
     )
+    label.applyInlineRuns([
+      makeRun("Clamped", argb: 0xffff_0000, fontSize: 24, weight: 700),
+      makeRun("", argb: 0xff11_2233, fontSize: 16, weight: 400),
+    ])
     label.ensureInlineTextCache()
-    XCTAssertEqual(label.preparedInlineFragments.count, 2)
-    XCTAssertNil(label.preparedInlineFragments[0].cmapEllipsis)
-    let ell = label.preparedInlineFragments[1]
+    let prepared = try XCTUnwrap(label.inlinePaint).preparedFragments
+    XCTAssertEqual(prepared.count, 2)
+    XCTAssertNil(prepared[0].cmapEllipsis)
+    let ell = prepared[1]
     XCTAssertNotNil(ell.cmapEllipsis, "core-positioned ellipsis fragment must attach cmap glyph")
     XCTAssertEqual(ell.originX, 56)
     XCTAssertEqual(ell.baselineY, 26, "ellipsis must align to the line's baseline")
@@ -215,7 +216,7 @@ final class BakeInlinePaintTests: XCTestCase {
     meta.font_size = 16
     meta.weight = 400
     meta.line_height = 24
-    // Initial state: plain single-run text with no inline boxes (inlineRuns is empty).
+    // Initial state: plain single-run text without inline paint.
     label.applyText("SameText", meta: meta)
     XCTAssertFalse(label.hasInlinePaint)
 
@@ -233,15 +234,16 @@ final class BakeInlinePaintTests: XCTestCase {
     )
     label.applyInlinePaint(boxes: [box], fragments: [makeFrag("SameText", width: 70)])
     _ = try render(label, width: 120, height: 32)
-    XCTAssertEqual(label.preparedInlineBoxes.count, 1)
-    XCTAssertEqual(label.preparedInlineFragments.count, 1)
-    let boxPrepares = label.inlineBoxPrepareCount
-    let textPrepares = label.inlineTextPrepareCount
+    XCTAssertEqual(label.inlinePaint?.preparedBoxes.count, 1)
+    XCTAssertEqual(label.inlinePaint?.preparedFragments.count, 1)
+    let inline = try XCTUnwrap(label.inlinePaint)
+    let boxPrepares = inline.boxPrepareCount
+    let textPrepares = inline.textPrepareCount
     // Repeated draws must reuse cached prepared boxes and CTLine fragments with zero rebuilds.
     _ = try render(label, width: 120, height: 32)
     _ = try render(label, width: 120, height: 32)
-    XCTAssertEqual(label.inlineBoxPrepareCount, boxPrepares)
-    XCTAssertEqual(label.inlineTextPrepareCount, textPrepares)
+    XCTAssertEqual(inline.boxPrepareCount, boxPrepares)
+    XCTAssertEqual(inline.textPrepareCount, textPrepares)
 
     // Box-only visual update (e.g. animating background color) rebuilds ONLY boxes, never text!
     let updatedBox = BakeInlineBoxPaint(
@@ -257,8 +259,8 @@ final class BakeInlinePaintTests: XCTestCase {
     )
     label.applyInlinePaint(boxes: [updatedBox], fragments: [makeFrag("SameText", width: 70)])
     _ = try render(label, width: 120, height: 32)
-    XCTAssertEqual(label.inlineBoxPrepareCount, boxPrepares + 1)
-    XCTAssertEqual(label.inlineTextPrepareCount, textPrepares, "box-only update must never re-shape text")
+    XCTAssertEqual(inline.boxPrepareCount, boxPrepares + 1)
+    XCTAssertEqual(inline.textPrepareCount, textPrepares, "box-only update must never re-shape text")
   }
 
   func testTallInlinePillOnFirstAndLastLineExpandsOverflowPaddingUnclipped() throws {
@@ -279,6 +281,90 @@ final class BakeInlinePaintTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(pad.top, 3, "tall pill above first line must expand top overflow padding")
     XCTAssertGreaterThanOrEqual(pad.bottom, 3, "tall pill below last line must expand bottom overflow padding")
     XCTAssertNotNil(label.overflowTextView, "tall pill extending outside bounds must mount overflow overlay")
+  }
+
+  func testOnlyOuterBackgroundPaintAfterInlinePaintClearsIt() throws {
+    let services = BakeUIKitHost()
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 60, height: 30))
+    var p = BakePaintProperties()
+    p.opacity = 1
+    var fill = BakePaintItem()
+    fill.tag = 1
+    var pill = BakePaintItem()
+    pill.tag = 11
+    pill.flags = 255 << 8
+    pill.xywh = (10, 5, 40, 20)
+    pill.payload.0 = 0xffff_0000
+    func paint(_ items: [BakePaintItem]) throws {
+      try items.withUnsafeBytes { bytes in
+        let span = try XCTUnwrap(BakePaintSpan(bytes, count: UInt32(items.count)))
+        services.nativeHost.applyPaint(span, to: label, properties: p, index: 0)
+      }
+    }
+    func alphaInPill() throws -> UInt8 { try render(label, width: 60, height: 30)[(60 * 15 + 30) * 4 + 3] }
+
+    try paint([fill])
+    XCTAssertNil(label.inlinePaint, "a plain label keeps no inline state")
+    try paint([fill, pill])
+    XCTAssertTrue(label.hasInlinePaint)
+    XCTAssertEqual(try alphaInPill(), 255)
+    try paint([fill])
+    XCTAssertNil(label.inlinePaint)
+    XCTAssertEqual(try alphaInPill(), 0, "the removed inline background must not stay")
+    fill.payload.0 = 0xff00_ff00
+    try paint([fill])
+    XCTAssertNil(label.inlinePaint)
+    XCTAssertEqual(label.lastVisual?.bg_argb, 0xff00_ff00)
+  }
+
+  func testInlineBackgroundCanBeRemovedAndAddedWithoutATextChange() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    let css = """
+      .outer { display: block; font-size: 16px; line-height: 26px; width: 300px }
+      .green { background-color: #00ff00 }
+      .pill { background-color: #ff0000 }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    func setClass(_ node: OpaquePointer, _ value: String) {
+      bake_native_node_set_attr(node, "class", 5, value, value.utf8.count)
+    }
+    let outer = try XCTUnwrap(bake_native_node_create(doc, 1))
+    setClass(outer, "outer")
+    bake_native_node_insert(bake_native_doc_root(doc), outer, nil)
+    func child(_ value: String, anonymous: Bool) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+      if anonymous { bake_native_node_set_attr(node, "data-bake-text", 14, "1", 1) }
+      bake_native_node_set_text(node, value, value.utf8.count)
+      bake_native_node_insert(outer, node, nil)
+      return node
+    }
+    _ = try child("before ", anonymous: true)
+    let span = try child("pill", anonymous: false)
+    func commit() { _ = bake_native_doc_commit(doc, 320, 480) }
+
+    commit()
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(outer))) as? BakeText)
+    XCTAssertNil(label.inlinePaint)
+
+    for _ in 0..<2 {
+      setClass(span, "pill")
+      commit()
+      let inline = try XCTUnwrap(label.inlinePaint)
+      XCTAssertEqual(inline.boxes.map(\.bgArgb), [0xffff_0000])
+      XCTAssertEqual(inline.runs.map(\.text), ["before ", "pill"], "the runs must come with the paint")
+
+      setClass(span, "")
+      commit()
+      XCTAssertNil(label.inlinePaint)
+      XCTAssertEqual(label.attributedText?.string, "before pill")
+    }
+
+    setClass(outer, "outer green")
+    commit()
+    XCTAssertNil(label.inlinePaint)
+    XCTAssertEqual(label.lastVisual?.bg_argb, 0xff00_ff00)
   }
 }
 #endif
