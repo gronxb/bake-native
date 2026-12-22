@@ -142,13 +142,15 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
 
 | Platform | What `Keyboard` reports |
 | --- | --- |
-| iOS, Android | The host's keyboard visibility, height and animation. |
+| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. |
+| Android 10 and older | Visibility and the final height, once for each change. There are no animation frames. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
 
 <Callout title="Focus and keyboard visibility can differ">
   A hardware keyboard can leave the height at 0 while a field has focus.
   On Android, a resized window can report zero overlap even while the keyboard is visible.
+  A floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
 
 To track the focused field instead, use [FocusedInput](/docs/reference/api-focused-input). In a component, [useKeyboardState](/docs/reference/api-use-keyboard-state) re-renders on every change.

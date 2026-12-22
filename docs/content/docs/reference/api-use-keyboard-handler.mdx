@@ -113,8 +113,8 @@ All three handlers are optional. The hook always calls the latest handlers you p
 
 ## Platform differences [#platforms]
 
-- iOS and Android report frames, so `onMove` runs during the animation.
-- Browsers report only the end of a change. `onStart` and `onEnd` still run for every show and hide, but `onMove` does not.
+- iOS and Android 11 and newer report frames, so `onMove` runs during the animation.
+- Browsers and Android 10 and older report only the end of a change. `onStart` and `onEnd` still run for every show and hide, but `onMove` does not.
 - On macOS and Windows no keyboard is reported, so no handler runs.
 
 <Cards>
