@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.graphics.Typeface
 import android.graphics.text.MeasuredText
+import android.os.Build
 import android.os.LocaleList
 import android.text.TextPaint
 import android.util.LruCache
@@ -24,7 +25,9 @@ internal class BakeTextLines {
     internal var shapeCount = 0
         private set
 
+    /** The shaped line, or null when the paint measures and draws the text: always so on Android 9. */
     fun line(text: String, paint: TextPaint): MeasuredText? {
+        if (Build.VERSION.SDK_INT < 29) return null
         if (text.isEmpty() || text.length > 1024) return null
         if (generation != fontGeneration) {
             lines.evictAll()
@@ -36,12 +39,7 @@ internal class BakeTextLines {
         // drawTextRun has an explicit direction. Keep Canvas.drawText's bidi resolution
         // for mixed-direction labels even when their containing box is LTR.
         if (java.text.Bidi.requiresBidi(chars, 0, chars.size)) return null
-        @Suppress("DEPRECATION") // The boolean overload also works on API 29-32.
-        val shaped = MeasuredText.Builder(chars)
-            .setComputeHyphenation(false)
-            .setComputeLayout(true)
-            .appendStyleRun(paint, text.length, false)
-            .build()
+        val shaped = BakeShapedLine.shape(chars, paint)
         shapeCount++
         lines.put(key, shaped)
         return shaped

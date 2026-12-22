@@ -104,6 +104,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null
 
+    /** View's own getter is public only from Android 10. */
+    internal var hasAccessibilityDelegate = false
+        private set
+
+    override fun setAccessibilityDelegate(delegate: AccessibilityDelegate?) {
+        super.setAccessibilityDelegate(delegate)
+        hasAccessibilityDelegate = delegate != null
+    }
+
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
