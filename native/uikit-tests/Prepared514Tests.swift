@@ -114,5 +114,95 @@ final class Prepared514Tests: XCTestCase {
       }
     }
   }
+
+  private static let phrase = "after a forced break"
+
+  /// A 48 pt high label whose box lost part of a device pixel to snapping. `width` is the content
+  /// width that the core measured with.
+  @MainActor private func snappedLabel(
+    _ text: String, tracking: Float = 0, maxLines: UInt8 = 0
+  ) throws -> (label: BakeText, width: Float) {
+    BakePreparedText.shared.reset()
+    let label = BakeText(frame: .zero)
+    let scale = CGFloat(label.textScale)
+    for i in 0..<64 {
+      let size = 16 + CGFloat(i) / 32
+      var attrs: [NSAttributedString.Key: Any] = [.font: bakeFont(size: size, weight: 400)]
+      if tracking != 0 { attrs[.tracking] = CGFloat(tracking) }
+      let line = CTLineCreateWithAttributedString(NSAttributedString(string: Self.phrase, attributes: attrs))
+      let advance = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) * scale
+      guard (0.4...0.8).contains(advance - floor(advance)) else { continue }
+      label.applyFrame(CGRect(x: 0, y: 0, width: floor(advance) / scale, height: 48))
+      var meta = bake_text_meta()
+      meta.argb = 0xff00_0000
+      meta.font_size = Float(size)
+      meta.weight = 400
+      meta.line_height = 24
+      meta.letter_spacing = tracking
+      meta.max_lines = maxLines
+      meta.text_overflow = maxLines > 0 ? 1 : 0
+      label.applyText(text, meta: meta)
+      return (label, Float(ceil(advance * 64) / (64 * scale)))
+    }
+    let none: (label: BakeText, width: Float)? = nil
+    return try XCTUnwrap(none, "no size has a fractional advance")
+  }
+
+  /// True when the second line has ink where only the last word can be.
+  @MainActor private func drawsTheLastWord(_ label: BakeText) throws -> Bool {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = CGFloat(label.textScale)
+    format.opaque = false
+    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { _ in
+      label.draw(label.bounds)
+    }
+    let cg = try XCTUnwrap(image.cgImage)
+    let w = cg.width, h = cg.height
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w,
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+    ))
+    ctx.setFillColor(gray: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+    for y in (h / 2)..<h {
+      for x in (w * 7 / 8)..<w where gray[y * w + x] < 160 { return true }
+    }
+    return false
+  }
+
+  /// No width and no lines arrive.
+  @MainActor func testTextWithoutMeasuredLinesKeepsItsLastWord() throws {
+    let (label, _) = try snappedLabel("wraps\n" + Self.phrase)
+    XCTAssertNil(label.preparedLines)
+    XCTAssertTrue(try drawsTheLastWord(label))
+  }
+
+  /// The label draws once before its lines arrive, and measurement left nothing to pick.
+  @MainActor func testTextWithLateMeasuredLinesKeepsItsLastWord() throws {
+    let (label, width) = try snappedLabel("wraps\n" + Self.phrase)
+    XCTAssertTrue(try drawsTheLastWord(label), "before the lines")
+    label.acceptPreparedText(width: width)
+    XCTAssertEqual(lengths(label.preparedLines), [5, 20])
+    XCTAssertTrue(try drawsTheLastWord(label), "after the lines")
+  }
+
+  /// Letter spacing never has measured lines, only the width.
+  @MainActor func testSpacedTextKeepsItsLastWord() throws {
+    let (label, width) = try snappedLabel("wraps\n" + Self.phrase, tracking: 0.5)
+    label.acceptPreparedText(width: width)
+    XCTAssertNil(label.preparedLines)
+    XCTAssertTrue(try drawsTheLastWord(label))
+  }
+
+  /// Two full lines fit a limit of two. An earlier first break would end the text in "…".
+  @MainActor func testTextWithALineLimitKeepsItsLastWord() throws {
+    let (label, width) = try snappedLabel(Self.phrase + " " + Self.phrase, maxLines: 2)
+    label.acceptPreparedText(width: width)
+    XCTAssertNil(label.preparedLines)
+    XCTAssertNil(label.clampedPrefix)
+    XCTAssertTrue(try drawsTheLastWord(label))
+  }
 }
 #endif
