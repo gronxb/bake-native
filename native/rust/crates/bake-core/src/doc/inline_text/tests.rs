@@ -157,36 +157,54 @@ fn dirty_visual_only_updates_on_nested_span_refresh_inline_boxes_without_layout(
         assert_eq!(initial.inline_boxes[0].bg_argb, 0xff11_2233);
         assert_eq!(initial.inline_boxes[0].border_colors, [0xff44_5566; 4]);
 
-        // 1) Visual-only inline style change (no layout).
+        // A transition starts on the first tick after its commit and lasts 200ms from there.
+        // 1) Visual-only inline style change (no layout). It starts the CSS transition too.
         let runs_before = doc.layout_runs;
         doc.set_style(span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
         doc.commit(300., 200.);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff11_2233, "old colour after the commit");
         assert_eq!(doc.layout_runs, runs_before, "visual-only change must not re-run Taffy layout");
+        doc.tick_motion_and_flush(100.0); // starts: 100..300ms
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff11_2233);
+        assert_eq!(doc.layout_runs, runs_before);
+        doc.tick_motion_and_flush(200.0);
+        let mid_bg = decoded_paint(&doc, p).inline_boxes[0].bg_argb;
+        assert_ne!(mid_bg, 0xff11_2233, "transition tick must leave the old colour");
+        assert_ne!(mid_bg, 0xff00_aa00, "transition must not have ended yet");
+        assert_eq!(doc.layout_runs, runs_before);
+        doc.tick_motion_and_flush(300.0);
         assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff00_aa00);
+        assert_eq!(doc.layout_runs, runs_before, "transition ticks must not re-run Taffy layout");
 
-        // Clear inline override and settle before testing 2) class toggle + transition tick.
+        // Clearing the inline style transitions back. Let that end before 2) class toggle.
         doc.set_style(span, StyleKey::BackgroundColor, 0.0, UNIT_UNSET);
         doc.commit(300., 200.);
-        doc.tick_motion_and_flush(300.0);
+        doc.tick_motion_and_flush(400.0); // starts: 400..600ms
+        doc.tick_motion_and_flush(600.0);
         assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff11_2233);
         doc.set_class_list(span, "badge alt");
         doc.commit(300., 200.);
         assert_eq!(decoded_paint(&doc, p).inline_boxes[0].border_colors, [0xff77_8899; 4]);
-        // Advance transition halfway (400ms of 300..500ms) via tick_motion_and_flush.
-        doc.tick_motion_and_flush(400.0);
+        // Advance the transition halfway via tick_motion_and_flush.
+        doc.tick_motion_and_flush(700.0); // starts: 700..900ms
+        doc.tick_motion_and_flush(800.0);
         let mid_bg = decoded_paint(&doc, p).inline_boxes[0].bg_argb;
         assert_ne!(mid_bg, 0xff11_2233, "transition tick must update inline box background");
-        doc.tick_motion_and_flush(550.0);
+        assert_ne!(mid_bg, 0xffaa_bbcc, "transition must not have ended yet");
+        doc.tick_motion_and_flush(900.0);
         assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xffaa_bbcc);
 
         // 3) :active pseudo-class update (DIRTY_VISUAL only on nested span).
         doc.set_class_list(span, "badge");
         doc.commit(300., 200.);
-        doc.tick_motion_and_flush(900.0);
+        doc.tick_motion_and_flush(1000.0); // starts: 1000..1200ms
+        doc.tick_motion_and_flush(1200.0);
+        assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xff11_2233);
         let before_active_runs = doc.layout_runs;
         doc.input.set_active(span);
         doc.commit(300., 200.);
-        doc.tick_motion_and_flush(1200.0);
+        doc.tick_motion_and_flush(1300.0); // starts: 1300..1500ms
+        doc.tick_motion_and_flush(1500.0);
         assert_eq!(doc.layout_runs, before_active_runs);
         assert_eq!(decoded_paint(&doc, p).inline_boxes[0].bg_argb, 0xffff_0000);
     }
