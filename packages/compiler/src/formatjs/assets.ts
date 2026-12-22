@@ -39,15 +39,47 @@ async function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   }
 }
 
+const TIMEOUT_SECONDS = 120;
+
+/** The server has no such file. Other failures say nothing about whether it exists. */
+class NotFoundError extends Error {}
+
 export async function download(url: string): Promise<Buffer> {
-  const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) throw new Error(`FormatJS download failed (${response.status}) for ${url}`);
-  return Buffer.from(await response.arrayBuffer());
+  const { host } = new URL(url);
+  let response: Response;
+  let bytes: ArrayBuffer;
+  try {
+    response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_SECONDS * 1000) });
+    bytes = await response.arrayBuffer();
+  } catch (error: any) {
+    const reason =
+      error?.name === 'TimeoutError'
+        ? `no answer within ${TIMEOUT_SECONDS} seconds`
+        : (error?.cause?.code ?? error?.message ?? error);
+    throw new Error(
+      `Could not reach ${host} (${reason}) to download ${url}. Check the network connection and proxy, then build again.`,
+      { cause: error },
+    );
+  }
+  if (response.status === 404) throw new NotFoundError(`${host} has no ${url}`);
+  if (!response.ok) throw new Error(`${host} answered ${response.status} for ${url}. Try again later.`);
+  return Buffer.from(bytes);
 }
 
 // The registry is the trust root, including for the per-file hashes used on the CDN.
-async function npm(part: Family | 'data') {
-  return npmArchive(`@bake-native/formatjs-${part}`, version);
+async function npm(part: Family | 'data', apis: string[]) {
+  const name = `@bake-native/formatjs-${part}`;
+  try {
+    return await npmArchive(name, version);
+  } catch (error) {
+    if (!(error instanceof NotFoundError)) throw error;
+    throw new Error(
+      `${name}@${version} is not on npm, and this app needs it for ${apis.map((api) => `Intl.${api}`).join(', ')}. ` +
+        'Use a bake-native version whose FormatJS packages are published, or remove `locales` from bake.config.ts: ' +
+        'the build then names a replacement for each of these APIs.',
+      { cause: error },
+    );
+  }
 }
 
 export async function npmArchive(name: string, archiveVersion: string): Promise<Buffer> {
@@ -90,7 +122,7 @@ function parseIndex(bytes: Buffer, family: Family): Index {
   return index;
 }
 
-function platform(cache: string, family: Family) {
+function platform(cache: string, family: Family, apis: string[]) {
   const dir = join(cache, family);
   const sdk = join(dir, 'sdk');
   function cached() {
@@ -100,7 +132,7 @@ function platform(cache: string, family: Family) {
   }
   return once(dir, async () => {
     if (existsSync(dir)) return cached();
-    const bytes = await npm(family);
+    const bytes = await npm(family, apis);
     const manifest = member(bytes, 'index.json');
     const index = parseIndex(manifest, family);
     const asset = index.sdk[family];
@@ -174,7 +206,11 @@ export async function intlSdk(root: string, target: string, plan: IntlPlan): Pro
   if (plan.version !== version) throw new Error('Incompatible FormatJS requirements. Rebuild the bundle.');
   const cache = join(root, '.bake', 'formatjs', version);
   mkdirSync(cache, { recursive: true });
-  const { sdk, index } = await platform(cache, target === 'android' || target === 'windows' ? target : 'apple');
+  const { sdk, index } = await platform(
+    cache,
+    target === 'android' || target === 'windows' ? target : 'apple',
+    plan.apis,
+  );
   const selected = new Map<string, { asset: Asset; kinds: Map<string, string[]> }>();
   for (const kind of packKinds(plan.apis)) {
     for (const tag of plan.locales) {
@@ -187,7 +223,7 @@ export async function intlSdk(root: string, target: string, plan: IntlPlan): Pro
   // Bound concurrent downloads for large locale lists. A CDN outage should
   // fetch the full npm archive at most once, even across successive batches.
   let archive: Promise<Buffer> | undefined;
-  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm('data')));
+  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm('data', plan.apis)));
   const packs: IntlLink['packs'] = [];
   const entries = [...selected.values()];
   for (let i = 0; i < entries.length; i += 6) {
