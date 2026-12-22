@@ -252,6 +252,48 @@ interface Authoring {
   checkCss?: (css: string) => void;
 }
 
+type ScopedNamespace = { source: string; components: ReadonlySet<string> };
+
+function collectShadowNames(n: any): string[] {
+  const names: string[] = [];
+  for (const param of n.params ?? []) patternNames(param, names);
+  if (n.type === 'FunctionExpression' && n.id) patternNames(n.id, names);
+  if (n.type === 'CatchClause' && n.param) patternNames(n.param, names);
+  if (n.type === 'JSXForExpression') {
+    for (const decl of n.left?.declarations ?? []) patternNames(decl.id, names);
+    if (n.index) patternNames(n.index, names);
+  }
+  if (n.type === 'ForInStatement' || n.type === 'ForOfStatement' || n.type === 'ForStatement') {
+    const decls = n.left?.declarations ?? n.init?.declarations;
+    for (const decl of decls ?? []) patternNames(decl.id, names);
+  }
+  if ((n.type === 'BlockStatement' || n.type === 'JSXCodeBlock') && Array.isArray(n.body)) {
+    for (const stmt of n.body) {
+      if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') patternNames(stmt.id, names);
+      if (stmt.type === 'VariableDeclaration') for (const decl of stmt.declarations) patternNames(decl.id, names);
+    }
+  }
+  return names;
+}
+
+function resolveScopedMember(
+  tagName: any,
+  namespaces: ReadonlyMap<string, ScopedNamespace>,
+): { source: string; prop: string } | null {
+  if (
+    tagName?.type !== 'JSXMemberExpression' ||
+    tagName.object?.type !== 'JSXIdentifier' ||
+    tagName.property?.type !== 'JSXIdentifier'
+  ) {
+    return null;
+  }
+  const ns = namespaces.get(tagName.object.name);
+  if (!ns) return null;
+  const prop = tagName.property.name;
+  if (!ns.components.has(prop) && !(ns.source === '@bake-native/octane' && prop === 'Svg')) return null;
+  return { source: ns.source, prop };
+}
+
 function analyzeViews(
   program: any,
   target?: string,
@@ -260,8 +302,10 @@ function analyzeViews(
 ) {
   const importedTags = new Map<string, string>();
   const importedPrimitives = new Set<string>();
+  const importedNamespaces = new Map<string, ScopedNamespace>();
 
   const svgAliases: PrimitiveUse[] = [];
+  const memberScopedElements: any[] = [];
   const warned = new Set<string>();
   const omitted: any[] = [];
   const locals = new Map<string, ViewComponent>();
@@ -275,6 +319,12 @@ function analyzeViews(
     const isHostPackage = PACKAGES.has(source);
     if (!scopedSet && !isHostPackage) continue;
     for (const sp of s.specifiers) {
+      if (sp.type === 'ImportNamespaceSpecifier') {
+        if (sp.importKind !== 'type' && scopedSet) {
+          importedNamespaces.set(sp.local.name, { source, components: scopedSet });
+        }
+        continue;
+      }
       if (sp.type !== 'ImportSpecifier' || sp.importKind === 'type') continue;
       if (source === '@bake-native/octane') {
         const tag = primitiveTags.get(sp.imported.name);
@@ -287,29 +337,35 @@ function analyzeViews(
   }
   const uses: { element: any; inScope: boolean; importedPrimitive: boolean }[] = [];
   let scoped = false;
-  const visit = (n: any, inScope = false, inSvg = false, tags = importedTags, prims = importedPrimitives): void => {
+  const visit = (
+    n: any,
+    inScope = false,
+    inSvg = false,
+    tags = importedTags,
+    prims = importedPrimitives,
+    namespaces = importedNamespaces,
+  ): void => {
     if (!n || typeof n !== 'object') return;
     if (Array.isArray(n)) {
-      for (const c of n) visit(c, inScope, inSvg, tags, prims);
+      for (const c of n) visit(c, inScope, inSvg, tags, prims, namespaces);
       return;
     }
     if (n.type === 'ImportDeclaration') return;
-    if ((tags.size || prims.size) && (n.params || n.type === 'BlockStatement' || n.type === 'JSXCodeBlock')) {
-      const names: string[] = [];
-      for (const param of n.params ?? []) patternNames(param, names);
-      if (Array.isArray(n.body)) {
-        for (const stmt of n.body) {
-          if (stmt.type === 'FunctionDeclaration') patternNames(stmt.id, names);
-          if (stmt.type === 'VariableDeclaration') for (const decl of stmt.declarations) patternNames(decl.id, names);
+    if (tags.size || prims.size || namespaces.size) {
+      const names = collectShadowNames(n);
+      if (names.length) {
+        if (names.some((name) => tags.has(name))) {
+          tags = new Map(tags);
+          for (const name of names) tags.delete(name);
         }
-      }
-      if (names.some((name) => tags.has(name))) {
-        tags = new Map(tags);
-        for (const name of names) tags.delete(name);
-      }
-      if (names.some((name) => prims.has(name))) {
-        prims = new Set(prims);
-        for (const name of names) prims.delete(name);
+        if (names.some((name) => prims.has(name))) {
+          prims = new Set(prims);
+          for (const name of names) prims.delete(name);
+        }
+        if (names.some((name) => namespaces.has(name))) {
+          namespaces = new Map(namespaces);
+          for (const name of names) namespaces.delete(name);
+        }
       }
     }
     // The name outside a tag: a value use or another binding of it. The tags stay components.
@@ -346,6 +402,10 @@ function analyzeViews(
         svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
       else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
+    } else if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXMemberExpression') {
+      if (!inSvg && inScope && resolveScopedMember(n.openingElement.name, namespaces)) {
+        memberScopedElements.push(n);
+      }
     }
     for (const k in n) {
       if (k === 'parent') continue;
@@ -353,17 +413,28 @@ function analyzeViews(
       if (!c || typeof c !== 'object') continue;
       // A standalone style scopes its siblings and their descendants, up to function boundaries.
       const ownScope = k === 'children' && Array.isArray(c) && c.some((child) => child?.type === 'JSXStyleElement');
-      const name = n.openingElement?.name?.name;
+      const openingName = n.openingElement?.name;
+      const name = openingName?.type === 'JSXIdentifier' ? openingName.name : undefined;
+      const member = resolveScopedMember(openingName, namespaces);
+      const memberIsSvg = member?.source === '@bake-native/octane' && member.prop === 'Svg';
       const svg =
         inSvg ||
-        (k === 'children' && (name === 'svg' || tags.get(name) === 'svg' || (name === 'Svg' && !bindings.has(name))));
-      visit(c, ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)), svg, tags, prims);
+        (k === 'children' &&
+          (name === 'svg' || tags.get(name) === 'svg' || (name === 'Svg' && !bindings.has(name)) || memberIsSvg));
+      visit(
+        c,
+        ownScope || (inScope && !/Function(Expression|Declaration)$/.test(n.type)),
+        svg,
+        tags,
+        prims,
+        namespaces,
+      );
     }
   };
   visit(program);
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
-  const scopedElements: any[] = [];
+  const scopedElements: any[] = [...memberScopedElements];
   for (const { element, inScope, importedPrimitive } of uses) {
     const opening = element.openingElement;
     const name = opening.name.name;

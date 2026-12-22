@@ -344,80 +344,87 @@ export function App(props) @{
   );
 });
 
-test('local style bindings (const style and { style } parameter) do not collide with lowered style() scoping', () => {
-  const compileTarget = (source: string, target: 'web' | 'ios') => {
-    const lowered = lower(source, target);
-    assert.ok(lowered, `${target}: expected scoped lowering`);
-    const compiled = compile(
-      lowered.code,
-      '/app/src/App.tsrx',
-      target === 'web'
-        ? { mode: 'client', hmr: false }
-        : {
-            mode: 'client',
-            hmr: false,
-            renderer: {
-              id: 'native',
-              target: 'universal',
-              text: 'host',
-              module: 'bake:renderer',
-              capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
-            },
+const compileScoped = (source: string, target: 'web' | 'ios', mustLower = true) => {
+  const lowered = lower(source, target);
+  if (mustLower) assert.ok(lowered, `${target}: expected scoped lowering`);
+  const input = lowered ? lowered.code : source;
+  const compiled = compile(
+    input,
+    '/app/src/App.tsrx',
+    target === 'web'
+      ? { mode: 'client', hmr: false }
+      : {
+          mode: 'client',
+          hmr: false,
+          renderer: {
+            id: 'native',
+            target: 'universal',
+            text: 'host',
+            module: 'bake:renderer',
+            capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
           },
-    );
-    assert.doesNotMatch(compiled.code, /\bstyle\s*\(/, `${target}: compiled JS must not emit runtime style() calls`);
-    return compiled.code;
-  };
+        },
+  );
+  assert.doesNotMatch(compiled.code, /\bstyle\s*\(/, `${target}: compiled JS must not emit runtime style() calls`);
+  return { lowered, code: compiled.code };
+};
 
-  const evaluateComponent = (compiledCode: string, exportName: string, target: 'web' | 'ios', props?: any) => {
-    const calls: { component: unknown; props: Record<string, unknown> }[] = [];
-    const View = Symbol('View');
-    const normalizeClass = (v: unknown) =>
-      Array.isArray(v) ? v.filter(Boolean).join(' ') : typeof v === 'string' ? v : '';
-    const body = compiledCode
-      .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
-      .replace(new RegExp(`export\\s+const\\s+${exportName}\\s*=`), `const ${exportName} =`);
-    const runtime =
-      target === 'web'
-        ? {
-            _$injectStyle: () => {},
-            _$markWarm: (fn: any) => fn,
-            _$registerWarmPlan: () => {},
-            _$warmChild: () => {},
-            _$componentSlot: (
-              _s: any,
-              _i: any,
-              _p: any,
-              component: unknown,
-              componentProps: Record<string, unknown>,
-            ) => {
-              calls.push({ component, props: componentProps });
-            },
-            View,
-            bakeNormalizeClass: normalizeClass,
-          }
-        : {
-            __octaneRegisterStyles: () => {},
-            __octaneDefineUniversalComponent: (_t: any, fn: any) => fn,
-            __octaneUniversalPlan: (_t: any, plan: any) => plan,
-            __octaneUniversalValue: (_plan: any, values: any) => values,
-            __octaneUniversalComponent: (_t: any, component: unknown, componentProps: Record<string, unknown>) => {
-              calls.push({ component, props: componentProps });
-              return { component, props: componentProps };
-            },
-            __octaneUniversalProps: (entries: [string, string, unknown][]) =>
-              Object.fromEntries(entries.map(([, k, v]) => [k, v])),
-            _$markWarm: (fn: any) => fn,
-            _$useBatch: () => {},
-            _$warmChild: () => {},
-            View,
-            bakeNormalizeClass: normalizeClass,
-          };
-    const fn = new Function(...Object.keys(runtime), `${body}\nreturn ${exportName};`)(...Object.values(runtime));
-    if (target === 'web') fn(props ?? {}, { block: { parentNode: null, endMarker: null } });
-    else fn(props ?? {});
-    return { calls, View };
-  };
+const evaluateScopedComponent = (
+  compiledCode: string,
+  exportName: string,
+  target: 'web' | 'ios',
+  globals: Record<string, unknown>,
+  props?: any,
+) => {
+  const calls: { component: unknown; props: Record<string, unknown> }[] = [];
+  const normalizeClass = (v: unknown) =>
+    Array.isArray(v) ? v.filter(Boolean).join(' ') : typeof v === 'string' ? v : '';
+  const body = compiledCode
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+    .replace(new RegExp(`export\\s+const\\s+${exportName}\\s*=`), `const ${exportName} =`);
+  const runtime: Record<string, unknown> =
+    target === 'web'
+      ? {
+          _$injectStyle: () => {},
+          _$markWarm: (fn: any) => fn,
+          _$registerWarmPlan: () => {},
+          _$warmChild: () => {},
+          _$componentSlot: (_s: any, _i: any, _p: any, component: unknown, componentProps: Record<string, unknown>) => {
+            calls.push({ component, props: componentProps });
+          },
+          bakeNormalizeClass: normalizeClass,
+          ...globals,
+        }
+      : {
+          __octaneRegisterStyles: () => {},
+          __octaneDefineUniversalComponent: (_t: any, fn: any) => fn,
+          __octaneUniversalPlan: (_t: any, plan: any) => plan,
+          __octaneUniversalValue: (_plan: any, values: any) => values,
+          __octaneUniversalComponent: (_t: any, component: unknown, componentProps: Record<string, unknown>) => {
+            calls.push({ component, props: componentProps });
+            return { component, props: componentProps };
+          },
+          __octaneUniversalProps: (entries: [string, string, unknown][]) =>
+            Object.fromEntries(entries.map(([, k, v]) => [k, v])),
+          _$markWarm: (fn: any) => fn,
+          _$useBatch: () => {},
+          _$warmChild: () => {},
+          bakeNormalizeClass: normalizeClass,
+          ...globals,
+        };
+  const fn = new Function(...Object.keys(runtime), `${body}\nreturn ${exportName};`)(...Object.values(runtime));
+  if (target === 'web') fn(props ?? {}, { block: { parentNode: null, endMarker: null } });
+  else fn(props ?? {});
+  return calls;
+};
+
+test('local style bindings (const style and { style } parameter) do not collide with lowered style() scoping', () => {
+  const View = Symbol('View');
+  const compileTarget = (source: string, target: 'web' | 'ios') => compileScoped(source, target).code;
+  const evaluateComponent = (compiledCode: string, exportName: string, target: 'web' | 'ios', props?: any) => ({
+    calls: evaluateScopedComponent(compiledCode, exportName, target, { View }, props),
+    View,
+  });
 
   // Case A: local `const style = { padding: 8 }` alongside static and dynamic class
   const constStyleSource = `import { View } from '@bake-native/octane';
@@ -469,7 +476,236 @@ export function Row({ style, cls }: { style?: any; cls?: string }) @{
   }
 });
 
+test('secondary *Class / *ClassName props receive scoped styles with and without class on web and native', () => {
+  const KeyboardAwareScrollView = Symbol('KeyboardAwareScrollView');
+  const ScrollView = Symbol('ScrollView');
+
+  // Case A: without `class="wrap"`
+  const withoutPrimary = `import { KeyboardAwareScrollView, ScrollView } from '@bake-native/octane';
+
+export function App(props: { dyn?: string }) @{
+  <>
+    <style>.form { gap: 12px; }</style>
+    <KeyboardAwareScrollView contentContainerClass="form" />
+    <ScrollView contentContainerClassName="form" />
+    <KeyboardAwareScrollView contentContainerClass={props.dyn} />
+  </>
+}
+`;
+
+  // Case B: with `class="wrap"`
+  const withPrimary = `import { KeyboardAwareScrollView, ScrollView } from '@bake-native/octane';
+
+export function App(props: { dyn?: string }) @{
+  <>
+    <style>
+      .wrap { flex: 1; }
+      .form { gap: 12px; }
+    </style>
+    <KeyboardAwareScrollView class="wrap" contentContainerClass="form" />
+    <ScrollView class="wrap" contentContainerClassName="form" />
+    <ScrollView class="wrap" contentContainerClassName={props.dyn} />
+  </>
+}
+`;
+
+  for (const target of ['web', 'ios'] as const) {
+    const resA = compileScoped(withoutPrimary, target);
+    const hashA = /\.form\.(tsrx-[\da-f]+)/.exec(resA.code)?.[1];
+    assert.ok(hashA, `${target}: missing scope hash for withoutPrimary`);
+    const callsA = evaluateScopedComponent(
+      resA.code,
+      'App',
+      target,
+      { KeyboardAwareScrollView, ScrollView },
+      { dyn: 'active-form' },
+    );
+    assert.equal(callsA.length, 3);
+    assert.equal(callsA[0].component, KeyboardAwareScrollView);
+    assert.equal(callsA[0].props.class, hashA);
+    assert.equal(callsA[0].props.contentContainerClass, `${hashA} form`);
+    assert.equal(callsA[1].component, ScrollView);
+    assert.equal(callsA[1].props.class, hashA);
+    assert.equal(callsA[1].props.contentContainerClassName, `${hashA} form`);
+    assert.equal(callsA[2].component, KeyboardAwareScrollView);
+    assert.equal(callsA[2].props.class, hashA);
+    assert.equal(callsA[2].props.contentContainerClass, `${hashA} active-form`);
+
+    const resB = compileScoped(withPrimary, target);
+    const hashB = /\.form\.(tsrx-[\da-f]+)/.exec(resB.code)?.[1];
+    assert.ok(hashB, `${target}: missing scope hash for withPrimary`);
+    const callsB = evaluateScopedComponent(
+      resB.code,
+      'App',
+      target,
+      { KeyboardAwareScrollView, ScrollView },
+      { dyn: 'active-form' },
+    );
+    assert.equal(callsB.length, 3);
+    assert.equal(callsB[0].component, KeyboardAwareScrollView);
+    assert.equal(callsB[0].props.class, `${hashB} wrap`);
+    assert.equal(callsB[0].props.contentContainerClass, `${hashB} form`);
+    assert.equal(callsB[1].component, ScrollView);
+    assert.equal(callsB[1].props.class, `${hashB} wrap`);
+    assert.equal(callsB[1].props.contentContainerClassName, `${hashB} form`);
+    assert.equal(callsB[2].component, ScrollView);
+    assert.equal(callsB[2].props.class, `${hashB} wrap`);
+    assert.equal(callsB[2].props.contentContainerClassName, `${hashB} active-form`);
+  }
+
+  // Case C: spread alongside secondary *Class prop wraps contentContainerClass without injecting class={style("")}
+  const withSpread = `import { KeyboardAwareScrollView } from '@bake-native/octane';
+
+export function App(props: { rest?: any }) @{
+  <>
+    <style>.form { gap: 12px; }</style>
+    <KeyboardAwareScrollView {...props.rest} contentContainerClass="form" />
+  </>
+}
+`;
+  for (const target of ['web', 'ios'] as const) {
+    const lowered = lower(withSpread, target);
+    assert.ok(lowered, `${target}: spread + contentContainerClass must be lowered`);
+    assert.match(
+      lowered.code,
+      /<KeyboardAwareScrollView \{\.\.\.props\.rest\} contentContainerClass=\{style\("form"\)\} \/>/,
+    );
+    assert.doesNotMatch(lowered.code, /class=\{style\(""\)\}/);
+  }
+});
+
+test('namespace imports scope known BakeNative primitives and respect lexical shadowing on web and native', () => {
+  const Bake = {
+    View: Symbol('Bake.View'),
+    KeyboardAwareScrollView: Symbol('Bake.KeyboardAwareScrollView'),
+    Platform: { OS: 'ios' },
+  };
+  const UI = { Picker: Symbol('UI.Picker'), Button: Symbol('UI.Button') };
+  const Swift = { Host: Symbol('Swift.Host'), BakeView: Symbol('Swift.BakeView'), Link: Symbol('Swift.Link') };
+  const RN = { View: Symbol('RN.View') };
+
+  const namespaceSource = `import * as Bake from '@bake-native/octane';
+import * as UI from '@bake-native/octane/ui';
+import * as Swift from '@bake-native/octane/ui/swift-ui';
+import * as RN from 'react-native';
+
+export function App(props: { cls?: string }) @{
+  const os = Bake.Platform.OS;
+  <>
+    <style>
+      .x { color: red; }
+      .form { gap: 12px; }
+    </style>
+    <Bake.View class="x" data-os={os} />
+    <Bake.KeyboardAwareScrollView contentContainerClass="form" />
+    <UI.Picker class={props.cls} />
+    <UI.Button />
+    <Swift.Host class="x" />
+    <Swift.BakeView class="x" />
+    <Swift.Link />
+    <RN.View class="x" />
+  </>
+}
+`;
+
+  for (const target of ['web', 'ios'] as const) {
+    const res = compileScoped(namespaceSource, target);
+    const hash = /\.x\.(tsrx-[\da-f]+)/.exec(res.code)?.[1];
+    assert.ok(hash, `${target}: missing scope hash for namespace imports`);
+    const calls = evaluateScopedComponent(res.code, 'App', target, { Bake, UI, Swift, RN }, { cls: 'picked' });
+    assert.equal(calls.length, 8);
+    assert.equal(calls[0].component, Bake.View);
+    assert.equal(calls[0].props.class, `${hash} x`);
+    assert.equal(calls[1].component, Bake.KeyboardAwareScrollView);
+    assert.equal(calls[1].props.class, hash);
+    assert.equal(calls[1].props.contentContainerClass, `${hash} form`);
+    assert.equal(calls[2].component, UI.Picker);
+    assert.equal(calls[2].props.class, `${hash} picked`);
+    assert.equal(calls[3].component, UI.Button);
+    assert.equal(calls[3].props.class, undefined);
+    assert.equal(calls[4].component, Swift.Host);
+    assert.equal(calls[4].props.class, `${hash} x`);
+    assert.equal(calls[5].component, Swift.BakeView);
+    assert.equal(calls[5].props.class, `${hash} x`);
+    assert.equal(calls[6].component, Swift.Link);
+    assert.equal(calls[6].props.class, undefined);
+    assert.equal(calls[7].component, RN.View);
+    assert.equal(calls[7].props.class, `${hash} x`);
+  }
+
+  // Shadowed local `Bake` via const or parameter stays untouched while unshadowed sibling is still scoped
+  const shadowedConstSource = `import * as Bake from '@bake-native/octane';
+
+export function App() @{
+  const Bake = { View: () => null };
+  <>
+    <style>.x { color: red; }</style>
+    <Bake.View class="x" />
+  </>
+}
+`;
+  const shadowedParamSource = `import * as Bake from '@bake-native/octane';
+
+export function App({ Bake }: { Bake: { View: any } }) @{
+  <>
+    <style>.x { color: red; }</style>
+    <Bake.View class="x" />
+  </>
+}
+`;
+  const otherNamespaceSource = `import * as Other from './other';
+
+export function App() @{
+  <>
+    <style>.x { color: red; }</style>
+    <Other.View class="x" />
+  </>
+}
+`;
+  for (const target of ['web', 'ios'] as const) {
+    assert.equal(lower(shadowedConstSource, target), null, `${target}: local const Bake must stay untouched`);
+    assert.equal(lower(shadowedParamSource, target), null, `${target}: parameter Bake must stay untouched`);
+    assert.equal(lower(otherNamespaceSource, target), null, `${target}: non-Bake namespace must stay untouched`);
+
+    const LocalView = Symbol('LocalView');
+    const resShadow = compileScoped(shadowedParamSource, target, false);
+    const callsShadow = evaluateScopedComponent(resShadow.code, 'App', target, {}, { Bake: { View: LocalView } });
+    assert.equal(callsShadow.length, 1);
+    assert.equal(callsShadow[0].component, LocalView);
+    assert.equal(callsShadow[0].props.class, 'x');
+  }
+
+  // @for shadowing leaves inner <Bake.View> untouched while outer <Bake.View> is still scoped;
+  // nested <UI.Picker.Item> stays untouched; <Bake.Svg> scopes class and permits SVG child tags
+  const mixedScopeSource = `import * as Bake from '@bake-native/octane';
+import * as UI from '@bake-native/octane/ui';
+
+export function App(props: { items: { id: string; View: any }[] }) @{
+  <>
+    <style>.x { color: red; }</style>
+    <Bake.View class="x" />
+    @for (const Bake of props.items; key Bake.id) {
+      <Bake.View class="x" />
+    }
+    <UI.Picker.Item class="x" />
+    <Bake.Svg class="x"><path d="M0 0h10v10H0z" /></Bake.Svg>
+  </>
+}
+`;
+  for (const target of ['web', 'ios'] as const) {
+    const lowered = lower(mixedScopeSource, target);
+    assert.ok(lowered, `${target}: mixed namespace scope must be lowered`);
+    assert.match(lowered.code, /<Bake\.View class=\{style\("x"\)\} \/>\n    @for/);
+    assert.match(lowered.code, /@for \(const Bake of props\.items; key Bake\.id\) \{\n      <Bake\.View class="x" \/>/);
+    assert.match(lowered.code, /<UI\.Picker\.Item class="x" \/>/);
+    assert.match(lowered.code, /<Bake\.Svg class=\{style\("x"\)\}><path d="M0 0h10v10H0z" \/><\/Bake\.Svg>/);
+  }
+});
+
 const octaneSrcDir = dirname(fileURLToPath(import.meta.url));
+
+const isExhaustiveClassProp = (name: string) =>
+  name === 'class' || name === 'className' || name.endsWith('Class') || name.endsWith('ClassName');
 
 function resolveDtsImport(fromFile: string, spec: string): string | null {
   if (!spec.startsWith('.')) return null;
@@ -482,9 +718,10 @@ function resolveDtsImport(fromFile: string, spec: string): string | null {
 
 /**
  * Parse a .d.ts entrypoint and its local re-exports using parseSync, returning every exported
- * PascalCase component whose props type declares or inherits `class` or `className`.
+ * PascalCase component mapped to all class props it declares or inherits (`class`, `className`,
+ * and every prop ending in `Class` or `ClassName`).
  */
-function classAcceptingExportsFromDts(entryDts: string): string[] {
+function classPropsByExportFromDts(entryDts: string): Map<string, string[]> {
   interface FileEnv {
     types: Map<string, { file: string; node: any }>;
     values: Map<string, { file: string; node: any }>;
@@ -570,50 +807,62 @@ function classAcceptingExportsFromDts(entryDts: string): string[] {
     return env;
   };
 
-  const hasClassProp = (file: string, node: any, seen = new Set<string>()): boolean => {
-    if (!node || typeof node !== 'object') return false;
+  const collectClassProps = (file: string, node: any, out: Set<string>, seen = new Set<string>()): void => {
+    if (!node || typeof node !== 'object') return;
     switch (node.type) {
       case 'TSInterfaceDeclaration':
-        if (node.body?.body?.some((m: any) => hasClassProp(file, m, seen))) return true;
-        return Boolean(node.extends?.some((e: any) => hasClassProp(file, e, seen)));
+        for (const m of node.body?.body ?? []) collectClassProps(file, m, out, seen);
+        for (const e of node.extends ?? []) collectClassProps(file, e, out, seen);
+        return;
       case 'TSInterfaceHeritage':
-        return hasClassProp(
+        collectClassProps(
           file,
           { type: 'TSTypeReference', typeName: node.expression, typeArguments: node.typeArguments },
+          out,
           seen,
         );
+        return;
       case 'TSImportType': {
         const target = typeof node.source?.value === 'string' ? resolveDtsImport(file, node.source.value) : null;
         const qual = node.qualifier;
         const name = qual?.type === 'Identifier' ? qual.name : qual?.right?.name;
-        if (!target || !name) return false;
+        if (!target || !name) return;
         const key = `${target}:${name}`;
-        if (seen.has(key)) return false;
+        if (seen.has(key)) return;
         seen.add(key);
         const ref = loadFile(target).types.get(name);
-        return ref ? hasClassProp(ref.file, ref.node, seen) : false;
+        if (ref) collectClassProps(ref.file, ref.node, out, seen);
+        return;
       }
       case 'TSTypeAliasDeclaration':
-        return hasClassProp(file, node.typeAnnotation, seen);
+        collectClassProps(file, node.typeAnnotation, out, seen);
+        return;
       case 'TSPropertySignature': {
         const key = node.key?.name ?? node.key?.value;
-        return key === 'class' || key === 'className';
+        if (typeof key === 'string' && isExhaustiveClassProp(key)) out.add(key);
+        return;
       }
       case 'TSTypeLiteral':
-        return Boolean(node.members?.some((m: any) => hasClassProp(file, m, seen)));
+        for (const m of node.members ?? []) collectClassProps(file, m, out, seen);
+        return;
       case 'TSIntersectionType':
       case 'TSUnionType':
-        return Boolean(node.types?.some((t: any) => hasClassProp(file, t, seen)));
+        for (const t of node.types ?? []) collectClassProps(file, t, out, seen);
+        return;
       case 'TSIndexedAccessType':
         // e.g. import('octane/jsx-runtime').JSX.IntrinsicElements['svg'] — intrinsic elements accept class/className.
-        return (
+        if (
           node.objectType?.typeName?.right?.name === 'IntrinsicElements' ||
           node.objectType?.qualifier?.right?.name === 'IntrinsicElements'
-        );
+        ) {
+          out.add('class');
+          out.add('className');
+        }
+        return;
       case 'Identifier':
       case 'TSTypeReference': {
         const name = node.type === 'Identifier' ? node.name : node.typeName?.name;
-        if (!name) return false;
+        if (!name) return;
         const typeArgs = node.typeArguments?.params ?? node.typeParameters?.params ?? [];
         if (name === 'Omit' && typeArgs.length >= 2) {
           const omitted = new Set<string>();
@@ -623,8 +872,10 @@ function classAcceptingExportsFromDts(entryDts: string): string[] {
             if (t.type === 'TSUnionType') for (const sub of t.types) collectLiterals(sub);
           };
           collectLiterals(typeArgs[1]);
-          if (omitted.has('class') && omitted.has('className')) return false;
-          return hasClassProp(file, typeArgs[0], seen);
+          const inner = new Set<string>();
+          collectClassProps(file, typeArgs[0], inner, seen);
+          for (const k of inner) if (!omitted.has(k)) out.add(k);
+          return;
         }
         if (name === 'Pick' && typeArgs.length >= 2) {
           const picked = new Set<string>();
@@ -634,17 +885,21 @@ function classAcceptingExportsFromDts(entryDts: string): string[] {
             if (t.type === 'TSUnionType') for (const sub of t.types) collectLiterals(sub);
           };
           collectLiterals(typeArgs[1]);
-          return (picked.has('class') || picked.has('className')) && hasClassProp(file, typeArgs[0], seen);
+          const inner = new Set<string>();
+          collectClassProps(file, typeArgs[0], inner, seen);
+          for (const k of inner) if (picked.has(k)) out.add(k);
+          return;
         }
         const ref = loadFile(file).types.get(name);
-        if (!ref) return false;
+        if (!ref) return;
         const key = `${ref.file}:${name}`;
-        if (seen.has(key)) return false;
+        if (seen.has(key)) return;
         seen.add(key);
-        return hasClassProp(ref.file, ref.node, seen);
+        collectClassProps(ref.file, ref.node, out, seen);
+        return;
       }
       default:
-        return false;
+        return;
     }
   };
 
@@ -664,36 +919,44 @@ function classAcceptingExportsFromDts(entryDts: string): string[] {
   };
 
   const entryEnv = loadFile(entryDts);
-  const found: string[] = [];
+  const found = new Map<string, string[]>();
   for (const [name, { file, node }] of entryEnv.values) {
     if (!/^[A-Z]/.test(name)) continue;
     const paramType = firstParamType(node);
-    if (paramType && hasClassProp(file, paramType)) found.push(name);
+    if (!paramType) continue;
+    const props = new Set<string>();
+    collectClassProps(file, paramType, props);
+    if (props.size > 0) found.set(name, [...props].sort());
   }
-  return found.sort();
+  return new Map([...found.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-/** Inspect a .tsrx module AST and return every exported PascalCase function that reads `.class` or `.className` on its props parameter. */
-function classAcceptingExportsFromTsrx(tsrxPath: string): string[] {
+/**
+ * Inspect a .tsrx module AST and return every exported PascalCase function mapped to all
+ * `class`, `className`, and `*Class`/`*ClassName` props read on its props parameter.
+ */
+function classPropsByExportFromTsrx(tsrxPath: string): Map<string, string[]> {
   const parsed = parseSync(tsrxPath, readFileSync(tsrxPath, 'utf8'), { lang: 'tsrx' });
   assert.equal(parsed.errors.length, 0, `${tsrxPath} failed to parse`);
-  const found: string[] = [];
-  const readsClassProp = (node: any, paramName: string): boolean => {
-    if (!node || typeof node !== 'object') return false;
-    if (Array.isArray(node)) return node.some((c) => readsClassProp(c, paramName));
-    if (
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      node.object?.type === 'Identifier' &&
-      node.object.name === paramName &&
-      (node.property?.name === 'class' || node.property?.name === 'className')
-    )
-      return true;
+  const found = new Map<string, string[]>();
+  const collectReads = (node: any, paramName: string, out: Set<string>): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const c of node) collectReads(c, paramName, out);
+      return;
+    }
+    if (node.type === 'MemberExpression' && node.object?.type === 'Identifier' && node.object.name === paramName) {
+      const prop = node.computed
+        ? node.property?.type === 'Literal' && typeof node.property.value === 'string'
+          ? node.property.value
+          : null
+        : node.property?.name;
+      if (prop && isExhaustiveClassProp(prop)) out.add(prop);
+    }
     for (const k in node) {
       if (k === 'parent') continue;
-      if (readsClassProp(node[k], paramName)) return true;
+      collectReads(node[k], paramName, out);
     }
-    return false;
   };
   for (const stmt of parsed.program.body) {
     if (stmt.type !== 'ExportNamedDeclaration' || stmt.declaration?.type !== 'FunctionDeclaration') continue;
@@ -701,17 +964,33 @@ function classAcceptingExportsFromTsrx(tsrxPath: string): string[] {
     const name: string | undefined = fn.id?.name;
     if (!name || !/^[A-Z]/.test(name)) continue;
     const param = fn.params?.[0];
-    if (param?.type === 'Identifier' && readsClassProp(fn.body, param.name)) found.push(name);
+    if (param?.type !== 'Identifier') continue;
+    const props = new Set<string>();
+    collectReads(fn.body, param.name, props);
+    if (props.size > 0) found.set(name, [...props].sort());
   }
-  return found.sort();
+  return new Map([...found.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-test('every export of @bake-native/octane, /ui, /ui/swift-ui, /screens, and react-native that accepts class/className is scoped', () => {
-  // 1. @bake-native/octane root exports (.d.ts inspection)
-  const rootClassExports = classAcceptingExportsFromDts(join(octaneSrcDir, 'index.d.ts'));
+test('every export and every *Class/*ClassName prop of @bake-native/octane, /ui, /ui/swift-ui, /screens, and react-native is scoped', () => {
+  // 1. @bake-native/octane root exports (.d.ts inspection + runtime keyboard.tsrx verification)
+  const rootClassProps = classPropsByExportFromDts(join(octaneSrcDir, 'index.d.ts'));
+  const rootClassExports = [...rootClassProps.keys()];
   assert.ok(
     rootClassExports.length >= 20,
     `expected >= 20 root class-accepting exports, got ${rootClassExports.length}`,
+  );
+  assert.deepEqual(rootClassProps.get('KeyboardAwareScrollView'), [
+    'class',
+    'className',
+    'contentContainerClass',
+    'contentContainerClassName',
+  ]);
+  const keyboardTsrxProps = classPropsByExportFromTsrx(join(octaneSrcDir, 'keyboard.tsrx'));
+  assert.deepEqual(
+    keyboardTsrxProps.get('KeyboardAwareScrollView'),
+    rootClassProps.get('KeyboardAwareScrollView'),
+    'keyboard.tsrx and keyboard.d.ts class props diverged',
   );
   const rootScoped = SCOPED_COMPONENTS['@bake-native/octane'];
   const missingRoot = rootClassExports.filter((name) => name !== 'Svg' && !rootScoped.has(name));
@@ -722,10 +1001,12 @@ test('every export of @bake-native/octane, /ui, /ui/swift-ui, /screens, and reac
   );
 
   // 2. @bake-native/octane/ui exports (.d.ts + UI_COMPONENTS metadata + runtime elements.tsrx inspection)
-  const uiDtsClassExports = classAcceptingExportsFromDts(join(octaneSrcDir, 'ui/index.d.ts'));
-  const uiTsrxClassExports = classAcceptingExportsFromTsrx(join(octaneSrcDir, 'ui/elements.tsrx'));
+  const uiDtsClassProps = classPropsByExportFromDts(join(octaneSrcDir, 'ui/index.d.ts'));
+  const uiTsrxClassProps = classPropsByExportFromTsrx(join(octaneSrcDir, 'ui/elements.tsrx'));
+  const uiDtsClassExports = [...uiDtsClassProps.keys()];
+  const uiTsrxClassExports = [...uiTsrxClassProps.keys()];
   const uiMetaClassExports = Object.entries(UI_COMPONENTS as Record<string, { props: string[] }>)
-    .filter(([, spec]) => spec.props.includes('class') || spec.props.includes('className'))
+    .filter(([, spec]) => spec.props.some(isExhaustiveClassProp))
     .map(([name]) => name)
     .sort();
   assert.deepEqual(
@@ -748,7 +1029,8 @@ test('every export of @bake-native/octane, /ui, /ui/swift-ui, /screens, and reac
   );
 
   // 3. @bake-native/octane/ui/swift-ui exports (AST inspection of swift-ui/index.tsrx)
-  const swiftClassExports = classAcceptingExportsFromTsrx(join(octaneSrcDir, 'swift-ui/index.tsrx'));
+  const swiftClassProps = classPropsByExportFromTsrx(join(octaneSrcDir, 'swift-ui/index.tsrx'));
+  const swiftClassExports = [...swiftClassProps.keys()];
   assert.deepEqual(swiftClassExports, ['BakeView', 'Host']);
   const swiftScoped = SCOPED_COMPONENTS['@bake-native/octane/ui/swift-ui'];
   const missingSwift = swiftClassExports.filter((name) => !swiftScoped.has(name));
@@ -759,8 +1041,8 @@ test('every export of @bake-native/octane, /ui, /ui/swift-ui, /screens, and reac
   );
 
   // 4. @bake-native/octane/screens exports (.d.ts + runtime .tsrx inspection — currently none accept class/className)
-  assert.deepEqual(classAcceptingExportsFromDts(join(octaneSrcDir, 'screen-stack.d.ts')), []);
-  assert.deepEqual(classAcceptingExportsFromTsrx(join(octaneSrcDir, 'screen-stack.tsrx')), []);
+  assert.deepEqual([...classPropsByExportFromDts(join(octaneSrcDir, 'screen-stack.d.ts')).keys()], []);
+  assert.deepEqual([...classPropsByExportFromTsrx(join(octaneSrcDir, 'screen-stack.tsrx')).keys()], []);
 
   // 5. react-native Tier 1 component exports
   const rnScoped = SCOPED_COMPONENTS['react-native'];
@@ -772,47 +1054,83 @@ test('every export of @bake-native/octane, /ui, /ui/swift-ui, /screens, and reac
     `missing react-native Tier 1 exports from SCOPED_COMPONENTS: ${missingRn.join(', ')}`,
   );
 
-  // 6. Verify every discovered class-accepting export compiles with the scope hash on both web and native
-  const checks: [string, string][] = [
-    ...rootClassExports.map((name): [string, string] => ['@bake-native/octane', name]),
-    ...uiDtsClassExports.map((name): [string, string] => ['@bake-native/octane/ui', name]),
-    ...swiftClassExports.map((name): [string, string] => ['@bake-native/octane/ui/swift-ui', name]),
-    ...rnExpected.map((name): [string, string] => ['react-native', name]),
+  // 6. Verify every discovered class prop (including *Class / *ClassName) compiles with the scope hash
+  //    for both named imports and namespace imports on web and native
+  const checks: [string, string, string[]][] = [
+    ...[...rootClassProps.entries()].map(([name, props]): [string, string, string[]] => [
+      '@bake-native/octane',
+      name,
+      props,
+    ]),
+    ...[...uiDtsClassProps.entries()].map(([name, props]): [string, string, string[]] => [
+      '@bake-native/octane/ui',
+      name,
+      props,
+    ]),
+    ...[...swiftClassProps.entries()].map(([name, props]): [string, string, string[]] => [
+      '@bake-native/octane/ui/swift-ui',
+      name,
+      props,
+    ]),
+    ...rnExpected.map((name): [string, string, string[]] => [
+      'react-native',
+      name,
+      rootClassProps.get(name) ?? ['class', 'className'],
+    ]),
   ];
-  for (const [pkg, name] of checks) {
-    const source = `import { ${name} } from '${pkg}';
+  for (const [pkg, name, props] of checks) {
+    for (const propName of props) {
+      const namedSource = `import { ${name} } from '${pkg}';
 
 export function App() @{
   <>
     <style>.box { color: red; }</style>
-    <${name} class="box" />
+    <${name} ${propName}="box" />
   </>
 }
 `;
-    for (const target of ['web', 'ios'] as const) {
-      const lowered = lower(source, target);
-      assert.ok(lowered, `${target}: ${pkg}#${name} was not rewritten inside <style>`);
-      const compiled = compile(
-        lowered.code,
-        '/app/src/App.tsrx',
-        target === 'web'
-          ? { mode: 'client', hmr: false }
-          : {
-              mode: 'client',
-              hmr: false,
-              renderer: {
-                id: 'native',
-                target: 'universal',
-                text: 'host',
-                module: 'bake:renderer',
-                capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
-              },
-            },
-      );
-      const hash = /\.box\.(tsrx-[\da-f]+)/.exec(compiled.code)?.[1];
-      assert.ok(hash, `${target}: ${pkg}#${name} missing scoped CSS hash`);
-      const hasScopedClass = compiled.code.includes(`${hash} box`) || compiled.code.includes(`box ${hash}`);
-      assert.ok(hasScopedClass, `${target}: ${pkg}#${name} did not receive scope hash ${hash}`);
+      const nsSource = `import * as Ns from '${pkg}';
+
+export function App() @{
+  <>
+    <style>.box { color: red; }</style>
+    <Ns.${name} ${propName}="box" />
+  </>
+}
+`;
+      for (const [kind, source] of [
+        ['named', namedSource],
+        ['namespace', nsSource],
+      ] as const) {
+        for (const target of ['web', 'ios'] as const) {
+          const lowered = lower(source, target);
+          assert.ok(lowered, `${target} (${kind}): ${pkg}#${name}.${propName} was not rewritten inside <style>`);
+          const compiled = compile(
+            lowered.code,
+            '/app/src/App.tsrx',
+            target === 'web'
+              ? { mode: 'client', hmr: false }
+              : {
+                  mode: 'client',
+                  hmr: false,
+                  renderer: {
+                    id: 'native',
+                    target: 'universal',
+                    text: 'host',
+                    module: 'bake:renderer',
+                    capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
+                  },
+                },
+          );
+          const hash = /\.box\.(tsrx-[\da-f]+)/.exec(compiled.code)?.[1];
+          assert.ok(hash, `${target} (${kind}): ${pkg}#${name}.${propName} missing scoped CSS hash`);
+          const hasScopedClass = compiled.code.includes(`${hash} box`) || compiled.code.includes(`box ${hash}`);
+          assert.ok(
+            hasScopedClass,
+            `${target} (${kind}): ${pkg}#${name}.${propName} did not receive scope hash ${hash}`,
+          );
+        }
+      }
     }
   }
 
