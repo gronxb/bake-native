@@ -133,19 +133,27 @@ npx bake migrate-primitives --root .
 npx bake migrate-primitives --root . --write
 ```
 
-The command converts HTML and imported React or Octane primitives to lowercase tags.
-For example, both `<div>` and an imported `<View>` become `<view>`.
+The command converts HTML tags, React Native `View` imports and BakeNative primitives to lowercase tags.
+Because `<view>` and `<pressable>` default to a column, it adds only missing differing defaults.
 
-| Source | Result |
-|---|---|
-| `div`, `section`, `main` | `<view>` |
-| `h1`–`h6`, `p`, inline `span` inside text | `<text>` |
-| `img`, `button` | `<image>`, `<pressable>` |
-| Text `input`, `textarea` | `<input>`, `<input multiline>` |
-| `text` inside `svg` | `<svg-text>` |
+| Source | Target | Defaults added when missing |
+| --- | --- | --- |
+| `div`, `section`, `header`, `nav` with `flex` | `<view>` | Row direction (`flex-row` or `flexDirection: 'row'`). |
+| Any tag with `inline-flex` | `<view>` | Row direction plus content-fit width (`w-fit` or `self-start`). |
+| `button` | `<pressable>` | Centered content, content-fit width, and padding, border and background without a reset. |
+| `h1`–`h6`, `p` | `<text>` | Browser font size, bold weight and margins without a reset. |
+| `View` from `react-native` | `<view>` | `flexShrink: 0`, `minWidth: 0`, `minHeight: 0`, `position: 'relative'`, `alignContent: 'flex-start'`. |
+| `View` from `@bake-native/react` or `octane` | `<view>` | None; both share `<view>` defaults. |
+| `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
+| Text `input`, `textarea` | `<input>`, `<input multiline>` | `boxSizing: 'content-box'` without a reset. |
 
-It preserves generic lists such as `<List<Item>>`, imports still used as values and browser-only `.web.*` files.
-Review the `file:line` messages for cases that need a decision, such as links or submit buttons.
+It resolves inline `style` objects, Tailwind utilities, `<style>` blocks and stylesheets first.
+With Tailwind Preflight or a base reset active, reset heading and button styles stay omitted.
+Tags with an explicit axis (such as `flex-col`) keep your declaration untouched.
+
+The command never guesses on dynamic classes, style spreads, dynamic layout styles or contextual flex rules.
+Those elements, along with links and submit buttons, stay unchanged in the `file:line` report.
+It also preserves generic lists (`<List<Item>>`), value imports and `.web.*` files.
 
 ## Build bundles [#options]
 

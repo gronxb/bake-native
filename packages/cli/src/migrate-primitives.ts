@@ -1,12 +1,29 @@
 import { parseSync, patternNames, SUPPORT } from '@bake-native/compiler';
 import { labelledControl, pickerItems, staticControls, valueHandler } from './migrate-controls.ts';
 import { staticPopovers } from './migrate-popovers.ts';
-import { Appearance, externalRules, scopedRules } from './migrate-appearance.ts';
+import { Appearance, externalRules, scopedCss, scopedRules } from './migrate-appearance.ts';
+import { type Primitive, migrationSources } from './migrate-defaults.ts';
+import {
+  type CssContext,
+  type ElementStyleAnalysis,
+  type ParentLayout,
+  analyzeElementStyles,
+  parentLayoutForPrimitive,
+  parseCssContext,
+  planDefaultStyleEdits,
+} from './migrate-styles.ts';
 
 export interface MigrationFlag {
   file: string;
   line: number;
   message: string;
+}
+
+export interface MigrateOptions {
+  /** Read-only project or imported CSS used to resolve resets and class rules without editing the sheet. */
+  contextCss?: string;
+  /** Explicitly indicate whether a Preflight reset is active. */
+  preflight?: boolean;
 }
 
 type Edit = { start: number; end: number; text: string };
@@ -87,6 +104,35 @@ function primitiveImports(program: any, pkg: string) {
   return { tags, retained, declarations };
 }
 
+function rnViewImports(program: any) {
+  const names = new Set<string>();
+  const declarations = program.body.filter(
+    (node: any) =>
+      node.type === 'ImportDeclaration' && node.source.value === 'react-native' && node.importKind !== 'type',
+  );
+  for (const statement of declarations) {
+    for (const spec of statement.specifiers) {
+      if (spec.imported?.name === 'View' && spec.importKind !== 'type' && /^[A-Z]/.test(spec.local.name)) {
+        names.add(spec.local.name);
+      }
+    }
+  }
+  const shadowed: string[] = [];
+  const retained = new Set<string>();
+  function collect(node: any) {
+    if (!node || typeof node !== 'object' || node.type === 'ImportDeclaration') return;
+    if (node.type === 'Identifier') retained.add(node.name);
+    if (node.type === 'JSXMemberExpression') retained.add(node.object.name);
+    if (node.id) patternNames(node.id, shadowed);
+    if (node.type === 'CatchClause') patternNames(node.param, shadowed);
+    if (Array.isArray(node.params)) for (const param of node.params) patternNames(param, shadowed);
+    for (const child of Object.values(node)) collect(child);
+  }
+  if (names.size) collect(program);
+  for (const name of shadowed) names.delete(name);
+  return { names, retained, declarations };
+}
+
 function removeImports(source: string, declarations: any[], unused: Set<string>, edits: Edit[]) {
   for (const statement of declarations) {
     const specs = statement.specifiers;
@@ -139,19 +185,19 @@ function mixedContent(children: any[], isText: (name: string) => boolean) {
 }
 
 /** Plan edits against original parser offsets. Never print the AST or evaluate app code. */
-export function migratePrimitives(file: string, source: string, css?: string) {
+export function migratePrimitives(file: string, source: string, css?: string, options?: MigrateOptions) {
   if (file.endsWith('.tsrx') && !file.endsWith('.web.tsrx') && source.includes('showPopover')) {
     const { program, errors } = parseSync(file, source);
     const panel = !errors.length && staticPopovers(program, source);
     if (panel) {
-      const result = migrateElements(file, applyEdits(source, panel.edits), css);
+      const result = migrateElements(file, applyEdits(source, panel.edits), css, options);
       return { ...result, converted: result.converted + panel.converted };
     }
   }
-  return migrateElements(file, source, css);
+  return migrateElements(file, source, css, options);
 }
 
-function migrateElements(file: string, source: string, css?: string) {
+function migrateElements(file: string, source: string, css?: string, options?: MigrateOptions) {
   const flags: MigrationFlag[] = [];
   const edits: Edit[] = [];
   let converted = 0;
@@ -169,9 +215,23 @@ function migrateElements(file: string, source: string, css?: string) {
     program,
     octane ? '@bake-native/octane' : '@bake-native/react',
   );
+  const rnViews = rnViewImports(program);
+  const rnRewritten = new Set<string>();
   const sheet = new Appearance(css ? externalRules(css) : []);
+  const baseCssText = [options?.contextCss, css].filter(Boolean).join('\n');
+  const makeCssContext = (localCss?: string): CssContext => {
+    const ctx = parseCssContext(baseCssText, localCss);
+    return options?.preflight ? { ...ctx, preflight: true } : ctx;
+  };
+  let currentCss = makeCssContext();
   let scope = new Appearance([]);
   const scopes = [scope];
+  const pendingDefaults: {
+    node: any;
+    tag: string;
+    analysis: Extract<ElementStyleAnalysis, { uncertain: false }>;
+    scope: Appearance;
+  }[] = [];
   const slots = staticControls(program);
   let stateIndex = 0;
   function state(node: any, prop: string, initial: boolean | string) {
@@ -199,12 +259,18 @@ function migrateElements(file: string, source: string, css?: string) {
     converted++;
   }
 
-  function rewrite(node: any, inText: boolean, tag = node.openingElement.name.name): boolean | null {
+  function rewrite(
+    node: any,
+    inText: boolean,
+    parentLayout: ParentLayout,
+    tag = node.openingElement.name.name,
+  ): { inText: boolean | null; childLayout: ParentLayout } {
     const opening = node.openingElement;
-    if (opening.name.type !== 'JSXIdentifier') return false;
-    if (isText(tag)) return true;
+    if (opening.name.type !== 'JSXIdentifier') return { inText: false, childLayout: 'unknown' };
+    if (isText(tag)) return { inText: true, childLayout: 'unknown' };
     const entry = SUPPORT.elements.unsupported[tag];
-    if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-')) return false;
+    if (!Object.hasOwn(SUPPORT.elements.unsupported, tag) || entry.svg || tag.startsWith('bake-'))
+      return { inText: false, childLayout: 'unknown' };
     const attrs = new Map<string, any>();
     for (const attr of opening.attributes) if (attr.name) attrs.set(attr.name.name, attr);
     const checkpoint = edits.length;
@@ -212,13 +278,13 @@ function migrateElements(file: string, source: string, css?: string) {
       edits.length = checkpoint;
       retained.add(opening.name.name);
       flag(node.start, '<' + opening.name.name + '> ' + reason + '. Use ' + entry.instead);
-      return false;
+      return { inText: false as boolean | null, childLayout: 'unknown' as ParentLayout };
     };
     if (attrs.has('popover')) return manual('needs an explicit Overlay with positioning and backdrop styles');
     if (tag === 'br' && inText && !opening.attributes.length && opening.selfClosing) {
       replace(node, "<text style={{ whiteSpace: 'pre' }}>{'\\n'}</text>");
       converted++;
-      return true;
+      return { inText: true, childLayout: 'unknown' };
     }
     const heading = /^h[1-6]$/.test(tag);
     const block = landmarks.has(tag);
@@ -231,12 +297,21 @@ function migrateElements(file: string, source: string, css?: string) {
     ) {
       manual('mixes text and elements. Group inline content in Text and lay out siblings in View');
       // Converting a nested paragraph to <text> would hide this conflict on the next pass.
-      return null;
+      return { inText: null, childLayout: 'unknown' };
     }
     if (opening.attributes.some((attr: any) => attr.type === 'JSXSpreadAttribute'))
       return manual('has spread props that may override the conversion');
-    if (tag === 'span' && !inText && !scope.spans.has(node) && !flexChildren.has(node))
+    const spanProbe =
+      tag === 'span' && !inText ? analyzeElementStyles(node, 'span', 'view', currentCss, parentLayout) : null;
+    const spanFlex = !!(
+      spanProbe &&
+      !spanProbe.uncertain &&
+      (spanProbe.display === 'flex' || spanProbe.display === 'inline-flex')
+    );
+    if (tag === 'span' && !inText && !spanFlex && !scope.spans.has(node) && !flexChildren.has(node)) {
+      if (spanProbe?.uncertain) return manual(spanProbe.reason);
       return manual('needs an enclosing Text for inline layout');
+    }
 
     let primitive: string;
     let extra = '';
@@ -245,7 +320,7 @@ function migrateElements(file: string, source: string, css?: string) {
     const literalType = (type?.expression ?? type)?.value;
     const nativeInput = octane && opening.name.name === 'input';
     if (block || heading || tag === 'p' || tag === 'span') {
-      primitive = block || (tag === 'span' && !inText && !node.children.length) ? 'view' : 'text';
+      primitive = block || (tag === 'span' && !inText && (spanFlex || !node.children.length)) ? 'view' : 'text';
       const role = heading ? 'heading' : landmarks.get(tag);
       if (role && !attrs.has('role') && !attrs.has('accessibilityRole')) extra += ' accessibilityRole="' + role + '"';
       if (heading && !attrs.has('aria-level')) extra += ' aria-level={' + tag[1] + '}';
@@ -375,7 +450,8 @@ function migrateElements(file: string, source: string, css?: string) {
       if (attrs.has('type') && literalType !== 'text') return manual('needs a control appropriate to its input type');
       if (node.children.some((c: any) => c.type !== 'JSXText' || c.value.trim()))
         return manual('needs an explicit defaultValue');
-      if (opening.name.name === 'input' && !attrs.has('type') && !attrs.has('data-testid')) return false;
+      if (opening.name.name === 'input' && !attrs.has('type') && !attrs.has('data-testid'))
+        return { inText: false, childLayout: 'unknown' };
       primitive = 'input';
       if (tag === 'textarea' && !attrs.has('multiline')) extra = ' multiline';
     } else {
@@ -389,6 +465,24 @@ function migrateElements(file: string, source: string, css?: string) {
               : 'needs a manual replacement',
       );
     }
+
+    let styleAnalysis: ElementStyleAnalysis | null = null;
+    if (
+      opening.name.name === tag &&
+      Object.hasOwn(migrationSources, tag) &&
+      (primitive === 'view' || primitive === 'pressable' || primitive === 'text' || primitive === 'input')
+    ) {
+      styleAnalysis = analyzeElementStyles(
+        node,
+        tag,
+        primitive as Primitive,
+        currentCss,
+        parentLayout,
+        typeof literalType === 'string' ? literalType : undefined,
+      );
+      if (styleAnalysis.uncertain) return manual(styleAnalysis.reason);
+    }
+
     if (labels.has(node)) extra += ' accessibilityLabel="' + labels.get(node) + '"';
     if (primitive === 'input' && attrs.has('onInput')) {
       const handler = valueHandler(attrs.get('onInput'), 'value');
@@ -411,8 +505,13 @@ function migrateElements(file: string, source: string, css?: string) {
         replace(src, '{' + name + '}');
       }
     }
+    const isFlex =
+      scope.flex(node) ||
+      sheet.flex(node) ||
+      tag === 'label' ||
+      (!styleAnalysis?.uncertain && (styleAnalysis?.display === 'flex' || styleAnalysis?.display === 'inline-flex'));
     if (block || heading || tag === 'p' || tag === 'button' || primitive === 'input' || primitive === 'view') {
-      if (scope.flex(node) || sheet.flex(node) || tag === 'label') {
+      if (isFlex) {
         for (const child of node.children) {
           if (child.type === 'JSXIfExpression') {
             for (const branch of [child.consequent, child.alternate])
@@ -424,15 +523,21 @@ function migrateElements(file: string, source: string, css?: string) {
       if (css) sheet.record(node, tag);
     }
     renameTag(node, primitive, extra);
+    if (styleAnalysis && !styleAnalysis.uncertain) {
+      pendingDefaults.push({ node, tag, analysis: styleAnalysis, scope });
+    }
     for (const [from, to] of rename) if (attrs.has(from)) replace(attrs.get(from).name, to);
     if ((tag === 'button' || primitive === 'input') && attrs.has('type')) {
       const { start, end } = attrs.get('type');
       edits.push({ start: source[start - 1] === ' ' ? start - 1 : start, end, text: '' });
     }
-    return primitive === 'text';
+    return {
+      inText: primitive === 'text',
+      childLayout: styleAnalysis && !styleAnalysis.uncertain ? styleAnalysis.childLayout : 'unknown',
+    };
   }
 
-  function visit(node: any, inText: boolean | null = false, svg = false) {
+  function visit(node: any, inText: boolean | null = false, svg = false, parentLayout: ParentLayout = 'unknown') {
     if (!node || typeof node !== 'object') return;
     if (
       node.type === 'FunctionDeclaration' ||
@@ -440,10 +545,13 @@ function migrateElements(file: string, source: string, css?: string) {
       node.type === 'ArrowFunctionExpression'
     ) {
       const outer = scope;
+      const outerCss = currentCss;
       scope = new Appearance(scopedRules(node.body.render), sheet.borderBoxReset);
+      currentCss = makeCssContext(scopedCss(node.body.render));
       scopes.push(scope);
-      for (const child of Object.values(node)) visit(child, inText, svg);
+      for (const child of Object.values(node)) visit(child, inText, svg, 'unknown');
       scope = outer;
+      currentCss = outerCss;
       return;
     }
     if (node.type === 'MemberExpression') {
@@ -454,28 +562,61 @@ function migrateElements(file: string, source: string, css?: string) {
       const opening = node.openingElement;
       const name = opening.name.name;
       const tag = tags.get(name);
+      const isRnView = rnViews.names.has(name);
       let text: boolean | null = false;
+      let childLayout: ParentLayout = 'unknown';
       if (inText === null || (name === 'Svg' && !tag)) {
         if (tag) retained.add(name);
+        if (isRnView) rnViews.retained.add(name);
         text = null;
       } else if (tag) {
         // TSRX omits typeArguments from the AST. Lowercase tags cannot carry JSX generics.
         const generic = opening.typeArguments || /^\s*</.test(source.slice(opening.name.end, opening.end));
         if (generic || svg) retained.add(name);
         else {
-          if (tag === 'input') rewrite(node, inText, tag);
-          else renameTag(node, tag);
+          if (tag === 'input') {
+            const res = rewrite(node, inText, parentLayout, tag);
+            childLayout = res.childLayout;
+          } else {
+            renameTag(node, tag);
+            childLayout = parentLayoutForPrimitive(node, tag, currentCss);
+          }
           rewritten.add(name);
           text = tag === 'text';
         }
+      } else if (isRnView) {
+        const generic = opening.typeArguments || /^\s*</.test(source.slice(opening.name.end, opening.end));
+        if (generic || svg) {
+          rnViews.retained.add(name);
+        } else if (opening.attributes.some((attr: any) => attr.type === 'JSXSpreadAttribute')) {
+          rnViews.retained.add(name);
+          flag(node.start, '<' + name + '> has spread props that may override the conversion. Use View');
+        } else {
+          const rnAnalysis = analyzeElementStyles(node, 'react-native:View', 'view', currentCss, parentLayout);
+          if (rnAnalysis.uncertain) {
+            rnViews.retained.add(name);
+            flag(node.start, '<' + name + '> ' + rnAnalysis.reason + '. Use View');
+          } else {
+            renameTag(node, 'view');
+            rnRewritten.add(name);
+            pendingDefaults.push({ node, tag: 'react-native:View', analysis: rnAnalysis, scope });
+            childLayout = rnAnalysis.childLayout;
+          }
+        }
       } else if (svg) {
         if (name === 'text') renameTag(node, 'svg-text');
-      } else text = rewrite(node, inText);
-      visit(opening.attributes, false, svg);
-      if (!pickers.has(node)) visit(node.children, text, svg || tag === 'svg' || name === 'svg');
+      } else if (['view', 'pressable', 'scroll-view'].includes(name)) {
+        childLayout = parentLayoutForPrimitive(node, name, currentCss);
+      } else {
+        const res = rewrite(node, inText, parentLayout);
+        text = res.inText;
+        childLayout = res.childLayout;
+      }
+      visit(opening.attributes, false, svg, parentLayout);
+      if (!pickers.has(node)) visit(node.children, text, svg || tag === 'svg' || name === 'svg', childLayout);
       return;
     }
-    for (const child of Object.values(node)) visit(child, inText, svg);
+    for (const child of Object.values(node)) visit(child, inText, svg, parentLayout);
   }
   visit(program);
   if (pickers.size || assets.size) {
@@ -485,9 +626,18 @@ function migrateElements(file: string, source: string, css?: string) {
     if (pickers.size) imports.push("import { Picker } from '@bake-native/octane/ui';");
     edits.push({ start: pos, end: pos, text: imports.join('\n') + '\n' });
   }
+  for (const item of pendingDefaults) {
+    const covered = new Set([...item.scope.coveredFor(item.node, item.tag), ...sheet.coveredFor(item.node, item.tag)]);
+    if (item.tag === 'p' && (item.scope.isParagraphReset(item.node) || sheet.isParagraphReset(item.node))) {
+      covered.add('marginTop').add('marginBottom');
+    }
+    edits.push(...planDefaultStyleEdits(source, item.node, item.analysis, covered));
+  }
   for (const scope of scopes) edits.push(...scope.edits());
   for (const name of retained) rewritten.delete(name);
+  for (const name of rnViews.retained) rnRewritten.delete(name);
   removeImports(source, declarations, rewritten, edits);
+  removeImports(source, rnViews.declarations, rnRewritten, edits);
   if (!edits.length) return { code: source, converted, flags };
   const code = applyEdits(source, edits);
   return css ? { code, converted, flags, css: applyEdits(css, sheet.edits()) } : { code, converted, flags };

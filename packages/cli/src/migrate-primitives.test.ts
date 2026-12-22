@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { migratePrimitives } from './migrate-primitives.ts';
 
 const react = (names: string) => 'import { ' + names + " } from '@bake-native/react';\n";
+const preflight = { contextCss: '@import "tailwindcss";' };
 
 test.each([
   ['div', ''],
@@ -13,7 +14,7 @@ test.each([
   ['article', 'article'],
   ['aside', 'complementary'],
 ])('converts <%s> and preserves landmark semantics', (tag, role) => {
-  const props = ' className="a" style={style} testID="b" aria-label="menu"';
+  const props = ' className="a" style={{ padding: 8 }} testID="b" aria-label="menu"';
   const extra = role ? ' accessibilityRole="' + role + '"' : '';
   expect(migratePrimitives('A.tsx', '<' + tag + props + '></' + tag + '>')).toEqual({
     code: '<view' + extra + props + '></view>',
@@ -22,9 +23,30 @@ test.each([
   });
 });
 
-test.each([1, 2, 3, 4, 5, 6])('preserves heading level %i and nested text', (n) => {
+test.each([
+  [1, '2em', '0.67em'],
+  [2, '1.5em', '0.83em'],
+  [3, '1.17em', '1em'],
+  [4, '1em', '1.33em'],
+  [5, '0.83em', '1.67em'],
+  [6, '0.67em', '2.33em'],
+])('preserves heading level %i defaults without reset and drops them under Preflight', (n, size, margin) => {
   const before = '<h' + n + '><span>Hi</span></h' + n + '>';
   expect(migratePrimitives('A.jsx', before)).toEqual({
+    code:
+      '<text accessibilityRole="heading" aria-level={' +
+      n +
+      "} style={{ fontSize: '" +
+      size +
+      "', fontWeight: 'bold', marginTop: '" +
+      margin +
+      "', marginBottom: '" +
+      margin +
+      "' }}><text>Hi</text></text>",
+    converted: 2,
+    flags: [],
+  });
+  expect(migratePrimitives('A.jsx', before, undefined, preflight)).toEqual({
     code: '<text accessibilityRole="heading" aria-level={' + n + '}><text>Hi</text></text>',
     converted: 2,
     flags: [],
@@ -36,14 +58,23 @@ test.each([
     '<img src={url} alt="A" className="x" style={s} data-testid="pic" />',
     '<image source={url} alt="A" className="x" style={s} testID="pic" />',
   ],
-  ['<button type="button" onClick={go}>Go</button>', '<pressable onPress={go}>Go</pressable>'],
-  ['<input type="text" value={name} />', '<input value={name} />'],
-  ['<textarea class="field" />', '<input multiline class="field" />'],
-  ['<textarea multiline />', '<input multiline />'],
+  [
+    '<button type="button" onClick={go}>Go</button>',
+    "<pressable onPress={go} style={{ fontSize: '0.875em', paddingTop: 4, paddingBottom: 4, paddingLeft: 12, paddingRight: 12, borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6, backgroundColor: 'rgba(127, 127, 127, 0.16)', textAlign: 'center', alignItems: 'center', justifyContent: 'center', width: 'fit-content' }}>Go</pressable>",
+  ],
+  ['<input type="text" value={name} />', "<input value={name} style={{ boxSizing: 'content-box' }} />"],
+  ['<textarea class="field" />', '<input multiline class="field" style={{ boxSizing: \'content-box\' }} />'],
+  ['<textarea multiline />', "<input multiline style={{ boxSizing: 'content-box' }} />"],
   ['<nav role="group" aria-label="x"/>', '<view role="group" aria-label="x"/>'],
-  ['<h3 role="heading" aria-level={2} />', '<text role="heading" aria-level={2} />'],
+  [
+    '<h3 role="heading" aria-level={2} />',
+    "<text role=\"heading\" aria-level={2} style={{ fontSize: '1.17em', fontWeight: 'bold', marginTop: '1em', marginBottom: '1em' }} />",
+  ],
   ['<Text><span>Hi</span></Text>', '<Text><text>Hi</text></Text>'],
-  ['<p><span>{message}</span></p>', '<text><text>{message}</text></text>'],
+  [
+    '<p><span>{message}</span></p>',
+    "<text style={{ marginTop: '1em', marginBottom: '1em' }}><text>{message}</text></text>",
+  ],
   ['<main accessibilityRole="region" />', '<view accessibilityRole="region" />'],
 ])('rewrites %s and is idempotent', (before, after) => {
   const result = migratePrimitives('Card.tsx', before);
@@ -65,7 +96,7 @@ const ui = <Box><Copy><span>Hi</span></Copy><Pressable/><Rows<T> data={rows}/><R
   const after = `import { List as Rows, type ViewRef, Pressable } from '${pkg}';
 const Button = Pressable;
 const ui = <view><text><text>Hi</text></text><pressable/><Rows<T> data={rows}/><list/>
-  <svg><g><svg-text x="1">Hi</svg-text></g><svg-text>Label</svg-text></svg><input multiline/><input/></view>`;
+  <svg><g><svg-text x="1">Hi</svg-text></g><svg-text>Label</svg-text></svg><input multiline style={{ boxSizing: 'content-box' }}/><input/></view>`;
   expect(migratePrimitives(file, before)).toEqual({ code: after, converted: 8, flags: [] });
   expect(migratePrimitives(file, after)).toEqual({ code: after, converted: 0, flags: [] });
   expect(migratePrimitives('App.web.' + ext, before)).toEqual({ code: before, converted: 0, flags: [] });
@@ -121,7 +152,7 @@ test('rewrites real Octane block syntax and preserves source comments and string
   expect(migratePrimitives('Card.tsrx', before)).toEqual({
     converted: 2,
     flags: [],
-    code: 'export function Card() @{\n  <text><text>Text</text></text>\n}',
+    code: "export function Card() @{\n  <text style={{ marginTop: '1em', marginBottom: '1em' }}><text>Text</text></text>\n}",
   });
 });
 
@@ -174,4 +205,164 @@ test('maps the remaining renderer primitives without touching member or platform
     converted: 8,
     flags: [],
   });
+});
+
+test('row 1: adds flex-row or flexDirection: row only when flex has no authored direction', () => {
+  expect(
+    migratePrimitives('Row.tsx', '<div className="flex items-center gap-2"><span className="flex-1">Hi</span></div>'),
+  ).toEqual({
+    code: '<view className="flex flex-row items-center gap-2"><text className="flex-1">Hi</text></view>',
+    converted: 2,
+    flags: [],
+  });
+  expect(migratePrimitives('Col.tsx', '<div className="flex flex-col gap-2" />')).toEqual({
+    code: '<view className="flex flex-col gap-2" />',
+    converted: 1,
+    flags: [],
+  });
+  expect(migratePrimitives('Inline.tsx', "<section style={{ display: 'flex', gap: 8 }} />")).toEqual({
+    code: "<view style={{ flexDirection: 'row', display: 'flex', gap: 8 }} />",
+    converted: 1,
+    flags: [],
+  });
+  expect(migratePrimitives('InlineCol.tsx', "<div style={{ display: 'flex', flexDirection: 'column' }} />")).toEqual({
+    code: "<view style={{ display: 'flex', flexDirection: 'column' }} />",
+    converted: 1,
+    flags: [],
+  });
+});
+
+test('row 2: preserves inline-flex row direction and content-fit width across parent layouts', () => {
+  // Root / unknown parent -> width: fit-content (w-fit).
+  expect(migratePrimitives('Tag.tsx', '<span className="inline-flex items-center gap-1">New</span>')).toEqual({
+    code: '<view className="inline-flex flex-row w-fit items-center gap-1">New</view>',
+    converted: 1,
+    flags: [],
+  });
+  // Inside a stretching column -> self-start (alignSelf: flex-start).
+  expect(migratePrimitives('Stack.tsx', '<div><div className="inline-flex items-center">Pill</div></div>')).toEqual({
+    code: '<view><view className="inline-flex flex-row self-start items-center">Pill</view></view>',
+    converted: 2,
+    flags: [],
+  });
+  // Inside a flex row -> already fits content width, only flex-row is needed.
+  expect(
+    migratePrimitives(
+      'Bar.tsx',
+      '<div className="flex items-center"><div className="inline-flex items-center">Item</div></div>',
+    ),
+  ).toEqual({
+    code: '<view className="flex flex-row items-center"><view className="inline-flex flex-row items-center">Item</view></view>',
+    converted: 2,
+    flags: [],
+  });
+});
+
+test('row 3 & 4: respects Tailwind Preflight for buttons, headings and paragraphs', () => {
+  const tw = { contextCss: '@import "tailwindcss";' };
+  expect(
+    migratePrimitives(
+      'Btn.tsx',
+      '<div className="flex"><button type="button" onClick={go}>Go</button></div>',
+      undefined,
+      tw,
+    ),
+  ).toEqual({
+    code: "<view className=\"flex flex-row\"><pressable onPress={go} style={{ textAlign: 'center', alignItems: 'center', justifyContent: 'center' }}>Go</pressable></view>",
+    converted: 2,
+    flags: [],
+  });
+  expect(
+    migratePrimitives(
+      'Btn2.tsx',
+      '<div className="flex"><button type="button" className="px-3 py-1" onClick={go}>Go</button></div>',
+      undefined,
+      tw,
+    ),
+  ).toEqual({
+    code: '<view className="flex flex-row"><pressable className="text-center items-center justify-center px-3 py-1" onPress={go}>Go</pressable></view>',
+    converted: 2,
+    flags: [],
+  });
+  expect(migratePrimitives('Copy.tsx', '<><h2>Title</h2><p>Body</p></>', undefined, tw)).toEqual({
+    code: '<><text accessibilityRole="heading" aria-level={2}>Title</text><text>Body</text></>',
+    converted: 2,
+    flags: [],
+  });
+});
+
+test('row 5: adds RN_VIEW_COMPAT_DEFAULTS for react-native View and nothing for BakeNative View', () => {
+  const rnBefore = "import { View } from 'react-native';\nconst ui = <View style={{ padding: 8 }} />;";
+  const rnAfter =
+    "const ui = <view style={{ flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start', padding: 8 }} />;";
+  expect(migratePrimitives('Screen.tsx', rnBefore)).toEqual({ code: rnAfter, converted: 1, flags: [] });
+  expect(migratePrimitives('Screen.tsx', rnAfter)).toEqual({ code: rnAfter, converted: 0, flags: [] });
+
+  const rnPartial =
+    "import { View, Text } from 'react-native';\nconst ui = <View style={{ flex: 1, position: 'absolute', minWidth: 10 }}><Text>Hi</Text></View>;";
+  expect(migratePrimitives('Screen.tsx', rnPartial)).toEqual({
+    code: "import { Text } from 'react-native';\nconst ui = <view style={{ minHeight: 0, alignContent: 'flex-start', flex: 1, position: 'absolute', minWidth: 10 }}><Text>Hi</Text></view>;",
+    converted: 1,
+    flags: [],
+  });
+
+  // BakeNative's own View already matches <view>, so zero styles are added even with dynamic props.
+  const bnBefore = "import { View } from '@bake-native/react';\nconst ui = <View className={cls} style={s} />;";
+  expect(migratePrimitives('Screen.tsx', bnBefore)).toEqual({
+    code: 'const ui = <view className={cls} style={s} />;',
+    converted: 1,
+    flags: [],
+  });
+});
+
+test('never converts on a guess: leaves dynamic classes, style spreads and dynamic styles intact with a report', () => {
+  for (const snippet of [
+    '<div className={cls}>Hi</div>',
+    '<div className={`flex ${extra}`}>Hi</div>',
+    '<div className={cn("flex", props.class)}>Hi</div>',
+    '<div style={style}>Hi</div>',
+    '<div style={{ ...base, gap: 4 }}>Hi</div>',
+    '<div style={{ display: mode }}>Hi</div>',
+    "import { View } from 'react-native';\nconst ui = <View style={styles.card} />;",
+  ]) {
+    const result = migratePrimitives('Dynamic.tsx', snippet);
+    expect(result.code).toBe(snippet);
+    expect(result.converted).toBe(0);
+    expect(result.flags).toHaveLength(1);
+    expect(result.flags[0].message).toMatch(/cannot be determined statically/);
+  }
+});
+
+test('pre-#235 shadcn search box and breadcrumb keep horizontal rows and skip dynamic nav class', () => {
+  const shadcnResetCss = `
+    *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid; }
+    button, input { font: inherit; color: inherit; background-color: transparent; appearance: none; }
+    button { padding: 0; }
+    .flex { display: flex; }
+  `;
+  const search =
+    '<div role="button" class="flex h-9 items-center gap-2 px-3"><span class="flex-1">Search settings…</span></div>';
+  expect(migratePrimitives('App.tsrx', search, undefined, { contextCss: shadcnResetCss })).toEqual({
+    code: '<view role="button" class="flex flex-row h-9 items-center gap-2 px-3"><text class="flex-1">Search settings…</text></view>',
+    converted: 2,
+    flags: [],
+  });
+
+  const breadcrumb = `<nav aria-label="breadcrumb" class={props.class}>
+  <div role="list" class="flex flex-wrap items-center gap-1.5">
+    <div role="listitem" class="inline-flex items-center gap-1.5">
+      <button type="button" class={item.last ? 'border border-transparent font-normal' : 'border border-transparent'} onClick={go}>{item.label}</button>
+    </div>
+  </div>
+</nav>`;
+  const res = migratePrimitives('breadcrumb.tsrx', breadcrumb, undefined, { contextCss: shadcnResetCss });
+  expect(res.converted).toBe(3);
+  expect(res.flags).toHaveLength(1);
+  expect(res.flags[0].message).toContain('dynamic class');
+  expect(res.code).toContain('<nav aria-label="breadcrumb" class={props.class}>');
+  expect(res.code).toContain('<view role="list" class="flex flex-row flex-wrap items-center gap-1.5">');
+  expect(res.code).toContain('<view role="listitem" class="inline-flex flex-row items-center gap-1.5">');
+  expect(res.code).toContain(
+    "class={item.last ? 'text-center items-center justify-center border border-transparent font-normal' : 'text-center items-center justify-center border border-transparent'}",
+  );
 });
