@@ -88,7 +88,7 @@ unsafe fn styled_metrics(
     metrics(
         s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(),
         &mut ascent, &mut descent, &mut normal_line_height,
-    ).then_some(HostFontMetrics { ascent, descent, normal_line_height })
+    ).then_some(HostFontMetrics { ascent, descent, normal_line_height, ..Default::default() })
 }
 
 #[cfg(test)]

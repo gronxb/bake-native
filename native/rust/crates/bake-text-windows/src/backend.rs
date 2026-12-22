@@ -14,6 +14,9 @@ use windows::core::{ComObject, Interface, PCWSTR, Result};
 use crate::analysis::{Analysis, LOCALE};
 use crate::faces::{Loaded, Loader};
 use crate::font::{self, Font};
+use crate::text_props::{
+    conditional_japanese_starter, follows, ideographic, numeric_dwrite_features, scalar_at, spacing_exempt, unshaped,
+};
 
 /// How [`TextBackend::line_width`] answers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,82 +101,7 @@ pub(crate) struct DwParagraph {
 unsafe impl Send for DwParagraph {}
 unsafe impl Sync for DwParagraph {}
 
-/// UAX #14 class CJ (small kana and the prolonged sound mark). DirectWrite resolves CJ to NS
-/// (strict); ICU's default `line-break: normal`, which Chromium uses, resolves it to ID.
-fn conditional_japanese_starter(c: u16) -> bool {
-    matches!(c,
-        0x3041 | 0x3043 | 0x3045 | 0x3047 | 0x3049 | 0x3063 | 0x3083 | 0x3085 | 0x3087 | 0x308E | 0x3095 | 0x3096 |
-        0x30A1 | 0x30A3 | 0x30A5 | 0x30A7 | 0x30A9 | 0x30C3 | 0x30E3 | 0x30E5 | 0x30E7 | 0x30EE | 0x30F5 | 0x30F6 |
-        0x30FC | 0x31F0..=0x31FF | 0xFF67..=0xFF70)
-}
-
-/// Characters of UAX #14 class ID (and CJ resolved to ID) in the BMP: kana, CJK ideographs,
-/// Hangul syllables, fullwidth letters.
-fn ideographic(c: u16) -> bool {
-    matches!(c, 0x3040..=0x30FF | 0x31F0..=0x31FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFF21..=0xFF3A | 0xFF41..=0xFF5A | 0xFF66..=0xFF9D)
-        && !matches!(c, 0x309B..=0x309E | 0x30A0 | 0x30FB | 0x30FD | 0x30FE)
-}
-
-/// Characters not shaped (advance 0; the shared layout handles tabs and newlines).
-fn unshaped(c: u16) -> bool {
-    matches!(c, 0x09 | 0x0A | 0x0D)
-}
-
-/// Characters that stay in the font of the character before them.
-fn follows(c: u32) -> bool {
-    matches!(c, 0x0300..=0x036F | 0x200C | 0x200D | 0x20E3 | 0xFE00..=0xFE0F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F | 0xE0100..=0xE01EF)
-}
-
-/// Format characters that get no letter-spacing.
-fn spacing_exempt(c: u32) -> bool {
-    follows(c) || matches!(c, 0x200B | 0x2060 | 0xFEFF)
-}
-
-fn scalar_at(text: &[u16], i: usize) -> (u32, usize) {
-    let c = text[i] as u32;
-    if (0xD800..0xDC00).contains(&c) && i + 1 < text.len() && (0xDC00..0xE000).contains(&(text[i + 1] as u32)) {
-        (0x10000 + ((c - 0xD800) << 10) + (text[i + 1] as u32 - 0xDC00), 2)
-    } else {
-        (c, 1)
-    }
-}
-
 const INSUFFICIENT_BUFFER: i32 = 0x8007007Au32 as i32;
-
-#[inline]
-fn make_feature_tag(tag: &str) -> DWRITE_FONT_FEATURE_TAG {
-    let b = tag.as_bytes();
-    debug_assert_eq!(b.len(), 4);
-    DWRITE_FONT_FEATURE_TAG(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-}
-
-/// Build the DirectWrite feature list for a non-zero `font-variant-numeric` bitmask.
-/// DirectWrite replaces its default feature set whenever an explicit feature list is provided,
-/// so preserve the standard defaults (`kern`, `liga`, `clig`, `calt`) alongside the requested
-/// numeric tags (`lnum`/`onum`/`pnum`/`tnum`/`zero`).
-fn numeric_dwrite_features(font_variant_numeric: u8) -> Vec<DWRITE_FONT_FEATURE> {
-    if font_variant_numeric == 0 {
-        return Vec::new();
-    }
-    let tags = bake_text::FontVariantNumeric::from_bits(font_variant_numeric).open_type_tags();
-    if tags.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(4 + tags.len());
-    for default_tag in ["kern", "liga", "clig", "calt"] {
-        out.push(DWRITE_FONT_FEATURE {
-            nameTag: make_feature_tag(default_tag),
-            parameter: 1,
-        });
-    }
-    for (tag, parameter) in tags {
-        out.push(DWRITE_FONT_FEATURE {
-            nameTag: make_feature_tag(tag),
-            parameter,
-        });
-    }
-    out
-}
 
 impl DirectWriteBackend {
     /// The system font collection only.
@@ -665,6 +593,31 @@ impl TextBackend for DirectWriteBackend {
         }
     }
 
+    /// Blink `SimpleFontData::PlatformInit` (`#if BUILDFLAG(IS_WIN)`) over Skia's DirectWrite
+    /// scaler (`SkScalerContext_DW`):
+    /// - `avg_char_width`: `'x'` glyph advance (`fAvgCharWidth` is 0 on DirectWrite, so Blink
+    ///   uses `WidthForGlyph('x')` with `x_height` fallback).
+    /// - `max_char_width`: `round((glyphBoxRight - glyphBoxLeft) * font_size / upem)` in device
+    ///   px (`SkScalarRoundToInt(metrics.fMaxCharWidth)`), falling back to `ascent * 2`.
+    fn char_width_metrics(&self, style: &TextStyle) -> Option<(f64, f64)> {
+        let f = self.resolve(style);
+        let dpr = if style.scale > 0.0 && style.scale.is_finite() { style.scale } else { 1.0 };
+        let s = f.scale(style.font_size);
+        let x_adv = f.design_advance(u32::from('x')) * s;
+        let avg = if x_adv > 0.0 {
+            x_adv
+        } else {
+            self.x_height(style).unwrap_or(0.0)
+        };
+        let max_dev = f.glyph_box_width().map(|w| (w * s * dpr).round()).unwrap_or(0.0);
+        let max = if max_dev >= 1.0 {
+            max_dev / dpr
+        } else {
+            self.device_font_metrics(style).ascent * 2.0
+        };
+        Some((avg, max))
+    }
+
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
         self.shape_directed(text, runs, false)
     }
@@ -803,35 +756,5 @@ impl TextBackend for DirectWriteBackend {
 
     fn glyph_mask(&self, paragraph: &Paragraph, origin: (f64, f64), scale: f64, color: [f64; 4]) -> Option<Vec<bake_text::GlyphMask>> {
         crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, origin, scale, color)
-    }
-}
-
-#[cfg(test)]
-mod numeric_feature_tests {
-    use super::*;
-    use bake_text::FontVariantNumeric;
-
-    #[test]
-    fn normal_produces_empty_feature_list_for_fast_path() {
-        assert!(numeric_dwrite_features(0).is_empty());
-    }
-
-    #[test]
-    fn non_zero_preserves_defaults_and_adds_numeric_tags() {
-        let bits = FontVariantNumeric::TABULAR_NUMS.bits() | FontVariantNumeric::SLASHED_ZERO.bits();
-        let feats = numeric_dwrite_features(bits);
-        let tags: Vec<DWRITE_FONT_FEATURE_TAG> = feats.iter().map(|f| f.nameTag).collect();
-        assert_eq!(
-            tags,
-            vec![
-                DWRITE_FONT_FEATURE_TAG_KERNING,
-                DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES,
-                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES,
-                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES,
-                DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
-                DWRITE_FONT_FEATURE_TAG_SLASHED_ZERO,
-            ]
-        );
-        assert!(feats.iter().all(|f| f.parameter == 1));
     }
 }

@@ -379,3 +379,300 @@ fn multiline_text_input_is_independent_of_attribute_order() {
         }
     }
 }
+
+#[test]
+fn raw_text_input_honors_html_size_attribute_and_scales_with_font_size() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet(
+            "bake-container { display: flex; flex-direction: column; align-items: flex-start }
+             .f { font-size: 10px; padding: 1px 2px; border: 2px solid; box-sizing: border-box }
+             .big { font-size: 20px }",
+        );
+        let form = field(&mut doc, Tag::View, "");
+        let input = doc.create_node(Tag::TextInput);
+        doc.set_class_list(input, "f");
+        doc.insert_node(form, input, std::ptr::null_mut());
+
+        // `measure` gives 1 char ("x"/"0") = font_size * 0.6 = 6px (no font_metrics -> max = 0);
+        // + 8px edges (padding 4 + border 4).
+        for (size_attr, want_w) in [
+            (None, 20.0 * 6.0 + 8.0),
+            (Some("10"), 10.0 * 6.0 + 8.0),
+            (Some("30"), 30.0 * 6.0 + 8.0),
+            (Some("0"), 20.0 * 6.0 + 8.0),
+            (Some("bad"), 20.0 * 6.0 + 8.0),
+        ] {
+            doc.set_attr(input, "size", size_attr);
+            doc.commit(390.0, 844.0);
+            assert_eq!((*input).applied.frame.unwrap().w, want_w, "size={size_attr:?}");
+        }
+
+        doc.set_attr(input, "size", Some("10"));
+        doc.set_class_list(input, "f big");
+        doc.commit(390.0, 844.0);
+        // At font-size 20px: 10 * (20 * 0.6) + 8 = 128px.
+        assert_eq!((*input).applied.frame.unwrap().w, 128.0);
+    }
+}
+
+#[test]
+fn text_input_intrinsic_width_matches_blink_avg_and_max_char_width_formula() {
+    use bake_core::doc::HostFontMetrics;
+
+    unsafe extern "C" fn measure_parity_sans(
+        _ctx: *mut c_void,
+        utf8: *const u8,
+        len: usize,
+        font_size: f32,
+        _weight: u16,
+        _max_lines: u8,
+        _max_w: f32,
+        out_w: *mut f32,
+        out_h: *mut f32,
+    ) {
+        let s = if len == 0 {
+            ""
+        } else {
+            std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap_or("")
+        };
+        // Exact BakeParitySans-Regular.ttf design advances (upem = 2048): 'x' = 1020, '0' = 1137.
+        let w = match s {
+            "x" => font_size * (1020.0 / 2048.0),
+            "0" => font_size * (1137.0 / 2048.0),
+            _ => s.chars().count() as f32 * font_size * 0.55,
+        };
+        *out_w = w;
+        *out_h = (font_size * 1.4).round();
+    }
+
+    // Apple / macOS Blink path: host supplies rounded ascent only (`max_char_width = 0.0`),
+    // so core uses Blink `#elif BUILDFLAG(IS_APPLE)` (`max_char_width = ascent`).
+    unsafe extern "C" fn apple_metrics(
+        _ctx: *mut c_void,
+        font_size: f32,
+        _weight: u16,
+        out_a: *mut f32,
+        out_d: *mut f32,
+        out_n: *mut f32,
+    ) -> u8 {
+        let a = (font_size * (2376.0 / 2048.0)).round();
+        let d = (font_size * (590.0 / 2048.0)).round();
+        *out_a = a;
+        *out_d = d;
+        *out_n = a + d;
+        1
+    }
+
+    // Windows DirectWrite Blink path: host supplies exact `avg_char_width` ('x') and
+    // `max_char_width` (`round((glyphBoxRight - glyphBoxLeft) * fs / upem)` where bbox = 6086).
+    unsafe fn windows_styled_metrics(
+        _ctx: *mut c_void,
+        families: &[String],
+        font_size: f32,
+        _weight: u16,
+        _italic: bool,
+    ) -> Option<HostFontMetrics> {
+        let fam = families.first().map(String::as_str).unwrap_or("");
+        if fam.eq_ignore_ascii_case("WideCjk") {
+            return Some(HostFontMetrics {
+                ascent: 15.0,
+                descent: 4.0,
+                normal_line_height: 19.0,
+                // > 1.7 * zero_width -> HasValidAvgCharWidth must reject and fall back to '0'.
+                avg_char_width: font_size * 1.2,
+                max_char_width: font_size * 2.0,
+            });
+        }
+        let dpr = if (font_size - 13.333333).abs() < 0.01 && fam.eq_ignore_ascii_case("WinDpr2") {
+            2.0
+        } else {
+            1.0
+        };
+        let avg = font_size * (1020.0 / 2048.0);
+        let max = ((font_size * (6086.0 / 2048.0)) * dpr).round() / dpr;
+        Some(HostFontMetrics {
+            ascent: (font_size * (2376.0 / 2048.0)).round(),
+            descent: (font_size * (590.0 / 2048.0)).round(),
+            normal_line_height: 19.0,
+            avg_char_width: avg,
+            max_char_width: max,
+        })
+    }
+
+    unsafe {
+        // 1. Apple/macOS Chromium parity: Bake Parity Sans @ 13.333333px -> 148px content + 8px edges = 156px.
+        let mut apple = mock_doc();
+        apple.hooks_mut().measure_text = Some(measure_parity_sans);
+        apple.hooks_mut().font_metrics = Some(apple_metrics);
+        apple.load_stylesheet(
+            "body { margin: 0; }
+             .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
+             .bps { font-family: 'Bake Parity Sans'; font-size: 13.333333px; }
+             .denylist { font-family: 'Helvetica'; font-size: 13.333333px; }
+             .spaced { letter-spacing: 5px; }",
+        );
+        let col = field(&mut apple, Tag::View, "col");
+        let inp_mac = apple.create_node(Tag::TextInput);
+        apple.set_class_list(inp_mac, "bps");
+        apple.insert_node(col, inp_mac, std::ptr::null_mut());
+        let inp_deny = apple.create_node(Tag::TextInput);
+        apple.set_class_list(inp_deny, "denylist");
+        apple.insert_node(col, inp_deny, std::ptr::null_mut());
+        let spaced = |doc: &mut Doc<MockHostConfig>, class: &str| {
+            let input = doc.create_node(Tag::TextInput);
+            doc.set_class_list(input, class);
+            doc.insert_node(col, input, std::ptr::null_mut());
+            input
+        };
+        let inp_spaced = spaced(&mut apple, "bps spaced");
+        let inp_deny_spaced = spaced(&mut apple, "denylist spaced");
+        apple.commit(390.0, 844.0);
+        // Letter-spacing counts only in the '0' fallback: ceil(20 * (7.402 + 5)) + 8 = 257px.
+        assert_eq!((*inp_spaced).applied.frame.unwrap().w, 156.0);
+        assert_eq!((*inp_deny_spaced).applied.frame.unwrap().w, 257.0);
+        // char_width = max(6.640625, 7) = 7; max = ascent = 15; ceil(20*7 + (15-7)) = 148; +8 = 156px.
+        assert_eq!((*inp_mac).applied.frame.unwrap().w, 156.0);
+        // Denylisted family ("Helvetica") skips avg/max and uses ceil(20 * zero_width) + 8 = ceil(148.047) + 8 = 157px.
+        assert_eq!((*inp_deny).applied.frame.unwrap().w, 157.0);
+
+        // 2. Windows Chromium parity at 1x (13.333333px and 15px) + CJK > 1.7*zero rejection.
+        let mut win = mock_doc();
+        win.hooks_mut().measure_text = Some(measure_parity_sans);
+        win.styled_font_metrics = Some(windows_styled_metrics);
+        win.load_stylesheet(
+            "body { margin: 0; }
+             .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
+             .w13 { font-family: 'Bake Parity Sans'; font-size: 13.333333px; }
+             .w15 { font-family: 'Bake Parity Sans'; font-size: 15px; border: 0; padding: 0; }
+             .cjk { font-family: 'WideCjk'; font-size: 13.333333px; border: 0; padding: 0; }",
+        );
+        let wcol = field(&mut win, Tag::View, "col");
+        let w13 = win.create_node(Tag::TextInput);
+        win.set_class_list(w13, "w13");
+        win.insert_node(wcol, w13, std::ptr::null_mut());
+        let w15 = win.create_node(Tag::TextInput);
+        win.set_class_list(w15, "w15");
+        win.insert_node(wcol, w15, std::ptr::null_mut());
+        let wcjk = win.create_node(Tag::TextInput);
+        win.set_class_list(wcjk, "cjk");
+        win.insert_node(wcol, wcjk, std::ptr::null_mut());
+        win.commit(390.0, 844.0);
+        // Windows 13.333333px: char_width = 7, max = 40 -> 173 + 8 = 181px.
+        assert_eq!((*w13).applied.frame.unwrap().w, 181.0);
+        // Windows 15px: avg = 7.470703 (< 7.5, so max(avg, round(avg)) keeps 7.470703!), max = 45 -> ceil(186.943) = 187px.
+        assert_eq!((*w15).applied.frame.unwrap().w, 187.0);
+        // WideCjk avg > 1.7 * zero falls back to ceil(20 * 7.402344) = 149px (no max addition).
+        assert_eq!((*wcjk).applied.frame.unwrap().w, 149.0);
+
+        // 3. Windows zoom-for-DSF at 2x DPR (13.333333px -> 166px content, matching Chromium --force-device-scale-factor=2).
+        let mut win2x = mock_doc();
+        win2x.set_dpr(2.0);
+        win2x.hooks_mut().measure_text = Some(measure_parity_sans);
+        win2x.styled_font_metrics = Some(windows_styled_metrics);
+        win2x.load_stylesheet(
+            "body { margin: 0; }
+             .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
+             .w13 { font-family: 'WinDpr2'; font-size: 13.333333px; border: 0; padding: 0; }",
+        );
+        let w2col = field(&mut win2x, Tag::View, "col");
+        let w2_13 = win2x.create_node(Tag::TextInput);
+        win2x.set_class_list(w2_13, "w13");
+        win2x.insert_node(w2col, w2_13, std::ptr::null_mut());
+        win2x.commit(390.0, 844.0);
+        assert_eq!((*w2_13).applied.frame.unwrap().w, 166.0);
+
+        // 4. Without any host measurer, no hardcoded 180px fallback is used: width scales with `size`.
+        let mut headless = mock_doc();
+        headless.load_stylesheet(
+            "body { margin: 0; }
+             .col { display: flex; flex-direction: column; align-items: flex-start; width: 390px; }
+             .f { font-size: 10px; border: 0; padding: 0; }",
+        );
+        let hcol = field(&mut headless, Tag::View, "col");
+        let h10 = headless.create_node(Tag::TextInput);
+        headless.set_class_list(h10, "f");
+        headless.set_attr(h10, "size", Some("10"));
+        headless.insert_node(hcol, h10, std::ptr::null_mut());
+        let h20 = headless.create_node(Tag::TextInput);
+        headless.set_class_list(h20, "f");
+        headless.insert_node(hcol, h20, std::ptr::null_mut());
+        headless.commit(390.0, 844.0);
+        // FixedBackend proportions at 10px: avg = 6, max = round(8) = 8 -> size 10 = 62px, size 20 = 122px.
+        assert_eq!((*h10).applied.frame.unwrap().w, 62.0);
+        assert_eq!((*h20).applied.frame.unwrap().w, 122.0);
+    }
+}
+
+#[test]
+fn controls_css_aligns_range_slider_and_keeps_text_input_width_auto_for_flex_layout() {
+    unsafe {
+        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
+        let mut doc = mock_doc();
+        doc.hooks_mut().measure_text = Some(measure);
+        doc.load_stylesheet(CONTROLS_CSS);
+        doc.load_stylesheet(
+            "body { margin: 0; }
+             .col-stretch { display: flex; flex-direction: column; width: 308px; }
+             .col-start { display: flex; flex-direction: column; align-items: flex-start; width: 308px; }
+             .row { display: flex; flex-direction: row; width: 308px; }
+             .slider { width: 100%; }
+             .slider .bake-ui-range { width: 100%; }
+             .bake-textinput { font-size: 10px; padding: 1px 2px; border: 2px solid; box-sizing: border-box; }",
+        );
+
+        // Range slider tests inside an align-items: flex-start column.
+        let col_start = field(&mut doc, Tag::View, "col-start");
+
+        let bare_range = doc.create_node(Tag::Slider);
+        doc.set_class_list(bare_range, "bake-ui-range");
+        doc.insert_node(col_start, bare_range, std::ptr::null_mut());
+
+        let slider_wrap = doc.create_node(Tag::View);
+        doc.set_class_list(slider_wrap, "slider");
+        doc.insert_node(col_start, slider_wrap, std::ptr::null_mut());
+        let stretched_range = doc.create_node(Tag::Slider);
+        doc.set_class_list(stretched_range, "bake-ui-range");
+        doc.insert_node(slider_wrap, stretched_range, std::ptr::null_mut());
+
+        let raw_range = doc.create_node(Tag::Slider);
+        doc.insert_node(col_start, raw_range, std::ptr::null_mut());
+
+        // TextInput flex-layout matrix (width: auto must NOT be broken by a definite default width):
+        // (a) Column flex parent (default align-items: stretch) -> stretches to fill 308px.
+        let col_stretch = field(&mut doc, Tag::View, "col-stretch");
+        let input_stretch = doc.create_node(Tag::TextInput);
+        doc.set_class_list(input_stretch, "bake-textinput");
+        doc.insert_node(col_stretch, input_stretch, std::ptr::null_mut());
+
+        // (b) Row flex parent -> uses intrinsic width (20 * 6 + 8 = 128px).
+        let row = field(&mut doc, Tag::View, "row");
+        let input_row = doc.create_node(Tag::TextInput);
+        doc.set_class_list(input_row, "bake-textinput");
+        doc.insert_node(row, input_row, std::ptr::null_mut());
+
+        // (c) Column flex parent with align-items: flex-start -> uses intrinsic width (128px).
+        let input_start = doc.create_node(Tag::TextInput);
+        doc.set_class_list(input_start, "bake-textinput");
+        doc.insert_node(col_start, input_start, std::ptr::null_mut());
+
+        doc.commit(390.0, 844.0);
+
+        let br = (*bare_range).applied.frame.unwrap();
+        assert_eq!((br.x, br.w, br.h), (0.0, 160.0, 28.0));
+
+        let sr = (*stretched_range).applied.frame.unwrap();
+        assert_eq!((sr.x, sr.w, sr.h), (0.0, 308.0, 28.0));
+        assert_eq!((*slider_wrap).applied.frame.unwrap().h, 28.0);
+
+        // Raw `<input type="range">` without `.bake-ui-range` keeps Chromium's 129x16 + 2px margin.
+        let rr = (*raw_range).applied.frame.unwrap();
+        assert_eq!((rr.x, rr.w, rr.h), (2.0, 129.0, 16.0));
+
+        // TextInput keeps `width: auto`: stretches in column flex, uses intrinsic width in row & flex-start.
+        assert_eq!((*input_stretch).applied.frame.unwrap().w, 308.0);
+        assert_eq!((*input_row).applied.frame.unwrap().w, 128.0);
+        assert_eq!((*input_start).applied.frame.unwrap().w, 128.0);
+    }
+}

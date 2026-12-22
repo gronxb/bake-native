@@ -367,7 +367,14 @@ impl DocCore {
                 || ((matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS))
                     && (name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height")))
                 || ((*node).kind == Tag::Text && name.eq_ignore_ascii_case("data-bake-text"))
+                || ((*node).kind == Tag::TextInput
+                    && (name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("rows")))
             {
+                if (*node).kind == Tag::TextInput
+                    && (name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("rows"))
+                {
+                    self.layout.mark_dirty((*node).layout_id);
+                }
                 self.layout_state.invalidate();
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL);
             }

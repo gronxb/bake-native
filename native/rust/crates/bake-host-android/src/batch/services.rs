@@ -271,6 +271,7 @@ pub(crate) unsafe fn font_metrics(
             ascent: out[0],
             descent: out[1],
             normal_line_height: out[2],
+            ..Default::default()
         }))
     })
 }

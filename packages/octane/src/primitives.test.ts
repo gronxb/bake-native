@@ -874,6 +874,28 @@ test('native Picker.Item and both Slider hosts use supported attributes', async 
   }
 });
 
+test('web TextInput and Switch leave their size to controls.css: no inline width, height, flex or margin', async () => {
+  const { Switch, TextInput } = await loadPrimitives('web', 'components');
+  for (const [component, props] of [
+    [TextInput, { value: 'a' }],
+    [TextInput, { value: 'a', multiline: true }],
+    [Switch, { value: true }],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(component, props);
+      const style = commands.find((cmd) => cmd.op === 'create').props.style ?? {};
+      const sizing = Object.keys(style).filter((key) => /width|height|^flex|alignSelf|^margin/i.test(key));
+      assert.deepEqual(
+        sizing.filter((key) => !/^(border|line)/.test(key)),
+        [],
+      );
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('web Switch renders an accessible checkbox role="switch" while preserving radio and author overrides', async () => {
   const { Switch } = await loadPrimitives('web', 'components');
   const cases = [

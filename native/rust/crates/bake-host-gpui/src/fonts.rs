@@ -21,7 +21,7 @@ use bake_text::FontFace;
 pub(crate) use backend::{line_advance, line_paint_slice, mask_block};
 #[cfg(not(target_os = "macos"))]
 use backend::{
-    ellipsis_spec_with_backend, line_metrics_with_backend,
+    char_width_metrics_with_backend, ellipsis_spec_with_backend, line_metrics_with_backend,
     measure_line_width_directed_with_backend, measure_wrapped_with_backend,
     raster_line_with_backend,
 };
@@ -222,6 +222,43 @@ impl AppFontRegistry {
             italic,
             scale,
         ))
+    }
+
+    /// Blink `SimpleFontData` `(avg_char_width, max_char_width)` in CSS px when supplied by the
+    /// platform text backend (DirectWrite on Windows; Apple targets return `None` so core uses
+    /// Blink's `#elif BUILDFLAG(IS_APPLE)` `'x'` advance + rounded ascent rule).
+    #[cfg(target_os = "macos")]
+    pub fn char_width_metrics(
+        &mut self,
+        _families: &[String],
+        _default_font: Option<&str>,
+        _font_size: f32,
+        _weight: u16,
+        _italic: bool,
+    ) -> Option<(f32, f32)> {
+        None
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn char_width_metrics(
+        &mut self,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
+    ) -> Option<(f32, f32)> {
+        let cache = bake_text::TextSystem::installed_cache()?;
+        let scale = bake_text::TextSystem::device_scale();
+        char_width_metrics_with_backend(
+            cache.backend().as_ref(),
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            scale,
+        )
     }
 
     /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs

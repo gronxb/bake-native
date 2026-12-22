@@ -73,6 +73,12 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
             {
                 let fs = n.computed.inherited.font_size;
                 let weight = n.computed.inherited.font_weight;
+                let is_input = ctrl.kind == crate::controls::ControlKind::TextInput;
+                let size_chars = if is_input {
+                    crate::controls::input_size(n.get_attr("size"))
+                } else {
+                    0
+                };
                 if !metrics.available() {
                     let lh = if n.computed.inherited.line_height > 0.0 {
                         n.computed.inherited.line_height
@@ -82,6 +88,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let w = if n.computed.field_sizing_content {
                         let content = if !ctrl.value.is_empty() { ctrl.value.as_str() } else { ctrl.placeholder.as_str() };
                         content.chars().count() as f32 * fs * 0.6
+                    } else if is_input {
+                        crate::text_field_size::fallback_width(size_chars, fs, dpr)
                     } else {
                         0.0
                     };
@@ -101,7 +109,30 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     let (cw, _) = metrics.measure(Some(n), content, fs, weight, 1, f32::INFINITY);
                     return ((cw * dpr).ceil() / dpr, line_h);
                 }
-                return (0.0, one_h);
+                let default_w = if is_input && !matches!(width_mode, MeasureWidth::Definite(_)) {
+                    let font = host.query_node_font_metrics(styled_font_metrics, n).unwrap_or_default();
+                    let families = node_font_families(n);
+                    let mut advance = |ch: &str| -> f32 {
+                        styled_measure
+                            .filter(|_| !families.is_empty())
+                            .and_then(|sm| metrics.styled(sm, n, ch, 1, f32::INFINITY, 0))
+                            .unwrap_or_else(|| metrics.measure(Some(n), ch, fs, weight, 1, f32::INFINITY))
+                            .0
+                    };
+                    // A host that reports no widths gets Blink's Apple rule
+                    // (`SimpleFontData::PlatformInit`): the advance of 'x' and the rounded ascent.
+                    let widths = crate::text_field_size::CharWidths {
+                        avg: if font.avg_char_width > 0.0 { font.avg_char_width } else { advance("x") },
+                        max: if font.max_char_width > 0.0 { font.max_char_width } else { font.ascent },
+                        zero: advance("0"),
+                        letter_spacing: n.computed.inherited.letter_spacing,
+                    };
+                    let family = families.first().map_or("", String::as_str);
+                    crate::text_field_size::intrinsic_width(size_chars, widths, family, dpr)
+                } else {
+                    0.0
+                };
+                return (default_w, one_h);
             }
             if ctrl.kind == crate::controls::ControlKind::TextArea && n.computed.field_sizing_content {
                 let fs = n.computed.inherited.font_size;
