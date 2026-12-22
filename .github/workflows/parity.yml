@@ -147,7 +147,16 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium --with-deps
+      # The web-and-docs job saves them.
+      - name: Restore browser packages (Ubuntu)
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
       - name: ffmpeg and prebuilt hermesc
         run: |
           sudo apt-get install -y --no-install-recommends ffmpeg
