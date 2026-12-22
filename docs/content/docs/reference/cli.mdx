@@ -133,7 +133,7 @@ npx bake migrate-primitives --root .
 npx bake migrate-primitives --root . --write
 ```
 
-The command converts HTML tags, React Native `View` imports and BakeNative primitives to lowercase tags.
+Converts HTML tags, React Native `View` imports and BakeNative primitives to lowercase tags.
 Because `<view>` and `<pressable>` default to a column, it adds only missing differing defaults.
 
 | Source | Target | Defaults added when missing |
@@ -147,13 +147,13 @@ Because `<view>` and `<pressable>` default to a column, it adds only missing dif
 | `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
 | `<input type="text">`, `textarea` | `<input>`, `<input multiline>` | `box-content` or `boxSizing: 'content-box'` without a reset (bare `<input>` stays untouched). |
 
-It resolves inline styles, Tailwind utilities, `<style>` blocks and stylesheets first.
-With Tailwind Preflight or a base reset, reset heading and button styles stay omitted.
-Tags with an explicit axis (`flex-col`) stay untouched.
+It resolves inline styles, Tailwind, `<style>` blocks and stylesheets first.
+With Tailwind Preflight or a base reset, heading and button defaults stay omitted.
+Tags with an explicit axis (`flex-col`) keep their direction declaration untouched when converted.
 
-The command converts only when every matching rule is statically understood, never beating CSS with inline styles.
-Dynamic props, conditional or complex CSS (`@media`, `@supports`, `!important`, `@apply`), unknown Tailwind tokens, links and submit buttons stay reported.
-It also preserves generic lists (`<List<Item>>`), value imports and `.web.*` files.
+Elements convert only when every matching rule is understood, never beating CSS with inline styles.
+Spread props, dynamic class or layout style props, conditional/complex CSS (`@media`, `@supports`, `!important`, `@apply`), unknown Tailwind tokens, links and submit buttons stay reported.
+It preserves generic lists (`<List<Item>>`), value imports and `.web.*` files.
 
 ## Build bundles [#options]
 
