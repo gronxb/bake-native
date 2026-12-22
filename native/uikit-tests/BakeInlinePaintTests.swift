@@ -255,6 +255,25 @@ final class BakeInlinePaintTests: XCTestCase {
     }
   }
 
+  func testStackedFractionsKeepTheWidthOfTheText() throws {
+    // iOS does not draw the value, so it must not change a width either.
+    func widths(_ numeric: String) throws -> [CGFloat] {
+      let css = """
+        .p { width: 300px; font-family: Probe; font-size: 16px; line-height: 26px; font-variant-numeric: \(numeric) }
+        .pill { padding: 2px 6px; border: 2px solid blue; border-radius: 6px }
+        """
+      var widths: [CGFloat] = []
+      try withParagraph(css, lead: "Some words ", pill: "in a pill", tail: " end") { label in
+        widths = try XCTUnwrap(label.inlinePaint).fragments.map(\.rect.width)
+      }
+      return widths
+    }
+    let normal = try widths("normal")
+    XCTAssertEqual(normal.count, 3)
+    XCTAssertGreaterThan(try XCTUnwrap(normal.first), 40)
+    XCTAssertEqual(try widths("stacked-fractions"), normal)
+  }
+
   func testWrappedRoundedSemiTransparentInlineBoxDoesNotDoublePaintCorners() throws {
     // Wrapped rounded pill: right border suppressed (width 0), semi-transparent red border (alpha 0x80).
     let pill = BakeInlineBoxPaint(

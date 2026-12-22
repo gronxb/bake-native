@@ -9,6 +9,8 @@ const CSS: &str = r#"
 .rtl { direction: rtl; }
 .w100 { width: 100px; }
 .w40 { width: 40px; }
+.w56 { width: 56px; }
+.w12 { width: 12px; }
 .lines { white-space: pre-line; }
 .cut { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; }
@@ -167,6 +169,24 @@ fn a_cut_hebrew_piece_is_measured_right_to_left() {
         // As in the test above, 40px hold the ellipsis and four glyphs of 8px.
         let got = pieces_measured(undirected_measure, Some(directed_advances), "p rtl w40 cut", "אבג דהו זח", "");
         assert_pieces(&got, &[("…", 0.0, 8.0, true), (" ", 8.0, 8.0, true), ("אבג", 16.0, 24.0, true)]);
+    }
+}
+
+/// Chromium 159.0.8154.6 leaves the text where it is and cuts it at the end of the line. A piece in
+/// the other direction has its first letters there, and they go.
+#[test]
+fn a_piece_against_the_direction_of_the_line_loses_its_first_letters() {
+    unsafe {
+        let got = pieces("p w56 cut", "ab אבגדהו", "");
+        assert_pieces(&got, &[("ab ", 0.0, 24.0, false), ("דהו", 24.0, 24.0, true), ("…", 48.0, 8.0, false)]);
+        let got = pieces("p rtl w56 cut", "אב abcdef", "");
+        assert_pieces(
+            &got,
+            &[("…", 0.0, 8.0, true), ("def", 8.0, 24.0, false), (" ", 32.0, 8.0, true), ("אב", 40.0, 16.0, true)],
+        );
+        // One letter always stays, here the one at the start of the line.
+        let got = pieces("p w12 cut", "אבגדהו", "");
+        assert_pieces(&got, &[("ו", 0.0, 8.0, true), ("…", 8.0, 8.0, false)]);
     }
 }
 
