@@ -1,6 +1,6 @@
 # Device checks for PR #477 (issue #444)
 
-Build: the branch `test/477-device-check-3` (never merge). Its product code is `848cbbc32`: `f368c0fab` (the pull request
+Build: the branch `test/477-device-check-3` (never merge). Its product code is `6b262bc61`: `f368c0fab` (the pull request
 after the rebase) and the fix for focus that a script moves, which is JavaScript only. On top it has only this folder, two probe screens per renderer with their catalog rows, and one bench test.
 Base: the branch `test/477-device-check-3-base` (never merge). Its product code is `a008b8323` (main), with the same added files.
 Report every failure at once, with its image. Do not fix, commit or push anything.
@@ -45,7 +45,7 @@ parity5 replaces the Brownfield app on iOS: use a second session for it, or run 
 
 ## 1. Compile and tests, before any bench
 
-The Rust, Swift and Kotlin code of `848cbbc32` is that of `f368c0fab`, which was never compiled. All commands run in `HEAD_WT`.
+The Rust, Swift and Kotlin code of `6b262bc61` is that of `f368c0fab`, which was never compiled. All commands run in `HEAD_WT`.
 
 ### Mac mini: Rust and Swift
 
