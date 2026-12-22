@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { isDesktop, isMobile } from '../../support/platform.ts';
 
 const FRAME_RE = /(\d+)x(\d+)@(-?\d+),(-?\d+)/;
@@ -158,7 +159,8 @@ test(
     const note = screen.getByRole('textbox', 'Modal note');
     const close = screen.getByRole('button', 'Close full');
     await expect(trigger).toBeVisible();
-    const initial = await trigger.boundingBox();
+    // After a cold start Android still moves the whole window for a second or two.
+    const initial = await atRest(trigger);
     for (const value of ['First', 'Second']) {
       await trigger.tap();
       await expect(note).toBeVisible();
