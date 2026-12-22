@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import UIKit
 import XCTest
 
@@ -372,6 +373,99 @@ final class FixedModalTests: XCTestCase {
     XCTAssertEqual(cardInModal.size.height, 66, accuracy: 0.5)
     XCTAssertTrue(lowerModal.accessibilityElementsHidden)
     XCTAssertTrue(upperModal.accessibilityViewIsModal)
+  }
+
+  func testSteadyStateSyncWithOpenMenuAndModalDoesZeroReparentingOrReordering() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    root.ignoresSafeArea = true
+    owner.view = root
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    defer { root.destroy(); window.isHidden = true }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let css = """
+      body { margin: 0; }
+      .bg-anim { width: 40px; height: 40px; background: #eee; }
+      .ov-clip {
+        position: relative; overflow: hidden; margin-top: 199px; margin-left: 24px;
+        width: 300px; height: 44px; z-index: 1;
+      }
+      bake-modal {
+        position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+        width: 100vw; height: 100dvh; max-width: none; max-height: none;
+      }
+      .ov-menu { position: absolute; top: 241px; left: 40px; width: 200px; height: 66px; background: #fff; }
+      .ov-modal-card { position: absolute; top: 380px; left: 80px; width: 200px; height: 80px; background: #fff; }
+    """
+    let js = """
+      const bg = __bn.create(0);
+      __bn.className(bg, 'bg-anim');
+      __bn.insert(__bn.root(), bg, null);
+
+      const clip = __bn.create(0);
+      __bn.className(clip, 'ov-clip');
+      const menuLayer = __bn.create(9);
+      __bn.attr(menuLayer, 'data-testid', 'steady-menu-layer');
+      __bn.attr(menuLayer, 'data-bake-level', '0');
+      __bn.attr(menuLayer, 'data-bake-pass', 'true');
+      const menu = __bn.create(0);
+      __bn.className(menu, 'ov-menu');
+      __bn.insert(menuLayer, menu, null);
+      __bn.insert(clip, menuLayer, null);
+      __bn.insert(__bn.root(), clip, null);
+
+      const modalLayer = __bn.create(9);
+      __bn.attr(modalLayer, 'data-testid', 'steady-modal-layer');
+      __bn.attr(modalLayer, 'data-bake-level', '1');
+      __bn.attr(modalLayer, 'aria-modal', 'true');
+      __bn.attr(modalLayer, 'open', 'true');
+      const card = __bn.create(0);
+      __bn.className(card, 'ov-modal-card');
+      __bn.insert(modalLayer, card, null);
+      __bn.insert(__bn.root(), modalLayer, null);
+
+      __bn.showModal(menuLayer);
+      __bn.showModal(modalLayer);
+      __bn.commit();
+      globalThis.__bumpBg = (n) => {
+        __bn.style(bg, 'width', (40 + (n % 20)) + 'px');
+        __bn.commit();
+      };
+    """
+    try css.write(to: dir.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: dir.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    root.loadBundle(at: dir, initialSize: root.bounds.size, deferHermes: false)
+    root.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    root.syncOverlayBackdrop()
+
+    XCTAssertNotNil(root.overlayContainerView)
+    XCTAssertNotNil(root.presentedModalVC)
+    XCTAssertGreaterThan(root.overlayReparentCount, 0, "initial open must hoist both overlays")
+
+    // Reset counters after initial hoist and run 100 steady-state syncs with background updates.
+    root.overlayReparentCount = 0
+    root.overlayReorderCount = 0
+    root.overlaySyncMutationCount = 0
+    for i in 0..<100 {
+      if let rt = root.runtime {
+        let bytes = Array("globalThis.__bumpBg(\(i));".utf8)
+        bytes.withUnsafeBufferPointer { buf in
+          "steady.js".withCString { urlPtr in
+            _ = bake_jsi_eval_bundle(rt, buf.baseAddress, buf.count, urlPtr, nil, 0)
+          }
+        }
+      }
+      root.syncOverlayBackdrop()
+    }
+
+    XCTAssertEqual(root.overlayReparentCount, 0, "steady-state sync must do zero reparenting")
+    XCTAssertEqual(root.overlayReorderCount, 0, "steady-state sync must do zero bringSubviewToFront reordering")
+    XCTAssertEqual(root.overlaySyncMutationCount, 0, "steady-state sync must early-return without mutating containers")
   }
 }
 #endif

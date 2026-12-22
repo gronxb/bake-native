@@ -300,11 +300,11 @@ class OverlayInputTest {
         clip.addView(lower)
         root.pageScrollView.addView(upper)
 
-        val entries = listOf(
-            ResolvedAndroidOverlay(lower, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true),
-            ResolvedAndroidOverlay(upper, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true),
-        )
-        root.presentOrUpdateModalDialog(entries, 0)
+        val entries = ArrayList<ResolvedOverlaySlot>(2).apply {
+            add(ResolvedOverlaySlot().apply { set(lower, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true) })
+            add(ResolvedOverlaySlot().apply { set(upper, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true) })
+        }
+        root.presentOrUpdateModalDialog(entries, 0, 2, 0)
         try {
             val container = checkNotNull(root.modalState.container)
             assertSame(container, lower.parent)
@@ -321,5 +321,65 @@ class OverlayInputTest {
         assertSame(root.pageScrollView, upper.parent)
         assertFalse(BakeHoistedOverlays.isHoisted(lower))
         assertFalse(BakeHoistedOverlays.isHoisted(upper))
+    }
+
+    @Test
+    fun steadyStateCommitsBehindOpenMenuAndModalTriggerZeroRequestLayoutPasses() {
+        var layoutRequests = 0
+        val spyParent = object : FrameLayout(activity) {
+            override fun requestLayout() {
+                layoutRequests++
+                super.requestLayout()
+            }
+        }
+        activity.setContentView(spyParent)
+        spyParent.addView(root)
+        spyParent.layout(0, 0, 390, 844)
+        root.layout(0, 0, 390, 844)
+        root.pageScrollView.layout(0, 0, 390, 844)
+
+        val clip = BakeView(activity).apply { box.overflowClip = true }
+        val menu = BakeModalView(activity)
+        val modal = BakeModalView(activity)
+        root.pageScrollView.addView(clip)
+        clip.addView(menu)
+        root.pageScrollView.addView(modal)
+
+        val entries = ArrayList<ResolvedOverlaySlot>(2).apply {
+            add(ResolvedOverlaySlot().apply { set(menu, 40f, 241f, 200f, 66f, isModal = false, explicitLayer = true, trapFocus = false) })
+            add(ResolvedOverlaySlot().apply { set(modal, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true) })
+        }
+        try {
+            // Initial hoist of both inline menu and blocking modal.
+            root.syncInlineOverlays(entries, 0, 1)
+            root.presentOrUpdateModalDialog(entries, 1, 2, 0x33000000)
+            shadowOf(Looper.getMainLooper()).idle()
+            val inlineContainer = checkNotNull(root.modalState.inlineContainer)
+            val modalContainer = checkNotNull(root.modalState.container)
+            assertSame(inlineContainer, menu.parent)
+            assertSame(modalContainer, modal.parent)
+            // Complete the initial layout pass so isLayoutRequested is cleared before steady state.
+            spyParent.layout(0, 0, 390, 844)
+            root.layout(0, 0, 390, 844)
+            inlineContainer.layout(0, 0, 390, 844)
+            modalContainer.layout(0, 0, 390, 844)
+            modal.layout(0, 0, 390, 844)
+
+            // Steady state: 100 repeated overlay syncs must trigger ZERO requestLayout passes.
+            layoutRequests = 0
+            repeat(100) {
+                root.syncInlineOverlays(entries, 0, 1)
+                root.presentOrUpdateModalDialog(entries, 1, 2, 0x33000000)
+            }
+            assertEquals("Steady-state sync behind open menu + modal must trigger 0 requestLayout passes", 0, layoutRequests)
+            assertFalse("root must not request layout in steady state", root.isLayoutRequested)
+            assertFalse("inlineContainer must not request layout in steady state", inlineContainer.isLayoutRequested)
+            assertFalse("modalContainer must not request layout in steady state", modalContainer.isLayoutRequested)
+            assertFalse("menu must not request layout in steady state", menu.isLayoutRequested)
+            assertFalse("modal must not request layout in steady state", modal.isLayoutRequested)
+        } finally {
+            root.teardownInlineOverlays()
+            root.dismissModalDialog(clearNativeViewport = false)
+        }
     }
 }
