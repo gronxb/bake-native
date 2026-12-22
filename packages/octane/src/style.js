@@ -2,6 +2,7 @@
 // Shares the same `StyleSheet` engine as `@bake-native/react` while preserving Octane CSS
 // properties (e.g. `background`, `'40px'`, signals) and the non-enumerable `NO_DIRECT` mark.
 
+import { isSignalHandle } from 'octane/signals';
 import {
   NO_DIRECT,
   addDeclarations,
@@ -124,6 +125,11 @@ export function looseStyle(style, defaults) {
   for (const k in flat) {
     const v = flat[k];
     if (k.startsWith('--')) {
+      // Native resolves bindings before checkRuntimeCssVar validates each host write.
+      if (!WEB && isSignalHandle(v)) {
+        result[k] = v;
+        continue;
+      }
       const text = customPropertyText(k, v, checked);
       if (text !== undefined) result[k] = text;
       continue;

@@ -46,6 +46,7 @@ export async function buildNativeTemplates(target: string, entries: string[]) {
       rollupOptions: {
         external: [
           'octane',
+          'octane/signals',
           'bake:renderer',
           '@bake-native/core',
           '@bake-native/core/host',
