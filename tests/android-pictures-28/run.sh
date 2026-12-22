@@ -24,4 +24,12 @@ sleep 10
 mkdir -p "$app/build"
 "$adb" -s "$serial" exec-out screencap -p >"$app/build/api$level.png"
 "$adb" -s "$serial" logcat -d >"$app/build/api$level.log"
+if grep -F -e "Process: $package" -e ">>> $package <<<" "$app/build/api$level.log" >&2; then
+  echo "error: the app crashed, the picture is not valid: $app/build/api$level.log" >&2
+  exit 1
+fi
+if [ -z "$("$adb" -s "$serial" shell pidof "$package" | tr -d '\r')" ]; then
+  echo "error: the app is not running, the picture is not valid: $app/build/api$level.log" >&2
+  exit 1
+fi
 echo "==> $app/build/api$level.png and api$level.log"

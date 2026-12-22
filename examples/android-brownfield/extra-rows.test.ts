@@ -1,6 +1,7 @@
 // make.ts --extra (extra-rows.ts): a fixture app as one more row of the Octane tab.
 //   node --test examples/android-brownfield/extra-rows.test.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +48,9 @@ test("extra rows follow the catalog's rows", () => {
   assert.deepEqual(after.slice(0, before.length), before);
   assert.deepEqual(after.at(-1), {
     name: 'registry-modules',
+    category: 'Apps',
+    categoryOrder: 0,
+    group: 'registry-modules',
     title: 'Registry modules',
     subtitle: 'app-info, store-review, secure-storage',
     section: 'screen',
@@ -54,6 +58,13 @@ test("extra rows follow the catalog's rows", () => {
     edgeToEdge: false,
     promo: false,
   });
+  // Every field the app reads without a default: a missing one ends the app at every start.
+  const app = 'app/src/main/kotlin/com/bakenative/examples/brownfield/BrownfieldApp.kt';
+  const source = readFileSync(new URL(app, import.meta.url), 'utf8');
+  const required = [...source.matchAll(/\bo\.get(String|Int)\("(\w+)"\)/g)];
+  assert.ok(required.length >= 6, 'BrownfieldApp.catalog reads its rows another way');
+  for (const [, type, field] of required)
+    assert.equal(typeof after.at(-1)[field], type === 'Int' ? 'number' : 'string', field);
   // No --extra: the catalog as generated.
   assert.equal(withExtraRows(catalog, []), catalog);
 });

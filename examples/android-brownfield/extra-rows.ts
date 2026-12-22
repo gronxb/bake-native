@@ -4,6 +4,7 @@
 // linked into :bakenative-app-modules. Tests: extra-rows.test.ts.
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { CATEGORIES } from '../brownfield-catalog.ts';
 
 /** The values of every `--extra` in `argv`, in order. */
 export function extraValues(argv) {
@@ -59,6 +60,9 @@ export function withExtraRows(examplesJson, extras) {
   for (const r of extras)
     list.push({
       name: r.name,
+      category: CATEGORIES.apps,
+      categoryOrder: Object.keys(CATEGORIES).indexOf('apps'),
+      group: r.name,
       title: r.title,
       subtitle: r.description,
       section: 'screen',
