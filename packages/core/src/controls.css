@@ -2,6 +2,12 @@
    each baseline rule at type specificity so author styles can override it.
    The native class opts into the browser's own button or text field. */
 @supports not (-bake-native: true) {
+  /* List slots lay out their rows like native Views. In block flow an auto-width button shrinks to its content. */
+  :where([data-bake-slot]) {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+  }
   /* Pressable inherits typography and supplies its own zero-specificity reset. */
   button:where(:not(.native):not(.bake-pressable)) {
     appearance: none;
