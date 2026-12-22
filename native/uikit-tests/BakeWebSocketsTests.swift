@@ -35,8 +35,47 @@ final class BakeWebSocketsTests: XCTestCase {
     XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 1000), .normalClosure)
     XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 3000)?.rawValue, 3000)
     XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 4999)?.rawValue, 4999)
+    XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 0))
+    XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 1005))
+    XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 1006))
     XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 2999))
     XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 5000))
+  }
+
+  func testWaitsForOutstandingReceiveEvenWhenCompletionComesFirst() {
+    var progress = BakeWebSocketCloseLogic.CloseProgress()
+    progress.receiving = true
+    XCTAssertFalse(progress.complete())
+    XCTAssertTrue(progress.endReceive())
+
+    var readFirst = BakeWebSocketCloseLogic.CloseProgress()
+    readFirst.receiving = true
+    XCTAssertFalse(readFirst.endReceive())
+    XCTAssertTrue(readFirst.complete())
+
+    var notOpened = BakeWebSocketCloseLogic.CloseProgress()
+    XCTAssertTrue(notOpened.complete())
+  }
+
+  func testProtocolFailureOverridesLocallyReportedCloseCodeAndReason() {
+    let failure = NSError(domain: NSPOSIXErrorDomain, code: Int(EPROTO))
+    XCTAssertFalse(BakeWebSocketCloseLogic.isReadTeardown(failure))
+    XCTAssertTrue(BakeWebSocketCloseLogic.isReadTeardown(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOTCONN))))
+    for code in [1000, 3000] {
+      let local = BakeWebSocketCloseLogic.CloseRequest(code: code, reason: "x")
+      for error: Error in [failure, URLError(.networkConnectionLost)] {
+        XCTAssertEqual(
+          BakeWebSocketCloseLogic.resolveClose(
+            taskCloseCode: code, taskCloseReason: Data("x".utf8), localClose: local, error: error
+          ),
+          .error
+        )
+      }
+      XCTAssertEqual(
+        BakeWebSocketCloseLogic.resolveClose(taskCloseCode: 0, taskCloseReason: nil, localClose: local),
+        .error
+      )
+    }
   }
 
   func testResolveCloseDistinguishesCleanEmptyCloseFromTransportDrop() {

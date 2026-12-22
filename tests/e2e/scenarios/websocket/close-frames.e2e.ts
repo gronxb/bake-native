@@ -52,11 +52,21 @@ test(
         {
           button: 'Close 3000',
           expectedStatus: 'Closed · 3000',
-          expectedDetail: 'clean · 3000 · "x" · err 0',
-          expectedPayloadHex: '0bb878',
+          expectedDetail: 'clean · 3000 · "" · err 0',
+          expectedPayloadHex: '0bb8',
           expectedServerCode: 3000,
-          expectedServerReason: 'x',
+          expectedServerReason: '',
         },
+        // CFNetwork rejects a one-byte reason on iOS 18.1 and 27.2. Require an error
+        // and no Close frame there, and the exact reason-bearing payload elsewhere.
+        ...([1000, 3000] as const).map((code) => ({
+          button: 'Reason ' + code,
+          expectedStatus: platform === 'ios' ? 'Closed · 1006' : 'Closed · ' + code,
+          expectedDetail: platform === 'ios' ? 'unclean · 1006 · "" · err 1' : 'clean · ' + code + ' · "x" · err 0',
+          expectedPayloadHex: platform === 'ios' ? null : code === 3000 ? '0bb878' : '03e878',
+          expectedServerCode: platform === 'ios' ? 1006 : code,
+          expectedServerReason: platform === 'ios' ? '' : 'x',
+        })),
       ] as const;
 
       for (let i = 0; i < cases.length; i++) {
@@ -69,8 +79,12 @@ test(
 
         await expect.poll(() => closedFrames.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(i + 1);
         const frame = closedFrames[i];
-        expect(frame.payload).not.toBeNull();
-        expect(frame.payload?.toString('hex')).toBe(entry.expectedPayloadHex);
+        if (entry.expectedPayloadHex === null) {
+          expect(frame.payload).toBeNull();
+        } else {
+          expect(frame.payload).not.toBeNull();
+          expect(frame.payload?.toString('hex')).toBe(entry.expectedPayloadHex);
+        }
         expect(frame.code).toBe(entry.expectedServerCode);
         expect(frame.reason).toBe(entry.expectedServerReason);
       }

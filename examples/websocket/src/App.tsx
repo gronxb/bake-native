@@ -90,8 +90,18 @@ export function App() {
           <Pressable className="action close" onPress={() => socket.current?.close(1000)}>
             Close 1000
           </Pressable>
-          <Pressable className="action close" onPress={() => socket.current?.close(3000, 'x')}>
+          <Pressable className="action close" onPress={() => socket.current?.close(3000)}>
             Close 3000
+          </Pressable>
+        </View>
+      )}
+      {online && (
+        <View className="actions close-modes">
+          <Pressable className="action close" onPress={() => socket.current?.close(1000, 'x')}>
+            Reason 1000
+          </Pressable>
+          <Pressable className="action close" onPress={() => socket.current?.close(3000, 'x')}>
+            Reason 3000
           </Pressable>
         </View>
       )}
