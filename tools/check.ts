@@ -434,8 +434,7 @@ const STEPS = {
     // Exercise Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
-          // One run: the files build their apps in parallel, and each file's tests drive their
-          // hosts concurrently (the hosts mostly wait on real-time script steps).
+          // Build apps in parallel and drive hosts concurrently while their scripts wait.
           step(
             'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
@@ -491,6 +490,7 @@ const STEPS = {
       'packages/router-core/test/navigation.types.ts',
       'tests/e2e/router/hooks.types.ts',
     ]),
+    step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
     step('React commits, React Native primitives and lists, SwiftUI controls', vitest, [
       'run',
       'packages/react/src/native-reconciler.test.ts',
@@ -502,11 +502,11 @@ const STEPS = {
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
+      'packages/octane/src/list.test.ts',
       'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
       'tests/parity/fail-closed-regression.test.ts',
     ]),
-    // The live prices of the React coin list (examples/react-coin-list/src/quotes.ts).
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
     // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
