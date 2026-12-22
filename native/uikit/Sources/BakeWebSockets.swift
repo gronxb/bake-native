@@ -1,11 +1,87 @@
-#if canImport(UIKit)
 import Foundation
 
+/// Pure argument parsing and close-status resolution for `BakeWebSockets`.
+enum BakeWebSocketCloseLogic {
+  struct CloseRequest: Equatable, Sendable {
+    let code: Int?
+    let reason: String
+  }
+
+  enum ResolvedClose: Equatable, Sendable {
+    case error
+    case closed(code: Int, reason: String)
+  }
+
+  /// Wire contract from `packages/core/src/web-socket.js`:
+  /// - `[id, NSNull(), ""]` (or `[id]` / `[id, NSNull()]`): empty-body Close frame (`code == nil`).
+  /// - `[id, code, reason]`: explicit RFC 6455 close code (`1000` or `3000...4999`) + UTF-8 reason.
+  static func parseCloseArgs(_ args: [Any]) -> CloseRequest? {
+    guard !args.isEmpty else { return nil }
+    if args.count == 1 {
+      return CloseRequest(code: nil, reason: "")
+    }
+    if args[1] is NSNull {
+      if args.count == 2 { return CloseRequest(code: nil, reason: "") }
+      guard args.count == 3, args[2] is String || args[2] is NSNull else { return nil }
+      return CloseRequest(code: nil, reason: "")
+    }
+    guard args.count == 3,
+      let number = args[1] as? NSNumber,
+      CFGetTypeID(number) != CFBooleanGetTypeID(),
+      let reason = args[2] as? String
+    else { return nil }
+    let rawCode = number.intValue
+    guard rawCode == 1000 || (3000...4999).contains(rawCode) else { return nil }
+    return CloseRequest(code: rawCode, reason: reason)
+  }
+
+  /// Maps an optional RFC 6455 close code to `URLSessionWebSocketTask.CloseCode`.
+  /// - `nil` maps to `.invalid` (`0`), matching WebKit's `WebSocketTaskCocoa.mm`
+  ///   (`CloseEventCodeNotSpecified` -> `NSURLSessionWebSocketCloseCodeInvalid`) so CFNetwork
+  ///   transmits a Close control frame with an empty 0-byte payload.
+  /// - `3000...4999` are valid RFC 6455 custom codes, but Swift's `NS_ENUM` `init?(rawValue:)`
+  ///   only accepts the standard 1000–1015 cases; bit-casting the validated `Int` matches
+  ///   Objective-C's `(NSURLSessionWebSocketCloseCode)code`.
+  static func urlSessionCloseCode(for code: Int?) -> URLSessionWebSocketTask.CloseCode? {
+    guard let code else { return .invalid }
+    if let standard = URLSessionWebSocketTask.CloseCode(rawValue: code) {
+      return standard
+    }
+    guard (3000...4999).contains(code) else { return nil }
+    return unsafeBitCast(code, to: URLSessionWebSocketTask.CloseCode.self)
+  }
+
+  static func resolveClose(
+    taskCloseCode: Int,
+    taskCloseReason: Data?,
+    localClose: CloseRequest?
+  ) -> ResolvedClose {
+    let invalid = URLSessionWebSocketTask.CloseCode.invalid.rawValue
+    let abnormal = URLSessionWebSocketTask.CloseCode.abnormalClosure.rawValue
+    let noStatus = URLSessionWebSocketTask.CloseCode.noStatusReceived.rawValue
+    if taskCloseCode != invalid && taskCloseCode != abnormal {
+      return .closed(
+        code: taskCloseCode,
+        reason: String(decoding: taskCloseReason ?? Data(), as: UTF8.self)
+      )
+    }
+    if taskCloseCode == invalid, let local = localClose {
+      return .closed(
+        code: local.code ?? noStatus,
+        reason: local.code == nil ? "" : local.reason
+      )
+    }
+    return .error
+  }
+}
+
+#if canImport(UIKit)
 @MainActor
 final class BakeWebSockets: NSObject, @preconcurrency URLSessionWebSocketDelegate {
   private struct Connection {
     let task: URLSessionWebSocketTask
     let protocols: [String]
+    var localClose: BakeWebSocketCloseLogic.CloseRequest? = nil
   }
 
   private var sockets: [Int: Connection] = [:]
@@ -53,9 +129,12 @@ final class BakeWebSockets: NSObject, @preconcurrency URLSessionWebSocketDelegat
         }
       }
     case "close":
-      guard args.count == 3, let code = args[1] as? NSNumber, let reason = args[2] as? String,
-        let status = URLSessionWebSocketTask.CloseCode(rawValue: code.intValue) else { return .sync(false) }
-      task.cancel(with: status, reason: Data(reason.utf8))
+      guard let request = BakeWebSocketCloseLogic.parseCloseArgs(args),
+        let status = BakeWebSocketCloseLogic.urlSessionCloseCode(for: request.code)
+      else { return .sync(false) }
+      sockets[id]?.localClose = request
+      let reasonData: Data? = request.code == nil ? nil : Data(request.reason.utf8)
+      task.cancel(with: status, reason: reasonData)
     case "cancel":
       sockets.removeValue(forKey: id)
       task.cancel()
@@ -113,14 +192,18 @@ final class BakeWebSockets: NSObject, @preconcurrency URLSessionWebSocketDelegat
   }
 
   private func finish(_ task: URLSessionWebSocketTask) {
-    guard let id = Int(task.taskDescription ?? ""), sockets[id]?.task === task else { return }
+    guard let id = Int(task.taskDescription ?? ""), let connection = sockets[id], connection.task === task else { return }
     sockets.removeValue(forKey: id)
-    if task.closeCode == .invalid || task.closeCode == .abnormalClosure {
+    switch BakeWebSocketCloseLogic.resolveClose(
+      taskCloseCode: task.closeCode.rawValue,
+      taskCloseReason: task.closeReason,
+      localClose: connection.localClose
+    ) {
+    case .error:
       task.cancel()
       dispatch(["id": id, "type": "error"])
-    } else {
-      dispatch(["id": id, "type": "close", "code": task.closeCode.rawValue,
-        "reason": String(decoding: task.closeReason ?? Data(), as: UTF8.self)])
+    case .closed(let code, let reason):
+      dispatch(["id": id, "type": "close", "code": code, "reason": reason])
     }
   }
 }

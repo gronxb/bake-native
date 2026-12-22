@@ -565,12 +565,58 @@ describe('WebSocket EventTarget inheritance, CloseEvent/MessageEvent, and WebIDL
     expect(closeEvent.wasClean).toBe(true);
   });
 
-  test('ws.close() with no arguments passes undefined code (not 1000) to transport', () => {
+  test('ws.close() wire contract and CloseEvent handling for empty, undefined, 1000, and 3000 + reason', () => {
     const { g, calls, emit } = host({ useBakeUrl: true });
-    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+
+    // 1. close() with no arguments sends null sentinel (empty Close frame) and yields clean 1005 with no error
+    const wsEmpty = new g.WebSocket('ws://127.0.0.1:8080/');
+    const emptyEvents: any[] = [];
+    wsEmpty.onerror = () => emptyEvents.push('error');
+    wsEmpty.onclose = (e: any) => emptyEvents.push([e.code, e.reason, e.wasClean]);
     emit(1, 'open', '');
-    ws.close();
-    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, undefined, '']]);
+    wsEmpty.close();
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, null, '']]);
+    emit(1, 'close', undefined, 1005, '');
+    expect(emptyEvents).toEqual([[1005, '', true]]);
+
+    // 2. close(undefined) and close(undefined, '') also send null sentinel
+    const wsUndef = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(2, 'open', '');
+    wsUndef.close(undefined);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [2, null, '']]);
+
+    const wsUndefEmpty = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(3, 'open', '');
+    wsUndefEmpty.close(undefined, '');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [3, null, '']]);
+
+    // 3. close(undefined, 'note') uses status code 1000 per WHATWG / RFC 6455 §5.5.1
+    const wsUndefReason = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(4, 'open', '');
+    wsUndefReason.close(undefined, 'note');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [4, 1000, 'note']]);
+
+    // 4. close(1000) sends numeric 1000 and yields clean 1000 with no error
+    const ws1000 = new g.WebSocket('ws://127.0.0.1:8080/');
+    const events1000: any[] = [];
+    ws1000.onerror = () => events1000.push('error');
+    ws1000.onclose = (e: any) => events1000.push([e.code, e.reason, e.wasClean]);
+    emit(5, 'open', '');
+    ws1000.close(1000);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [5, 1000, '']]);
+    emit(5, 'close', undefined, 1000, '');
+    expect(events1000).toEqual([[1000, '', true]]);
+
+    // 5. close(3000, 'x') sends numeric 3000 + 'x' and yields clean 3000 + 'x' with no error
+    const ws3000 = new g.WebSocket('ws://127.0.0.1:8080/');
+    const events3000: any[] = [];
+    ws3000.onerror = () => events3000.push('error');
+    ws3000.onclose = (e: any) => events3000.push([e.code, e.reason, e.wasClean]);
+    emit(6, 'open', '');
+    ws3000.close(3000, 'x');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [6, 3000, 'x']]);
+    emit(6, 'close', undefined, 3000, 'x');
+    expect(events3000).toEqual([[3000, 'x', true]]);
   });
 
   test('unclean error close emits CloseEvent with code 1006 and wasClean false', () => {

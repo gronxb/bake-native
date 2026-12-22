@@ -388,7 +388,12 @@ export function installWebSocket(g, blobBytes) {
       // URLSession cancels outstanding sends when asked to close. Drain them first.
       // Include the drain in the deadline, even if the peer stops reading.
       st.deadline = g.setTimeout(() => cancelSocket(this, st), 30_000);
-      st.closeArgs = [closeCode, reason];
+      // Native wire contract for WebSocket.close(id, code, reason):
+      // - code === null (with reason === ''): send an RFC 6455 Close frame with an empty 0-byte body.
+      // - numeric code (1000 or 3000..4999): send a 2-byte big-endian code + UTF-8 reason payload.
+      // Per WHATWG WebSocket close() + RFC 6455 §5.5.1, a non-empty reason without a code uses 1000.
+      const wireCode = closeCode !== undefined ? closeCode : reasonBytes > 0 ? 1000 : null;
+      st.closeArgs = [wireCode, wireCode === null ? '' : reason];
       if (!st.pending) finishClose(this, st);
     }
   }

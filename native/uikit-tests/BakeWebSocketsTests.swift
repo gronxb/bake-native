@@ -1,0 +1,93 @@
+@testable import BakeNativeKit
+import Foundation
+import XCTest
+
+final class BakeWebSocketsTests: XCTestCase {
+  func testParseCloseArgsHandlesEmptyExplicitAndInvalidRequests() {
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNull(), ""]),
+      BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+    )
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNull()]),
+      BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+    )
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1)]),
+      BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+    )
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNumber(value: 1000), ""]),
+      BakeWebSocketCloseLogic.CloseRequest(code: 1000, reason: "")
+    )
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNumber(value: 3000), "x"]),
+      BakeWebSocketCloseLogic.CloseRequest(code: 3000, reason: "x")
+    )
+    XCTAssertNil(BakeWebSocketCloseLogic.parseCloseArgs([]))
+    XCTAssertNil(BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNumber(value: 1005), ""]))
+    XCTAssertNil(BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNumber(value: 1006), ""]))
+    XCTAssertNil(BakeWebSocketCloseLogic.parseCloseArgs([NSNumber(value: 1), NSNumber(value: true), ""]))
+  }
+
+  func testURLSessionCloseCodeMapsEmptyStandardAndCustomCodes() {
+    XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: nil), .invalid)
+    XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 1000), .normalClosure)
+    XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 3000)?.rawValue, 3000)
+    XCTAssertEqual(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 4999)?.rawValue, 4999)
+    XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 2999))
+    XCTAssertNil(BakeWebSocketCloseLogic.urlSessionCloseCode(for: 5000))
+  }
+
+  func testResolveCloseDistinguishesCleanEmptyCloseFromTransportDrop() {
+    // Client-initiated empty close with task.closeCode == .invalid resolves cleanly to 1005.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
+        taskCloseReason: nil,
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+      ),
+      .closed(code: 1005, reason: "")
+    )
+
+    // Peer-replied 1005 resolves cleanly to 1005.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: URLSessionWebSocketTask.CloseCode.noStatusReceived.rawValue,
+        taskCloseReason: Data(),
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+      ),
+      .closed(code: 1005, reason: "")
+    )
+
+    // Explicit 3000 + "x" close preserves code and reason.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: 3000,
+        taskCloseReason: Data("x".utf8),
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: 3000, reason: "x")
+      ),
+      .closed(code: 3000, reason: "x")
+    )
+
+    // Unexpected drop without local close emits error.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: URLSessionWebSocketTask.CloseCode.invalid.rawValue,
+        taskCloseReason: nil,
+        localClose: nil
+      ),
+      .error
+    )
+
+    // Abnormal closure (1006) emits error even if local close was pending.
+    XCTAssertEqual(
+      BakeWebSocketCloseLogic.resolveClose(
+        taskCloseCode: URLSessionWebSocketTask.CloseCode.abnormalClosure.rawValue,
+        taskCloseReason: nil,
+        localClose: BakeWebSocketCloseLogic.CloseRequest(code: nil, reason: "")
+      ),
+      .error
+    )
+  }
+}
