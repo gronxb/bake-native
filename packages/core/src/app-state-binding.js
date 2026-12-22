@@ -2,13 +2,14 @@ import { createRootRegistry } from './root-lifetime.js';
 
 // One native document per Hermes realm. A browser owns the page's default
 // root. Additional renderer roots use their own lifetime and event source.
-export function createAppStateBinding(env, report) {
+export function createAppStateBinding(env, report, getHost) {
   const page = env.document;
   const roots = createRootRegistry(
     () => env.__bakeHasAppRoot !== false,
     page?.visibilityState === 'hidden' ? 'background' : 'active',
     report,
     connect,
+    getHost,
   );
   function connect(dispatch) {
     const events = (env.__bakeHostListeners ??= new Map());
@@ -30,5 +31,6 @@ export function createAppStateBinding(env, report) {
     documentRoot: () => roots.document,
     mountRootLifetime: roots.mount,
     AppState: roots.global,
+    Alert: roots.Alert,
   };
 }

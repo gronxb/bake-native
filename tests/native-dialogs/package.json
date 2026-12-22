@@ -10,6 +10,7 @@
     "octane": "catalog:octane"
   },
   "devDependencies": {
+    "@bake-native/core": "workspace:*",
     "@bake-native/octane": "workspace:*",
     "vite": "catalog:devtools"
   }

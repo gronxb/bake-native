@@ -110,6 +110,7 @@ test('React and Octane share the primitive surface with only the React Tier 1 ad
     'Share',
     'Alert',
     'AppState',
+    'useAlert',
     'useAppState',
   ]) {
     assert.ok(octaneRuntime.includes(name), `missing ${name} from @bake-native/octane root`);

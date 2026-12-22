@@ -6,3 +6,7 @@ export const RootContext = createContext(null);
 export function useAppState() {
   return (useContext(RootContext) ?? documentRoot()).appState;
 }
+
+export function useAlert() {
+  return (useContext(RootContext) ?? documentRoot()).alert;
+}

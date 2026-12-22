@@ -1,5 +1,5 @@
 export * from '@bake-native/core';
-export { useAppState } from './root-context.js';
+export { useAlert, useAppState } from './root-context.js';
 export {
   KeyboardAwareScrollView,
   KeyboardToolbar,

@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
 import { browserFrame } from '@bake-native/core/host';
-import { createAppStateHook } from './root-context.js';
+import { createRootHook } from './root-context.js';
 
-export const useAppState = createAppStateHook(createContext, useContext);
+export const useAlert = createRootHook(createContext, useContext, 'alert');
+export const useAppState = createRootHook(createContext, useContext, 'appState');
 
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));

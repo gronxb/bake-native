@@ -2,7 +2,7 @@ import type { ChatMessage, ThreadMessageDetailField } from "codex-relay/api-sche
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { EnrichedMarkdown, type MarkdownStyle } from "@/components/ui/markdown";
-import { StyleSheet, ActivityIndicator, Alert, Pressable, ScrollView, TextInput, View } from "@bake-native/react";
+import { StyleSheet, ActivityIndicator, useAlert, Pressable, ScrollView, TextInput, View } from "@bake-native/react";
 
 import { ThemedText } from "@/components/themed-text";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { markMessageApprovalResolvedState } from "@/lib/server-state";
 const INLINE_PATCH_LINE_LIMIT = 48;
 
 export function ProtocolActivityCard({ message }: { message: ChatMessage }) {
+  const alerts = useAlert();
   const [isDetailVisible, setIsDetailVisible] = useState(false);
   const [answer, setAnswer] = useState("");
   const [isResolving, setResolving] = useState(false);
@@ -60,7 +61,7 @@ export function ProtocolActivityCard({ message }: { message: ChatMessage }) {
       hapticSuccess();
     } catch (caught) {
       hapticWarning();
-      Alert.alert(
+      alerts.alert(
         "Approval failed",
         caught instanceof Error ? caught.message : "Unable to respond.",
       );
@@ -486,6 +487,7 @@ function ActivityDetailSheet({
   onClose: () => void;
   visible: boolean;
 }) {
+  const alerts = useAlert();
   const theme = useTheme();
   const isPlan = message.kind === "plan";
   const sections = isPlan ? [] : detailSections(message);
@@ -506,7 +508,7 @@ function ActivityDetailSheet({
       hapticSuccess();
     } catch (caught) {
       hapticWarning();
-      Alert.alert(
+      alerts.alert(
         "Detail unavailable",
         caught instanceof Error ? caught.message : "Unable to load the full detail.",
       );
