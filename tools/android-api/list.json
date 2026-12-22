@@ -11,9 +11,6 @@
   "examples/android-brownfield/app/src/main/res/values/themes.xml": {
     "@android:style/Theme.DeviceDefault.DayNight": 1
   },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeA11yPrune.kt": {
-    "android.view.View#getAccessibilityDelegate": 1
-  },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootChromeAndViewport.kt": {
     "android.view.WindowInsets#inset": 1
   },
@@ -23,26 +20,8 @@
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeStickyTransform.kt": {
     "android.view.View#setAnimationMatrix": 2
   },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextDrawing.kt": {
-    "android.graphics.Canvas#drawTextRun": 1,
-    "android.graphics.text.MeasuredText#getWidth": 1
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextLines.kt": {
-    "android.graphics.text.MeasuredText.Builder#appendStyleRun": 1,
-    "android.graphics.text.MeasuredText.Builder#build": 1,
-    "android.graphics.text.MeasuredText.Builder#setComputeHyphenation": 1,
-    "android.graphics.text.MeasuredText.Builder#setComputeLayout": 1,
-    "android.graphics.text.MeasuredText.Builder()": 1
-  },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextMeasurer.kt": {
-    "android.graphics.Paint#getTextRunAdvances": 1,
-    "android.graphics.text.MeasuredText#getWidth": 1
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHitTest.kt": {
-    "android.view.View#getAnimationMatrix": 2
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostEvents.kt": {
-    "android.view.View#getAnimationMatrix": 1
+    "android.graphics.Paint#getTextRunAdvances": 1
   },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostModules.kt": {
     "android.os.VibrationEffect#EFFECT_CLICK": 1,
@@ -52,9 +31,6 @@
   },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt": {
     "android.view.View#getTransitionAlpha": 2
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/InlineTextProvider.kt": {
-    "android.view.View#getAccessibilityDelegate": 1
   },
   "packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml": {
     "@android:style/Theme.DeviceDefault.DayNight": 1,

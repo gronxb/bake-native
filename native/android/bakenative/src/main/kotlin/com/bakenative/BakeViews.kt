@@ -180,6 +180,15 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     internal val box = BakeBoxVisual()
 
+    /** View's own getter is public only from Android 10. */
+    internal var hasAccessibilityDelegate = false
+        private set
+
+    override fun setAccessibilityDelegate(delegate: AccessibilityDelegate?) {
+        super.setAccessibilityDelegate(delegate)
+        hasAccessibilityDelegate = delegate != null
+    }
+
     // Keep the platform slot for input, focus and late ViewRef promotion.
     // Eligible boxes record into the parent canvas without a child RenderNode.
     internal var flatPaint = false

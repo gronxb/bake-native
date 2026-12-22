@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Matrix
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import java.util.WeakHashMap
@@ -32,6 +33,14 @@ internal object BakeStickyHelper {
 
     fun activeAnimationMatrix(view: View): Matrix? =
         if (states.isEmpty()) null else states[view]?.takeIf { it.useMatrix }?.animMatrix
+
+    /**
+     * The animation matrix [view] is drawn with: ours, or one a platform transition set. Android 9 cannot
+     * read a view's matrix, so a point inside a view that is in such a transition maps without it there.
+     */
+    fun animationMatrix(view: View): Matrix? {
+        return activeAnimationMatrix(view) ?: if (Build.VERSION.SDK_INT >= 29) view.animationMatrix else null
+    }
 
     fun hasActiveSticky(view: View): Boolean = (states[view]?.sticky?.edgeMask ?: 0) != 0
 
