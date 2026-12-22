@@ -348,12 +348,13 @@ function checkSource(
         checkStyle(value, primitive ? name : null, at, !primitive && Boolean(SUPPORT.elements.supported[name]?.svg));
       }
     }
+    if ((primitive || intrinsic) && attributes.some((a) => !a.name || a.name === 'ref' || /^on[A-Z]/.test(a.name)))
+      hostProps.push({
+        primitive: primitive ? name : undefined,
+        attrs: attributes,
+        expand: (value) => alternatives(value, index, new Set(), false, true),
+      });
     if (intrinsic) {
-      if (handlers.length || attributes.some((a) => !a.name || a.name === 'ref'))
-        hostProps.push({
-          attrs: attributes,
-          expand: (value) => alternatives(value, index, new Set(), false, true),
-        });
       if (VIEW_ELEMENTS.has(name)) result.views.add(name);
       for (const i of checkElement(name, props, handlers, target)) {
         const at = attributes.find((a) => a.name === i.subject)?.node ?? tagNode;

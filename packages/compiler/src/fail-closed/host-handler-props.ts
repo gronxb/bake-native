@@ -3,7 +3,7 @@ import { staticPropName } from './scope.ts';
 // Renderers supply the attributes in evaluation order, one list per host invocation.
 // A missing name denotes a spread. Dynamic spreads cannot prove an earlier binding dead.
 export type HostProp = { name?: string; value: any; node?: any };
-export type HostProps = { attrs: HostProp[]; expand?: (node: any) => any[] };
+export type HostProps = { primitive?: string; attrs: HostProp[]; expand?: (node: any) => any[] };
 type Bindings = Map<string, { definite: boolean; values: Set<any> }>;
 
 function combine(branches: Bindings[]): Bindings {

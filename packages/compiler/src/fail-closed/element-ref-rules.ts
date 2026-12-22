@@ -8,6 +8,23 @@ import { walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
+// Primitive bindings are checked in source, before the bundler folds target guards.
+function webBranch(test: any): boolean | undefined {
+  const expr = unwrap(test);
+  if (expr?.type !== 'BinaryExpression' || !/^[!=]==?$/.test(expr.operator)) return;
+  const target = expr.right?.value === 'web' ? expr.left : expr.left?.value === 'web' ? expr.right : undefined;
+  const env = target?.object;
+  if (
+    target?.type === 'MemberExpression' &&
+    staticPropName(target.property, target.computed) === 'BAKE_TARGET' &&
+    env?.type === 'MemberExpression' &&
+    staticPropName(env.property, env.computed) === 'env' &&
+    env.object?.type === 'MetaProperty' &&
+    env.object.meta.name === 'import'
+  )
+    return expr.operator.startsWith('=');
+}
+
 export function elementRefIssues(
   program: any,
   dead: Set<any>,
@@ -24,6 +41,23 @@ export function elementRefIssues(
   const resolvedGuards = guardedPaths ?? new WeakMap<any, Set<string>>();
   if (!scopes) freeReferences(program, undefined, resolvedScopes, resolvedGuards);
 
+  if (hostHandlers.some((group) => group.primitive)) {
+    dead = new Set(dead);
+    walkLive(
+      program,
+      (node) => {
+        if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'JSXIfExpression') {
+          const web = webBranch(node.test);
+          if (web !== undefined) dead.add(web ? node.consequent : node.alternate);
+        } else if (node.type === 'LogicalExpression') {
+          const web = webBranch(node.left);
+          if ((web === true && node.operator === '&&') || (web === false && node.operator === '||'))
+            dead.add(node.right);
+        }
+      },
+      dead,
+    );
+  }
   const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers);
   const out: any[] = [];
 
@@ -33,6 +67,22 @@ export function elementRefIssues(
   function checkMember(receiver: any, prop: string | undefined, start: number): void {
     if (!prop || OBJECT_PROTO_MEMBERS.has(prop) || prop === 'then' || prop.startsWith('__')) return;
     const kind = origin(receiver);
+    if (kind === 'view') {
+      const members: string[] = SUPPORT.element.viewRef.members;
+      if (!members.includes(prop))
+        out.push({
+          ...issue(
+            'element-ref-member',
+            prop,
+            'ViewRef member `.' + prop + '`',
+            null,
+            'a ViewRef exposes only ' + members.join(', '),
+            'use a ViewRef method or branch on import.meta.env.BAKE_TARGET',
+          ),
+          start,
+        });
+      return;
+    }
     if (kind !== 'element' && kind !== 'ownerDocument') return;
     const owner = kind === 'ownerDocument';
     if (owner ? prop === 'activeElement' : allowedMembers.has(prop)) return;
