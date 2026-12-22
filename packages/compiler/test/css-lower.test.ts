@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { lowerCss } from '../src/css/lower.ts';
 import { settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
 import { evaluateCondition, parseCondition } from '../src/css/supports.ts';
-import { BASELINE_LAYER, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
+import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
 
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 describe('css/supports', () => {
   test('parses and evaluates not/and/or/nested/unknown conditions', () => {
@@ -259,6 +263,67 @@ describe('css/lower', () => {
       assert.equal(layered.lowered, true);
       assert.match(layered.css, /\.rounded-full[^{]* \{ border-radius: 2147483647px; \}/);
       assert.doesNotMatch(layered.css, /infinity/);
+    });
+  });
+
+  // Issue #410: `color-scheme` is supported natively by `bake-css` and must not be hidden inside
+  // `@supports not (-bake-native: true)` in example stylesheets.
+  describe('example stylesheets emit unguarded color-scheme into native CSS', () => {
+    const collectColorSchemes = (relPath: string) => {
+      const source = readFileSync(resolve(repoRoot, relPath), 'utf8');
+      const { css } = lowerCss(postcss, markSource(relPath, source));
+      const root = postcss().parse(css);
+      const decls: Array<{ selector: string; value: string; media: string | null; webOnly: boolean }> = [];
+      const cursors: Array<{ selector: string; value: string; webOnly: boolean }> = [];
+      const isWebOnly = (node: any): boolean => {
+        for (let p = node.parent; p; p = p.parent) {
+          if (p.type === 'atrule' && p.name === 'supports' && gate(p.params) === WEB_ONLY) return true;
+        }
+        return false;
+      };
+      const enclosingMedia = (node: any): string | null => {
+        for (let p = node.parent; p; p = p.parent) {
+          if (p.type === 'atrule' && p.name === 'media') return p.params.trim();
+        }
+        return null;
+      };
+      root.walkDecls((decl: any) => {
+        const selector = decl.parent?.type === 'rule' ? decl.parent.selector.trim() : '';
+        if (decl.prop === 'color-scheme') {
+          decls.push({
+            selector,
+            value: decl.value.trim(),
+            media: enclosingMedia(decl),
+            webOnly: isWebOnly(decl),
+          });
+        } else if (decl.prop === 'cursor') {
+          cursors.push({ selector, value: decl.value.trim(), webOnly: isWebOnly(decl) });
+        }
+      });
+      return { decls, cursors };
+    };
+
+    test.each([
+      'examples/navigation/src/styles.css',
+      'examples/tabs/src/styles.css',
+      'examples/fetch/src/styles.css',
+      'examples/inspect/src/styles.css',
+    ])('%s emits unguarded :root { color-scheme: light dark }', (relPath) => {
+      const { decls } = collectColorSchemes(relPath);
+      assert.deepEqual(decls, [{ selector: ':root', value: 'light dark', media: null, webOnly: false }]);
+    });
+
+    test('examples/app/src/styles.css emits unguarded dark/light color-scheme while keeping cursor web-only', () => {
+      const { decls, cursors } = collectColorSchemes('examples/app/src/styles.css');
+      assert.deepEqual(decls, [
+        { selector: ':root', value: 'dark', media: null, webOnly: false },
+        { selector: ':root', value: 'light', media: '(prefers-color-scheme: light)', webOnly: false },
+      ]);
+      assert.ok(cursors.length > 0, 'web-only cursor declarations should remain');
+      assert.ok(
+        cursors.every((c) => c.webOnly),
+        'cursor declarations should remain inside @supports not (-bake-native: true)',
+      );
     });
   });
 });
