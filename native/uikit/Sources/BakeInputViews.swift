@@ -16,6 +16,7 @@ func bakeFieldAlignment(_ meta: bake_text_meta) -> NSTextAlignment {
 
 @MainActor
 final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   let textEditing = BakeTextEditing()
   private var onChangeHandler: (@MainActor (String) -> Void)?
   private var onFocusHandler: (@MainActor () -> Void)?
@@ -156,14 +157,14 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     guard fontVariantNumeric != numericBits else { return }
     fontVariantNumeric = numericBits
     if let meta = lastTextMeta {
-      font = bakeFont(
+      font = fonts.font(
         size: CGFloat(meta.font_size),
         weight: meta.weight,
         italic: meta.italic != 0,
         fontVariantNumeric: numericBits
       )
     } else if let curFont = font {
-      font = bakeFont(
+      font = fonts.font(
         size: curFont.pointSize,
         weight: 400,
         italic: false,
@@ -181,7 +182,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   /// The field's text style and content-box insets from the core (set_text's meta).
   func applyTextStyle(_ meta: bake_text_meta) {
     lastTextMeta = meta
-    font = bakeFont(
+    font = fonts.font(
       size: CGFloat(meta.font_size),
       weight: meta.weight,
       italic: meta.italic != 0,

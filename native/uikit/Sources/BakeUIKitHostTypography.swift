@@ -21,7 +21,7 @@ extension BakeUIKitHost {
   ) -> (Float, Float) {
     let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
     let isBoundedW = maxW.isFinite && maxW >= 0
-    let (font, ctAttrs) = bakeCTFontAttrs(
+    let (font, ctAttrs) = fonts.ctAttributes(
       size: CGFloat(fontSize),
       weight: weight,
       italic: italic,
@@ -34,7 +34,7 @@ extension BakeUIKitHost {
     @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
       if p.isEmpty { return (0, 1, false) }
       let a = CFAttributedStringCreate(nil, p as CFString, ctAttrs)!
-      let shaped = BakeTextLines.shared.paragraph(a as NSAttributedString, scale: scale)
+      let shaped = fonts.current.lines.paragraph(a as NSAttributedString, scale: scale)
       let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
@@ -85,9 +85,9 @@ extension BakeUIKitHost {
   /// The advances of 'x' and '0'. Unrounded, unlike a measured line's (`BakeTextMeasure.width`):
   /// a text field multiplies them by its `size`.
   func charAdvances(familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool) -> (Float, Float) {
-    let (font, attrs) = bakeCTFontAttrs(size: CGFloat(fontSize), weight: weight, italic: italic)
+    let (font, attrs) = fonts.ctAttributes(size: CGFloat(fontSize), weight: weight, italic: italic)
     @MainActor func advance(_ ch: String) -> Float {
-      let styled = BakeBundleFonts.current.buildAttributedString(
+      let styled = fonts.current.buildAttributedString(
         text: ch, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
         synthesis: 0, fallbackFont: font as CTFont
       )
@@ -102,7 +102,7 @@ extension BakeUIKitHost {
     let metrics: BakeNativeFontMetrics = { ctx, size, weight, ascent, descent, height in
       guard let host = BakeUIKitHost.documentHost(ctx), let ascent, let descent, let height else { return 0 }
       let m = MainActor.assumeIsolated {
-        let font = bakeFont(size: CGFloat(size), weight: weight)
+        let font = host.fonts.font(size: CGFloat(size), weight: weight)
         return BakeTextMeasure.metrics(font as CTFont, scale: Double(host.textScale))
       }
       ascent.pointee = Float(m.ascent)
@@ -129,11 +129,11 @@ extension BakeUIKitHost {
       let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
       let bits = numeric & BakeFontVariantNumeric.supportedMask
       let result = MainActor.assumeIsolated { () -> (Float, Float) in
-        if !names.isEmpty, let measured = BakeBundleFonts.current.measureStyledText(
+        if !names.isEmpty, let measured = host.fonts.current.measureStyledText(
           familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
           italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
           defaultFamily: BakeFontRegistry.defaultFamily,
-          fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0, fontVariantNumeric: bits) as CTFont,
+          fallbackFont: host.fonts.font(size: CGFloat(size), weight: weight, italic: italic != 0, fontVariantNumeric: bits) as CTFont,
           fontVariantNumeric: bits
         ) { return measured }
         // A stack without a matching CSS face draws with the default font.
@@ -152,11 +152,11 @@ extension BakeUIKitHost {
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       let result = MainActor.assumeIsolated { () -> (Float, Float, Float)? in
-        let registry = BakeBundleFonts.current
+        let registry = host.fonts.current
         guard registry.hasCustomMatch(familiesCSV: names, defaultFamily: BakeFontRegistry.defaultFamily, text: nil),
               let first = registry.firstAvailableFont(
                 familiesCSV: names, size: CGFloat(size), weight: weight, italic: italic != 0, synthesis: 0,
-                fallbackFont: bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0) as CTFont
+                fallbackFont: host.fonts.font(size: CGFloat(size), weight: weight, italic: italic != 0) as CTFont
               ) else { return nil }
         let m = BakeTextMeasure.metrics(first.font, scale: Double(host.textScale))
         return (Float(m.ascent), Float(m.descent), Float(m.normalLineHeight))

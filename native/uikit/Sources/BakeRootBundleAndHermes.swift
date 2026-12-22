@@ -158,8 +158,7 @@ extension BakeNativeRootView {
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
-      BakeBundleFonts.use(host.fonts.open(dir))
-      BakeResourceLoader.registerBundleFonts(in: dir)
+      host.fonts.open(dir)
     }
 
     let fallbackSize = CGSize(width: 390, height: 844)

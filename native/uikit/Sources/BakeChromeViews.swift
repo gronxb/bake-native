@@ -31,6 +31,7 @@ struct BakeHeaderSpec: Equatable {
 
 @MainActor
 final class BakeHeaderView: UIView, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   private static var symbolCache: [String: UIImage] = [:]
   private var blurView: UIVisualEffectView?
   private let hairline = UIView()
@@ -63,13 +64,11 @@ final class BakeHeaderView: UIView, BakeFramedView {
     hairline.backgroundColor = .separator
     addSubview(hairline)
 
-    titleLabel.font = bakeFont(size: 17, weight: 600)
     titleLabel.textColor = .label
     titleLabel.textAlignment = .center
     titleLabel.lineBreakMode = .byTruncatingTail
     addSubview(titleLabel)
 
-    subtitleLabel.font = bakeFont(size: 12, weight: 400)
     subtitleLabel.textColor = .secondaryLabel
     subtitleLabel.textAlignment = .center
     subtitleLabel.isHidden = true
@@ -212,11 +211,12 @@ final class BakeHeaderView: UIView, BakeFramedView {
     }
     titleLabel.text = titleText
     titleLabel.font = isLargeTitle
-      ? bakeFont(size: 30, weight: 700)
-      : bakeFont(size: 17, weight: 600)
+      ? fonts.font(size: 30, weight: 700)
+      : fonts.font(size: 17, weight: 600)
     titleLabel.textAlignment = isLargeTitle ? .left : .center
 
     subtitleLabel.text = subtitleText
+    subtitleLabel.font = fonts.font(size: 12, weight: 400)
     subtitleLabel.isHidden = subtitleText.isEmpty
     subtitleLabel.textAlignment = isLargeTitle ? .left : .center
 
@@ -289,7 +289,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
         btn.frame = CGRect(x: 0, y: 0, width: 34, height: 32)
       } else if let title {
         btn.setTitle(title, for: .normal)
-        btn.titleLabel?.font = bakeFont(size: 16, weight: 400)
+        btn.titleLabel?.font = fonts.font(size: 16, weight: 400)
         btn.sizeToFit()
         btn.frame.size.width = max(32, btn.frame.width + 4)
         btn.frame.size.height = max(32, btn.frame.height)
@@ -303,7 +303,7 @@ final class BakeHeaderView: UIView, BakeFramedView {
       if let badgeStr {
         let pill = UILabel()
         pill.text = badgeStr
-        pill.font = bakeFont(size: 10, weight: 700)
+        pill.font = fonts.font(size: 10, weight: 700)
         pill.textColor = .white
         pill.backgroundColor = .systemRed
         pill.textAlignment = .center

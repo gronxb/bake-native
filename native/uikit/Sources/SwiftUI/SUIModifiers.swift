@@ -63,6 +63,8 @@ import AppKit
       if let style = m["textStyle"]?.string { return AnyView(v.font(textStyle(style))) }
       if let family = m["family"]?.string {
         let size = cg(m["size"]) ?? defaultFontSize
+        let own = SUIBundleFont(fonts: model.fonts, family: family, weight: traitWeight(m["weight"]?.string), size: size)
+        if own.face != nil { return AnyView(v.modifier(own)) }
         return AnyView(v.font(.custom(family, size: size)).fontWeight(weight(m["weight"]?.string)))
       }
       if let size = cg(m["size"]) {
@@ -299,6 +301,21 @@ import AppKit
     }
   }
 
+  /// The same names on the scale of `kCTFontWeightTrait`.
+  private static func traitWeight(_ s: String?) -> Double {
+    switch s {
+    case "ultraLight": -0.8
+    case "thin": -0.6
+    case "light": -0.4
+    case "medium": 0.23
+    case "semibold": 0.3
+    case "bold": 0.4
+    case "heavy": 0.56
+    case "black": 0.62
+    default: 0
+    }
+  }
+
   private static func design(_ s: String?) -> Font.Design {
     switch s { case "rounded": .rounded; case "monospaced": .monospaced; case "serif": .serif; default: .default }
   }
@@ -333,5 +350,30 @@ import AppKit
       return AnyView(v.glassEffect(g, in: RoundedRectangle(cornerRadius: CGFloat(s["roundedRectangle"]?.number ?? 0), style: .continuous)))
     default: return AnyView(v.glassEffect(g, in: Capsule()))
     }
+  }
+}
+
+/// A font of the root's bundle. `Font.custom` finds only fonts that the whole app can see. It grows with the
+/// user's text size as `Font.custom(_:size:)` does.
+private struct SUIBundleFont: ViewModifier {
+  let fonts: BakeRootFonts
+  let family: String
+  let weight: Double
+  @ScaledMetric private var size: CGFloat
+
+  init(fonts: BakeRootFonts, family: String, weight: Double, size: CGFloat) {
+    self.fonts = fonts
+    self.family = family
+    self.weight = weight
+    _size = ScaledMetric(wrappedValue: size, relativeTo: .body)
+  }
+
+  @MainActor var face: BakeBundleFontFiles.Face? {
+    let files = fonts.current.files
+    return files.face(family: family, weight: weight) ?? files.face(named: family)
+  }
+
+  func body(content: Content) -> some View {
+    content.font(face.flatMap { fonts.current.files.font($0, size: size) }.map { Font($0) })
   }
 }

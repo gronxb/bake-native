@@ -61,6 +61,22 @@ final class BakeBundleFontsTests: XCTestCase {
     XCTAssertEqual(root.open(bundle).rules.map(\.fileURL?.lastPathComponent), ["late.ttf"])
   }
 
+  /// No rule names the file, but text can use it by the name inside it.
+  func testAFileInTheFontsFolderWithoutARuleCounts() throws {
+    let bundle = try makeBundle()
+    let root = BakeRootFonts(table: table)
+    let before = root.open(bundle)
+    try write("one", to: bundle, "fonts/b.ttf")
+    let added = root.open(bundle)
+    XCTAssertFalse(added === before, "added")
+    try write("other", to: bundle, "fonts/b.ttf")
+    let changed = root.open(bundle)
+    XCTAssertFalse(changed === added, "changed")
+    XCTAssertTrue(root.open(bundle) === changed)
+    try FileManager.default.removeItem(at: bundle.appendingPathComponent("fonts/b.ttf"))
+    XCTAssertFalse(root.open(bundle) === changed, "removed")
+  }
+
   /// The files cannot show that nothing changed, so no root gets the set of another one.
   func testAFontThatCannotBeReadNeverGivesASharedSet() throws {
     func assertNotShared(_ bundle: URL, _ reason: String) {
@@ -173,25 +189,36 @@ import UIKit
 
 @MainActor
 final class RootBundleFontsTests: XCTestCase {
-  /// `destroy()` and a second bundle both let go of the fonts. Until measuring and drawing use the fonts of
-  /// their root, the bundle that loaded last is also held for the process, so the test replaces it.
+  /// It is the last bundle that was loaded: nothing else holds its fonts, not even a text that someone kept.
   func testARootHoldsTheFontsOfItsBundleUntilItIsDestroyed() throws {
     let bundle = FileManager.default.temporaryDirectory.appendingPathComponent("bn-fonts-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
     addTeardownBlock { try FileManager.default.removeItem(at: bundle) }
-    try Data("__bn.commit();".utf8).write(to: bundle.appendingPathComponent("app.js"))
+    let js = #"const t = __bn.create(1); __bn.text(t, "Text"); __bn.insert(__bn.root(), t, null); __bn.commit();"#
+    try Data(js.utf8).write(to: bundle.appendingPathComponent("app.js"))
     try Data("{}".utf8).write(to: bundle.appendingPathComponent("manifest.json"))
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
     weak var fonts: BakeBundleFonts?
+    var kept: BakeText?
     autoreleasepool {
       root.loadBundle(at: bundle, initialSize: root.bounds.size, deferHermes: false)
       fonts = root.host.fonts.bundle
-      XCTAssertTrue(BakeBundleFonts.current === fonts)
-      BakeBundleFonts.use(BakeBundleFonts(rules: []))
+      kept = firstText(in: root)
     }
     XCTAssertNotNil(fonts, "the root is open")
+    try autoreleasepool {
+      XCTAssertTrue(try XCTUnwrap(kept).fonts.current === fonts, "the text uses the fonts of its root")
+    }
     autoreleasepool { root.destroy() }
     XCTAssertNil(fonts, "the root is destroyed")
+    XCTAssertTrue(try XCTUnwrap(kept).fonts.current === BakeBundleFonts.withoutBundle)
+  }
+
+  private func firstText(in view: UIView) -> BakeText? {
+    for sub in view.subviews {
+      if let text = sub as? BakeText ?? firstText(in: sub) { return text }
+    }
+    return nil
   }
 }
 #endif

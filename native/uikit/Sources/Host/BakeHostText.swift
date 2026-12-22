@@ -8,9 +8,9 @@ import UIKit
 @MainActor
 enum BakeHostText {
   private static func font(_ ptr: UnsafePointer<UInt8>?, _ len: Int, _ size: Float,
-                           _ weight: UInt16, _ italic: UInt8) -> UIFont {
-    let fallback = bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0)
-    guard len > 0, let face = BakeBundleFonts.current.firstAvailableFont(
+                           _ weight: UInt16, _ italic: UInt8, _ fonts: BakeRootFonts) -> UIFont {
+    let fallback = fonts.font(size: CGFloat(size), weight: weight, italic: italic != 0)
+    guard len > 0, let face = fonts.current.firstAvailableFont(
       familiesCSV: BakeHostPayloads.string(ptr, len), size: CGFloat(size),
       weight: weight, italic: italic != 0, synthesis: bakeFontSynthesisAll, fallbackFont: fallback as CTFont
     ) else { return fallback }
@@ -26,9 +26,9 @@ enum BakeHostText {
     return [.font: font, .tracking: CGFloat(spacing), .paragraphStyle: paragraph]
   }
 
-  static func measure(_ req: BakeTextMeasureReq) -> BakeHostSize {
+  static func measure(_ req: BakeTextMeasureReq, fonts: BakeRootFonts) -> BakeHostSize {
     let text = BakeHostPayloads.string(req.text_ptr, req.text_len)
-    let face = font(req.font_family_ptr, req.font_family_len, req.font_size, req.weight, req.italic)
+    let face = font(req.font_family_ptr, req.font_family_len, req.font_size, req.weight, req.italic, fonts)
     let attrs = attributes(face, req.letter_spacing, req.line_height)
     let width = req.max_width.isFinite ? max(0, CGFloat(req.max_width)) : CGFloat.greatestFiniteMagnitude
     let line = req.line_height > 0 ? CGFloat(req.line_height) : face.lineHeight
@@ -41,7 +41,7 @@ enum BakeHostText {
     return BakeHostSize(width: Float(min(width, rect.width)), height: Float(min(limit, rect.height)))
   }
 
-  static func apply(_ runs: BakeResolvedTextRuns, to view: UIView) {
+  static func apply(_ runs: BakeResolvedTextRuns, to view: UIView, fonts: BakeRootFonts) {
     guard let ptr = runs.runs_ptr, runs.runs_len > 0 else { return }
     if view is BakeHostLeaf || view is BakeText || view is BakeTextInput || view is BakeTextArea || view is BakeControlContainer {
       let buffer = UnsafeBufferPointer(start: ptr, count: runs.runs_len)
@@ -69,7 +69,7 @@ enum BakeHostText {
         } else {
           let value = NSMutableAttributedString()
           for part in buffer {
-            let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic)
+            let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic, fonts)
             var attrs = attributes(face, part.letter_spacing, part.line_height)
             if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
               paragraph.alignment = BakeTextLayoutLogic.labelAlignment(

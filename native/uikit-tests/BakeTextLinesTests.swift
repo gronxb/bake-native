@@ -31,7 +31,8 @@ final class BakeTextLinesTests: XCTestCase {
     let host = BakeUIKitHost()
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 200, height: 32))
     host.textScale = CGFloat(label.textScale)
-    let cache = BakeTextLines.shared
+    label.fonts = host.fonts
+    let cache = host.fonts.current.lines
     cache.clear()
     defer { cache.clear() }
     let before = cache.shapeCount
