@@ -1,20 +1,23 @@
 package com.bakenative.examples.brownfield
 
 import android.app.Activity
-import android.graphics.Insets
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
 
+/** `android.graphics.Insets` needs Android 10. */
+internal data class BarInsets(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
 /** The system bars and the display cutout. */
-internal fun barInsets(insets: WindowInsets): Insets {
+internal fun barInsets(insets: WindowInsets): BarInsets {
     if (Build.VERSION.SDK_INT >= 30) {
-        return insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        return BarInsets(bars.left, bars.top, bars.right, bars.bottom)
     }
     @Suppress("DEPRECATION")
     val cutout = insets.displayCutout
     @Suppress("DEPRECATION")
-    return Insets.of(
+    return BarInsets(
         maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0),
         maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0),
         maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0),
@@ -26,7 +29,7 @@ private fun withoutBars(insets: WindowInsets): WindowInsets =
     if (Build.VERSION.SDK_INT >= 30) {
         // Padding consumes the bars, but the child still needs window-relative IME insets.
         WindowInsets.Builder(insets)
-            .setInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(), Insets.NONE)
+            .setInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(), android.graphics.Insets.NONE)
             .build()
     } else {
         @Suppress("DEPRECATION")
