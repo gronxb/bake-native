@@ -168,7 +168,7 @@ export function NativeOwnershipShowcase({ code }: { code: OwnershipFlowCode }) {
               <div className="lp-vsc-row lp-vsc-dir" role="listitem">
                 <span className="lp-vsc-name">
                   <ChevronDown size={13} strokeWidth={2} className="lp-vsc-chev" aria-hidden="true" />
-                  <code>views/</code>
+                  <code>barcode-scanner/</code>
                 </span>
                 <span className="lp-vsc-meta">iOS · macOS · Android · Web</span>
               </div>
@@ -186,12 +186,12 @@ export function NativeOwnershipShowcase({ code }: { code: OwnershipFlowCode }) {
 
                 <div className="lp-vsc-row" role="listitem">
                   <span className="lp-vsc-name">
-                    <span className="lp-vsc-ext" aria-hidden="true">
-                      JS
+                    <span className="lp-vsc-ext lp-vsc-ext-ts" aria-hidden="true">
+                      TS
                     </span>
-                    <code>BarcodeScanner.web.js</code>
+                    <code>BarcodeScanner.web.ts</code>
                   </span>
-                  <span className="lp-vsc-meta">web element</span>
+                  <span className="lp-vsc-meta">web renderer</span>
                 </div>
               </div>
             </div>

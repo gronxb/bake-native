@@ -148,7 +148,7 @@ registries: { acme: 'https://modules.example.com/r' }`;
 
 const scanCheckoutSource = `import { Pressable, Text, View } from '@bake-native/react';
 import { Haptics } from '../native/haptics/Haptics.native'; // [!code ++]
-import { BarcodeScanner } from '../native/views/generated/BarcodeScanner'; // [!code ++]
+import { BarcodeScanner } from '../native/barcode-scanner'; // [!code ++]
 
 export function ScanCheckout({ onCode }: { onCode: (v: string) => void }) {
   function handleScan(code: string) {
