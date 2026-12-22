@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'vitest';
 import { REFERENCE_CSS, WEB_PLATFORM_CSS, referenceCSS } from './cell.ts';
 import { savedCell } from './rejudge.ts';
+import { CHROMIUM_ARGS, chromiumArgs } from './web.ts';
 
 test('iOS passes the captured fractional scale to Chromium alongside the platform rules', () => {
   const fontScale = Math.fround(1.713);
@@ -53,4 +54,17 @@ test('non-iOS captures still support optional fontScale', () => {
     referenceCSS('android', { fontScale: 1.5 }),
     `${REFERENCE_CSS.android}\n:where(html) { font-size: 24px; }`,
   );
+});
+
+test('Chromium reference disables partial rasterization at every device scale', () => {
+  assert.ok(CHROMIUM_ARGS.includes('--disable-partial-raster'));
+  for (const scale of [1, 2, 3]) {
+    const args = chromiumArgs(scale);
+    assert.ok(args.includes('--disable-partial-raster'), `missing --disable-partial-raster at ${scale}x`);
+    if (scale === 1) {
+      assert.equal(args.some((a) => a.startsWith('--force-device-scale-factor=')), false);
+    } else {
+      assert.ok(args.includes(`--force-device-scale-factor=${scale}`));
+    }
+  }
 });
