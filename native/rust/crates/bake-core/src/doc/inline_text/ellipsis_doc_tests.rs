@@ -23,7 +23,7 @@ const CSS: &str = r#"
 .family { font-family: Block, Fallback; }
 "#;
 
-unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Doc<MockHostConfig>, *mut Node) {
+unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Box<Doc<MockHostConfig>>, *mut Node) {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     doc.styled_measure = Some(fixed_measure);
     doc.load_stylesheet(CSS);
