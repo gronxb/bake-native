@@ -88,8 +88,8 @@
 }
 
 .tr {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
   min-height: 40px;
   border-bottom: 1px solid var(--line);
@@ -102,8 +102,7 @@
   color: var(--muted);
 }
 
-.tr .td-time { flex: 0 0 56px; }
-.td { flex: 1;
+.td {
   display: flex; flex-direction: row;
   min-width: 0;
   padding: 0 8px 0 0;
@@ -296,12 +295,15 @@
     width: 180px;
   }
   .logs {
+    grid-column: span 2;
     order: 6;
   }
   .incidents {
     order: 5;
   }
-  .tr .td-svc { flex: 0 0 140px; }
+  .tr {
+    grid-template-columns: 56px 140px minmax(0, 1fr);
+  }
   .td-svc {
     display: flex; flex-direction: row;
   }
@@ -310,10 +312,16 @@
     right: 24px;
     width: 340px;
   }
-  .kpi { width: calc(25% - 9px); }
-  .grid { flex-flow: row wrap; }
-  .grid > .card { width: calc(50% - 8px); }
-  .grid > .chart, .grid > .views, .grid > .logs { width: 100%; }
+  .kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chart,
+  .views {
+    grid-column: span 2;
+  }
   /* Two columns: the wide cards first, then budget beside alerts. */
   .chart {
     order: 1;
@@ -346,14 +354,12 @@
     padding-top: calc(env(safe-area-inset-top) + 24px);
   }
   .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 24px;
   }
   .kpis {
     gap: 16px;
   }
-  .kpi { width: calc(25% - 12px); }
-  .grid > .card { width: calc((100% - 48px) / 3); }
-  .grid > .chart, .grid > .views, .grid > .logs { width: calc((200% - 24px) / 3); }
   .plot {
     height: 200px;
   }

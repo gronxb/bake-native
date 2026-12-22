@@ -133,17 +133,27 @@ body {
 /* ---------- Segmented control ---------- */
 
 .segmented {
-  display: flex;
-  flex-direction: row;
+  display: grid;
   gap: 2px;
   padding: var(--space-half);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background-color: var(--surface-subtle);
 }
+.seg-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.seg-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.seg-4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+.seg-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
 .segment {
-  flex: 1;
-  min-width: 0;
+  width: 100%;
   align-items: center;
   justify-content: center;
   padding: 6px var(--space-1);

@@ -136,14 +136,14 @@ export function Transit() @{
       </View>
 
       <View class="controls">
-        <View class="segmented control-group">
+        <View class="segmented seg-2">
           @for (const d of DIRECTIONS; key d.id) {
             <Pressable class={d.id === dir ? 'segment segment-on' : 'segment'} onPress={() => setDir(d.id)}>
               {d.label as string}
             </Pressable>
           }
         </View>
-        <View class="segmented control-group">
+        <View class="segmented seg-2">
           @for (const d of DAYS; key d.id) {
             <Pressable class={d.id === day ? 'segment segment-on' : 'segment'} onPress={() => setDay(d.id)}>
               {d.label as string}

@@ -12,7 +12,7 @@ export function Table(props) @{
 export function TableRow(props) @{
   <View
     accessibilityRole="row"
-    class={cn('flex flex-row items-center border-b transition-colors last:border-b-0 hover:bg-muted/50', props.header ? 'hover:bg-transparent' : '')}
+    class={cn('grid items-center border-b transition-colors last:border-b-0 hover:bg-muted/50', props.header ? 'hover:bg-transparent' : '', props.cols)}
   >
     {props.children}
   </View>

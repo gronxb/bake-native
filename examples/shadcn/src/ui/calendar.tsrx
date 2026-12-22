@@ -30,9 +30,9 @@ export function Calendar(props) @{
       </Pressable>
     </View>
     <View accessibilityRole="grid" accessibilityLabel={MONTHS[m] + ' ' + y} class="flex flex-col gap-y-1">
-      <View accessibilityRole="row" class="flex flex-row">
+      <View accessibilityRole="row" class="grid grid-cols-7">
         @for (const [k, w] of WEEKDAYS.entries(); key w) {
-          <View accessibilityRole="columnheader" accessibilityLabel={WEEKDAY_NAMES[k]} class="flex flex-row flex-1 h-6 items-center justify-center text-[0.8rem] text-muted-foreground">{w}</View>
+          <View accessibilityRole="columnheader" accessibilityLabel={WEEKDAY_NAMES[k]} class="flex flex-row h-6 items-center justify-center text-[0.8rem] text-muted-foreground">{w}</View>
         }
       </View>
       @for (const week of weeks; key week.w) {
@@ -45,7 +45,7 @@ export function Calendar(props) @{
 // One week: a row of seven gridcells (a component per row and per cell keeps each `@for` row
 // one template: strict AOT).
 function Week(props) @{
-  <View accessibilityRole="row" class="flex flex-row">
+  <View accessibilityRole="row" class="grid grid-cols-7">
     @for (const c of props.cells; key c.k) {
       <Day d={c.d} days={props.days} month={props.month} year={props.year} selected={props.selected} today={props.today} onSelect={props.onSelect} />
     }

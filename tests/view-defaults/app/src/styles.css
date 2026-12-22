@@ -36,12 +36,13 @@ body { margin: 0; }
 .mask-span-icon { width: 48px; height: 48px; }
 .mask-icon { border-radius: 24px; }
 .justify-self-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
-.justify-self-grid { flex-direction: column; gap: 6px; width: 240px; background-color: #f3f4f6; }
+.justify-self-grid { display: grid; grid-template-columns: 240px; gap: 6px; width: 240px; background-color: #f3f4f6; }
 .js-box { width: 60px; height: 20px; }
-.js-start { align-self: flex-start; background-color: #2563eb; }
-.js-center { align-self: center; background-color: #16a34a; }
-.js-end { align-self: flex-end; background-color: #e11d48; }
-.js-auto-end { align-self: flex-end; background-color: #d97706; }
+.js-start { justify-self: start; background-color: #2563eb; }
+.js-center { justify-self: center; background-color: #16a34a; }
+.js-end { justify-self: end; background-color: #e11d48; }
+.js-inline-end { justify-self: end; }
+.js-auto-end { justify-self: end; background-color: #d97706; }
 .js-auto-inner { width: 50px; height: 20px; }
 .currentcolor-section { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-bottom: 48px; }
 .cc-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px; background-color: #f3f4f6; }

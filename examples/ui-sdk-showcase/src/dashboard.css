@@ -191,13 +191,12 @@ body {
 /* ---------------------------------------------------------------- KPIs */
 
 .kpis {
-  display: flex;
-  flex-direction: row; flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 
 .kpi {
-  width: calc(50% - 6px);
   gap: 8px;
   padding: 16px;
 }
@@ -263,8 +262,8 @@ body {
 /* ---------------------------------------------------------------- traffic chart */
 
 .grid {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 

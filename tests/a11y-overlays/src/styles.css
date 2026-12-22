@@ -11,12 +11,10 @@
 .opt { padding: 3px 8px; }
 .opt-on { background: #dbeafe; }
 .table { display: flex; flex-direction: column; }
-.tr { display: flex; flex-direction: row; }
+.tr { display: grid; grid-template-columns: 1fr 1fr; }
 .cal { display: flex; flex-direction: column; gap: 2px; }
-.cell { flex: 1; }
-.day { width: 44px; align-items: flex-start; }
-.tr7 .cell { flex: none; width: 44px; }
-.tr7 { display: flex; flex-direction: row; }
+.day { align-items: flex-start; }
+.tr7 { display: grid; grid-template-columns: 44px 44px 44px; }
 .tip { padding: 3px 8px; border-radius: 4px; background: #111; color: white; font-size: 12px; }
 .radio { padding: 4px 8px; border-radius: 6px; display: flex; flex-direction: row; gap: 6px; align-items: center; }
 .radio-dot { width: 14px; height: 14px; border-radius: 7px; border: 1.5px solid #767676; background-color: #ffffff; align-items: center; justify-content: center; }

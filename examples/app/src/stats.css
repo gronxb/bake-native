@@ -1,12 +1,9 @@
 .kpis {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: var(--space-1);
 }
 .kpi {
-  flex: 1 1 calc(50% - 4px);
-  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -103,13 +100,13 @@
 }
 .hits,
 .ticks {
-  display: flex;
-  flex-direction: row;
+  display: grid;
 }
-.stats-hit,
-.tick {
-  flex: 1;
-  min-width: 0;
+.cols-7 {
+  grid-template-columns: repeat(7, 1fr);
+}
+.cols-30 {
+  grid-template-columns: repeat(30, 1fr);
 }
 .tick {
   margin: 0;
@@ -119,11 +116,10 @@
   text-align: center;
 }
 .tick-lead {
-  flex: 2;
+  grid-column: span 2;
 }
 .tick-week {
-  flex: 7;
-  min-width: 0;
+  grid-column: span 7;
   margin: 0;
   color: var(--text-tertiary);
   font-size: var(--text-xs);
@@ -134,8 +130,8 @@
   padding: 0;
 }
 .tr {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem 4.5rem;
   align-items: center;
   gap: var(--space-2);
   padding: 10px var(--space-2);
@@ -146,18 +142,7 @@
   padding-top: 12px;
   padding-bottom: var(--space-1);
 }
-.station-name,
-.td-name {
-  flex: 1;
-  min-width: 0;
-}
-.station-share,
-.track {
-  flex: 0 0 6rem;
-}
-.th-right,
-.td-num {
-  flex: 0 0 4.5rem;
+.th-right {
   text-align: right;
 }
 .td-name {
@@ -171,6 +156,7 @@
   font-size: var(--text-sm);
   font-weight: 600;
   line-height: 20px;
+  text-align: right;
 }
 .track {
   height: 6px;
