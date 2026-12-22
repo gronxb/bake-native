@@ -13,7 +13,7 @@ export function Cover({ art, compact = false }: Pick<Project, 'art'> & { compact
   return (
     <View
       aria-hidden="true"
-      className={`flex ${compact ? 'size-8' : 'size-11'} shrink-0 items-center justify-center rounded-lg ${colors[art]}`}
+      className={`flex flex-row ${compact ? 'size-8' : 'size-11'} shrink-0 items-center justify-center rounded-lg ${colors[art]}`}
     >
       {art === 'flower' && <Flower2 size={compact ? 20 : 26} />}
       {art === 'orbit' && <Aperture size={compact ? 20 : 26} />}

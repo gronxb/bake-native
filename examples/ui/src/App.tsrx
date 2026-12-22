@@ -126,7 +126,7 @@ export function App() @{
                     }}
                   >
                     <View style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
-                      <View style={{ width: '24px', height: '24px', borderRadius: '12px', backgroundColor: '#007aff', color: '#ffffff', fontSize: '12px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>B</View>
+                      <View style={{ width: '24px', height: '24px', borderRadius: '12px', backgroundColor: '#007aff', color: '#ffffff', fontSize: '12px', fontWeight: '700', display: 'flex', flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>B</View>
                       <CoreText style={{ fontSize: '16px', fontWeight: '700', color: '#111827' }}>Hold for preview</CoreText>
                     </View>
                     <CoreText style={{ fontSize: '13px', color: '#6e6e73' }}>HTML/CSS card inside SwiftUI ContextMenu</CoreText>

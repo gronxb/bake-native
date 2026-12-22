@@ -11,7 +11,7 @@ export function ToggleGroupItem(props) @{
   <Pressable
     aria-pressed={props.pressed}
     class={cn(
-      'flex flex-row h-8 min-w-0 flex-1 shrink-0 items-center justify-center gap-2 rounded-none border border-l-0 border-input bg-transparent px-2.5 text-sm font-medium whitespace-nowrap outline-none first:rounded-l-md first:border-l last:rounded-r-md hover:bg-muted focus-visible:border-ring data-[state=on]:bg-accent data-[state=on]:text-accent-foreground',
+      'flex flex-row h-8 min-w-0 flex-1 shrink-0 items-center justify-center gap-2 rounded-none border border-l-0 border-input bg-transparent px-2.5 text-sm font-medium whitespace-nowrap outline-none first:rounded-l-md first:border-l last:rounded-r-md hover:bg-muted focus-visible:border-ring',
       props.pressed ? 'bg-accent text-accent-foreground' : '',
       props.class,
     )}

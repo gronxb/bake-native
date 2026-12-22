@@ -59,11 +59,11 @@ function Day(props) @{
   const d = props.d;
   const inMonth = d >= 1 && d <= props.days;
   const same = (a) => a && a.year === y && a.month === m && a.day === d;
-  <View accessibilityRole="gridcell" accessibilityState={{ selected: inMonth ? !!same(props.selected) : undefined }} class="flex size-8 items-center justify-center">
+  <View accessibilityRole="gridcell" accessibilityState={{ selected: inMonth ? !!same(props.selected) : undefined }} class="flex flex-row size-8 items-center justify-center">
     @if (inMonth) {
       <Pressable
         accessibilityLabel={MONTHS[m] + ' ' + d + ', ' + y}
-        class={cn('flex size-8 items-center justify-center rounded-md border border-transparent text-sm', same(props.selected) ? 'bg-primary text-primary-foreground' : same(props.today) ? 'bg-muted' : '')}
+        class={cn('flex flex-row size-8 items-center justify-center rounded-md border border-transparent text-sm', same(props.selected) ? 'bg-primary text-primary-foreground' : same(props.today) ? 'bg-muted' : '')}
         onPress={() => props.onSelect({ year: y, month: m, day: d })}
       >
         {String(d)}

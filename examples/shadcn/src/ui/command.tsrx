@@ -16,7 +16,7 @@ export function Command(props) @{
   const active = Math.min(props.active, flat.length - 1);
   const activeId = flat[active]?.id;
   <View class="flex w-full flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground">
-    <View class="flex h-11 items-center gap-2 border-b px-3">
+    <View class="flex flex-row h-11 items-center gap-2 border-b px-3">
       <svg class="size-4 shrink-0 text-muted-foreground" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="11" cy="11" r="8" />
         <path d="m21 21-4.3-4.3" />

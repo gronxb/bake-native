@@ -20,7 +20,7 @@ export function DropdownMenuItem(props) @{
     accessibilityRole={props.role ?? 'menuitem'}
     accessibilityState={{ checked: props.checked, disabled: props.disabled }}
     class={cn(
-      "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm select-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:hover:bg-destructive/10 data-[variant=destructive]:focus:bg-destructive/10 aria-disabled:opacity-50 [&_[viewBox]]:shrink-0 [&_[viewBox]:not([class*='size-'])]:size-4",
+      "group/dropdown-menu-item relative flex flex-row cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm select-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:hover:bg-destructive/10 data-[variant=destructive]:focus:bg-destructive/10 aria-disabled:opacity-50 [&_[viewBox]]:shrink-0 [&_[viewBox]:not([class*='size-'])]:size-4",
       props.class,
     )}
     onPress={props.disabled ? undefined : props.onSelect}

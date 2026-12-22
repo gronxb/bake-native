@@ -5,7 +5,7 @@ import { filters, type Filter } from './projects';
 export function Brand() {
   return (
     <view className="flex flex-row min-w-0 items-center gap-2">
-      <view className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+      <view className="flex flex-row size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
         <Layers size={19} />
       </view>
       <text className="truncate text-lg font-semibold tracking-tight">__TITLE__</text>
