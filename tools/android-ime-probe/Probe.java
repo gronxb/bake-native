@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -177,7 +178,13 @@ public class Probe extends Activity {
         Log.i("ImeProbe", step + " " + why + " window=" + name
             + " system=" + (insets == null ? "none" : insets.getSystemWindowInsetBottom())
             + " stable=" + (insets == null ? "none" : insets.getStableInsetBottom())
-            + " visibleBottom=" + visible.bottom + " top=" + screen[1] + " height=" + view.getHeight());
+            + " visibleBottom=" + visible.bottom + " top=" + screen[1] + " height=" + view.getHeight() + ime(insets));
+    }
+
+    /** The keyboard's own inset and whether it is open, which a window can only ask for from API 30. */
+    private static String ime(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT < 30 || insets == null) return "";
+        return " ime=" + insets.getInsets(WindowInsets.Type.ime()).bottom + " open=" + insets.isVisible(WindowInsets.Type.ime());
     }
 
     private boolean back(String name, KeyEvent event) {
