@@ -61,7 +61,10 @@ export function Toaster({ children }: Part) {
         <View role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
           <Text className="font-semibold">{notice.title}</Text>
           <Text>{notice.description}</Text>
-          <Pressable className="absolute right-3 top-3 p-2" onPress={() => show(undefined)}>
+          <Pressable
+            className="absolute right-3 top-3 items-center justify-center bg-transparent p-2"
+            onPress={() => show(undefined)}
+          >
             Dismiss
           </Pressable>
         </View>
@@ -99,7 +102,10 @@ export function Toggle({
     <Pressable
       aria-label={label}
       aria-pressed={pressed}
-      className={cn('flex flex-row size-9 items-center justify-center rounded-lg', pressed && 'bg-primary text-white')}
+      className={cn(
+        'flex flex-row size-9 items-center justify-center rounded-lg',
+        pressed ? 'bg-primary text-white' : 'bg-transparent',
+      )}
       onPress={() => {
         set(!pressed);
         onPressedChange?.(!pressed);

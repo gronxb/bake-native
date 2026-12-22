@@ -3,7 +3,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7;
 .hero { height: 260px; background: linear-gradient(160deg, #0f766e, #134e4a); color: white; display: flex; flex-direction: row; align-items: flex-end; padding: 20px; box-sizing: border-box; }
 .hero .heading { margin: 0; font-size: 30px; }
 .mode { display: flex; flex-direction: row; gap: 8px; padding: 12px 16px; }
-.mode .action { flex: 1; padding: 8px 4px; align-items: center; border: 1px solid #8e8e93; border-radius: 8px; }
+.mode .action { flex: 1; padding: 8px 4px; align-items: center; justify-content: center; border: 1px solid #8e8e93; border-radius: 8px; }
 .mode .action.on { background: #0f766e; color: white; border-color: #0f766e; }
 .row { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; background: white; border-bottom: 1px solid #e5e5ea; }
 .avatar { width: 40px; height: 40px; border-radius: 20px; display: flex; flex-direction: row; align-items: center; justify-content: center; color: white; font-weight: 700; }

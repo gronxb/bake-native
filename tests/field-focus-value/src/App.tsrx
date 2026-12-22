@@ -10,13 +10,13 @@ export function App() @{
 
   <>
     <View class="page">
-      <Pressable testID="edit-name" onPress={() => setOpen(true)} accessibilityLabel="Edit name"><Text>Edit name</Text></Pressable>
+      <Pressable class="btn" testID="edit-name" onPress={() => setOpen(true)} accessibilityLabel="Edit name"><Text>Edit name</Text></Pressable>
       <Text>{'Name: ' + name}</Text>
     </View>
     @if (open) {
       <View class="panel" accessibilityRole="dialog" accessibilityLabel="Edit name">
         <TextInput class="field" nativeID="name-field" accessibilityLabel="Name" value={name} testID="name-field" autoFocus={true} onChangeText={setName} />
-        <Pressable testID="done" onPress={() => setOpen(false)} accessibilityLabel="Done"><Text>Done</Text></Pressable>
+        <Pressable class="btn" testID="done" onPress={() => setOpen(false)} accessibilityLabel="Done"><Text>Done</Text></Pressable>
       </View>
     }
   </>

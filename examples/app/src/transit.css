@@ -36,6 +36,8 @@
 }
 .station {
   flex: 1 1 6.5rem;
+  align-items: center;
+  justify-content: center;
   padding: 6px var(--space-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

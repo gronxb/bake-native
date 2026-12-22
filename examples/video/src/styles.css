@@ -4,6 +4,6 @@ body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color
 .player { width: 320px; background: #020617; border-radius: 12px; overflow: hidden; }
 .info, .time { margin: 0; font-size: 14px; color: #94a3b8; }
 .row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
-.action { padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font-size: 14px; }
+.action { align-items: center; justify-content: center; padding: 8px 12px; border-radius: 8px; border: 1px solid #334155; background: #1e293b; color: #e2e8f0; font-size: 14px; }
 .action:active { background: #334155; }
 .log { margin: 0; padding: 0; font-size: 12px; color: #94a3b8; }

@@ -25,7 +25,7 @@ function BreadcrumbItem(props) @{
     <Pressable
       aria-current={item.last ? 'page' : undefined}
       disabled={item.last}
-      class={item.last ? 'border border-transparent font-normal text-foreground' : 'border border-transparent transition-colors hover:text-foreground'}
+      class={item.last ? 'items-center justify-center border border-transparent font-normal text-foreground' : 'items-center justify-center border border-transparent transition-colors hover:text-foreground'}
       onPress={() => props.onNavigate?.(item.i)}
     >
       {item.label}

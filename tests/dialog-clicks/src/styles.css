@@ -1,5 +1,5 @@
 .page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
-.button { height: 32px; padding: 0 12px; border: 1px solid #d1d5db; border-radius: 6px; background-color: #ffffff; color: #111827; font-size: 14px; }
+.button { align-items: center; justify-content: center; height: 32px; padding: 0 12px; border: 1px solid #d1d5db; border-radius: 6px; background-color: #ffffff; color: #111827; font-size: 14px; }
 .status { margin: 0; font-size: 13px; line-height: 18px; }
 /* Both layers use the full modal as their containing block. */
 .overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; background-color: rgba(0, 0, 0, 0.1); }

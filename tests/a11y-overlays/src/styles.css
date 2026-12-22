@@ -2,7 +2,7 @@
 .page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; }
 .row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: center; }
 .meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
-.b { padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
+.b { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
 .scrim { position: absolute; inset: 0; display: flex; flex-direction: row; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.4); }
 .dialog { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px; background: white; width: 260px; }
 .menu { display: flex; flex-direction: column; border: 1px solid #888; border-radius: 6px; padding: 4px; width: 160px; background: white; }
@@ -14,11 +14,15 @@
 .tr { display: flex; flex-direction: row; }
 .cal { display: flex; flex-direction: column; gap: 2px; }
 .cell { flex: 1; }
-.day { width: 44px; }
+.day { width: 44px; align-items: flex-start; }
 .tr7 .cell { flex: none; width: 44px; }
 .tr7 { display: flex; flex-direction: row; }
 .tip { padding: 3px 8px; border-radius: 4px; background: #111; color: white; font-size: 12px; }
-.radio { padding: 4px 8px; border-radius: 6px; display: flex; flex-direction: row; gap: 4px; align-items: center; }
+.radio { padding: 4px 8px; border-radius: 6px; display: flex; flex-direction: row; gap: 6px; align-items: center; }
+.radio-dot { width: 14px; height: 14px; border-radius: 7px; border: 1.5px solid #767676; background-color: #ffffff; align-items: center; justify-content: center; }
+.radio-dot-on { border-color: #2563eb; }
+.radio-core { width: 8px; height: 8px; border-radius: 4px; background-color: transparent; }
+.radio-core-on { background-color: #2563eb; }
 .aria-radio { padding: 3px 8px; border: 1px solid #888; border-radius: 999px; }
 .aria-radio-on { background: #2563eb; color: white; }
 .aria-disabled { opacity: 0.45; }
@@ -27,5 +31,5 @@
 .tabs { display: flex; flex-direction: column; gap: 4px; }
 .tab { padding: 4px 8px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
 .tab-on { background: #111; color: white; }
-.stack-action { background-color: white; }
+.stack-action { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background-color: white; }
 .stack-action:focus { background-color: #42e58b; }

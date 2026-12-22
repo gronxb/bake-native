@@ -1,7 +1,7 @@
 .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: var(--font-sans, system-ui); overflow: scroll; }
 .row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; align-items: center; }
 .choice { min-height: 32px; justify-content: center; }
-.t { padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
+.t { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
 .painted { background: #2563eb; color: white; border-radius: 999px; }
 .icon { font-weight: 700; }
 .iconic { border-style: solid; }

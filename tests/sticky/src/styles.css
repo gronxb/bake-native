@@ -111,6 +111,8 @@ body { background-color: #f4f5f7; color: #1d2330; font-size: 15px; line-height: 
   top: 8px;
   right: 0;
   width: 120px;
+  align-items: center;
+  justify-content: center;
   padding: 6px 10px;
   box-sizing: border-box;
   border-radius: 8px;

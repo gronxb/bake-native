@@ -144,6 +144,8 @@ body {
 .segment {
   flex: 1;
   min-width: 0;
+  align-items: center;
+  justify-content: center;
   padding: 6px var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -227,6 +229,8 @@ body {
 /* ---------- Buttons, chips, badges ---------- */
 
 .btn {
+  align-items: center;
+  justify-content: center;
   padding: 8px var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -242,6 +246,8 @@ body {
   color: var(--on-accent);
 }
 .btn-quiet {
+  align-items: center;
+  justify-content: center;
   padding: var(--space-half) var(--space-1);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -257,6 +263,8 @@ body {
   opacity: 0.45;
 }
 .chip {
+  align-items: center;
+  justify-content: center;
   padding: var(--space-half) 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);

@@ -17,7 +17,7 @@ body { margin: 0; }
   to { opacity: 0; }
 }
 .fade-row { display: flex; flex-direction: row; align-items: center; gap: 4px; flex-wrap: wrap; }
-.sample-action { font-size: 12px; padding: 2px 6px; }
+.sample-action { align-items: center; justify-content: center; font-size: 12px; padding: 2px 6px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); }
 .fade-box { width: 40px; height: 24px; background-color: #16a34a; opacity: 1; }
 .fade-box.faded { animation: fadeOutBox 120ms linear forwards; }
 .fade-box.wider { width: 72px; }

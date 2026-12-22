@@ -16,9 +16,9 @@ export function App() @{
   const [bounded, setBounded] = useState(false);
   <View accessibilityRole="main" class="page">
     <View class="bar">
-      <Pressable accessibilityRole="button" onPress={() => setItems(getItems().map((r) => ({ ...r, value: r.value + 1 })))}>all</Pressable>
-      <Pressable accessibilityRole="button" onPress={() => setItems(getItems().map((r, i) => (i === 0 ? { ...r, value: r.value + 1 } : r)))}>first</Pressable>
-      <Pressable accessibilityRole="button" onPress={() => setBounded(!bounded)}>toggle height</Pressable>
+      <Pressable class="btn" accessibilityRole="button" onPress={() => setItems(getItems().map((r) => ({ ...r, value: r.value + 1 })))}>all</Pressable>
+      <Pressable class="btn" accessibilityRole="button" onPress={() => setItems(getItems().map((r, i) => (i === 0 ? { ...r, value: r.value + 1 } : r)))}>first</Pressable>
+      <Pressable class="btn" accessibilityRole="button" onPress={() => setBounded(!bounded)}>toggle height</Pressable>
     </View>
     <List
       data={items}

@@ -5,7 +5,7 @@ body {
 .css-card { background: linear-gradient(135deg, #6366f1, #ec4899); border-radius: 16px; padding: 16px; color: white; }
 .css-title { font-size: 18px; font-weight: 700; }
 .css-sub { font-size: 14px; opacity: 0.9; margin: 4px 0 12px; }
-.css-btn { background: white; color: #6366f1; border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 600; }
+.css-btn { align-items: center; justify-content: center; background: white; color: #6366f1; border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 600; }
 @supports not (-bake-native: true) {
   .css-title, .css-sub { display: block; }
   .css-btn { display: inline-block; font-size: 0.875em; line-height: normal; text-align: center; }

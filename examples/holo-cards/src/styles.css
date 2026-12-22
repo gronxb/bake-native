@@ -34,7 +34,7 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .series, .serial { color: #c7b993; font-family: monospace; font-size: 11px; }
 .name-row { margin: 5px 0 7px; }
 .name-row h1 { font-family: system-ui, sans-serif; font-size: 30px; font-weight: 800; margin: 0; }
-.turn { padding: 6px 12px; border: 1px solid #574f5c; border-radius: 15px; color: #f8efdf; font-size: 13px; }
+.turn { align-items: center; justify-content: center; padding: 6px 12px; border: 1px solid #574f5c; border-radius: 15px; color: #f8efdf; font-size: 13px; }
 .binder-picks { display: flex; flex-direction: row; gap: 9px; margin-top: 13px; }
 .mini { width: 49px; height: 67px; padding: 2px; background: #28232c; border: 1px solid #48404c; border-radius: 5px; }
 .mini.chosen { border: 2px solid #ffdc91; padding: 1px; }

@@ -151,7 +151,7 @@ export default function App() {
       >
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
           <Text>RN modal open</Text>
-          <Pressable onPress={requestCloseRn}>
+          <Pressable className="action secondary" onPress={requestCloseRn}>
             <Text>Request close</Text>
           </Pressable>
           <Text testID="rn-requests">{`rn modal requests: ${rnRequests}`}</Text>

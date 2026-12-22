@@ -7,7 +7,7 @@ body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7;
 .name { font-weight: 600; }
 .sub { color: #8e8e93; font-size: 14px; }
 .mode { display: flex; flex-direction: row; gap: 8px; padding: 12px 16px; }
-.mode .action { flex: 1; padding: 8px 4px; align-items: center; border: 1px solid #8e8e93; border-radius: 8px; }
+.mode .action { flex: 1; padding: 8px 4px; align-items: center; justify-content: center; border: 1px solid #8e8e93; border-radius: 8px; }
 .card { margin: 16px; padding: 24px; border-radius: 16px; background: white; display: flex; flex-direction: column; align-items: center; gap: 8px; }
 
 @media (prefers-color-scheme: dark) {

@@ -261,7 +261,12 @@ export function App() @{
       }
       <View class="row" accessibilityRole="group" accessibilityLabel="Size">
         @for (const s of SIZES; key s) {
-          <Pressable class={size === s ? 'radio aria-radio-on' : 'radio'} accessibilityLabel={s} accessibilityRole="radio" accessibilityState={{ checked: size === s }} onPress={() => { setSize(s); setStatus('Size: ' + s); }}><Text>{s}</Text></Pressable>
+          <Pressable class="radio" accessibilityLabel={s} accessibilityRole="radio" accessibilityState={{ checked: size === s }} onPress={() => { setSize(s); setStatus('Size: ' + s); }}>
+            <View class={size === s ? 'radio-dot radio-dot-on' : 'radio-dot'} aria-hidden="true">
+              <View class={size === s ? 'radio-core radio-core-on' : 'radio-core'} />
+            </View>
+            <Text>{s}</Text>
+          </Pressable>
         }
       </View>
       <View class="row" accessibilityRole="radiogroup" accessibilityLabel="Plan">

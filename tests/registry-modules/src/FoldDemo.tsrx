@@ -9,6 +9,9 @@ function Counter() @{
   const system = useSystemLayout();
   const hinge = useHinge();
   <View style={{ backgroundColor: '#dbeafe', padding: 10, height: '100%' }}>
+    <style>
+      .btn { align-self: flex-start; align-items: center; justify-content: center; padding: 6px 10px; border: 1px solid #94a3b8; border-radius: 6px; background-color: #ffffff; color: #0f172a; font-size: 13px; }
+    </style>
     <Pressable class="btn" testID="fold-count" onPress={() => setCount(n => n + 1)}>{'Count ' + count}</Pressable>
     <Text accessibilityRole="paragraph" style={{ color: '#142345' }} testID="fold-axis">{layout?.hingeSplit ? 'Fold ' + layout.axis : layout?.isOverlapping ? 'Overlay' : layout?.axis ?? 'Single'}</Text>
     <Text accessibilityRole="paragraph" style={{ color: '#142345' }} testID="fold-state">{(hinge ? Math.round(hinge.angle) + '° ' + hinge.status : 'No angle') + ' · ' + (system?.folds.length ?? 0) + ' folds'}</Text>
