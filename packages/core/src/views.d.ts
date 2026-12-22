@@ -28,3 +28,6 @@ export declare function viewCommand(el: unknown, view: string, command: string, 
  * mapped into `[1000, 60999]`). Matches Swift, Kotlin, and Rust hosts.
  */
 export declare function customViewTypeId(name: string): number;
+
+/** Fails when this host has no view for `typeId`: an error in a checked build, a log entry in release. */
+export declare function requireRegisteredView(typeId: number): void;

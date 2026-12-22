@@ -146,6 +146,8 @@ export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
 export declare function customViewBindings(spec: {
+  readonly name?: string;
+  readonly typeId?: number;
   readonly props?: readonly string[];
   readonly events?: readonly string[];
   readonly serializePayload?: (props: any) => unknown;

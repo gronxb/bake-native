@@ -53,8 +53,31 @@ export function customViewTypeId(name) {
   return 1000 + (h % 60000);
 }
 
+const definedNames = new Map();
+const reportedTypes = new Set();
+
+/**
+ * Fails when this host has no view for `typeId`: an error in a checked build, one log entry per view
+ * in release. `__bnRegisteredViews` holds the numbers the host registered before it loaded the
+ * bundle. A renderer without it (the build's first render, a test host) is not checked.
+ */
+export function requireRegisteredView(typeId) {
+  const registered = globalThis.__bnRegisteredViews;
+  if (!Array.isArray(registered) || registered.includes(typeId)) return;
+  const name = definedNames.get(typeId);
+  const view = name === undefined ? `with type number ${typeId}` : `"${name}"`;
+  const text =
+    `The native view ${view} is not registered on this host. Register it under the same name before ` +
+    'the bundle loads. In a starter app, rebuild the app.';
+  if (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__) throw new Error('BakeNative fail-closed: ' + text);
+  if (reportedTypes.has(typeId)) return;
+  reportedTypes.add(typeId);
+  console.error('[BakeNative] ' + text);
+}
+
 /** Compile a renderer's named props and event callbacks once per view definition. */
 export function customViewBindings(spec) {
+  if (spec.name) definedNames.set(Number.isFinite(spec.typeId) ? spec.typeId : customViewTypeId(spec.name), spec.name);
   const events = new Map(spec.events?.map((name) => [name, 'on' + name[0].toUpperCase() + name.slice(1)]));
   return (props) => {
     const customPayload =
