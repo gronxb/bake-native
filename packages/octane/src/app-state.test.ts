@@ -17,7 +17,9 @@ test('two universal roots provide independent lifetimes to descendants', () => {
     b.render(Probe, {});
     expect(states[0]).toBe(a.lifetime.appState);
     expect(states[1]).toBe(b.lifetime.appState);
-    expect(() => AppState.addEventListener('change', () => {})).toThrow(/E_ROOT_CONTEXT.*useAppState/);
+    expect(() => AppState.addEventListener('change', () => {})).toThrow(
+      /E_ROOT_CONTEXT.*useAppState\(\) in embedded screens.*standalone app, set rootView\.isAppRoot = true before loading the bundle/,
+    );
     a.lifetime.dispatch('hidden');
     expect(states.map((state) => state.currentState)).toEqual(['background', 'active']);
     b.unmount();

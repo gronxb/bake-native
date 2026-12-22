@@ -1,8 +1,13 @@
 ---
-"@bake-native/core": minor
-"@bake-native/react": minor
-"@bake-native/octane": minor
-"create-bake-app": minor
+"@bake-native/core": major
+"@bake-native/react": major
+"@bake-native/octane": major
+"create-bake-app": major
 ---
 
-Use `useAppState()` in React and Octane to follow the lifecycle of the screen that owns the component. Global `AppState` remains available before mount in a standalone app. Embedded screens and apps with multiple roots now throw `E_ROOT_CONTEXT` on global access. Existing standalone iOS and Android hosts should set `rootView.isAppRoot = true` before loading their bundle.
+**Breaking change for existing standalone mobile hosts.** Global `AppState` reads and subscriptions now throw `E_ROOT_CONTEXT` when the host has no app-level root or multiple roots. Declare the single app root to keep global access, including before mount.
+
+- On iOS, set `rootView.isAppRoot = true` before loading the bundle.
+- On Android, set `rootView.isAppRoot = true` before loading the bundle.
+
+New standalone starters already set this flag. For embedded screens, leave it off and call `useAppState()` from `@bake-native/react` or `@bake-native/octane` to follow the owning screen.

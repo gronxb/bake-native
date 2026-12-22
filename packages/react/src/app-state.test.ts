@@ -28,7 +28,9 @@ test('React binds each hook to its own document and keeps module subscriptions t
       expect(states[0]).toBe(states[2]);
       expect(states[0].currentState).toBe('background');
       expect(states[1].currentState).toBe('active');
-      expect(() => AppState.currentState).toThrow(/E_ROOT_CONTEXT.*useAppState/);
+      expect(() => AppState.currentState).toThrow(
+        /E_ROOT_CONTEXT.*useAppState\(\) in embedded screens.*standalone app, set rootView\.isAppRoot = true before loading the bundle/,
+      );
       b.lifetime.dispatch('inactive');
       expect(states[1].currentState).toBe('inactive');
       expect(states[0].currentState).toBe('background');

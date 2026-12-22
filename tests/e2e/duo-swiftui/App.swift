@@ -48,6 +48,7 @@ final class DuoSwiftUIRootViewController: UIViewController {
 
     if !loaded {
       loaded = true
+      rootView.isAppRoot = true
       rootView.loadBundle(at: bundleURL, initialSize: initialSize)
     }
   }

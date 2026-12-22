@@ -18,7 +18,8 @@
  * For every disposed generation, no listener survives or fires again.
  * For every pair of roots, a change belongs only to its recipient.
  * For every embedding without a unique app root, both global operations
- * throw E_ROOT_CONTEXT synchronously and direct callers to useAppState().
+ * throw E_ROOT_CONTEXT synchronously, directing embedded screens to
+ * useAppState() and standalone hosts to set isAppRoot before bundle load.
  * For every single-root app, global AppState and that root's useAppState()
  * report identical state and change traces.
  *
@@ -270,21 +271,40 @@ function attempt(fn: () => unknown) {
   try {
     return fn();
   } catch (e) {
-    return [e.code, e.message.includes('useAppState()'), e.message.includes('E_ROOT_CONTEXT')];
+    return {
+      code: e.code,
+      namesError: e.message.includes('E_ROOT_CONTEXT'),
+      embedded: e.message.includes('useAppState() in embedded screens'),
+      standalone: e.message.includes('standalone app, set rootView.isAppRoot = true before loading the bundle'),
+    };
   }
+}
+// Corrupt one rejected operation while preserving the rest of the history.
+function missingGuidance(fix: 'embedded' | 'standalone', operation: number) {
+  return {
+    law: 'A5',
+    name: 'missing ' + fix + ' guidance',
+    history: { enumerated: 0 },
+    corrupt: (trace: readonly Observation[]) =>
+      trace.map((entry) => {
+        const value = structuredClone(entry.value) as Record<string, unknown>[][];
+        value[2][operation][fix] = false;
+        return { ...entry, value };
+      }),
+  };
 }
 oracleProperty<boolean[], unknown>({
   id: 'A5',
   owns: ['packages/core/src/root-lifetime.js', 'packages/core/src/app-state-binding.js'],
   law: {
     statement:
-      'For every embedding without a unique app root, global reads and subscriptions synchronously throw E_ROOT_CONTEXT directing callers to useAppState().',
+      'For every embedding without a unique app root, global reads and subscriptions synchronously throw E_ROOT_CONTEXT explaining useAppState() for embedded screens and rootView.isAppRoot = true before bundle load for standalone apps.',
     authority,
     limits: 'Before mount, one through three roots, external host role changes and both disposal orders.',
   },
   histories: [true, false].flatMap((app) => [true, false].map((first) => [app, first])),
   model([app, first]) {
-    const error = ['E_ROOT_CONTEXT', true, true],
+    const error = { code: 'E_ROOT_CONTEXT', namesError: true, embedded: true, standalone: true },
       blocked = [error, error],
       ok = ['active', 'subscribed'];
     return [app ? ok : blocked, app ? ok : blocked, blocked, blocked, blocked, app && !first ? ok : blocked, blocked];
@@ -317,7 +337,11 @@ oracleProperty<boolean[], unknown>({
     });
   },
   check: check('A5'),
-  calibrations: [wrong('A5', 'ambiguous read succeeds', Array(7).fill(['active', 'subscribed']))],
+  calibrations: [
+    wrong('A5', 'ambiguous read succeeds', Array(7).fill(['active', 'subscribed'])),
+    missingGuidance('embedded', 0),
+    missingGuidance('standalone', 1),
+  ],
 });
 
 oracleProperty<string[], unknown>({

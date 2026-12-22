@@ -75,7 +75,9 @@ export function createRootRegistry(hasAppRoot, initial, report, connect) {
   }
   function globalState() {
     if (!hasAppRoot() || mounted.size > 1 || (mounted.size && !mounted.has(document))) {
-      const error = new Error('E_ROOT_CONTEXT: AppState requires a single app root. Use useAppState() instead.');
+      const error = new Error(
+        'E_ROOT_CONTEXT: AppState requires a single app root. Call useAppState() in embedded screens. For a standalone app, set rootView.isAppRoot = true before loading the bundle.',
+      );
       error.code = 'E_ROOT_CONTEXT';
       throw error;
     }

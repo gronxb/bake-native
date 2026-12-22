@@ -55,6 +55,11 @@ import UIKit
 final class RootViewController: UIViewController {
   private let rootView = BakeNativeRootView()
 
+  override func loadView() {
+    rootView.isAppRoot = true // Standalone apps only.
+    view = rootView
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
     rootView.installScreenStack(in: self) // [!code --]

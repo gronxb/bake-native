@@ -513,6 +513,7 @@ private final class BenchController: UIViewController {
     if let count = benchCount, count > 0 {
       root.initialProps = ["ballCount": count]
     }
+    root.isAppRoot = true
     bakedLoadStartMs = processAgeMs()
     root.loadBundle(at: resURL, initialSize: sz, deferHermes: true)
     if let firstBg = root.subviews.first?.backgroundColor, firstBg != .clear {

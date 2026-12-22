@@ -65,7 +65,7 @@ export function App() @{
 
 ## APIs [#apis]
 
-Each page covers one API: a runnable example, a demo of it and its full signature.
+Explore the examples and follow the links for API signatures and demos.
 
 ### Platform and screen [#platform]
 
@@ -78,8 +78,11 @@ Each page covers one API: a runnable example, a demo of it and its full signatur
 
 ### Follow app visibility [#app-state]
 
-Call `useAppState()` inside a React or Octane component. It returns a stable `AppStateStatic` for that component’s root.
-Read `currentState` for the initial value and [subscribe to changes](/docs/guides/brownfield#app-state) to keep up with it.
+Import `useAppState` from `@bake-native/react` or `@bake-native/octane`. Inside a component, write `const state = useAppState()` to get a stable `AppStateStatic` for that component’s root.
+
+Read `state.currentState` for the initial value.
+Calling `state.addEventListener('change', listener)` returns a subscription with a `remove()` method.
+[Remove the subscription](/docs/guides/brownfield#app-state) when the component unmounts.
 
 | State | When it applies |
 | --- | --- |
@@ -89,6 +92,7 @@ Read `currentState` for the initial value and [subscribe to changes](/docs/guide
 
 In a standalone app with one root, the global `AppState` from `@bake-native/core` works even before mount.
 It reports the same state and changes as the hook.
+In an existing standalone iOS or Android host, set `rootView.isAppRoot = true` before loading the bundle.
 
 With multiple roots or no app-level root, reading global `AppState.currentState` or calling `AppState.addEventListener` throws `E_ROOT_CONTEXT` immediately.
 Use `useAppState()` even when the host embeds just one card.
