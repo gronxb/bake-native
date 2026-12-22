@@ -336,6 +336,47 @@ export function examplesJson(platform, def = load(), { renderer, ...opts }: Reco
   return JSON.stringify(list, null, 2) + '\n';
 }
 
+/**
+ * A row outside the catalog, with every field both apps require: Android stops at a missing one,
+ * iOS shows an empty tab. It is a whole screen in the first category.
+ */
+export function extraRow({ name, title, description }: { name: string; title: string; description: string }) {
+  return {
+    name,
+    category: CATEGORIES.apps,
+    categoryOrder: Object.keys(CATEGORIES).indexOf('apps'),
+    group: name,
+    title,
+    subtitle: description,
+    section: 'screen',
+    bundle: name,
+    edgeToEdge: false,
+    promo: false,
+  };
+}
+
+/** The rows of `<name>|<dir>|<title>|<description>` lines (BAKE_EXTRA_EXAMPLES); a description may hold a `|`. */
+export function extraLines(text: string) {
+  return text.split('\n').flatMap((line) => {
+    const [name, , title, ...description] = line.split('|');
+    return name && title ? [extraRow({ name, title, description: description.join('|') })] : [];
+  });
+}
+
+/**
+ * The examples.json of a test list (BAKE_EXAMPLES, BAKE_APP), from the `bundles` lines: the text
+ * after a description is flags. Without a `section`, so check-brownfield.ts does not compare it.
+ */
+export function testListJson(text: string) {
+  const list = text.split('\n').flatMap((line) => {
+    const [name, dir, title, description] = line.split('|');
+    if (!name || dir === undefined || title === undefined || description === undefined) return [];
+    const { section: _, ...row } = extraRow({ name, title, description: description.replaceAll('\\"', '"') });
+    return [row];
+  });
+  return JSON.stringify(list, null, 2) + '\n';
+}
+
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
   const [platform, what] = process.argv.slice(2);
   const argv = process.argv.slice(2);
@@ -351,7 +392,7 @@ if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(f
   };
   if (!RENDERERS.includes(renderer)) {
     console.error(
-      `usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json> --renderer <${RENDERERS.join('|')}> [--e2e]`,
+      `usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json|test-list> --renderer <${RENDERERS.join('|')}> [--e2e] [--extra <lines>]`,
     );
     process.exit(2);
   }
@@ -368,10 +409,14 @@ if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(f
       process.stdout.write(line(r));
     }
   } else if (what === 'json') {
-    process.stdout.write(examplesJson(platform, undefined, opts));
+    const extra = argv.includes('--extra') ? extraLines(argv[argv.indexOf('--extra') + 1] ?? '') : [];
+    const json = examplesJson(platform, undefined, opts);
+    process.stdout.write(extra.length ? JSON.stringify([...JSON.parse(json), ...extra], null, 2) + '\n' : json);
+  } else if (what === 'test-list') {
+    process.stdout.write(testListJson(readFileSync(0, 'utf8')));
   } else {
     console.error(
-      'usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json> --renderer <octane|react> [--e2e]',
+      'usage: node examples/brownfield-catalog.ts <ios|android> <bundles|embedded|json|test-list> --renderer <octane|react> [--e2e] [--extra <lines>]',
     );
     process.exit(2);
   }
