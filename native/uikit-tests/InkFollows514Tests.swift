@@ -1,6 +1,7 @@
 #if canImport(UIKit)
 import CBakeNativeRust
 import CoreText
+import Darwin
 import UIKit
 import XCTest
 @testable import BakeNativeKit
@@ -58,7 +59,8 @@ final class InkFollows514Tests: XCTestCase {
 
   /// A label outside a window takes any scale, so one simulator can check 2x and 3x.
   @MainActor private func label(
-    _ text: String, size: CGFloat, box: CGSize, width: Float, argb: UInt32, direction: UInt8, inset: Int, scale: CGFloat
+    _ text: String, size: CGFloat, box: CGSize, width: Float, argb: UInt32, direction: UInt8, inset: Int, scale: CGFloat,
+    lineHeight: Float = 12, align: UInt8 = 0
   ) -> BakeText {
     let label = BakeText(frame: .zero)
     label.contentScaleFactor = scale
@@ -68,7 +70,8 @@ final class InkFollows514Tests: XCTestCase {
     meta.argb = argb
     meta.font_size = Float(size)
     meta.weight = 400
-    meta.line_height = 12
+    meta.line_height = lineHeight
+    meta.text_align = align
     meta.direction = direction
     meta.inset_top = Float(inset)
     meta.inset_right = Float(inset)
@@ -258,7 +261,7 @@ final class InkFollows514Tests: XCTestCase {
                    "the clip changed a pixel inside")
   }
 
-  /// Every second row has ink outside its label. A reused cell must show it only for those rows.
+  /// Every third row has ink outside its label. A reused cell must show it only for those rows.
   @MainActor func testInkFollowsAReusedCell() throws {
     @MainActor func run(pad: Int) throws -> [[UInt8]] {
       let source = """
@@ -266,7 +269,7 @@ final class InkFollows514Tests: XCTestCase {
       n.style(list, 3, 320, 0); n.style(list, 4, 240, 0);
       n.style(list, 110, 100, 0); n.style(list, 111, 60, 0);
       n.handlers(list, 2);
-      function text(row) { return row % 2 ? accents + row : "nose\\nzoo"; }
+      function text(row) { return row % 3 === 1 ? accents + row : "nose\\nzoo"; }
       for (var i = 0; i < 8; i++) {
         var row = n.create(0), label = n.create(1);
         n.style(row, 3, 320, 0); n.style(row, 4, 60, 0);
@@ -286,7 +289,7 @@ final class InkFollows514Tests: XCTestCase {
       n.commit();
       """
       return try withRoot(source) { _, root, scale in
-        let list = try XCTUnwrap(list(in: root))
+        let list = try XCTUnwrap(self.list(in: root))
         var rows: [ObjectIdentifier: Set<Bool>] = [:], shown: [[UInt8]] = []
         for offset in [0, 330, 390, 1000, 1060, 2230, 0] {
           list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
@@ -299,6 +302,26 @@ final class InkFollows514Tests: XCTestCase {
           }
           shown.append(try picture(root, scale: scale).pixels)
         }
+        // 100 changes back and forth. Cells get rows of the other kind on the way.
+        let first = shown.count
+        var kinds: [ObjectIdentifier: Bool] = [:], switches = 0
+        for i in 0..<100 {
+          list.setContentOffset(CGPoint(x: 0, y: i % 2 == 0 ? 900 : 1500 + 60 * (i % 4)), animated: false)
+          list.layoutIfNeeded()
+          root.layoutIfNeeded()
+          for label in list.visibleCells.flatMap({ labels(in: $0) }) {
+            let accented = label.rawText != "nose\nzoo"
+            if kinds.updateValue(accented, forKey: ObjectIdentifier(label)) == !accented { switches += 1 }
+            XCTAssertEqual(label.overflowTextView != nil, accented && pad == 0, "change \(i)")
+            XCTAssertEqual(label.layer.sublayers?.count ?? 0, accented && pad == 0 ? 1 : 0, "change \(i)")
+          }
+          let now = try picture(root, scale: scale).pixels
+          if i < 4 { shown.append(now) } else {
+            XCTAssertEqual(different(now, shown[first + i % 4], by: 2), 0, "change \(i)")
+          }
+        }
+        print("INK514 reuse pad=\(pad) switches=\(switches)")
+        XCTAssertGreaterThan(switches, 100, "too few cells changed their kind")
         XCTAssertTrue(rows.values.contains { $0.count == 2 }, "no label was reused for the other kind of row")
         return shown
       }
@@ -308,6 +331,154 @@ final class InkFollows514Tests: XCTestCase {
       XCTAssertGreaterThan(twin[i].filter { $0 < 224 }.count, 100, "step \(i): the picture is empty")
       XCTAssertEqual(different(one[i], twin[i], by: 24), 0, "step \(i)")
     }
+  }
+
+  // MARK: Switching
+
+  private final class Weak {
+    weak var view: UIView?
+    init(_ view: UIView) { self.view = view }
+  }
+
+  /// 100 changes. The picture is taken right after the commit, before the next layout, because that is
+  /// what the next frame shows. A stale or missing layer would be visible there.
+  @MainActor func testSwitchingTheViewLeavesNothingBehind() throws {
+    let source = """
+    var host = n.create(0), label = n.create(1), texts = \(try literal([Self.accents, "nose\nzoo"]));
+    n.style(host, 3, 320, 0); n.style(host, 4, 240, 0);
+    n.className(label, "t"); \(place("label", x: 90, y: 90, pad: 0))
+    n.text(label, texts[0]);
+    n.handlers(host, 1);
+    n.insert(host, label, null); n.insert(n.root(), host, null);
+    globalThis.__bnDispatch = function (key, type, value) {
+      if (type === "text514") { n.text(label, texts[value]); n.commit(); return true; }
+      if (type !== "rect514") return false;
+      var r = label && n.rect(label);
+      return !!r && [r.x, r.y, r.width, r.height].join() === "90,90,160,32";
+    };
+    n.commit();
+    """
+    try withRoot(source) { _, root, scale in
+      let rt = try XCTUnwrap(root.runtime), label = try XCTUnwrap(labels(in: root).first)
+      @MainActor func send(_ type: String, _ value: Int) -> Int32 {
+        type.withCString { Int32(bake_jsi_dispatch_event(rt, nil, $0, Double(value), nil)) }
+      }
+      var wanted: [[UInt8]] = []
+      for value in 0...1 {
+        XCTAssertEqual(send("text514", value), 1)
+        root.layoutIfNeeded()
+        wanted.append(try picture(root, scale: scale).pixels)
+      }
+      XCTAssertGreaterThan(different(wanted[0], wanted[1], by: 24), 0)
+      let layers = label.layer.sublayers?.count ?? 0
+      var views: [Weak] = []
+      for i in 0..<100 {
+        try autoreleasepool {
+          XCTAssertEqual(send("text514", i % 2), 1)
+          XCTAssertEqual(label.overflowTextView != nil, i % 2 == 0, "change \(i)")
+          XCTAssertEqual(different(try picture(root, scale: scale).pixels, wanted[i % 2], by: 2), 0, "change \(i)")
+          XCTAssertEqual(label.layer.sublayers?.count ?? 0, layers + (i % 2 == 0 ? 1 : 0), "change \(i)")
+          XCTAssertEqual(label.frame, CGRect(x: 90, y: 90, width: 160, height: 32), "change \(i)")
+          XCTAssertEqual(send("rect514", 0), 1, "change \(i): the core knows another box")
+          if let view = label.overflowTextView { views.append(Weak(view)) }
+        }
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      XCTAssertEqual(views.count, 50)
+      XCTAssertEqual(views.filter { $0.view != nil }.count, 0, "larger views that are still alive")
+    }
+  }
+
+  /// The same single line, with a letter that reaches past the edge, drawn in each kind of view. Its
+  /// box is high enough for the font, so both take the path that puts glyphs on whole pixels.
+  @MainActor func testBothViewsPutTheGlyphsAtTheSamePlace() throws {
+    var compared = 0
+    for scale: CGFloat in [2, 3] {
+      for (text, size) in [("jog", 16), ("fjf", 17), ("half", 18), ("jj", 24), ("ff", 24)] as [(String, CGFloat)] {
+        let value = NSAttributedString(string: text, attributes: [.font: bakeFont(size: size, weight: 400)])
+        let advance = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(value), nil, nil, nil))
+        let width = ceil(advance * scale) / scale
+        let box = CGSize(width: width, height: 40)
+        @MainActor func one(_ inset: Int) -> BakeText {
+          label(text, size: size, box: box, width: Float(width), argb: 0xff00_0000, direction: 0, inset: inset, scale: scale, lineHeight: 40)
+        }
+        let larger = one(0), own = one(Self.pad)
+        XCTAssertNil(own.overflowTextView, text)
+        guard larger.overflowTextView != nil else { continue }
+        compared += 1
+        let wrong = different(
+          try picture(larger, scale: scale, margin: CGFloat(Self.pad)).pixels, try picture(own, scale: scale).pixels, by: 2)
+        print("INK514 place \(text) \(scale)x wrong=\(wrong)")
+        XCTAssertEqual(wrong, 0, "\(text) \(scale)x")
+      }
+    }
+    XCTAssertGreaterThan(compared, 0, "no letter reached past the edge, so this proves nothing")
+  }
+
+  /// The first line is the same in both labels. Only the second line of one has ink outside.
+  @MainActor func testInkOutsideDoesNotMoveTheTextInside() throws {
+    for scale: CGFloat in [2, 3] {
+      for (size, width) in [(20, 121), (17.25, 131), (22.5, 140)] as [(CGFloat, CGFloat)] {
+        let box = CGSize(width: width, height: 36)
+        @MainActor func one(_ last: String) -> BakeText {
+          label("nose zoo\n" + last, size: size, box: box, width: Float(width), argb: 0xff00_0000, direction: 0, inset: 0,
+                scale: scale, lineHeight: 18, align: 1)
+        }
+        let without = one("nose"), with = one("gjpq\u{c7}")
+        XCTAssertNil(without.overflowTextView)
+        XCTAssertNotNil(with.overflowTextView)
+        let a = try picture(without, scale: scale), b = try picture(with, scale: scale)
+        let first = 0..<(a.width * Int(15 * scale))
+        XCTAssertGreaterThan(a.pixels[first].filter { $0 < 160 }.count, 50)
+        XCTAssertEqual(different(Array(a.pixels[first]), Array(b.pixels[first]), by: 2), 0, "\(size) pt \(scale)x")
+      }
+    }
+  }
+
+  // MARK: Memory
+
+  private func footprint() -> Int {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) {
+      $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+      }
+    }
+    return result == KERN_SUCCESS ? Int(info.phys_footprint) : -1
+  }
+
+  /// Only a report: what 200 drawn labels cost with and without ink outside, next to the size of their
+  /// drawing surfaces at 4 bytes a pixel.
+  @MainActor func testReportTheMemoryOfALargerView() throws {
+    let count = 200, scale = UIScreen.main.scale
+    var kept: [BakeText] = []
+    @MainActor func cost(_ text: String) -> (measured: Int, calculated: Int) {
+      let before = footprint()
+      for _ in 0..<count {
+        autoreleasepool {
+          let label = self.label(text, size: 20, box: CGSize(width: 200, height: 32), width: 200, argb: 0xff00_0000, direction: 0,
+                            inset: 0, scale: scale, lineHeight: 16)
+          display(label.layer)
+          kept.append(label)
+        }
+      }
+      func bytes(_ layer: CALayer) -> Int {
+        Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale) * 4
+          + (layer.sublayers ?? []).reduce(0) { $0 + bytes($1) }
+      }
+      return ((footprint() - before) / count, bytes(kept[kept.count - 1].layer))
+    }
+    // The first round fills caches and is not used.
+    for round in 0..<3 {
+      let own = cost("nose\nzoo"), larger = cost(Self.accents)
+      XCTAssertGreaterThan(larger.calculated, own.calculated)
+      if round > 0 {
+        print("INK514 memory round=\(round) scale=\(scale) own measured=\(own.measured) calculated=\(own.calculated)"
+          + " larger measured=\(larger.measured) calculated=\(larger.calculated)")
+      }
+    }
+    XCTAssertEqual(kept.count, 6 * count)
   }
 }
 #endif
