@@ -69,15 +69,8 @@ test(
     await expectKeyboardHeight(screen);
     await expect(screen.getByText(sizeText!)).toBeHidden();
 
-    // Dismiss the keyboard and verify the visible area restores.
+    // Dismiss puts the keyboard away on its own. The checks below wait for the end of its animation.
     await screen.getByRole('button', 'Dismiss').tap();
-    if (platform === 'android') {
-      const afterDismiss = await screen.getByText(/^vv kb: \d+$/).textContent();
-      const remaining = Number(/^vv kb: (\d+)$/.exec(afterDismiss ?? '')?.[1] ?? '0');
-      if (remaining > 2) {
-        await device.back();
-      }
-    }
 
     await expect(screen.getByText(/^vv kb: [012]$/)).toBeVisible();
     await expect(screen.getByText(sizeText!)).toBeVisible();
