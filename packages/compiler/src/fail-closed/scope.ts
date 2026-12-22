@@ -37,6 +37,7 @@ function hoistVars(node: any, vars: string[], imported?: Set<any>): void {
       }
       return;
     case 'Program':
+    case 'JSXCodeBlock':
     case 'BlockStatement':
     case 'StaticBlock':
       for (const s of node.body) hoistVars(s, vars, imported);
@@ -361,14 +362,16 @@ export function freeReferences(
         return;
       }
       case 'Program':
+      case 'JSXCodeBlock':
       case 'BlockStatement':
       case 'StaticBlock': {
         const names: string[] = [];
-        if (node.type === 'Program') hoistVars(node, names, imported);
+        if (node.type === 'Program' || node.type === 'JSXCodeBlock') hoistVars(node, names, imported);
         lexical(node.body, names, imported);
         push(names);
         blocks.push(node);
         visitStatements(node.body, node, 'body');
+        if (node.type === 'JSXCodeBlock') visit(node.render, node, 'render');
         blocks.pop();
         pop();
         return;

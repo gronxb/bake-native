@@ -51,6 +51,7 @@ import {
   toolchainLines,
   worktreeFiles,
 } from './check-cache.ts';
+import { androidStages } from './check-android-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
@@ -433,8 +434,7 @@ const STEPS = {
     // Exercise Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
-          // One run: the files build their apps in parallel, and each file's tests drive their
-          // hosts concurrently (the hosts mostly wait on real-time script steps).
+          // Build apps in parallel and drive hosts concurrently while their scripts wait.
           step(
             'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
@@ -490,6 +490,7 @@ const STEPS = {
       'packages/router-core/test/navigation.types.ts',
       'tests/e2e/router/hooks.types.ts',
     ]),
+    step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
     step('React commits, React Native primitives and lists, SwiftUI controls', vitest, [
       'run',
       'packages/react/src/native-reconciler.test.ts',
@@ -501,11 +502,11 @@ const STEPS = {
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
+      'packages/octane/src/list.test.ts',
       'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
       'tests/parity/fail-closed-regression.test.ts',
     ]),
-    // The live prices of the React coin list (examples/react-coin-list/src/quotes.ts).
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
     // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
@@ -554,12 +555,17 @@ const STEPS = {
           ]),
         ]
       : []),
+    step('the Android API list only shrinks (tools/check-android-api.ts --list-only)', 'node', [
+      'tools/check-android-api.ts',
+      '--list-only',
+    ]),
     step('Signal ABI, changeset rules, repository rules, line endings, no tracker ids', vitest, [
       'run',
       'tools/signal-schema.test.ts',
       'tools/check-changeset.test.ts',
       'tools/check-repo-rules.test.ts',
       'tools/check-file-size-ratchet.test.ts',
+      'tools/android-api',
       'tools/host-coupling.test.ts',
       'tools/line-endings.test.ts',
       'tools/check-no-ticket-ids.test.ts',
@@ -658,22 +664,7 @@ const STEPS = {
       'tools/check-swift-api.test.ts',
     ]),
   ],
-  // The Kotlin public API of the Signal Engine Android host (com.bakenative) is the reviewed list.
-  'kotlin-api': () => [
-    step('Kotlin public API = native/android/kotlin-public-api.txt (tools/check-kotlin-api.ts)', 'node', [
-      'tools/check-kotlin-api.ts',
-      '--if-available',
-    ]),
-  ],
-  'android-host': () => [
-    step('Android JNI methods and AAR registration table', vitest, ['run', 'tools/build-android-aar/natives.test.ts']),
-    step('Android host unit and Robolectric tests', 'sh', [
-      'native/android/gradlew',
-      '--project-dir',
-      'native/android',
-      ':bakenative:testDebugUnitTest',
-    ]),
-  ],
+  ...androidStages(step, vitest),
   // The third-party notices of every published package (AGENTS.md "Releasing"): each component the
   // packages ship (core's bundled npm packages and assets, each toolchain's crates, the Rust standard
   // library, Hermes and its externals, the C/C++ runtimes) has a license text and a license on the

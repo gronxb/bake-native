@@ -413,6 +413,11 @@ impl DocCore {
         }
     }
 
+    /// Dev-only validation of a raw inline CSS `style` attribute via `bake-css`.
+    pub fn lint_inline_style(&self, style_attr: &str) -> Option<String> {
+        self.css.lint_inline_style(style_attr)
+    }
+
     pub unsafe fn set_handlers(&mut self, node: *mut Node, mask: u32) {
         if node.is_null() || (*node).removed {
             return;

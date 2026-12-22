@@ -509,6 +509,7 @@ dependencies = [
  "bake-services",
  "bake-svg",
  "jni 0.21.1",
+ "libloading",
 ]
 
 [[package]]

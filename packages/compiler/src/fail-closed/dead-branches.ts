@@ -1,6 +1,66 @@
 // Dead template branch detection and live AST traversal.
 import { VISITOR_KEYS, walkAst } from './ast-utils.ts';
-import { patternNames } from './scope.ts';
+import { alwaysExits, patternNames } from './scope.ts';
+
+function constantEvaluator(resolve: (node: any) => any) {
+  const evaluate = (n: any, depth = 0): any => {
+    if (!n || depth > 8) return undefined;
+    n = resolve(n);
+    if (!n) return undefined;
+    if (n.type === 'Literal') return n.value;
+    if (n.type === 'UnaryExpression' && n.operator === '!') {
+      const v = evaluate(n.argument, depth + 1);
+      return v === undefined ? undefined : !v;
+    }
+    if (n.type === 'BinaryExpression' && /^[!=]==?$/.test(n.operator)) {
+      const a = evaluate(n.left, depth + 1),
+        b = evaluate(n.right, depth + 1);
+      if (a === undefined || b === undefined) return undefined;
+      if (n.operator.length === 2 && typeof a !== typeof b) return undefined;
+      return n.operator.startsWith('=') ? a === b : a !== b;
+    }
+    if (n.type === 'LogicalExpression') {
+      const a = evaluate(n.left, depth + 1),
+        b = evaluate(n.right, depth + 1);
+      if (n.operator === '&&')
+        return a === false || b === false ? false : a === undefined || b === undefined ? undefined : a && b;
+      if (n.operator === '||')
+        return a === true || b === true ? true : a === undefined || b === undefined ? undefined : a || b;
+    }
+    return undefined;
+  };
+  return evaluate;
+}
+
+// Evaluate the authored guards before lowering, using the same constants as template plans.
+// Keep the original tree and offsets so findings point at the authored member.
+export function markDeadBranches(program: any, dead: Set<any>, resolve: (node: any) => any): void {
+  const evaluate = constantEvaluator(resolve);
+  walkLive(
+    program,
+    (node, parent) => {
+      if (node.type === 'LogicalExpression') {
+        const left = evaluate(node.left);
+        if ((left === false && node.operator === '&&') || (left === true && node.operator === '||'))
+          dead.add(node.right);
+      }
+      if (node.type !== 'IfStatement' && node.type !== 'ConditionalExpression' && node.type !== 'JSXIfExpression')
+        return;
+      const value = evaluate(node.test);
+      if (typeof value !== 'boolean') return;
+      const unused = value ? node.alternate : node.consequent;
+      if (unused) dead.add(unused);
+      if (!alwaysExits(value ? node.consequent : node.alternate) || !Array.isArray(parent?.body)) return;
+      // An early exit also prevents the rest of this block from running. Declarations
+      // of functions are hoisted and can still be called before the exit.
+      const index = parent.body.indexOf(node);
+      if (index < 0) return;
+      for (const next of parent.body.slice(index + 1)) if (next.type !== 'FunctionDeclaration') dead.add(next);
+      if (parent.type === 'JSXCodeBlock') dead.add(parent.render);
+    },
+    dead,
+  );
+}
 
 const deadBranchCache = new WeakMap<object, Set<any>>();
 const EMPTY_DEAD = new Set<any>();
@@ -18,30 +78,9 @@ export function deadBranches(program: any): Set<any> {
     if (cached) return cached;
   }
   const consts = new Map<string, boolean | string>();
-  const evaluate = (n: any, depth = 0): any => {
-    if (!n || depth > 8) return undefined;
-    if (n.type === 'Literal') return n.value;
-    if (n.type === 'Identifier') return consts.get(n.name);
-    if (n.type === 'UnaryExpression' && n.operator === '!') {
-      const v = evaluate(n.argument, depth + 1);
-      return v === undefined ? undefined : !v;
-    }
-    if (n.type === 'BinaryExpression' && /^[!=]==?$/.test(n.operator)) {
-      const a = evaluate(n.left, depth + 1),
-        b = evaluate(n.right, depth + 1);
-      if (a === undefined || b === undefined) return undefined;
-      return n.operator.startsWith('=') ? a === b : a !== b;
-    }
-    if (n.type === 'LogicalExpression') {
-      const a = evaluate(n.left, depth + 1),
-        b = evaluate(n.right, depth + 1);
-      if (n.operator === '&&')
-        return a === false || b === false ? false : a === undefined || b === undefined ? undefined : a && b;
-      if (n.operator === '||')
-        return a === true || b === true ? true : a === undefined || b === undefined ? undefined : a || b;
-    }
-    return undefined;
-  };
+  const evaluate = constantEvaluator((n) =>
+    n.type === 'Identifier' ? { type: 'Literal', value: consts.get(n.name) } : n,
+  );
   const isFn = (n: any): boolean => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression';
   const calleeName = (callee: any): string | null => {
     while (callee && (callee.type === 'ParenthesizedExpression' || callee.type === 'SequenceExpression'))
@@ -187,7 +226,7 @@ export function liveReferences(program: any, names: Set<string>): { name: string
   walk(program, null);
   // A component is live when a read outside every component, or inside a live one, names it.
   const live = new Set<any>([null]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     for (const r of reads)
       if (live.has(r.owner))

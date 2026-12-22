@@ -491,12 +491,12 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    maxWidth: 'none',
-    maxHeight: 'none',
     margin: 0,
     padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
-    ...(WEB ? { pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' } : {}),
+    ...(WEB
+      ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
+      : {}),
   };
   const cls = props.class ?? props.className;
   @if (visible) {

@@ -43,7 +43,8 @@ composed 2D matrix matches W3C CSS Transforms / Chromium within 0.001.
 
 The model searches declaration positions, paints edges from low to high priority, and
 evaluates transform chains by applying geometric point transforms right-to-left to the
-basis points (0, 0), (1, 0), and (0, 1). It generates legal values and their invalid
+basis points (0, 0), (1, 0), and (0, 1). Angles use the written input because scaling
+can amplify rounding in fractional turns. It generates legal values and their invalid
 neighbors by type, and constructs colors from channels so it never has to parse them.
 Cache histories compare two public paths because convert is private. Drivers observe
 returns, identity where reuse matters, rejection at each public boundary, and the 2D
@@ -992,6 +993,25 @@ function formatAngle(deg: number, fmt: 0 | 1 | 2 | 3, allowNumber: boolean): str
   return `${((deg * 10) / 9).toFixed(6)}grad`;
 }
 
+// CSS Values 4, angles. Read the generated token independently of the output decoder.
+// A bare number in an RN transform is in degrees.
+function writtenRadians(angle: string | number): number {
+  if (typeof angle === 'number') return (angle * Math.PI) / 180;
+  const match = /^(-?[0-9.]+)(deg|grad|turn|rad)$/.exec(angle);
+  if (!match) throw new Error('Unexpected angle ' + angle);
+  const value = Number(match[1]);
+  switch (match[2]) {
+    case 'turn':
+      return value * 2 * Math.PI;
+    case 'grad':
+      return (value * Math.PI) / 200;
+    case 'deg':
+      return (value * Math.PI) / 180;
+    default:
+      return value;
+  }
+}
+
 function formatScale(s: number, fmt: 0 | 1 | 2 | 3, allowNumber: boolean): string | number {
   if (fmt === 1) return `${+(s * 100).toFixed(4)}%`;
   return allowNumber && fmt === 0 ? s : String(s);
@@ -1081,15 +1101,15 @@ function modelTransform(h: TransformHistory): {
           break;
         case 'rotate':
         case 'rotateZ':
-          fns.push(ptR((op.val * Math.PI) / 180));
+          fns.push(ptR(writtenRadians(formatAngle(op.val, op.fmt, true))));
           steps.push({ stage: 1, mask: BIT_ROT });
           break;
         case 'skewX':
-          fns.push(ptSkX((skewDegFromInt(op.val) * Math.PI) / 180));
+          fns.push(ptSkX(writtenRadians(formatAngle(skewDegFromInt(op.val), op.fmt, true))));
           steps.push({ stage: 2, mask: BIT_SKEW });
           break;
         case 'skewY':
-          fns.push(ptSkY((skewDegFromInt(op.val) * Math.PI) / 180));
+          fns.push(ptSkY(writtenRadians(formatAngle(skewDegFromInt(op.val), op.fmt, true))));
           steps.push({ stage: 2, mask: BIT_SKEW });
           break;
         case 'scale': {
@@ -1137,15 +1157,15 @@ function modelTransform(h: TransformHistory): {
           break;
         case 'rotate':
         case 'rotateZ':
-          fns.push(ptR((op.x * Math.PI) / 180));
+          fns.push(ptR(writtenRadians(formatAngle(op.x, op.fmt, false))));
           steps.push({ stage: 1, mask: BIT_ROT });
           break;
         case 'skewX':
-          fns.push(ptSkX((skewDegFromInt(op.x) * Math.PI) / 180));
+          fns.push(ptSkX(writtenRadians(formatAngle(skewDegFromInt(op.x), op.fmt, false))));
           steps.push({ stage: 2, mask: BIT_SKEW });
           break;
         case 'skewY':
-          fns.push(ptSkY((skewDegFromInt(op.x) * Math.PI) / 180));
+          fns.push(ptSkY(writtenRadians(formatAngle(skewDegFromInt(op.x), op.fmt, false))));
           steps.push({ stage: 2, mask: BIT_SKEW });
           break;
         case 'scale': {
@@ -1600,7 +1620,34 @@ oracleProperty({
     ...campaign,
     arbitrary: transformHistoryArb,
     states: transformStates,
+    fixed: [
+      {
+        name: 'rounded turn amplified by repeated scales',
+        enters: ['rn-repeated'],
+        history: {
+          form: 'rn',
+          ops: [
+            { kind: 'scale', val: 10, fmt: 0 },
+            { kind: 'scale', val: -25, fmt: 0 },
+            { kind: 'rotateZ', val: 11, fmt: 2 },
+            { kind: 'translateX', val: 24, fmt: 0 },
+          ],
+        },
+      },
+    ],
     constructed: [
+      {
+        name: 'maximum scale and offset around a turn',
+        enters: ['rn-reordered'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'scale', val: 30, fmt: 0 },
+            { kind: 'rotateZ', val: 11, fmt: 2 },
+            { kind: 'translateX', val: 30, fmt: 0 },
+          ],
+        }),
+      },
       {
         name: 'builder-pure-translate',
         enters: ['builder-pure-translate'],
@@ -1882,7 +1929,7 @@ oracleProperty({
       'return',
       capture(() => {
         const checkFallbackIsEmpty = (t: unknown) =>
-          encodePropsStyles({ style: { transform: t } }).size === 0 &&
+          encodePropsStyles({ style: { transform: t } }, { checked: false }).size === 0 &&
           encodeTransformFallbackCss(t, TRANSFORM_FALLBACK_DEPS) === '';
         if (h.form === 'invalid' && h.kind === 'scale-num-edges') {
           const extraChecks =
@@ -2020,12 +2067,14 @@ oracleProperty({
           ];
           const extraChecks =
             cases.every(checkFallbackIsEmpty) &&
-            encodePropsStyles({ style: { transform: transform().translate(10, Number.NaN).scale(2) } }).get(
-              STYLE_KEY.scaleX,
-            )?.value === 2 &&
-            encodePropsStyles({ style: { transform: { $$bakeTransform: [99, 1, 2, 1, 5, 6] } } }).get(
-              STYLE_KEY.translateX,
-            )?.value === 5;
+            encodePropsStyles(
+              { style: { transform: transform().translate(10, Number.NaN).scale(2) } },
+              { checked: false },
+            ).get(STYLE_KEY.scaleX)?.value === 2 &&
+            encodePropsStyles(
+              { style: { transform: { $$bakeTransform: [99, 1, 2, 1, 5, 6] } } },
+              { checked: false },
+            ).get(STYLE_KEY.translateX)?.value === 5;
           return {
             mode: 'none',
             hasTransform: false,
@@ -2051,7 +2100,10 @@ oracleProperty({
           };
         }
         const input = materializeTransformInput(h);
-        const map = encodePropsStyles({ style: { transform: input } });
+        const map = encodePropsStyles(
+          { style: { transform: input } },
+          h.form === 'invalid' ? { checked: false } : undefined,
+        );
         const fallbackRaw = encodeTransformFallbackCss(input, TRANSFORM_FALLBACK_DEPS);
         const extraCss = encodeExtraInlineCss({ transform: input });
         const hasDirect = TRANSFORM_STYLE_KEYS.some((k) => map.has(k));
@@ -2111,6 +2163,17 @@ oracleProperty({
     return pass;
   },
   calibrations: [
+    ...[
+      { name: 'uses half a circle per turn', degrees: 0.030556 * 180 },
+      { name: 'adds 0.01 degrees', degrees: 0.030556 * 360 + 0.01 },
+    ].flatMap(({ name, degrees }) =>
+      calibration('transform matrix', 'maximum scale and offset around a turn', name, (v) => {
+        const radians = (degrees * Math.PI) / 180;
+        const c = 7.5 * Math.cos(radians);
+        const s = 7.5 * Math.sin(radians);
+        return { ...v, matrix: [c, s, -s, c, 30 * c, 30 * s] };
+      }),
+    ),
     ...calibration('transform matrix', 'builder-repeated', 'overwrites repeated translate key', (v) => ({
       ...v,
       mode: 'direct',

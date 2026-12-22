@@ -91,15 +91,16 @@ enum BakeRootLayoutLogic {
     fitsContent: Bool,
     screenHeight: CGFloat,
     hasPinnedTabBarInRoot: Bool,
-    tabBarBottomInset: CGFloat
+    tabBarBottomInset: CGFloat,
+    usesPageScrollView: Bool = false,
+    adjustedTopInset: CGFloat = 0
   ) -> CGFloat {
     if fitsContent {
       return max(safeFrameHeight, max(screenHeight, 844))
     }
-    if hasPinnedTabBarInRoot {
-      return max(0, safeFrameHeight - tabBarBottomInset)
-    }
-    return safeFrameHeight
+    let topInset = usesPageScrollView ? max(0, adjustedTopInset) : 0
+    let bottomInset = hasPinnedTabBarInRoot ? max(0, tabBarBottomInset) : 0
+    return max(0, safeFrameHeight - topInset - bottomInset)
   }
 
   static func viewportSizeChanged(
@@ -113,17 +114,6 @@ enum BakeRootLayoutLogic {
     }
     return abs(next.width - previous.width) > tolerance
       || abs(next.height - previous.height) > tolerance
-  }
-
-  static func jsViewportHeight(
-    rawHeight: CGFloat,
-    usesPageScrollView: Bool,
-    adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat
-  ) -> CGFloat {
-    guard usesPageScrollView else { return rawHeight }
-    let baseBottom = max(0, adjustedBottomInset)
-    return max(1, rawHeight - adjustedTopInset - baseBottom)
   }
 
   static func pageScrollBottomInset(

@@ -703,6 +703,16 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: `${SUPPORT_DOCS}#css`,
   },
   {
+    id: 'inline-style-*',
+    prefix: 'inline-style-',
+    category: 'css',
+    severity: 'error',
+    summary: 'Allow only inline style properties and values encodable by the native Signal style encoder',
+    why: 'Inline declarations that are unsupported or unencodable by the native Signal encoder would be silently dropped or corrupted at runtime.',
+    fix: 'Move CSS-only declarations to a stylesheet class or use a supported inline style property and value.',
+    docs: `${SUPPORT_DOCS}#css`,
+  },
+  {
     id: 'svg-css',
     category: 'css',
     severity: 'error',

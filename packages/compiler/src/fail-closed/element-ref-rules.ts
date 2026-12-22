@@ -2,9 +2,15 @@
 // member allow-list, ref `addEventListener` events, and Canvas view `getContext()` types.
 import { issue } from '@bake-native/core/host';
 import { lit } from './ast-utils.ts';
-import { isFeatureTestPosition, OBJECT_PROTO_MEMBERS, unwrap } from './binding-utils.ts';
+import {
+  buildConstBindings,
+  resolveConstChain,
+  isFeatureTestPosition,
+  OBJECT_PROTO_MEMBERS,
+  unwrap,
+} from './binding-utils.ts';
 import { elementOrigin } from './element-origin.ts';
-import { walkLive } from './dead-branches.ts';
+import { markDeadBranches, walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
@@ -15,6 +21,7 @@ export function elementRefIssues(
   scopes?: WeakMap<any, Set<string> | undefined>,
   guardedPaths?: WeakMap<any, Set<string>>,
   hostHandlers: any[] = [],
+  target?: string,
 ): any[] {
   const allowedMembers = new Set<string>(SUPPORT.element.members ?? []);
   const allowedEvents = new Set<string>(SUPPORT.element.events ?? []);
@@ -24,7 +31,26 @@ export function elementRefIssues(
   const resolvedGuards = guardedPaths ?? new WeakMap<any, Set<string>>();
   if (!scopes) freeReferences(program, undefined, resolvedScopes, resolvedGuards);
 
-  const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers);
+  const bindings = buildConstBindings(program, dead, resolvedScopes);
+  if (target && hostHandlers.some((group) => group.primitive)) {
+    dead = new Set(dead);
+    markDeadBranches(program, dead, (node) => {
+      const expr = unwrap(node);
+      const value = expr?.type === 'Identifier' ? resolveConstChain(expr, resolvedScopes, bindings) : expr;
+      const env = value?.object;
+      if (
+        value?.type === 'MemberExpression' &&
+        staticPropName(value.property, value.computed) === 'BAKE_TARGET' &&
+        env?.type === 'MemberExpression' &&
+        staticPropName(env.property, env.computed) === 'env' &&
+        env.object?.type === 'MetaProperty' &&
+        env.object.meta.name === 'import'
+      )
+        return { type: 'Literal', value: target };
+      return value;
+    });
+  }
+  const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers, bindings);
   const out: any[] = [];
 
   const pageElementUnsupported: Record<string, { why: string; instead: string }> =
@@ -33,6 +59,22 @@ export function elementRefIssues(
   function checkMember(receiver: any, prop: string | undefined, start: number): void {
     if (!prop || OBJECT_PROTO_MEMBERS.has(prop) || prop === 'then' || prop.startsWith('__')) return;
     const kind = origin(receiver);
+    if (kind === 'view') {
+      const members: string[] = SUPPORT.element.viewRef.members;
+      if (!members.includes(prop))
+        out.push({
+          ...issue(
+            'element-ref-member',
+            prop,
+            'ViewRef member `.' + prop + '`',
+            null,
+            'a ViewRef exposes only ' + members.join(', '),
+            'use a ViewRef method or branch on import.meta.env.BAKE_TARGET',
+          ),
+          start,
+        });
+      return;
+    }
     if (kind !== 'element' && kind !== 'ownerDocument') return;
     const owner = kind === 'ownerDocument';
     if (owner ? prop === 'activeElement' : allowedMembers.has(prop)) return;
