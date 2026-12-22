@@ -105,7 +105,11 @@ internal object BakeStickyHelper {
             originYPct = st.originYPct,
         )
         m.setValues(st.matrixVals)
-        view.setAnimationMatrix(m)
+        if (BakeAndroid9Calls.setAnimationMatrix(view, m)) return
+        // The view is drawn without the matrix, so touch must not use it either. Only the position is kept.
+        st.useMatrix = false
+        view.translationX = st.baseTxPx + st.stickyTxPx
+        view.translationY = st.baseTyPx + st.stickyTyPx
     }
 
     fun applyBaseTransformMatrix(
@@ -173,7 +177,7 @@ internal object BakeStickyHelper {
         val st = existing ?: state(view)
         if (st.useMatrix) {
             st.useMatrix = false
-            view.setAnimationMatrix(null)
+            BakeAndroid9Calls.setAnimationMatrix(view, null)
         }
         st.baseTxPx = txPx
         st.baseTyPx = tyPx

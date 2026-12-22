@@ -14,23 +14,11 @@
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeRootChromeAndViewport.kt": {
     "android.view.WindowInsets#inset": 1
   },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeSharedElementSource.kt": {
-    "android.view.View#setTransitionAlpha": 2
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeStickyTransform.kt": {
-    "android.view.View#setAnimationMatrix": 2
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeTextMeasurer.kt": {
-    "android.graphics.Paint#getTextRunAdvances": 1
-  },
   "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostModules.kt": {
     "android.os.VibrationEffect#EFFECT_CLICK": 1,
     "android.os.VibrationEffect#EFFECT_DOUBLE_CLICK": 1,
     "android.os.VibrationEffect#EFFECT_TICK": 1,
     "android.os.VibrationEffect#createPredefined": 3
-  },
-  "native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt": {
-    "android.view.View#getTransitionAlpha": 2
   },
   "packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml": {
     "@android:style/Theme.DeviceDefault.DayNight": 1,

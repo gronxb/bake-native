@@ -464,7 +464,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     private fun syncGroupAlphaAfterAlphaChange() {
         val decision = BakeAlphaLogic.resolvePostAlphaSync(
             viewAlpha = alpha,
-            transitionAlpha = transitionAlpha,
+            transitionAlpha = BakeAndroid9Calls.transitionAlpha(this),
             currentGroupAlpha = groupAlpha,
             overflowClip = box.overflowClip,
             hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
@@ -479,7 +479,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // for translucent views. Keep the effective alpha for the next recording because
         // Android calls setDisplayListProperties only after draw(Canvas) has finished.
         val decision = BakeAlphaLogic.resolveOnSetAlpha(
-            alphaByte = if (alpha == 255) (this.alpha * transitionAlpha * 255f).toInt() else alpha,
+            alphaByte = if (alpha == 255) (this.alpha * BakeAndroid9Calls.transitionAlpha(this) * 255f).toInt() else alpha,
             currentGroupAlpha = groupAlpha,
             overflowClip = box.overflowClip,
             hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
@@ -494,7 +494,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun setTransitionAlpha(alpha: Float) {
-        super.setTransitionAlpha(alpha)
+        BakeAndroid9Calls.superSetTransitionAlpha(this, alpha) { super.setTransitionAlpha(alpha) }
         syncGroupAlphaAfterAlphaChange()
     }
 

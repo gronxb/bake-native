@@ -151,7 +151,7 @@ internal class BakeTextMeasurer(
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
         fun shape(start: Int, end: Int, face: Typeface) {
             paint.typeface = face
-            paint.getTextRunAdvances(chars, start, end - start, start, end - start, rtl, widths, start)
+            BakeAndroid9Calls.textRunAdvances(paint, chars, start, end, rtl, widths)
         }
         try {
             val runs = resolved?.runs
