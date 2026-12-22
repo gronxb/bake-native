@@ -8,6 +8,8 @@ mod grid;
 mod measure;
 #[cfg(test)]
 mod scale_tests;
+#[cfg(test)]
+mod size_tests;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;
@@ -81,6 +83,7 @@ impl TaffyLayout {
     }
 
     pub(crate) fn set_env(&mut self, env: LayoutEnv) {
+        self.tree.set_flex_height_scale(env.dpr.max(1.0));
         self.env = env;
     }
 

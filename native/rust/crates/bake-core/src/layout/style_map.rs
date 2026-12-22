@@ -34,7 +34,7 @@ pub(super) fn math_calc_handle(id: MathId) -> taffy::CalcHandle {
 
 /// Quantizes a CSS length in logical px to Blink's `LayoutUnit` grid (`1 / (64 * dpr)`),
 /// truncating toward zero to match Blink's `LayoutUnit(float)` conversion for positive and
-/// negative box edges (`margin`, `padding`, `gap`, `inset`).
+/// negative box edges and fixed sizes.
 #[inline]
 pub(crate) fn quantize_layout_unit(px: f32, dpr: f32) -> f32 {
     if !px.is_finite() {
@@ -63,6 +63,15 @@ fn edge_lpa(d: Dim, dpr: f32) -> LengthPercentageAuto {
             LengthPercentageAuto::length(quantize_layout_unit(px, dpr))
         }
         _ => to_lpa(d),
+    }
+}
+
+// Fixed sizes are nonnegative, including a calc() that reduced to a negative length.
+// Keep percentages and mixed calculations symbolic until the basis is known.
+fn fixed_size(d: Dim, dpr: f32) -> Dim {
+    match d {
+        Dim::Point(px) | Dim::Calc(px, 0.0) => Dim::Point(quantize_layout_unit(px.max(0.0), dpr)),
+        other => other,
     }
 }
 
@@ -212,12 +221,12 @@ pub(super) fn to_taffy_style(
     let mut width_dim = if s.width == Dim::Auto {
         css_sizing_keyword_dim(css, "width").unwrap_or_else(Dimension::auto)
     } else {
-        to_dim(s.width)
+        to_dim(fixed_size(s.width, dpr))
     };
     let mut height_dim = if s.height == Dim::Auto {
         css_sizing_keyword_dim(css, "height").unwrap_or_else(Dimension::auto)
     } else {
-        to_dim(s.height)
+        to_dim(fixed_size(s.height, dpr))
     };
 
     // Out-of-flow boxes (especially top-layer `[popover]` / `<dialog>` whose UA style sets
@@ -244,12 +253,12 @@ pub(super) fn to_taffy_style(
         height: height_dim,
     };
     ts.min_size = Size {
-        width: to_lpa(s.min_width),
-        height: to_lpa(s.min_height),
+        width: to_lpa(fixed_size(s.min_width, dpr)),
+        height: to_lpa(fixed_size(s.min_height, dpr)),
     };
     ts.max_size = Size {
-        width: to_lpa(s.max_width),
-        height: to_lpa(s.max_height),
+        width: to_lpa(fixed_size(s.max_width, dpr)),
+        height: to_lpa(fixed_size(s.max_height, dpr)),
     };
     ts.aspect_ratio = s.aspect_ratio;
 
@@ -257,7 +266,7 @@ pub(super) fn to_taffy_style(
     ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
     ts.flex_basis = match s.flex_basis {
         Dim::Auto if s.flex.is_some_and(|f| f > 0.0) => Dimension::length(0.0),
-        other => to_dim(other),
+        other => to_dim(fixed_size(other, dpr)),
     };
 
     ts.flex_direction = match s.flex_direction {
