@@ -1,9 +1,37 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CBakeNativeRust
 import UIKit
 import XCTest
 
 final class ContainerMountTests: XCTestCase {
+  @MainActor
+  func testRootHeightProbe() throws {
+    let view = BakeNativeRootView(frame: CGRect(x: 16, y: 72, width: 320, height: 300))
+    defer { view.destroy() }
+    let doc = try XCTUnwrap(view.doc)
+    let root = try XCTUnwrap(bake_native_doc_root(doc))
+    let css = ".scroller { width: 100%; height: 100%; overflow-y: auto; } .content { height: 600px; flex-shrink: 0; }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let scroller = try XCTUnwrap(bake_native_node_create(doc, 0))
+    let content = try XCTUnwrap(bake_native_node_create(doc, 0))
+    bake_native_node_set_attr(scroller, "class", 5, "scroller", 8)
+    bake_native_node_set_attr(content, "class", 5, "content", 7)
+    bake_native_node_insert(scroller, content, nil)
+    bake_native_node_insert(root, scroller, nil)
+    view.commitViewportIfNeeded()
+    view.simulateCommitForTesting()
+    var metrics = bake_frame(), applied = bake_frame(), box = bake_frame(), inner = bake_frame()
+    bake_native_node_get_scroll_size(root, &metrics)
+    bake_native_node_get_rect(root, &applied)
+    bake_native_node_get_rect(scroller, &box)
+    bake_native_node_get_rect(content, &inner)
+    print("Root498 iOS available", view.viewportSize.height, "applied", applied.h,
+          "client", metrics.h - metrics.y, "document", bake_native_node_content_height(doc),
+          "scroller", box.w, box.h, "content", inner.h)
+    XCTAssertGreaterThan(inner.h, 0)
+  }
+
   @available(iOS 17.0, *)
   @MainActor
   func testScaleOnlyChangeAndMoveBetweenWindowsKeepTheEmbeddedViewport() {

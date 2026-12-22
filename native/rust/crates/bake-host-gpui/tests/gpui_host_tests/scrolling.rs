@@ -612,3 +612,27 @@ fn gpui_resize_scroll_after_window_resize() {
     // The new range extends beyond the old end at 300.
     resize_scroll(200.0, 1.0);
 }
+
+#[test]
+fn gpui_root_height_probe() {
+    use bake_core::layout::LayoutEngine;
+    let mut host = BakeDesktopHost::new(320.0, 300.0, 1.0);
+    host.load_stylesheet(".scroller { width: 100%; height: 100%; overflow-y: auto; } .content { height: 600px; flex-shrink: 0; }");
+    unsafe {
+        let doc = host.document_mut();
+        let root = doc.root;
+        let scroller = doc.create_node(Tag::View);
+        let content = doc.create_node(Tag::View);
+        doc.set_class_list(scroller, "scroller");
+        doc.set_class_list(content, "content");
+        doc.insert_node(scroller, content, std::ptr::null_mut());
+        doc.insert_node(root, scroller, std::ptr::null_mut());
+        host.build_scene(320.0, 300.0, 1.0);
+        let doc = host.document();
+        let frame = |node: *mut bake_core::node::Node| doc.layout.frame((*node).layout_id);
+        let ((_, total), (_, range)) = doc.node_scroll_metrics(doc.root);
+        println!("Root498 GPUI available={} applied={} layout={} client={} document={} scroller={}x{} content={}",
+            doc.viewport_h, doc.node_rect(doc.root).h, frame(doc.root).h, total - range,
+            doc.content_height(), frame(scroller).w, frame(scroller).h, frame(content).h);
+    }
+}
