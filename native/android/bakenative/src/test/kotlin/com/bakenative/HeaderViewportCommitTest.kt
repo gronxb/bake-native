@@ -211,7 +211,7 @@ class HeaderViewportCommitTest {
         }
     }
 
-    private fun heldDensityChange(vararg densities: Float) {
+    private fun heldDensityChange(vararg densities: Float, duringHold: () -> Unit = {}) {
         val metrics = root.resources.displayMetrics
         val original = metrics.density
         try {
@@ -223,6 +223,7 @@ class HeaderViewportCommitTest {
                 root.publishRequestedViewport()
                 assertTrue(NativeCalls.take().isEmpty())
             }
+            duringHold()
             root.layout(0, 112, 720, 1112)
             root.publishRequestedViewport()
         } finally {
@@ -345,6 +346,24 @@ class HeaderViewportCommitTest {
         assertEquals(listOf("commit 240.0 x 333.33334", "resize 240.0 x 333.33334"), NativeCalls.take())
         assertEquals(48, view.scrollY)
         assertEquals(116f, list.currentScrollOffsetDp().second, 0f)
+    }
+
+    @Test
+    fun commandsIssuedDuringTheHoldWinOverBothRestores() {
+        mount(inHostBar = true)
+        val view = scrollView()
+        val list = recycler(116f)
+        val registry = root.host.batchRegistry
+        heldDensityChange(2.5f) {
+            js {
+                registry.commit {
+                    registry.setScrollTo(3L, 0f, 44f, false)
+                    registry.lists.listScrollTo(4L, 320f, false)
+                }
+            }
+        }
+        assertEquals(110, view.scrollY)
+        assertEquals(320f, list.currentScrollOffsetDp().second, 0f)
     }
 
     @Test
