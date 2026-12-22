@@ -5,3 +5,4 @@
 .done { height: 36px; border-radius: 6px; background-color: #2563eb; color: #ffffff; }
 
 .actions { flex-direction: row; flex-wrap: wrap; gap: 10px; }
+.btn { align-items: center; justify-content: center; padding: 6px 10px; border-radius: 6px; background-color: #e5e7eb; }

@@ -1,7 +1,29 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
 
 for (const id of ['text-onchange', 'text-onchange-react'] as const) {
+  test(
+    id + ' focuses and blurs the single-line and multiline fields through refs',
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      for (const name of ['Name', 'Notes']) {
+        const field = screen.getByRole('textbox', name);
+        await expect(field).toBeVisible();
+        await expect(field).not.toBeFocused();
+        await screen.getByRole('button', 'Focus ' + name.toLowerCase()).tap();
+        await expect(field).toBeFocused();
+        if (isMobile(platform)) await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(true);
+
+        // The button cancels pointer-down so the click itself cannot blur the field.
+        await screen.getByRole('button', 'Blur').tap();
+        await expect(field).not.toBeFocused();
+        if (isMobile(platform)) await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(false);
+      }
+    },
+  );
+
   test(
     id + ' delivers both change callbacks once per edit, independently of blur and Return',
     { tags: scenarioTags(id) },

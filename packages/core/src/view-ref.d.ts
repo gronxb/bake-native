@@ -1,6 +1,6 @@
 import type { Transform } from './transform.js';
 
-/** The existing input or textarea element exposed by a TextInput ref. */
+/** Use a TextInput ref to move focus into the field or out of it. */
 export interface TextInputHandle {
   focus(): void;
   blur(): void;

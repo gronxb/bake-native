@@ -112,6 +112,24 @@ export default function App() {
   }, [block]);
   return (
     <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClassName="page" bottomOffset={32}>
+      <View className="actions">
+        <Pressable className="btn" onPress={() => fieldRef.current?.focus()}>
+          <Text>Focus name</Text>
+        </Pressable>
+        <Pressable className="btn" onPress={() => areaRef.current?.focus()}>
+          <Text>Focus notes</Text>
+        </Pressable>
+        <Pressable
+          className="btn"
+          onPointerDown={(e) => e.preventDefault()}
+          onPress={() => {
+            fieldRef.current?.blur();
+            areaRef.current?.blur();
+          }}
+        >
+          <Text>Blur</Text>
+        </Pressable>
+      </View>
       <input
         ref={fieldRef}
         className="field"
