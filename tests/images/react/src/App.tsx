@@ -6,6 +6,7 @@ import photoWebp from './images/photo.webp';
 import tallGif from './images/tall.gif';
 import badgeSvg from './images/badge.svg';
 import tileUrl from './images/tile.png';
+import tileBackdropUrl from './images/tile-backdrop.png';
 import './styles.css';
 
 // The React version of tests/images (src/App.tsrx): images from bundle assets only
@@ -14,7 +15,6 @@ import './styles.css';
 // project only), imported: a React screen names its assets by import.
 const STRIP = [0, 1, 2, 3];
 const TILES = Array.from({ length: 12 }, (_, i) => i);
-const BACKDROP = Array.from({ length: 960 }, (_, i) => i);
 const DOT =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
 const APNG_DOT =
@@ -75,9 +75,7 @@ export default function App() {
       </View>
       <View className="bg-text">
         <View aria-hidden="true" className="pattern">
-          {BACKDROP.map((i) => (
-            <image key={i} className="small-tile" source={tileUrl} alt="" />
-          ))}
+          <Image className="pattern-img" source={tileBackdropUrl} alt="" />
         </View>
         <Text className="caption">Text over a background image</Text>
       </View>
