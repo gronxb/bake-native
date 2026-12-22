@@ -1,7 +1,7 @@
 #!/bin/bash
 # The #550 bench on a Mac: bash mac.sh REPO BASE HEAD
 #   REPO  a clone with node_modules (for esbuild) that has both commits
-#   BASE  a008b8323, HEAD  the fix
+#   BASE  4ba002552, HEAD  the fix
 # Needs BAKE_HERMES_ARTIFACTS (macOS build of the pinned Hermes). SMOKE=1 stops after the smoke run.
 # Builds in its own folder, one target and one build folder per side, and removes them at the end.
 # The results stay in OUT (default ~/bn-550-bench-results).
