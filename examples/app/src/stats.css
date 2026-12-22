@@ -73,12 +73,8 @@
   position: relative;
   border-bottom: 1px solid var(--border-strong);
 }
-@supports not (-bake-native: true) {
-  .bars {
-    display: flex;
-  }
-}
 .bars {
+  display: block;
   width: 100%;
   height: auto;
   color: var(--chart-bar);

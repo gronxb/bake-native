@@ -90,10 +90,8 @@ body {
   font-size: 16px;
   line-height: 1.6;
 }
-@supports not (-bake-native: true) {
-  .segment, .btn, .btn-quiet, .chip { cursor: pointer; }
-  .btn:disabled, .btn-quiet:disabled { cursor: default; }
-}
+.segment, .btn, .btn-quiet, .chip { cursor: pointer; }
+.btn:disabled, .btn-quiet:disabled { cursor: default; }
 
 /* ---------- Gallery shell ---------- */
 

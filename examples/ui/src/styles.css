@@ -1,3 +1,4 @@
+:root { color-scheme: light dark; }
 body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7; color: #1c1c1e; }
 .page { padding: 16px; }
 .card { padding: 16px; border-radius: 12px; background: #ffffff; }
@@ -7,7 +8,6 @@ body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7;
 /* The Web sheet now uses a modal with a dialog role. Restore the surface and
    system colors that the browser provided for the original dialog. */
 @supports not (-bake-native: true) {
-  :root { color-scheme: light dark; }
   [role="dialog"] {
     box-sizing: border-box;
     width: 100%;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { lowerCss } from '../src/css/lower.ts';
@@ -266,15 +266,16 @@ describe('css/lower', () => {
     });
   });
 
-  // Issue #410: `color-scheme` is supported natively by `bake-css` and must not be hidden inside
-  // `@supports not (-bake-native: true)` in example stylesheets.
-  describe('example stylesheets emit unguarded color-scheme into native CSS', () => {
-    const collectColorSchemes = (relPath: string) => {
+  // Issue #410: natively supported CSS properties (`color-scheme`, `touch-action`, supported `cursor`
+  // values, `appearance: none`, `:focus-within`, `@theme`, `@layer base`) must not be hidden inside
+  // `@supports not (-bake-native: true)` in example, template, or non-fixture test stylesheets.
+  describe('example, template, and test stylesheets do not hide native-supported CSS in @supports not (-bake-native: true)', () => {
+    const collectDecls = (relPath: string) => {
       const source = readFileSync(resolve(repoRoot, relPath), 'utf8');
       const { css } = lowerCss(postcss, markSource(relPath, source));
       const root = postcss().parse(css);
-      const decls: Array<{ selector: string; value: string; media: string | null; webOnly: boolean }> = [];
-      const cursors: Array<{ selector: string; value: string; webOnly: boolean }> = [];
+      const decls: Array<{ prop: string; selector: string; value: string; media: string | null; webOnly: boolean }> =
+        [];
       const isWebOnly = (node: any): boolean => {
         for (let p = node.parent; p; p = p.parent) {
           if (p.type === 'atrule' && p.name === 'supports' && gate(p.params) === WEB_ONLY) return true;
@@ -289,18 +290,34 @@ describe('css/lower', () => {
       };
       root.walkDecls((decl: any) => {
         const selector = decl.parent?.type === 'rule' ? decl.parent.selector.trim() : '';
-        if (decl.prop === 'color-scheme') {
-          decls.push({
-            selector,
-            value: decl.value.trim(),
-            media: enclosingMedia(decl),
-            webOnly: isWebOnly(decl),
-          });
-        } else if (decl.prop === 'cursor') {
-          cursors.push({ selector, value: decl.value.trim(), webOnly: isWebOnly(decl) });
-        }
+        decls.push({
+          prop: decl.prop,
+          selector,
+          value: decl.value.trim(),
+          media: enclosingMedia(decl),
+          webOnly: isWebOnly(decl),
+        });
       });
-      return { decls, cursors };
+      return decls;
+    };
+
+    const collectCssFiles = (rootDir: string, skipDirs: Set<string>): string[] => {
+      const out: string[] = [];
+      const walk = (dir: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            if (skipDirs.has(entry.name)) continue;
+            const full = join(dir, entry.name);
+            const rel = relative(repoRoot, full).replaceAll('\\', '/');
+            if (rel === 'tests/fail-closed') continue;
+            walk(full);
+          } else if (entry.isFile() && entry.name.endsWith('.css')) {
+            out.push(relative(repoRoot, join(dir, entry.name)).replaceAll('\\', '/'));
+          }
+        }
+      };
+      walk(resolve(repoRoot, rootDir));
+      return out.sort();
     };
 
     test.each([
@@ -308,22 +325,148 @@ describe('css/lower', () => {
       'examples/tabs/src/styles.css',
       'examples/fetch/src/styles.css',
       'examples/inspect/src/styles.css',
+      'examples/ui/src/styles.css',
+      'packages/create-bake-app/templates/octane-blank/src/styles.css',
+      'packages/create-bake-app/templates/react-blank/src/styles.css',
     ])('%s emits unguarded :root { color-scheme: light dark }', (relPath) => {
-      const { decls } = collectColorSchemes(relPath);
-      assert.deepEqual(decls, [{ selector: ':root', value: 'light dark', media: null, webOnly: false }]);
+      const schemes = collectDecls(relPath).filter((d) => d.prop === 'color-scheme');
+      assert.deepEqual(schemes, [
+        { prop: 'color-scheme', selector: ':root', value: 'light dark', media: null, webOnly: false },
+      ]);
     });
 
-    test('examples/app/src/styles.css emits unguarded dark/light color-scheme while keeping cursor web-only', () => {
-      const { decls, cursors } = collectColorSchemes('examples/app/src/styles.css');
-      assert.deepEqual(decls, [
-        { selector: ':root', value: 'dark', media: null, webOnly: false },
-        { selector: ':root', value: 'light', media: '(prefers-color-scheme: light)', webOnly: false },
-      ]);
-      assert.ok(cursors.length > 0, 'web-only cursor declarations should remain');
-      assert.ok(
-        cursors.every((c) => c.webOnly),
-        'cursor declarations should remain inside @supports not (-bake-native: true)',
+    test('examples/app/src/styles.css emits unguarded dark/light color-scheme and cursor declarations', () => {
+      const all = collectDecls('examples/app/src/styles.css');
+      assert.deepEqual(
+        all.filter((d) => d.prop === 'color-scheme'),
+        [
+          { prop: 'color-scheme', selector: ':root', value: 'dark', media: null, webOnly: false },
+          {
+            prop: 'color-scheme',
+            selector: ':root',
+            value: 'light',
+            media: '(prefers-color-scheme: light)',
+            webOnly: false,
+          },
+        ],
       );
+      const cursors = all.filter((d) => d.prop === 'cursor');
+      assert.ok(cursors.length > 0, 'cursor declarations should remain');
+      assert.ok(
+        cursors.every((c) => !c.webOnly),
+        'supported cursor declarations must not be hidden inside @supports not (-bake-native: true)',
+      );
+    });
+
+    test('examples/stress-views/src/styles.css emits unguarded color-scheme and touch-action while keeping user-select web-only', () => {
+      const all = collectDecls('examples/stress-views/src/styles.css');
+      assert.deepEqual(
+        all.filter((d) => d.prop === 'color-scheme'),
+        [{ prop: 'color-scheme', selector: ':root', value: 'dark', media: null, webOnly: false }],
+      );
+      assert.deepEqual(
+        all.filter((d) => d.prop === 'touch-action'),
+        [{ prop: 'touch-action', selector: '.stage', value: 'none', media: null, webOnly: false }],
+      );
+      assert.deepEqual(
+        all.filter((d) => d.prop === 'user-select'),
+        [{ prop: 'user-select', selector: '.stage', value: 'none', media: null, webOnly: true }],
+      );
+    });
+
+    test.each([
+      ['examples/drag-card/src/styles.css', '.card', 'none'],
+      ['examples/pretext/src/styles.css', '.ed-stage', 'none'],
+      ['examples/pretext/src/styles.css', '.slider', 'pan-y'],
+      ['examples/product-detail/src/styles.css', '.hero', 'none'],
+      ['examples/webgpu/src/style.css', '.game, .world, .arena, .stick, .control, .fire', 'none'],
+    ])('%s emits unguarded touch-action for %s', (relPath, selector, value) => {
+      const matches = collectDecls(relPath).filter((d) => d.prop === 'touch-action' && d.selector === selector);
+      assert.deepEqual(matches, [{ prop: 'touch-action', selector, value, media: null, webOnly: false }]);
+    });
+
+    test('tests/layout-events/react/src/styles.css emits unguarded :focus-within rule', () => {
+      const matches = collectDecls('tests/layout-events/react/src/styles.css').filter((d) =>
+        d.selector.includes(':focus-within'),
+      );
+      assert.deepEqual(matches, [
+        {
+          prop: 'height',
+          selector: '#parent.move-on-focus:focus-within #spacer',
+          value: '16px',
+          media: null,
+          webOnly: false,
+        },
+      ]);
+    });
+
+    test('no CSS file in examples/, tests/, or templates hides native-supported features inside @supports not (-bake-native: true)', () => {
+      const skip = new Set(['node_modules', 'dist', '.bake', '.out', '.e2e', '.cache', 'build', 'target']);
+      const files = [
+        ...collectCssFiles('examples', skip),
+        ...collectCssFiles('tests', skip),
+        ...collectCssFiles('packages/create-bake-app/templates', skip),
+      ];
+      const SUPPORTED_CURSORS = new Set([
+        'auto',
+        'default',
+        'pointer',
+        'text',
+        'not-allowed',
+        'grab',
+        'grabbing',
+        'crosshair',
+        'col-resize',
+        'row-resize',
+        'ew-resize',
+        'ns-resize',
+        'none',
+        'copy',
+        'alias',
+        'context-menu',
+      ]);
+      const violations: string[] = [];
+      for (const relPath of files) {
+        const source = readFileSync(resolve(repoRoot, relPath), 'utf8');
+        if (!source.includes('-bake-native')) continue;
+        const root = postcss().parse(source);
+        root.walkAtRules('supports', (rule: any) => {
+          if (gate(rule.params) !== WEB_ONLY) return;
+          if (!rule.nodes || rule.nodes.length === 0) {
+            violations.push(`${relPath}:${rule.source?.start?.line ?? '?'}: empty @supports not (-bake-native: true)`);
+            return;
+          }
+          rule.walkAtRules((nested: any) => {
+            if (nested.name === 'theme' || (nested.name === 'layer' && nested.params.trim() === 'base')) {
+              violations.push(
+                `${relPath}:${nested.source?.start?.line ?? '?'}: @${nested.name} ${nested.params} should not be inside @supports not (-bake-native: true)`,
+              );
+            }
+          });
+          rule.walkRules((r: any) => {
+            if (r.selector.includes(':focus-within')) {
+              violations.push(
+                `${relPath}:${r.source?.start?.line ?? '?'}: :focus-within selector (${r.selector}) is supported natively`,
+              );
+            }
+          });
+          rule.walkDecls((decl: any) => {
+            const prop = decl.prop.toLowerCase();
+            const val = decl.value.trim().toLowerCase();
+            const loc = `${relPath}:${decl.source?.start?.line ?? '?'}`;
+            if (prop === 'color-scheme') {
+              violations.push(`${loc}: color-scheme is supported natively`);
+            } else if (prop === 'touch-action') {
+              violations.push(`${loc}: touch-action is supported natively`);
+            } else if (prop === 'cursor' && SUPPORTED_CURSORS.has(val)) {
+              violations.push(`${loc}: cursor: ${val} is supported natively`);
+            } else if (prop === 'appearance' && (val === 'none' || val === 'auto' || val === 'button')) {
+              violations.push(`${loc}: appearance: ${val} is supported natively`);
+            }
+          });
+        });
+      }
+      assert.deepEqual(violations, [], `Unnecessarily guarded native CSS found:\n${violations.join('\n')}`);
     });
   });
 });
