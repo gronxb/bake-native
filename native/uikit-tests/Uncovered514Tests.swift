@@ -18,6 +18,12 @@ final class Uncovered514Tests: XCTestCase {
     return nil
   }
 
+  /// An empty picture has no lost word and no cut ink, so it must never count as a result.
+  private func filled(_ pixels: [UInt8]) -> [UInt8] {
+    XCTAssertGreaterThan(pixels.filter { $0 < 160 }.count, 100, "the picture of the second line is empty")
+    return pixels
+  }
+
   /// Gray pixels of the second 24 pt line, `width` pixels wide.
   @MainActor private func secondLine(_ label: BakeText, scale: CGFloat, width: Int) throws -> [UInt8] {
     let format = UIGraphicsImageRendererFormat()
@@ -37,7 +43,7 @@ final class Uncovered514Tests: XCTestCase {
     ctx.fill(CGRect(x: 0, y: 0, width: width, height: h))
     ctx.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
     let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
-    return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
+    return filled(Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2))))
   }
 
   /// One piece of the text. A label with several pieces is a paragraph of inline spans.
@@ -67,6 +73,8 @@ final class Uncovered514Tests: XCTestCase {
   }
 
   @MainActor private func withWindow<T>(_ body: (UIViewController, CGFloat) throws -> T) throws -> T {
+    // Another test can have left a font of a slightly different size in the cache.
+    BakeFontRegistry.setDefaultFamily(nil)
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
     let vc = UIViewController()
     window.rootViewController = vc
@@ -76,13 +84,13 @@ final class Uncovered514Tests: XCTestCase {
   }
 
   /// A font size and the content width that just holds the phrase, plus `slack` points. The box
-  /// loses `loss` device pixels at the positions where both of its edges round down.
+  /// loses `loss` device pixels at the positions where both of its edges round down. The host keeps
+  /// one system font for each quarter point, so only a named font has sizes in between.
   @MainActor private func fit(
-    _ line: Line, slack: CGFloat, scale: CGFloat, loss: ClosedRange<CGFloat> = 0.6...0.8
+    _ line: Line, slack: CGFloat, scale: CGFloat, loss: ClosedRange<CGFloat> = 0.6...0.8, step: CGFloat = 0.25
   ) throws
     -> (size: CGFloat, advance: CGFloat, width: CGFloat) {
-    for i in 0..<512 {
-      let size = 16 + CGFloat(i) / 128
+    for size in stride(from: 12, through: 24, by: step) {
       let advance = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(line(size)), nil, nil, nil))
       // Each run can be rounded up to 1/64 device pixel.
       let device = (ceil(advance * scale * 64) + 2) / 64 + slack * scale
@@ -92,7 +100,8 @@ final class Uncovered514Tests: XCTestCase {
     return try XCTUnwrap(none, "no font size fits")
   }
 
-  /// Mounts a fresh document with one label, 24 pt a line.
+  /// Mounts a fresh document with one label, 24 pt a line. A class without `font-family` would give
+  /// the label the initial font of CSS, Times, and not the font that `plain` measures.
   @MainActor private func mount<T>(
     in vc: UIViewController, _ pieces: [Piece], size: CGFloat, width: CGFloat, x: CGFloat = 0,
     style: String = "", css: String = "", lateCSS: String? = nil, _ body: (BakeText) throws -> T
@@ -114,7 +123,7 @@ final class Uncovered514Tests: XCTestCase {
     let source = """
     (function () {
       var n = __bn, host = n.create(0), label = n.create(1);
-      n.stylesheet(".t { \(css) } .late { \(lateCSS ?? "") }", "t.css");
+      n.stylesheet(".t { font-family: system-ui; \(css) } .late { \(lateCSS ?? "") }", "t.css");
       n.className(label, "t");
       n.style(host, 3, 310, 0);
       n.style(host, 4, 120, 0);
@@ -144,10 +153,10 @@ final class Uncovered514Tests: XCTestCase {
   /// second line. `wide` is the same two lines for a wide box, when a limit or balancing needs it.
   @MainActor private func check(
     _ name: String, _ pieces: [Piece], wide: [Piece]? = nil, slack: CGFloat = 0, style: String = "",
-    css: String = "", lateCSS: String? = nil, line: Line = Uncovered514Tests.plain
+    css: String = "", lateCSS: String? = nil, step: CGFloat = 0.25, line: Line = Uncovered514Tests.plain
   ) throws -> Outcome {
     try withWindow { vc, scale in
-      let (size, advance, width) = try fit(line, slack: slack, scale: scale)
+      let (size, advance, width) = try fit(line, slack: slack, scale: scale, step: step)
       // Compare only the part of the second line that holds the last word.
       let columns = Int(floor(advance * scale))
       let wanted = try mount(in: vc, wide ?? pieces, size: size, width: 300, style: style, css: css, lateCSS: lateCSS) {
@@ -155,6 +164,8 @@ final class Uncovered514Tests: XCTestCase {
       }
       let word = wanted.indices.filter { $0 % columns >= columns * 4 / 5 && wanted[$0] < 160 }
       XCTAssertGreaterThan(word.count, 20, "\(name): the wide box shows no last word")
+      XCTAssertGreaterThan(word.map { $0 % columns }.max() ?? 0, columns - Int(4 * scale),
+                           "\(name): the label draws another font than the one the box is made for")
       var out = Outcome()
       var narrower = 0
       for i in 0...15 {
@@ -252,8 +263,8 @@ final class Uncovered514Tests: XCTestCase {
     func line(_ size: CGFloat) -> NSAttributedString {
       NSAttributedString(string: Self.phrase, attributes: [.font: UIFont(name: "Courier New", size: size)!])
     }
-    try expectNoLoss(check("font-first", text, css: family, line: line))
-    try expectNoLoss(check("text-first", text, lateCSS: family, line: line))
+    try expectNoLoss(check("font-first", text, css: family, step: 1.0 / 128, line: line))
+    try expectNoLoss(check("text-first", text, lateCSS: family, step: 1.0 / 128, line: line))
   }
 
   /// Gray pixels of the second line as the screen shows them: with the clip of the label and the
@@ -272,7 +283,7 @@ final class Uncovered514Tests: XCTestCase {
     label.overflowTextView?.layer.displayIfNeeded()
     label.layer.render(in: ctx)
     let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
-    return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
+    return filled(Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2))))
   }
 
   /// Ink can reach past the snapped box: a line can be up to one device pixel wider than the box, and

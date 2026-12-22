@@ -25,13 +25,14 @@ final class Ink514Tests: XCTestCase {
     return try body(root, window.screen.scale)
   }
 
+  /// Without `font-family` the class would give the label Times, which always has a second surface.
   @MainActor private func withLabel<T>(
     _ text: String, css: String, _ body: (BakeText, CGFloat) throws -> T
   ) throws -> T {
     let source = """
     (function () {
       var n = __bn, host = n.create(0), label = n.create(1);
-      n.stylesheet(".t { white-space: pre-line; \(css) }", "t.css");
+      n.stylesheet(".t { font-family: system-ui; white-space: pre-line; \(css) }", "t.css");
       n.className(label, "t");
       n.style(host, 3, 310, 0);
       n.style(host, 4, 200, 0);
@@ -60,7 +61,9 @@ final class Ink514Tests: XCTestCase {
     label.overflowTextView?.layer.displayIfNeeded()
     label.layer.render(in: ctx)
     let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
-    return Array(UnsafeBufferPointer(start: gray, count: w * h))
+    let pixels = Array(UnsafeBufferPointer(start: gray, count: w * h))
+    XCTAssertGreaterThan(pixels.filter { $0 < 160 }.count, 100, "the picture is empty")
+    return pixels
   }
 
   private static let accents = "\u{c5}\u{c9}\u{1ebe} wraps\ngjpq\u{c7}"
