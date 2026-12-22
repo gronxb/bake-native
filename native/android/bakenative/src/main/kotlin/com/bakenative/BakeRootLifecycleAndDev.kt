@@ -487,13 +487,12 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     // Android may retain the same root bounds across a density change.
     val nextDensity = resources.displayMetrics.density
     val densityChanged = nextDensity != density
-    if (!densityChanged && newConfig == syncedConfiguration) return
-    if (host.deferListSync || host.batchRegistry.applying || isInLayout || isDispatchingDraw) {
+    if (densityChanged && (host.deferListSync || host.batchRegistry.applying || isInLayout || isDispatchingDraw)) {
         if (!densityRefreshPosted) {
             densityRefreshPosted = true
             mainHandler.post {
                 densityRefreshPosted = false
-                onConfigurationChangedImpl(resources.configuration)
+                if (density != resources.displayMetrics.density) onConfigurationChangedImpl(resources.configuration)
             }
         }
         return
@@ -545,6 +544,7 @@ internal fun BakeNativeRootView.destroyImpl() {
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
+    densityRefreshPosted = false
     releaseDocumentChrome()
     val h = nativeHandle
     if (h != 0L) {

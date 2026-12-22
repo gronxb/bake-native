@@ -152,7 +152,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
     internal var decorOuterScrimSyncPosted: Boolean = false
     internal var densityRefreshPosted = false
-    internal var syncedConfiguration: Configuration? = null
     internal var isDispatchingDraw: Boolean = false
     internal var backdropBlurDirty = false
     internal var capturingBackdropBlur = false
