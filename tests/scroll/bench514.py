@@ -1,7 +1,7 @@
-"""#514 kit, B against C only, for builds that already exist: libs, check, run, alloc, report.
+"""#514 kit, B against C only, for builds that already exist: libs, check, run, ink, alloc, report.
 
 Build each variant in its own checkout with that checkout's own copy of this script. The timed
-builds (check, run) and the allocation builds (alloc) need separate output folders. Sides: b, c.
+builds (check, run, ink) and the allocation builds (alloc) need separate output folders. Sides: b, c.
 """
 import hashlib
 import json
@@ -17,6 +17,8 @@ import zipfile
 
 ORDERS = ("bc", "cb") * 12
 SCRIPTS = ("latin", "korean", "hebrew")
+# Every label has ink outside its box. Only C draws it, so this row stands on its own (iOS only).
+INK = "ink"
 COLUMNS = ["mount"]
 for action in ("edit", "idle", "scroll"):
     COLUMNS.extend([action, action + "_p95", action + "_art", action + "_live"])
@@ -97,13 +99,13 @@ def ios_test(side, name, out):
     return done
 
 
-def ios_sample(side, rotation, validate, out, alloc=False):
-    name = "testAllocationPass" if alloc else "testValidation" if validate else TESTS[rotation]
+def ios_sample(side, rotation, validate, out, alloc=False, ink=False):
+    name = "testInkRow" if ink else "testAllocationPass" if alloc else "testValidation" if validate else TESTS[rotation]
     done = ios_test(side, name, out)
     found = re.search(("ALLOC514" if alloc else "LIST514") + r" ios (.*?) END514", done.stdout)
     if done.returncode or not found:
         raise RuntimeError(done.stdout[-3000:])
-    return found[1] if alloc else parse(found[1], validate)
+    return found[1] if alloc else parse(found[1], validate, (INK,) if ink else SCRIPTS)
 
 
 def ios_lost_words(side, out):
@@ -127,10 +129,10 @@ def android_lost_word(message):
 
 
 SIDES = {"b": "B", "c": "C"}
-TIMED = {"b": "24701ec8897c1160b4ae5c125c983a682781e330",
-         "c": "0979bb7dad9658c0d8a53c5697c55111723426bd"}
+TIMED = {"b": "7f262fc128dcdf5b80bcf6f006fa248c5f986e4e",
+         "c": "7b3c720d115656244244d89a2be41b2bbfc7163c"}
 ALLOC = {"b": "5441c584bd6b47088dedbb463f380e226ca32610",
-         "c": "35aa62131bbe5da3b2d044027493f05a4972a4b5"}
+         "c": "a6105f091e4042533159eaefd37090acc3cb6fb2"}
 # C without the larger surface for ink outside the box. It has the same Rust source as C, so its
 # library is not compared. Only iOS changed.
 BEFORE_INK = {"p": "c9e2dc252f2075cd843677688ce47bab2b319ebc"}
@@ -215,7 +217,7 @@ def allocation_pass(platform, out):
             print(json.dumps({"ink_adds": name, **added}), flush=True)
 
 
-def parse(line, validate=False):
+def parse(line, validate=False, scripts=SCRIPTS):
     columns = COLUMNS[-4:] if validate else COLUMNS
     data = {}
     for part in line.split():
@@ -226,14 +228,14 @@ def parse(line, validate=False):
         if not validate:
             assert all(row[k] > 0 for k in ("mount", "edit", "idle", "scroll"))
         assert row["different"] == 0, ("line ends differ", part)
-        data[SCRIPTS[int(script)]] = row
-    assert len(data) == 3
+        data[(*SCRIPTS, INK)[int(script)]] = row
+    assert set(data) == set(scripts), data.keys()
     return data
 
 
-def report(blocks):
+def report(blocks, scripts=SCRIPTS):
     assert len(blocks) == 48
-    for script in SCRIPTS:
+    for script in scripts:
         for metric in COLUMNS:
             def series(start, side):
                 return [row[side][script][metric] for row in blocks[start:start+24]]
@@ -294,18 +296,22 @@ def check(platform, out, save):
         raise RuntimeError("; ".join(wrong))
 
 
-def measure(platform, out):
+def measure(platform, out, ink=False):
+    assert not ink or platform == "ios"
     shas = commits(out, TIMED)
     def trial(side, index):
         print(index, side, flush=True)
         if platform == "android":
             return android_sample(side, index % 3, False)
-        return ios_sample(side, index % 3, False, out)
-    with (out / "raw.jsonl").open("x") as log:
+        return ios_sample(side, index % 3, False, out, ink=ink)
+    with (out / ("ink.jsonl" if ink else "raw.jsonl")).open("x") as log:
         def save(row):
             print(json.dumps(row), file=log, flush=True)
         save({"shas": shas, "platform": platform})
-        check(platform, out, save)
+        if ink:
+            save({"rust": rust_libraries(platform, out)})
+        else:
+            check(platform, out, save)
         blocks = []
         for i in range(24):
             pair = {"b": trial("b", i), "control": trial("b", i)}
@@ -315,7 +321,7 @@ def measure(platform, out):
             triple = {side: trial(side, i) for side in order}
             save(triple)
             blocks.append(triple)
-        report(blocks)
+        report(blocks, (INK,) if ink else SCRIPTS)
 
 
 if __name__ == "__main__":
@@ -330,6 +336,8 @@ if __name__ == "__main__":
         allocation_pass(target, out)
     elif command == "run":
         measure(target, out)
+    elif command == "ink":
+        measure(target, out, ink=True)
     elif command == "report":
         rows = [json.loads(line) for line in (out / "raw.jsonl").read_text().splitlines()]
         report([row for row in rows if "b" in row])
