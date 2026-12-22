@@ -199,6 +199,9 @@ final class List514Tests: XCTestCase {
       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     ))
     cg.scaleBy(x: 3, y: 3)
+    let hooks = counter514(0)
+    defer { _ = counter514(7) }
+    guard hooks >= 0 else { throw NSError(domain: "Rust allocator self-test", code: -1) }
     @MainActor func collect(_ name: String) throws -> String {
       let row = name == "row"
       let event = name == "control" ? "control514" : (name == "idle" ? "idle514" : "change514")
@@ -237,7 +240,11 @@ final class List514Tests: XCTestCase {
       var before = malloc_statistics_t(), after = malloc_statistics_t()
       let zone = malloc_default_zone()
       malloc_zone_statistics(zone, &before)
-      for _ in 0..<128 { try step() }
+      _ = counter514(1)
+      do {
+        defer { _ = counter514(2) }
+        for _ in 0..<128 { try step() }
+      }
       malloc_zone_statistics(zone, &after)
       let edits = Probe514.applied - calls, measured = Probe514.measured - measures
       switch name {
@@ -251,7 +258,8 @@ final class List514Tests: XCTestCase {
       }
       let bytes = Int(after.size_in_use) - Int(before.size_in_use)
       let blocks = Int(after.blocks_in_use) - Int(before.blocks_in_use)
-      return "\(name)=128,\(edits),\(measured),-1,-1,-1,\(bytes),\(blocks)"
+      let totals = [hooks, counter514(3), counter514(4), counter514(5), counter514(6)]
+      return "\(name)=128,\(edits),\(measured),-1,-1,-1,\(bytes),\(blocks)," + totals.map(String.init).joined(separator: ",")
     }
     let parts = try ["control", "idle", "short", "five", "row"].map { name in
       try autoreleasepool { try collect(name) }
