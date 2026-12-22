@@ -597,3 +597,93 @@ fn macos_button_exposes_each_single_axis_scroll_target() {
         }
     });
 }
+
+#[test]
+fn unlabeled_box_covering_button_does_not_return_covered_button() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::{Arc, Mutex};
+
+    use super::{resolve_view_ax_hit, register_main_thread_host, unregister_main_thread_host};
+    use crate::a11y::node_key_of;
+    use crate::a11y_macos::cache::AxElementCache;
+    use crate::a11y_macos::objc_ffi::{NSPoint, ViewA11yState};
+
+    autoreleasepool(|| {
+        let host = Rc::new(RefCell::new(crate::host::BakeDesktopHost::new(320.0, 240.0, 1.0)));
+        let (button_key, cover_key) = {
+            let mut h = host.borrow_mut();
+            h.load_stylesheet(
+                "body { margin: 0 } \
+                 .btn { position: absolute; left: 0; top: 0; width: 200px; height: 48px } \
+                 .cover { position: absolute; left: 0; top: 0; width: 100px; height: 48px }",
+            );
+            unsafe {
+                let root = h.doc.root;
+                let button = h.doc.create_node(Tag::View);
+                h.doc.set_attr(button, "role", Some("button"));
+                h.doc.set_attr(button, "aria-label", Some("Submit"));
+                h.doc.set_attr(button, "data-testid", Some("submit-btn"));
+                h.doc.set_class_list(button, "btn");
+                h.doc.insert_node(root, button, std::ptr::null_mut());
+
+                // Unlabeled generic box covering the left half of the button: elided from AX tree.
+                let cover = h.doc.create_node(Tag::View);
+                h.doc.set_class_list(cover, "cover");
+                h.doc.insert_node(root, cover, std::ptr::null_mut());
+
+                h.commit_current();
+                h.build_scene(320.0, 240.0, 1.0);
+                (node_key_of(button as usize), node_key_of(cover as usize))
+            }
+        };
+
+        let (handle, tree) = {
+            let h = host.borrow();
+            (h.host_handle(), h.a11y_tree().expect("live a11y tree"))
+        };
+        let fake_view_ptr = 0x1234_5678usize as *mut Object;
+        let state = Arc::new(Mutex::new(ViewA11yState {
+            ns_view: fake_view_ptr as usize,
+            content_y_offset: 0.0,
+            host_handle: handle,
+            tree: Some(tree),
+            elements: AxElementCache::default(),
+            dirty: true,
+            last_focused_key: None,
+            last_announcement_count: 0,
+        }));
+        register_main_thread_host(fake_view_ptr as usize, Rc::downgrade(&host));
+
+        let button_el = {
+            let mut st = state.lock().unwrap();
+            unsafe { st.ensure_elements() };
+            assert_eq!(
+                st.elements.element_of(cover_key),
+                0,
+                "unlabeled cover box must have no accessibility element",
+            );
+            let el = st.elements.element_of(button_key);
+            assert_ne!(el, 0, "covered button must have a live accessibility element");
+            assert!(
+                st.elements.roots.contains(&el),
+                "covered button is in roots (legacy frame search would have returned it)",
+            );
+            el as *mut Object
+        };
+
+        unsafe {
+            // Covered point (50, 24) hits the unlabeled cover box: host answers the hit test,
+            // so resolve_view_ax_hit must return the view itself — NEVER the covered button.
+            let covered_hit = resolve_view_ax_hit(fake_view_ptr, NSPoint::default(), 50.0, 24.0, &state);
+            assert_eq!(covered_hit, fake_view_ptr);
+            assert_ne!(covered_hit, button_el);
+
+            // Uncovered point (150, 24) on the right half of the button still returns the button.
+            let uncovered_hit = resolve_view_ax_hit(fake_view_ptr, NSPoint::default(), 150.0, 24.0, &state);
+            assert_eq!(uncovered_hit, button_el);
+        }
+
+        unregister_main_thread_host(fake_view_ptr as usize);
+    });
+}
