@@ -567,9 +567,16 @@ fn translatez_transform_establishes_fixed_containing_block_in_gpui_scene() {
 // scroll that must be clamped against the new bounds, even before the next frame.
 fn resize_scroll(height: f32, scale: f32) {
     let mut host = BakeDesktopHost::new(320.0, 300.0, 1.0);
+    // The block root has auto height. Size the scrollport against the viewport
+    // directly. Both changes grow the range beyond its initial 180px, so even
+    // a scale-only resize exposes a scroll clamped against the old layout.
     host.load_stylesheet(
-        ".scroller { width: 100%; height: 100%; overflow-y: auto; }
-         .content { height: 600px; flex-shrink: 0; }",
+        "body { margin: 0; }
+         .scroller { width: 100%; height: 100vh; overflow-y: auto; }
+         .content { height: 600px; flex-shrink: 0; }
+         @media (min-height: 300px) and (max-resolution: 1dppx) {
+             .content { height: 480px; }
+         }",
     );
     let js = format!(
         r#"
@@ -593,8 +600,17 @@ fn resize_scroll(height: f32, scale: f32) {
     host.boot_hermes_and_eval(js.as_bytes(), "resize_scroll.js").expect("eval");
     host.build_scene(320.0, 300.0, 1.0);
     let scroller = unsafe { (&(*host.document().root).children)[0] };
-    assert_eq!(unsafe { (*scroller).scroll_y }, 116.0);
-    host.build_scene(320.0, height, scale);
+    unsafe {
+        let doc = host.document();
+        let content = (&(*scroller).children)[0];
+        let box_rect = doc.node_rect(scroller);
+        let content_height = doc.node_rect(content).h;
+        assert_eq!((box_rect.w, box_rect.h), (320.0, 300.0), "initial scrollport");
+        assert!(content_height > box_rect.h, "initial content must overflow");
+        let (_, (_, max_y)) = doc.node_scroll_metrics(scroller);
+        assert_eq!(max_y, 180.0, "initial scroll range");
+        assert_eq!((*scroller).scroll_y, 116.0, "initial scroll offset");
+    }
     host.build_scene(320.0, height, scale);
     let logs = host.logs();
     let sizes: Vec<_> = logs.iter().filter(|(_, msg)| msg.starts_with("resize="))
@@ -610,6 +626,5 @@ fn gpui_resize_scroll_after_scale_change() {
 
 #[test]
 fn gpui_resize_scroll_after_window_resize() {
-    // The new range extends beyond the old end at 300.
     resize_scroll(200.0, 1.0);
 }
