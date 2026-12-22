@@ -99,25 +99,37 @@ class BakeAndroid9CallsTest {
     }
 
     @Test
-    fun withoutTheMatrixTheViewKeepsItsPositionAndTouchAgrees() {
+    fun withoutTheMatrixOnlyTheSkewIsLostAndTouchAgrees() {
         val root = FrameLayout(activity)
         val child = BakeView(activity)
         root.addView(child)
         root.layout(0, 0, 400, 400)
         child.layout(40, 60, 140, 160)
-        calls.setAnimationMatrix.simulateMissing = true
+        child.alpha = 0.5f
 
-        BakeStickyHelper.applyBaseTransformMatrix(child, 1f, 0f, 0.5f, 1f, 30f, 20f, 0f, 0f)
+        // The element's own transform: scale(2, 1), moved by (5, 6), around its centre.
+        fun own() = BakeStickyHelper.applyBaseTransform(child, 5f, 6f, 2f, 1f, 0f, 50f, 50f)
+        fun properties() = listOf(
+            child.translationX, child.translationY, child.scaleX, child.scaleY, child.rotation, child.pivotX, child.pivotY, child.alpha,
+        )
+        own()
+        val before = properties()
+
+        calls.setAnimationMatrix.simulateMissing = true
+        repeat(3) { BakeStickyHelper.applyBaseTransformMatrix(child, 2f, 0f, 1f, 1f, 30f, 20f, 0f, 0f) }
         assertNull(BakeStickyHelper.animationMatrix(child))
-        assertEquals(30f, child.translationX, 0f)
-        assertEquals(20f, child.translationY, 0f)
+        val height = kotlin.math.sqrt(2f)
+        assertArrayEquals(floatArrayOf(30f, 20f, 2f, height, 0f, 0f, 0f, 0.5f), properties().toFloatArray(), 0.001f)
         val mapped = FloatArray(2)
         assertTrue(mapViewPointToAncestorPxInto(child, root, 10f, 10f, mapped))
-        assertArrayEquals(floatArrayOf(80f, 90f), mapped, 0.01f)
+        assertArrayEquals(floatArrayOf(40f + 30f + 20f, 60f + 20f + 10f * height), mapped, 0.01f)
+        val local = FloatArray(2)
+        assertTrue(transformPointToChildLocal(root, child, mapped[0], mapped[1], local))
+        assertArrayEquals(floatArrayOf(10f, 10f), local, 0.01f)
         assertEquals(1, errors("setAnimationMatrix"))
 
-        BakeStickyHelper.applyBaseTransform(child, 0f, 0f, 1f, 1f, 0f, 0f, 0f)
-        assertEquals(0f, child.translationX, 0f)
+        own()
+        assertEquals(before, properties())
     }
 
     @Test
