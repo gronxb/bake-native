@@ -1,8 +1,11 @@
 ---
+"@bake-native/compiler": major
+"bake-native": major
 "@bake-native/core": patch
 "@bake-native/react": patch
 "@bake-native/octane": patch
-"bake-native": patch
 ---
 
-Refuse two native views with the same name or type number at build time on every target, and name both files. A view the host did not register is now an error in a checked build and a log entry in release, instead of an empty box. An app may register a view while the bundle runs, until the view is first shown. `WebView` and `CameraView`, which the desktop hosts do not have, now fail a macOS or Windows build. The build also warns when `resumable: 'interaction'` meets `onWheel` on a baked screen.
+**Breaking change.** An app that uses `WebView` or `CameraView` for macOS or Windows no longer builds, because the desktop hosts have neither. Put the use behind an `import.meta.env.BAKE_TARGET` branch, or implement the view for that desktop target in your app.
+
+The build also refuses two native views with the same name or type number on every target, and names both files. A view the host did not register is now an error in a checked build and a log entry in release, instead of an empty box. An app may register a view while the bundle runs, until the view is first shown. The build warns when `resumable: 'interaction'` meets `onWheel` on a baked screen.

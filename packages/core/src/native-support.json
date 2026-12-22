@@ -477,7 +477,7 @@
       "build": { "apple": { "product": "BakeNativeModuleShare", "class": "ShareModule", "sources": "native/modules/share" }, "android": { "project": ":modules-share", "dir": "native/android/modules-share", "class": "com.bakenative.modules.share.ShareModule" } } }
   },
   "customViews": {
-    "$comment": "Views BakeNative brings itself as custom views (BUILTIN_VIEWS in views.js) and the native targets whose host has them. A native bundle that uses one on any other target is a build error, unless the app brings its own implementation. The running app says the same (requireRegisteredView).",
+    "$comment": "Views BakeNative brings itself as custom views (BUILTIN_VIEWS in views.js) and the native targets whose host has them. A native bundle that uses one on any other target is a build error, unless the app brings its own implementation. The running app names a view that is not registered (requireRegisteredView).",
     "WebView": {
       "id": "view-web-view",
       "targets": ["ios", "android"],
