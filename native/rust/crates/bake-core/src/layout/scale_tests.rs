@@ -300,8 +300,12 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                     "inline" => 62.109375, // bake-text first rounds up to 1/64 CSS px.
                     _ => 62.103_905,
                 };
-                let units = 64.0 * f64::from(dpr);
-                let expected = ((f64::from(advance) * units).ceil() / units) as f32;
+                // Search the representable grid independently of the production multiplication.
+                // For example, 6912/80 already equals the f32 fallback advance 86.4.
+                let expected = (0..)
+                    .map(|steps| steps as f32 / (64.0 * dpr))
+                    .find(|width| *width >= advance)
+                    .unwrap();
                 assert_eq!(frame.w, expected, "{kind} {dpr} {frame:?}");
                 assert_eq!(frame.h, 16.0, "{kind} {dpr} {frame:?}");
 
