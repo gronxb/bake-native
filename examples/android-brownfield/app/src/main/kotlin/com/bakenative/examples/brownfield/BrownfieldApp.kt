@@ -64,6 +64,7 @@ data class Example(
 class BrownfieldApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        reportNonSdkCalls()
         Settings.init(this)
         installDeveloperTools()
         Settings.applyAppearance(this)
@@ -111,6 +112,22 @@ class BrownfieldApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
             override fun onActivityDestroyed(activity: Activity) {}
         })
+    }
+
+    /**
+     * Test switch: `adb shell settings put global bakenative_non_sdk 1`, then restart the app. Logs every
+     * use of a hidden Android method that StrictMode reports, with its stack.
+     */
+    private fun reportNonSdkCalls() {
+        if (android.provider.Settings.Global.getInt(contentResolver, "bakenative_non_sdk", 0) != 1) return
+        android.util.Log.i("BakeNonSdk", "reporting is on")
+        android.os.StrictMode.setVmPolicy(
+            android.os.StrictMode.VmPolicy.Builder()
+                .detectNonSdkApiUsage()
+                .penaltyLog()
+                .penaltyListener({ it.run() }) { android.util.Log.w("BakeNonSdk", "hidden method used", it) }
+                .build()
+        )
     }
 
     companion object {
