@@ -9,6 +9,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.TypedValue
 import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
 
 /**
@@ -39,7 +40,14 @@ object TextYardstick {
         val measurer = BakeTextMeasurer(2.75f)
         val views = List(COUNT) { BakeText(context).apply { measuredLines = measurer.lines } }
         val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { textSize = SIZE; color = Color.BLACK }
-        val plain = List(COUNT) { TextView(context).apply { setTextSize(TypedValue.COMPLEX_UNIT_PX, SIZE); setTextColor(Color.BLACK) } }
+        val plain = List(COUNT) {
+            TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, SIZE)
+                setTextColor(Color.BLACK)
+                // They have no parent to give them these, and setText reads them once there is a layout.
+                layoutParams = ViewGroup.LayoutParams(WIDTH, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        }
         val exactly = View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY)
         val free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         var layoutLines = 0
