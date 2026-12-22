@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { transform } from '../transform.js';
 import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodePropsStyles } from './style-keys.js';
 import { parseScaleNum } from './style-transform.js';
 
@@ -124,5 +125,20 @@ describe('encodePropsStyles transform fixed-CB support', () => {
       [STYLE_KEY.scaleY]: { value: 0.5, unit: UNIT_POINT },
     });
     expect(toRecord({ transform: [{ scale: '' }, { translateZ: 'bogus' }, { scaleZ: 'NaN' }] })).toEqual({});
+  });
+
+  it('encodes Transform builder instances directly into STYLE_KEY entries', () => {
+    expect(toRecord({ transform: transform().translate(10, 20) })).toEqual({
+      [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
+      [STYLE_KEY.translateY]: { value: 20, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: transform().translate(10, -4).rotate(45).scale(1.5, 2) })).toEqual({
+      [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
+      [STYLE_KEY.translateY]: { value: -4, unit: UNIT_POINT },
+      [STYLE_KEY.rotate]: { value: 45, unit: UNIT_DEG },
+      [STYLE_KEY.scaleX]: { value: 1.5, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 2, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: transform() })).toEqual({});
   });
 });

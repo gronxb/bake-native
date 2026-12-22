@@ -31,7 +31,38 @@ function parseTransformDim(raw, parseDim) {
  * validation and emit an identity 2D slot when no 2D component is already present so `bake-core`
  * marks `has_transform` and establishes a `position: fixed` containing block per CSS Transforms.
  */
-export function encodeTransform(transform, map, { styleKey, parseDim, parseAngle, unitPoint }) {
+export function encodeTransform(transform, map, { styleKey, parseDim, parseAngle, unitPoint, unitDeg }) {
+  if (
+    transform &&
+    typeof transform === 'object' &&
+    !Array.isArray(transform) &&
+    (transform._pure === 1 || Array.isArray(transform.$$bakeTransform))
+  ) {
+    if (transform._pure === 1) {
+      if (Number.isFinite(transform._tx) && Number.isFinite(transform._ty)) {
+        map.set(styleKey.translateX, { value: transform._tx, unit: unitPoint });
+        map.set(styleKey.translateY, { value: transform._ty, unit: unitPoint });
+      }
+      return;
+    }
+    const ops = transform.$$bakeTransform;
+    for (let i = 0; i + 2 < ops.length; i += 3) {
+      const kind = ops[i];
+      const x = ops[i + 1];
+      const y = ops[i + 2];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (kind === 1) {
+        map.set(styleKey.translateX, { value: x, unit: unitPoint });
+        map.set(styleKey.translateY, { value: y, unit: unitPoint });
+      } else if (kind === 2) {
+        map.set(styleKey.scaleX, { value: x, unit: unitPoint });
+        map.set(styleKey.scaleY, { value: y, unit: unitPoint });
+      } else if (kind === 3) {
+        map.set(styleKey.rotate, { value: x, unit: unitDeg });
+      }
+    }
+    return;
+  }
   if (Array.isArray(transform)) {
     for (let i = 0; i < transform.length; i++) {
       const item = transform[i];

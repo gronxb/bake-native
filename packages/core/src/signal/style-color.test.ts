@@ -44,6 +44,36 @@ describe('style-color', () => {
     expect(parseColor('bogus')).toBe(0);
   });
 
+  it('parses all 20 named colors accepted by style.js, including maroon, fuchsia, lime, olive, and aqua', () => {
+    const expected: Record<string, number> = {
+      transparent: 0x00000000,
+      black: 0xff000000,
+      silver: 0xffc0c0c0,
+      gray: 0xff808080,
+      grey: 0xff808080,
+      white: 0xffffffff,
+      maroon: 0xff800000,
+      red: 0xffff0000,
+      purple: 0xff800080,
+      fuchsia: 0xffff00ff,
+      green: 0xff008000,
+      lime: 0xff00ff00,
+      olive: 0xff808000,
+      yellow: 0xffffff00,
+      navy: 0xff000080,
+      blue: 0xff0000ff,
+      teal: 0xff008080,
+      aqua: 0xff00ffff,
+      orange: 0xffffa500,
+      pink: 0xffffc0cb,
+    };
+    for (const [name, argb] of Object.entries(expected)) {
+      expect(tryParseColor(name), name).toBe(argb);
+      expect(tryParseColor(name.toUpperCase()), name.toUpperCase()).toBe(argb);
+      expect(encodeColorEntry(name, UNIT_POINT, UNIT_AUTO), name).toEqual({ value: argb, unit: UNIT_POINT });
+    }
+  });
+
   it('tracks all inline color style keys', () => {
     for (const key of [
       'backgroundColor',

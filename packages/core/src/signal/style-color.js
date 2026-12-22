@@ -19,6 +19,11 @@ const NAMED_COLORS = {
   indigo: 0xff4b0082,
   teal: 0xff008080,
   navy: 0xff000080,
+  maroon: 0xff800000,
+  fuchsia: 0xffff00ff,
+  lime: 0xff00ff00,
+  olive: 0xff808000,
+  aqua: 0xff00ffff,
 };
 
 export const COLOR_KEYS = new Set([

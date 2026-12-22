@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { CUSTOM_TYPE, encodePropsStyles, STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
+import { transform } from '@bake-native/core';
+import {
+  CUSTOM_TYPE,
+  encodePropsStyles,
+  STYLE_KEY,
+  TAG_ID,
+  UNIT_DEG,
+  UNIT_POINT,
+  UNIT_UNSET,
+} from '@bake-native/core/host';
 import {
   applyHtmlSizeAttrs,
   applyInitialOrHydratedProps,
@@ -306,4 +315,36 @@ test('direct reconciler forwards dir attr, skips HTML width/height overridden by
   assert.ok(bn.log.some(([op, k, v]) => op === 'style' && k === STYLE_KEY.width && v === 32));
   assert.equal(cachedBefore.has(STYLE_KEY.width), false);
   assert.equal(encodePropsStyles({ style: frozenStyle }).has(STYLE_KEY.width), false);
+});
+
+test('direct reconciler encodes Transform builder instances and all 5 newly added RN named colors', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+  const handle = {};
+  applyInitialOrHydratedProps(state, bn, handle, 'bake-container', {
+    style: {
+      backgroundColor: 'maroon',
+      borderColor: 'aqua',
+      transform: transform().translate(10, 20).rotate(45).scale(2),
+    },
+  });
+  assert.ok(
+    bn.log.some(
+      ([op, k, v, u]) => op === 'style' && k === STYLE_KEY.backgroundColor && v === 0xff800000 && u === UNIT_POINT,
+    ),
+  );
+  assert.ok(
+    bn.log.some(
+      ([op, k, v, u]) => op === 'style' && k === STYLE_KEY.borderColor && v === 0xff00ffff && u === UNIT_POINT,
+    ),
+  );
+  assert.ok(
+    bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.translateX && v === 10 && u === UNIT_POINT),
+  );
+  assert.ok(
+    bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.translateY && v === 20 && u === UNIT_POINT),
+  );
+  assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.rotate && v === 45 && u === UNIT_DEG));
+  assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.scaleX && v === 2 && u === UNIT_POINT));
+  assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.scaleY && v === 2 && u === UNIT_POINT));
 });

@@ -230,6 +230,7 @@ function encodeTransform(transform, map) {
     parseDim,
     parseAngle,
     unitPoint: UNIT_POINT,
+    unitDeg: UNIT_DEG,
   });
 }
 
