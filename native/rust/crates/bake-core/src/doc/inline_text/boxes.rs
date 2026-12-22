@@ -244,14 +244,17 @@ pub(super) unsafe fn any_child_has_inline_box_paint(
 pub(super) unsafe fn collect_inline_box_paint_into(
     p: &super::ParagraphState,
     ptr: *const Node,
-    width: f32,
+    frame_w: f32,
     top: f32,
     left: f32,
     out: &mut Vec<InlineBoxPaint>,
 ) -> bool {
     out.clear();
     let mut has_box_layout = false;
-    let clip_ellipsis = (*ptr).computed.text_overflow == 1;
+    // `text-overflow` needs a clipping block: its overflow ends at the padding edge.
+    let root = &(*ptr).computed;
+    let clip = (root.text_overflow == 1)
+        .then(|| (root.border_width_left.max(0.0), frame_w - root.border_width_right.max(0.0)));
     for &idx in &p.ordered_boxes {
         let f = p.layout.boxes[idx];
         let child = &*p.boxes[f.inline_box].0;
@@ -261,34 +264,56 @@ pub(super) unsafe fn collect_inline_box_paint_into(
         if has_inline_box_geometry(&child.computed) {
             has_box_layout = true;
         }
-        let mut paint_rect = Frame {
+        let paint_rect = Frame {
             x: left + f.x as f32,
             y: top + f.y as f32,
             w: f.width as f32,
             h: f.height as f32,
         };
-        if clip_ellipsis {
-            paint_rect.w = paint_rect.w.min((left + width - paint_rect.x).max(0.));
-        }
         let atomic = matches!(child.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
             || (!child.parent.is_null()
                 && (*child.parent).computed.display == DISPLAY_INLINE_FLEX
                 && child.computed.display == super::DISPLAY_BLOCK);
+        let rtl = child.computed.inherited.direction == 1;
+        let (paint_rect, first, last) = match clip {
+            Some(clip) => clip_to_overflow_edge(paint_rect, clip, f.first, f.last, rtl),
+            None => (paint_rect, f.first, f.last),
+        };
+        // An atomic inline cut by the clip loses that side as well.
+        let atomic = atomic && first && last;
         let eff_opacity = effective_span_opacity(child as *const Node, ptr);
         if let Some(cmd) = resolve_inline_box_paint(
             u64::from(child.layout_id),
             paint_rect,
             &child.computed,
             eff_opacity,
-            f.first,
-            f.last,
-            child.computed.inherited.direction == 1,
+            first,
+            last,
+            rtl,
             atomic,
         ) {
             out.push(cmd);
         }
     }
     has_box_layout
+}
+
+/// Cuts `rect` at the block's overflow clip `(left, right)`. A cut side has no edge there: its
+/// border and corners lie past the clip, so `first` / `last` are cleared for that side. Half a pixel
+/// past the clip is rounding, not overflow (the ellipsis has the same tolerance).
+fn clip_to_overflow_edge(
+    rect: Frame,
+    (clip_left, clip_right): (f32, f32),
+    first: bool,
+    last: bool,
+    rtl: bool,
+) -> (Frame, bool, bool) {
+    let right = rect.x + rect.w;
+    let (cut_left, cut_right) = (rect.x < clip_left - 0.5, right > clip_right + 0.5);
+    let x = if cut_left { clip_left } else { rect.x };
+    let w = (if cut_right { clip_right } else { right } - x).max(0.0);
+    let (cut_start, cut_end) = if rtl { (cut_right, cut_left) } else { (cut_left, cut_right) };
+    (Frame { x, w, ..rect }, first && !cut_start, last && !cut_end)
 }
 
 /// Map a UTF-16 code-unit slice `[utf16_start, utf16_end)` inside `text` to UTF-8 byte offsets.
@@ -315,6 +340,16 @@ pub(super) fn utf16_to_utf8_range(text: &str, utf16_start: usize, utf16_end: usi
 mod tests {
     use super::*;
     use crate::tags::Tag;
+
+    #[test]
+    fn overflow_clip_cuts_only_the_overflowing_side() {
+        let r = |x, w| Frame { x, y: 3.0, w, h: 20.0 };
+        let clip = |rect, rtl| clip_to_overflow_edge(rect, (2.0, 122.0), true, true, rtl);
+        assert_eq!(clip(r(12.0, 300.0), false), (r(12.0, 110.0), true, false));
+        assert_eq!(clip(r(-188.0, 300.0), true), (r(2.0, 110.0), true, false));
+        assert_eq!(clip(r(12.0, 110.25), false), (r(12.0, 110.25), true, true), "rounding is no cut");
+        assert_eq!(clip(r(130.0, 20.0), false).0.w, 0.0, "wholly past the clip");
+    }
 
     fn base_style() -> StyleComputed {
         let mut s = StyleComputed::resolve(

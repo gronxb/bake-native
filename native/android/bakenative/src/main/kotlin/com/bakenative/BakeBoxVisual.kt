@@ -496,6 +496,11 @@ internal class BakeBoxVisual {
     /** The insets of the padding box from the border box (left, top, right, bottom): each side's border width. */
     fun paddingBoxInsets(): FloatArray = sideWidths.copyOf()
 
+    /** CSS overflow clips at the padding edge: inline boxes and an ellipsis may reach into the padding. */
+    fun clipToPaddingBox(canvas: Canvas, w: Float, h: Float) {
+        canvas.clipRect(sideWidths[0], sideWidths[1], w - sideWidths[2], h - sideWidths[3])
+    }
+
     /** Overflow clips descendants inside the border. A spread ring sits outside this box. */
     fun clipChildren(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
         if (borderIsRing || borderWidthPx <= 0f) {

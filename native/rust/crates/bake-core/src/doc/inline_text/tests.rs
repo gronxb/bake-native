@@ -3,7 +3,7 @@ use crate::paint_effects::display::{BoxPaint, PaintList};
 use bake_host::{MockHostConfig, MockViewId, NativeHostConfig};
 use std::ffi::c_void;
 
-unsafe fn fixed_measure(
+pub(super) unsafe fn fixed_measure(
     _ctx: *mut c_void,
     _families: &[String],
     text: &str,
@@ -18,7 +18,7 @@ unsafe fn fixed_measure(
     Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
 }
 
-unsafe fn decoded_paint(doc: &Doc<MockHostConfig>, node: *mut Node) -> BoxPaint {
+pub(super) unsafe fn decoded_paint(doc: &Doc<MockHostConfig>, node: *mut Node) -> BoxPaint {
     let view: MockViewId = MockHostConfig::view_from_raw((*node).view);
     let words = doc.host.paint.get(&view).expect("node paint span");
     let span = (*node).paint_span;
