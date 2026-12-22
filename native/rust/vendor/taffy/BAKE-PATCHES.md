@@ -417,3 +417,21 @@ wrapping a zero-width `<br>` onto an extra blank line after wrapped text, and wi
 line 0 across explicit/min heights under `white-space: pre` / `nowrap`.
 
 **Verification.** `bake-core` `tests/br_line_breaks.rs`, `tests/inline_text.rs`.
+
+## 19. Constrain the cross size before transferring a flex item's aspect ratio
+
+In [`src/compute/flexbox.rs`](src/compute/flexbox.rs), `generate_anonymous_flex_items` resolves
+the item's minimum and maximum sizes against the same percentage basis as its preferred size.
+When the main size is automatic, it clamps the definite cross size before applying the aspect
+ratio. An explicit main size stays unclamped at this step
+([CSS Sizing 4 §4.4](https://www.w3.org/TR/css-sizing-4/#aspect-ratio-size-transfers)).
+
+**Why.** In [#302](https://github.com/gronxb/bake-native/issues/302), a 120 × 80 image with
+`max-width: 100%` and `height: auto` rendered at 90 × 60 in a 90px column. The column still
+reserved 80px based on the original width, moving the next row 20px too far down.
+
+**Verification.** When updating Taffy, run
+[`image_flex_sizing.rs`](../../crates/bake-core/tests/image_flex_sizing.rs) for both flex directions.
+The [`layout/flex-cross-constraint-before-ratio-transfer` fixture](../../../../tests/conformance/wpt/css/css-layout.json)
+checks that the column and ratio box are both 60px tall and the next row starts at y = 60px
+in `wpt_layout` and `pnpm conformance:css-diff`.
