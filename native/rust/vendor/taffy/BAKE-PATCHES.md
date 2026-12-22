@@ -448,3 +448,16 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
+
+## 21. Guarded arithmetic for padded flex heights (local experiment)
+
+In `src/compute/flexbox.rs`, `offset_height` adds or subtracts a vertical inset in
+LayoutUnits when both operands round-trip bit for bit and both counts and their sum
+fit the consecutive integer range of f32. Other operands keep the original float
+operation. The scale comes from the tree via `src/tree/taffy_tree.rs` and
+`src/tree/traits.rs`. Cache comparison stays exact.
+
+The simple 28px case can recover 28.000002px after changing top padding at 3×.
+This experiment handles that pair but cannot recover information already lost in
+earlier sums of child heights, gaps, and multiple padding or border edges. Keep
+the nested column benchmark in `bake-core`'s `layout::cache_tests` when replacing it.

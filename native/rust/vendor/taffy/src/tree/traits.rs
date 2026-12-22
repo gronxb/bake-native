@@ -306,6 +306,11 @@ pub trait PrintTree: TraverseTree {
 #[cfg(feature = "flexbox")]
 /// Extends [`LayoutPartialTree`] with getters for the styles required for Flexbox layout
 pub trait LayoutFlexboxContainer: LayoutPartialTree {
+    /// Bake patch 21. LayoutUnits per logical pixel for recovering padded flex heights.
+    fn flex_height_units_per_px(&self) -> f32 {
+        64.0
+    }
+
     /// The style type representing the Flexbox container's styles
     type FlexboxContainerStyle<'a>: FlexboxContainerStyle
     where

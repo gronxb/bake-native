@@ -234,6 +234,8 @@ struct AlgoConstants {
     node_outer_size: Size<Option<f32>>,
     /// The content-box size of the node being laid out (if known)
     node_inner_size: Size<Option<f32>>,
+    /// Bake patch 21. Only padded heights require LayoutUnit arithmetic.
+    height_units_per_px: Option<f32>,
     /// Whether the known main size of the node (if any) is definite. This is `false` when a parent
     /// imposes a main size on this node that is derived from the node's own content, in which case
     /// it is indefinite for the purposes of resolving percentage sizes of items and collecting items
@@ -255,7 +257,44 @@ struct AlgoConstants {
     inner_container_size: Size<f32>,
 }
 
+// Bake patch 21. Use signed insets so that adding padding and removing it
+// use exactly the same grid. A rounded f32 sum can itself be off-grid.
+#[inline]
+fn offset_height(height: f32, inset: f32, units: Option<f32>) -> f32 {
+    // Consecutive integer LayoutUnits are exactly representable through 2^24.
+    const LIMIT: f64 = (1 << 24) as f64;
+    if let Some(scale) = units {
+        let a = (f64::from(height) * f64::from(scale)).round();
+        let b = (f64::from(inset) * f64::from(scale)).round();
+        if a.abs() <= LIMIT && b.abs() <= LIMIT && (a + b).abs() <= LIMIT
+            && (a as f32 / scale).to_bits() == height.to_bits()
+            && (b as f32 / scale).to_bits() == inset.to_bits()
+        {
+            return (a + b) as f32 / scale;
+        }
+    }
+    height + inset
+}
+
 impl AlgoConstants {
+    #[inline]
+    fn outer_main_size(&self, inner: f32) -> f32 {
+        let inset = self.content_box_inset.main_axis_sum(self.dir);
+        if self.is_column { offset_height(inner, inset, self.height_units_per_px) } else { inner + inset }
+    }
+
+    #[inline]
+    fn inner_cross_size(&self, outer: f32) -> f32 {
+        if self.is_row {
+            if self.node_outer_size.height == Some(outer) {
+                return self.node_inner_size.height.unwrap();
+            }
+            offset_height(outer, -self.content_box_inset.vertical_axis_sum(), self.height_units_per_px)
+        } else {
+            outer - self.content_box_inset.horizontal_axis_sum()
+        }
+    }
+
     /// When a multi-line container requests a minimum number of lines (`flex-line-count`),
     /// definite cross-axis available space for measuring items is divided between the requested
     /// number of lines (after subtracting the cross-axis gaps between them).
@@ -434,7 +473,7 @@ fn compute_preliminary(tree: &mut impl LayoutFlexboxContainer, node: NodeId, inp
     // and then re-resolve gaps based on newly determined size
     debug_log!("determine_container_main_size");
     if let Some(inner_main_size) = constants.node_inner_size.main(constants.dir) {
-        let outer_main_size = inner_main_size + constants.content_box_inset.main_axis_sum(constants.dir);
+        let outer_main_size = constants.outer_main_size(inner_main_size);
         constants.inner_container_size.set_main(constants.dir, inner_main_size);
         constants.container_size.set_main(constants.dir, outer_main_size);
     } else {
@@ -645,7 +684,7 @@ fn compute_empty_container_layout(
     let available_space = determine_available_space(known_dimensions, available_space, &constants);
 
     if let Some(inner_main_size) = constants.node_inner_size.main(dir) {
-        let outer_main_size = inner_main_size + constants.content_box_inset.main_axis_sum(dir);
+        let outer_main_size = constants.outer_main_size(inner_main_size);
         constants.inner_container_size.set_main(dir, inner_main_size);
         constants.container_size.set_main(dir, outer_main_size);
     } else {
@@ -722,6 +761,7 @@ fn compute_constants(
     let padding = style.padding().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let border = style.border().resolve_or_zero(parent_size.width, |val, basis| tree.calc(val, basis));
     let padding_border_sum = padding.sum_axes() + border.sum_axes();
+    let height_units_per_px = (padding.vertical_axis_sum() != 0.0).then(|| tree.flex_height_units_per_px());
     let box_sizing_adjustment =
         if style.box_sizing() == BoxSizing::ContentBox { padding_border_sum } else { Size::ZERO };
 
@@ -779,7 +819,10 @@ fn compute_constants(
     };
 
     let node_outer_size = known_dimensions;
-    let node_inner_size = node_outer_size.maybe_sub(content_box_inset.sum_axes());
+    let node_inner_size = Size {
+        width: node_outer_size.width.maybe_sub(content_box_inset.horizontal_axis_sum()),
+        height: node_outer_size.height.map(|h| offset_height(h, -content_box_inset.vertical_axis_sum(), height_units_per_px)),
+    };
     let known_main_size_is_definite = known_dimensions_are_definite.main(dir);
     let has_definite_main_size = known_main_size_is_definite && known_dimensions.main(dir).is_some();
     let known_cross_size_is_definite = known_dimensions_are_definite.cross(dir);
@@ -824,6 +867,7 @@ fn compute_constants(
         justify_content,
         node_outer_size,
         node_inner_size,
+        height_units_per_px,
         known_main_size_is_definite,
         known_cross_size_is_definite,
         has_definite_main_size,
@@ -1001,10 +1045,8 @@ fn determine_available_space(
         None => outer_available_space.width.maybe_sub(constants.content_box_inset.horizontal_axis_sum()).maybe_max(0.0),
     };
 
-    let height = match known_dimensions.height {
-        Some(node_height) => {
-            AvailableSpace::Definite((node_height - constants.content_box_inset.vertical_axis_sum()).max(0.0))
-        }
+    let height = match constants.node_inner_size.height {
+        Some(inner) => AvailableSpace::Definite(inner.max(0.0)),
         None => outer_available_space.height.maybe_sub(constants.content_box_inset.vertical_axis_sum()).maybe_max(0.0),
     };
 
@@ -1595,7 +1637,7 @@ fn determine_container_main_size(
                     })
                     .max_by(|a, b| a.total_cmp(b))
                     .unwrap_or(0.0);
-                let size = longest_line_length + main_content_box_inset;
+                let size = constants.outer_main_size(longest_line_length);
 
                 // A balanced container can produce multiple lines that all fit within the
                 // available space (via `flex-line-count`), in which case fit-content sizing
@@ -1628,7 +1670,7 @@ fn determine_container_main_size(
                         widest_line_length = widest_line_length.max(line_length);
                         index += count;
                     }
-                    let max_content_size = widest_line_length + main_content_box_inset;
+                    let max_content_size = constants.outer_main_size(widest_line_length);
                     return f32_max(size, f32_min(max_content_size, main_axis_available_space));
                 }
 
@@ -1697,10 +1739,11 @@ fn determine_container_main_size(
                     })
                     .max_by(|a, b| a.total_cmp(b))
                     .unwrap_or(0.0);
-                longest_line_length + main_content_box_inset
+                constants.outer_main_size(longest_line_length)
             }
             AvailableSpace::MinContent | AvailableSpace::MaxContent => {
-                compute_intrinsic_main_size(tree, available_space, lines, constants) + main_content_box_inset
+                let inner = compute_intrinsic_main_size(tree, available_space, lines, constants);
+                constants.outer_main_size(inner)
             }
         }
     });
@@ -1710,7 +1753,11 @@ fn determine_container_main_size(
         .max(main_content_box_inset - constants.scrollbar_gutter.main(constants.dir));
 
     // let outer_main_size = inner_main_size + constants.padding_border.main_axis_sum(constants.dir);
-    let inner_main_size = f32_max(outer_main_size - main_content_box_inset, 0.0);
+    let inner_main_size = if constants.is_column {
+        offset_height(outer_main_size, -main_content_box_inset, constants.height_units_per_px)
+    } else {
+        outer_main_size - main_content_box_inset
+    }.max(0.0);
     constants.container_size.set_main(constants.dir, outer_main_size);
     constants.inner_container_size.set_main(constants.dir, inner_main_size);
     constants.node_inner_size.set_main(constants.dir, Some(inner_main_size));
@@ -2356,13 +2403,12 @@ fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>
     // If the flex container is single-line and has a definite cross size,
     // the cross size of the flex line is the flex container’s inner cross size.
     if !constants.is_wrap && flex_lines.len() == 1 && node_size.cross(constants.dir).is_some() {
-        let cross_axis_padding_border = constants.content_box_inset.cross_axis_sum(constants.dir);
         let cross_min_size = constants.min_size.cross(constants.dir);
         let cross_max_size = constants.max_size.cross(constants.dir);
         flex_lines[0].cross_size = node_size
             .cross(constants.dir)
             .maybe_clamp(cross_min_size, cross_max_size)
-            .maybe_sub(cross_axis_padding_border)
+            .map(|outer| constants.inner_cross_size(outer))
             .maybe_max(0.0)
             .unwrap_or(0.0);
     } else {
@@ -2422,14 +2468,13 @@ fn calculate_cross_size(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>
 #[inline]
 fn handle_align_content_stretch(flex_lines: &mut [FlexLine], node_size: Size<Option<f32>>, constants: &AlgoConstants) {
     if constants.align_content == AlignContent::STRETCH {
-        let cross_axis_padding_border = constants.content_box_inset.cross_axis_sum(constants.dir);
         let cross_min_size = constants.min_size.cross(constants.dir);
         let cross_max_size = constants.max_size.cross(constants.dir);
         let container_min_inner_cross = node_size
             .cross(constants.dir)
             .or(cross_min_size)
             .maybe_clamp(cross_min_size, cross_max_size)
-            .maybe_sub(cross_axis_padding_border)
+            .map(|outer| constants.inner_cross_size(outer))
             .maybe_max(0.0)
             .unwrap_or(0.0);
 
@@ -2787,10 +2832,17 @@ fn determine_container_cross_size(
     let max_cross_size = constants.max_size.cross(constants.dir);
     let outer_container_size = node_size
         .cross(constants.dir)
-        .unwrap_or(total_line_cross_size + total_cross_axis_gap + padding_border_sum)
+        .unwrap_or_else(|| {
+            let inner = total_line_cross_size + total_cross_axis_gap;
+            if constants.is_row {
+                offset_height(inner, padding_border_sum, constants.height_units_per_px)
+            } else {
+                inner + padding_border_sum
+            }
+        })
         .maybe_clamp(min_cross_size, max_cross_size)
         .max(padding_border_sum - cross_scrollbar_gutter);
-    let inner_container_size = f32_max(outer_container_size - padding_border_sum, 0.0);
+    let inner_container_size = f32_max(constants.inner_cross_size(outer_container_size), 0.0);
 
     constants.container_size.set_cross(constants.dir, outer_container_size);
     constants.inner_container_size.set_cross(constants.dir, inner_container_size);

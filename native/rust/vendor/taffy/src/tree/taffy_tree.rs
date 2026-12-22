@@ -82,11 +82,13 @@ impl std::error::Error for TaffyError {}
 pub(crate) struct TaffyConfig {
     /// Whether to round layout values
     pub(crate) use_rounding: bool,
+    /// Bake patch 21. Independent of final pixel snapping and percentage resolution.
+    flex_height_units_per_px: f32,
 }
 
 impl Default for TaffyConfig {
     fn default() -> Self {
-        Self { use_rounding: true }
+        Self { use_rounding: true, flex_height_units_per_px: 64.0 }
     }
 }
 
@@ -654,6 +656,11 @@ impl<NodeContext, MeasureFunction> LayoutFlexboxContainer for TaffyView<'_, Node
 where
     MeasureFunction: FnMut(LayoutInput, NodeId, Option<&mut NodeContext>, &Style) -> LayoutOutput,
 {
+    #[inline]
+    fn flex_height_units_per_px(&self) -> f32 {
+        self.taffy.config.flex_height_units_per_px
+    }
+
     type FlexboxContainerStyle<'a>
         = &'a Style
     where
@@ -774,6 +781,17 @@ impl<NodeContext> TaffyTree<NodeContext> {
     /// Disable rounding of layout values. Rounding is enabled by default.
     pub fn disable_rounding(&mut self) {
         self.config.use_rounding = false;
+    }
+
+    /// Bake patch 21. Keep the height grid local to this tree, including nested layouts.
+    pub fn set_flex_height_scale(&mut self, scale: f32) {
+        let units = 64.0 * scale;
+        if units.is_finite() && units > 0.0 && units != self.config.flex_height_units_per_px {
+            self.config.flex_height_units_per_px = units;
+            for node in self.nodes.values_mut() {
+                node.mark_dirty();
+            }
+        }
     }
 
     /// Creates and adds a new unattached leaf node to the tree, and returns the node of the new node
