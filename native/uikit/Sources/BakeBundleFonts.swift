@@ -27,6 +27,8 @@ final class BakeBundleFonts {
   private let rulesByFamily: [String: [BakeFontFaceRule]]
   private var descriptorCache: [String: CTFontDescriptor] = [:]
   private var missingDescriptors: Set<String> = []
+  /// A font file was there when the bundle was opened, but reading it failed.
+  private(set) var hasUnreadFile = false
   private var ctFontCache: [String: CTFont] = [:]
   private var glyphCoverageCache: [String: Bool] = [:]
   private var lastFamilies: (csv: String, names: [String])?
@@ -128,7 +130,9 @@ final class BakeBundleFonts {
     let key = url.standardizedFileURL.path
     if let cached = descriptorCache[key] { return cached }
     if missingDescriptors.contains(key) { return nil }
-    guard let data = try? Data(contentsOf: url),
+    let contents = try? Data(contentsOf: url)
+    if contents == nil { hasUnreadFile = true }
+    guard let data = contents,
           let arr = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor],
           let first = arr.first
     else {
