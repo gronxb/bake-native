@@ -1111,11 +1111,22 @@
       "bundle": "font-scale"
     },
     {
+      "id": "rn-migration",
+      "renderer": "react",
+      "category": "apps",
+      "section": "screen",
+      "order": 88,
+      "title": "React Native markets",
+      "description": "Search and filter 5,000 assets in a recycled List",
+      "example": "examples/rn-migration",
+      "bundle": "rn-migration"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 88,
+      "order": 89,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

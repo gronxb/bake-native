@@ -60,6 +60,7 @@ export const SCENARIOS = {
   'starter-app': scenario('octane/app', english),
   showcase: scenario('octane/showcase'),
   'showcase-react': scenario('react/showcase'),
+  'rn-migration': scenario('react/rn-migration'),
   'coin-list-react': scenario('react/coin-list'),
   norrow: scenario('octane/norrow'),
   'norrow-react': scenario('react/norrow'),
