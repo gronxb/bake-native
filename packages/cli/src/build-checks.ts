@@ -164,7 +164,8 @@ export function loweredLocations(
     return null;
   };
   return (finding: any) => {
-    const { selector, ...d } = finding;
+    // `webOnly`: the one css.webOnly entry that works, when neither the property nor the declaration does.
+    const { selector, webOnly, ...d } = finding;
     if (d.file === null) return { ...d, file: LOWERED_CSS };
     if (!bundled.has(d.file)) bundled.set(d.file, lines(styles.bundled.get(d.file)));
     // The line as the app wrote it, but for its URLs (an app font's is a placeholder in the bundle).
@@ -185,7 +186,7 @@ export function loweredLocations(
     return {
       ...d,
       ...(at ?? { line: 1, column: 1 }),
-      message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : `A build step generates this CSS`} (${d.file}). To leave it out on the native targets that cannot draw it, list ${keep} under css.webOnly in bake.config.ts.`,
+      message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : `A build step generates this CSS`} (${d.file}). To leave it out on the native targets that cannot draw it, ${webOnly ? `add this line to css.webOnly in bake.config.ts: \`'${webOnly}',\`` : `list ${keep} under css.webOnly in bake.config.ts.`}`,
     };
   };
 }
