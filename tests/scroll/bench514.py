@@ -1,8 +1,7 @@
-"""#514 kit for builds that already exist: libs, check, run, alloc, report.
+"""#514 kit, B against C only, for builds that already exist: libs, check, run, alloc, report.
 
 Build each variant in its own checkout with that checkout's own copy of this script. The timed
-builds (check, run) and the allocation builds (alloc) need separate output folders. Sides:
-b=B, o=A, a=A2, c=C.
+builds (check, run) and the allocation builds (alloc) need separate output folders. Sides: b, c.
 """
 import hashlib
 import json
@@ -16,7 +15,7 @@ import time
 import uuid
 import zipfile
 
-ORDERS = ("bac", "bca", "abc", "acb", "cba", "cab") * 4
+ORDERS = ("bc", "cb") * 12
 SCRIPTS = ("latin", "korean", "hebrew")
 COLUMNS = ["mount"]
 for action in ("edit", "idle", "scroll"):
@@ -127,7 +126,7 @@ def android_lost_word(message):
     return bool(lines) and float(lines[1]) > int(lines[2])
 
 
-SIDES = {"b": "B", "o": "A", "a": "A2", "c": "C"}
+SIDES = {"b": "B", "c": "C"}
 ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
                  "managed_live", "native_live", "live_blocks", "hook_status",
                  "rust_bytes", "rust_calls", "libc_bytes", "libc_calls")
@@ -136,7 +135,7 @@ ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
 def allocation_pass(platform, out):
     rust = rust_libraries(platform, out)
     shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
-    assert len(set(shas.values())) == 4
+    assert len(set(shas.values())) == len(SIDES)
     with (out / "alloc.jsonl").open("x") as log:
         for side, variant in SIDES.items():
             if platform == "android":
@@ -210,7 +209,7 @@ def report(blocks):
             def series(start, side):
                 return [row[side][script][metric] for row in blocks[start:start+24]]
             x, y, baseline = series(0, "b"), series(0, "control"), series(24, "b")
-            for side in ("a", "c"):
+            for side in ("c",):
                 candidate = series(24, side)
                 result = {"script": script, "metric": metric, "variant": side,
                           "base": median(baseline), "value": median(candidate)}
@@ -241,7 +240,7 @@ def check(platform, out, save):
     # the narrow control. Never create raw.jsonl or enter a paired block.
     save({"rust": rust_libraries(platform, out)})
     wrong = []
-    for side in "boac":
+    for side in SIDES:
         print("validation", side, flush=True)
         if platform == "android":
             device("install", str(out / (side + ".apk")))
@@ -267,7 +266,7 @@ def check(platform, out, save):
 
 def measure(platform, out):
     shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
-    assert len(set(shas.values())) == 4
+    assert len(set(shas.values())) == len(SIDES)
     def trial(side, index):
         print(index, side, flush=True)
         if platform == "android":
