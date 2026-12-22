@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { transform } from '../transform.js';
-import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodePropsStyles } from './style-keys.js';
+import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodeExtraInlineCss, encodePropsStyles } from './style-keys.js';
 import { parseScaleNum } from './style-transform.js';
 
 function toRecord(style: Record<string, unknown>) {
@@ -132,6 +132,7 @@ describe('encodePropsStyles transform fixed-CB support', () => {
       [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
       [STYLE_KEY.translateY]: { value: 20, unit: UNIT_POINT },
     });
+    expect(encodeExtraInlineCss({ transform: transform().translate(10, 20) })).toBe('');
     expect(toRecord({ transform: transform().translate(10, -4).rotate(45).scale(1.5, 2) })).toEqual({
       [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
       [STYLE_KEY.translateY]: { value: -4, unit: UNIT_POINT },
@@ -139,6 +140,57 @@ describe('encodePropsStyles transform fixed-CB support', () => {
       [STYLE_KEY.scaleX]: { value: 1.5, unit: UNIT_POINT },
       [STYLE_KEY.scaleY]: { value: 2, unit: UNIT_POINT },
     });
+    expect(encodeExtraInlineCss({ transform: transform().translate(10, -4).rotate(45).scale(1.5, 2) })).toBe('');
     expect(toRecord({ transform: transform() })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: transform() })).toBe('');
+  });
+
+  it('delegates repeated or reordered Transform builder lists to ordered CSS text instead of overwriting STYLE_KEY slots', () => {
+    const repeated = transform().translate(10, 0).rotate(45).translate(10, 0);
+    expect(toRecord({ transform: repeated })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: repeated })).toBe(
+      'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);',
+    );
+
+    const scaleThenTranslate = transform().scale(2).translate(10, 0);
+    expect(toRecord({ transform: scaleThenTranslate })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: scaleThenTranslate })).toBe('transform:scale(2) translate(10px, 0px);');
+
+    const translateThenScale = transform().translate(10, 0).scale(2);
+    expect(toRecord({ transform: translateThenScale })).toEqual({
+      [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
+      [STYLE_KEY.translateY]: { value: 0, unit: UNIT_POINT },
+      [STYLE_KEY.scaleX]: { value: 2, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 2, unit: UNIT_POINT },
+    });
+    expect(encodeExtraInlineCss({ transform: translateThenScale })).toBe('');
+  });
+
+  it('delegates repeated or reordered RN transform arrays to ordered CSS text instead of overwriting STYLE_KEY slots', () => {
+    const repeated = [{ translateX: 10 }, { rotate: '45deg' }, { translateX: 10 }];
+    expect(toRecord({ transform: repeated })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: repeated })).toBe(
+      'transform:translateX(10px) rotate(45deg) translateX(10px);',
+    );
+
+    const scaleThenTranslate = [{ scale: 2 }, { translateX: 10 }];
+    expect(toRecord({ transform: scaleThenTranslate })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: scaleThenTranslate })).toBe('transform:scale(2) translateX(10px);');
+
+    const skewBoth = [{ skewX: '15deg' }, { skewY: '20deg' }];
+    expect(toRecord({ transform: skewBoth })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: skewBoth })).toBe('transform:skewX(15deg) skewY(20deg);');
+  });
+
+  it('delegates repeated or reordered CSS transform strings to ordered CSS text', () => {
+    const repeated = 'translate(10px, 0) rotate(45deg) translate(10px, 0)';
+    expect(toRecord({ transform: repeated })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: repeated })).toBe(
+      'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);',
+    );
+
+    const scaleThenTranslate = 'scale(2) translate(10px, 0)';
+    expect(toRecord({ transform: scaleThenTranslate })).toEqual({});
+    expect(encodeExtraInlineCss({ transform: scaleThenTranslate })).toBe('transform:scale(2) translate(10px, 0px);');
   });
 });

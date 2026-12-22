@@ -347,4 +347,40 @@ test('direct reconciler encodes Transform builder instances and all 5 newly adde
   assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.rotate && v === 45 && u === UNIT_DEG));
   assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.scaleX && v === 2 && u === UNIT_POINT));
   assert.ok(bn.log.some(([op, k, v, u]) => op === 'style' && k === STYLE_KEY.scaleY && v === 2 && u === UNIT_POINT));
+  assert.equal(
+    bn.log.some(([op, k]) => op === 'attr' && k === 'style'),
+    false,
+  );
+
+  // Updating to a repeated/reordered transform unsets direct STYLE_KEY transform slots and emits ordered CSS text
+  bn.log.length = 0;
+  applyUpdatedProps(
+    state,
+    bn,
+    handle,
+    'bake-container',
+    {
+      style: {
+        backgroundColor: 'maroon',
+        borderColor: 'aqua',
+        transform: transform().translate(10, 20).rotate(45).scale(2),
+      },
+    },
+    {
+      style: {
+        backgroundColor: 'maroon',
+        borderColor: 'aqua',
+        transform: transform().translate(10, 0).rotate(45).translate(10, 0),
+      },
+    },
+  );
+  assert.ok(bn.log.some(([op, k, _v, u]) => op === 'style' && k === STYLE_KEY.translateX && u === UNIT_UNSET));
+  assert.ok(bn.log.some(([op, k, _v, u]) => op === 'style' && k === STYLE_KEY.rotate && u === UNIT_UNSET));
+  assert.ok(bn.log.some(([op, k, _v, u]) => op === 'style' && k === STYLE_KEY.scaleX && u === UNIT_UNSET));
+  assert.ok(
+    bn.log.some(
+      ([op, k, v]) =>
+        op === 'attr' && k === 'style' && v === 'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);',
+    ),
+  );
 });

@@ -1,20 +1,27 @@
 /*
-This oracle owns packages/core/src/style.js. StyleSheet composition preserves the winning
-declarations, checked calls reject invalid input, and hostStyle must return the same units,
-edges and flex values on a fresh conversion and on a cached sheet.
+This oracle owns packages/core/src/style.js and packages/core/src/signal/style-transform.js.
+StyleSheet composition preserves the winning declarations, checked calls reject invalid input,
+hostStyle returns the same units, edges and flex values on a fresh conversion and on a cached
+sheet, and signal transform encoding preserves the W3C CSS Transforms matrix across canonical
+direct slots and ordered CSS fallback text.
 
 ```ts
-StyleSheet.flatten([{ flexGrow: 2 }, [false, { flex: 0 }]]) // ??{ flex: 0 }
-hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // ??left 0, right 3, top and bottom 5
-hostStyle(view, { flex: -1 }) // ??grow 0, shrink 1, basis 'auto' with the view defaults
-hostStyle(text, [title, { fontSize: 18 }]) // ??title with fontSize '1.125rem', even on a cache hit
-validateStyleProperty('width', '12px', 'View') // ??throws an error naming width
+StyleSheet.flatten([{ flexGrow: 2 }, [false, { flex: 0 }]]) // → { flex: 0 }
+hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → left 0, right 3, top and bottom 5
+hostStyle(view, { flex: -1 }) // → grow 0, shrink 1, basis 'auto' with the view defaults
+hostStyle(text, [title, { fontSize: 18 }]) // → title with fontSize '1.125rem', even on a cache hit
+validateStyleProperty('width', '12px', 'View') // → throws an error naming width
+encodePropsStyles({ style: { transform: transform().translate(10, 0).rotate(45).translate(10, 0) } })
+// → no direct transform keys; encodeExtraInlineCss emits ordered CSS text whose matrix matches Chromium within 0.001
 ```
 
 Why can a patch with just shadowOffset change an entire boxShadow? The sheet stores
 declarations, but the host sees resolved values. An offset must combine with the sheet's
 color and blur. Likewise a new flex shorthand starts a new set of longhands, whereas a
-new padding shorthand cannot displace a more specific edge.
+new padding shorthand cannot displace a more specific edge. And why cannot every transform
+list encode into separate translate/rotate/skew/scale keys? Core composes separate keys in
+one fixed order (`T * R * Skew * S`) with one value per axis, so repeating an axis or
+reordering operations changes the final matrix unless the ordered list falls back to CSS text.
 
 For every nested composition, the last declaration wins, ignoring falsy parts and
 discarding longhands older than the last finite flex (style.d.ts and style.test.ts).
@@ -28,22 +35,38 @@ For every checked declaration, only supported names, components and values pass,
 valid lengths remain dp except for font size and line height in sixteenths of a rem.
 For every shadow, native preserves its fields and web combines offset, blur and opacity
 into one visible shadow (style.test.ts and signal/signal.test.ts).
+For every transform list of up to 5 operations across Transform builder instances, RN
+transform arrays, and CSS transform strings, separate numeric STYLE_KEY entries are used
+only when the operations are strictly in core's canonical `T -> R -> Skew -> S` order with
+no repeated axis (and at most one skew), and otherwise ordered CSS text is emitted so the
+composed 2D matrix matches W3C CSS Transforms / Chromium within 0.001.
 
-The model searches declaration positions and paints edges from low to high priority.
-It generates legal values and their invalid neighbors by type, and constructs colors
-from channels so it never has to parse them. Cache histories compare two public paths
-because convert is private. A second cache implementation would share its failure modes.
-Drivers observe returns, identity where reuse matters, and rejection at each public boundary.
-The checks compare complete data, including absent fields and signed zero.
+The model searches declaration positions, paints edges from low to high priority, and
+evaluates transform chains by applying geometric point transforms right-to-left to the
+basis points (0, 0), (1, 0), and (0, 1). It generates legal values and their invalid
+neighbors by type, and constructs colors from channels so it never has to parse them.
+Cache histories compare two public paths because convert is private. Drivers observe
+returns, identity where reuse matters, rejection at each public boundary, and the 2D
+affine matrix core composes from the emitted direct keys or fallback CSS text.
 
-Limits are acyclic plain styles, bounded arrays, representative CSS tokens and the
-adapter's transform function vocabulary. CSS argument parsing, layout, rasterization
-and native drawing belong to the host. Native observations stop at the style overlay.
+Limits are acyclic plain styles, bounded arrays, representative CSS tokens, px/numeric
+translate offsets and bounded skew angles (away from ±90deg asymptotes) for layout-free
+matrix comparison. Layout, rasterization and native drawing belong to the host.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
 import { getStyleOverlay } from './direct-style.js';
+import {
+  STYLE_KEY,
+  UNIT_DEG,
+  UNIT_POINT,
+  UNIT_RAD,
+  encodeExtraInlineCss,
+  encodePropsStyles,
+  parseDim,
+} from './signal/style-keys.js';
+import { encodeTransformFallbackCss, parseScaleNum } from './signal/style-transform.js';
 
 import { transform } from './transform.js';
 
@@ -866,6 +889,1237 @@ oracleProperty({
     ...calibration('release filtering', 'transform instance', 'drops usable Transform instance', (v) => ({
       ...v,
       host: { width: (v.host as Style).width },
+    })),
+  ],
+});
+
+// ============================================================================
+// Signal transform encoding & W3C CSS Transforms matrix composition (up to 5 ops)
+// ============================================================================
+
+type BuilderOpSpec = { kind: 'translate' | 'scale' | 'rotate'; x: number; y: number; uniform: boolean };
+type RnOpKind =
+  | 'translateX'
+  | 'translateY'
+  | 'translateZ'
+  | 'scale'
+  | 'scaleX'
+  | 'scaleY'
+  | 'scaleZ'
+  | 'rotate'
+  | 'rotateZ'
+  | 'skewX'
+  | 'skewY';
+type RnOpSpec = { kind: RnOpKind; val: number; fmt: 0 | 1 | 2 | 3 };
+type CssOpKind =
+  | 'translate'
+  | 'translateX'
+  | 'translateY'
+  | 'translate3d'
+  | 'translateZ'
+  | 'scale'
+  | 'scaleX'
+  | 'scaleY'
+  | 'scale3d'
+  | 'scaleZ'
+  | 'rotate'
+  | 'rotateZ'
+  | 'skewX'
+  | 'skewY';
+type CssOpSpec = { kind: CssOpKind; x: number; y: number; z: number; oneArg: boolean; fmt: 0 | 1 | 2 | 3 };
+type TransformInvalidKind =
+  | 'none'
+  | 'empty'
+  | 'bad-fn'
+  | 'bad-arity'
+  | 'bad-scale'
+  | 'bad-dim'
+  | 'trailing-garbage'
+  | 'rn-invalid-items'
+  | 'builder-nonfinite'
+  | 'non-transform-val'
+  | 'unit-formatting'
+  | 'scale-num-edges';
+
+type TransformHistory =
+  | { form: 'builder'; ops: BuilderOpSpec[] }
+  | { form: 'rn'; ops: RnOpSpec[] }
+  | { form: 'css'; ops: CssOpSpec[] }
+  | { form: 'invalid'; kind: TransformInvalidKind };
+
+type Point = [number, number];
+type PtFn = (p: Point) => Point;
+
+const scaleFromInt = (n: number): number => (n === 0 ? 0.5 : n / 4);
+const skewDegFromInt = (n: number): number => Math.max(-35, Math.min(35, n));
+
+function evalPointFns(fns: PtFn[]): [number, number, number, number, number, number] {
+  const apply = (pt: Point): Point => {
+    let cur = pt;
+    for (let i = fns.length - 1; i >= 0; i--) cur = fns[i]!(cur);
+    return cur;
+  };
+  const o = apply([0, 0]);
+  const ex = apply([1, 0]);
+  const ey = apply([0, 1]);
+  return [ex[0] - o[0], ex[1] - o[1], ey[0] - o[0], ey[1] - o[1], o[0], o[1]];
+}
+
+const ptT =
+  (tx: number, ty: number): PtFn =>
+  ([x, y]) => [x + tx, y + ty];
+const ptS =
+  (sx: number, sy: number): PtFn =>
+  ([x, y]) => [sx * x, sy * y];
+const ptR = (rad: number): PtFn => {
+  const c = Math.cos(rad);
+  const s = Math.sin(rad);
+  return ([x, y]) => [x * c - y * s, x * s + y * c];
+};
+const ptSkX = (rad: number): PtFn => {
+  const t = Math.tan(rad);
+  return ([x, y]) => [x + y * t, y];
+};
+const ptSkY = (rad: number): PtFn => {
+  const t = Math.tan(rad);
+  return ([x, y]) => [x, y + x * t];
+};
+
+function formatAngle(deg: number, fmt: 0 | 1 | 2 | 3, allowNumber: boolean): string | number {
+  if (fmt === 0) return allowNumber ? deg : `${deg}deg`;
+  if (fmt === 1) return `${((deg * Math.PI) / 180).toFixed(6)}rad`;
+  if (fmt === 2) return `${(deg / 360).toFixed(6)}turn`;
+  return `${((deg * 10) / 9).toFixed(6)}grad`;
+}
+
+function formatScale(s: number, fmt: 0 | 1 | 2 | 3, allowNumber: boolean): string | number {
+  if (fmt === 1) return `${+(s * 100).toFixed(4)}%`;
+  return allowNumber && fmt === 0 ? s : String(s);
+}
+
+// Canonical bake-core Transform2D::compose order: Translate -> Rotate -> Skew (single) -> Scale, no repeats.
+const BIT_TX = 1;
+const BIT_TY = 2;
+const BIT_ROT = 4;
+const BIT_SKEW = 8;
+const BIT_SX = 16;
+const BIT_SY = 32;
+
+function classifyCanonical(steps: Array<{ stage: number; mask: number; pureZ?: boolean }>): 'none' | 'direct' | 'css' {
+  if (steps.length === 0) return 'none';
+  let stage = 0;
+  let seen = 0;
+  for (const st of steps) {
+    if (st.pureZ) continue;
+    if (st.stage < stage || (seen & st.mask) !== 0) return 'css';
+    stage = st.stage;
+    seen |= st.mask;
+  }
+  return 'direct';
+}
+
+function modelTransform(h: TransformHistory): {
+  mode: 'none' | 'direct' | 'css';
+  hasTransform: boolean;
+  bothEmitted: boolean;
+  unitsValid: boolean;
+  fallbackIsString: boolean;
+  pureZSentinel: 'none' | 'tx' | 'sx';
+  matrix: [number, number, number, number, number, number];
+  extraChecks?: boolean;
+} {
+  if (h.form === 'invalid') {
+    const needsExtra =
+      h.kind === 'scale-num-edges' ||
+      h.kind === 'unit-formatting' ||
+      h.kind === 'bad-arity' ||
+      h.kind === 'bad-dim' ||
+      h.kind === 'bad-scale' ||
+      h.kind === 'builder-nonfinite' ||
+      h.kind === 'non-transform-val';
+    return {
+      mode: 'none',
+      hasTransform: false,
+      bothEmitted: false,
+      unitsValid: true,
+      fallbackIsString: true,
+      pureZSentinel: 'none',
+      matrix: [1, 0, 0, 1, 0, 0],
+      ...(needsExtra ? { extraChecks: true } : {}),
+    };
+  }
+  const fns: PtFn[] = [];
+  const steps: Array<{ stage: number; mask: number; pureZ?: boolean }> = [];
+  if (h.form === 'builder') {
+    for (const op of h.ops) {
+      if (op.kind === 'translate') {
+        fns.push(ptT(op.x, op.y));
+        steps.push({ stage: 0, mask: BIT_TX | BIT_TY });
+      } else if (op.kind === 'rotate') {
+        fns.push(ptR((op.x * Math.PI) / 180));
+        steps.push({ stage: 1, mask: BIT_ROT });
+      } else {
+        const sx = scaleFromInt(op.x);
+        const sy = op.uniform ? sx : scaleFromInt(op.y);
+        fns.push(ptS(sx, sy));
+        steps.push({ stage: 3, mask: BIT_SX | BIT_SY });
+      }
+    }
+  } else if (h.form === 'rn') {
+    for (const op of h.ops) {
+      switch (op.kind) {
+        case 'translateX':
+          fns.push(ptT(op.val, 0));
+          steps.push({ stage: 0, mask: BIT_TX });
+          break;
+        case 'translateY':
+          fns.push(ptT(0, op.val));
+          steps.push({ stage: 0, mask: BIT_TY });
+          break;
+        case 'translateZ':
+          steps.push({ stage: 0, mask: 0, pureZ: true });
+          break;
+        case 'rotate':
+        case 'rotateZ':
+          fns.push(ptR((op.val * Math.PI) / 180));
+          steps.push({ stage: 1, mask: BIT_ROT });
+          break;
+        case 'skewX':
+          fns.push(ptSkX((skewDegFromInt(op.val) * Math.PI) / 180));
+          steps.push({ stage: 2, mask: BIT_SKEW });
+          break;
+        case 'skewY':
+          fns.push(ptSkY((skewDegFromInt(op.val) * Math.PI) / 180));
+          steps.push({ stage: 2, mask: BIT_SKEW });
+          break;
+        case 'scale': {
+          const s = scaleFromInt(op.val);
+          fns.push(ptS(s, s));
+          steps.push({ stage: 3, mask: BIT_SX | BIT_SY });
+          break;
+        }
+        case 'scaleX':
+          fns.push(ptS(scaleFromInt(op.val), 1));
+          steps.push({ stage: 3, mask: BIT_SX });
+          break;
+        case 'scaleY':
+          fns.push(ptS(1, scaleFromInt(op.val)));
+          steps.push({ stage: 3, mask: BIT_SY });
+          break;
+        case 'scaleZ':
+          steps.push({ stage: 3, mask: 0, pureZ: true });
+          break;
+      }
+    }
+  } else {
+    for (const op of h.ops) {
+      switch (op.kind) {
+        case 'translate': {
+          const ty = op.oneArg ? 0 : op.y;
+          fns.push(ptT(op.x, ty));
+          steps.push({ stage: 0, mask: BIT_TX | BIT_TY });
+          break;
+        }
+        case 'translate3d':
+          fns.push(ptT(op.x, op.y));
+          steps.push({ stage: 0, mask: BIT_TX | BIT_TY });
+          break;
+        case 'translateX':
+          fns.push(ptT(op.x, 0));
+          steps.push({ stage: 0, mask: BIT_TX });
+          break;
+        case 'translateY':
+          fns.push(ptT(0, op.x));
+          steps.push({ stage: 0, mask: BIT_TY });
+          break;
+        case 'translateZ':
+          steps.push({ stage: 0, mask: 0, pureZ: true });
+          break;
+        case 'rotate':
+        case 'rotateZ':
+          fns.push(ptR((op.x * Math.PI) / 180));
+          steps.push({ stage: 1, mask: BIT_ROT });
+          break;
+        case 'skewX':
+          fns.push(ptSkX((skewDegFromInt(op.x) * Math.PI) / 180));
+          steps.push({ stage: 2, mask: BIT_SKEW });
+          break;
+        case 'skewY':
+          fns.push(ptSkY((skewDegFromInt(op.x) * Math.PI) / 180));
+          steps.push({ stage: 2, mask: BIT_SKEW });
+          break;
+        case 'scale': {
+          const sx = scaleFromInt(op.x);
+          const sy = op.oneArg ? sx : scaleFromInt(op.y);
+          fns.push(ptS(sx, sy));
+          steps.push({ stage: 3, mask: BIT_SX | BIT_SY });
+          break;
+        }
+        case 'scale3d':
+          fns.push(ptS(scaleFromInt(op.x), scaleFromInt(op.y)));
+          steps.push({ stage: 3, mask: BIT_SX | BIT_SY });
+          break;
+        case 'scaleX':
+          fns.push(ptS(scaleFromInt(op.x), 1));
+          steps.push({ stage: 3, mask: BIT_SX });
+          break;
+        case 'scaleY':
+          fns.push(ptS(1, scaleFromInt(op.x)));
+          steps.push({ stage: 3, mask: BIT_SY });
+          break;
+        case 'scaleZ':
+          steps.push({ stage: 3, mask: 0, pureZ: true });
+          break;
+      }
+    }
+  }
+  const mode = classifyCanonical(steps);
+  const onlyPureZ = steps.length > 0 && steps.every((s) => s.pureZ);
+  let pureZSentinel: 'none' | 'tx' | 'sx' = 'none';
+  if (onlyPureZ && h.form !== 'builder') {
+    const first = h.ops[0]!.kind;
+    pureZSentinel = first === 'translateZ' ? 'tx' : 'sx';
+  }
+  return {
+    mode,
+    hasTransform: steps.length > 0,
+    bothEmitted: false,
+    unitsValid: true,
+    fallbackIsString: true,
+    pureZSentinel,
+    matrix: evalPointFns(fns),
+  };
+}
+
+function materializeTransformInput(h: TransformHistory): unknown {
+  if (h.form === 'invalid') {
+    switch (h.kind) {
+      case 'none':
+        return 'none';
+      case 'empty':
+        return '   ';
+      case 'bad-fn':
+        return 'translate(10px, 0) perspective(500px)';
+      case 'bad-arity':
+        return 'scale(1, 2, 3)';
+      case 'bad-scale':
+        return 'scale3d(1, 1, bogus)';
+      case 'bad-dim':
+        return 'translate3d(0, 0, auto)';
+      case 'trailing-garbage':
+        return 'translate(10px, 0) garbage';
+      case 'rn-invalid-items':
+        return [
+          null,
+          42,
+          { unknownKey: 5 },
+          { translateX: undefined },
+          { translateX: 'auto' },
+          { translateY: Number.NaN },
+          { translateZ: 'bogus' },
+          { scale: '' },
+          { scaleX: 'bad' },
+          { scaleY: 'Infinity' },
+          { scaleZ: 'NaN' },
+          { rotate: '' },
+          { skewX: 'deg' },
+          { skewY: null },
+        ];
+      case 'builder-nonfinite':
+        return transform().translate(Number.NaN, Number.POSITIVE_INFINITY);
+      case 'non-transform-val':
+        return 42;
+      case 'unit-formatting':
+        return null;
+      case 'scale-num-edges':
+        return null;
+    }
+  }
+  if (h.form === 'builder') {
+    const t = transform();
+    for (const op of h.ops) {
+      if (op.kind === 'translate') t.translate(op.x, op.y);
+      else if (op.kind === 'rotate') t.rotate(op.x);
+      else {
+        const sx = scaleFromInt(op.x);
+        if (op.uniform) t.scale(sx);
+        else t.scale(sx, scaleFromInt(op.y));
+      }
+    }
+    return t;
+  }
+  if (h.form === 'rn') {
+    return h.ops.map((op) => {
+      switch (op.kind) {
+        case 'translateX':
+          return { translateX: op.fmt === 1 ? `${op.val}px` : op.val };
+        case 'translateY':
+          return { translateY: op.fmt === 1 ? `${op.val}px` : op.val };
+        case 'translateZ':
+          return { translateZ: op.fmt === 1 ? `${op.val}px` : op.val };
+        case 'rotate':
+          return { rotate: formatAngle(op.val, op.fmt, true) };
+        case 'rotateZ':
+          return { rotateZ: formatAngle(op.val, op.fmt, true) };
+        case 'skewX':
+          return { skewX: formatAngle(skewDegFromInt(op.val), op.fmt, true) };
+        case 'skewY':
+          return { skewY: formatAngle(skewDegFromInt(op.val), op.fmt, true) };
+        case 'scale':
+          return { scale: formatScale(scaleFromInt(op.val), op.fmt, true) };
+        case 'scaleX':
+          return { scaleX: formatScale(scaleFromInt(op.val), op.fmt, true) };
+        case 'scaleY':
+          return { scaleY: formatScale(scaleFromInt(op.val), op.fmt, true) };
+        case 'scaleZ':
+          return { scaleZ: formatScale(scaleFromInt(op.val), op.fmt, true) };
+      }
+    });
+  }
+  return h.ops
+    .map((op) => {
+      switch (op.kind) {
+        case 'translate':
+          return op.oneArg ? `translate(${op.x}px)` : `translate(${op.x}px, ${op.y}px)`;
+        case 'translate3d':
+          return `translate3d(${op.x}px, ${op.y}px, ${op.z}px)`;
+        case 'translateX':
+          return `translateX(${op.x}px)`;
+        case 'translateY':
+          return `translateY(${op.x}px)`;
+        case 'translateZ':
+          return `translateZ(${op.z}px)`;
+        case 'rotate':
+          return `rotate(${formatAngle(op.x, op.fmt, false)})`;
+        case 'rotateZ':
+          return `rotateZ(${formatAngle(op.x, op.fmt, false)})`;
+        case 'skewX':
+          return `skewX(${formatAngle(skewDegFromInt(op.x), op.fmt, false)})`;
+        case 'skewY':
+          return `skewY(${formatAngle(skewDegFromInt(op.x), op.fmt, false)})`;
+        case 'scale': {
+          const sx = formatScale(scaleFromInt(op.x), op.fmt, false);
+          return op.oneArg ? `scale(${sx})` : `scale(${sx}, ${formatScale(scaleFromInt(op.y), op.fmt, false)})`;
+        }
+        case 'scale3d':
+          return `scale3d(${formatScale(scaleFromInt(op.x), op.fmt, false)}, ${formatScale(scaleFromInt(op.y), op.fmt, false)}, ${formatScale(scaleFromInt(op.z), op.fmt, false)})`;
+        case 'scaleX':
+          return `scaleX(${formatScale(scaleFromInt(op.x), op.fmt, false)})`;
+        case 'scaleY':
+          return `scaleY(${formatScale(scaleFromInt(op.x), op.fmt, false)})`;
+        case 'scaleZ':
+          return `scaleZ(${formatScale(scaleFromInt(op.z), op.fmt, false)})`;
+      }
+    })
+    .join(' ');
+}
+
+// Mirrors bake-core Transform2D::compose (native/rust/crates/bake-core/src/transform.rs:106-131).
+function bakeCoreDirectMatrix(
+  map: Map<number, { value: number; unit: number }>,
+): [number, number, number, number, number, number] {
+  const tx = map.get(STYLE_KEY.translateX)?.value ?? 0;
+  const ty = map.get(STYLE_KEY.translateY)?.value ?? 0;
+  const sx = map.get(STYLE_KEY.scaleX)?.value ?? 1;
+  const sy = map.get(STYLE_KEY.scaleY)?.value ?? 1;
+  const radOf = (key: number) => {
+    const e = map.get(key);
+    if (!e) return 0;
+    return e.unit === UNIT_RAD ? e.value : (e.value * Math.PI) / 180;
+  };
+  const rot = radOf(STYLE_KEY.rotate);
+  const skx = radOf(STYLE_KEY.skewX);
+  const sky = radOf(STYLE_KEY.skewY);
+  const cos = Math.cos(rot);
+  const sin = Math.sin(rot);
+  const tanX = Math.tan(skx);
+  const tanY = Math.tan(sky);
+  return [
+    Math.fround((cos - sin * tanY) * sx),
+    Math.fround((sin + cos * tanY) * sx),
+    Math.fround((cos * tanX - sin) * sy),
+    Math.fround((sin * tanX + cos) * sy),
+    Math.fround(tx),
+    Math.fround(ty),
+  ];
+}
+
+// Evaluates CSS `transform:<value>;` text strictly per W3C CSS Transforms Level 1.
+function evaluateCssTransformText(cssText: string): [number, number, number, number, number, number] | null {
+  const matchDecl = /(?:^|;)transform:([^;]+);/.exec(cssText);
+  if (!matchDecl) return null;
+  const raw = matchDecl[1]!.trim();
+  const re = /\s*([a-zA-Z0-9]+)\(([^()]*)\)/y;
+  let pos = 0;
+  let m: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+  const mul = (a2: number, b2: number, c2: number, d2: number, e2: number, f2: number) => {
+    const [a1, b1, c1, d1, e1, f1] = m;
+    m = [
+      a1 * a2 + c1 * b2,
+      b1 * a2 + d1 * b2,
+      a1 * c2 + c1 * d2,
+      b1 * c2 + d1 * d2,
+      a1 * e2 + c1 * f2 + e1,
+      b1 * e2 + d1 * f2 + f1,
+    ];
+  };
+  const px = (s: string): number | null => {
+    const t = s.toLowerCase();
+    if (t.endsWith('px')) {
+      const n = Number(t.slice(0, -2));
+      return Number.isFinite(n) ? n : null;
+    }
+    return t === '0' ? 0 : null;
+  };
+  const num = (s: string): number | null => {
+    if (s.endsWith('%')) {
+      const n = Number(s.slice(0, -1));
+      return Number.isFinite(n) ? n / 100 : null;
+    }
+    const n = Number(s);
+    return s !== '' && Number.isFinite(n) ? n : null;
+  };
+  const rad = (s: string): number | null => {
+    const t = s.toLowerCase();
+    if (t.endsWith('grad')) return (Number(t.slice(0, -4)) * Math.PI) / 200;
+    if (t.endsWith('turn')) return Number(t.slice(0, -4)) * Math.PI * 2;
+    if (t.endsWith('rad')) return Number(t.slice(0, -3));
+    if (t.endsWith('deg')) return (Number(t.slice(0, -3)) * Math.PI) / 180;
+    return t === '0' ? 0 : null;
+  };
+  while (pos < raw.length) {
+    re.lastIndex = pos;
+    const hit = re.exec(raw);
+    if (!hit) return null;
+    pos = re.lastIndex;
+    const fn = hit[1]!.toLowerCase();
+    const args = hit[2]!.split(',').map((s) => s.trim());
+    if (fn === 'translate' || fn === 'translate3d') {
+      const tx = px(args[0]!);
+      const ty = args.length >= 2 ? px(args[1]!) : 0;
+      if (tx === null || ty === null) return null;
+      mul(1, 0, 0, 1, tx, ty);
+    } else if (fn === 'translatex') {
+      const tx = px(args[0]!);
+      if (tx === null) return null;
+      mul(1, 0, 0, 1, tx, 0);
+    } else if (fn === 'translatey') {
+      const ty = px(args[0]!);
+      if (ty === null) return null;
+      mul(1, 0, 0, 1, 0, ty);
+    } else if (fn === 'translatez') {
+      if (px(args[0]!) === null) return null;
+    } else if (fn === 'scale' || fn === 'scale3d') {
+      const sx = num(args[0]!);
+      const sy = args.length >= 2 ? num(args[1]!) : sx;
+      if (sx === null || sy === null) return null;
+      mul(sx, 0, 0, sy, 0, 0);
+    } else if (fn === 'scalex') {
+      const sx = num(args[0]!);
+      if (sx === null) return null;
+      mul(sx, 0, 0, 1, 0, 0);
+    } else if (fn === 'scaley') {
+      const sy = num(args[0]!);
+      if (sy === null) return null;
+      mul(1, 0, 0, sy, 0, 0);
+    } else if (fn === 'scalez') {
+      if (num(args[0]!) === null) return null;
+    } else if (fn === 'rotate' || fn === 'rotatez') {
+      const r = rad(args[0]!);
+      if (r === null || !Number.isFinite(r)) return null;
+      mul(Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0);
+    } else if (fn === 'skewx') {
+      const r = rad(args[0]!);
+      if (r === null || !Number.isFinite(r)) return null;
+      mul(1, 0, Math.tan(r), 1, 0, 0);
+    } else if (fn === 'skewy') {
+      const r = rad(args[0]!);
+      if (r === null || !Number.isFinite(r)) return null;
+      mul(1, Math.tan(r), 0, 1, 0, 0);
+    } else {
+      return null;
+    }
+  }
+  return m;
+}
+
+const builderOpArb: fc.Arbitrary<BuilderOpSpec> = fc.record({
+  kind: fc.constantFrom<'translate' | 'scale' | 'rotate'>('translate', 'scale', 'rotate'),
+  x: fc.integer({ min: -30, max: 30 }),
+  y: fc.integer({ min: -30, max: 30 }),
+  uniform: fc.boolean(),
+});
+
+const rnOpArb: fc.Arbitrary<RnOpSpec> = fc.record({
+  kind: fc.constantFrom<RnOpKind>(
+    'translateX',
+    'translateY',
+    'translateZ',
+    'scale',
+    'scaleX',
+    'scaleY',
+    'scaleZ',
+    'rotate',
+    'rotateZ',
+    'skewX',
+    'skewY',
+  ),
+  val: fc.integer({ min: -30, max: 30 }),
+  fmt: fc.constantFrom<0 | 1 | 2 | 3>(0, 1, 2, 3),
+});
+
+const cssOpArb: fc.Arbitrary<CssOpSpec> = fc.record({
+  kind: fc.constantFrom<CssOpKind>(
+    'translate',
+    'translateX',
+    'translateY',
+    'translate3d',
+    'translateZ',
+    'scale',
+    'scaleX',
+    'scaleY',
+    'scale3d',
+    'scaleZ',
+    'rotate',
+    'rotateZ',
+    'skewX',
+    'skewY',
+  ),
+  x: fc.integer({ min: -30, max: 30 }),
+  y: fc.integer({ min: -30, max: 30 }),
+  z: fc.integer({ min: -10, max: 10 }),
+  oneArg: fc.boolean(),
+  fmt: fc.constantFrom<0 | 1 | 2 | 3>(0, 1, 2, 3),
+});
+
+const transformHistoryArb: fc.Arbitrary<TransformHistory> = fc.oneof(
+  fc.record({ form: fc.constant<'builder'>('builder'), ops: fc.array(builderOpArb, { minLength: 0, maxLength: 5 }) }),
+  fc.record({ form: fc.constant<'rn'>('rn'), ops: fc.array(rnOpArb, { minLength: 0, maxLength: 5 }) }),
+  fc.record({ form: fc.constant<'css'>('css'), ops: fc.array(cssOpArb, { minLength: 0, maxLength: 5 }) }),
+  fc.record({
+    form: fc.constant<'invalid'>('invalid'),
+    kind: fc.constantFrom<TransformInvalidKind>(
+      'none',
+      'empty',
+      'bad-fn',
+      'bad-arity',
+      'bad-scale',
+      'bad-dim',
+      'trailing-garbage',
+      'rn-invalid-items',
+      'builder-nonfinite',
+      'non-transform-val',
+      'unit-formatting',
+      'scale-num-edges',
+    ),
+  }),
+);
+
+const transformStates = [
+  'builder-pure-translate',
+  'builder-canonical',
+  'builder-repeated',
+  'builder-reordered',
+  'builder-five-ops',
+  'rn-canonical',
+  'rn-repeated',
+  'rn-reordered',
+  'rn-skew-both',
+  'rn-pure-z',
+  'rn-pure-sz',
+  'rn-noncanon-z',
+  'css-canonical',
+  'css-repeated',
+  'css-reordered',
+  'css-pure-z',
+  'css-pure-sz',
+  'invalid-input',
+];
+
+const TRANSFORM_STYLE_KEYS = [
+  STYLE_KEY.translateX,
+  STYLE_KEY.translateY,
+  STYLE_KEY.scaleX,
+  STYLE_KEY.scaleY,
+  STYLE_KEY.rotate,
+  STYLE_KEY.skewX,
+  STYLE_KEY.skewY,
+];
+
+function checkTransformEntryUnits(map: Map<number, { value: number; unit: number }>): boolean {
+  for (const k of [STYLE_KEY.translateX, STYLE_KEY.translateY, STYLE_KEY.scaleX, STYLE_KEY.scaleY]) {
+    const e = map.get(k);
+    if (e && (typeof e.value !== 'number' || !Number.isFinite(e.value) || e.unit !== UNIT_POINT)) return false;
+  }
+  for (const k of [STYLE_KEY.rotate, STYLE_KEY.skewX, STYLE_KEY.skewY]) {
+    const e = map.get(k);
+    if (
+      e &&
+      (typeof e.value !== 'number' || !Number.isFinite(e.value) || (e.unit !== UNIT_DEG && e.unit !== UNIT_RAD))
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const TRANSFORM_FALLBACK_DEPS = {
+  styleKey: STYLE_KEY,
+  parseDim,
+  parseAngle: (v: unknown) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? { value: v, unit: UNIT_DEG } : null;
+    if (typeof v === 'string') {
+      const s = v.trim().toLowerCase();
+      if (!s) return null;
+      if (s.endsWith('grad')) return { value: Number(s.slice(0, -4)) * 0.9, unit: UNIT_DEG };
+      if (s.endsWith('rad')) return { value: Number(s.slice(0, -3)), unit: UNIT_RAD };
+      if (s.endsWith('deg')) return { value: Number(s.slice(0, -3)), unit: UNIT_DEG };
+      if (s.endsWith('turn')) return { value: Number(s.slice(0, -4)) * 360, unit: UNIT_DEG };
+      const n = Number(s);
+      return Number.isFinite(n) ? { value: n, unit: UNIT_DEG } : null;
+    }
+    return null;
+  },
+  unitPoint: UNIT_POINT,
+  unitDeg: UNIT_DEG,
+};
+
+oracleProperty({
+  id: 'style-transform-matrix',
+  owns: ['packages/core/src/signal/style-transform.js'],
+  work: { ratio: 1 },
+  law: {
+    statement:
+      'For every transform list of up to 5 operations across Transform builders, RN arrays, and CSS strings, direct numeric STYLE_KEY entries are emitted only when operations are strictly in core canonical T -> R -> Skew -> S order with no repeated axis, and otherwise ordered CSS text is emitted so the resulting 2D matrix matches W3C CSS Transforms / Chromium within 0.001.',
+    authority:
+      'W3C CSS Transforms Level 1 §6 & §10, native/rust/crates/bake-core/src/transform.rs (Transform2D::compose), PR #419 audit requirement',
+    limits:
+      'Px/dp translate offsets, finite scale factors, and skew angles within ±35deg for layout-free matrix comparison.',
+  },
+  histories: {
+    ...campaign,
+    arbitrary: transformHistoryArb,
+    states: transformStates,
+    constructed: [
+      {
+        name: 'builder-pure-translate',
+        enters: ['builder-pure-translate'],
+        build: (): TransformHistory => ({
+          form: 'builder',
+          ops: [{ kind: 'translate', x: 12, y: -8, uniform: true }],
+        }),
+      },
+      {
+        name: 'builder-canonical',
+        enters: ['builder-canonical'],
+        build: (): TransformHistory => ({
+          form: 'builder',
+          ops: [
+            { kind: 'translate', x: 10, y: -4, uniform: true },
+            { kind: 'rotate', x: 30, y: 0, uniform: true },
+            { kind: 'scale', x: 6, y: 8, uniform: false },
+          ],
+        }),
+      },
+      {
+        name: 'builder-repeated',
+        enters: ['builder-repeated'],
+        build: (): TransformHistory => ({
+          form: 'builder',
+          ops: [
+            { kind: 'translate', x: 10, y: 0, uniform: true },
+            { kind: 'rotate', x: 30, y: 0, uniform: true },
+            { kind: 'translate', x: 10, y: 0, uniform: true },
+          ],
+        }),
+      },
+      {
+        name: 'builder-reordered',
+        enters: ['builder-reordered'],
+        build: (): TransformHistory => ({
+          form: 'builder',
+          ops: [
+            { kind: 'scale', x: 8, y: 8, uniform: true },
+            { kind: 'translate', x: 10, y: 0, uniform: true },
+          ],
+        }),
+      },
+      {
+        name: 'builder-five-ops',
+        enters: ['builder-five-ops'],
+        build: (): TransformHistory => ({
+          form: 'builder',
+          ops: [
+            { kind: 'translate', x: 8, y: -4, uniform: true },
+            { kind: 'rotate', x: 25, y: 0, uniform: true },
+            { kind: 'scale', x: 6, y: 4, uniform: false },
+            { kind: 'translate', x: -5, y: 12, uniform: true },
+            { kind: 'rotate', x: -15, y: 0, uniform: true },
+          ],
+        }),
+      },
+      {
+        name: 'rn-canonical',
+        enters: ['rn-canonical'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'translateY', val: 6, fmt: 0 },
+            { kind: 'translateX', val: 10, fmt: 1 },
+            { kind: 'rotate', val: 25, fmt: 0 },
+            { kind: 'skewX', val: 15, fmt: 1 },
+            { kind: 'scale', val: 6, fmt: 1 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-repeated',
+        enters: ['rn-repeated'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'translateX', val: 10, fmt: 0 },
+            { kind: 'rotate', val: 30, fmt: 0 },
+            { kind: 'translateX', val: 10, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-reordered',
+        enters: ['rn-reordered'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'scale', val: 8, fmt: 0 },
+            { kind: 'translateX', val: 10, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-skew-both',
+        enters: ['rn-skew-both'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'skewX', val: 15, fmt: 0 },
+            { kind: 'skewY', val: 20, fmt: 2 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-pure-z',
+        enters: ['rn-pure-z'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'translateZ', val: 0, fmt: 0 },
+            { kind: 'scaleZ', val: 4, fmt: 1 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-pure-sz',
+        enters: ['rn-pure-sz'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'scaleZ', val: 4, fmt: 1 },
+            { kind: 'translateZ', val: 5, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'rn-noncanon-z',
+        enters: ['rn-noncanon-z'],
+        build: (): TransformHistory => ({
+          form: 'rn',
+          ops: [
+            { kind: 'scaleY', val: 8, fmt: 0 },
+            { kind: 'scaleX', val: 4, fmt: 0 },
+            { kind: 'translateZ', val: 2, fmt: 0 },
+            { kind: 'scaleZ', val: 4, fmt: 0 },
+            { kind: 'translateY', val: 5, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'css-canonical',
+        enters: ['css-canonical'],
+        build: (): TransformHistory => ({
+          form: 'css',
+          ops: [
+            { kind: 'translate3d', x: 10, y: -5, z: 2, oneArg: false, fmt: 0 },
+            { kind: 'rotateZ', x: 20, y: 0, z: 0, oneArg: true, fmt: 3 },
+            { kind: 'skewY', x: 12, y: 0, z: 0, oneArg: true, fmt: 0 },
+            { kind: 'scale3d', x: 8, y: 6, z: 4, oneArg: false, fmt: 1 },
+          ],
+        }),
+      },
+      {
+        name: 'css-repeated',
+        enters: ['css-repeated'],
+        build: (): TransformHistory => ({
+          form: 'css',
+          ops: [
+            { kind: 'translate', x: 10, y: 0, z: 0, oneArg: false, fmt: 0 },
+            { kind: 'rotate', x: 30, y: 0, z: 0, oneArg: true, fmt: 0 },
+            { kind: 'translate', x: 10, y: 0, z: 0, oneArg: true, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'css-reordered',
+        enters: ['css-reordered'],
+        build: (): TransformHistory => ({
+          form: 'css',
+          ops: [
+            { kind: 'scale', x: 8, y: 4, z: 0, oneArg: false, fmt: 0 },
+            { kind: 'translate', x: 10, y: 5, z: 0, oneArg: false, fmt: 0 },
+          ],
+        }),
+      },
+      {
+        name: 'css-pure-z',
+        enters: ['css-pure-z'],
+        build: (): TransformHistory => ({
+          form: 'css',
+          ops: [{ kind: 'translateZ', x: 0, y: 0, z: 5, oneArg: true, fmt: 0 }],
+        }),
+      },
+      {
+        name: 'css-pure-sz',
+        enters: ['css-pure-sz'],
+        build: (): TransformHistory => ({
+          form: 'css',
+          ops: [{ kind: 'scaleZ', x: 0, y: 0, z: 4, oneArg: true, fmt: 0 }],
+        }),
+      },
+      {
+        name: 'invalid-input',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'scale-num-edges' }),
+      },
+      {
+        name: 'invalid-units',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'unit-formatting' }),
+      },
+      {
+        name: 'invalid-arity',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'bad-arity' }),
+      },
+      {
+        name: 'invalid-dim',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'bad-dim' }),
+      },
+      {
+        name: 'invalid-scale',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'bad-scale' }),
+      },
+      {
+        name: 'invalid-builder',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'builder-nonfinite' }),
+      },
+      {
+        name: 'invalid-rn',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'rn-invalid-items' }),
+      },
+      {
+        name: 'invalid-non-transform',
+        enters: ['invalid-input'],
+        build: (): TransformHistory => ({ form: 'invalid', kind: 'non-transform-val' }),
+      },
+    ],
+  },
+  reached(h) {
+    if (h.form === 'invalid') return ['invalid-input'];
+    const m = modelTransform(h);
+    const out: string[] = [];
+    if (h.form === 'builder') {
+      if (h.ops.length === 1 && h.ops[0]!.kind === 'translate') out.push('builder-pure-translate');
+      else if (m.mode === 'direct') out.push('builder-canonical');
+      else if (m.mode === 'css') {
+        const kinds = h.ops.map((o) => o.kind);
+        if (new Set(kinds).size < kinds.length) out.push('builder-repeated');
+        else out.push('builder-reordered');
+      }
+      if (h.ops.length === 5) out.push('builder-five-ops');
+    } else if (h.form === 'rn') {
+      if (h.ops.length > 0 && h.ops.every((o) => o.kind === 'translateZ' || o.kind === 'scaleZ')) {
+        out.push(h.ops[0]!.kind === 'translateZ' ? 'rn-pure-z' : 'rn-pure-sz');
+      } else if (m.mode === 'direct') {
+        out.push('rn-canonical');
+      } else if (m.mode === 'css') {
+        if (h.ops.some((o) => o.kind === 'skewX') && h.ops.some((o) => o.kind === 'skewY')) out.push('rn-skew-both');
+        if (h.ops.some((o) => o.kind === 'translateZ') && h.ops.some((o) => o.kind === 'scaleZ')) {
+          out.push('rn-noncanon-z');
+        }
+        const kinds = h.ops.map((o) => o.kind);
+        if (new Set(kinds).size < kinds.length) out.push('rn-repeated');
+        else out.push('rn-reordered');
+      }
+    } else {
+      if (h.ops.length > 0 && h.ops.every((o) => o.kind === 'translateZ' || o.kind === 'scaleZ')) {
+        out.push(h.ops[0]!.kind === 'translateZ' ? 'css-pure-z' : 'css-pure-sz');
+      } else if (m.mode === 'direct') {
+        out.push('css-canonical');
+      } else if (m.mode === 'css') {
+        const kinds = h.ops.map((o) => o.kind);
+        if (new Set(kinds).size < kinds.length) out.push('css-repeated');
+        else out.push('css-reordered');
+      }
+    }
+    return out;
+  },
+  model: modelTransform,
+  driver(h, observe) {
+    observe(
+      'return',
+      capture(() => {
+        const checkFallbackIsEmpty = (t: unknown) =>
+          encodePropsStyles({ style: { transform: t } }).size === 0 &&
+          encodeTransformFallbackCss(t, TRANSFORM_FALLBACK_DEPS) === '';
+        if (h.form === 'invalid' && h.kind === 'scale-num-edges') {
+          const extraChecks =
+            parseScaleNum(2) === 2 &&
+            parseScaleNum('1.5') === 1.5 &&
+            parseScaleNum('100%') === 1 &&
+            parseScaleNum(' 25% ') === 0.25 &&
+            parseScaleNum('') === null &&
+            parseScaleNum('   ') === null &&
+            parseScaleNum('%') === null &&
+            parseScaleNum(' % ') === null &&
+            parseScaleNum('bogus') === null &&
+            parseScaleNum('Infinity') === null &&
+            parseScaleNum(Number.NaN) === null &&
+            parseScaleNum(Number.POSITIVE_INFINITY) === null &&
+            parseScaleNum(null) === null &&
+            parseScaleNum({}) === null;
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks,
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'unit-formatting') {
+          const nonPxCss = encodeTransformFallbackCss(
+            'scale(2) translate(50%, 10vw) translateX(2vh) translateY(3em) translateZ(1.5rem) scaleZ(2)',
+            TRANSFORM_FALLBACK_DEPS,
+          );
+          const rnUnits = encodeTransformFallbackCss(
+            [{ scale: 2 }, { translateX: '25%' }, { translateY: '2rem' }, { translateZ: '4px' }, { scaleZ: 3 }],
+            TRANSFORM_FALLBACK_DEPS,
+          );
+          const extraChecks =
+            nonPxCss === 'scale(2) translate(50%, 10vw) translateX(2vh) translateY(3em) translateZ(1.5rem) scaleZ(2)' &&
+            rnUnits === 'scale(2) translateX(25%) translateY(2rem) translateZ(4px) scaleZ(3)';
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks,
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'bad-arity') {
+          const cases = [
+            'translate()',
+            'translate(1px, 2px, 3px)',
+            'translate3d(1px, 2px)',
+            'translateX(1px, 2px)',
+            'translateY(1px, 2px)',
+            'translateZ(1px, 2px)',
+            'scale()',
+            'scale(1, 2, 3)',
+            'scale3d(1, 1)',
+            'scaleX(1, 2)',
+            'scaleY(1, 2)',
+            'scaleZ(1, 2)',
+            'rotate(1deg, 2deg)',
+            'skewX(1deg, 2deg)',
+            'skewY(1deg, 2deg)',
+          ];
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks: cases.every(checkFallbackIsEmpty),
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'bad-dim') {
+          const cases = [
+            'translate(auto, 0)',
+            'translate(0, auto)',
+            'translate3d(auto, 0, 0)',
+            'translate3d(0, auto, 0)',
+            'translate3d(0, 0, auto)',
+            'translateX(bogus)',
+            'translateY(auto)',
+            'translateZ(auto)',
+            'rotate(bogus)',
+            'skewX(bogus)',
+            'skewY(bogus)',
+          ];
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks: cases.every(checkFallbackIsEmpty),
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'bad-scale') {
+          const cases = [
+            'scale(bogus)',
+            'scale(1, bogus)',
+            'scale3d(bogus, 1, 1)',
+            'scale3d(1, bogus, 1)',
+            'scale3d(1, 1, bogus)',
+            'scaleX(bogus)',
+            'scaleY(bogus)',
+            'scaleZ(bogus)',
+          ];
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks: cases.every(checkFallbackIsEmpty),
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'builder-nonfinite') {
+          const cases = [
+            transform().translate(Number.NaN, 0),
+            transform().translate(0, Number.POSITIVE_INFINITY),
+            transform().translate(Number.NaN, 0).rotate(Number.NaN),
+            transform().translate(10, Number.NaN).scale(Number.POSITIVE_INFINITY, 1),
+            { $$bakeTransform: [99, 1, 2] },
+          ];
+          const extraChecks =
+            cases.every(checkFallbackIsEmpty) &&
+            encodePropsStyles({ style: { transform: transform().translate(10, Number.NaN).scale(2) } }).get(
+              STYLE_KEY.scaleX,
+            )?.value === 2 &&
+            encodePropsStyles({ style: { transform: { $$bakeTransform: [99, 1, 2, 1, 5, 6] } } }).get(
+              STYLE_KEY.translateX,
+            )?.value === 5;
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks,
+          };
+        }
+        if (h.form === 'invalid' && h.kind === 'non-transform-val') {
+          const extraChecks = [null, undefined, 42, true, {}].every(checkFallbackIsEmpty);
+          return {
+            mode: 'none',
+            hasTransform: false,
+            bothEmitted: false,
+            unitsValid: true,
+            fallbackIsString: true,
+            pureZSentinel: 'none',
+            matrix: [1, 0, 0, 1, 0, 0],
+            extraChecks,
+          };
+        }
+        const input = materializeTransformInput(h);
+        const map = encodePropsStyles({ style: { transform: input } });
+        const fallbackRaw = encodeTransformFallbackCss(input, TRANSFORM_FALLBACK_DEPS);
+        const extraCss = encodeExtraInlineCss({ transform: input });
+        const hasDirect = TRANSFORM_STYLE_KEYS.some((k) => map.has(k));
+        const hasExtra = /(?:^|;)transform:[^;]+;/.test(extraCss);
+        const mode = hasDirect ? 'direct' : hasExtra ? 'css' : 'none';
+        const txEntry = map.get(STYLE_KEY.translateX);
+        const sxEntry = map.get(STYLE_KEY.scaleX);
+        const pureZSentinel =
+          hasDirect &&
+          map.size === 1 &&
+          h.form !== 'builder' &&
+          h.form !== 'invalid' &&
+          h.ops.every((o) => o.kind === 'translateZ' || o.kind === 'scaleZ')
+            ? txEntry && txEntry.value === 0 && txEntry.unit === UNIT_POINT
+              ? 'tx'
+              : sxEntry && sxEntry.value === 1 && sxEntry.unit === UNIT_POINT
+                ? 'sx'
+                : 'none'
+            : 'none';
+        const matrix = hasDirect
+          ? bakeCoreDirectMatrix(map)
+          : hasExtra
+            ? (evaluateCssTransformText(extraCss) ?? [Number.NaN, 0, 0, 0, 0, 0])
+            : [1, 0, 0, 1, 0, 0];
+        return {
+          mode,
+          hasTransform: hasDirect || hasExtra,
+          bothEmitted: hasDirect && hasExtra,
+          unitsValid: checkTransformEntryUnits(map),
+          fallbackIsString: typeof fallbackRaw === 'string',
+          pureZSentinel,
+          matrix,
+        };
+      }),
+    );
+  },
+  check(_h, trace, expected) {
+    const actual = trace[0]?.value as ReturnType<typeof modelTransform> & { error?: string };
+    if (!actual || 'error' in actual) {
+      return differs('return', 'transform matrix', trace, [{ checkpoint: 'return', value: expected }])!;
+    }
+    const metaMismatch =
+      actual.mode !== expected.mode ||
+      actual.hasTransform !== expected.hasTransform ||
+      actual.bothEmitted !== expected.bothEmitted ||
+      actual.unitsValid !== expected.unitsValid ||
+      actual.fallbackIsString !== expected.fallbackIsString ||
+      actual.pureZSentinel !== expected.pureZSentinel ||
+      actual.extraChecks !== expected.extraChecks;
+    const matrixMismatch =
+      !Array.isArray(actual.matrix) ||
+      actual.matrix.length !== 6 ||
+      actual.matrix.some((v, i) => !Number.isFinite(v) || Math.abs(v - expected.matrix[i]!) > 0.001);
+    if (metaMismatch || matrixMismatch) {
+      return differs('return', 'transform matrix', trace, [{ checkpoint: 'return', value: expected }])!;
+    }
+    return pass;
+  },
+  calibrations: [
+    ...calibration('transform matrix', 'builder-repeated', 'overwrites repeated translate key', (v) => ({
+      ...v,
+      mode: 'direct',
+      matrix: [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6), -Math.sin(Math.PI / 6), Math.cos(Math.PI / 6), 10, 0],
+    })),
+    ...calibration('transform matrix', 'builder-reordered', 'ignores scale-before-translate order', (v) => ({
+      ...v,
+      mode: 'direct',
+      matrix: [2, 0, 0, 2, 10, 0],
     })),
   ],
 });

@@ -90,6 +90,7 @@ export function hasExtraInlineCssProp(k, v) {
   if (v === undefined || v === null || v === '') return false;
   if (k === 'background') return typeof v === 'string';
   if (k === 'display') return isExtraDisplayValue(v);
+  if (k === 'transform') return true;
   if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k) || isLogicalStyleKey(k)) return true;
   return typeof v === 'string' && CSS_FN_RE.test(v);
 }
@@ -155,6 +156,15 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
     }
     if (k === 'display' && isExtraDisplayValue(v)) {
       extraCss += `display:${v};`;
+      continue;
+    }
+    if (k === 'transform') {
+      if (typeof v === 'string' && CSS_FN_RE.test(v)) {
+        extraCss += `transform:${v};`;
+      } else if (deps.encodeTransformFallbackCss) {
+        const fallback = deps.encodeTransformFallbackCss(v);
+        if (fallback) extraCss += `transform:${fallback};`;
+      }
       continue;
     }
     if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {

@@ -4,7 +4,7 @@ import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.j
 import { isDelegatedByLogicalMask, logicalFamilyMask } from './logical-props.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
 import { encodeLineHeightEntry } from './style-line-height.js';
-import { encodeTransform as encodeTransformEntries } from './style-transform.js';
+import { encodeTransform as encodeTransformEntries, encodeTransformFallbackCss } from './style-transform.js';
 export { parseColor, parseCssInlineString, tryParseColor };
 import {
   STYLE_KEY_NAMES,
@@ -95,14 +95,36 @@ export function parseDim(val) {
 }
 
 function parseAngle(val) {
-  if (typeof val === 'number') return { value: val, unit: UNIT_DEG };
+  if (typeof val === 'number') return Number.isFinite(val) ? { value: val, unit: UNIT_DEG } : null;
   if (typeof val === 'string') {
     const s = val.trim().toLowerCase();
-    if (s.endsWith('rad')) return { value: parseFloat(s), unit: UNIT_RAD };
-    if (s.endsWith('deg')) return { value: parseFloat(s), unit: UNIT_DEG };
-    if (s.endsWith('turn')) return { value: parseFloat(s) * 360, unit: UNIT_DEG };
-    const n = parseFloat(s);
-    if (!Number.isNaN(n)) return { value: n, unit: UNIT_DEG };
+    if (!s) return null;
+    if (s.endsWith('grad')) {
+      const body = s.slice(0, -4).trim();
+      if (!body) return null;
+      const n = Number(body);
+      return Number.isFinite(n) ? { value: n * 0.9, unit: UNIT_DEG } : null;
+    }
+    if (s.endsWith('rad')) {
+      const body = s.slice(0, -3).trim();
+      if (!body) return null;
+      const n = Number(body);
+      return Number.isFinite(n) ? { value: n, unit: UNIT_RAD } : null;
+    }
+    if (s.endsWith('deg')) {
+      const body = s.slice(0, -3).trim();
+      if (!body) return null;
+      const n = Number(body);
+      return Number.isFinite(n) ? { value: n, unit: UNIT_DEG } : null;
+    }
+    if (s.endsWith('turn')) {
+      const body = s.slice(0, -4).trim();
+      if (!body) return null;
+      const n = Number(body);
+      return Number.isFinite(n) ? { value: n * 360, unit: UNIT_DEG } : null;
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? { value: n, unit: UNIT_DEG } : null;
   }
   return null;
 }
@@ -224,20 +246,23 @@ export function flattenStyle(style, out = {}) {
   return out;
 }
 
+const TRANSFORM_DEPS = {
+  styleKey: STYLE_KEY,
+  parseDim,
+  parseAngle,
+  unitPoint: UNIT_POINT,
+  unitDeg: UNIT_DEG,
+};
+
 function encodeTransform(transform, map) {
-  encodeTransformEntries(transform, map, {
-    styleKey: STYLE_KEY,
-    parseDim,
-    parseAngle,
-    unitPoint: UNIT_POINT,
-    unitDeg: UNIT_DEG,
-  });
+  encodeTransformEntries(transform, map, TRANSFORM_DEPS);
 }
 
 const EXTRA_CSS_DEPS = {
   flattenStyle,
   getStyleOverlay,
   tryParseColor,
+  encodeTransformFallbackCss: (transform) => encodeTransformFallbackCss(transform, TRANSFORM_DEPS),
 };
 
 const LINE_HEIGHT_UNITS = {
@@ -333,7 +358,12 @@ function encodeOneStyleObject(obj, map) {
     return;
   }
   const overlay = getStyleOverlay(obj);
-  if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
+  if (
+    overlay &&
+    styleKey(overlay.key) !== 'transform' &&
+    logicalFamilyMask(obj) === 0 &&
+    logicalFamilyMask(overlay.base) === 0
+  ) {
     const cached = getFrozenStyleMap(overlay.base);
     for (const [k, v] of cached) map.set(k, v);
     const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);

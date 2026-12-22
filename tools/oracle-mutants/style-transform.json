@@ -1,0 +1,10 @@
+[
+  {
+    "id": "overwrite-repeated-and-ignore-order",
+    "source": "packages/core/src/signal/style-transform.js",
+    "find": "        if (opStage < stage || (seen & mask) !== 0) {\n          canonical = false;\n          if (!wantCss) return true;\n        } else {",
+    "replace": "        if (false) {\n          canonical = false;\n          if (!wantCss) return true;\n        } else {",
+    "intent": "reintroduce PR #419 bug where repeated or out-of-order transform ops overwrite STYLE_KEY slots instead of delegating to ordered CSS text",
+    "author": "Antigravity"
+  }
+]

@@ -10,6 +10,7 @@ import {
   HANDLER_SCROLL,
   TAG_ID,
   UNIT_UNSET,
+  encodeExtraInlineCss,
   encodePropsStyles,
   resolveSignalTag,
 } from '@bake-native/core/host';
@@ -26,6 +27,8 @@ export function createOctaneSignalAdapter(bnOverride) {
   let adoption = null;
   let parent = null;
 
+  const extraStyleByHandle = new WeakMap();
+
   function applyStyleDiff(handle, prevMap, styleProp) {
     const bn = getBn();
     const nextMap = encodePropsStyles({ style: styleProp });
@@ -39,6 +42,12 @@ export function createOctaneSignalAdapter(bnOverride) {
       for (const keyId of prevMap.keys()) {
         if (!nextMap.has(keyId)) bn.style(handle, keyId, 0, UNIT_UNSET);
       }
+    }
+    const extraCss = encodeExtraInlineCss(styleProp);
+    const prevExtra = extraStyleByHandle.get(handle) || '';
+    if (extraCss !== prevExtra && typeof bn.attr === 'function') {
+      bn.attr(handle, 'style', extraCss || null);
+      extraStyleByHandle.set(handle, extraCss);
     }
     return nextMap;
   }
