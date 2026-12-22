@@ -10,11 +10,13 @@ pub use effects::*;
 type Ptr = *mut c_void;
 type Str = *const c_char;
 type Measure = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, f32, u8, *mut f32, *mut f32) -> bool;
+type EllipsisWidth = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, u8, *mut f32) -> bool;
 type Metrics = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32, *mut f32) -> bool;
 pub struct NativeStyle {
     ctx: Ptr,
     measure: Option<Measure>,
     metrics: Option<Metrics>,
+    ellipsis: Option<EllipsisWidth>,
     paint: PaintCache,
 }
 
@@ -23,7 +25,7 @@ pub struct NativeStyle {
 /// callbacks and original context alive through document destruction.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
-    doc: *mut NativeDoc, measure: Option<Measure>, metrics: Option<Metrics>,
+    doc: *mut NativeDoc, measure: Option<Measure>, metrics: Option<Metrics>, ellipsis: Option<EllipsisWidth>,
 ) -> *mut NativeStyle {
     let Some(doc) = doc.as_mut() else {
         return std::ptr::null_mut();
@@ -33,11 +35,13 @@ pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
         ctx: hooks.ctx,
         measure,
         metrics,
+        ellipsis,
         paint: PaintCache::default(),
     }));
     hooks.ctx = state.cast();
     doc.styled_measure = measure.map(|_| measure_styled as _);
     doc.styled_font_metrics = metrics.map(|_| styled_metrics as _);
+    doc.ellipsis_width = ellipsis.map(|_| ellipsis_width as _);
     state
 }
 
@@ -89,6 +93,16 @@ unsafe fn styled_metrics(
         s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(),
         &mut ascent, &mut descent, &mut normal_line_height,
     ).then_some(HostFontMetrics { ascent, descent, normal_line_height })
+}
+
+unsafe fn ellipsis_width(
+    ctx: Ptr, families: &[String], size: f32, weight: u16, italic: bool, numeric: u8,
+) -> Option<f32> {
+    let s = ctx.cast::<NativeStyle>().as_ref()?;
+    let ellipsis = s.ellipsis?;
+    let csv = families.join(",");
+    let mut width = 0.;
+    ellipsis(s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(), numeric, &mut width).then_some(width)
 }
 
 #[cfg(test)]

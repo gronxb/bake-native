@@ -41,7 +41,7 @@ mod transitions;
 mod tree;
 
 pub use callbacks::{
-    CanvasPresenter, DocHooks, HostCallbacks, INSERTED_ELLIPSIS, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
@@ -161,6 +161,7 @@ pub struct DocCore {
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
+    pub ellipsis_width: Option<EllipsisWidthFn>,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -232,6 +233,7 @@ impl DocCore {
             run_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
+            ellipsis_width: None,
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),

@@ -11,9 +11,6 @@ enum BakeFontVariantNumeric {
   static let tabularNums: UInt8 = 1 << 3      // tnum
   static let slashedZero: UInt8 = 1 << 4      // zero
 
-  /// Core sets it to ask for the width of the "…" a cut line ends in (`INSERTED_ELLIPSIS`).
-  static let insertedEllipsis: UInt8 = 1 << 7
-
   static let supportedMask: UInt8 =
     liningNums | oldstyleNums | proportionalNums | tabularNums | slashedZero
 }

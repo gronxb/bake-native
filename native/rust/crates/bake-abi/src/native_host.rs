@@ -317,6 +317,7 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
     if let Some(doc) = doc.as_mut() {
         doc.styled_measure = None;
         doc.styled_font_metrics = None;
+        doc.ellipsis_width = None;
         doc.set_hooks(DocHooks {
             ctx,
             font_metrics,

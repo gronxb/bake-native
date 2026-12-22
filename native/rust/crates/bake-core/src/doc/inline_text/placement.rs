@@ -243,10 +243,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 f.frame.y += y as f32;
                 f.baseline += y as f32;
             }
-            let hooks = self.hooks;
+            let (hooks, own) = (self.hooks, self.ellipsis_width);
             let mut m = self.measurement();
             p.has_ellipsis =
-                ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font);
+                ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font, own);
         }
         p.hits.clear();
         p.box_order.clear();

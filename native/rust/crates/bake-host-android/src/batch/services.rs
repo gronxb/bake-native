@@ -181,8 +181,6 @@ pub(crate) unsafe fn styled_measure(
     _word_break: u8,
     numeric: u8,
 ) -> Option<(f32, f32)> {
-    // Android draws "…" as it is shaped here, alone: the inserted one needs nothing else.
-    let numeric = numeric & !bake_core::doc::INSERTED_ELLIPSIS;
     if families.is_empty() && numeric == 0 {
         return None;
     }

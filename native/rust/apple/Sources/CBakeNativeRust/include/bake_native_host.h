@@ -268,6 +268,19 @@ typedef bool (*BakeNativeStyledMetrics)(
     float *out_descent,
     float *out_normal_line_height);
 
+/// Host-installed width of the "…" that a cut line ends in, for the glyph the host draws there.
+/// Any other text goes to `BakeNativeStyledMeasure`, also a "…" in it.
+/// Returns false to have it measured as text.
+typedef bool (*BakeNativeEllipsisWidth)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    uint8_t font_variant_numeric,
+    float *out_w);
+
 /// Called for each view whose CSS paint effects / complex gradients changed since the last sync.
 /// `rgba` is `width * height * 4` bytes of premultiplied RGBA8 (valid only during the callback).
 /// `pad_*` are outsets in CSS points (exact device-pixel multiples).
@@ -310,7 +323,7 @@ typedef void (*BakeNativeTypography)(
  * Free the handle after the document. */
 typedef struct BakeNativeStyle BakeNativeStyle;
 BakeNativeStyle *bake_native_doc_set_styled_text_hooks(
-    BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics);
+    BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics, BakeNativeEllipsisWidth);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,
