@@ -11,6 +11,7 @@ import {
   detectPrependDelta,
   listRowKey,
   encodeListFlags,
+  listPageTop,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -595,7 +596,7 @@ export function BakeList(props) @{
       style={scrollInside ? scrollAreaStyle(style) : { position: 'relative', height: n * h + 'px' }}
       data-bake-virtual={h + ' ' + n + ' ' + poolSize + ' ' + overscan}
       onLayout={(e) => {
-        top.current = e.y + view.current.y;
+        top.current = listPageTop(e, view.current.y);
         update();
       }}
     >

@@ -5,6 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
 import { List } from './index.js';
 import { reactRenderer } from './native-reconciler.js';
+import {
+  appLayoutPlacement,
+  checkAppLayoutEvent,
+  checkListRootCase,
+  listRootCases,
+  sendLayout,
+} from '../../core/test/list-root-cases.ts';
 
 const rows = Array.from({ length: 10_000 }, (_, index) => ({ id: 'coin-' + index }));
 
@@ -1005,4 +1012,33 @@ test('a retained renderItem slot renders once per shrink or data replacement', a
   show(['x']);
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls, ['x', 'x']);
+});
+
+for (const listCase of listRootCases) {
+  test('a page-scrolled React List shows the rows at the scroll position: ' + listCase.name, (t) => {
+    const { root, commands, scroll } = mountList(t);
+    const seen = new Set<number>();
+    root.render(List, {
+      data: rows,
+      itemHeight: 40,
+      initialCount: 4,
+      overscan: 0,
+      renderItem({ index }) {
+        seen.add(index);
+        return h('span', null, String(index));
+      },
+    });
+    const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'layout').listener.id;
+    checkListRootCase(listCase, { seen, layoutListener, scroll, dispatchEvent: (id, e) => root.dispatchEvent(id, e) });
+  });
+}
+
+test('a React onLayout handler under an offset root receives only the documented keys', (t) => {
+  const { root, commands } = mountList(t);
+  const events = [];
+  root.render(() => h('bake-container', { onLayout: (e) => events.push(e) } as any), {});
+  const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'layout').listener.id;
+  sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e));
+  assert.equal(events.length, 1);
+  checkAppLayoutEvent(events[0]);
 });

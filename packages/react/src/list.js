@@ -21,6 +21,7 @@ import {
   detectPrependDelta,
   listRowKey,
   encodeListFlags,
+  listPageTop,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -536,9 +537,7 @@ function VirtualDivList({
   }, [update, port, count, itemHeight]);
   const onLayout = useCallback(
     (e) => {
-      // The core's layout event is the List's box in the viewport (getBoundingClientRect); its
-      // top in the page adds the page scroll, as the web path adds window.scrollY.
-      top.current = e.y + viewport.current.y;
+      top.current = listPageTop(e, viewport.current.y);
       update();
     },
     [update],

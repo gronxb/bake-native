@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
+import { flushUniversalSync } from 'octane/universal/native';
 import { test, vi } from 'vitest';
 import { createTestRoot } from '../test/host-commands.js';
 import { compileNative, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
+
+import {
+  appLayoutPlacement,
+  checkAppLayoutEvent,
+  checkListRootCase,
+  listRootCases,
+  sendLayout,
+} from '../../core/test/list-root-cases.ts';
 
 test('a native Octane List drops old bindings on empty and binds fresh slots after growing again', async () => {
   const { List } = await loadPrimitives('ios', 'list');
@@ -246,6 +255,70 @@ test('a retained renderItem slot renders once per shrink or data replacement', a
     show(['x']);
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(calls, ['x', 'x']);
+  } finally {
+    root.unmount();
+  }
+});
+
+// The compiled List imports core through native ESM. Load layout events from
+// the same module instance so the private coordinate symbol matches.
+function loadLayoutEvents() {
+  const url = new URL('../../core/src/signal/layout-events.js', import.meta.url).href;
+  return import(
+    'data:text/javascript,' + encodeURIComponent('export { flushNodeLayoutListeners } from ' + JSON.stringify(url))
+  );
+}
+
+for (const listCase of listRootCases) {
+  test('a page-scrolled Octane List shows the rows at the scroll position: ' + listCase.name, async () => {
+    const { List: BakeList } = await loadPrimitives('ios', 'list');
+    const { flushNodeLayoutListeners } = await loadLayoutEvents();
+    const hostListeners = new Map<string, Set<(viewport: unknown) => void>>();
+    vi.stubGlobal('__bakeHostListeners', hostListeners);
+    const { root, commands } = createTestRoot();
+    const seen = new Set<number>();
+    try {
+      root.render(BakeList, {
+        data: Array.from({ length: 100 }, (_, index) => ({ id: 'row-' + index })),
+        itemHeight: 40,
+        initialCount: 4,
+        overscan: 0,
+        renderItem({ index }: { index: number }) {
+          seen.add(index);
+          return null;
+        },
+      });
+      await new Promise((r) => setImmediate(r));
+      const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'onLayout').listener.id;
+      checkListRootCase(listCase, {
+        seen,
+        layoutListener,
+        flush: flushNodeLayoutListeners,
+        dispatchEvent: (id, e) => flushUniversalSync(() => root.dispatchEvent(id, e)),
+        scroll: (viewport) => flushUniversalSync(() => hostListeners.get('scroll').forEach((fn) => fn(viewport))),
+      });
+    } finally {
+      root.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+}
+
+test('an Octane onLayout handler under an offset root receives only the documented keys', async () => {
+  const { flushNodeLayoutListeners } = await loadLayoutEvents();
+  const code = compileNative(
+    'export function App(props) @{ <bake-container onLayout={props.onLayout} /> }',
+    'layout-app.tsrx',
+  ).code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')));
+  const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const { root, commands } = createTestRoot();
+  const events = [];
+  try {
+    root.render(App, { onLayout: (e) => events.push(e) });
+    const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'onLayout').listener.id;
+    sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e), flushNodeLayoutListeners);
+    assert.equal(events.length, 1);
+    checkAppLayoutEvent(events[0]);
   } finally {
     root.unmount();
   }

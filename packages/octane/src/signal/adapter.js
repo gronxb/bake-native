@@ -17,6 +17,8 @@ import {
 } from '@bake-native/core/host';
 export { octaneRenderer } from '../octane-renderer.js';
 
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
+
 export function createOctaneSignalAdapter(bnOverride) {
   const getBn = () => {
     const bn = bnOverride || globalThis.__bn;
@@ -53,6 +55,12 @@ export function createOctaneSignalAdapter(bnOverride) {
     if (styleMeta.mayHaveExtra || state.extra !== '') {
       const extraCss = styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
       if (extraCss !== state.extra && typeof bn.attr === 'function') {
+        if (IS_DEV && extraCss && typeof bn.lintInlineStyle === 'function') {
+          const lintErr = bn.lintInlineStyle(extraCss);
+          if (lintErr) {
+            throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
+          }
+        }
         bn.attr(handle, 'style', extraCss || null);
         state.extra = extraCss;
       }
@@ -132,6 +140,56 @@ export function createOctaneSignalAdapter(bnOverride) {
     if (props.opacity !== undefined && typeof props.opacity.subscribe === 'function') {
       bn.opacity(handle, Number(props.opacity()));
       props.opacity.subscribe((v) => bn.opacity(handle, Number(v)));
+    }
+
+    if (typeof bn.attr === 'function') {
+      const isSvg = tag === TAG_ID.Svg;
+      const writeAttr = (name, raw, isDataOrAria) => {
+        if (raw === undefined || raw === null || (!isDataOrAria && raw === false)) bn.attr(handle, name, null);
+        else bn.attr(handle, name, raw === true ? 'true' : raw === false ? 'false' : String(raw));
+      };
+      for (const k in props) {
+        if (
+          k === 'style' ||
+          k === 'className' ||
+          k === 'class' ||
+          k === 'text' ||
+          k === 'transform' ||
+          k === 'opacity' ||
+          k === 'children' ||
+          k === 'ref' ||
+          k === 'key' ||
+          /^on[A-Z]/.test(k)
+        )
+          continue;
+        const c0 = k.charCodeAt(0);
+        const isDataOrAria = (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+        const isSvgStructural =
+          isSvg && (k === 'viewBox' || k === 'preserveAspectRatio' || k === 'width' || k === 'height');
+        if (
+          !isSvgStructural &&
+          k !== 'id' &&
+          k !== 'role' &&
+          k !== 'dir' &&
+          k !== 'tabIndex' &&
+          k !== 'tabindex' &&
+          !isDataOrAria
+        )
+          continue;
+        const v = props[k];
+        if (typeof v === 'function' && typeof v.subscribe === 'function') {
+          writeAttr(k, v(), isDataOrAria);
+          v.subscribe((next) => writeAttr(k, next, isDataOrAria));
+        } else if (
+          v !== undefined &&
+          v !== null &&
+          (isDataOrAria || v !== false) &&
+          typeof v !== 'function' &&
+          typeof v !== 'object'
+        ) {
+          writeAttr(k, v, isDataOrAria);
+        }
+      }
     }
 
     let mask = 0;

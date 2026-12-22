@@ -174,6 +174,13 @@ impl CssElement for Part<'_, '_> {
         }
     }
 
+    fn is_html_element(&self) -> bool {
+        match self {
+            Self::Xml { .. } => false,
+            Self::Host(h) => h.is_html_element(),
+        }
+    }
+
     fn classes(&self) -> &[String] {
         match self {
             Self::Xml { classes, .. } => classes,

@@ -27,6 +27,10 @@ impl CssElement for NodeCssHandle {
         }
     }
 
+    fn is_html_element(&self) -> bool {
+        unsafe { (*self.0).kind != Tag::Svg }
+    }
+
     fn id(&self) -> Option<&str> {
         unsafe { (*self.0).id.as_deref() }
     }
@@ -38,6 +42,18 @@ impl CssElement for NodeCssHandle {
     fn attribute(&self, name: &str) -> Option<Cow<'_, str>> {
         unsafe {
             let n = &*self.0;
+            if n.kind == Tag::Svg {
+                if name == "id" {
+                    return n.id.as_deref().map(Cow::Borrowed);
+                }
+                if name == "class" {
+                    if n.classes.is_empty() {
+                        return None;
+                    }
+                    return Some(Cow::Owned(n.classes.join(" ")));
+                }
+                return n.get_attr_exact(name).map(Cow::Borrowed);
+            }
             if name.eq_ignore_ascii_case("id") {
                 return n.id.as_deref().map(Cow::Borrowed);
             }

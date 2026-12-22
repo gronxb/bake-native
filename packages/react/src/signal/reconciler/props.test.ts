@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
 import { transform } from '@bake-native/core';
 import {
+  createMockHost,
   CUSTOM_TYPE,
   encodePropsStyles,
   STYLE_KEY,
@@ -10,6 +13,7 @@ import {
   UNIT_POINT,
   UNIT_UNSET,
 } from '@bake-native/core/host';
+import { createRenderer } from '../reconciler.js';
 import {
   applyHtmlSizeAttrs,
   applyInitialOrHydratedProps,
@@ -383,4 +387,192 @@ test('direct reconciler encodes Transform builder instances and all 5 newly adde
         op === 'attr' && k === 'style' && v === 'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);',
     ),
   );
+});
+
+test('syncAttributes forwards viewBox, data-*, and aria-* on svg, view, and text with update/removal tracking', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+
+  const svg = {};
+  const svgMeta = state.getMeta(svg);
+  svgMeta.kind = TAG_ID.Svg;
+  syncAttributes(bn, svg, svgMeta, {
+    viewBox: '0 0 24 24',
+    preserveAspectRatio: 'xMidYMid meet',
+    strokeWidth: 2,
+    opacity: '0.5',
+    'data-foo': 'bar',
+    'aria-label': 'Alert icon',
+  });
+  assert.deepEqual(bn.log, [
+    ['attr', 'viewBox', '0 0 24 24'],
+    ['attr', 'preserveAspectRatio', 'xMidYMid meet'],
+    ['attr', 'data-foo', 'bar'],
+    ['attr', 'aria-label', 'Alert icon'],
+  ]);
+
+  // Updating and removing SVG attributes forwards exact names and clears removed ones.
+  bn.log.length = 0;
+  syncAttributes(bn, svg, svgMeta, {
+    viewBox: '0 0 16 16',
+    'data-foo': 'baz',
+  });
+  assert.deepEqual(bn.log, [
+    ['attr', 'viewBox', '0 0 16 16'],
+    ['attr', 'data-foo', 'baz'],
+    ['attr', 'preserveAspectRatio', null],
+    ['attr', 'aria-label', null],
+  ]);
+
+  // View and Text forward arbitrary data-* and aria-* attributes cleanly.
+  for (const kind of [TAG_ID.View, TAG_ID.Text]) {
+    const h = {};
+    const m = state.getMeta(h);
+    m.kind = kind;
+    bn.log.length = 0;
+    syncAttributes(bn, h, m, { 'data-n': '1', 'data-foo': 'bar', 'aria-label': 'Close' });
+    assert.deepEqual(bn.log, [
+      ['attr', 'data-n', '1'],
+      ['attr', 'data-foo', 'bar'],
+      ['attr', 'aria-label', 'Close'],
+    ]);
+  }
+});
+
+test('React direct reconciler matches real react-dom/server for data-* and aria-* across false/true/0/""/null/undefined', () => {
+  const parseAttr = (html: string, name: string) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = html.match(new RegExp(`\\b${escaped}="([^"]*)"`));
+    return m ? m[1] : undefined;
+  };
+  const values = [
+    ['false', false],
+    ['true', true],
+    ['0', 0],
+    ['empty', ''],
+    ['null', null],
+    ['undefined', undefined],
+  ] as const;
+
+  for (const [label, val] of values) {
+    const domDiv = renderToStaticMarkup(
+      React.createElement('div', {
+        'data-open': val as any,
+        'aria-expanded': val as any,
+        'aria-hidden': val as any,
+        disabled: val as any,
+      }),
+    );
+    const domSvg = renderToStaticMarkup(
+      React.createElement('svg', {
+        viewBox: '0 0 24 24',
+        'data-open': val as any,
+        'aria-hidden': val as any,
+      }),
+    );
+
+    const host = createMockHost();
+    const renderer = createRenderer(host);
+    const root = renderer.createRoot();
+    root.render(
+      React.createElement(
+        'bake-container',
+        { 'data-open': val, 'aria-expanded': val, 'aria-hidden': val, disabled: val },
+        React.createElement('svg', { viewBox: '0 0 24 24', 'data-open': val, 'aria-hidden': val }),
+      ),
+    );
+    const viewNode = host.root().children[0];
+    const svgNode = viewNode.children[0];
+
+    assert.equal(viewNode.attrs.get('data-open'), parseAttr(domDiv, 'data-open'), `React View data-open (${label})`);
+    assert.equal(
+      viewNode.attrs.get('aria-expanded'),
+      parseAttr(domDiv, 'aria-expanded'),
+      `React View aria-expanded (${label})`,
+    );
+    assert.equal(
+      viewNode.attrs.get('aria-hidden'),
+      parseAttr(domDiv, 'aria-hidden'),
+      `React View aria-hidden (${label})`,
+    );
+    if (val === false || val === null || val === undefined) {
+      assert.equal(viewNode.attrs.has('disabled'), false, `React View disabled (${label}) must be omitted`);
+    }
+
+    assert.equal(svgNode.attrs.get('data-open'), parseAttr(domSvg, 'data-open'), `React Svg data-open (${label})`);
+    assert.equal(
+      svgNode.attrs.get('aria-hidden'),
+      parseAttr(domSvg, 'aria-hidden'),
+      `React Svg aria-hidden (${label})`,
+    );
+    assert.equal(
+      parseAttr(svgNode.customPayload, 'data-open'),
+      parseAttr(domSvg, 'data-open'),
+      `React Svg XML data-open (${label})`,
+    );
+    assert.equal(
+      parseAttr(svgNode.customPayload, 'aria-hidden'),
+      parseAttr(domSvg, 'aria-hidden'),
+      `React Svg XML aria-hidden (${label})`,
+    );
+  }
+});
+
+test('React reconciler forwards disabled/checked alongside aria-disabled/aria-checked in both prop orders on mount and update', () => {
+  // Mirrors bake-core `attributes.rs` precedence so we verify the exact host attr stream + resolved state.
+  const resolveHostState = (attrs: Map<string, string>) => {
+    const disAttr = attrs.get('disabled');
+    const ariaDis = attrs.get('aria-disabled');
+    const disabled =
+      disAttr !== undefined ? disAttr !== 'false' : ariaDis === 'true' || ariaDis === '1' || ariaDis === '';
+    const chkAttr = attrs.get('checked');
+    const ariaChk = attrs.get('aria-checked');
+    const checked =
+      chkAttr !== undefined
+        ? chkAttr !== 'false'
+        : ariaChk !== undefined
+          ? ariaChk !== 'false' && ariaChk !== '0'
+          : false;
+    return { disabled, checked };
+  };
+
+  for (const [label, initialProps] of [
+    ['disabled/checked first', { disabled: true, 'aria-disabled': false, checked: true, 'aria-checked': false }],
+    ['aria-* first', { 'aria-disabled': false, disabled: true, 'aria-checked': false, checked: true }],
+  ] as const) {
+    const host = createMockHost();
+    const renderer = createRenderer(host);
+    const root = renderer.createRoot();
+
+    // Initial mount: both native and aria-* attrs reach the host; native disabled/checked win.
+    root.render(React.createElement('bake-switch', initialProps as any));
+    const sw = host.root().children[0];
+    assert.equal(sw.attrs.get('disabled'), 'true', `${label}: disabled attr sent`);
+    assert.equal(sw.attrs.get('aria-disabled'), 'false', `${label}: aria-disabled="false" preserved`);
+    assert.equal(sw.attrs.get('checked'), 'true', `${label}: checked attr sent`);
+    assert.equal(sw.attrs.get('aria-checked'), 'false', `${label}: aria-checked="false" preserved`);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: initial precedence`);
+
+    // Update: removing `disabled` and `checked` clears native attrs so `aria-*` takes over cleanly.
+    root.render(React.createElement('bake-switch', { 'aria-disabled': false, 'aria-checked': false } as any));
+    assert.equal(sw.attrs.has('disabled'), false, `${label}: disabled cleared on removal`);
+    assert.equal(sw.attrs.get('aria-disabled'), 'false', `${label}: aria-disabled retained`);
+    assert.equal(sw.attrs.has('checked'), false, `${label}: checked cleared on removal`);
+    assert.equal(sw.attrs.get('aria-checked'), 'false', `${label}: aria-checked retained`);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: false, checked: false }, `${label}: fallback to aria-*`);
+
+    // Update: `aria-*="true"` works once native `disabled`/`checked` are absent.
+    root.render(React.createElement('bake-switch', { 'aria-disabled': true, 'aria-checked': true } as any));
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: aria-* true fallback`);
+
+    // Update: Switch `value={false}` writes explicit `checked="false"` which wins over `aria-checked="true"`.
+    root.render(React.createElement('bake-switch', { value: false, 'aria-checked': true } as any));
+    assert.equal(sw.attrs.get('checked'), 'false', `${label}: Switch value=false writes checked="false"`);
+    assert.equal(sw.attrs.get('aria-checked'), 'true');
+    assert.deepEqual(
+      resolveHostState(sw.attrs),
+      { disabled: false, checked: false },
+      `${label}: Switch value=false wins`,
+    );
+  }
 });
