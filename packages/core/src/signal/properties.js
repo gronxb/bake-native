@@ -542,7 +542,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
 
           // Pass inline CSS functions (env/var/calc/max/min/clamp/anchor), gradient/url backgrounds,
           // custom properties, transitions & animations through the `style` attribute for bake-css
-          const extraCss = styleObj && mayHaveExtra ? encodeExtraInlineCss(styleObj) : '';
+          const extraCss =
+            styleObj && mayHaveExtra
+              ? encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
+              : '';
           if (extraCss !== (rec.lastExtraStyle || '')) {
             if (IS_DEV && extraCss && rec.kind !== TAG_ID.Svg && typeof bn.lintInlineStyle === 'function') {
               const lintErr = bn.lintInlineStyle(extraCss);

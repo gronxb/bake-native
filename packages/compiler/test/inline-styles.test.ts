@@ -13,11 +13,21 @@ describe('inlineStyleIssues (build-time SSOT)', () => {
         parseExpr(`{
           width: 120,
           height: '50%',
+          maxWidth: 'none',
           backgroundColor: 'maroon',
+          border: '1px solid #d1d1d6',
+          transformOrigin: 'center',
+          gap: '8px 16px',
+          filter: 'blur(4px)',
+          backdropFilter: 'blur(8px)',
           isolation: 'isolate',
           boxShadow: '0px 1px 4px rgba(0,0,0,0.2)',
           transform: 'rotate(100grad)',
-          gridTemplateColumns: 'repeat(2, 1fr)',
+          gridTemplateColumns: '1fr 2fr',
+          placeItems: 'center',
+          outlineStyle: 'solid',
+          justifyItems: 'center',
+          rotate: '45deg',
           '--gap': '8px',
         }`),
       ),
@@ -30,14 +40,15 @@ describe('inlineStyleIssues (build-time SSOT)', () => {
     expect(inlineStyleIssues(parseExpr(`"width: 100px; background-color: aqua; isolation: isolate"`))).toEqual([]);
   });
 
-  it('rejects unknown properties, unencodable bake-css properties, and invalid/non-finite values', () => {
+  it('rejects unknown/unsupported properties, @container inline properties (#366), and invalid non-string values', () => {
     const findings = inlineStyleIssues(
       parseExpr(`{
         backgroudColor: 'red',
-        gridTemplateColumns: '1fr 1fr',
+        float: 'left',
+        containerType: 'inline-size',
+        containerName: 'card',
         width: NaN,
         height: Infinity,
-        textDecoration: 'wavy',
         userSelect: 'none',
         backgroudColorVar: \`var(--x-\${id})\`,
       }`),
@@ -45,19 +56,23 @@ describe('inlineStyleIssues (build-time SSOT)', () => {
     const bySubject = Object.fromEntries(findings.map((f) => [f.subject, f.id]));
     expect(bySubject).toEqual({
       backgroudColor: 'inline-style-property',
-      gridTemplateColumns: 'inline-style-unencodable',
+      float: 'inline-style-property',
+      containerType: 'inline-style-property',
+      containerName: 'inline-style-property',
       width: 'inline-style-value',
       height: 'inline-style-value',
-      textDecoration: 'inline-style-value',
       userSelect: 'inline-style-property',
       backgroudColorVar: 'inline-style-property',
     });
+    const ct = findings.find((f) => f.subject === 'containerType');
+    expect(ct?.message).toMatch(/@media/);
+    expect(ct?.message).toMatch(/onLayout/);
   });
 
   it('inspects style arrays, conditionals, and Pressable function styles', () => {
     const findings = inlineStyleIssues(
       parseExpr(
-        `({ pressed }) => [{ width: 100 }, pressed && { backgroudColor: 'red' }, ok ? { maxWidth: 'none' } : { opacity: 1 }]`,
+        `({ pressed }) => [{ width: 100, border: '1px solid #d1d1d6' }, pressed && { backgroudColor: 'red' }, ok ? { maxWidth: NaN } : { opacity: 1 }]`,
       ),
     );
     expect(findings.map((f) => `${f.subject}:${f.id}`)).toEqual([
@@ -76,14 +91,14 @@ describe('markupIssues inline style checks on Octane bundles', () => {
       const p0 = defineUniversalHostPlan('native', {
         kind: 'host',
         type: 'bake-container',
-        props: { style: 'grid-template-columns: 1fr 1fr' },
+        props: { style: 'user-select: none; border: 1px solid #d1d1d6' },
         bindings: [['style', 0]],
       });
       function App() {
-        mount(p0, [{ backgroudColor: 'red' }]);
+        mount(p0, [{ backgroudColor: 'red', gridTemplateColumns: '1fr 2fr' }]);
         render('native', View, props([['set', 'style', { width: NaN }]]));
-        render('native', Pressable, props([['set', 'style', ({ pressed }) => ({ textDecoration: pressed ? 'wavy' : 'underline' })]]));
-        render('native', ScrollView, props([['set', 'contentContainerStyle', { outlineStyle: 'dashed' }]]));
+        render('native', Pressable, props([['set', 'style', ({ pressed }) => ({ containerType: pressed ? 'inline-size' : 'normal' })]]));
+        render('native', ScrollView, props([['set', 'contentContainerStyle', { float: 'left' }]]));
       }
     `;
     const { program } = parseSync('bundle.js', code);
@@ -91,10 +106,10 @@ describe('markupIssues inline style checks on Octane bundles', () => {
     const inlineFindings = native.issues.filter((i) => i.id.startsWith('inline-style-'));
     expect(inlineFindings.map((i) => `${i.tag}:${i.subject}:${i.id}`)).toEqual([
       'bake-container:backgroudColor:inline-style-property',
-      'bake-container:gridTemplateColumns:inline-style-unencodable',
+      'bake-container:userSelect:inline-style-property',
       'View:width:inline-style-value',
-      'Pressable:textDecoration:inline-style-value',
-      'ScrollView:outlineStyle:inline-style-unencodable',
+      'Pressable:containerType:inline-style-property',
+      'ScrollView:float:inline-style-property',
     ]);
 
     // Web builds must not emit native inline-style errors
@@ -118,10 +133,10 @@ describe('markupIssues inline style checks on Octane bundles', () => {
     expect(native.issues.filter((i) => i.id.startsWith('inline-style-'))).toEqual([]);
   });
 
-  it('emits styleCss across arrays/conditionals/functions for bake-css-lint and rejects invalid fast-path background', () => {
+  it('emits styleCss across arrays/conditionals/functions for bake-css-lint and rejects blank background', () => {
     const findings = inlineStyleIssues(
       parseExpr(`{
-        background: 'banana',
+        background: '',
       }`),
     );
     expect(Object.fromEntries(findings.map((f) => [f.subject, f.id]))).toEqual({

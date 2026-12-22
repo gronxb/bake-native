@@ -42,24 +42,32 @@ describe('packages/react/compiler/style-check', () => {
     expect(errors.map((e) => `${e.subject}:${e.id}`)).toEqual(['width:react-style', 'opacity:react-style']);
   });
 
-  it('rejects unencodable inline styles on React native intrinsics via the shared contract', () => {
-    const { errors } = runCheck("{ gridTemplateColumns: '1fr 1fr', backgroudColor: 'red', textDecoration: 'wavy' }", {
-      component: null,
-      native: true,
-    });
-    expect(errors.map((e) => `${e.subject}:${e.id}`)).toEqual([
-      'gridTemplateColumns:inline-style-unencodable',
-      'backgroudColor:inline-style-property',
-      'textDecoration:inline-style-value',
-    ]);
-  });
-
-  it('accepts valid native intrinsic styles and skips HTML-box checks on SVG and web builds', () => {
-    expect(
-      runCheck("{ isolation: 'isolate', width: 100, gridTemplateColumns: 'repeat(2, 1fr)' }", {
+  it('rejects unsupported inline styles (including @container) on React native intrinsics via the shared contract', () => {
+    const { errors } = runCheck(
+      "{ userSelect: 'none', backgroudColor: 'red', containerType: 'inline-size', width: NaN }",
+      {
         component: null,
         native: true,
-      }).errors,
+      },
+    );
+    expect(errors.map((e) => `${e.subject}:${e.id}`)).toEqual([
+      'userSelect:inline-style-property',
+      'backgroudColor:inline-style-property',
+      'containerType:inline-style-property',
+      'width:inline-style-value',
+    ]);
+    expect(errors.find((e) => e.subject === 'containerType')?.message).toMatch(/@media.*onLayout/);
+  });
+
+  it('accepts valid native intrinsic styles (including bake-css-routed inline CSS) and skips HTML-box checks on SVG and web builds', () => {
+    expect(
+      runCheck(
+        "{ isolation: 'isolate', width: 100, border: '1px solid #d1d1d6', gap: '8px 16px', filter: 'blur(4px)', gridTemplateColumns: '1fr 2fr' }",
+        {
+          component: null,
+          native: true,
+        },
+      ).errors,
     ).toEqual([]);
 
     expect(
@@ -71,7 +79,7 @@ describe('packages/react/compiler/style-check', () => {
     ).toEqual([]);
 
     expect(
-      runCheck("{ gridTemplateColumns: '1fr 1fr' }", {
+      runCheck("{ userSelect: 'none' }", {
         component: null,
         native: false,
       }).errors,

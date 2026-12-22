@@ -7,12 +7,15 @@ import {
   DIRECT_KIND_COLOR,
   DIRECT_KIND_DIM,
   DIRECT_KIND_ENUM,
+  DIRECT_KIND_NONE,
   ENUM_BY_ID,
   ENUM_TABLES,
   LINE_HEIGHT_UNITS,
   STYLE_KEY,
   TRANSFORM_DEPS,
   UNENCODABLE_SCHEMA_KEYS,
+  canDirectEncode,
+  isDirectFastKey,
   isEncodableTransformValue,
   isExtraCssHandled,
   isInlineStyleChecked,
@@ -26,6 +29,7 @@ import {
   validateInlineStyleKey,
 } from './inline-style-contract.js';
 import { formatDelegatedCssValue, isDelegatedByLogicalMask, logicalFamilyMask } from './logical-props.js';
+import { familyTriggerBit, stripFamilyStyleKeys } from './style-families.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
 import { encodeLineHeightEntry } from './style-line-height.js';
 import { encodeTransform as encodeTransformEntries, encodeTransformFallbackCss } from './style-transform.js';
@@ -81,6 +85,12 @@ const EXTRA_CSS_DEPS = {
   flattenStyle,
   getStyleOverlay,
   tryParseColor,
+  parseDim,
+  styleKeyMap: STYLE_KEY,
+  directKeyKind: DIRECT_KEY_KIND,
+  enumById: ENUM_BY_ID,
+  isDirectFastKey,
+  canDirectEncode,
   encodeTransformFallbackCss: (transform) => encodeTransformFallbackCss(transform, TRANSFORM_DEPS),
 };
 
@@ -92,8 +102,8 @@ const EXTRA_CSS_DEPS = {
  * Returns a semicolon-terminated CSS declaration string suitable for `bn.attr(h, 'style', cssText)`,
  * or `''` when all properties are handled by direct numeric styles.
  */
-export function encodeExtraInlineCss(style) {
-  return encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS);
+export function encodeExtraInlineCss(style, options = null) {
+  return encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS, options);
 }
 
 const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
@@ -153,7 +163,7 @@ function encodeSingleStyleProp(k, v) {
     return code !== undefined ? { keyId: STYLE_KEY.objectFit, value: code, unit: UNIT_POINT } : null;
   }
   const keyId = STYLE_KEY[k];
-  if (keyId === undefined || UNENCODABLE_SCHEMA_KEYS.has(k)) return null;
+  if (keyId === undefined || DIRECT_KEY_KIND[keyId] === DIRECT_KIND_NONE) return null;
   if (COLOR_KEYS.has(k)) {
     const c = encodeColorEntry(v, UNIT_POINT, UNIT_AUTO);
     return c !== null ? { keyId, value: c.value, unit: c.unit } : null;
@@ -186,14 +196,21 @@ function encodeOneStyleObject(obj, map, checked) {
   const overlay = getStyleOverlay(obj);
   if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base, checked);
-    for (const [k, v] of cached) map.set(k, v);
     const baseExtra = frozenMayHaveExtra.has(overlay.base);
-    const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
-    if (single !== null) {
-      map.set(single.keyId, { value: single.value, unit: single.unit });
-      return baseExtra;
+    if (!baseExtra) {
+      for (const [k, v] of cached) map.set(k, v);
+      const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
+      if (single !== null) {
+        map.set(single.keyId, { value: single.value, unit: single.unit });
+        return false;
+      }
+      const ovFlags = encodePlainStyleObject({ [overlay.key]: overlay.val }, map, checked);
+      if ((ovFlags & 1) !== 0) {
+        const bit = familyTriggerBit(styleKey(overlay.key));
+        if (bit !== 0) stripFamilyStyleKeys(map, bit, STYLE_KEY);
+      }
+      return (ovFlags & 1) !== 0;
     }
-    return (encodePlainStyleObject({ [overlay.key]: overlay.val }, map, checked) & 1) !== 0 || baseExtra;
   }
   if (Object.isFrozen(obj)) {
     const cached = getFrozenStyleMap(obj, checked);
@@ -210,6 +227,7 @@ function encodeOneStyleObject(obj, map, checked) {
 function encodePlainStyleObject(obj, map, checked) {
   const logicalMask = logicalFamilyMask(obj);
   let flags = logicalMask !== 0 ? 1 : 0;
+  let extraFamilyMask = 0;
   const keys = Object.keys(obj);
   for (let i = 0; i < keys.length; i++) {
     const rawKey = keys[i];
@@ -235,7 +253,10 @@ function encodePlainStyleObject(obj, map, checked) {
           map.set(keyId, d);
           continue;
         }
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
         continue;
       }
@@ -247,7 +268,10 @@ function encodePlainStyleObject(obj, map, checked) {
             map.set(keyId, { value: code, unit: UNIT_POINT });
             continue;
           }
-          flags |= 1;
+          if (v.trim() !== '') {
+            flags |= 1;
+            extraFamilyMask |= familyTriggerBit(k);
+          }
         }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
         continue;
@@ -258,7 +282,10 @@ function encodePlainStyleObject(obj, map, checked) {
           map.set(keyId, c);
           continue;
         }
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
         continue;
       }
@@ -273,7 +300,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.paddingBottom, box[2]);
         map.set(STYLE_KEY.paddingLeft, box[3]);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -284,7 +314,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.paddingLeft, d);
         map.set(STYLE_KEY.paddingRight, d);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -295,7 +328,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.paddingTop, d);
         map.set(STYLE_KEY.paddingBottom, d);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -308,7 +344,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.marginBottom, box[2]);
         map.set(STYLE_KEY.marginLeft, box[3]);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -319,7 +358,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.marginLeft, d);
         map.set(STYLE_KEY.marginRight, d);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -330,7 +372,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.marginTop, d);
         map.set(STYLE_KEY.marginBottom, d);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -343,7 +388,10 @@ function encodePlainStyleObject(obj, map, checked) {
         map.set(STYLE_KEY.bottom, box[2]);
         map.set(STYLE_KEY.left, box[3]);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -354,7 +402,10 @@ function encodePlainStyleObject(obj, map, checked) {
       } else if (typeof v === 'string' && parseFlexShorthand(v, map)) {
         // encoded
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -369,16 +420,19 @@ function encodePlainStyleObject(obj, map, checked) {
       continue;
     }
     if (k === 'transform') {
-      if (IS_DEV) {
-        const beforeSize = map.size;
-        encodeTransform(v, map);
-        if (map.size === beforeSize && !isEncodableTransformValue(v)) {
+      const beforeSize = map.size;
+      encodeTransform(v, map);
+      if (map.size === beforeSize) {
+        if (IS_DEV && !isEncodableTransformValue(v)) {
           if (!reportUnencodable(rawKey, k, v, checked)) flags |= 2;
         }
-      } else {
-        encodeTransform(v, map);
+        if (v && v._pure !== 1 && (typeof v !== 'string' || v.trim() !== '')) {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
+      } else if (v && v._pure !== 1) {
+        flags |= 1;
       }
-      if (v && v._pure !== 1) flags |= 1;
       continue;
     }
     if (k === 'resizeMode') {
@@ -396,8 +450,12 @@ function encodePlainStyleObject(obj, map, checked) {
       const mask = parseTextDecoration(v);
       if (mask !== null) {
         map.set(STYLE_KEY.textDecoration, { value: mask, unit: UNIT_POINT });
-      } else if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) {
-        flags |= 2;
+      } else {
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
+        if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
     }
@@ -409,17 +467,30 @@ function encodePlainStyleObject(obj, map, checked) {
           continue;
         }
         const lower = trimmed.toLowerCase();
-        if (!lower.includes('gradient') && !lower.includes('url(') && !CSS_FN_RE.test(lower)) {
+        const hasSiblingBgLonghand =
+          obj.backgroundImage != null ||
+          obj.backgroundPosition != null ||
+          obj.backgroundSize != null ||
+          obj.backgroundRepeat != null ||
+          obj.backgroundClip != null ||
+          obj['background-image'] != null ||
+          obj['background-position'] != null ||
+          obj['background-size'] != null ||
+          obj['background-repeat'] != null ||
+          obj['background-clip'] != null;
+        if (!hasSiblingBgLonghand && !lower.includes('gradient') && !lower.includes('url(') && !CSS_FN_RE.test(lower)) {
           const c = encodeColorEntry(v, UNIT_POINT, UNIT_AUTO);
           if (c !== null) {
             map.set(STYLE_KEY.backgroundColor, c);
             continue;
           }
           flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
           if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
           continue;
         }
         flags |= 1;
+        extraFamilyMask |= familyTriggerBit(k);
         if (IS_DEV && checked && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
         continue;
       }
@@ -435,7 +506,10 @@ function encodePlainStyleObject(obj, map, checked) {
       if (w !== null) {
         map.set(STYLE_KEY.fontWeight, { value: w, unit: UNIT_POINT });
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
@@ -445,15 +519,22 @@ function encodePlainStyleObject(obj, map, checked) {
       if (lh !== null) {
         map.set(STYLE_KEY.lineHeight, lh);
       } else {
-        if (typeof v === 'string') flags |= 1;
+        if (typeof v === 'string' && v.trim() !== '') {
+          flags |= 1;
+          extraFamilyMask |= familyTriggerBit(k);
+        }
         if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
       }
       continue;
     }
 
     flags |= 1;
+    if (typeof v === 'string' ? v.trim() !== '' : typeof v === 'number' && Number.isFinite(v)) {
+      extraFamilyMask |= familyTriggerBit(k);
+    }
     if (IS_DEV && !reportUnencodable(rawKey, k, v, checked)) flags |= 2;
   }
+  if (extraFamilyMask !== 0 && map.size !== 0) stripFamilyStyleKeys(map, extraFamilyMask, STYLE_KEY);
   return flags;
 }
 

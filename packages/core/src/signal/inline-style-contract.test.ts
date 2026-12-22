@@ -78,6 +78,9 @@ function readBakeCssSupportedPropsFromRust(): string[] {
       'caption-side',
       'table-layout',
       'vertical-align',
+      'container',
+      'container-name',
+      'container-type',
     ].includes(name);
   };
   return [...new Set([...propNames, ...aliases, ...shorthands])].filter((n) => !isUnsupported(n)).sort();
@@ -114,18 +117,31 @@ describe('inline-style-contract SSOT', () => {
       ['backgroudColor', 'red', false],
       ['backgroudColor', 'var(--x)', false],
       ['userSelect', 'none', false],
-      ['gridTemplateColumns', '1fr 1fr', false],
-      ['justifyItems', 'center', false],
-      ['outlineStyle', 'dashed', false],
-      ['rotate', '45deg', false],
-      ['maxWidth', 'none', false],
+      ['float', 'left', false],
+      ['containerType', 'inline-size', false],
+      ['containerName', 'card', false],
+      ['container', 'card / inline-size', false],
+      ['gridTemplateColumns', '1fr 1fr', true],
+      ['justifyItems', 'center', true],
+      ['outlineStyle', 'solid', true],
+      ['rotate', '45deg', true],
+      ['maxWidth', 'none', true],
+      ['border', '1px solid #d1d1d6', true],
+      ['transformOrigin', 'center', true],
+      ['gap', '8px 16px', true],
+      ['aspectRatio', '16 / 9', true],
+      ['filter', 'blur(4px)', true],
+      ['backdropFilter', 'blur(8px)', true],
+      ['color', 'oklch(0.7 0.15 240)', true],
       ['width', Number.NaN, false],
       ['width', Number.POSITIVE_INFINITY, false],
-      ['width', 'px', false],
-      ['textDecoration', 'wavy', false],
-      ['display', 'toString', false],
+      ['width', '', false],
+      ['border', '', false],
+      ['order', Number.NaN, false],
       ['flexDirection', 123, false],
-      ['fontWeight', 'boldish', false],
+      ['resizeMode', 'invalid', false],
+      ['borderCurve', 'invalid', false],
+      ['shadowOffset', { width: Number.NaN }, false],
       ['--bad', 'color(rec2020 1 0 0)', false],
     ];
 
@@ -158,11 +174,11 @@ describe('inline-style-contract SSOT', () => {
     expect(prodNan.has(STYLE_KEY.height)).toBe(false);
     expect(prodNan.get(STYLE_KEY.opacity)).toEqual({ value: 0.8, unit: UNIT_POINT });
 
-    // 3. textDecoration: 'wavy' never silently encodes as 0 (none)
-    expect(() => encodePropsStyles({ style: { textDecoration: 'wavy' } }, { checked: true })).toThrow(/textDecoration/);
+    // 3. textDecoration: 'wavy' never silently encodes as 0 (none) in STYLE_KEY (routes to CSS text for bake-css)
     const prodWavy = encodePropsStyles({ style: { textDecoration: 'wavy', fontSize: 16 } }, { checked: false });
     expect(prodWavy.has(STYLE_KEY.textDecoration)).toBe(false);
     expect(prodWavy.get(STYLE_KEY.fontSize)).toEqual({ value: 16, unit: UNIT_POINT });
+    expect(encodeExtraInlineCss({ textDecoration: 'wavy' })).toBe('text-decoration:wavy;');
     expect(
       encodePropsStyles({ style: { textDecoration: 'none' } }, { checked: true }).get(STYLE_KEY.textDecoration),
     ).toEqual({
@@ -171,32 +187,154 @@ describe('inline-style-contract SSOT', () => {
     });
   });
 
+  it('fails closed on @container inline properties (containerType, containerName, container) naming @media and onLayout (#366)', () => {
+    for (const [k, v] of [
+      ['containerType', 'inline-size'],
+      ['containerName', 'card'],
+      ['container', 'card / inline-size'],
+    ] as const) {
+      const keyErr = validateInlineStyleKey(k);
+      expect(keyErr?.id, k).toBe('inline-style-property');
+      expect(keyErr?.message, k).toMatch(/@media/);
+      expect(keyErr?.message, k).toMatch(/onLayout/);
+      const entryErr = validateInlineStyleEntry(k, v);
+      expect(entryErr?.id, k).toBe('inline-style-property');
+      expect(entryErr?.message, k).toMatch(/@media/);
+      expect(entryErr?.message, k).toMatch(/onLayout/);
+      expect(() => encodePropsStyles({ style: { [k]: v } }, { checked: true })).toThrow(/@media.*onLayout/);
+      expect(encodeExtraInlineCss({ [k]: v })).toBe('');
+    }
+  });
+
+  it('preserves declaration order across families and clears old STYLE_KEY and extraCss across consecutive commits', () => {
+    // All 6 Audit mixed-family cases keep zero conflicting STYLE_KEY entries
+    expect(encodePropsStyles({ style: { padding: 16, paddingTop: 'env(safe-area-inset-top)' } }).size).toBe(0);
+    expect(encodeExtraInlineCss({ padding: 16, paddingTop: 'env(safe-area-inset-top)' })).toBe(
+      'padding:16px;padding-top:env(safe-area-inset-top);',
+    );
+    expect(encodePropsStyles({ style: { borderWidth: 3, border: '1px solid red' } }).size).toBe(0);
+    expect(encodeExtraInlineCss({ borderWidth: 3, border: '1px solid red' })).toBe(
+      'border-width:3px;border:1px solid red;',
+    );
+    expect(encodePropsStyles({ style: { rowGap: 4, gap: '8px 16px' } }).size).toBe(0);
+    expect(encodeExtraInlineCss({ rowGap: 4, gap: '8px 16px' })).toBe('row-gap:4px;gap:8px 16px;');
+    expect(encodePropsStyles({ style: { borderRadius: 8, borderTopLeftRadius: '10vmin' } }).size).toBe(0);
+    expect(encodeExtraInlineCss({ borderRadius: 8, borderTopLeftRadius: '10vmin' })).toBe(
+      'border-radius:8px;border-top-left-radius:10vmin;',
+    );
+    expect(
+      encodePropsStyles({ style: { backgroundColor: 'red', background: 'linear-gradient(to right, red, blue)' } }).size,
+    ).toBe(0);
+    expect(encodeExtraInlineCss({ backgroundColor: 'red', background: 'linear-gradient(to right, red, blue)' })).toBe(
+      'background-color:red;background:linear-gradient(to right, red, blue);',
+    );
+
+    // Consecutive commits switching numeric -> mixed CSS-text -> numeric clear stale STYLE_KEY and style attr cleanly
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    const root = { dispatchEvent() {} };
+    const elFn = (id: number) => ({ id });
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'View', props: { style: { padding: 16, opacity: 0.9 } } },
+          { op: 'insert', id: 1, parent: null },
+        ],
+      },
+      root,
+      elFn,
+    );
+    const node = bn.root().children[0];
+    expect(node.styles.get(STYLE_KEY.paddingTop)?.value).toBe(16);
+    expect(node.styles.get(STYLE_KEY.opacity)?.value).toBe(0.9);
+    expect(node.attrs.has('style')).toBe(false);
+
+    // Switch to mixed family: padding* STYLE_KEYs unset, padding family serialized in order, unrelated opacity untouched
+    session.applyBatch(
+      {
+        commands: [{ op: 'update', id: 1, props: { style: { padding: 16, paddingTop: '10vmin', opacity: 0.9 } } }],
+      },
+      root,
+      elFn,
+    );
+    expect(node.styles.has(STYLE_KEY.paddingTop)).toBe(false);
+    expect(node.styles.has(STYLE_KEY.paddingRight)).toBe(false);
+    expect(node.styles.get(STYLE_KEY.opacity)?.value).toBe(0.9);
+    expect(node.attrs.get('style')).toBe('padding:16px;padding-top:10vmin;');
+
+    // Switch back to plain numeric: style attr cleared and padding* restored on STYLE_KEY
+    session.applyBatch(
+      {
+        commands: [{ op: 'update', id: 1, props: { style: { padding: 20, opacity: 0.9 } } }],
+      },
+      root,
+      elFn,
+    );
+    expect(node.attrs.has('style')).toBe(false);
+    expect(node.styles.get(STYLE_KEY.paddingTop)?.value).toBe(20);
+    expect(node.styles.get(STYLE_KEY.opacity)?.value).toBe(0.9);
+  });
+
   it('ignores ONLY the single invalid declaration in production without crashing or poisoning frozen cache', () => {
     const mixed = Object.freeze({
       width: 120,
       backgroudColor: 'red',
       height: 48,
-      textDecoration: 'wavy',
       opacity: 0.5,
     });
     const prod = encodePropsStyles({ style: mixed }, { checked: false });
     expect(prod.get(STYLE_KEY.width)).toEqual({ value: 120, unit: UNIT_POINT });
     expect(prod.get(STYLE_KEY.height)).toEqual({ value: 48, unit: UNIT_POINT });
     expect(prod.get(STYLE_KEY.opacity)).toEqual({ value: 0.5, unit: UNIT_POINT });
-    expect(prod.has(STYLE_KEY.textDecoration)).toBe(false);
 
     // Must not cache the dirty frozen result and bypass dev throwing on the same object
     expect(() => encodePropsStyles({ style: mixed }, { checked: true })).toThrow(/backgroudColor/);
   });
 
-  it('routes writtenView isolation and style.js boxShadow through extra-css and rejects unknown var() keys', () => {
+  it('routes all bake-css-supported inline properties and multi-token fallbacks through extra-css and rejects unknown keys', () => {
     expect(encodeExtraInlineCss({ isolation: 'isolate', width: 100 })).toBe('isolation:isolate;');
     expect(encodeExtraInlineCss({ boxShadow: '0px 1px 4px rgba(0,0,0,0.2)', width: 100 })).toBe(
       'box-shadow:0px 1px 4px rgba(0,0,0,0.2);',
     );
+    expect(
+      encodeExtraInlineCss({
+        width: 120,
+        border: '1px solid #d1d1d6',
+        transformOrigin: 'center',
+        gap: '8px 16px',
+        borderRadius: '8px 4px',
+        aspectRatio: '16 / 9',
+        maxWidth: 'none',
+        filter: 'blur(4px)',
+        backdropFilter: 'blur(8px)',
+        textShadow: '0 1px 2px rgba(0,0,0,0.3)',
+        outline: '2px solid #2563eb',
+        justifyItems: 'center',
+        rotate: '45deg',
+        gridTemplateColumns: '1fr 2fr',
+        placeItems: 'center',
+        tabSize: 4,
+        scrollMarginTop: 16,
+        overflow: 'hidden scroll',
+        display: 'inline-grid',
+        color: 'oklch(0.7 0.15 240)',
+      }),
+    ).toBe(
+      'border:1px solid #d1d1d6;transform-origin:center;gap:8px 16px;border-radius:8px 4px;aspect-ratio:16 / 9;max-width:none;filter:blur(4px);backdrop-filter:blur(8px);text-shadow:0 1px 2px rgba(0,0,0,0.3);outline:2px solid #2563eb;justify-items:center;rotate:45deg;grid-template-columns:1fr 2fr;place-items:center;tab-size:4;scroll-margin-top:16px;overflow:hidden scroll;display:inline-grid;color:oklch(0.7 0.15 240);',
+    );
+    expect(encodePropsStyles({ style: { order: 2 } }, { checked: true }).get(STYLE_KEY.order)).toEqual({
+      value: 2,
+      unit: UNIT_POINT,
+    });
     expect(encodeExtraInlineCss({ backgroudColor: 'var(--bg)' })).toBe('');
+    expect(encodeExtraInlineCss({ userSelect: 'none' })).toBe('');
     expect(validateInlineStyleKey('backgroudColor')?.id).toBe('inline-style-property');
-    expect(validateInlineStyleKey('gridTemplateColumns')?.id).toBe('inline-style-unencodable');
+    expect(validateInlineStyleKey('userSelect')?.id).toBe('inline-style-property');
+    expect(validateInlineStyleKey('gridTemplateColumns')).toBeNull();
+    expect(validateInlineStyleKey('border')).toBeNull();
+    expect(validateInlineStyleKey('outlineStyle')).toBeNull();
+    expect(validateInlineStyleKey('justifyItems')).toBeNull();
+    expect(validateInlineStyleKey('rotate')).toBeNull();
     expect(validateInlineStyleKey('isolation')).toBeNull();
     expect(validateInlineStyleKey('boxShadow')).toBeNull();
   });
@@ -256,8 +394,9 @@ describe('inline-style-contract SSOT', () => {
     const bin = findBakeCssLintBin();
     if (!bin) return;
 
-    // 1. Fast-path properties: JS dev validation (validateInlineStyleEntry) === Rust bake-css-lint
-    const fastPathPairs: [string, string, string, boolean][] = [
+    // 1. Direct fast-path properties: valid strings encode directly into STYLE_KEY, while any
+    //    unencoded string routes to extraCss where Rust bake-css is the single parser that decides.
+    const directFastPairs: [string, string, string, boolean][] = [
       ['width', '120px', 'width: 120px', true],
       ['width', '50%', 'width: 50%', true],
       ['width', 'auto', 'width: auto', true],
@@ -297,14 +436,53 @@ describe('inline-style-contract SSOT', () => {
     ];
     const fastRust = batchLintCssDecls(
       bin,
-      fastPathPairs.map(([, , css]) => css),
+      directFastPairs.map(([, , css]) => css),
     );
-    for (let i = 0; i < fastPathPairs.length; i++) {
-      const [key, val, css, expectedOk] = fastPathPairs[i];
-      const jsOk = validateInlineStyleEntry(key, val) === null;
+    const fastBn = createMockHost({
+      lintInlineStyle(cssText: string) {
+        const decl = cssText.replace(/;$/, '');
+        const idx = directFastPairs.findIndex(([k, v]) => encodeExtraInlineCss({ [k]: v }).replace(/;$/, '') === decl);
+        return idx >= 0 ? (fastRust.get(idx)?.message ?? null) : null;
+      },
+    });
+    const fastSession = createSignalSession(fastBn);
+    const fastRoot = { dispatchEvent() {} };
+    const fastElFn = (id: number) => ({ id });
+    fastSession.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'View', props: {} },
+          { op: 'insert', id: 1, parent: null },
+        ],
+      },
+      fastRoot,
+      fastElFn,
+    );
+    for (let i = 0; i < directFastPairs.length; i++) {
+      const [key, val, css, expectedOk] = directFastPairs[i];
       const rustOk = !fastRust.has(i);
       expect(rustOk, `Rust bake-css on ${css}`).toBe(expectedOk);
-      expect(jsOk, `JS vs Rust parity on ${key}: ${val}`).toBe(rustOk);
+      if (rustOk) {
+        expect(
+          () =>
+            fastSession.applyBatch(
+              { commands: [{ op: 'update', id: 1, props: { style: { [key]: val } } }] },
+              fastRoot,
+              fastElFn,
+            ),
+          `dev Signal commit accepts ${key}: ${val}`,
+        ).not.toThrow();
+      } else {
+        expect(
+          () =>
+            fastSession.applyBatch(
+              { commands: [{ op: 'update', id: 1, props: { style: { [key]: val } } }] },
+              fastRoot,
+              fastElFn,
+            ),
+          `dev Signal commit rejects ${key}: ${val}`,
+        ).toThrow();
+      }
     }
 
     // 2. CSS-text (extra-css) properties: JS delegates directly to bake-css, so live Signal commit === Rust bake-css
@@ -340,6 +518,34 @@ describe('inline-style-contract SSOT', () => {
       ['animationDuration', 'banana', false],
       ['accentColor', '#2563eb', true],
       ['accentColor', 'banana', false],
+      ['border', '1px solid #d1d1d6', true],
+      ['border', 'banana', false],
+      ['borderTop', '2px solid #2563eb', true],
+      ['transformOrigin', 'center top', true],
+      ['transformOrigin', 'banana', false],
+      ['gap', '8px 16px', true],
+      ['borderRadius', '8px 4px', true],
+      ['aspectRatio', '16 / 9', true],
+      ['maxWidth', 'none', true],
+      ['width', 'fit-content', true],
+      ['width', '10vmin', true],
+      ['color', 'oklch(0.7 0.15 240)', true],
+      ['filter', 'blur(4px)', true],
+      ['filter', 'banana', false],
+      ['backdropFilter', 'none', true],
+      ['textShadow', '0 1px 2px rgba(0,0,0,0.3)', true],
+      ['outline', '2px solid #2563eb', true],
+      ['outline', 'banana', false],
+      ['outlineStyle', 'solid', true],
+      ['justifyItems', 'center', true],
+      ['rotate', '45deg', true],
+      ['gridTemplateColumns', '1fr 2fr', true],
+      ['gridTemplateColumns', '1fr 1ff', false],
+      ['placeItems', 'center', true],
+      ['tabSize', 4, true],
+      ['scrollMarginTop', 16, true],
+      ['overflow', 'hidden scroll', true],
+      ['display', 'inline-grid', true],
     ];
     const emitted = extraPairs.map(([k, v]) => encodeExtraInlineCss({ [k]: v }));
     const extraRust = batchLintCssDecls(bin, emitted);
@@ -379,5 +585,89 @@ describe('inline-style-contract SSOT', () => {
         ).toThrow();
       }
     }
+  });
+
+  it('clears stale STYLE_KEY slots and extraCss cleanly across consecutive numeric <-> CSS-text commits', () => {
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    const root = { dispatchEvent() {} };
+    const elFn = (id: number) => ({ id });
+
+    // Commit 1: plain numeric fast path
+    session.applyBatch(
+      {
+        commands: [
+          {
+            op: 'create',
+            id: 1,
+            type: 'View',
+            props: { style: { padding: 16, borderWidth: 3, backgroundColor: 'red', opacity: 0.9 } },
+          },
+          { op: 'insert', id: 1, parent: null },
+        ],
+      },
+      root,
+      elFn,
+    );
+    const h = session.getHandle(1);
+    expect(h.styles.get(STYLE_KEY.paddingTop)).toEqual({ value: 16, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.borderWidth)).toEqual({ value: 3, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.backgroundColor)).toEqual({ value: 0xffff0000, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.opacity)).toEqual({ value: 0.9, unit: UNIT_POINT });
+    expect(h.attrs.get('style')).toBeUndefined();
+
+    // Commit 2: switch families to mixed numeric + CSS-text — old STYLE_KEY slots must clear, unrelated opacity stays
+    session.applyBatch(
+      {
+        commands: [
+          {
+            op: 'update',
+            id: 1,
+            props: {
+              style: {
+                padding: 16,
+                paddingTop: '10vmin',
+                borderWidth: 3,
+                border: '1px solid red',
+                backgroundColor: 'red',
+                background: 'linear-gradient(to right, red, blue)',
+                opacity: 0.9,
+              },
+            },
+          },
+        ],
+      },
+      root,
+      elFn,
+    );
+    expect(h.styles.has(STYLE_KEY.paddingTop)).toBe(false);
+    expect(h.styles.has(STYLE_KEY.paddingRight)).toBe(false);
+    expect(h.styles.has(STYLE_KEY.borderWidth)).toBe(false);
+    expect(h.styles.has(STYLE_KEY.backgroundColor)).toBe(false);
+    expect(h.styles.get(STYLE_KEY.opacity)).toEqual({ value: 0.9, unit: UNIT_POINT });
+    expect(h.attrs.get('style')).toBe(
+      'padding:16px;padding-top:10vmin;border-width:3px;border:1px solid red;background-color:red;background:linear-gradient(to right, red, blue);',
+    );
+
+    // Commit 3: switch back to plain numeric fast path — extraCss clears cleanly, STYLE_KEY restores
+    session.applyBatch(
+      {
+        commands: [
+          {
+            op: 'update',
+            id: 1,
+            props: { style: { padding: 8, borderWidth: 2, backgroundColor: 'blue', opacity: 0.5 } },
+          },
+        ],
+      },
+      root,
+      elFn,
+    );
+    expect(h.attrs.get('style')).toBeUndefined();
+    expect(h.styles.get(STYLE_KEY.paddingTop)).toEqual({ value: 8, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.borderWidth)).toEqual({ value: 2, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.backgroundColor)).toEqual({ value: 0xff0000ff, unit: UNIT_POINT });
+    expect(h.styles.get(STYLE_KEY.opacity)).toEqual({ value: 0.5, unit: UNIT_POINT });
+    session.dispose();
   });
 });

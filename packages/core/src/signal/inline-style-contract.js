@@ -5,14 +5,7 @@
 
 import { validateInlineCssVarValue } from '../css-var-validation.js';
 import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
-import {
-  CSS_FN_RE,
-  EXTRA_CSS_KEYS,
-  isCssFunctionTarget,
-  isExtraDisplayValue,
-  styleKey,
-  toCssPropName,
-} from './extra-css.js';
+import { CSS_FN_RE, RN_ONLY_NON_CSS_KEYS, isExtraCssTargetProp, styleKey, toCssPropName } from './extra-css.js';
 import { formatDelegatedCssValue, isLogicalStyleKey } from './logical-props.js';
 import {
   STYLE_KEY_NAMES,
@@ -40,16 +33,13 @@ for (let i = 0; i < STYLE_KEY_NAMES.length; i++) {
 
 /**
  * Schema keys present in `STYLE_KEY_NAMES` that do NOT have a working direct numeric/enum encoder
- * in Signal style encoding (`userSelect` is unsupported in `bake-css`; `justifyItems`,
- * `outlineStyle`, and `rotate` lack direct numeric/enum encoding and will be routed cleanly when
- * CSS-text fallback lands).
+ * in `STYLE_KEY` (`justifyItems`, `outlineStyle`, `rotate` are routed cleanly through `extra-css`
+ * into `bake-css`; `userSelect` is unsupported by `bake-css`).
  */
-export const UNENCODABLE_SCHEMA_KEYS = /* @__PURE__ */ new Set([
-  'justifyItems',
-  'outlineStyle',
-  'userSelect',
-  'rotate',
-]);
+const NON_DIRECT_SCHEMA_KEYS = /* @__PURE__ */ new Set(['justifyItems', 'outlineStyle', 'userSelect', 'rotate']);
+
+/** Schema keys that cannot be encoded on native targets (neither directly nor via `extra-css`). */
+export const UNENCODABLE_SCHEMA_KEYS = /* @__PURE__ */ new Set(['userSelect']);
 
 function nullMap(entries) {
   return Object.assign(Object.create(null), entries);
@@ -147,7 +137,7 @@ for (let i = 0; i < STYLE_KEY_NAMES.length; i++) {
     name === 'fontWeight' ||
     name === 'lineHeight' ||
     name === 'textDecoration' ||
-    UNENCODABLE_SCHEMA_KEYS.has(name)
+    NON_DIRECT_SCHEMA_KEYS.has(name)
   ) {
     DIRECT_KEY_KIND[i] = DIRECT_KIND_NONE;
   } else if (COLOR_KEYS.has(name)) {
@@ -473,10 +463,52 @@ export function isEncodableTransformValue(val) {
   return probe.size > 0;
 }
 
+export function isDirectFastKey(k) {
+  if (INLINE_SHORTHAND_KEYS.has(k)) return true;
+  const id = STYLE_KEY[k];
+  return id !== undefined && DIRECT_KEY_KIND[id] !== DIRECT_KIND_NONE;
+}
+
+export function isDirectDimKey(k) {
+  const id = STYLE_KEY[k];
+  return id !== undefined && DIRECT_KEY_KIND[id] === DIRECT_KIND_DIM;
+}
+
+export function isDirectColorKey(k) {
+  const id = STYLE_KEY[k];
+  return id !== undefined && DIRECT_KEY_KIND[id] === DIRECT_KIND_COLOR;
+}
+
+/** True when `encodePropsStyles` directly encodes `(k, v)` into `STYLE_KEY` without needing `extra-css`. */
+export function canDirectEncode(k, v) {
+  const id = STYLE_KEY[k];
+  if (id !== undefined) {
+    const kind = DIRECT_KEY_KIND[id];
+    if (kind === DIRECT_KIND_DIM) return parseDim(v) !== null;
+    if (kind === DIRECT_KIND_ENUM) {
+      if (typeof v !== 'string') return false;
+      const tbl = ENUM_BY_ID[id];
+      return (tbl[v] ?? tbl[v.toLowerCase()]) !== undefined;
+    }
+    if (kind === DIRECT_KIND_COLOR) return encodeColorEntry(v, UNIT_POINT, UNIT_AUTO) !== null;
+  }
+  if (k === 'padding' || k === 'margin' || k === 'inset') return parseBoxShorthand(v) !== null;
+  if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
+    return parseDim(v) !== null;
+  }
+  if (k === 'flex')
+    return (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && parseFlexShorthand(v, null));
+  if (k === 'fontWeight') return parseFontWeight(v) !== null;
+  if (k === 'lineHeight') return encodeLineHeightEntry(v, LINE_HEIGHT_UNITS) !== null;
+  if (k === 'textDecoration' || k === 'textDecorationLine') return parseTextDecoration(v) !== null;
+  return false;
+}
+
 /**
  * True when `encodeExtraInlineCss` routes `(k, v)` through the inline CSS text path (`bn.attr(h, 'style', ...)`).
  * Value validity on the CSS text path is decided by `bake-css` itself (`bake-css-lint` statically and during
- * first-screen bake; `__bn.lintInlineStyle` dynamically in dev). `k` is already normalized via `styleKey(rawKey)`.
+ * first-screen bake; `__bn.lintInlineStyle` dynamically in dev) — there is no second CSS value list in JS.
+ * `k` is already normalized via `styleKey(rawKey)`.
  */
 export function isExtraCssHandled(k, v) {
   if (v === undefined || v === null) return true;
@@ -487,21 +519,20 @@ export function isExtraCssHandled(k, v) {
     return formatDelegatedCssValue(k, v) !== null;
   }
   if (k === 'background') {
-    if (typeof v !== 'string') return false;
-    const lower = v.trim().toLowerCase();
-    return lower.includes('gradient') || lower.includes('url(') || CSS_FN_RE.test(lower);
-  }
-  if (k === 'display') {
-    return isExtraDisplayValue(v);
+    return typeof v === 'string' && v.trim().length > 0;
   }
   if (k === 'transform') {
     return (typeof v === 'string' && CSS_FN_RE.test(v)) || encodeTransformFallbackCss(v, TRANSFORM_DEPS) !== '';
   }
-  if (EXTRA_CSS_KEYS.has(k)) {
+  if (RN_ONLY_NON_CSS_KEYS.has(k)) return false;
+  if (isDirectFastKey(k)) {
+    return typeof v === 'string' && v.trim().length > 0;
+  }
+  if (isExtraCssTargetProp(k)) {
     if (typeof v === 'string') return v.trim().length > 0;
     return typeof v === 'number' && Number.isFinite(v);
   }
-  return typeof v === 'string' && isCssFunctionTarget(k) && CSS_FN_RE.test(v);
+  return false;
 }
 
 /** Whether runtime Signal style encoding throws on unencodable declarations (dev builds & tests). */
@@ -540,20 +571,20 @@ export function validateInlineStyleKey(rawKey) {
   const k = styleKey(rawKey);
   if (
     k.startsWith('--') ||
-    EXTRA_CSS_KEYS.has(k) ||
     isLogicalStyleKey(k) ||
     INLINE_SHORTHAND_KEYS.has(k) ||
+    isExtraCssTargetProp(k) ||
     (k in STYLE_KEY && !UNENCODABLE_SCHEMA_KEYS.has(k))
   ) {
     return null;
   }
   const cssProp = toCssPropName(k);
-  if (BAKE_CSS_SUPPORTED_PROPS.has(cssProp)) {
+  if (cssProp === 'container-type' || cssProp === 'container-name' || cssProp === 'container') {
     return {
-      id: 'inline-style-unencodable',
+      id: 'inline-style-property',
       key: rawKey,
       cssProp,
-      message: `Inline style property \`${rawKey}\` is not encodable on native targets and would be dropped at runtime. Instead: move \`${cssProp}\` to a CSS stylesheet class or use a supported inline style property (inline-style-unencodable).`,
+      message: `Unsupported inline style property \`${rawKey}\` on native targets: CSS container queries (\`@container\` / \`${cssProp}\`) fail closed on native targets. Instead: use \`@media\` for viewport breakpoints, or \`onLayout\` for the size of one element (inline-style-property).`,
     };
   }
   return {
@@ -638,7 +669,7 @@ export function validateInlineStyleEntry(rawKey, value) {
     if (parseFontWeight(value) !== null || isExtraCssHandled(k, value)) return null;
   } else if (k === 'lineHeight') {
     if (encodeLineHeightEntry(value, LINE_HEIGHT_UNITS) !== null || isExtraCssHandled(k, value)) return null;
-  } else if (k in STYLE_KEY && !UNENCODABLE_SCHEMA_KEYS.has(k)) {
+  } else if (k in STYLE_KEY && !NON_DIRECT_SCHEMA_KEYS.has(k)) {
     if (COLOR_KEYS.has(k)) {
       if (encodeColorEntry(value, UNIT_POINT, UNIT_AUTO) !== null || isExtraCssHandled(k, value)) return null;
     } else {
@@ -660,6 +691,9 @@ export function validateInlineStyleEntry(rawKey, value) {
     const keyErr = validateInlineStyleKey(rawKey);
     if (keyErr) {
       const cssProp = toCssPropName(k);
+      if (cssProp === 'container-type' || cssProp === 'container-name' || cssProp === 'container') {
+        return keyErr;
+      }
       if (keyErr.id === 'inline-style-unencodable') {
         return {
           id: 'inline-style-unencodable',
