@@ -127,7 +127,7 @@ export const ELEMENT_API_MEMBERS = new Set([
 const ELEMENT_API_GLOBALS = ['getComputedStyle', '__bakeActiveElement'];
 
 /** Enable native View refs when the bundle names one of these methods. */
-export const VIEW_REF_MEMBERS = new Set(['setTransform', 'setOpacity']);
+export const VIEW_REF_MEMBERS = new Set(['setTransform', 'setOpacity', 'measureInWindow']);
 
 export function usesViewRef(program: any): boolean {
   let found = false;

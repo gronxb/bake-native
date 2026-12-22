@@ -74,13 +74,19 @@ const OCTANE_PRIMITIVE_PROPS = new Set([
   'key',
   ...OCTANE_ARIA_PROPS,
 ]);
-const OCTANE_TEXT_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'numberOfLines', 'onPress', ...OCTANE_EVENT_PROPS]);
+const OCTANE_TEXT_PROPS = new Set([
+  ...OCTANE_PRIMITIVE_PROPS,
+  'ref',
+  'numberOfLines',
+  'onPress',
+  ...OCTANE_EVENT_PROPS,
+]);
 const OCTANE_IMAGE_PROPS = new Set(
   [...OCTANE_PRIMITIVE_PROPS]
     .filter((name) => name !== 'children')
     .concat('alt', 'source', 'resizeMode', 'onLoad', 'onError'),
 );
-// A View's ref is its ViewRef (setTransform, setOpacity: view-ref.js).
+// View, Text, and Pressable refs expose ViewRef (setTransform, setOpacity, measureInWindow: view-ref.js).
 const OCTANE_VIEW_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'ref', 'onLayout', ...OCTANE_EVENT_PROPS]);
 const OCTANE_SAFE_AREA_VIEW_PROPS = new Set([...OCTANE_VIEW_PROPS, 'edges']);
 

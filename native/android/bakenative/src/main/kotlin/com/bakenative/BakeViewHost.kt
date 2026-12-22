@@ -104,6 +104,7 @@ class BakeViewHost(
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
+    internal var rootWindowOriginProvider: (() -> FloatArray)? = null
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null
     internal var onSetIntrinsicSize: ((nodePtr: Long, view: View, wDp: Float, hDp: Float) -> Unit)? = null
     internal var onSettlePromise: ((promiseId: Long, ok: Boolean, value: Any?) -> Unit)? = null
@@ -474,6 +475,9 @@ class BakeViewHost(
     private fun wakeMain() {
         mainHandler.post { onDrainWorkerEvents?.invoke() }
     }
+
+    @Suppress("unused")
+    private fun rootWindowOrigin(): FloatArray = rootWindowOriginProvider?.invoke() ?: floatArrayOf(0f, 0f)
 
     fun cancelAllTimers() {
         cancelAllTimersImpl()

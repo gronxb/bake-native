@@ -90,6 +90,9 @@ typedef struct bake_jsi_env_c {
   // If `wake_ctx` is non-null, `wake_main` receives `wake_ctx`; otherwise it receives `ctx`.
   void (*wake_main)(void *ctx);
   void *wake_ctx;
+  // On-demand query for the BakeNative root viewport's top-left origin in OS window CSS px / dp
+  // (the coordinate space `<Modal>` uses). Called only by `measureInWindow`; zero per-commit cost.
+  void (*root_window_origin)(void *ctx, float *out_x, float *out_y);
 } bake_jsi_env_c;
 
 bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,

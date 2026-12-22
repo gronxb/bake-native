@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-offset-card-react",
+  "private": true,
+  "type": "module",
+  "description": "Shared fixed-size embedded offset card screen (Header, TextInput, Modal with input, Overlay, ScrollView, and measureInWindow target/cover) hosted inside a scrollable native parent on iOS and Android.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

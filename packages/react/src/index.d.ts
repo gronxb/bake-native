@@ -134,7 +134,7 @@ interface StandardProps extends Pick<
 }
 
 export interface ViewProps extends StandardProps {
-  /** The view's `ViewRef`: `setTransform` and `setOpacity` from a frame loop, without a render. */
+  /** The view's `ViewRef`: `setTransform`, `setOpacity`, and `measureInWindow`. */
   ref?: Ref<ViewRef>;
   onLayout?: (event: LayoutChangeEvent) => void;
   children?: ReactNode;
@@ -182,7 +182,7 @@ export interface ViewProps extends StandardProps {
   'aria-hidden'?: boolean | 'true' | 'false';
 }
 
-export interface TextProps extends Omit<ViewProps, 'onLayout' | 'ref'> {
+export interface TextProps extends Omit<ViewProps, 'onLayout'> {
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   onPress?: (event: PressEvent) => void;
@@ -218,7 +218,7 @@ export interface PressableStateCallbackType {
   readonly pressed: boolean;
 }
 
-export interface PressableProps extends Omit<ViewProps, 'ref' | 'style' | 'children'> {
+export interface PressableProps extends Omit<ViewProps, 'style' | 'children'> {
   style?: StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
   children?: ReactNode | ((state: PressableStateCallbackType) => ReactNode);
   onPress?: (event: PressEvent) => void;
@@ -229,13 +229,13 @@ export interface PressableProps extends Omit<ViewProps, 'ref' | 'style' | 'child
   disabled?: boolean;
 }
 
-export interface TouchableOpacityProps extends Omit<PressableProps, 'style' | 'children'> {
+export interface TouchableOpacityProps extends Omit<PressableProps, 'ref' | 'style' | 'children'> {
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
   activeOpacity?: number;
 }
 
-export interface TouchableHighlightProps extends Omit<PressableProps, 'style' | 'children'> {
+export interface TouchableHighlightProps extends Omit<PressableProps, 'ref' | 'style' | 'children'> {
   style?: StyleProp<ViewStyle>;
   children?: ReactNode;
   underlayColor?: string;

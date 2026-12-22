@@ -104,6 +104,10 @@ Text uses the system font at 14 points by default and keeps the line breaks in i
     type: 'string',
     description: 'CSS classes, for example Tailwind utilities. Octane also accepts class.',
   },
+  ref: {
+    type: 'Ref<ViewRef>',
+    description: 'Call measureInWindow(cb) for window coordinates (including scroll offsets and transforms), or setTransform and setOpacity.',
+  },
   testID: {
     type: 'string',
     description: 'Identifies the text in a UI test.',
@@ -122,7 +126,7 @@ Text uses the system font at 14 points by default and keeps the line breaks in i
   },
 }} />
 
-`Text` also takes the other accessibility props of [View](/docs/reference/api-view#props). It has no `onLayout`, `ref` or `onKeyDown`: wrap it in a `View` to measure or move it.
+`Text` also takes the other accessibility props of [View](/docs/reference/api-view#props). It has no `onLayout`: wrap it in a `View` for layout events, or attach a `ref` to call `measureInWindow`.
 
 ## Nest text for inline styles [#nested]
 

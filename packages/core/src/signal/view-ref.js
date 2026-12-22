@@ -9,7 +9,8 @@ export function createSignalViewRefs(signalSession) {
     constructor(el, id) {
       this.$$bakeView = el;
       this._id = id;
-      this._rec = null;
+      this._rec = signalSession.nodes?.get(id) ?? null;
+      this._attached = Boolean(this._rec?.handle);
       this._handle = null;
       this._translate = null;
     }
@@ -50,6 +51,44 @@ export function createSignalViewRefs(signalSession) {
     setOpacity(o) {
       unitOpacity(o);
       return signalSession.setOpacityDirect(this._id, o);
+    }
+    measureInWindow(callback) {
+      if (typeof callback !== 'function') return;
+      if (!this.$$bakeView) return;
+      if (typeof signalSession.hasPendingChanges === 'function' && signalSession.hasPendingChanges()) {
+        signalSession.commitDirect?.();
+      }
+      let r = null;
+      if (signalSession.nodes) {
+        let rec = this._rec;
+        if (!rec || rec.destroyed) {
+          const live = signalSession.nodes.get(this._id) ?? null;
+          if (live) this._rec = rec = live;
+        }
+        if (rec?.handle) this._attached = true;
+        // Matches React Native v0.89.1 ReactNativeElement.js: a ref handle that has no native node
+        // at all (never attached) does not invoke callback.
+        if (!this._attached && !rec?.handle) return;
+        // Matches React Native v0.89.1 DOM.cpp / NativeDOM.cpp: a node whose surface is gone or
+        // that is no longer in the current tree invokes callback(0, 0, 0, 0).
+        if (!rec || rec.destroyed || !rec.handle || (rec !== signalSession.rootRec && rec.parent === null)) {
+          callback(0, 0, 0, 0);
+          return;
+        }
+        if (typeof signalSession.measureInWindow === 'function') r = signalSession.measureInWindow(this._id);
+        else if (typeof bn?.measureInWindow === 'function') r = bn.measureInWindow(rec.handle);
+        else if (typeof signalSession.getRect === 'function') r = signalSession.getRect(this._id);
+        else if (typeof bn?.rect === 'function') r = bn.rect(rec.handle);
+      } else {
+        if (typeof this._id !== 'number') return;
+        if (typeof signalSession.measureInWindow === 'function') r = signalSession.measureInWindow(this._id);
+        else if (typeof signalSession.getRect === 'function') r = signalSession.getRect(this._id);
+      }
+      if (!r) {
+        callback(0, 0, 0, 0);
+        return;
+      }
+      callback(Number(r.x) || 0, Number(r.y) || 0, Number(r.width) || 0, Number(r.height) || 0);
     }
   }
   const signalViewRefs = new WeakMap();

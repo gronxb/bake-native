@@ -65,6 +65,13 @@
             android:name=".HomeActivity"
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density" />
+        <!-- Fixed-size offset BakeNative card inside a scrollable native Android Views screen. -->
+        <activity
+            android:name=".OffsetCardActivity"
+            android:theme="@style/Theme.Brownfield.NativeScreen"
+            android:exported="false"
+            android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
+            android:windowSoftInputMode="adjustNothing" />
         <!-- Developer settings (appearance, metrics strip toggle, embedded outlines). -->
         <activity
             android:name=".SettingsActivity"

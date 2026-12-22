@@ -193,6 +193,45 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
+    /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
+    /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
+    /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
+    pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
+        while !node.is_null() {
+            if self.overlays.is_modal(node)
+                || (*node).element_state.contains(bake_css::ElementState::MODAL)
+            {
+                return true;
+            }
+            node = (*node).parent;
+        }
+        false
+    }
+
+    /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
+    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
+    /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    pub unsafe fn measure_in_window(
+        &self,
+        node: *const Node,
+        root_origin_x: f32,
+        root_origin_y: f32,
+    ) -> Frame {
+        if node.is_null()
+            || !self.owns_node(node as *mut Node)
+            || (*node).removed
+            || (*node).computed.display == crate::tags::DISPLAY_NONE
+        {
+            return Frame::default();
+        }
+        let mut rect = self.node_rect(node);
+        if !self.is_in_modal_overlay(node) {
+            rect.x += root_origin_x;
+            rect.y += root_origin_y;
+        }
+        rect
+    }
+
     /// Last committed border box relative to the immediate parent, before paint transforms.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {

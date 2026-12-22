@@ -60,7 +60,7 @@ export const RENDERERS = Object.keys(RENDERER);
 /** The source file that makes an example a React or an Octane app (`bake build` picks the renderer by it). */
 export const ENTRY = { octane: 'App.tsrx', react: 'App.tsx' };
 /** The native screens of the embedded rows: a row's id names one. */
-export const EMBEDDED_SCREENS = ['order', 'home'];
+export const EMBEDDED_SCREENS = ['order', 'home', 'offset-card'];
 
 export function load(file = FILE) {
   const def = JSON.parse(readFileSync(file, 'utf8'));
@@ -208,13 +208,10 @@ export function problems(def, { root = repo } = {}) {
   for (const renderer of RENDERERS) {
     const own = rows.filter((r) => r?.renderer === renderer && !r.e2e);
     if (!own.some((r) => r.section === 'screen')) out.push(`the ${renderer} tab: lists no screen row`);
-    if (new Set(own.filter((r) => r.section === 'embedded').map((r) => r.bundle)).size > 1)
-      out.push(`the ${renderer} tab: its embedded rows share one bundle (the tab's embedded section)`);
   }
   if (rows.filter((r) => r?.gallery && !r.e2e).length > 1)
     out.push("gallery is on one embedded row at most (the home's BakeNative Navigation row)");
-  if (rows.filter((r) => r?.pushNotifications).length > 1)
-    out.push('only one screen can open from push notifications');
+  if (rows.filter((r) => r?.pushNotifications).length > 1) out.push('only one screen can open from push notifications');
   if (rows.filter((r) => r?.nativeModules && !r.e2e).length > 1)
     out.push("nativeModules is on one screen row at most (the home's Native Modules tab)");
   return out;

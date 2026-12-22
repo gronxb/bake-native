@@ -37,6 +37,7 @@ pub(super) fn build_jsi_env(
         load_chunk: Some(jsi_load_chunk),
         wake_main: Some(jsi_wake_main),
         wake_ctx,
+        root_window_origin: Some(jsi_root_window_origin),
         ..Default::default()
     }
 }
@@ -431,6 +432,32 @@ unsafe extern "C" fn jsi_fetch_start(
                 JValue::Object(&jb).as_jni(),
             ],
         )?;
+        Ok(())
+    });
+}
+
+unsafe extern "C" fn jsi_root_window_origin(ctx: *mut c_void, out_x: *mut f32, out_y: *mut f32) {
+    let inst = &*(ctx as *const AndroidDirectInstance);
+    let Some(mut env) = inst.env() else { return };
+    let m = METHODS.get().unwrap();
+    let _ = env.with_local_frame(8, |env| -> Result<()> {
+        let obj = env
+            .call_method_unchecked(inst.host_ref.as_obj(), m.root_window_origin, ReturnType::Array, &[])?
+            .l()?;
+        if obj.is_null() {
+            return Ok(());
+        }
+        let arr: jni::objects::JFloatArray = obj.into();
+        let mut buf = [0.0f32; 2];
+        if env.get_array_length(&arr)? >= 2 {
+            env.get_float_array_region(&arr, 0, &mut buf)?;
+            if !out_x.is_null() {
+                *out_x = buf[0];
+            }
+            if !out_y.is_null() {
+                *out_y = buf[1];
+            }
+        }
         Ok(())
     });
 }

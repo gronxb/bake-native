@@ -2,7 +2,7 @@
 use super::super::callbacks::{
     gpui_cancel_raf, gpui_cancel_timeout, gpui_console_log, gpui_fetch_cancel, gpui_fetch_start,
     gpui_invoke_module, gpui_load_chunk, gpui_now_ms, gpui_on_commit, gpui_request_raf,
-    gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main,
+    gpui_root_window_origin, gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main,
 };
 use super::{BakeDesktopHost, JsiValue, SharedHostState};
 use bake_jsi::{BakeRuntime, JsiEnvC};
@@ -44,6 +44,7 @@ impl BakeDesktopHost {
             load_chunk: Some(gpui_load_chunk),
             wake_main: Some(gpui_wake_main),
             wake_ctx,
+            root_window_origin: Some(gpui_root_window_origin),
             ..Default::default()
         };
         let rt = unsafe {
