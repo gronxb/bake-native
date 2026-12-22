@@ -8,11 +8,13 @@ import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.view.View
 import com.bakenative.BakeFontRegistry
+import com.bakenative.BakeInlineRun
 import com.bakenative.BakeText
 import com.bakenative.BakeTypefaceCache
 import com.bakenative.BakeViewHost
 import com.bakenative.FONT_SYNTHESIS_ALL
 import com.bakenative.applyInlineRuns
+import com.bakenative.applyRuns
 import com.bakenative.parseCssFamilyList
 import kotlin.math.roundToInt
 
@@ -34,21 +36,7 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     if (text.runs.isNotEmpty()) view.applyRunFamily(first.fontFamily)
     // Only the pieces of inline paint are drawn from the runs. Core sends the paint first.
     if (view.hasInlinePaint) {
-        view.applyInlineRuns(
-            text.runs.map { run ->
-                com.bakenative.BakeInlineRun(
-                    text = run.text,
-                    fontFamily = run.fontFamily,
-                    argb = run.argb,
-                    fontSizeDp = run.fontSize,
-                    weight = run.weight,
-                    italic = run.italic != 0,
-                    textDecoration = run.textDecoration,
-                    letterSpacingDp = run.letterSpacing,
-                    lineHeightDp = run.lineHeight,
-                )
-            },
-        )
+        view.applyRuns(text.runs) { take(it) }
     } else if (view.inlineRuns.isNotEmpty()) {
         view.applyInlineRuns(emptyList())
     }
@@ -58,6 +46,25 @@ internal fun BakeViewHost.applyBatchText(view: View, text: DecodedTextRuns) {
     view.layoutDirty = true
     view.directMeasuredWidthPx = -1
     view.invalidate()
+}
+
+/** Takes the values of a decoded run. False when they were equal. */
+private fun BakeInlineRun.take(run: DecodedTextRun): Boolean {
+    val runItalic = run.italic != 0
+    if (text == run.text && fontFamily == run.fontFamily && argb == run.argb && fontSizeDp == run.fontSize &&
+        weight == run.weight && italic == runItalic && textDecoration == run.textDecoration &&
+        letterSpacingDp == run.letterSpacing && lineHeightDp == run.lineHeight
+    ) return false
+    text = run.text
+    fontFamily = run.fontFamily
+    argb = run.argb
+    fontSizeDp = run.fontSize
+    weight = run.weight
+    italic = runItalic
+    textDecoration = run.textDecoration
+    letterSpacingDp = run.letterSpacing
+    lineHeightDp = run.lineHeight
+    return true
 }
 
 /** The styled string of a text with inline paint, built from its runs when something reads it. */
