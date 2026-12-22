@@ -136,23 +136,34 @@ def report(blocks):
                 print(json.dumps(dict(result, status=status)))
 
 
+def check(platform, out, save):
+    # The exact preflight used by the full run, including all scripts and
+    # the narrow control. Never create raw.jsonl or enter a paired block.
+    for side in "ac":
+        print("validation", side, flush=True)
+        if platform == "android":
+            device("install", str(out / (side + ".apk")))
+            data = android_sample(side, 0, True)
+        else:
+            data = ios_sample(side, 0, True, out)
+        save({"validation": side, "data": data})
+
+
 def measure(platform, out):
     shas = {s: (out / (s + ".sha")).read_text().strip() for s in "bac"}
     assert len(set(shas.values())) == 3
     if platform == "android":
-        for s in "bac":
-            device("install", str(out / (s + ".apk")))
-    def trial(side, index, validate=False):
-        print("validation" if validate else index, side, flush=True)
+        device("install", str(out / "b.apk"))
+    def trial(side, index):
+        print(index, side, flush=True)
         if platform == "android":
-            return android_sample(side, index % 3, validate)
-        return ios_sample(side, index % 3, validate, out)
+            return android_sample(side, index % 3, False)
+        return ios_sample(side, index % 3, False, out)
     with (out / "raw.jsonl").open("x") as log:
         def save(row):
             print(json.dumps(row), file=log, flush=True)
         save({"shas": shas, "platform": platform})
-        for side in "ac":
-            save({"validation": side, "data": trial(side, 0, True)})
+        check(platform, out, save)
         blocks = []
         for i in range(24):
             pair = {"b": trial("b", i), "control": trial("b", i)}
@@ -171,6 +182,8 @@ if __name__ == "__main__":
     out = Path(path).resolve()
     if command == "build":
         build(target, args[0], out)
+    elif command == "check":
+        check(target, out, lambda row: print(json.dumps(row), flush=True))
     elif command == "run":
         measure(target, out)
     elif command == "report":
