@@ -14,7 +14,11 @@ extension BakeUIKitHost {
   func dismissDialogs(id: String? = nil) {
     for (request, entry) in dialogs where id == nil || entry.id == id {
       dialogs.removeValue(forKey: request)
-      entry.controller.dismiss(animated: false)
+      // UIKit can ignore dismissal during presentation. Its completion
+      // below handles a controller whose registration was removed here.
+      if !entry.controller.isBeingPresented && !entry.controller.isBeingDismissed {
+        entry.controller.dismiss(animated: false)
+      }
     }
   }
 
@@ -61,7 +65,11 @@ extension BakeUIKitHost {
       if method != "alert" { add("Cancel", .cancel, value: method == "confirm" ? false : nil) }
       add("OK", .default, value: method == "confirm" ? true : nil)
     }
-    presenter.present(alert, animated: true)
+    presenter.present(alert, animated: true) { [weak self, weak alert] in
+      // The root may be gone, or a new document may have reused the request ID.
+      guard let alert, self?.dialogs[reqId]?.controller !== alert else { return }
+      if !alert.isBeingDismissed { alert.dismiss(animated: false) }
+    }
     return .asyncPending
   }
 }
