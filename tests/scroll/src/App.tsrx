@@ -1,4 +1,4 @@
-import { ScrollView, Text, TextInput, View } from '@bake-native/octane';
+import { KeyboardAwareScrollView, ScrollView, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // Inner scroll containers, the same on every target: a header above a vertical list
@@ -33,7 +33,7 @@ export function App() @{
         <View class="card">{'Card ' + c}</View>
       }
     </ScrollView>
-    <ScrollView class="panel" testID="panel">
+    <KeyboardAwareScrollView class="panel" testID="panel" contentContainerClass="panel-content" bottomOffset={12}>
       <Text class="panel-text">A panel that scrolls on its own, with a strip of chips inside it.</Text>
       <ScrollView horizontal class="chips">
         @for (const c of CHIPS; key c) {
@@ -44,7 +44,7 @@ export function App() @{
         <Text class="panel-text">{'Paragraph ' + r + ' of the panel, long enough to wrap onto a second line.'}</Text>
       }
       <TextInput class="field" testID="panel-field" placeholder="A field at the bottom" />
-    </ScrollView>
+    </KeyboardAwareScrollView>
     <View class="spacer">The page scrolls past this block.</View>
     <ScrollView class="tail" testID="tail">
       @for (const r of [1, 2, 3, 4, 5, 6, 7, 8]; key r) {

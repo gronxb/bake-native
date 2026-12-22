@@ -1,4 +1,4 @@
-import { KeyboardAvoidingView, Text as CoreText, View } from '@bake-native/react';
+import { KeyboardAvoidingView, KeyboardAwareScrollView, Text as CoreText, View } from '@bake-native/react';
 import { useState } from 'react';
 import {
   Host,
@@ -56,7 +56,7 @@ export default function App() {
   const [contextAction, setContextAction] = useState('idle');
 
   return (
-    <>
+    <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
       <Header title={tab === 'controls' ? 'Controls' : 'About'} />
       {tab === 'controls' ? (
         <Host style={{ padding: '16px' }}>
@@ -250,6 +250,6 @@ export default function App() {
         selected={tab}
         onSelect={(id) => setTab(id)}
       />
-    </>
+    </KeyboardAwareScrollView>
   );
 }

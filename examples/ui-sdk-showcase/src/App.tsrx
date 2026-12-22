@@ -1,4 +1,4 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { KeyboardAwareScrollView, Pressable, Text, TextInput, View } from '@bake-native/octane';
 import { Picker } from '@bake-native/octane/ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { attrs } from '@ui-sdk/core/renderer';
@@ -194,6 +194,8 @@ export function App() @{
   };
 
   <View class="root" onKeyDown={onKey}>
+  {/* Keep the service count below the filter reachable along with Clear. */}
+  <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={64}>
   <View accessibilityRole="main" class="page">
     <View accessibilityRole="banner" class="top">
       <View class="brand">
@@ -490,6 +492,7 @@ export function App() @{
       </View>
     </View>
   </View>
+  </KeyboardAwareScrollView>
 
   <Popup open={shown('deploy')} onClose={part(modal, 'scrim').onPress} class="dialog" role="dialog" modal aria-labelledby="deploy-title">
     @if (shown('deploy')) {

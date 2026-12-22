@@ -1,4 +1,4 @@
-import { Modal, Pressable, View } from '@bake-native/react';
+import { KeyboardAvoidingView, Modal, Pressable, View } from '@bake-native/react';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { panel, Trigger, type TriggerProps, type Part } from './parts';
@@ -42,7 +42,7 @@ export function Content({ children, className, 'aria-label': label }: Part) {
   if (!layer.open) return null;
   return (
     <Modal visible transparent aria-label={label} onRequestClose={() => layer.set(false)}>
-      <View className="flex-1 items-center justify-center bg-black/30">
+      <KeyboardAvoidingView className="flex-1 items-center justify-center bg-black/30">
         <View
           className={cn(
             'max-h-[90vh] w-[90%] max-w-sm flex-col gap-3 overflow-y-auto rounded-2xl border bg-card p-5 text-foreground shadow-xl',
@@ -51,7 +51,7 @@ export function Content({ children, className, 'aria-label': label }: Part) {
         >
           {children}
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
