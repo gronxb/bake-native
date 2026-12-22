@@ -175,7 +175,24 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium --with-deps
+      - name: Restore browser packages (Ubuntu)
+        id: browser-packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      # Only the download has a time limit and is tried again.
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      - name: Save browser packages (Ubuntu)
+        if: env.SAVE_CACHES == 'true' && steps.browser-packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
       - name: pnpm check (web-virtual, docs)
         run: pnpm check --only web-virtual,docs --no-cache
 
