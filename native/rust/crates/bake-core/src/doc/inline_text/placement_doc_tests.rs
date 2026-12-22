@@ -289,5 +289,14 @@ fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_pa
             assert_eq!((*m.p).inline_items, 0);
         }
         assert_eq!(m.doc.layout_runs, layouts, "only the style changed");
+
+        // The background goes in the commit that changes the text.
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, f64::from(0xff00_aa00u32), UNIT_POINT);
+        m.commit();
+        m.doc.set_style(m.span, StyleKey::BackgroundColor, 0., crate::style_keys::UNIT_UNSET);
+        m.doc.set_text(m.span, "longer");
+        m.commit();
+        assert_eq!(sent(&m), ["paint", "Hi |longer"]);
+        assert_eq!((*m.p).inline_items, 0);
     }
 }

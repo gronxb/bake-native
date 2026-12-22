@@ -122,6 +122,18 @@ class InlineRunsTest {
     }
 
     @Test
+    fun aPillThatGoesInTheCommitThatChangesTheTextLeavesTheNewText() {
+        paint(3, 3)
+        send("Hi " to Color.BLACK, "one" to Color.RED)
+        draw()
+        // One commit: core sends the paint first, while the view still has the old runs.
+        paint()
+        send("Hi " to Color.BLACK, "longer" to Color.BLUE)
+        draw()
+        assertEquals("Hi longer" to listOf(Color.BLACK, Color.BLUE), laidOut())
+    }
+
+    @Test
     fun aSingleRunAfterThePillLeavesNoOldStyle() {
         paint(3, 3)
         send("Hi " to Color.BLACK, "one" to Color.RED)
