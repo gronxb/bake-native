@@ -11,6 +11,8 @@ mod ellipsis;
 #[cfg(test)]
 mod ellipsis_doc_tests;
 mod fragments;
+#[cfg(test)]
+mod leaf_tests;
 mod geometry;
 mod placement;
 #[cfg(test)]
@@ -24,6 +26,15 @@ pub use boxes::InlineBoxPaint;
 use shaping::Advances;
 
 pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
+    // The leaf itself supplies run zero. Nested spans still belong to their parent.
+    if n.kind == Tag::Text && n.children.is_empty() {
+        let i = &n.computed.inherited;
+        return n.text.is_some()
+            && (n.parent.is_null() || (*n.parent).kind != Tag::Text)
+            && i.white_space != 1
+            && n.computed.number_of_lines != 1
+            && !matches!(n.computed.height, Dim::Point(h) if i.line_height > 0. && h <= i.line_height);
+    }
     n.kind == Tag::Text
         && !n.children.is_empty()
         && n.children
@@ -475,7 +486,8 @@ pub(super) unsafe fn layout(
     }
     let state = (*ptr).paragraph.as_mut().unwrap();
     if state.width != Some(width) {
-        layout_lines(state, width, (*ptr).computed.number_of_lines as usize);
+        let limit = (*ptr).shared_line_limit.unwrap_or((*ptr).computed.number_of_lines);
+        layout_lines(state, width, limit as usize);
     }
     (state.layout.width as f32, state.layout.height as f32)
 }

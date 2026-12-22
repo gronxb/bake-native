@@ -351,6 +351,22 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.invalidate_text(node) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {
+            // Fixed boxes still skip Taffy. Refresh the single run and its
+            // paint ranges at the accepted width before publishing the text.
+            if let Some(p) = (*node).paragraph.as_mut()
+                && let Some(frame) = (*node).applied.frame
+            {
+                p.refresh = true;
+                let changes = self.place_paragraph(node, frame, &mut CommitStats::default());
+                if changes.paint {
+                    self.update_paint(node, true);
+                }
+                let runs = (*node).paragraph.as_ref().unwrap().resolved_runs(node);
+                if !runs.is_empty() {
+                    self.host.apply_runs((*node).view, &runs, meta);
+                    return;
+                }
+            }
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
             self.host.apply_text((*node).view, &s, text_measure::family(&*node), meta);
         }

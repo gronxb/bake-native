@@ -142,7 +142,9 @@ impl ParagraphState {
     /// A paragraph without a painted box, inline geometry or an ellipsis has none.
     unsafe fn sync_paint(&mut self, ptr: *mut Node, frame_w: f32, [top, _, _, left]: [f32; 4]) -> bool {
         let had = (*ptr).inline_items != 0;
-        let mut emits = self.has_ellipsis;
+        // Even a single plain run can break. The snapped host frame is never
+        // the constraint that chose its lines.
+        let mut emits = self.has_ellipsis || (*ptr).children.is_empty();
         let mut changed = false;
         if boxes::any_child_has_inline_box_paint(self, ptr) {
             if self.box_order.len() != self.layout.boxes.len() {
