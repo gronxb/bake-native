@@ -365,6 +365,46 @@ class HeaderViewportCommitTest {
     }
 
     @Test
+    fun reloadDuringAHoldClearsPageScrollButStillCommitsTheDensity() {
+        mount(inHostBar = true)
+        root.pageScrollView.scrollLimit = { 100f }
+        root.pageScrollView.scrollToDp(0f, 16f, false)
+        assertEquals(32, root.pageScrollView.scrollY)
+        heldDensityChange(2.5f) {
+            root.resetForReload(root.nativeHandle)
+            assertEquals(0, root.pageScrollView.scrollY)
+            assertTrue(root.host.batchRegistry.hasDensityChange)
+        }
+        assertEquals(0, root.pageScrollView.scrollY)
+        assertEquals(listOf("commit 288.0 x 400.0"), NativeCalls.take())
+    }
+
+    @Test
+    fun aScrollBetweenTwoHeldDensityChangesBecomesTheNewAnchor() {
+        mount(inHostBar = true)
+        val view = scrollView()
+        val list = recycler(116f)
+        val registry = root.host.batchRegistry
+        commitRows(list)
+        heldDensityChange(2.5f) {
+            js {
+                registry.commit {
+                    registry.setScrollTo(3L, 0f, 44f, false)
+                    // 46dp into the row: 115px at B, past the old 100px row at A.
+                    registry.lists.listScrollTo(4L, 346f, false)
+                }
+            }
+            root.resources.displayMetrics.density = 3f
+            root.onConfigurationChangedImpl(root.resources.configuration)
+            root.publishRequestedViewport()
+            assertEquals(listOf("js"), NativeCalls.take())
+        }
+        assertEquals(132, view.scrollY)
+        assertEquals(346f, list.currentScrollOffsetDp().second, 0f)
+        assertEquals(listOf("commit 240.0 x 333.33334", "resize 240.0 x 333.33334"), NativeCalls.take())
+    }
+
+    @Test
     fun commandsIssuedDuringTheHoldWinOverBothRestores() {
         mount(inHostBar = true)
         val view = scrollView()
