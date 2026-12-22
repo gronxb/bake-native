@@ -198,8 +198,9 @@ export function applyHtmlSizeAttrs(type, props, styleMap, extraCss = undefined) 
 }
 
 function resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss) {
-  const encoded = encodePropsStyles(props);
-  if ((TAG_ID[type] !== TAG_ID.Image && TAG_ID[type] !== TAG_ID.Svg) || (props.width == null && props.height == null)) {
+  const isSvg = TAG_ID[type] === TAG_ID.Svg;
+  const encoded = encodePropsStyles(props, isSvg ? { checked: false } : undefined);
+  if ((TAG_ID[type] !== TAG_ID.Image && !isSvg) || (props.width == null && props.height == null)) {
     return encoded;
   }
   return applyHtmlSizeAttrs(type, props, new Map(encoded), extraCss);
@@ -304,7 +305,8 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
     meta.className = nextCls;
   }
 
-  const prevMap = meta.styleMap || encodePropsStyles(prevProps);
+  const prevMap =
+    meta.styleMap || encodePropsStyles(prevProps, TAG_ID[type] === TAG_ID.Svg ? { checked: false } : undefined);
   const nextExtraCss = encodeExtraInlineCss(nextProps.style);
   const nextMap = resolveStyleMapWithHtmlSizeAttrs(type, nextProps, nextExtraCss);
 

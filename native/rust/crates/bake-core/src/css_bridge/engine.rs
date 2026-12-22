@@ -481,6 +481,17 @@ impl<B: CssBackend> CssEngine<B> {
         self.pick(cx).is_some_and(|(r, _)| r.has_pseudo_rules_for(pe))
     }
 
+    /// Validate a raw CSS inline `style` declaration list against `bake-css` and the document's
+    /// loaded custom properties. Called only in dev builds via `__bn.lintInlineStyle`; never runs
+    /// in release builds.
+    pub fn lint_inline_style(&self, style_attr: &str) -> Option<String> {
+        let mut vars = bake_css::Vars::new();
+        for sheet in &self.sheets {
+            bake_css::collect_vars(&sheet.raw, &mut vars);
+        }
+        bake_css::lint_inline_declarations(style_attr, None, &vars).map(|d| d.message)
+    }
+
     /// Resolve a pseudo-element's full `CssComputed` style (`::before`, `::after`, `::placeholder`)
     /// inheriting from `base_style`. Returns `None` when no rule styles that pseudo-element.
     pub fn resolve_pseudo_style(
@@ -518,5 +529,15 @@ mod tests {
         engine.ensure_resolver();
         assert!(!engine.set_safe_area(44.0, 0.0, 34.0, 0.0));
         assert!(engine.window.is_some());
+    }
+
+    #[test]
+    fn lint_inline_style_reports_rejected_declarations_with_sheet_vars() {
+        let mut engine = CssEngine::<DefaultCssBackend>::new();
+        engine.add_stylesheet(":root { --brand: #1e293b; --broken: banana; }");
+        assert!(engine.lint_inline_style("box-shadow: 0px 2px 4px rgba(0,0,0,0.2);").is_none());
+        assert!(engine.lint_inline_style("color: var(--brand);").is_none());
+        assert!(engine.lint_inline_style("box-shadow: banana;").is_some());
+        assert!(engine.lint_inline_style("color: var(--broken);").is_some());
     }
 }
