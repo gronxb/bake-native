@@ -491,7 +491,9 @@ mod tests {
             assert_eq!(inline_boxes[0].border_colors, [0xff8a_8a8e; 4]);
             assert_eq!(inline_boxes[0].border_widths, [1.0; 4]);
             assert_eq!(inline_boxes[0].radii, [6.0; 4]);
-            assert_eq!(fragments.len(), 2);
+            // The space that ends the Hebrew word is a piece of its own, on the left of the word.
+            let pieces: Vec<_> = fragments.iter().map(|f| (f.run.text.as_str(), f.frame.x, f.frame.w, f.rtl)).collect();
+            assert_eq!(pieces, [("עם", 244.0, 16.0, true), (" ", 236.0, 8.0, true), ("RTL", 212.0, 18.0, false)]);
             for frag in &fragments {
                 assert_eq!(frag.families.as_slice(), &["Bake Parity Sans", "Bake Parity Hebrew"]);
             }

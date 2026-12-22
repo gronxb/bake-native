@@ -20,6 +20,7 @@ const CSS: &str = r#"
 type Piece = (String, f32, f32, bool);
 
 /// `lead`, then a pill with `pill`, in a paragraph with `classes`. Pieces of line 0, left to right.
+/// Without a box or a cut the host is given no pieces; then these are the core's own.
 unsafe fn pieces(classes: &str, lead: &str, pill: &str) -> Vec<Piece> {
     pieces_measured(fixed_measure, None, classes, lead, pill)
 }
@@ -44,16 +45,19 @@ unsafe fn pieces_measured(
         doc.insert_node(p, n, std::ptr::null_mut());
     }
     doc.commit(300., 200.);
-    let runs = &doc.host.views[&MockHostConfig::view_from_raw((*p).view)].text_runs.as_ref().unwrap().runs;
-    let mut out: Vec<Piece> = decoded_paint(&doc, p)
-        .inline_texts
-        .iter()
-        .filter(|t| t.line == 0)
-        .map(|t| {
+    let painted = decoded_paint(&doc, p).inline_texts;
+    let mut out: Vec<Piece> = if painted.is_empty() {
+        let own = (*p).text_fragments().iter().filter(|f| f.line == 0);
+        own.map(|f| (f.text.clone(), f.frame.x, f.frame.w, f.rtl)).collect()
+    } else {
+        let runs = &doc.host.views[&MockHostConfig::view_from_raw((*p).view)].text_runs.as_ref().unwrap().runs;
+        let own = painted.iter().filter(|t| t.line == 0);
+        own.map(|t| {
             let text = if t.is_ellipsis { "…" } else { &runs[t.run].text[t.utf8_start..t.utf8_end] };
             (text.to_owned(), t.xywh[0], t.xywh[2], t.rtl)
         })
-        .collect();
+        .collect()
+    };
     out.sort_by(|a, b| a.1.total_cmp(&b.1));
     out
 }
