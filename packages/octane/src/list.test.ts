@@ -156,6 +156,19 @@ test.each([false, true])(
         assert.equal(new Set(callbacks).size, 1);
         root.dispatchEvent(listener, { slot: 0, position: 2 });
         assert.deepEqual(seen, [2], inline ? 'inline renderSlot' : 'new data');
+        const shorter = { data: ['a', 'b'], probe, inline, renderItem };
+        const attempt = root.prepare(App, shorter);
+        assert.deepEqual(seen, [2]);
+        attempt.abort();
+        root.render(App, shorter);
+        assert.deepEqual(seen.splice(0), [2, 0]);
+        root.dispatchEvent(listener, { slot: 0, position: 0 });
+        root.render(App, { ...shorter, data: ['x', 'y'] });
+        root.render(App, { ...shorter, data: ['x'] });
+        assert.deepEqual(seen, []);
+        assert.equal(registrations.length, 1);
+        root.render(App, { data, probe, inline, renderItem });
+        root.dispatchEvent(listener, { slot: 0, position: 2 });
         registrations[0]();
         root.dispatchEvent(listener, { slot: 0, position: 1 });
         assert.deepEqual(seen, [2]);
@@ -206,5 +219,34 @@ test('unmount detaches a renderSlot listener even without a child cleanup', asyn
     assert.equal(slot.listener, undefined);
   } finally {
     subscribe.mockRestore();
+  }
+});
+
+test('a retained renderItem slot renders once per shrink or data replacement', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const calls = [];
+  const renderItem = ({ item }) => {
+    calls.push(item);
+    return item;
+  };
+  const show = (data) =>
+    root.render(List, { data, itemHeight: 40, initialCount: 1, style: { height: 40 }, renderItem });
+  try {
+    show(['a', 'b', 'c']);
+    const listener = commands.find((c) => c.type === 'onBind').listener.id;
+    root.dispatchEvent(listener, { slot: 0, position: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.splice(0), ['a', 'c']);
+    show(['a', 'b']);
+    root.dispatchEvent(listener, { slot: 0, position: 0 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.splice(0), ['a']);
+    show(['x', 'y']);
+    show(['x']);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ['x', 'x']);
+  } finally {
+    root.unmount();
   }
 });

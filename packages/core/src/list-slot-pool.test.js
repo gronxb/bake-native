@@ -92,7 +92,7 @@ test('native binds catch up on mount and reset after the list empties', () => {
   assert.deepEqual(pool.update([]).slots, []);
   pool.bind(0, 90);
   assert.equal(pool.update(data).slots[0].index, 0);
-  assert.deepEqual(seen, [48, 52]);
+  assert.deepEqual(seen, [48, 52, 0]);
   assert.throws(() => listRowKey(() => 7, {}, 0), /stable string key/);
 });
 
@@ -190,4 +190,35 @@ test('a host bind during first mount or regrowth reaches the new slot exactly on
     assert.equal(pool.update(data).slots[1].index, 1);
     pool.update([]);
   }
+});
+
+test('a retained listener sees a reassigned row once, only after the whole window commits', () => {
+  const pool = createListSlotPool(1);
+  const [slot] = pool.update(['a', 'b', 'c']).slots;
+  const seen = [];
+  slot.subscribe((row) => {
+    assert.equal(slot.index, row);
+    seen.push(row);
+  });
+  pool.bind(0, 2);
+  const shorter = pool.prepare(['a', 'b']);
+  assert.deepEqual(seen, [2]);
+  pool.commit(shorter);
+  assert.deepEqual(seen, [2, 0]);
+  pool.bind(0, 0);
+  pool.update(['x', 'y']);
+  pool.update(['x']);
+  assert.deepEqual(seen, [2, 0]);
+});
+
+test('a listener that already rendered the new window needs no catch-up on commit', () => {
+  const pool = createListSlotPool(1);
+  const [slot] = pool.update(['a', 'b', 'c']).slots;
+  pool.bind(0, 2);
+  const next = pool.prepare(['a', 'b']);
+  const seen = [];
+  slot.subscribe((row) => seen.push(row), next.row(slot), next);
+  pool.commit(next);
+  pool.bind(0, 0);
+  assert.deepEqual(seen, []);
 });

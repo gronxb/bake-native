@@ -981,3 +981,28 @@ test('a native List keeps its subscription across data and inline renderItem cha
   assert.deepEqual(seen, []);
   assert.deepEqual(lifecycle, ['mount', 'unmount']);
 });
+
+test('a retained renderItem slot renders once per shrink or data replacement', async (t) => {
+  const { root, commands } = mountList(t);
+  const calls = [];
+  const renderItem = ({ item }) => {
+    calls.push(item);
+    return item;
+  };
+  const show = (data) =>
+    root.render(List, { data, itemHeight: 40, initialCount: 1, style: { height: 40 }, renderItem });
+
+  show(['a', 'b', 'c']);
+  const listener = commands.find((c) => c.type === 'bind').listener.id;
+  root.dispatchEvent(listener, { slot: 0, position: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.splice(0), ['a', 'c']);
+  show(['a', 'b']);
+  root.dispatchEvent(listener, { slot: 0, position: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.splice(0), ['a']);
+  show(['x', 'y']);
+  show(['x']);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['x', 'x']);
+});

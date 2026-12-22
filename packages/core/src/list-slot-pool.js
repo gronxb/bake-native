@@ -18,14 +18,25 @@ class ListSlot {
   constructor(id) {
     this.id = this.index = id;
     this.listener = undefined;
+    this.shown = id;
+  }
+
+  // The assigned row and the row the listener has seen can differ. A
+  // renderItem child may already have rendered the next row, while a
+  // once-registered signal child still shows the previous one.
+  deliver(index) {
+    if (!this.listener || this.shown === index) return;
+    this.shown = index;
+    this.listener(index);
   }
 
   subscribe(listener, shown = this.id, view) {
     this.listener = listener;
+    this.shown = shown;
     // A host can bind between rendering and attaching the listener. Child
     // effects can run before the parent publishes a shorter window.
     const latest = view ? view.row(this) : this.index;
-    if (latest !== shown) listener(latest);
+    this.deliver(latest);
     return () => {
       if (this.listener === listener) this.listener = undefined;
     };
@@ -109,6 +120,10 @@ export function createListSlotPool(initialCapacity) {
       slot.index = view.row(slot);
     }
     state.current = view;
+    for (let i = 0; i < Math.min(retained, slots.length); i++) {
+      const slot = slots[i];
+      slot.deliver(slot.index);
+    }
     for (let id = retained; id < slots.length; id++) {
       if (early[2 * id] > view.bindSequence) bind(id, early[2 * id + 1]);
     }
@@ -129,9 +144,8 @@ export function createListSlotPool(initialCapacity) {
       }
       return;
     }
-    if (slot.index === index) return;
     slot.index = index;
-    slot.listener?.(index);
+    slot.deliver(index);
   }
 
   function scroll(y, top, height, itemHeight, overscan) {
