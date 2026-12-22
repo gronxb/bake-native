@@ -1,6 +1,9 @@
 ---
 "@bake-native/core": patch
+"@bake-native/octane": patch
 "@bake-native/react": patch
 ---
 
-Native text fields now use the same `content-box` default as HTML text inputs on the Web. Padding and borders add to the specified `width` and `height`. Set `box-sizing: border-box` to include them in those dimensions. React `TextInput` and HTML search inputs already use `border-box` by default.
+React and Octane `TextInput` now use `border-box` on Web and native, including multiline fields. Padding and borders fit inside the specified `width` and `height`. Set `box-sizing: content-box` to keep the previous Octane sizing.
+
+Unstyled native HTML text inputs now match the Web's `content-box` default. Set `box-sizing: border-box` to include padding and borders in their dimensions. Search inputs keep their `border-box` default.

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -12,6 +13,7 @@ import {
   type LayoutDiffOutcome,
   type LayoutRect,
 } from './layout.ts';
+import { textInputCases } from './text-input.ts';
 import type { BakeCssProbeResult, CssDiffCase, CssDiffOutcome } from './types.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -180,7 +182,8 @@ async function main(): Promise<void> {
   const seed = seedArg ? Number(seedArg.slice('--seed='.length)) : 20261219;
 
   const cases = allCssDiffCases(fuzzCount, seed);
-  const layoutCases = loadLayoutCases();
+  const inputs = textInputCases();
+  const layoutCases = [...loadLayoutCases(), ...inputs];
   const xfailPath = resolve(repoRoot, 'tests/conformance/css/chromium-xfail.json');
   const xfails = parseChromiumXfailManifest(JSON.parse(readFileSync(xfailPath, 'utf8')));
   const layoutXfailPath = resolve(repoRoot, 'tests/conformance/css/layout-xfail.json');
@@ -189,6 +192,10 @@ async function main(): Promise<void> {
   const bakeMap = runBakeCssProbe(cases);
   const bakeLayoutMap = runBakeLayoutProbe(layoutCases);
   const { styleResults: chromiumMap, layoutResults: chromiumLayoutMap } = await runChromiumCases(cases, layoutCases);
+  for (const { id, expect } of inputs) {
+    assert.deepEqual(chromiumLayoutMap.get(id), expect, `${id} Chromium boxes`);
+    assert.deepEqual(bakeLayoutMap.get(id), expect, `${id} native boxes`);
+  }
 
   const outcomes: CssDiffOutcome[] = cases.map((c) => {
     const bake = bakeMap.get(c.id);

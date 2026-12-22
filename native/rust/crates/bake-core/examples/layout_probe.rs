@@ -18,7 +18,7 @@ mod mono;
 fn tag_from_name(name: &str) -> Tag {
     match name {
         "div" => Tag::View,
-        "input" => Tag::TextInput,
+        "input" | "textarea" => Tag::TextInput,
         "span" => Tag::Text,
         _ => panic!("unsupported layout fixture tag: {name}"),
     }
@@ -33,6 +33,7 @@ unsafe fn build_node(
 ) {
     let tag = v.get("tag").and_then(Value::as_str).unwrap_or("div");
     let node = doc.create_node(tag_from_name(tag));
+    if tag == "textarea" { doc.set_attr(node, "multiline", Some("true")); }
     if let Some(text) = v.get("text").and_then(Value::as_str) { doc.set_text(node, text); }
     if let Some(id) = v.get("id").and_then(Value::as_str) {
         doc.set_attr(node, "id", Some(id));
