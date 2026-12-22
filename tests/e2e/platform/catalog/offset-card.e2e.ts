@@ -22,7 +22,9 @@ test(
 
     // 1. Before scrolling the native parent: target sits inside the 280x360 card at non-zero x (> 24) and y (> 100).
     const target = screen.getByTestId('offset-card-target');
+    const reading = screen.getByTestId('offset-card-reading');
     await expect(target).toBeVisible();
+    await expect(reading).toBeVisible();
     const beforeBox = await target.boundingBox();
     expect(beforeBox.x, 'offset card target x > 24').toBeGreaterThan(24);
     expect(beforeBox.y, 'offset card target y > 100').toBeGreaterThan(100);
@@ -41,8 +43,10 @@ test(
     await screen.getByRole('button', 'Close modal').tap();
     await expect(cover).toBeHidden();
 
-    // Read the updated measurement text once Modal accessibility scoping closes.
-    const beforeReading = parseRect(await screen.getByTestId('offset-card-reading').textContent());
+    // Wait for UIKit/Android modal VC dismissal to restore the underlying card in the accessibility tree.
+    await expect(reading).toBeVisible();
+    const beforeText = ((await reading.textContent()) ?? '').trim();
+    const beforeReading = parseRect(beforeText);
     expect(beforeReading[0], 'measured x > 24 before native scroll').toBeGreaterThan(24);
     expect(beforeReading[1], 'measured y > 100 before native scroll').toBeGreaterThan(100);
 
@@ -66,7 +70,9 @@ test(
     await screen.getByRole('button', 'Close modal').tap();
     await expect(cover).toBeHidden();
 
-    const afterReading = parseRect(await screen.getByTestId('offset-card-reading').textContent());
+    await expect(reading).toBeVisible();
+    await expect(reading).not.toHaveText(beforeText);
+    const afterReading = parseRect(await reading.textContent());
     expect(beforeReading[1] - afterReading[1], 'measureInWindow y shifted with native parent scroll').toBeCloseTo(
       movedY,
       0,

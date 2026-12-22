@@ -57,7 +57,9 @@ export default function App() {
       >
         <Text>Measure card target</Text>
       </Pressable>
-      <Text testID="offset-card-reading">CardMeasure {fmtRect(measured)}</Text>
+      <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
+        CardMeasure {fmtRect(measured)}
+      </Text>
       <Pressable
         testID="offset-card-overlay-btn"
         accessibilityLabel="Toggle overlay"
