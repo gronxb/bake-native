@@ -175,11 +175,48 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   return out;
 }
 
-/** Shard `index` of `count` (from 1). Neighbours go to different shards: slow files share folders. */
-export function shardFiles(files: readonly string[], index: number, count: number): string[] {
+/** Files of a minute or more, in seconds on a busy Windows PC. Only the proportions matter: they spread the shards. */
+export const SLOW_FILES: Readonly<Record<string, number>> = {
+  'tests/fail-closed/fail-closed.test.ts': 1230,
+  'packages/cli/test/swift-ui-target-dev.test.ts': 974,
+  'packages/cli/test/native-link.test.ts': 690,
+  'tests/aot-check/aot-check.test.ts': 496,
+  'packages/cli/test/native-deps.test.ts': 316,
+  'packages/cli/test/dev.test.ts': 306,
+  'packages/cli/test/web-favicon.test.ts': 138,
+  'tests/bake-config/bake-config.test.ts': 133,
+  'packages/cli/test/symbolication.test.ts': 128,
+  'packages/cli/test/unsupported-noop.test.ts': 98,
+  'tests/e2e/streaming-chat/streaming-chat.test.ts': 92,
+  'packages/octane/test/pressable-display.web.test.ts': 88,
+  'tests/e2e/web-brownfield/web.test.ts': 81,
+  'packages/cli/test/export-condition.test.ts': 77,
+  'packages/cli/test/native-scaffold.test.ts': 71,
+  'packages/cli/test/screens.test.ts': 71,
+};
+
+/**
+ * Shard `index` of `count` (from 1). Each slow file, slowest first, goes to the shard with the least
+ * slow work so far; the other files go round in turn.
+ */
+export function shardFiles(
+  files: readonly string[],
+  index: number,
+  count: number,
+  slow: Readonly<Record<string, number>> = SLOW_FILES,
+): string[] {
   if (!Number.isInteger(index) || !Number.isInteger(count) || index < 1 || index > count)
     throw new Error(`shard ${index}/${count}: expected 1/n to n/n`);
-  return files.filter((_, i) => i % count === index - 1);
+  const load = Array.from({ length: count }, () => 0);
+  const shardOf = new Map<string, number>();
+  for (const file of files.filter((f) => slow[f]).sort((a, b) => slow[b]! - slow[a]!)) {
+    const least = load.indexOf(Math.min(...load));
+    load[least]! += slow[file]!;
+    shardOf.set(file, least);
+  }
+  let next = 0;
+  for (const file of files) if (!shardOf.has(file)) shardOf.set(file, next++ % count);
+  return files.filter((file) => shardOf.get(file) === index - 1);
 }
 
 export interface TestResult {

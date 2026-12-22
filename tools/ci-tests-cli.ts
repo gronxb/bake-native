@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The CI side of tools/ci-tests.ts:
 //   node tools/ci-tests-cli.ts check                every test file has a job; the exceptions only shrink
-//   node tools/ci-tests-cli.ts run --shard 1/3      runs that part of the `unit-tests` job
+//   node tools/ci-tests-cli.ts run --shard 1/4      runs that part of the `unit-tests` job
 //   node tools/ci-tests-cli.ts counts --job <name>  what the job's Vitest runs did ($BAKE_TEST_COUNTS)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';

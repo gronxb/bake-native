@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import {
   assignmentProblems,
@@ -6,6 +7,7 @@ import {
   missingRuns,
   runProblems,
   shardFiles,
+  SLOW_FILES,
   testFiles,
   testFilters,
   UNIT_JOB,
@@ -168,5 +170,20 @@ describe('a run', () => {
     assert.deepEqual([1, 2, 3].flatMap((i) => shardFiles(files, i, 3)).sort(), files);
     assert.throws(() => shardFiles(files, 0, 3));
     assert.throws(() => shardFiles(files, 4, 3));
+  });
+
+  test('slow files are spread by their time, not by their place in the list', () => {
+    const files = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const slow = { a: 90, c: 50, e: 45 };
+    const shards = [1, 2].map((i) => shardFiles(files, i, 2, slow));
+    assert.deepEqual(shards, [
+      ['a', 'b', 'f'],
+      ['c', 'd', 'e'],
+    ]);
+  });
+
+  test('every slow file exists', () => {
+    for (const file of Object.keys(SLOW_FILES))
+      assert.ok(existsSync(new URL('../' + file, import.meta.url)), `${file}: remove it from SLOW_FILES`);
   });
 });
