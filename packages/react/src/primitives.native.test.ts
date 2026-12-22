@@ -267,6 +267,28 @@ test('unsupported input fails on a native target as on the web', () => {
   assert.deepEqual(View.$$bakeAsWritten({ style: { width: 10, height: null } }), { style: { width: 10 } });
 });
 
+test('only React TextInput receives the primitive sizing class alongside app classes', () => {
+  const { root, batches } = nativeRoot();
+  try {
+    root.render(
+      () => h(View, null, h(TextInput), h(TextInput, { multiline: true, className: 'notes' }), h('input'), h(Switch)),
+      {},
+    );
+    assert.deepEqual(
+      created(batches[0]).map(([type, props]) => [type, props.className]),
+      [
+        ['bake-container', undefined],
+        ['bake-textinput', 'bake-textinput'],
+        ['bake-textinput', 'bake-textinput notes'],
+        ['input', undefined],
+        ['bake-switch', undefined],
+      ],
+    );
+  } finally {
+    root.dispose();
+  }
+});
+
 test('TextInput and Switch bind native DOM events (input, submit, change) and unwrap RN callbacks', () => {
   const { root, batches } = nativeRoot((name) =>
     /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
