@@ -13,6 +13,8 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
+# Opt into the HotSpot test on Unix without requiring a JDK for workspace tests.
+jvm-test = []
 # Enable Hermes JSI runtime bridge (bake-jsi).
 hermes = ["dep:bake-jsi"]
 # The runtime AAR (tools/build-android-aar): built as a staticlib and linked with Hermes
@@ -27,3 +29,6 @@ bake-services = { path = "../bake-services" }
 bake-jsi = { path = "../bake-jsi", optional = true }
 bake-svg = { path = "../bake-svg", features = ["json", "raster"] }
 jni = { version = "0.21", default-features = false }
+
+[dev-dependencies]
+libloading = "0.8"

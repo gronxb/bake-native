@@ -1,4 +1,4 @@
-/** Android-free JVM receiver for the Windows JNI transport test. */
+/** Android-free JVM receiver for the JNI transport test. */
 final class CommitReceiver {
     byte[] ops;
     int[] ints;

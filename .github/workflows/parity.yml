@@ -7,7 +7,7 @@ name: CI
 #     PRs never queue a Mac runner for `hermes`
 #   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
 #     react, swift-api, e2e-helpers, licenses
-#   - android (ubuntu-latest): android-host, kotlin-api
+#   - android (ubuntu-latest): JNI allocation, android-host, kotlin-api
 #   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
 #   - hermes (xcode-27): builds the static Apple Hermes VM on cold cache misses only
 #   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
@@ -81,6 +81,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Check real JNI commits against HotSpot (without Hermes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test_name=host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip
+          log="$RUNNER_TEMP/jni-commits.log"
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-android --lib \
+            --no-default-features --features jvm-test -- "$test_name" --exact --show-output | tee "$log"
+          # A stale filter or a disabled test also exits zero.
+          grep -Fxq -- "---- $test_name stdout ----" "$log"
+          grep -Fxq 'JNI allocation: 0 bytes over 1000 commits' "$log"
+          grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$log"
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0'

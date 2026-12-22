@@ -69,6 +69,20 @@ test('fails on a job it does not know', () => {
   assert.equal(decideGate({ ...allPassed(), other: { result: 'success' } }).passed, false);
 });
 
+test('every pull request runs the Android JNI allocation check regardless of the macOS plan', () => {
+  const ci = readFileSync(join(workflows, 'parity.yml'), 'utf8').replaceAll('\r\n', '\n');
+  assert.match(ci, /^  pull_request:\n(?!    )/m);
+  const android = ci.split('\n  android:\n')[1]!.split(/\n  [\w-]+:\n/)[0]!;
+  assert.match(android, /^    runs-on: ubuntu-latest$/m);
+  assert.doesNotMatch(android, /^    (?:needs|if):/m);
+  const jni = android.split('\n      - ').find((step) => step.includes('host_jni::jvm_test::'));
+  assert.ok(jni);
+  assert.doesNotMatch(jni, /^ *if:/m);
+  assert.match(jni, /host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip/);
+  assert.match(jni, /--no-default-features --features jvm-test/);
+  assert.deepEqual(GATED_JOBS.android, {});
+});
+
 test('the workflow gate always runs, needs every other job, and its name is used once', () => {
   const ci = readFileSync(join(workflows, 'parity.yml'), 'utf8').replaceAll('\r\n', '\n');
   const jobs = ci.slice(ci.indexOf('\njobs:\n') + 1);
