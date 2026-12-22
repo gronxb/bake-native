@@ -241,72 +241,20 @@ private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
 }
 
 private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
-    val manifestText: String? = runCatching {
-        val dir = bundleDir
-        if (dir != null) {
-            val f = File(dir, "manifest.json")
-            if (f.isFile) return@runCatching f.readText(Charsets.UTF_8)
-        }
-        val prefix = bundleAssetPrefix?.trimEnd('/')
-        if (!prefix.isNullOrEmpty()) {
-            return@runCatching context.assets.open("$prefix/manifest.json")
-                .bufferedReader(Charsets.UTF_8)
-                .use { it.readText() }
-        }
-        null
-    }.getOrNull()
-    if (manifestText.isNullOrBlank()) {
-        BakeFontRegistry.replaceManifestFontFaces(emptyList())
-        return
-    }
-
-    val parsedRules = ArrayList<BakeFontFaceRule>()
-    val dir = bundleDir
     val prefix = bundleAssetPrefix?.trimEnd('/')
-    for (entry in parseManifestFontEntries(manifestText)) {
-        for (rawUrl in entry.candidateUrls) {
-            if (dir != null) {
-                val file = File(dir, rawUrl)
-                if (file.isFile) {
-                    BakeTypefaceCache.registerFont(entry.family, file)
-                    parsedRules.add(
-                        BakeFontFaceRule(
-                            family = entry.family,
-                            familyLower = entry.familyLower,
-                            weightMin = entry.weightMin,
-                            weightMax = entry.weightMax,
-                            italic = entry.italic,
-                            unicodeRanges = entry.unicodeRanges,
-                            file = file,
-                            assetPath = null,
-                            assets = null,
-                            isVariable = entry.isVariable,
-                        ),
-                    )
-                    break
-                }
-            } else if (!prefix.isNullOrEmpty()) {
-                val assetPath = "$prefix/$rawUrl"
-                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
-                parsedRules.add(
-                    BakeFontFaceRule(
-                        family = entry.family,
-                        familyLower = entry.familyLower,
-                        weightMin = entry.weightMin,
-                        weightMax = entry.weightMax,
-                        italic = entry.italic,
-                        unicodeRanges = entry.unicodeRanges,
-                        file = null,
-                        assetPath = assetPath,
-                        assets = context.assets,
-                        isVariable = entry.isVariable,
-                    ),
-                )
-                break
-            }
+    val assets = if (prefix.isNullOrEmpty()) null else BakeFontAssets(context.assets, context.packageCodePath, prefix)
+    val source: BakeFontSource? = bundleDir?.let { BakeFontDirectory(it, assets) } ?: assets
+    val fonts = source?.let(BakeBundleFontsTable.shared::open)
+    host.bundleFonts = fonts
+    val rules = fonts?.rules.orEmpty()
+    for (rule in rules) {
+        if (rule.file != null) {
+            BakeTypefaceCache.registerFont(rule.family, rule.file)
+        } else if (rule.assets != null && rule.assetPath != null) {
+            BakeTypefaceCache.registerAssetFont(rule.family, rule.assets, rule.assetPath)
         }
     }
-    BakeFontRegistry.replaceManifestFontFaces(parsedRules)
+    BakeFontRegistry.replaceManifestFontFaces(rules)
 }
 
 private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {

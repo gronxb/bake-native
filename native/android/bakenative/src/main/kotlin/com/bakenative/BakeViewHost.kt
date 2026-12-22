@@ -101,6 +101,8 @@ class BakeViewHost(
 
     @Volatile internal var bundleAssetPrefix: String? = null
     @Volatile internal var bundleDir: File? = null
+    /** Keeps the fonts of the root's bundle in [BakeBundleFontsTable]. */
+    internal var bundleFonts: BakeBundleFonts? = null
     internal var initialUrl: String? = null
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
