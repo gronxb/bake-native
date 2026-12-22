@@ -1,0 +1,26 @@
+diff --git a/packages/octane/src/keyboard.tsrx b/packages/octane/src/keyboard.tsrx
+index 523c9ecf7..dd5474a25 100644
+--- a/packages/octane/src/keyboard.tsrx
++++ b/packages/octane/src/keyboard.tsrx
+@@ -224,7 +224,7 @@ export function KeyboardToolbar(props) @{
+         </>
+       }
+       <Box style={CONTENT}>{props.content}</Box>
+-      <ToolbarButton label="Done" testID={testID + '-done'} style={DONE} onClick={run(props.onDoneCallback, () => KeyboardController.dismiss())}>
++      <ToolbarButton label="Done" testID={testID + '-done'} style={DONE} onClick={run(props.onDoneCallback, () => {})}>
+         {props.doneText ?? 'Done'}
+       </ToolbarButton>
+     </Box>
+diff --git a/packages/react/src/keyboard.js b/packages/react/src/keyboard.js
+index e31170f9c..4855fcf98 100644
+--- a/packages/react/src/keyboard.js
++++ b/packages/react/src/keyboard.js
+@@ -295,7 +295,7 @@ export function KeyboardToolbar({
+       'Done',
+       doneText,
+       false,
+-      press(onDoneCallback, () => KeyboardController.dismiss()),
++      press(onDoneCallback, () => {}),
+       TOOLBAR.done,
+     ),
+   );
