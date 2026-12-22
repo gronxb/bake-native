@@ -3,5 +3,7 @@
   <application android:label="IME probe" android:theme="@android:style/Theme.Material.Light.NoActionBar">
     <activity android:name=".Probe" android:exported="true"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
+    <activity android:name=".Form" android:exported="true"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden" />
   </application>
 </manifest>
