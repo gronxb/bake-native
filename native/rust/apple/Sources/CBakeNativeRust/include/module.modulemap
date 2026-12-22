@@ -3,5 +3,6 @@ module CBakeNativeRust {
   header "bake_jsi_c.h"
   header "bake_svg.h"
   header "bake_native_host.h"
+  header "counter514.h"
   export *
 }
