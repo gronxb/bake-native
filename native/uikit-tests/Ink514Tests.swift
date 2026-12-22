@@ -172,6 +172,16 @@ final class Ink514Tests: XCTestCase {
     }
   }
 
+  /// The extra bench row is about the larger surface only if every label there has one.
+  @MainActor func testTheInkRowHasOnlyLabelsWithInkOutside() throws {
+    let list = try String(contentsOf: XCTUnwrap(Bundle.module.url(forResource: "list514", withExtension: "js")), encoding: .utf8)
+    try withRoot("var script514=3,empty514=false;\n" + list) { root, _ in
+      let found = labels(in: root)
+      XCTAssertGreaterThan(found.count, 5)
+      for label in found { XCTAssertNotNil(label.overflowTextView, label.rawText) }
+    }
+  }
+
   /// What one label with ink outside costs. A changed text or height must give it back.
   @MainActor func testTheLargerSurfaceComesAndGoes() throws {
     try withLabel(Self.accents, css: Self.tight) { label, _ in

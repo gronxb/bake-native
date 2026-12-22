@@ -273,5 +273,13 @@ final class List514Tests: XCTestCase {
   @MainActor func testLatinFirst() throws { try runBlock(0) }
   @MainActor func testKoreanFirst() throws { try runBlock(1) }
   @MainActor func testHebrewFirst() throws { try runBlock(2) }
+
+  /// Every label has ink outside its box. Reported apart from the other rows.
+  @MainActor func testInkRow() throws {
+    let source = try String(contentsOf: XCTUnwrap(Bundle.module.url(
+      forResource: "list514", withExtension: "js"
+    )), encoding: .utf8)
+    print("LIST514 ios \(try sample(3, source, validate: false)) END514")
+  }
 }
 #endif
