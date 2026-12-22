@@ -57,6 +57,69 @@ class Parity5Activity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        intent.getStringExtra("bench")?.toIntOrNull()?.let { n ->
+            val v = BakeNativeRootView(this).apply { isAppRoot = true }
+            setContentView(v)
+            v.postDelayed({
+                val bench = com.bakenative.BakeBench
+                fun median(values: LongArray): Long { values.sort(); return values[values.size / 2] }
+                fun allocated() = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated").toLong()
+                val out = StringBuilder("BENCH ${packageName.substringAfterLast('.')}")
+                for ((scene, name) in listOf(10 to "plain", 11 to "boxes")) {
+                    v.benchStep(scene)
+                    for (mode in 0..2) {
+                        bench.mode = mode
+                        repeat(n / 2) { v.benchStep(1) }
+                    }
+                    bench.mode = 0
+                    val total = LongArray(n)
+                    val before = allocated()
+                    for (i in 0 until n) total[i] = v.benchStep(1)
+                    val bytes = (allocated() - before) / n
+                    bench.mode = 1
+                    val rust = LongArray(n)
+                    val kotlin = LongArray(n)
+                    for (i in 0 until n) {
+                        bench.batch = 0L
+                        val t = v.benchStep(1)
+                        kotlin[i] = bench.batch
+                        rust[i] = t - bench.batch
+                    }
+                    bench.mode = 2
+                    val text = LongArray(n)
+                    val paint = LongArray(n)
+                    val decode = LongArray(n)
+                    for (i in 0 until n) {
+                        bench.batch = 0L
+                        bench.text = 0L
+                        bench.paint = 0L
+                        v.benchStep(1)
+                        text[i] = bench.text
+                        paint[i] = bench.paint
+                        decode[i] = bench.batch - bench.text - bench.paint
+                    }
+                    bench.mode = 0
+                    val draw = LongArray((n / 10).coerceAtLeast(20))
+                    for (i in draw.indices) {
+                        v.benchStep(1)
+                        val picture = android.graphics.Picture()
+                        val canvas = picture.beginRecording(v.width, v.height)
+                        val t = System.nanoTime()
+                        v.draw(canvas)
+                        draw[i] = System.nanoTime() - t
+                        picture.endRecording()
+                    }
+                    out.append(" $name.total=${median(total)} $name.rust=${median(rust)} $name.kotlin=${median(kotlin)}")
+                    out.append(" $name.text=${median(text)} $name.paint=${median(paint)} $name.decode=${median(decode)}")
+                    out.append(" $name.draw=${median(draw)} $name.bytes=$bytes")
+                    v.benchStep(0)
+                }
+                out.append(" END")
+                android.util.Log.i("FullBench", out.toString())
+                setContentView(android.widget.TextView(this).apply { text = out; textSize = 14f; setPadding(40, 200, 40, 40); setTextColor(-0x1000000); setBackgroundColor(-1) })
+            }, 500)
+            return
+        }
         val bundleRel = intent.getStringExtra("bundle") ?: return fail("--es bundle <dir> is required")
         val outRel = intent.getStringExtra("out") ?: return fail("--es out <dir> is required")
         val bundle = File(filesDir, bundleRel)

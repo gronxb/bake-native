@@ -292,7 +292,9 @@ internal class BakeCommitBatchDecoder(
         text.direction = direction
         text.textTransform = transform
         quad(text.insets, insets)
+        val started = if (com.bakenative.BakeBench.mode == 2) System.nanoTime() else 0L
         sink.setText(view, text)
+        if (com.bakenative.BakeBench.mode == 2) com.bakenative.BakeBench.text += System.nanoTime() - started
     }
 
     private fun control(view: Long, sink: BakeBatchSink?) {
