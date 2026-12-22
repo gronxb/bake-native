@@ -16,6 +16,7 @@ public class Fields extends Activity {
         for (String name : new String[] {"Message", "Name", "Notes"}) {
             EditText field = new EditText(this);
             field.setHint(name);
+            field.setContentDescription(name); // the hint is gone once there is text
             field.setSingleLine(!name.equals("Notes"));
             form.addView(field, new LinearLayout.LayoutParams(-1, name.equals("Notes") ? 400 : 160));
         }

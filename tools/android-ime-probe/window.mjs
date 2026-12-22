@@ -32,7 +32,9 @@ if (mode === 'bounds') {
       const of = (name) => (lines.find((line) => line.startsWith(name + ' ')) ?? '').slice(name.length + 1);
       const [, top, , bottom] = of('open').split(' ').map(Number);
       const keyboard = Number(of('keyboard'));
-      const visible = Math.max(0, Math.min(bottom, keyboard) - top);
+      // The bounds are those of the part on the screen, so only the closed field has its full height.
+      const [, closedTop, , closedBottom] = of('closed').split(' ').map(Number);
+      const visible = of('open') ? Math.max(0, Math.min(bottom, keyboard) - top) : 0;
       const heights = lines
         .filter((line) => line.startsWith('page height'))
         .map((line) => /height=(\d+)/.exec(line)[1]);
@@ -40,7 +42,7 @@ if (mode === 'bounds') {
       const moves = lines.filter((line) => line.includes('KB move')).length;
       if (!of('shown').includes('true') || lines.some((line) => /FATAL|Exception/.test(line))) failed = true;
       console.log(
-        `| ${kind} | ${page} | ${of('closed')} | ${of('open')} | ${of('keyboard')} | ${Number.isFinite(visible) ? `${visible} of ${bottom - top} px` : 'look at the picture'} | ${heights.join(', ') || 'no change'} | ${page === 'react-keyboard' ? `${events.map((e) => `${e[2]} ${e[3]} ${e[4]}`).join(', ') || 'nothing'}; ${moves} moves` : '-'} |`,
+        `| ${kind} | ${page} | ${of('closed')} | ${of('open')} | ${of('keyboard')} | ${Number.isFinite(visible) ? `${visible} of ${closedBottom - closedTop} px` : 'look at the picture'} | ${heights.join(', ') || 'no change'} | ${page === 'react-keyboard' ? `${events.map((e) => `${e[2]} ${e[3]} ${e[4]}`).join(', ') || 'nothing'}; ${moves} moves` : '-'} |`,
       );
     }
     console.log(`\nPlain Android form, ${kind}:`);

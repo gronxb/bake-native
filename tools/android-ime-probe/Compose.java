@@ -44,9 +44,16 @@ public class Compose extends InputMethodService {
 
     @Override
     public View onCreateInputView() {
-        View keys = new View(this);
+        int height = Math.round(240 * getResources().getDisplayMetrics().density);
+        View keys = new View(this) {
+            /** A plain View takes all the height it is offered, which is the whole screen. */
+            @Override
+            protected void onMeasure(int width, int offered) {
+                setMeasuredDimension(MeasureSpec.getSize(width), height);
+            }
+        };
+        // film.mjs finds the keyboard in a picture by this colour.
         keys.setBackgroundColor(0xff445566);
-        keys.setMinimumHeight(Math.round(240 * getResources().getDisplayMetrics().density));
         return keys;
     }
 
@@ -94,6 +101,9 @@ public class Compose extends InputMethodService {
             case "half": // after cursor: stays composing, compose.sh then taps another field
                 compose("하", "한각나글한한하");
                 compose("한", "한각나글한한한");
+                break;
+            case "other": // after half and a tap on another field: what that one has, compared with the plain field
+                step("read the other field", null, ic -> {});
                 break;
             default:
                 Log.i("ImeCompose", "BAD no script " + name);

@@ -2,7 +2,7 @@
 # compose.sh <adb serial> <label>   from the repository root after build.sh, with this branch's example app installed (react/keyboard).
 # Composed Korean from a test keyboard: a word, single syllables, deleting inside a syllable, moving the cursor during a composition,
 # another field during a composition. In plain Android fields as the reference, then in BakeNative: a controlled field (Message),
-# a plain field (Name) and a textarea (Notes). About 100 s, FIELDS="Notes" runs only that one.
+# a plain field (Name) and a textarea (Notes). About 2 minutes, FIELDS="Notes" runs only that one.
 # Writes build/ime-compose/<label>-<app>.txt and .png, prints the verdicts and compares the two apps call by call.
 # The keyboard used before is set again at the end.
 set -eu
@@ -14,14 +14,23 @@ $A shell settings put secure show_ime_with_hard_keyboard 1
 $A shell ime enable $P/.Compose >/dev/null; $A shell ime set $P/.Compose
 size=$($A shell wm size | tail -1 | grep -o '[0-9]*x[0-9]*'); x=$((${size%x*} / 2)); h=${size#*x}
 log() { $A logcat -d -v raw -s ImeCompose:I bn:I AndroidRuntime:E | tr -d '\r'; }
+shown() { $A shell dumpsys input_method | grep -q 'mInputShown=true'; }
 dump() { $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true; $A shell cat /sdcard/kb.xml; }
-tap() { # field: its place now, after swiping to it if it is not on the screen
-  local at; for _ in 1 2 3 4; do
-    at=$(dump | node tools/android-ime-probe/compose.mjs center "$1"); [ -z "$at" ] || break
-    $A shell input keyevent 4; sleep 0.5; $A shell input swipe $x $((h * 7 / 10)) $x $((h * 4 / 10)) 300; sleep 1
+find_field() { # name: leaves its dump in $xml and its middle in $at. Scrolls to it, and closes the keyboard first if one is open.
+  for _ in 1 2 3 4 5; do
+    xml=$(dump); at=$(node tools/android-ime-probe/compose.mjs center "$1" <<<"$xml"); [ -z "$at" ] || return 0
+    if shown; then $A shell input keyevent 4; sleep 1; else $A shell input swipe $x $((h * 7 / 10)) $x $((h * 4 / 10)) 300; sleep 1; fi
   done
-  [ -n "$at" ] || { echo "FAIL: field $1 was not found"; exit 1; }
+  echo "FAIL: field $1 was not found. $(node tools/android-ime-probe/compose.mjs fields <<<"$xml")"; exit 1
+}
+tap() { find_field "$1"; $A shell input tap $at; sleep 1.5; }
+tap_other() { # in the middle of a composition, so nothing may end it before the tap: no Back, no swipe
+  shown || { echo "FAIL: the keyboard is not open in the middle of the composition"; exit 1; }
+  xml=$(dump); at=$(node tools/android-ime-probe/compose.mjs center "$1" <<<"$xml")
+  [ -n "$at" ] || { echo "FAIL: field $1 is not on the screen with the keyboard open. $(node tools/android-ime-probe/compose.mjs fields <<<"$xml")"; exit 1; }
+  local before; before=$(log | grep -c 'input starts' || true)
   $A shell input tap $at; sleep 1.5
+  [ "$(log | grep -c 'input starts' || true)" -gt "$before" ] || { echo "FAIL: the tap on $1 did not move the keyboard to it"; exit 1; }
 }
 script() { # one script of Compose.java
   $A shell am broadcast -n "$P/.Compose\\\$Go" --es run "$1" >/dev/null
@@ -35,8 +44,9 @@ for app in android bakenative; do
     $A logcat -c; echo "== $app $field" >>"$out"
     tap $field; for s in word syllables delete cursor half; do script $s; done
     # Leaves the field in the middle of a composition.
-    [ $field = Message ] && tap Name || tap Message
-    log >>"$out"; dump | node tools/android-ime-probe/compose.mjs text $field $WANT | tee -a "$out"
+    if [ $field = Message ]; then tap_other Name; else tap_other Message; fi
+    script other; log >>"$out"
+    find_field $field; node tools/android-ime-probe/compose.mjs text $field $WANT <<<"$xml" | tee -a "$out"
   done
   $A exec-out screencap -p >"$O/$L-$app.png"
   grep -E '^BAD|FATAL' "$out" && code=1 || true
