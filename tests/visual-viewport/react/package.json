@@ -2,7 +2,7 @@
   "name": "@bake-native/test-visual-viewport",
   "private": true,
   "type": "module",
-  "description": "Visible area and resize events as the keyboard opens and closes",
+  "description": "Visible area and resize events as the keyboard opens and closes and the window turns",
   "scripts": {
     "build": "bake build --target web,ios,android,mac,windows"
   },

@@ -36,6 +36,20 @@ function Readings() {
   );
 }
 
+// A 100vh box behind the page. Its size comes from layout, not from useWindowDimensions(), so the two
+// readings differ when a resize reaches only one of them.
+function PageSize() {
+  const [size, setSize] = useState('0x0');
+  return (
+    <View
+      className="viewport-box"
+      onLayout={({ nativeEvent: { layout } }) => setSize(`${Math.round(layout.width)}x${Math.round(layout.height)}`)}
+    >
+      <Text className="page-size">{`page: ${size}`}</Text>
+    </View>
+  );
+}
+
 export default function App() {
   const [focused, setFocused] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -46,6 +60,7 @@ export default function App() {
       <Text accessibilityRole="heading" aria-level={1} className="title">
         Visual viewport
       </Text>
+      <PageSize />
       {mounted && <Readings />}
       <Text className="metric">{`focused: ${focused ? 'yes' : 'no'}`}</Text>
       <TextInput
