@@ -300,27 +300,18 @@ against the card.
 
 **Verification.** `oct-core/tests/fixed_containing_block.rs` (Chromium 159 rects).
 
-## 12. Resolved percentages are LayoutUnits of the device px
+## 12. Removed: a device scale for LayoutUnits
 
-`src/util/mod.rs`: `set_layout_unit_scale` (per thread, default 1) and `layout_unit` truncating to
-whole 1/64 of a device px (`1 / (64 * scale)` CSS px) instead of 1/64 CSS px. oct-layout sets the
-scale from the document's device scale before each layout (`oct_layout::set_layout_unit_scale`),
-for its own lengths too.
-
-**Why.** Chromium lays out in device px (zoom for the device scale factor), so a resolved length
-is a whole number of 1/64 device px: at 3x, `1rem` at a 31.0588px root is 5963/192 = 31.057292
-CSS px, not 1987/64 = 31.046875. With 1/64 CSS px, a page of such lengths (shadcn's settings at
-Dynamic Type AccessibilityL on an iPhone) came out a whole px shorter than Chromium's.
-
-**Verification.** `oct-core/tests/layout_unit_device_scale.rs` (3x and 1x); at 1x nothing changes
-(`oct-core/tests/layout_unit_chromium.rs`).
+This patch let a caller set the device px per CSS px that `layout_unit` (patch 9) divides, per thread.
+BakeNative never set it, so the scale was always 1. `layout_unit` truncates to whole 1/64 px of the
+unit the caller lays out in.
 
 ## 13. A size transferred through an aspect ratio is a LayoutUnit
 
 `src/geometry.rs` (`Size::maybe_apply_aspect_ratio`), `src/compute/leaf.rs` (a leaf's height from
 its width) and `src/compute/flexbox.rs` (the flex basis and the cross-size transfer of an item with
-a ratio): the transferred size goes through `layout_unit` (patch 12), truncated to whole 1/64
-device px. oct-core's `<svg>` measure and `<img>` sizing (`image::replaced_size`) do the same.
+a ratio): the transferred size goes through `layout_unit` (patch 9), truncated to whole 1/64 px.
+oct-core's `<svg>` measure and `<img>` sizing (`image::replaced_size`) do the same.
 
 **Why.** Blink computes it with `LayoutUnit::MulDiv`, which truncates: an `<svg viewBox="0 0 84
 108">` 80 px wide is 205.714 device px tall at 2x, stored as 205.703125 (102.8515625 CSS px). The
