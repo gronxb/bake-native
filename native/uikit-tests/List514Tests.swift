@@ -21,7 +21,7 @@ final class List514Tests: XCTestCase {
     return Int(stats.size_in_use)
   }
 
-  @MainActor private func sample(_ script: Int, _ source: String) throws -> String {
+  @MainActor private func sample(_ script: Int, _ source: String, validate: Bool) throws -> String {
     let box = CGRect(x: 0, y: 0, width: 320, height: 640)
     let window = UIWindow(frame: box)
     let vc = UIViewController()
@@ -54,6 +54,17 @@ final class List514Tests: XCTestCase {
     }
     try dispatch("mounted514")
     let counts = [Probe514.measured, Probe514.finalPrepare, Probe514.afterMeasure]
+    if validate {
+      try dispatch("change514")
+      try dispatch("idle514")
+      for _ in 0..<128 {
+        list.setContentOffset(CGPoint(x: 0, y: list.contentOffset.y + 48), animated: false)
+        list.layoutIfNeeded()
+        list.layer.render(in: cg)
+      }
+      try dispatch("checked514")
+      return "\(script)=" + (counts + [0]).map(String.init).joined(separator: ",")
+    }
     var rows = [duration]
     @MainActor func phase(_ name: String, _ action: () throws -> Void) throws {
       for _ in 0..<30 { try autoreleasepool(invoking: action) }
@@ -248,16 +259,17 @@ final class List514Tests: XCTestCase {
     print("ALLOC514 ios \(parts.joined(separator: " ")) END514")
   }
 
-  @MainActor private func runBlock(_ rotation: Int) throws {
+  @MainActor private func runBlock(_ rotation: Int, validate: Bool = false) throws {
     let source = try String(contentsOf: XCTUnwrap(Bundle.module.url(
       forResource: "list514", withExtension: "js"
     )), encoding: .utf8)
     let parts = try (0..<3).map { i in
-      try autoreleasepool { try sample((i + rotation) % 3, source) }
+      try autoreleasepool { try sample((i + rotation) % 3, source, validate: validate) }
     }
     print("LIST514 ios \(parts.joined(separator: " ")) END514")
   }
 
+  @MainActor func testValidation() throws { try runBlock(0, validate: true) }
   @MainActor func testLatinFirst() throws { try runBlock(0) }
   @MainActor func testKoreanFirst() throws { try runBlock(1) }
   @MainActor func testHebrewFirst() throws { try runBlock(2) }
