@@ -44,6 +44,7 @@ test('equal reads count only in a row', async () => {
 test('fails while the element still moves at the limit', async () => {
   const { error } = await run(atRest(element(Array.from({ length: 100 }, (_, i) => i)), 2000));
   assert.match(error, /still moving after 2000 ms/);
+  assert.match(error, /Last positions: 0,2 10x10, 0,3 10x10, .*, 0,9 10x10$/);
 });
 
 test('fails when nothing is on the screen', async () => {
