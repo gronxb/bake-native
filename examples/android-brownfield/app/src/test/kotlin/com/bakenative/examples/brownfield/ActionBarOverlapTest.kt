@@ -70,4 +70,14 @@ class ActionBarOverlapTest {
             expectedContainerTopPadding(showing = false, statusBarTop = 142, insetsTop = 142, sdkInt = 36),
         )
     }
+
+    @Test fun aLayoutPassStartsWithThePaddingTheLastOneMeasured() {
+        val measured = MeasuredTopPadding(statusBarTop = 142, insetsTop = 142, top = 289)
+        fun top(barTakesSpace: Boolean, statusBarTop: Int) =
+            topPaddingBeforeLayout(barTakesSpace, statusBarTop, statusBarTop, sdkInt = 35, measured)
+        assertEquals(289, top(barTakesSpace = true, statusBarTop = 142))
+        // The bar is gone, or the window turned: the measurement does not apply.
+        assertEquals(142, top(barTakesSpace = false, statusBarTop = 142))
+        assertEquals(80, top(barTakesSpace = true, statusBarTop = 80))
+    }
 }

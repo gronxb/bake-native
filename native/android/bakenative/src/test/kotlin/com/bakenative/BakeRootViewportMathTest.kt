@@ -72,6 +72,136 @@ class BakeRootViewportMathTest {
     }
 
     @Test
+    fun pageViewportSizePxSubtractsOpaqueHeaderAndTabBarButNotTransparentHeader() {
+        // 800dp root at 2x density = 1600px, 56dp opaque header = 112px -> 744dp = 1488px.
+        val opaqueLayout = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 0,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 0,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = false,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 0,
+            ),
+        )
+        assertEquals(800 to 1488, computePageViewportSizePx(opaqueLayout))
+        assertEquals(400f to 744f, computeViewportDp(800, 1488, 2f, fitsContent = false, measuredContentHeightDp = 0f))
+
+        // Transparent header overlays the page -> nothing subtracted (full 800dp = 1600px).
+        val transparentLayout = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 0,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 0,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = true,
+                inlineHeaderVisible = false,
+                tabVisible = false,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 0,
+            ),
+        )
+        assertEquals(800 to 1600, computePageViewportSizePx(transparentLayout))
+
+        // Inline fragment header subtracts inlineHeaderInsetTopPx when opaque, 0 when transparent.
+        val inlineLayout = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 0,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 0,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = false,
+                headerDesiredHeightPx = 0,
+                headerTransparent = false,
+                inlineHeaderVisible = true,
+                tabVisible = false,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 0,
+            ),
+        )
+        assertEquals(800 to 1488, computePageViewportSizePx(inlineLayout, inlineHeaderInsetTopPx = 112))
+        assertEquals(800 to 1600, computePageViewportSizePx(inlineLayout, inlineHeaderInsetTopPx = 0))
+
+        // Embedded / offset card (600px = 300dp tall) with 56dp (112px) opaque header -> 244dp (488px).
+        val embeddedCardLayout = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 640,
+                heightPx = 600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 0,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 0,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = false,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 0,
+            ),
+        )
+        assertEquals(640 to 488, computePageViewportSizePx(embeddedCardLayout))
+
+        // Opaque header + pinned tab bar subtracts both bars cleanly.
+        val headerAndTabLayout = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 48,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 32,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = true,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 160,
+            ),
+        )
+        assertEquals(800 to (1600 - 160 - 192), computePageViewportSizePx(headerAndTabLayout))
+    }
+
+    @Test
     fun autoSafeAreaDpReturnsWindowInsetsOnlyWhenEdgeToEdgeAndUnset() {
         assertNull(computeAutoSafeAreaDp(true, false, true, 80, 0, 60, 0, 2f))
         assertNull(computeAutoSafeAreaDp(false, true, true, 80, 0, 60, 0, 2f))
@@ -268,5 +398,93 @@ class BakeRootViewportMathTest {
             ),
         )
         assertEquals(0, computeImeOverlapDisplayFramePx(2000, 0, 0, 1800, 100))
+    }
+
+    @Test
+    fun pageViewportHandlesPinnedTabBarHostedTabBarAndHostBottomNavigationView() {
+        // Pinned BakeNative <TabBar> (80dp + 24dp nav bar = 208px) + opaque <Header> (56dp + 24dp = 160px)
+        // in 400x800dp (800x1600px) root -> scrollTop=160, scrollBottom=1392 -> pageH=1232px (616dp).
+        val pinnedTab = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 48,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 48,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = true,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 160,
+            ),
+        )
+        assertEquals(160, pinnedTab.scrollTopPx)
+        assertEquals(1392, pinnedTab.scrollBottomPx)
+        assertEquals(800 to 1232, computePageViewportSizePx(pinnedTab))
+
+        // Hosted tab bar (tabBarHostView != null on pushed detail screen with hidesTabBar = true):
+        // scrollBottomPx stays at full root height (1600px) while opaque header (160px) is subtracted.
+        val hostedTabDetail = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1600,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 48,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 48,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = false,
+                hostedTabVisible = true,
+                tabDesiredHeightPx = 160,
+            ),
+        )
+        assertEquals(160, hostedTabDetail.scrollTopPx)
+        assertEquals(1600, hostedTabDetail.scrollBottomPx)
+        assertEquals(800 to 1440, computePageViewportSizePx(hostedTabDetail))
+
+        // Brownfield root placed above a host BottomNavigationView (height = 1440px in 1600px window,
+        // so bottom nav bar does not overlap the root -> windowSafeBottomPx = 0) with opaque 56dp header:
+        // subtracts only the opaque header (112px), never double-subtracting the host bottom bar.
+        val aboveHostBottomNav = computeRootChildrenLayout(
+            RootChildrenLayoutInput(
+                widthPx = 800,
+                heightPx = 1440,
+                density = 2f,
+                fitsContent = false,
+                ignoresSafeArea = false,
+                windowSafeTopPx = 0,
+                windowSafeRightPx = 0,
+                windowSafeBottomPx = 0,
+                windowSafeLeftPx = 0,
+                insetTopDp = 0f,
+                insetBottomDp = 0f,
+                headerVisible = true,
+                headerDesiredHeightPx = 112,
+                headerTransparent = false,
+                inlineHeaderVisible = false,
+                tabVisible = false,
+                hostedTabVisible = false,
+                tabDesiredHeightPx = 0,
+            ),
+        )
+        assertEquals(112, aboveHostBottomNav.scrollTopPx)
+        assertEquals(1440, aboveHostBottomNav.scrollBottomPx)
+        assertEquals(800 to 1328, computePageViewportSizePx(aboveHostBottomNav))
     }
 }
