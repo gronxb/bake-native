@@ -54,7 +54,13 @@ test(
 
     // 2. Scroll the native parent so the embedded card moves up, then re-measure:
     //    measureInWindow must update live with the new window y and keep the Modal cover aligned within 0.5px.
-    await screen.getByRole('button', 'Scroll native host').tap();
+    const scrollBtn = screen.getByRole('button', 'Scroll native host');
+    await expect(scrollBtn).toBeVisible();
+    const scrollBtnBox = await scrollBtn.boundingBox();
+    await screen.tapAt({
+      x: scrollBtnBox.x + scrollBtnBox.width / 2,
+      y: scrollBtnBox.y + scrollBtnBox.height / 2,
+    });
     await expect(target).toBeVisible();
     const afterBox = cssBox(await target.boundingBox(), scale);
     const movedY = beforeBox.y - afterBox.y;

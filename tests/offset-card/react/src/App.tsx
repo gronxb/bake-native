@@ -114,6 +114,26 @@ export default function App() {
 
       <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
         <View style={{ flex: 1 }}>
+          {cover ? (
+            <View
+              testID="offset-card-cover"
+              style={{
+                position: 'absolute',
+                left: cover.x,
+                top: cover.y,
+                width: cover.width,
+                height: cover.height,
+                overflow: 'hidden',
+                justifyContent: 'center',
+                paddingHorizontal: 8,
+                backgroundColor: 'rgba(22, 163, 74, 0.35)',
+              }}
+            >
+              <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
+                <Text>Close modal</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <View
             style={{
               position: 'absolute',
@@ -135,26 +155,6 @@ export default function App() {
               style={{ height: 30, paddingHorizontal: 6 }}
             />
           </View>
-          {cover ? (
-            <View
-              testID="offset-card-cover"
-              style={{
-                position: 'absolute',
-                left: cover.x,
-                top: cover.y,
-                width: cover.width,
-                height: cover.height,
-                overflow: 'hidden',
-                justifyContent: 'center',
-                paddingHorizontal: 8,
-                backgroundColor: 'rgba(22, 163, 74, 0.35)',
-              }}
-            >
-              <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
-                <Text>Close modal</Text>
-              </Pressable>
-            </View>
-          ) : null}
         </View>
       </Modal>
     </View>

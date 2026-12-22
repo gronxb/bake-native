@@ -233,7 +233,9 @@ export default function App() {
 
       <Modal visible={overlayRect !== null} transparent onRequestClose={() => setOverlayRect(null)}>
         <View style={{ flex: 1 }}>
-          <Text testID="miw-modal-reading">ModalCover {fmtRect(modalCoverRect)}</Text>
+          <Text testID="miw-modal-reading" style={{ position: 'absolute', left: 16, top: 80 }}>
+            ModalCover {fmtRect(modalCoverRect)}
+          </Text>
           {overlayRect ? (
             <View
               ref={miwCoverRef}
