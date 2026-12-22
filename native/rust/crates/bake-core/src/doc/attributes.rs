@@ -404,7 +404,9 @@ impl DocCore {
                 if (*node).kind == Tag::TextInput
                     && (name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("rows"))
                 {
-                    (*node).default_width.set(None);
+                    if let Some(ctrl) = &(*node).control {
+                        ctrl.default_width.drop_kept();
+                    }
                     self.layout.mark_dirty((*node).layout_id);
                 }
                 self.layout_state.invalidate();

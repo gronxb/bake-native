@@ -1,10 +1,10 @@
-//! The default width of a text field, kept on its node, and the character widths of each font one
+//! The default width of a text field, kept in its `ControlState`, and the character widths of each font one
 //! uses, kept until the fonts change: a new `size`, or a font used before, asks the host for none.
 use super::measurement::Measurement;
 use super::text_measure::node_font_families;
 use super::*;
-use crate::controls::input_size;
-use crate::text_field_size::{CharWidths, DefaultWidth, fallback_width, intrinsic_width};
+use crate::controls::{DefaultWidth, input_size};
+use crate::text_field_size::{CharWidths, fallback_width, intrinsic_width};
 
 /// Enough for the fonts of one screen. A miss past it replaces the oldest entry.
 const CAPACITY: usize = 32;
@@ -22,8 +22,8 @@ struct Entry {
 pub(super) struct CharWidthCache {
     entries: Vec<Entry>,
     oldest: usize,
-    /// Changes when the fonts may have: a `DefaultWidth` of another generation is stale.
-    generation: u32,
+    /// The scale the kept default widths are for.
+    pub dpr: f32,
     default_widths: u64,
 }
 
@@ -31,7 +31,6 @@ impl CharWidthCache {
     pub fn clear(&mut self) {
         self.entries.clear();
         self.oldest = 0;
-        self.generation = self.generation.wrapping_add(1);
     }
 
     fn get(&self, families: &[String], size: f32, weight: u16, italic: bool, dpr: f32) -> Option<CharWidths> {
@@ -62,6 +61,15 @@ impl DocCore {
     pub fn default_width_runs(&self) -> u64 {
         self.field_fonts.default_widths
     }
+
+    /// New fonts or another scale: no field's default width holds, also not one off the tree.
+    pub(super) unsafe fn drop_default_widths(&self) {
+        for &node in &self.nodes {
+            if let Some(ctrl) = &(*node).control {
+                ctrl.default_width.drop_kept();
+            }
+        }
+    }
 }
 
 impl<H: NativeHostConfig> Measurement<'_, H> {
@@ -72,21 +80,20 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
         styled_measure: Option<StyledMeasureFn>,
         styled_font_metrics: Option<StyledFontMetricsFn>,
     ) -> f32 {
-        let (dpr, fonts) = (self.dpr, self.field_fonts.generation);
-        if let Some(kept) = n.default_width.get()
-            && kept.fonts == fonts
-            && kept.dpr == dpr
-        {
-            return kept.width;
+        let kept = n.control.as_ref().map(|ctrl| &ctrl.default_width);
+        if let Some(width) = kept.and_then(DefaultWidth::get) {
+            return width;
         }
         self.field_fonts.default_widths += 1;
         let size = input_size(n.get_attr("size"));
         let width = if self.available() {
-            intrinsic_width(size, self.char_widths(n, styled_measure, styled_font_metrics), dpr)
+            intrinsic_width(size, self.char_widths(n, styled_measure, styled_font_metrics), self.dpr)
         } else {
-            fallback_width(size, n.computed.inherited.font_size, dpr)
+            fallback_width(size, n.computed.inherited.font_size, self.dpr)
         };
-        n.default_width.set(Some(DefaultWidth { width, dpr, fonts }));
+        if let Some(kept) = kept {
+            kept.keep(width);
+        }
         width
     }
 

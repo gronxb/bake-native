@@ -1,9 +1,10 @@
 use super::*;
 
 impl DocCore {
-    fn clear_measurements(&mut self) {
+    unsafe fn clear_measurements(&mut self) {
         self.text_cache.invalidate_all();
         self.field_fonts.clear();
+        self.drop_default_widths();
     }
 
     /// Notify the document after a font loads or the host changes its default family.

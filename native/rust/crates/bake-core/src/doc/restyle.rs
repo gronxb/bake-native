@@ -356,7 +356,9 @@ impl DocCore {
                     || paint::text_metrics_differ(&old_computed, &new_computed, family_changed)
                 {
                     // An inherited font changes no box style, so nothing else lays the field out again.
-                    (*node).default_width.set(None);
+                    if let Some(ctrl) = &(*node).control {
+                        ctrl.default_width.drop_kept();
+                    }
                     self.layout.mark_dirty((*node).layout_id);
                     self.layout_state.invalidate();
                 }

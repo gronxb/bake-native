@@ -298,6 +298,20 @@ fn the_device_scale_changes_the_width() {
     unsafe { follows("device scale", PLAIN, Field { dpr: 2.0, ..PLAIN }) }
 }
 
+/// The Android and GPUI hosts write `dpr` themselves.
+#[test]
+fn a_scale_the_host_writes_itself_changes_the_width() {
+    unsafe {
+        let want = width(fresh(Field { dpr: 2.0, ..PLAIN }).2);
+        let (mut doc, _, field) = fresh(PLAIN);
+        assert!((width(field) - want).abs() > 0.3);
+        doc.dpr = 2.0;
+        doc.set_class_list(field, "f again");
+        doc.commit(390.0, 844.0);
+        assert!((width(field) - want).abs() < 0.01, "{}, not {want}", width(field));
+    }
+}
+
 #[test]
 fn the_text_zoom_changes_the_width() {
     let rem = Field { class: "rem", ..PLAIN };

@@ -1,5 +1,8 @@
 //! Native controls, inputs, and form state models for BakeNative.
 
+use std::cell::Cell;
+use std::num::NonZeroU32;
+
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ControlKind {
@@ -93,6 +96,26 @@ pub(crate) fn input_size(value: Option<&str>) -> u32 {
     parse_positive_int(value, 20)
 }
 
+/// A text field's default width, kept from its first layout until `size`, the font or the scale
+/// changes. Every node has room for a `ControlState`, so this fits its padding: the inverted bits
+/// of the width, which are zero only for a NaN.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DefaultWidth(Cell<Option<NonZeroU32>>);
+
+impl DefaultWidth {
+    pub(crate) fn get(&self) -> Option<f32> {
+        self.0.get().map(|bits| f32::from_bits(!bits.get()))
+    }
+
+    pub(crate) fn keep(&self, width: f32) {
+        self.0.set(NonZeroU32::new(!width.to_bits()));
+    }
+
+    pub(crate) fn drop_kept(&self) {
+        self.0.set(None);
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ControlState {
     pub kind: ControlKind,
@@ -120,6 +143,8 @@ pub struct ControlState {
     pub measured_size: Option<(f32, f32)>,
     /// Resolved CSS `::placeholder` text color (`0xAARRGGBB` with placeholder `opacity` applied).
     pub placeholder_color_argb: Option<u32>,
+    /// Only layout fills it, for a single-line text field.
+    pub default_width: DefaultWidth,
 }
 
 impl ControlState {
@@ -355,5 +380,30 @@ impl ControlState {
             state.max = 1.0;
         }
         Some(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every `Node` holds an `Option<ControlState>`: a byte more here is 8 more on each node.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn a_kept_width_takes_no_room_on_a_node() {
+        assert_eq!(size_of::<ControlState>(), 208);
+        assert_eq!(size_of::<Option<ControlState>>(), 208);
+    }
+
+    #[test]
+    fn a_kept_width_comes_back_as_it_was() {
+        let kept = DefaultWidth::default();
+        assert_eq!(kept.get(), None);
+        for width in [0.0, 1.0 / 3.0, 167.333_33, f32::MAX] {
+            kept.keep(width);
+            assert_eq!(kept.get(), Some(width), "0 is a width too");
+        }
+        kept.drop_kept();
+        assert_eq!(kept.get(), None);
     }
 }

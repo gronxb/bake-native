@@ -3,6 +3,11 @@ use super::*;
 impl DocCore {
     pub(super) unsafe fn run_layout(&mut self, host: &mut impl NativeHostConfig, w: f32, h: f32) {
         let dpr = if self.dpr > 0.0 && self.dpr.is_finite() { self.dpr } else { 1.0 };
+        // A host may write `dpr` without `set_environment`.
+        if self.field_fonts.dpr != dpr {
+            self.field_fonts.dpr = dpr;
+            self.drop_default_widths();
+        }
         let text_items = std::cell::RefCell::new(Vec::new());
         self.layout.set_env(crate::layout::LayoutEnv {
             hooks: self.hooks,

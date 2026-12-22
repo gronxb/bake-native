@@ -69,16 +69,6 @@ impl CharWidths {
     }
 }
 
-/// A field's default width, kept on its node: a commit that changes neither `size` nor the font
-/// computes none. A style change drops it; new fonts or another scale make it stale.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DefaultWidth {
-    pub width: f32,
-    pub dpr: f32,
-    /// `CharWidthCache::generation` when it was computed.
-    pub fonts: u32,
-}
-
 fn positive(v: f32) -> bool {
     v > 0.0 && v.is_finite()
 }
