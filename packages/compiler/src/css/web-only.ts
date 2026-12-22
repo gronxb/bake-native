@@ -53,9 +53,14 @@ function strip(selector: string, allow: string[]): { text: string; used: string[
     const entry = end > 0 ? allow.find((e) => e.startsWith(':') && matchesEntry(e, name)) : null;
     if (entry) used.push(entry);
     else if (end > i + name.length && SELECTOR_ARGUMENT.test(name)) {
-      const inner = strip(selector.slice(i + name.length + 1, end - 1), allow);
-      used.push(...inner.used);
-      if (inner.text) text += `${name}(${inner.text})`;
+      const args = splitTop(selector.slice(i + name.length + 1, end - 1), ',');
+      const keep: string[] = [];
+      for (const arg of args) {
+        const inner = strip(arg, allow);
+        used.push(...inner.used);
+        if (inner.text) keep.push(inner.text);
+      }
+      if (keep.length) text += `${name}(${keep.join(', ')})`;
     } else text += selector.slice(i, end > 0 ? end : i + name.length);
     i = (end > 0 ? end : i + name.length) - 1;
   }
@@ -75,6 +80,7 @@ export function dropSelectors(
   const accepted = probe(all.map((s) => `${s.trim()}{}`));
   const stripped = all.map((s, i) => (accepted[i] ? null : withoutPseudos(s, allow)));
   const candidates = stripped.flatMap((x, i) => (x?.used.length ? [i] : []));
+  // Stripping an exclusion from :not() can broaden the match. Probe only, then drop the whole selector.
   const clean = probe(candidates.map((i) => `${stripped[i]!.text}{}`));
   const drop = new Set(candidates.filter((_, k) => clean[k]));
   let at = 0,
