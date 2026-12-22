@@ -113,18 +113,32 @@ internal fun BakeNativeRootView.bindViewHost() {
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
     host.rootWindowOriginProvider = {
-        if (!pageScrollView.isAttachedToWindow) {
-            floatArrayOf(0f, 0f)
-        } else {
-            val pageLoc = IntArray(2)
-            pageScrollView.getLocationOnScreen(pageLoc)
-            val refView = modalState.container?.takeIf { it.isAttachedToWindow }
-                ?: hostActivity()?.window?.decorView?.takeIf { it.isAttachedToWindow }
-                ?: rootView
-            val refLoc = IntArray(2)
-            refView?.getLocationOnScreen(refLoc)
-            computeRootWindowOriginDp(pageLoc[0], pageLoc[1], refLoc[0], refLoc[1], density)
+        fun snapshot(v: View?): WindowOriginCandidate? {
+            if (v == null) return null
+            val loc = IntArray(2)
+            if (v.isAttachedToWindow) v.getLocationOnScreen(loc)
+            return WindowOriginCandidate(
+                attached = v.isAttachedToWindow,
+                laidOut = v.isLaidOut,
+                width = v.width,
+                height = v.height,
+                screenX = loc[0],
+                screenY = loc[1],
+            )
         }
+        val pageLoc = IntArray(2)
+        if (pageScrollView.isAttachedToWindow) pageScrollView.getLocationOnScreen(pageLoc)
+        // Always reference the stable Activity decorView (falling back to rootView) rather than
+        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations or
+        // before the Dialog's first layout traversal never shifts or jumps.
+        resolveRootWindowOriginDp(
+            pageAttached = pageScrollView.isAttachedToWindow,
+            pageScreenX = pageLoc[0],
+            pageScreenY = pageLoc[1],
+            activityDecor = snapshot(hostActivity()?.window?.decorView),
+            fallbackRoot = snapshot(rootView),
+            density = density,
+        )
     }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)

@@ -38,6 +38,7 @@ export default function App() {
   const miwScrollRef = useRef<ScrollViewHandle>(null);
   const miwScrollItemRef = useRef<ViewRef>(null);
   const miwCoverRef = useRef<ViewRef>(null);
+  const miwCardTargetRef = useRef<ViewRef>(null);
   const miwRemovableRef = useRef<ViewRef>(null);
   const retainedRemovable = useRef<ViewRef | null>(null);
 
@@ -45,6 +46,7 @@ export default function App() {
   const [mountTextRect, setMountTextRect] = useState<Rect | null>(null);
   const [mountPressRect, setMountPressRect] = useState<Rect | null>(null);
   const [plainRect, setPlainRect] = useState<Rect | null>(null);
+  const [cardTargetRect, setCardTargetRect] = useState<Rect | null>(null);
   const [scrollItemRect, setScrollItemRect] = useState<Rect | null>(null);
   const [overlayRect, setOverlayRect] = useState<Rect | null>(null);
   const [modalCoverRect, setModalCoverRect] = useState<Rect | null>(null);
@@ -56,6 +58,7 @@ export default function App() {
     miwTextRef.current?.measureInWindow((x, y, width, height) => setMountTextRect({ x, y, width, height }));
     miwTargetRef.current?.measureInWindow((x, y, width, height) => setMountPressRect({ x, y, width, height }));
     miwPlainRef.current?.measureInWindow((x, y, width, height) => setPlainRect({ x, y, width, height }));
+    miwCardTargetRef.current?.measureInWindow((x, y, width, height) => setCardTargetRect({ x, y, width, height }));
     miwScrollItemRef.current?.measureInWindow((x, y, width, height) => setScrollItemRect({ x, y, width, height }));
     retainedRemovable.current = miwRemovableRef.current;
   }, []);
@@ -173,6 +176,32 @@ export default function App() {
             </Pressable>
           </View>
         </View>
+        <View
+          testID="miw-offset-card"
+          style={{
+            marginLeft: 24,
+            marginTop: 12,
+            width: 220,
+            height: 64,
+            paddingLeft: 14,
+            paddingTop: 12,
+            backgroundColor: '#f1f5f9',
+          }}
+        >
+          <Pressable
+            ref={miwCardTargetRef}
+            testID="miw-card-target"
+            accessibilityLabel="Offset card target"
+            style={{ width: 120, height: 32 }}
+            onPress={() => {
+              miwCardTargetRef.current?.measureInWindow((x, y, width, height) =>
+                setOverlayRect({ x, y, width, height }),
+              );
+            }}
+          >
+            <Text>Offset card target</Text>
+          </Pressable>
+        </View>
         <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
           <View style={{ height: 40, flexShrink: 0 }} />
           <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
@@ -197,6 +226,7 @@ export default function App() {
         <Text testID="miw-mount-text">MountText {fmtRect(mountTextRect)}</Text>
         <Text testID="miw-mount-press">MountPress {fmtRect(mountPressRect)}</Text>
         <Text testID="miw-plain-reading">PlainRect {fmtRect(plainRect)}</Text>
+        <Text testID="miw-card-reading">CardTarget {fmtRect(cardTargetRect)}</Text>
         <Text testID="miw-scroll-reading">ScrollItem {fmtRect(scrollItemRect)}</Text>
         <Text testID="miw-detached-reading">Detached {fmtRect(detachedRect)}</Text>
       </View>

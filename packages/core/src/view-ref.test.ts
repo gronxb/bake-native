@@ -191,6 +191,55 @@ test('native SignalViewRef measureInWindow flushes pending layout, adds root win
   assert.doesNotThrow(() => ref.measureInWindow(null as any));
 });
 
+test('offset Brownfield card smaller than the OS window returns true window coordinates matching Modal cover', () => {
+  // Native root embedded inside a 320x260 card at window (24, 186) inside a 390x844 OS window.
+  const bn = createMockHost();
+  const rects = new WeakMap<object, { x: number; y: number; width: number; height: number }>();
+  bn.rootWindowOrigin = () => ({ x: 24, y: 186 });
+  bn.rect = (h: any) => rects.get(h) ?? { x: 0, y: 0, width: 0, height: 0 };
+
+  const session = createSignalSession(bn);
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-container', props: {} },
+        { op: 'create', id: 2, type: 'bake-container', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'insert', id: 2, parent: 1 },
+      ],
+    },
+    null,
+    (id) => ({ id }),
+  );
+  // Target sits at (16, 40) inside the 320x260 embedded card.
+  rects.set(session.getHandle(2), { x: 16, y: 40, width: 112, height: 32 });
+  const refs = createSignalViewRefs(session);
+  const measured: number[][] = [];
+  refs.ref({ id: 2 }).measureInWindow((x, y, w, h) => measured.push([x, y, w, h]));
+  assert.deepEqual(measured, [[40, 226, 112, 32]]);
+
+  // A <Modal> cover box placed at (40, 226, 112, 32) in the 390x844 OS window reports the same
+  // coordinates when measured via bn.measureInWindow (no double-adding the card's (24, 186) origin).
+  bn.measureInWindow = (h: any) => {
+    const r = rects.get(h) ?? { x: 0, y: 0, width: 0, height: 0 };
+    return h === session.getHandle(3) ? r : { x: r.x + 24, y: r.y + 186, width: r.width, height: r.height };
+  };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 3, type: 'bake-modal', props: {} },
+        { op: 'insert', id: 3, parent: 1 },
+      ],
+    },
+    null,
+    (id) => ({ id }),
+  );
+  rects.set(session.getHandle(3), { x: 40, y: 226, width: 112, height: 32 });
+  refs.ref({ id: 3 }).measureInWindow((x, y, w, h) => measured.push([x, y, w, h]));
+  assert.deepEqual(measured.at(-1), [40, 226, 112, 32]);
+  session.dispose();
+});
+
 test('fallback ViewRef measureInWindow reads __bakeElement when present, falls back to zeros, and skips callback without a native id', () => {
   const refs = createFallbackViewRefs();
   let noIdCalls = 0;

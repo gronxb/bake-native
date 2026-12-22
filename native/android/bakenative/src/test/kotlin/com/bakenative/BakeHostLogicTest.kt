@@ -199,9 +199,80 @@ class BakeHostLogicTest {
         assertEquals(0f, nonEdge[0], 0.001f)
         assertEquals(80f, nonEdge[1], 0.001f)
 
+        // Offset Brownfield card smaller than the OS window (24dp left margin = 60px, 186dp top = 465px):
+        val offsetCard = computeRootWindowOriginDp(60, 465, 0, 0, 2.5f)
+        assertEquals(24f, offsetCard[0], 0.001f)
+        assertEquals(186f, offsetCard[1], 0.001f)
+
         // Split-screen bottom Activity starting at screen y=1000px with 56dp (140px) toolbar above root:
         val splitScreen = computeRootWindowOriginDp(20, 1140, 0, 1000, 2.5f)
         assertEquals(8f, splitScreen[0], 0.001f)
         assertEquals(56f, splitScreen[1], 0.001f)
+    }
+
+    @Test
+    fun resolveRootWindowOriginDpStaysStableDuringModalAnimationAndOffsetCardLayout() {
+        // Split-screen Activity decorView at screen (0, 1000) hosting an offset card at window (24dp, 186dp)
+        // -> pageScrollView screen position = (60, 1465) at 2.5x density.
+        val stableDecor = WindowOriginCandidate(
+            attached = true,
+            laidOut = true,
+            width = 975,
+            height = 1110,
+            screenX = 0,
+            screenY = 1000,
+        )
+        val fallbackRoot = WindowOriginCandidate(
+            attached = true,
+            laidOut = true,
+            width = 800,
+            height = 650,
+            screenX = 60,
+            screenY = 1465,
+        )
+        // Before, during, and after <Modal> open/close animation, activityDecor stays stable at (0, 1000)
+        // so the origin never jumps even if a newly shown Modal Dialog is unlaid-out at (0, 0) or animating.
+        val origin = resolveRootWindowOriginDp(
+            pageAttached = true,
+            pageScreenX = 60,
+            pageScreenY = 1465,
+            activityDecor = stableDecor,
+            fallbackRoot = fallbackRoot,
+            density = 2.5f,
+        )
+        assertEquals(24f, origin[0], 0.001f)
+        assertEquals(186f, origin[1], 0.001f)
+
+        // If activityDecor is not yet laid out (width == 0), fall back to the ready rootView cleanly.
+        val unlaidOutDecor = WindowOriginCandidate(
+            attached = true,
+            laidOut = false,
+            width = 0,
+            height = 0,
+            screenX = 0,
+            screenY = 0,
+        )
+        val fallbackOrigin = resolveRootWindowOriginDp(
+            pageAttached = true,
+            pageScreenX = 60,
+            pageScreenY = 1465,
+            activityDecor = unlaidOutDecor,
+            fallbackRoot = fallbackRoot,
+            density = 2.5f,
+        )
+        assertEquals(0f, fallbackOrigin[0], 0.001f)
+        assertEquals(0f, fallbackOrigin[1], 0.001f)
+
+        // Detached pageScrollView returns (0, 0).
+        val detached = resolveRootWindowOriginDp(
+            pageAttached = false,
+            pageScreenX = 60,
+            pageScreenY = 1465,
+            activityDecor = stableDecor,
+            fallbackRoot = fallbackRoot,
+            density = 2.5f,
+        )
+        assertEquals(0f, detached[0], 0.001f)
+        assertEquals(0f, detached[1], 0.001f)
     }
 }

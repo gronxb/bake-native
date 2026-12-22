@@ -72,7 +72,36 @@ test(
     await screen.getByRole('button', 'Close overlay').tap();
     await expect(cover).toBeHidden();
 
-    // 6. Unmounted / detached ref invokes callback(0, 0, 0, 0).
+    // 6. Offset card smaller than the window (non-zero x & y, 220x64): measureInWindow returns true
+    //    OS window coordinates and placing a box inside <Modal> at (x, y, width, height) covers it within 0.5px.
+    const offsetCard = screen.getByTestId('miw-offset-card');
+    const cardBox = await offsetCard.boundingBox();
+    expect(cardBox.x, 'offset card x > 0').toBeGreaterThanOrEqual(44);
+    expect(cardBox.y, 'offset card y > 0').toBeGreaterThan(0);
+    expect(cardBox.width, 'offset card width smaller than window').toBeCloseTo(220, 0);
+    expect(cardBox.height, 'offset card height smaller than window').toBeCloseTo(64, 0);
+
+    const cardTarget = screen.getByTestId('miw-card-target');
+    const cardTargetBox = await cardTarget.boundingBox();
+    const cardMeasured = await readRect(screen, 'miw-card-reading', 'CardTarget');
+    expect(cardMeasured[0], 'card target x includes card margin + padding').toBeGreaterThanOrEqual(58);
+    expect(cardMeasured[1], 'card target y > 0').toBeGreaterThan(0);
+    expect(cardMeasured[2], 'card target width').toBeCloseTo(120, 0);
+    expect(cardMeasured[3], 'card target height').toBeCloseTo(32, 0);
+
+    await cardTarget.tap();
+    await expect(cover).toBeVisible();
+    const cardCoverBox = await cover.boundingBox();
+    for (const key of ['x', 'y', 'width', 'height'] as const) {
+      expect(
+        Math.abs(cardCoverBox[key] - cardTargetBox[key]),
+        `Modal cover ${key} aligns with offset card target within 0.5px`,
+      ).toBeLessThanOrEqual(0.5);
+    }
+    await screen.getByRole('button', 'Close overlay').tap();
+    await expect(cover).toBeHidden();
+
+    // 7. Unmounted / detached ref invokes callback(0, 0, 0, 0).
     await screen.getByRole('button', 'Unmount and measure').tap();
     await expect(screen.getByTestId('miw-detached-reading')).toHaveText('Detached 0.00,0.00,0.00,0.00');
   },
