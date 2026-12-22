@@ -1,5 +1,6 @@
 // Chromium reproduction & regression test for embedded (brownfield) web containers:
-//   1. <List> without a fixed height inside a 400x600 scrolling parent element (React & Octane)
+//   1. <List> without a fixed height inside a 400x600 scrolling parent element (React & Octane),
+//      including empty->500 rows dynamic re-resolution and overflow-x: auto wrappers on window scroll
 //   2. <ScreenStack> inside a 400x600 container on a larger 1280x900 page (React & Octane)
 //   3. Full-page web apps keep window scrolling (<List>) and full-viewport height (<ScreenStack>)
 // Run: pnpm --filter @bake-native/e2e-tests exec vitest run web-brownfield/web.test.ts
@@ -7,7 +8,6 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -23,16 +23,23 @@ import { useState } from 'react';
 import { List, Pressable, Text, View } from '@bake-native/react';
 import { ScreenStack } from '@bake-native/react/screens';
 
-const ROWS = Array.from({ length: 200 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
+const ROWS_200 = Array.from({ length: 200 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
+const ROWS_500 = Array.from({ length: 500 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
 
-function ListDemo() {
+function ListDemo({ startEmpty }: { startEmpty: boolean }) {
+  const [rows, setRows] = useState(startEmpty ? [] : ROWS_200);
   return (
     <View>
       <View data-testid="list-header" style={{ height: 100 }}>
         <Text>Header</Text>
+        {startEmpty ? (
+          <Pressable data-testid="populate-500" onPress={() => setRows(ROWS_500)}>
+            <Text>Populate 500</Text>
+          </Pressable>
+        ) : null}
       </View>
       <List
-        data={ROWS}
+        data={rows}
         itemHeight={40}
         initialCount={16}
         overscan={1}
@@ -69,7 +76,7 @@ function StackDemo({ withTabSpace }: { withTabSpace: boolean }) {
               </Pressable>
             )}
             <List
-              data={ROWS}
+              data={ROWS_200}
               itemHeight={40}
               initialCount={16}
               overscan={1}
@@ -109,7 +116,7 @@ export function App() {
   const params = new URLSearchParams(window.location.search);
   const mode = params.get('mode') || 'list';
   if (mode === 'stack') return <StackDemo withTabSpace={params.get('tabs') === '1'} />;
-  return <ListDemo />;
+  return <ListDemo startEmpty={params.get('empty') === '1'} />;
 }
 `;
 
@@ -118,15 +125,22 @@ import { useState } from 'octane';
 import { List, Pressable, Text, View } from '@bake-native/octane';
 import { ScreenStack } from '@bake-native/octane/screens';
 
-const ROWS = Array.from({ length: 200 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
+const ROWS_200 = Array.from({ length: 200 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
+const ROWS_500 = Array.from({ length: 500 }, (_, i) => ({ id: 'row-' + i, label: 'Row ' + i }));
 
-function ListDemo() @{
+function ListDemo({ startEmpty }) @{
+  const [rows, setRows] = useState(startEmpty ? [] : ROWS_200);
   <View>
     <View data-testid="list-header" style={{ height: 100 }}>
       <Text>Header</Text>
+      @if (startEmpty) {
+        <Pressable data-testid="populate-500" onPress={() => setRows(ROWS_500)}>
+          <Text>Populate 500</Text>
+        </Pressable>
+      }
     </View>
     <List
-      data={ROWS}
+      data={rows}
       itemHeight={40}
       initialCount={16}
       overscan={1}
@@ -152,7 +166,7 @@ function StackScreen({ screen, onPush, onPop }) @{
       </Pressable>
     }
     <List
-      data={ROWS}
+      data={ROWS_200}
       itemHeight={40}
       initialCount={16}
       overscan={1}
@@ -206,7 +220,7 @@ export function App() @{
   @if (mode === 'stack') {
     <StackDemo withTabSpace={params.get('tabs') === '1'} />
   } @else {
-    <ListDemo />
+    <ListDemo startEmpty={params.get('empty') === '1'} />
   }
 }
 `;
@@ -254,15 +268,24 @@ function extractEntryTags(webDir: string): string {
   return tags.join('\n');
 }
 
-function renderHostHtml(renderer: 'react' | 'octane', layout: 'direct' | 'nested', entryTags: string) {
-  // Rewrite relative asset paths `./assets/...` to `/${renderer}/assets/...`
+function renderHostHtml(
+  renderer: 'react' | 'octane',
+  layout: 'direct' | 'nested' | 'overflow-x-only',
+  entryTags: string,
+) {
   const rewritten = entryTags
     .replaceAll('./assets/', `/${renderer}/assets/`)
     .replaceAll('"/assets/', `"/${renderer}/assets/`);
-  const mount =
-    layout === 'direct'
-      ? `<div id="root" data-testid="host-box" style="width: 400px; height: 600px; overflow-y: auto; border: 2px solid #94a3b8; box-sizing: border-box;"></div>`
-      : `<div id="host-box" data-testid="host-box" style="width: 400px; height: 600px; overflow-y: auto; border: 2px solid #94a3b8; box-sizing: border-box;"><div id="root"></div></div>`;
+  let mount: string;
+  if (layout === 'direct') {
+    mount = `<div id="root" data-testid="host-box" style="width: 400px; height: 600px; overflow-y: auto; border: 2px solid #94a3b8; box-sizing: border-box;"></div>`;
+  } else if (layout === 'nested') {
+    // Standard CSS: intermediate wrapper carries height: 100% so ScreenStack resolves against the host box.
+    mount = `<div id="host-box" data-testid="host-box" style="width: 400px; height: 600px; overflow-y: auto; border: 2px solid #94a3b8; box-sizing: border-box;"><div id="root" style="height: 100%;"></div></div>`;
+  } else {
+    // Only overflow-x: auto (CSS computes overflow-y: auto too), no vertical height constraint; window scrolls.
+    mount = `<div id="h-scroll" data-testid="h-scroll" style="width: 400px; overflow-x: auto; border: 1px solid #cbd5e1;"><div id="root" style="width: 720px;"></div></div>`;
+  }
   return `<!doctype html>
 <html>
   <head>
@@ -307,7 +330,7 @@ beforeAll(async () => {
   server = createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const path = url.pathname;
-    const match = /^\/(react|octane)\/(embed-direct|embed-nested|full)(\/.*)?$/.exec(path);
+    const match = /^\/(react|octane)\/(embed-direct|embed-nested|overflow-x-only|full)(\/.*)?$/.exec(path);
     if (match) {
       const renderer = match[1] as 'react' | 'octane';
       const kind = match[2];
@@ -318,7 +341,8 @@ beforeAll(async () => {
         res.writeHead(200, { 'content-type': mime['.html'] }).end(html);
         return;
       }
-      const html = renderHostHtml(renderer, kind === 'embed-direct' ? 'direct' : 'nested', entryTags[renderer]);
+      const layout = kind === 'embed-direct' ? 'direct' : kind === 'embed-nested' ? 'nested' : 'overflow-x-only';
+      const html = renderHostHtml(renderer, layout, entryTags[renderer]);
       res.writeHead(200, { 'content-type': mime['.html'] }).end(html);
       return;
     }
@@ -366,7 +390,6 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
       const page = await openPage(`/${renderer}/${layout}?mode=list`);
       try {
         await page.getByTestId('row-0').waitFor();
-        // Scroll the outer page first and wait for it to settle so container coordinates are tested under outer scroll.
         await page.evaluate(
           () =>
             new Promise<void>((resolve) => {
@@ -375,7 +398,6 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
             }),
         );
 
-        // Scroll the 400x600 parent container down to row 100 (header 100px + 100*40px = 4100px).
         await page.evaluate(() => {
           const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
           box.scrollTop = 4100;
@@ -383,7 +405,6 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
         await page.getByTestId('row-100').waitFor({ timeout: 2000 });
         assert.equal((await page.getByTestId('row-100').textContent())?.trim(), 'Row 100');
 
-        // Scroll near the end of the 200-row list.
         await page.evaluate(() => {
           const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
           box.scrollTop = 7500;
@@ -391,7 +412,6 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
         await page.getByTestId('row-190').waitFor({ timeout: 2000 });
         assert.equal((await page.getByTestId('row-190').textContent())?.trim(), 'Row 190');
 
-        // Scroll back to the top.
         await page.evaluate(() => {
           const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
           box.scrollTop = 0;
@@ -402,6 +422,72 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
       }
     },
   );
+
+  test('Bug 1 (empty->500 rows): <List> mounting empty in a scroll area inside a scrolling page rebinds once 500 rows arrive', async () => {
+    const page = await openPage(`/${renderer}/embed-direct?mode=list&empty=1`);
+    try {
+      await page.getByTestId('populate-500').waitFor();
+      // Outer page already scrolls while the inner 400x600 scroll area does not yet overflow.
+      const before = await page.evaluate(() => {
+        const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
+        return {
+          pageScrolls: document.documentElement.scrollHeight > window.innerHeight,
+          boxOverflows: box.scrollHeight > box.clientHeight + 1,
+        };
+      });
+      assert.equal(before.pageScrolls, true);
+      assert.equal(before.boxOverflows, false);
+
+      // Populate 500 rows: List must re-resolve to the inner scroll area and render scrolled rows.
+      await page.getByTestId('populate-500').click();
+      await page.getByTestId('row-0').waitFor({ timeout: 2000 });
+
+      await page.evaluate(() => {
+        const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
+        box.scrollTop = 10_100;
+      });
+      await page.getByTestId('row-250').waitFor({ timeout: 2000 });
+      assert.equal((await page.getByTestId('row-250').textContent())?.trim(), 'Row 250');
+
+      await page.evaluate(() => {
+        const box = document.querySelector('[data-testid="host-box"]') as HTMLElement;
+        box.scrollTop = 19_600;
+      });
+      await page.getByTestId('row-490').waitFor({ timeout: 2000 });
+      assert.equal((await page.getByTestId('row-490').textContent())?.trim(), 'Row 490');
+    } finally {
+      await page.close();
+    }
+  });
+
+  test('Bug 1 (overflow-x: auto wrapper): <List> ignores non-vertically-overflowing wrapper and follows window scroll', async () => {
+    const page = await openPage(`/${renderer}/overflow-x-only?mode=list`);
+    try {
+      await page.getByTestId('row-0').waitFor();
+      // Confirm CSS really computed overflow-y: auto on the wrapper while it only overflows horizontally.
+      const wrapState = await page.evaluate(() => {
+        const wrap = document.querySelector('[data-testid="h-scroll"]') as HTMLElement;
+        return {
+          computedOverflowY: getComputedStyle(wrap).overflowY,
+          overflowsX: wrap.scrollWidth > wrap.clientWidth,
+          overflowsY: wrap.scrollHeight > wrap.clientHeight + 1,
+        };
+      });
+      assert.equal(wrapState.computedOverflowY, 'auto');
+      assert.equal(wrapState.overflowsX, true);
+      assert.equal(wrapState.overflowsY, false);
+
+      await page.evaluate(() => window.scrollTo(0, 4300));
+      await page.getByTestId('row-100').waitFor({ timeout: 2000 });
+      assert.equal((await page.getByTestId('row-100').textContent())?.trim(), 'Row 100');
+
+      await page.evaluate(() => window.scrollTo(0, 7700));
+      await page.getByTestId('row-190').waitFor({ timeout: 2000 });
+      assert.equal((await page.getByTestId('row-190').textContent())?.trim(), 'Row 190');
+    } finally {
+      await page.close();
+    }
+  });
 
   test.each(['embed-direct', 'embed-nested'] as const)(
     'Bug 2 (%s): ScreenStack fits cleanly inside a 400x600 container instead of overflowing to 100vh (900px)',
@@ -481,7 +567,7 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
     },
   );
 
-  test('Full-page app keeps window scrolling for <List> and full-viewport height for ScreenStack (including tabs)', async () => {
+  test('Full-page app keeps window scrolling for <List> and viewport height for ScreenStack (with and without tab bar space)', async () => {
     const listPage = await openPage(`/${renderer}/full?mode=list`);
     try {
       await listPage.getByTestId('row-0').waitFor();
@@ -492,21 +578,33 @@ describe.each(['react', 'octane'] as const)('%s web brownfield container', (rend
       await listPage.close();
     }
 
+    // Without tab bar spacer: full 100vh (900px).
+    const plainStackPage = await openPage(`/${renderer}/full?mode=stack`);
+    try {
+      await plainStackPage.getByTestId('screen-home').waitFor();
+      const height = await plainStackPage.evaluate(
+        () => (document.getElementById('bn-tab-main') as HTMLElement).getBoundingClientRect().height,
+      );
+      assert.equal(height, VIEWPORT.height, 'full-page ScreenStack without tab bar uses 100vh');
+    } finally {
+      await plainStackPage.close();
+    }
+
+    // With 57px .bake-ui-tabbar-space sibling: calc(100vh - 57px) = 843px, including activated hidden tab.
     const stackPage = await openPage(`/${renderer}/full?mode=stack&tabs=1`);
     try {
       await stackPage.getByTestId('screen-home').waitFor();
       const firstTabHeight = await stackPage.evaluate(
         () => (document.getElementById('bn-tab-main') as HTMLElement).getBoundingClientRect().height,
       );
-      assert.equal(firstTabHeight, VIEWPORT.height, 'full-page ScreenStack keeps 100vh even with tabbar-space sibling');
+      assert.equal(firstTabHeight, VIEWPORT.height - 57, 'full-page ScreenStack subtracts .bake-ui-tabbar-space');
 
-      // Switch to initially-hidden second tab: must also size to 100vh when activated.
       await stackPage.getByTestId('switch-tab-b').click();
       await stackPage.getByTestId('screen-second-tab').waitFor();
       const secondTabHeight = await stackPage.evaluate(
         () => (document.getElementById('bn-tab-other') as HTMLElement).getBoundingClientRect().height,
       );
-      assert.equal(secondTabHeight, VIEWPORT.height, 'activated hidden tab keeps 100vh on full-page app');
+      assert.equal(secondTabHeight, VIEWPORT.height - 57, 'activated hidden tab subtracts .bake-ui-tabbar-space');
     } finally {
       await stackPage.close();
     }

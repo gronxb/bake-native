@@ -223,6 +223,24 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
 
+## Embed inside a web page [#web-container]
+
+Mount into a container with an explicit height. Give any intermediate wrapper between that container and the app `height: 100%`.
+
+```css title="host.css"
+.embed-panel {
+  width: 400px;
+  height: 600px;
+  overflow-y: auto;
+}
+
+.embed-panel > #root {
+  height: 100%;
+}
+```
+
+`<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height, and falls back to `100vh` on full-page mounts. `<List>` without a fixed height listens to the nearest vertically scrolling ancestor and updates automatically as rows or container sizes change.
+
 ## Measure embedding cost [#embedding-cost]
 
 Compare release builds on the same device with and without the embedded screen. Time the same host action until the first visible frame in each build and subtract the baseline. In the embedded build, `firstCommitMs` measures the snapshot commit alone.
