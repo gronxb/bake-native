@@ -93,6 +93,10 @@ export function createSignalViewRefs(signalSession) {
   }
   const signalViewRefs = new WeakMap();
   return {
+    detach(el) {
+      const ref = signalViewRefs.get(el);
+      if (ref) ref._id = ref._rec = ref._handle = ref._translate = null;
+    },
     ref(el) {
       if (el == null) return null;
       let handle = signalViewRefs.get(el);

@@ -750,6 +750,9 @@ export function createSignalSession(bn, opts = {}) {
     dispatchFromNative: overlayClose.dispatch,
     /** Call when retiring this session and its native host. */
     dispose() {
+      for (const rec of nodes.values()) rec.destroyed = true;
+      nodes.clear();
+      byKey.clear();
       scheduler.dispose();
       this.disposeVisibility?.();
       overlayClose.dispose();

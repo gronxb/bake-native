@@ -19,6 +19,11 @@ export const octaneRenderer = {
     const hostTemplates = typeof __BAKE_HOST_TEMPLATES__ !== 'undefined' && __BAKE_HOST_TEMPLATES__;
     const mutableBatches = Boolean(driver.signal);
     const mutations = driver.signal?.createHostMutations(directEnabled);
+    // Octane queues passive destroys before running layout destroys. Hold only
+    // work scheduled during unmount and drain it after the layout phase.
+    // The host frees Hermes without another microtask checkpoint.
+    let teardown;
+    const schedule = options?.scheduleMicrotask ?? queueMicrotask;
     const root = createUniversalRoot(
       {},
       {
@@ -46,7 +51,13 @@ export const octaneRenderer = {
         updates: mutations ? undefined : driver.updates,
         mutations,
       },
-      options,
+      {
+        ...options,
+        scheduleMicrotask(task) {
+          if (teardown) teardown.push(task);
+          else schedule(task);
+        },
+      },
     );
     const lifetime = mountRootLifetime();
     // Only shared realms need a provider. Keep the single-root app's
@@ -61,7 +72,14 @@ export const octaneRenderer = {
       EmbeddedRoot ? (App, props) => root[method](EmbeddedRoot, { App, props }) : root[method].bind(root);
     const unmount = () => {
       lifetime.dispose();
-      root.unmount();
+      const tasks = [];
+      teardown = tasks;
+      try {
+        root.unmount();
+      } finally {
+        teardown = undefined;
+        for (const task of tasks) task();
+      }
     };
     return {
       lifetime,

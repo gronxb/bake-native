@@ -5,4 +5,4 @@
 "bake-native": patch
 ---
 
-Return an idempotent `unmount()` handle from native mounts and release root subscriptions and timers during teardown. Build plain JavaScript apps from `src/App.js` without installing a renderer.
+Return an idempotent `unmount()` handle from native mounts and run effect cleanups synchronously on host teardown. Unmount the active root before mounting another in the same document. Build plain JavaScript apps from `src/App.js` without installing a renderer.
