@@ -22,7 +22,10 @@ test.each([
     '<img src={photo} width="90" height="30" />',
     "<image source={photo} style={{ width: 90, height: 30, objectFit: 'fill' }} />",
   ],
-  ['<p>Thanks,<br />Maya</p>', "<text>Thanks,<text style={{ whiteSpace: 'pre' }}>{'\\n'}</text>Maya</text>"],
+  [
+    '<p>Thanks,<br />Maya</p>',
+    "<text style={{ marginTop: '1em', marginBottom: '1em' }}>Thanks,<text style={{ whiteSpace: 'pre' }}>{'\\n'}</text>Maya</text>",
+  ],
   ['<input type="range" min="0" max="10" value="3" />', '<slider appearance="native" min={0} max={10} value={3} />'],
   ['<input type="checkbox" checked={on} />', '<switch accessibilityRole="checkbox" value={on} />'],
 ])('retains appearance when converting %s', (source, code) => {
@@ -183,13 +186,15 @@ test('retains the text of a checkbox label and gives its control an accessible n
 
 test('keeps input handlers working through the TextInput value callback', () => {
   const source = '<input type="text" value={name} onInput={(e) => setName(e.target.value)} />';
-  expect(migratePrimitives('App.tsrx', source).code).toBe('<input value={name} onChangeText={setName} />');
+  expect(migratePrimitives('App.tsrx', source).code).toBe(
+    "<input value={name} onChangeText={setName} style={{ boxSizing: 'content-box' }} />",
+  );
 });
 
 test('keeps emphasis on inline runs inside paragraphs', () => {
   const source = '<p>Try <strong>now</strong> or <em>later</em>.</p>';
   expect(migratePrimitives('App.tsrx', source).code).toBe(
-    "<text>Try <text style={{ fontWeight: 'bold' }}>now</text> or <text style={{ fontStyle: 'italic' }}>later</text>.</text>",
+    "<text style={{ marginTop: '1em', marginBottom: '1em' }}>Try <text style={{ fontWeight: 'bold' }}>now</text> or <text style={{ fontStyle: 'italic' }}>later</text>.</text>",
   );
 });
 
