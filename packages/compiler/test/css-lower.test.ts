@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
+import * as bakeCliInternal from '../../cli/dist/internal.js';
 import { lowerCss } from '../src/css/lower.ts';
 import { settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
 import { evaluateCondition, parseCondition } from '../src/css/supports.ts';
@@ -11,6 +13,7 @@ import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSou
 
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+const { nativeTool } = bakeCliInternal as { nativeTool: (name: string) => string };
 
 describe('css/supports', () => {
   test('parses and evaluates not/and/or/nested/unknown conditions', () => {
@@ -266,8 +269,7 @@ describe('css/lower', () => {
     });
   });
 
-  // Issue #410: natively supported CSS properties (`color-scheme`, `touch-action`, supported `cursor`
-  // values, `appearance: none`, `:focus-within`, `@theme`, `@layer base`) must not be hidden inside
+  // Issue #410: CSS accepted natively by `bake-css-lint` must not be hidden inside
   // `@supports not (-bake-native: true)` in example, template, or non-fixture test stylesheets.
   describe('example, template, and test stylesheets do not hide native-supported CSS in @supports not (-bake-native: true)', () => {
     const collectDecls = (relPath: string) => {
@@ -299,25 +301,6 @@ describe('css/lower', () => {
         });
       });
       return decls;
-    };
-
-    const collectCssFiles = (rootDir: string, skipDirs: Set<string>): string[] => {
-      const out: string[] = [];
-      const walk = (dir: string) => {
-        for (const entry of readdirSync(dir, { withFileTypes: true })) {
-          if (entry.isDirectory()) {
-            if (skipDirs.has(entry.name)) continue;
-            const full = join(dir, entry.name);
-            const rel = relative(repoRoot, full).replaceAll('\\', '/');
-            if (rel === 'tests/fail-closed') continue;
-            walk(full);
-          } else if (entry.isFile() && entry.name.endsWith('.css')) {
-            out.push(relative(repoRoot, join(dir, entry.name)).replaceAll('\\', '/'));
-          }
-        }
-      };
-      walk(resolve(repoRoot, rootDir));
-      return out.sort();
     };
 
     test.each([
@@ -400,72 +383,150 @@ describe('css/lower', () => {
       ]);
     });
 
-    test('no CSS file in examples/, tests/, or templates hides native-supported features inside @supports not (-bake-native: true)', () => {
+    test('no @supports not (-bake-native: true) block in examples/, tests/, or templates hides CSS accepted by bake-css-lint', () => {
+      // Rules that `bake-css-lint` accepts on native targets, but that are intentionally web-only
+      // due to browser-vs-native DOM/harness differences. Every entry must match at least one
+      // guarded declaration (stale entries fail the test).
+      const INTENTIONAL_WEB_ONLY_ALLOWLIST: Record<string, string> = {
+        'examples/app/src/starter.css | .link:hover':
+          'Intentional web-only hover feedback (native hosts provide pressed/hover feedback; paired with web-only transition: background).',
+        'examples/navigation/src/styles.css | header[style*="sticky"]':
+          'Dark-mode override for web <Header> inline sticky DOM fallback (native uses OS navigation bar).',
+        'examples/navigation/src/styles.css | header[style*="sticky"] button':
+          'Dark-mode button tint for web <Header> sticky DOM fallback (native uses OS navigation bar).',
+        'examples/swift-ui/src/styles.css | .css-title, .css-sub':
+          'Web <BakeView> renders <span> tags requiring display: block for Chromium parity5 alignment (native uses Text primitives).',
+        'examples/swift-ui/src/styles.css | .css-btn':
+          'Web <BakeView> renders <button> tags requiring display: inline-block and typography reset for Chromium parity5 alignment.',
+        'examples/ui/src/styles.css | [role="dialog"]':
+          'Styles web <Modal role="dialog"> fallback for <BottomSheet> (native uses OS bottom sheet / ui.css).',
+        'examples/ui/src/styles.css | [role="dialog"] .bake-ui-button':
+          'Aligns button inside web <Modal role="dialog"> fallback for <BottomSheet>.',
+        'tests/e2e/parity5/screens/Overlay.tsrx | .ov-center':
+          'Web parity5 overlay backdrop via 100vmax box-shadow (native <Overlay> draws backdropColor natively).',
+        'tests/library-css/src/App.tsrx | .nest':
+          'Dedicated CSS nesting parity fixture verifying nested @supports not (-bake-native: true).',
+        'tests/view-defaults/app/src/styles.css | .mask-icon':
+          'Browser mask reference (border-radius: 0 paired with web-only mask: url(...); native uses rounded views).',
+        'tests/view-defaults/app/src/styles.css | .grad-box':
+          'Browser tiled gradient reference (native renders child stripes at the same positions).',
+        'tests/view-defaults/app/src/styles.css | .grad-box.bottom':
+          'Browser tiled gradient bottom-position reference (native renders child stripes).',
+        'tests/view-defaults/app/src/styles.css | .grad-box.center':
+          'Browser tiled gradient center reference (native renders child stripes).',
+        'tests/view-defaults/app/src/styles.css | .grad-box > *':
+          'Hides native fallback child stripes on web so Chromium paints the CSS gradient tiles.',
+      };
+
       const skip = new Set(['node_modules', 'dist', '.bake', '.out', '.e2e', '.cache', 'build', 'target']);
-      const files = [
-        ...collectCssFiles('examples', skip),
-        ...collectCssFiles('tests', skip),
-        ...collectCssFiles('packages/create-bake-app/templates', skip),
-      ];
-      const SUPPORTED_CURSORS = new Set([
-        'auto',
-        'default',
-        'pointer',
-        'text',
-        'not-allowed',
-        'grab',
-        'grabbing',
-        'crosshair',
-        'col-resize',
-        'row-resize',
-        'ew-resize',
-        'ns-resize',
-        'none',
-        'copy',
-        'alias',
-        'context-menu',
-      ]);
+      const styleSources: Array<{ relPath: string; css: string }> = [];
+      const walkSources = (dir: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true })) {
+          if (entry.isDirectory()) {
+            if (skip.has(entry.name)) continue;
+            const full = join(dir, entry.name);
+            const rel = relative(repoRoot, full).replaceAll('\\', '/');
+            if (rel === 'tests/fail-closed') continue;
+            walkSources(full);
+          } else if (entry.isFile() && (entry.name.endsWith('.css') || entry.name.endsWith('.tsrx'))) {
+            const full = join(dir, entry.name);
+            const raw = readFileSync(full, 'utf8');
+            if (!raw.includes('-bake-native')) continue;
+            const relPath = relative(repoRoot, full).replaceAll('\\', '/');
+            if (entry.name.endsWith('.css')) {
+              styleSources.push({ relPath, css: raw });
+            } else {
+              for (const m of raw.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+                if (m[1].includes('-bake-native')) styleSources.push({ relPath, css: m[1] });
+              }
+            }
+          }
+        }
+      };
+      for (const rootDir of ['examples', 'tests', 'packages/create-bake-app/templates']) {
+        walkSources(resolve(repoRoot, rootDir));
+      }
+
+      const nearestSelector = (node: any): string => {
+        for (let p = node.parent; p && p.type !== 'root'; p = p.parent) {
+          if (p.type === 'rule') return p.selector.replace(/\s+/g, ' ').trim();
+        }
+        return `@${node.parent?.name ?? 'unknown'}`;
+      };
+
+      const wrapContext = (node: any, snippet: string): string => {
+        let out = snippet;
+        for (let p = node.parent; p && p.type !== 'root'; p = p.parent) {
+          if (p.type === 'atrule' && p.name === 'supports' && gate(p.params) === WEB_ONLY) continue;
+          if (p.type === 'atrule') out = `@${p.name} ${p.params} { ${out} }`;
+          else if (p.type === 'rule') out = `${p.selector} { ${out} }`;
+        }
+        return out;
+      };
+
       const violations: string[] = [];
-      for (const relPath of files) {
-        const source = readFileSync(resolve(repoRoot, relPath), 'utf8');
-        if (!source.includes('-bake-native')) continue;
-        const root = postcss().parse(source);
-        root.walkAtRules('supports', (rule: any) => {
-          if (gate(rule.params) !== WEB_ONLY) return;
-          if (!rule.nodes || rule.nodes.length === 0) {
-            violations.push(`${relPath}:${rule.source?.start?.line ?? '?'}: empty @supports not (-bake-native: true)`);
+      const probes: Array<{ relPath: string; selector: string; line: number | string; label: string; css: string }> =
+        [];
+      const p = postcss();
+
+      for (const { relPath, css } of styleSources) {
+        const root = p.parse(css);
+        const customProps: string[] = [];
+        root.walkDecls((d: any) => {
+          if (d.prop.startsWith('--')) customProps.push(`${d.prop}: ${d.value};`);
+        });
+        const varsCss = customProps.length ? `:root { ${customProps.join(' ')} }\n` : '';
+        root.walkAtRules('supports', (sup: any) => {
+          if (gate(sup.params) !== WEB_ONLY) return;
+          if (!sup.nodes || sup.nodes.length === 0) {
+            violations.push(`${relPath}:${sup.source?.start?.line ?? '?'}: empty @supports not (-bake-native: true)`);
             return;
           }
-          rule.walkAtRules((nested: any) => {
-            if (nested.name === 'theme' || (nested.name === 'layer' && nested.params.trim() === 'base')) {
-              violations.push(
-                `${relPath}:${nested.source?.start?.line ?? '?'}: @${nested.name} ${nested.params} should not be inside @supports not (-bake-native: true)`,
-              );
-            }
-          });
-          rule.walkRules((r: any) => {
-            if (r.selector.includes(':focus-within')) {
-              violations.push(
-                `${relPath}:${r.source?.start?.line ?? '?'}: :focus-within selector (${r.selector}) is supported natively`,
-              );
-            }
-          });
-          rule.walkDecls((decl: any) => {
-            const prop = decl.prop.toLowerCase();
-            const val = decl.value.trim().toLowerCase();
-            const loc = `${relPath}:${decl.source?.start?.line ?? '?'}`;
-            if (prop === 'color-scheme') {
-              violations.push(`${loc}: color-scheme is supported natively`);
-            } else if (prop === 'touch-action') {
-              violations.push(`${loc}: touch-action is supported natively`);
-            } else if (prop === 'cursor' && SUPPORTED_CURSORS.has(val)) {
-              violations.push(`${loc}: cursor: ${val} is supported natively`);
-            } else if (prop === 'appearance' && (val === 'none' || val === 'auto' || val === 'button')) {
-              violations.push(`${loc}: appearance: ${val} is supported natively`);
-            }
+          sup.walkDecls((decl: any) => {
+            const selector = nearestSelector(decl);
+            const snippet = wrapContext(decl, `${decl.prop}: ${decl.value}${decl.important ? ' !important' : ''};`);
+            probes.push({
+              relPath,
+              selector,
+              line: decl.source?.start?.line ?? '?',
+              label: `${selector} { ${decl.prop}: ${decl.value.replace(/\s+/g, ' ').trim()} }`,
+              css: varsCss + snippet,
+            });
           });
         });
       }
+
+      const lintBin = nativeTool('bake-css-lint');
+      const rejected = new Set<number>();
+      for (const target of ['ios', 'android', 'mac', 'windows']) {
+        const payload = { sources: probes.map((probe, i) => ({ file: String(i), line: 1, css: probe.css })), target };
+        const findings = JSON.parse(execFileSync(lintBin, { input: JSON.stringify(payload), encoding: 'utf8' }));
+        for (const f of findings) {
+          const idx = Number(f.file);
+          if (!Number.isNaN(idx)) rejected.add(idx);
+        }
+      }
+
+      const matchedAllowlist = new Set<string>();
+      for (let i = 0; i < probes.length; i++) {
+        if (rejected.has(i)) continue;
+        const probe = probes[i];
+        const key = `${probe.relPath} | ${probe.selector}`;
+        if (key in INTENTIONAL_WEB_ONLY_ALLOWLIST) {
+          matchedAllowlist.add(key);
+        } else {
+          violations.push(
+            `${probe.relPath}:${probe.line}: ${probe.label} is accepted by bake-css-lint on all native targets — unguard it or justify in INTENTIONAL_WEB_ONLY_ALLOWLIST`,
+          );
+        }
+      }
+
+      const staleAllowlist = Object.keys(INTENTIONAL_WEB_ONLY_ALLOWLIST).filter((k) => !matchedAllowlist.has(k));
+      assert.deepEqual(
+        staleAllowlist,
+        [],
+        `Stale INTENTIONAL_WEB_ONLY_ALLOWLIST entries: ${staleAllowlist.join(', ')}`,
+      );
       assert.deepEqual(violations, [], `Unnecessarily guarded native CSS found:\n${violations.join('\n')}`);
     });
   });
