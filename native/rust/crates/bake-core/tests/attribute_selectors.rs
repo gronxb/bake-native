@@ -57,22 +57,24 @@ fn svg_viewbox_and_data_aria_attribute_selectors_follow_w3c_case_rules() {
 
         // SVG matches [viewBox], [viewBox="0 0 24 24"], [viewBox^="0 0"], [data-foo], [data-foo="bar"], [aria-label="Close"],
         // and does NOT match [viewbox], [viewbox="0 0 24 24"], or [DATA-FOO="bar"].
-        assert_eq!((*svg).computed.transform.ty, 2.0, "[&>[viewBox]]:translate-y-0.5 must apply +2px");
-        assert_eq!((*svg).computed.opacity, 1.0, "[viewbox] and [DATA-FOO] must not match <svg>");
-        assert_eq!((*svg).applied.frame.expect("svg frame").w, 16.0);
-        assert_eq!((*svg).computed.z_index, 3);
-        assert_eq!((*svg).computed.padding_left, Dim::Point(4.0));
-        assert_eq!((*svg).computed.padding_right, Dim::Point(6.0));
-        assert_eq!((*svg).computed.margin_top, Dim::Point(2.0));
-        assert_eq!((*svg).computed.margin_bottom, Dim::Point(5.0));
+        let svg_ref = &*svg;
+        assert_eq!(svg_ref.computed.transform.ty, 2.0, "[&>[viewBox]]:translate-y-0.5 must apply +2px");
+        assert_eq!(svg_ref.computed.opacity, 1.0, "[viewbox] and [DATA-FOO] must not match <svg>");
+        assert_eq!(svg_ref.applied.frame.expect("svg frame").w, 16.0);
+        assert_eq!(svg_ref.computed.z_index, 3);
+        assert_eq!(svg_ref.computed.padding_left, Dim::Point(4.0));
+        assert_eq!(svg_ref.computed.padding_right, Dim::Point(6.0));
+        assert_eq!(svg_ref.computed.margin_top, Dim::Point(2.0));
+        assert_eq!(svg_ref.computed.margin_bottom, Dim::Point(5.0));
 
         // View and Text match [data-foo], [data-foo="bar"], [DATA-FOO="bar"] (HTML case-insensitive), and [aria-label="Close"].
         for node in [view, text] {
-            assert_eq!((*node).computed.padding_left, Dim::Point(4.0));
-            assert_eq!((*node).computed.padding_right, Dim::Point(6.0));
-            assert_eq!((*node).computed.opacity, 0.75);
-            assert_eq!((*node).computed.margin_top, Dim::Point(2.0));
-            assert_eq!((*node).computed.margin_bottom, Dim::Point(5.0));
+            let n = &*node;
+            assert_eq!(n.computed.padding_left, Dim::Point(4.0));
+            assert_eq!(n.computed.padding_right, Dim::Point(6.0));
+            assert_eq!(n.computed.opacity, 0.75);
+            assert_eq!(n.computed.margin_top, Dim::Point(2.0));
+            assert_eq!(n.computed.margin_bottom, Dim::Point(5.0));
         }
 
         // Round-trip through binary `.baked` preserves exact-case `viewBox` on `<svg>` and `data-foo` on all nodes.
@@ -81,13 +83,13 @@ fn svg_viewbox_and_data_aria_attribute_selectors_follow_w3c_case_rules() {
         load_baked(&mut baked_doc, &bytes, None).expect("load_baked");
         baked_doc.commit(390.0, 844.0);
 
-        let baked_alert = (*baked_doc.root).children[0];
-        let baked_svg = (*baked_alert).children[0];
-        let baked_view = (*baked_alert).children[1];
-        assert_eq!((*baked_svg).computed.transform.ty, 2.0, "baked <svg> must preserve exact viewBox case");
-        assert_eq!((*baked_svg).computed.opacity, 1.0, "baked <svg> must not match [viewbox]");
-        assert_eq!((*baked_svg).applied.frame.expect("baked svg frame").w, 16.0);
-        assert_eq!((*baked_view).computed.opacity, 0.75);
+        let baked_alert = (&*baked_doc.root).children[0];
+        let baked_svg = (&*baked_alert).children[0];
+        let baked_view = (&*baked_alert).children[1];
+        assert_eq!((&*baked_svg).computed.transform.ty, 2.0, "baked <svg> must preserve exact viewBox case");
+        assert_eq!((&*baked_svg).computed.opacity, 1.0, "baked <svg> must not match [viewbox]");
+        assert_eq!((&*baked_svg).applied.frame.expect("baked svg frame").w, 16.0);
+        assert_eq!((&*baked_view).computed.opacity, 0.75);
     }
 }
 
@@ -132,29 +134,29 @@ fn css_c1_before_attr_data_n_works_in_baked_snapshot_and_live_update() {
         load_baked(&mut baked, &bytes, None).expect("load_baked");
         baked.commit(390.0, 844.0);
 
-        let baked_list = (*baked.root).children[0];
-        let baked_item1 = (*baked_list).children[0];
-        let baked_item2 = (*baked_list).children[1];
+        let baked_list = (&*baked.root).children[0];
+        let baked_item1 = (&*baked_list).children[0];
+        let baked_item2 = (&*baked_list).children[1];
 
-        let before1 = (*baked_item1)
+        let before1 = (&*baked_item1)
             .children
             .iter()
             .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Before))
+            .find(|&c| (&*c).generated == Some(GeneratedKind::Before))
             .expect("item1 ::before");
-        let before2 = (*baked_item2)
+        let before2 = (&*baked_item2)
             .children
             .iter()
             .copied()
-            .find(|&c| (*c).generated == Some(GeneratedKind::Before))
+            .find(|&c| (&*c).generated == Some(GeneratedKind::Before))
             .expect("item2 ::before");
-        assert_eq!((*before1).text.as_deref(), Some("1. "));
-        assert_eq!((*before2).text.as_deref(), Some("2. "));
+        assert_eq!((&*before1).text.as_deref(), Some("1. "));
+        assert_eq!((&*before2).text.as_deref(), Some("2. "));
 
         // Live hydration / dynamic update of `data-n` updates ::before text in place.
         baked.set_attr(baked_item1, "data-n", Some("42"));
         baked.commit(390.0, 844.0);
-        assert_eq!((*before1).text.as_deref(), Some("42. "));
+        assert_eq!((&*before1).text.as_deref(), Some("42. "));
     }
 }
 
@@ -169,22 +171,22 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let a = doc.create_node(tag);
             doc.set_attr(a, "disabled", Some("true"));
             doc.set_attr(a, "aria-disabled", Some("false"));
-            assert_eq!((*a).a11y.disabled, true, "{tag:?} order A: disabled must win over aria-disabled=false");
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.disabled, true, "{tag:?} order A: disabled must win over aria-disabled=false");
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.disabled, true, "{tag:?} order A: ctrl.disabled must stay true");
             }
 
             // Update: removing `disabled` lets `aria-disabled="false"` take over cleanly.
             doc.set_attr(a, "disabled", None);
-            assert_eq!((*a).a11y.disabled, false, "{tag:?} removing disabled with aria-disabled=false");
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.disabled, false, "{tag:?} removing disabled with aria-disabled=false");
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.disabled, false);
             }
 
             // Update: setting `aria-disabled="true"` while `disabled` is absent works.
             doc.set_attr(a, "aria-disabled", Some("true"));
-            assert_eq!((*a).a11y.disabled, true);
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.disabled, true);
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.disabled, true);
             }
 
@@ -192,16 +194,16 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let b = doc.create_node(tag);
             doc.set_attr(b, "aria-disabled", Some("false"));
             doc.set_attr(b, "disabled", Some("true"));
-            assert_eq!((*b).a11y.disabled, true, "{tag:?} order B: disabled must win over aria-disabled=false");
-            if let Some(ctrl) = (*b).control.as_ref() {
+            assert_eq!((&*b).a11y.disabled, true, "{tag:?} order B: disabled must win over aria-disabled=false");
+            if let Some(ctrl) = (&*b).control.as_ref() {
                 assert_eq!(ctrl.disabled, true, "{tag:?} order B: ctrl.disabled must be true");
             }
 
             // Update: adding `aria-disabled="true"` then removing `disabled` falls back to `aria-disabled="true"`.
             doc.set_attr(b, "aria-disabled", Some("true"));
             doc.set_attr(b, "disabled", None);
-            assert_eq!((*b).a11y.disabled, true, "{tag:?} removing disabled falls back to aria-disabled=true");
-            if let Some(ctrl) = (*b).control.as_ref() {
+            assert_eq!((&*b).a11y.disabled, true, "{tag:?} removing disabled falls back to aria-disabled=true");
+            if let Some(ctrl) = (&*b).control.as_ref() {
                 assert_eq!(ctrl.disabled, true);
             }
 
@@ -209,8 +211,8 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let c = doc.create_node(tag);
             doc.set_attr(c, "disabled", Some("false"));
             doc.set_attr(c, "aria-disabled", Some("true"));
-            assert_eq!((*c).a11y.disabled, false);
-            if let Some(ctrl) = (*c).control.as_ref() {
+            assert_eq!((&*c).a11y.disabled, false);
+            if let Some(ctrl) = (&*c).control.as_ref() {
                 assert_eq!(ctrl.disabled, false);
             }
         }
@@ -221,25 +223,25 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let a = doc.create_node(tag);
             doc.set_attr(a, "checked", Some("true"));
             doc.set_attr(a, "aria-checked", Some("false"));
-            assert_eq!((*a).a11y.checked, Some(true), "{tag:?} order A: checked=true wins over aria-checked=false");
-            assert_eq!((*a).a11y.checked_mixed, false);
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.checked, Some(true), "{tag:?} order A: checked=true wins over aria-checked=false");
+            assert_eq!((&*a).a11y.checked_mixed, false);
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.checked, true);
             }
 
             // Update: `aria-checked="mixed"` while `checked="true"` must NOT overwrite `checked` or set `mixed`.
             doc.set_attr(a, "aria-checked", Some("mixed"));
-            assert_eq!((*a).a11y.checked, Some(true));
-            assert_eq!((*a).a11y.checked_mixed, false);
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.checked, Some(true));
+            assert_eq!((&*a).a11y.checked_mixed, false);
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.checked, true);
             }
 
             // Update: removing `checked` falls back to `aria-checked="mixed"`.
             doc.set_attr(a, "checked", None);
-            assert_eq!((*a).a11y.checked, Some(true));
-            assert_eq!((*a).a11y.checked_mixed, true);
-            if let Some(ctrl) = (*a).control.as_ref() {
+            assert_eq!((&*a).a11y.checked, Some(true));
+            assert_eq!((&*a).a11y.checked_mixed, true);
+            if let Some(ctrl) = (&*a).control.as_ref() {
                 assert_eq!(ctrl.checked, true);
             }
 
@@ -247,15 +249,15 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let b = doc.create_node(tag);
             doc.set_attr(b, "aria-checked", Some("false"));
             doc.set_attr(b, "checked", Some("true"));
-            assert_eq!((*b).a11y.checked, Some(true), "{tag:?} order B: checked=true wins over aria-checked=false");
-            if let Some(ctrl) = (*b).control.as_ref() {
+            assert_eq!((&*b).a11y.checked, Some(true), "{tag:?} order B: checked=true wins over aria-checked=false");
+            if let Some(ctrl) = (&*b).control.as_ref() {
                 assert_eq!(ctrl.checked, true);
             }
 
             // Update: removing `checked` lets `aria-checked="false"` take over cleanly.
             doc.set_attr(b, "checked", None);
-            assert_eq!((*b).a11y.checked, Some(false));
-            if let Some(ctrl) = (*b).control.as_ref() {
+            assert_eq!((&*b).a11y.checked, Some(false));
+            if let Some(ctrl) = (&*b).control.as_ref() {
                 assert_eq!(ctrl.checked, false);
             }
 
@@ -263,16 +265,16 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let c1 = doc.create_node(tag);
             doc.set_attr(c1, "checked", Some("false"));
             doc.set_attr(c1, "aria-checked", Some("true"));
-            assert_eq!((*c1).a11y.checked, Some(false));
-            if let Some(ctrl) = (*c1).control.as_ref() {
+            assert_eq!((&*c1).a11y.checked, Some(false));
+            if let Some(ctrl) = (&*c1).control.as_ref() {
                 assert_eq!(ctrl.checked, false);
             }
 
             let c2 = doc.create_node(tag);
             doc.set_attr(c2, "aria-checked", Some("true"));
             doc.set_attr(c2, "checked", Some("false"));
-            assert_eq!((*c2).a11y.checked, Some(false));
-            if let Some(ctrl) = (*c2).control.as_ref() {
+            assert_eq!((&*c2).a11y.checked, Some(false));
+            if let Some(ctrl) = (&*c2).control.as_ref() {
                 assert_eq!(ctrl.checked, false);
             }
 
@@ -280,8 +282,8 @@ fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() 
             let d = doc.create_node(tag);
             doc.set_attr(d, "checked", Some("true"));
             doc.set_attr(d, "checked", None);
-            assert_eq!((*d).a11y.checked, Some(false));
-            if let Some(ctrl) = (*d).control.as_ref() {
+            assert_eq!((&*d).a11y.checked, Some(false));
+            if let Some(ctrl) = (&*d).control.as_ref() {
                 assert_eq!(ctrl.checked, false);
             }
         }
