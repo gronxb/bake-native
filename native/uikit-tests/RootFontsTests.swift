@@ -108,15 +108,17 @@ final class RootFontsTests: XCTestCase {
     XCTAssertEqual(try look(three), sans, "the first bundle again")
   }
 
-  /// The default family is one name for all roots. Each root takes the file from its own bundle, and the
+  /// The default family is one name for all roots. The page names `system-ui`, because a text without any
+  /// `font-family` is Times (the next test). Each root takes the file from its own bundle, and the
   /// characters that the file does not have from the other files of that bundle.
   func testTheDefaultFamilyComesFromTheRootsBundle() throws {
+    let system = try changedAlone(try bundle(font: nil, css: "system-ui"))
     BakeNativeRootView.setDefaultFontFamily("Geist Mono")
     let mono = try FontFileFixtures.geist("GeistMono-Regular"), hebrew = try FontFileFixtures.parity("Hebrew")
-    let one = load(try bundle(font: mono, css: nil, others: ["hebrew.ttf": hebrew]))
+    let one = load(try bundle(font: mono, css: "system-ui", others: ["hebrew.ttf": hebrew]))
     defer { one.destroy() }
     let two = load(try bundle(
-      font: try FontFileFixtures.doubledWidths(mono), css: nil,
+      font: try FontFileFixtures.doubledWidths(mono), css: "system-ui",
       others: ["hebrew.ttf": try FontFileFixtures.doubledWidths(hebrew)]
     ))
     defer { two.destroy() }
@@ -124,12 +126,29 @@ final class RootFontsTests: XCTestCase {
     two.sendEvent("change")
     XCTAssertEqual(try look(two).size.width, try look(one).size.width * 2, accuracy: 1)
 
+    // A root without the file gets the system's font, until the app registers the font itself.
+    XCTAssertNotEqual(try look(one), system, "The bundle's font must look different from the system's")
+    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "system-ui")), system)
+    let font = try XCTUnwrap(CGDataProvider(data: mono as CFData).flatMap { CGFont($0) })
+    XCTAssertTrue(CTFontManagerRegisterGraphicsFont(font, nil), "SETUP: the app cannot register the font")
+    defer { CTFontManagerUnregisterGraphicsFont(font, nil) }
+    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "system-ui")).size, try look(one).size)
+
     let text = "\u{5D0}\u{5D1}\u{5D2}"
     func width(_ root: BakeNativeRootView) -> Double {
       FontFileFixtures.width(text, root.host.fonts.font(size: 40, weight: 400) as CTFont)
     }
     XCTAssertGreaterThan(width(one), 1)
     XCTAssertEqual(width(two), width(one) * 2, accuracy: 0.5, "the Hebrew of the root's own bundle")
+  }
+
+  /// What happens today: `:root` has `font-family: Times`, as in Chromium, so the default family is not asked.
+  func testTextWithoutAFontFamilyIsTimesAlsoWithADefaultFamily() throws {
+    BakeNativeRootView.setDefaultFontFamily("Geist Mono")
+    let mono = try FontFileFixtures.geist("GeistMono-Regular")
+    let none = try changedAlone(try bundle(font: mono, css: nil))
+    XCTAssertEqual(none, try changedAlone(try bundle(font: mono, css: "Times")))
+    XCTAssertNotEqual(none, try changedAlone(try bundle(font: mono, css: "system-ui")))
   }
 
   /// UIKit draws these itself, so they get the font and not its name.
@@ -178,13 +197,16 @@ final class RootFontsTests: XCTestCase {
       one.destroy()
       two.destroy()
     }
-    let font: SUIValue = .object(["$type": .string("font"), "family": .string("Geist Mono"), "size": .number(20)])
-    let text = SUINode(id: 2, kind: "text", props: ["modifiers": .array([font])], text: "WiWiWi")
-    let host = SUINode(id: 1, kind: "host", children: [text])
-    let narrow = SUIMeasure.size(of: host, width: nil, fonts: one.host.fonts).width
-    let wide = SUIMeasure.size(of: host, width: nil, fonts: two.host.fonts).width
-    XCTAssertGreaterThan(narrow, 1)
-    XCTAssertEqual(wide, narrow * 2, accuracy: 2)
+    // By the name inside the file, and by the name of the CSS rule.
+    for family in ["Geist Mono", "Shared Face"] {
+      let font: SUIValue = .object(["$type": .string("font"), "family": .string(family), "size": .number(20)])
+      let text = SUINode(id: 2, kind: "text", props: ["modifiers": .array([font])], text: "WiWiWi")
+      let host = SUINode(id: 1, kind: "host", children: [text])
+      let narrow = SUIMeasure.size(of: host, width: nil, fonts: one.host.fonts).width
+      let wide = SUIMeasure.size(of: host, width: nil, fonts: two.host.fonts).width
+      XCTAssertGreaterThan(narrow, 1, family)
+      XCTAssertEqual(wide, narrow * 2, accuracy: 2, family)
+    }
   }
 
   /// The changed text of a bundle whose root is the only one.
@@ -217,7 +239,7 @@ final class RootFontsTests: XCTestCase {
   }
 
   /// A bundle directory as `bake build` writes it, without a baked frame.
-  /// `css` is the family the text names: "Shared Face" is declared for `font`, any other name is not. `nil`: none.
+  /// `css` is the family the text names: "Shared Face" is declared for `font`, any other name is not. `nil`: no `font-family` at all.
   private func bundle(font: Data?, css family: String? = "Shared Face", others: [String: Data] = [:]) throws -> URL {
     let files = FileManager.default
     let dir = files.temporaryDirectory.appendingPathComponent("bn-root-fonts-\(UUID().uuidString)")
@@ -232,7 +254,7 @@ final class RootFontsTests: XCTestCase {
     // The page is a block, where a text is as wide as the page. In the row its width is the width of its letters.
     let css = """
       .row { display: flex; flex-direction: row; align-items: flex-start; }
-      .text { \(family.map { "font-family: \"\($0)\";" } ?? "") font-size: 40px; }
+      .text { \(family.map { "font-family: \($0 == "system-ui" ? $0 : "\"\($0)\"");" } ?? "") font-size: 40px; }
     """
     let js = """
       const text = __bn.create(1);

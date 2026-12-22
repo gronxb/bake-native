@@ -15,8 +15,8 @@ enum BakeFontRegistry {
   }
 }
 
-/// The fonts of text that names no CSS family: the default family, or the system's font. The other families of
-/// the bundle draw the characters that the default family does not have.
+/// What `system-ui` and `sans-serif` mean, and what text gets when none of its families is found: the default
+/// family, or the system's font. The other families of the bundle draw the characters that the default family does not have.
 @MainActor
 final class BakeDefaultFonts {
   private let files: BakeBundleFontFiles
@@ -54,7 +54,7 @@ final class BakeDefaultFonts {
     if let cached = fonts[key] { return cached }
     let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
     let made = if let family = BakeFontRegistry.defaultFamily, !family.isEmpty {
-      familyFont(family, size: max(1, size), italic: italic, numericBits: numericBits)
+      familyFont(family, size: max(1, size), weight: weight, italic: italic, numericBits: numericBits)
     } else {
       systemFont(size: max(1, size), weight: weight, italic: italic, numericBits: numericBits)
     }
@@ -63,22 +63,25 @@ final class BakeDefaultFonts {
     return made
   }
 
-  private func familyFont(_ name: String, size: CGFloat, italic: Bool, numericBits: UInt8) -> UIFont {
+  private func familyFont(_ name: String, size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
     var descriptor: CTFontDescriptor
     var family = name
-    if let face = files.face(named: name, italic: italic), let own = files.descriptor(for: face.url) {
+    if let face = files.face(named: name, italic: italic), let own = files.descriptor(for: face) {
       // No symbolic traits here: CoreText would look for the slanted face by name among the installed fonts.
       descriptor = own
-      family = face.family
+      family = face.rule.family
     } else {
-      var installed = (UIFont(name: name, size: size)
-        ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: name]), size: size)).fontDescriptor
+      let family = UIFontDescriptor(fontAttributes: [.family: name])
+      // Another root can have the family. This one gets the system's font, and never one that UIKit guesses.
+      var installed = UIFont(name: name, size: size)?.fontDescriptor
+        ?? family.matchingFontDescriptors(withMandatoryKeys: [.family]).first
+        ?? UIFont.systemFont(ofSize: size, weight: BakeViewFontWeightBucket(weight: weight).uiFontWeight).fontDescriptor
       if italic, let slanted = installed.withSymbolicTraits(.traitItalic) { installed = slanted }
       descriptor = installed as CTFontDescriptor
     }
     let others = files.families
-      .filter { $0.family.caseInsensitiveCompare(family) != .orderedSame }
-      .compactMap { files.descriptor(for: $0.url) }
+      .filter { $0.rule.family.caseInsensitiveCompare(family) != .orderedSame }
+      .compactMap { files.descriptor(for: $0) }
     if !others.isEmpty {
       let list = [kCTFontCascadeListAttribute: others] as CFDictionary
       descriptor = CTFontDescriptorCreateCopyWithAttributes(descriptor, list)

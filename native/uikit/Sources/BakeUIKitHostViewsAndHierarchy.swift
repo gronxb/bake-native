@@ -106,6 +106,7 @@ extension BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_HEADER { return createView(kind: BAKE_VIEW_KIND_HEADER) }
     if customTypeId == BAKE_CUSTOM_TYPE_TABBAR { return createView(kind: BAKE_VIEW_KIND_TABBAR) }
     if let custom = BakeNativeCustomViewRegistry.shared.create(typeId: customTypeId) {
+      BakeCustomViewRoot.set(rootView as? BakeNativeRootView, of: custom)
       if let cv = custom as? BakeNativeCustomView {
         cv.onCustomEvent = { [weak self, weak custom] event, json in
           guard let self, let custom else { return }
