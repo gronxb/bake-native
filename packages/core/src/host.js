@@ -103,3 +103,9 @@ export {
   within,
 } from './test-harness/index.js';
 export { webViewProps, webViewSpec } from './web-view.js';
+export {
+  PRESSABLE_ALLOWED_DISPLAYS,
+  checkWebPressableDisplay,
+  pressableDisplayWarning,
+  resetPressableDisplayWarningsForTests,
+} from './pressable-display.js';

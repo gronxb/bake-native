@@ -25,9 +25,10 @@ import {
   wrapNativeLayoutHandler,
   wrapPressHandler,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
 export function ImageBackground(props) @{
   <View
@@ -77,6 +78,7 @@ export function Pressable(props) @{
     : typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
+  if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   const cancelLongPress = () => {

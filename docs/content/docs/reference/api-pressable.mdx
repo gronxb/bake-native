@@ -140,6 +140,24 @@ export function App() @{
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
 
+## Layout and display [#layout-and-display]
+
+On web, `Pressable` renders as an HTML `<button>` so focus, keyboard activation, and `:disabled` styles work natively. Browsers vertically center `<button>` contents whenever `display` is `block` or `inline-block`, while native targets do not.
+
+Use `display: 'flex'`, `'inline-flex'`, or `'grid'` with explicit `alignItems` and `justifyContent` instead of `'block'` or `'inline-block'`:
+
+```tsx
+// Before: browsers vertically center <button>, diverging from native
+<Pressable style={{ display: 'inline-block', height: 48 }}>
+  <Text>Save</Text>
+</Pressable>
+
+// After: identical layout and centering on web and native
+<Pressable style={{ display: 'inline-flex', height: 48, alignItems: 'center', justifyContent: 'center' }}>
+  <Text>Save</Text>
+</Pressable>
+```
+
 <Cards>
   <Card title="TouchableOpacity" href="/docs/reference/api-touchable-opacity" description="Dim the content while pressed." />
   <Card title="TouchableHighlight" href="/docs/reference/api-touchable-highlight" description="Change the background while pressed." />
