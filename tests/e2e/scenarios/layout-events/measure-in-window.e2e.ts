@@ -1,5 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { cssBox, cssScale } from '../../support/css-box.ts';
 
 function parseRect(text: string | null, prefix: string): [number, number, number, number] {
   const m = new RegExp(`^${prefix} (-?[\\d.]+),(-?[\\d.]+),(-?[\\d.]+),(-?[\\d.]+)$`).exec((text ?? '').trim());
@@ -17,6 +18,7 @@ test(
   { tags: scenarioTags('layout-events-react') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'layout-events-react');
+    const scale = await cssScale(platform, device);
 
     // 1. Mount-effect freshness: View, Text, and Pressable refs measure committed layout immediately.
     await expect(screen.getByTestId('miw-mount-view')).toBeVisible();
@@ -52,11 +54,11 @@ test(
 
     // 4. Main test: placing a box inside <Modal> at the measured (x, y, width, height) covers the target within 0.5px.
     const target = screen.getByTestId('miw-target');
-    const targetBox = await target.boundingBox();
+    const targetBox = cssBox(await target.boundingBox(), scale);
     await target.tap();
     const cover = screen.getByTestId('miw-cover');
     await expect(cover).toBeVisible();
-    const coverBox = await cover.boundingBox();
+    const coverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
         Math.abs(coverBox[key] - targetBox[key]),
@@ -75,14 +77,14 @@ test(
     // 6. Offset card smaller than the window (non-zero x & y, 220x64): measureInWindow returns true
     //    OS window coordinates and placing a box inside <Modal> at (x, y, width, height) covers it within 0.5px.
     const offsetCard = screen.getByTestId('miw-offset-card');
-    const cardBox = await offsetCard.boundingBox();
+    const cardBox = cssBox(await offsetCard.boundingBox(), scale);
     expect(cardBox.x, 'offset card x > 0').toBeGreaterThanOrEqual(44);
     expect(cardBox.y, 'offset card y > 0').toBeGreaterThan(0);
     expect(cardBox.width, 'offset card width smaller than window').toBeCloseTo(220, 0);
     expect(cardBox.height, 'offset card height smaller than window').toBeCloseTo(64, 0);
 
     const cardTarget = screen.getByTestId('miw-card-target');
-    const cardTargetBox = await cardTarget.boundingBox();
+    const cardTargetBox = cssBox(await cardTarget.boundingBox(), scale);
     const cardMeasured = await readRect(screen, 'miw-card-reading', 'CardTarget');
     expect(cardMeasured[0], 'card target x includes card margin + padding').toBeGreaterThanOrEqual(58);
     expect(cardMeasured[1], 'card target y > 0').toBeGreaterThan(0);
@@ -91,7 +93,7 @@ test(
 
     await cardTarget.tap();
     await expect(cover).toBeVisible();
-    const cardCoverBox = await cover.boundingBox();
+    const cardCoverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
         Math.abs(cardCoverBox[key] - cardTargetBox[key]),

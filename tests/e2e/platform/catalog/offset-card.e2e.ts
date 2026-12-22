@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { cssBox, cssScale } from '../../support/css-box.ts';
 import { only } from '../../support/platform.ts';
 
 function parseRect(text: string | null): [number, number, number, number] {
@@ -19,13 +20,14 @@ test(
   },
   async ({ device, platform, screen }: Fixtures) => {
     await openScenario({ device, platform }, 'offset-card-react');
+    const scale = await cssScale(platform, device);
 
     // 1. Before scrolling the native parent: target sits inside the 280x360 card at non-zero x (> 24) and y (> 100).
     const target = screen.getByTestId('offset-card-target');
     const reading = screen.getByTestId('offset-card-reading');
     await expect(target).toBeVisible();
     await expect(reading).toBeVisible();
-    const beforeBox = await target.boundingBox();
+    const beforeBox = cssBox(await target.boundingBox(), scale);
     expect(beforeBox.x, 'offset card target x > 24').toBeGreaterThan(24);
     expect(beforeBox.y, 'offset card target y > 100').toBeGreaterThan(100);
 
@@ -33,7 +35,7 @@ test(
     const cover = screen.getByTestId('offset-card-cover');
     await expect(cover).toBeVisible();
 
-    const beforeCoverBox = await cover.boundingBox();
+    const beforeCoverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
         Math.abs(beforeCoverBox[key] - beforeBox[key]),
@@ -54,13 +56,13 @@ test(
     //    measureInWindow must update live with the new window y and keep the Modal cover aligned within 0.5px.
     await screen.getByRole('button', 'Scroll native host').tap();
     await expect(target).toBeVisible();
-    const afterBox = await target.boundingBox();
+    const afterBox = cssBox(await target.boundingBox(), scale);
     const movedY = beforeBox.y - afterBox.y;
     expect(movedY, 'native parent scroll moved card upward').toBeGreaterThan(40);
 
     await target.tap();
     await expect(cover).toBeVisible();
-    const afterCoverBox = await cover.boundingBox();
+    const afterCoverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
         Math.abs(afterCoverBox[key] - afterBox[key]),

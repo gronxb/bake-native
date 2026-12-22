@@ -160,7 +160,7 @@ export default function App() {
             Window target text
           </Text>
         </View>
-        <View style={{ flexDirection: 'row', gap: 12 }}>
+        <View style={{ flexDirection: 'row', gap: 12, paddingBottom: 16 }}>
           <View ref={miwPlainRef} testID="miw-plain" style={{ width: 80, height: 32 }} />
           <View style={{ transform: 'translate(18px, 12px)' }}>
             <Pressable
