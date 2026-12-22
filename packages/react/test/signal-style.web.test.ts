@@ -102,6 +102,7 @@ for (const dev of [false, true]) {
       test(`<${tag}> refuses a signal and keeps a plain style`, () => {
         assert.throws(() => render(tag, style$), /is a signal, which this renderer does not bind/);
         assert.throws(() => render(tag, { opacity: opacity$ }), /Style "opacity" is a signal/);
+        assert.throws(() => render(tag, { transform: [{ scale: opacity$ }] }), /Style "transform" is a signal/);
         assert.match(render(tag, { opacity: 0.25 }), /opacity:0\.25/);
       });
     }

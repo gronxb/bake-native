@@ -5,6 +5,8 @@
 //   style={{ opacity: opacity$ }}         the same, for one property (also `--name` and RN names)
 //   style={[base, style$, { opacity$ }]}  the same; later entries win, `base` is never lost
 //   null in a signal                      the property (or the whole signal) counts as not set
+//   transform: [{ scale: s$ }]            not supported: a signal gives a whole property, never a part of
+//                                         its value. It throws with the name of the property
 //   ui/*, swift-ui/*, the keyboard        not supported: the types refuse it and it throws, in
 //   toolbar and aware scroll view         release builds too
 //
@@ -15,21 +17,38 @@ import { SIGNAL_BINDING_READ, SIGNAL_BINDING_SUBSCRIBE, SIGNAL_HANDLE } from 'oc
 
 export const isSignal = (value) => value !== null && typeof value === 'object' && value[SIGNAL_HANDLE] === true;
 
+/** Whether a value has a signal in its parts, or in the parts of each step of a transform. */
+function partHasSignal(value, depth = 0) {
+  if (value === null || typeof value !== 'object' || depth > 2) return false;
+  if (value[SIGNAL_HANDLE] === true) return true;
+  for (const key in value) if (partHasSignal(value[key], depth + 1)) return true;
+  return false;
+}
+
 /** Whether `style` is or holds a signal. */
 export function hasSignal(style) {
   if (style === null || typeof style !== 'object') return false;
-  if (style[SIGNAL_HANDLE] === true) return true;
-  for (const key in style) {
-    const value = style[key];
-    if (value !== null && typeof value === 'object' && hasSignal(value)) return true;
+  if (Array.isArray(style)) return style.some(hasSignal);
+  return partHasSignal(style);
+}
+
+/** Throws for a signal inside the value of property `name`. */
+export function refuseNested(value, name) {
+  if (value !== null && typeof value === 'object' && !isSignal(value) && partHasSignal(value)) {
+    throw new Error(`Style "${name}" has a signal inside its value. Use one signal for the whole value of "${name}".`);
   }
-  return false;
 }
 
 function collect(style, signals) {
   if (style === null || typeof style !== 'object') return;
   if (isSignal(style)) signals.add(style);
-  else for (const key in style) collect(style[key], signals);
+  else if (Array.isArray(style)) for (const item of style) collect(item, signals);
+  else {
+    for (const key in style) {
+      if (isSignal(style[key])) signals.add(style[key]);
+      else refuseNested(style[key], key);
+    }
+  }
 }
 
 function resolve(style, values) {

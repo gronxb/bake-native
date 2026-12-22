@@ -283,6 +283,12 @@ for (const dev of [true, false]) {
       });
     }
 
+    for (const name of ['View', 'view', 'array', 'Image']) {
+      test(`a signal inside the value of a property throws with its name (${name})`, async () => {
+        await assert.rejects(mount(['nested', name]), /Style "(transform|shadowOffset)" has a signal inside its value/);
+      });
+    }
+
     test('an element that is gone gets no more writes', async () => {
       await mount(['Gone'], { shown: true });
       await render({ shown: false });

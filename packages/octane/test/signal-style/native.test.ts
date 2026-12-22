@@ -206,6 +206,15 @@ for (const dev of [true, false]) {
       assert.equal(value(node, 'opacity'), 0.2);
     });
 
+    for (const name of ['View', 'view', 'array', 'Image']) {
+      test(`a signal inside the value of a property throws with its name (${name})`, async () => {
+        await assert.rejects(
+          mount(views.nested[name]),
+          /Style "(transform|shadowOffset)" has a signal inside its value/,
+        );
+      });
+    }
+
     for (const name of ['KeyboardAwareScrollView', 'KeyboardAwareScrollViewContent', 'Column', 'Button']) {
       test(`${name} refuses a signal`, async () => {
         await assert.rejects(
@@ -230,6 +239,7 @@ for (const dev of [true, false]) {
         { opacity: opacity$ },
         [sheet, { opacity: opacity$ }],
         { '--x': opacity$ },
+        { transform: [{ scale: opacity$ }] },
       ]) {
         assert.throws(() => engine.hostStyle(kind, style), /is a signal/);
       }
@@ -237,6 +247,7 @@ for (const dev of [true, false]) {
         style$,
         { opacity: opacity$ },
         { transform: opacity$ },
+        { transform: [{ scale: opacity$ }] },
         [{ width: 1 }, { opacity: opacity$ }],
       ]) {
         assert.throws(() => encodePropsStyles({ style }), /is a signal/);

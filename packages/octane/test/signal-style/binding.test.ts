@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
+import { createScope } from 'octane/signals';
 import { test } from 'vitest';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { octaneStyle } from '../../src/style.js';
+
+const scope = createScope({ scopeKey: 'binding' });
+const style$ = scope.signal$(null, { width: 1 });
+
+test('a value that contains itself is no signal', () => {
+  const cyclic: any = {};
+  cyclic.self = cyclic;
+  assert.equal((octaneStyle({ top: cyclic, width: 1 }) as any).width, 1);
+  assert.equal((octaneStyle([{ top: cyclic }, style$]) as any).get().width, 1);
+});
 
 test('Octane still has the style writer of its templates', async () => {
   const client: any = await import('octane/internal/client');

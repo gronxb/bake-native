@@ -14,7 +14,7 @@ import {
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
-import { bindStyle, bindWhole, isSignal } from './style-binding.js';
+import { bindStyle, bindWhole, isSignal, refuseNested } from './style-binding.js';
 
 const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
@@ -77,7 +77,10 @@ export function keepMark(copy, source) {
 // Match the small set directly so a plain CSS object needs no allocation or Set lookup.
 function needsTransform(obj) {
   for (const k in obj) {
-    if (isSignal(obj[k]) && viewBinds(k)) return true;
+    if (typeof obj[k] === 'object') {
+      if (!isSignal(obj[k])) refuseNested(obj[k], k);
+      else if (viewBinds(k)) return true;
+    }
     switch (k) {
       case 'padding':
       case 'margin':
@@ -148,7 +151,7 @@ export function looseStyle(style, defaults, normalize = looseStyle) {
         result[k] = v;
         continue;
       }
-    }
+    } else if (typeof v === 'object') refuseNested(v, k);
     if (k.startsWith('--')) {
       const text = customPropertyText(k, v, checked);
       if (text !== undefined) result[k] = text;
