@@ -14,6 +14,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   weak var documentHost: BakeUIKitHost?
   var nodePtr: OpaquePointer?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
+  private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
+  private var onScrollDidSettle: (@MainActor () -> Void)?
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
@@ -168,9 +170,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     onScrollOffset = handler
   }
 
+  func setAdjustedContentInsetHandler(_ handler: (@MainActor () -> Void)?) {
+    onAdjustedContentInsetChange = handler
+  }
+
+  func setScrollSettleHandler(_ handler: (@MainActor () -> Void)?) {
+    onScrollDidSettle = handler
+  }
+
   override func adjustedContentInsetDidChange() {
     super.adjustedContentInsetDidChange()
     applyStickyOffsets()
+    onAdjustedContentInsetChange?()
     onScrollOffset?(contentOffset, bounds.size)
   }
 
@@ -269,6 +280,24 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
     applyStickyOffsets()
     onScrollOffset?(scrollView.contentOffset, scrollView.bounds.size)
+  }
+
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    if !decelerate {
+      onScrollDidSettle?()
+    }
+  }
+
+  func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    onScrollDidSettle?()
+  }
+
+  func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+    onScrollDidSettle?()
+  }
+
+  func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
+    onScrollDidSettle?()
   }
 }
 #endif

@@ -277,6 +277,7 @@ public final class BakeNativeRootView: UIView {
   var lastAppliedHeaderDarkPage: Bool = false
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
+  var adjustedInsetCommitGate = BakeAdjustedInsetCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero

@@ -327,7 +327,7 @@ extension BakeNativeRootView {
       doc,
       &jsiEnv,
       Float(viewportSize.width),
-      Float(jsViewportHeight(for: viewportSize.height)),
+      Float(viewportSize.height),
       scale
     )
     let t1 = CFAbsoluteTimeGetCurrent()

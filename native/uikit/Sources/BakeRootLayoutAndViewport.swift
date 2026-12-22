@@ -153,7 +153,9 @@ extension BakeNativeRootView {
       fitsContent: fitsContent,
       screenHeight: UIScreen.main.bounds.height,
       hasPinnedTabBarInRoot: pinnedTabBar != nil && tabBarHostView == nil,
-      tabBarBottomInset: tabBarBottomInset
+      tabBarBottomInset: tabBarBottomInset,
+      usesPageScrollView: usesPageScrollView,
+      adjustedTopInset: pageScrollView.adjustedContentInset.top
     )
     guard effectiveHeight > 0 else { return }
 
@@ -170,11 +172,12 @@ extension BakeNativeRootView {
       return
     }
 
+    adjustedInsetCommitGate.reset()
     viewportSize = nextViewport
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
     if let rt = runtime {
-      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(jsViewportHeight(for: nextViewport.height)), scale)
+      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(nextViewport.height), scale)
     }
     let stats = bake_native_doc_commit(doc, Float(nextViewport.width), Float(nextViewport.height))
     let settled = settlePendingLayoutUpdates(doc: doc)
@@ -237,15 +240,6 @@ extension BakeNativeRootView {
         pageContentView.frame = targetFrame
       }
     }
-  }
-
-  func jsViewportHeight(for rawHeight: CGFloat) -> CGFloat {
-    BakeRootLayoutLogic.jsViewportHeight(
-      rawHeight: rawHeight,
-      usesPageScrollView: usesPageScrollView,
-      adjustedTopInset: pageScrollView.adjustedContentInset.top,
-      adjustedBottomInset: pageScrollView.adjustedContentInset.bottom
-    )
   }
 
   func syncPageScrollBottomInset() {

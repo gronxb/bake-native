@@ -91,15 +91,16 @@ enum BakeRootLayoutLogic {
     fitsContent: Bool,
     screenHeight: CGFloat,
     hasPinnedTabBarInRoot: Bool,
-    tabBarBottomInset: CGFloat
+    tabBarBottomInset: CGFloat,
+    usesPageScrollView: Bool = false,
+    adjustedTopInset: CGFloat = 0
   ) -> CGFloat {
     if fitsContent {
       return max(safeFrameHeight, max(screenHeight, 844))
     }
-    if hasPinnedTabBarInRoot {
-      return max(0, safeFrameHeight - tabBarBottomInset)
-    }
-    return safeFrameHeight
+    let topInset = usesPageScrollView ? max(0, adjustedTopInset) : 0
+    let bottomInset = hasPinnedTabBarInRoot ? max(0, tabBarBottomInset) : 0
+    return max(0, safeFrameHeight - topInset - bottomInset)
   }
 
   static func viewportSizeChanged(
@@ -113,17 +114,6 @@ enum BakeRootLayoutLogic {
     }
     return abs(next.width - previous.width) > tolerance
       || abs(next.height - previous.height) > tolerance
-  }
-
-  static func jsViewportHeight(
-    rawHeight: CGFloat,
-    usesPageScrollView: Bool,
-    adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat
-  ) -> CGFloat {
-    guard usesPageScrollView else { return rawHeight }
-    let baseBottom = max(0, adjustedBottomInset)
-    return max(1, rawHeight - adjustedTopInset - baseBottom)
   }
 
   static func pageScrollBottomInset(
@@ -292,6 +282,44 @@ enum BakeRootLayoutLogic {
 struct BakePostCommitActions: Equatable, Sendable {
   var syncChrome: Bool
   var updateMotionLink: Bool
+}
+
+/// Coordinates `UIScrollView.adjustedContentInsetDidChange()` with active scroll gestures so a
+/// collapsing or expanding iOS large-title `UINavigationBar` never triggers a mid-drag layout
+/// feedback loop, yet always commits the settled `100vh` / `useWindowDimensions().height` once
+/// scrolling comes to rest.
+struct BakeAdjustedInsetCommitGate: Equatable, Sendable {
+  private(set) var pendingCommit: Bool = false
+
+  /// Record an `adjustedContentInsetDidChange()` callback. Returns `true` when idle so the host
+  /// commits immediately; returns `false` while tracking/dragging/decelerating and arms a single
+  /// commit for scroll settle.
+  mutating func onAdjustedContentInsetDidChange(
+    isTracking: Bool,
+    isDragging: Bool,
+    isDecelerating: Bool
+  ) -> Bool {
+    if isTracking || isDragging || isDecelerating {
+      pendingCommit = true
+      return false
+    }
+    pendingCommit = false
+    return true
+  }
+
+  /// Record scroll completion (`scrollViewDidEndDragging(willDecelerate: false)`,
+  /// `scrollViewDidEndDecelerating`, `scrollViewDidEndScrollingAnimation`, or
+  /// `scrollViewDidScrollToTop`). Returns `true` iff a deferred inset change needs committing.
+  mutating func onScrollDidSettle() -> Bool {
+    guard pendingCommit else { return false }
+    pendingCommit = false
+    return true
+  }
+
+  /// Clear any deferred commit once another path (e.g. bounds/safe-area commit) already synced.
+  mutating func reset() {
+    pendingCommit = false
+  }
 }
 
 /// Single keyboard lifecycle event descriptor emitted to JS.

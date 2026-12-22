@@ -322,7 +322,8 @@ internal fun BakeNativeRootView.notifyJsViewportChange() {
 
 internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
-    val (effW, effH) = computeViewportSizePx(w, h, effectiveSafeInsetsPx())
+    val layout = computeRootChildrenLayout(buildRootChildrenLayoutInput(w, h))
+    val (effW, effH) = computePageViewportSizePx(layout, activeInlineHeaderInsetTopPx())
     val (wDp, hDp) = computeViewportDp(effW, effH, density, fitsContent, measuredContentHeightDp)
     if (wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
         viewportWDp = wDp
@@ -395,7 +396,7 @@ private fun findHeaderView(group: ViewGroup, depth: Int = 0): BakeHeaderView? {
     for (i in 0 until group.childCount) {
         val c = group.getChildAt(i)
         if (c is BakeHeaderView && !c.pinnedToRoot) return c
-        if (c is ViewGroup) {
+        if (c is ViewGroup && c.visibility != View.GONE) {
             val found = findHeaderView(c, depth + 1)
             if (found != null) return found
         }
@@ -406,6 +407,9 @@ private fun findHeaderView(group: ViewGroup, depth: Int = 0): BakeHeaderView? {
 internal fun BakeNativeRootView.showScreenHeaderImpl(page: View?) {
     headerPage = page
     syncHeaderChrome()
+    if (width > 0 && height > 0) {
+        syncViewportForSize(width, height)
+    }
 }
 
 private fun BakeNativeRootView.dispatchHeaderAction(itemId: String) {
@@ -428,8 +432,14 @@ internal fun BakeNativeRootView.syncPageHeaderImpl(container: BakePageContainer,
     container.onLayoutHostedTabBar = {
         if (width > 0 && height > 0) layoutHostedTabBar(width, height)
     }
+    val prevInset = container.contentInsetTopPx
     val hdr = if (!fitsContent && page is ViewGroup) findHeaderView(page) else null
     val bar = if (hdr == null) null else hostBar()
+    val isActivePage = if (headerPage != null) {
+        page === headerPage
+    } else {
+        screenStack?.activePageContainer() === container
+    }
     if (hdr != null && !hdr.isHiddenHeader && (bar == null || hdr.isTransparentHeader)) {
         val pad = computePageHeaderTopPadPx(
             fitsContent, ignoresSafeArea, insetTopDp,
@@ -445,11 +455,6 @@ internal fun BakeNativeRootView.syncPageHeaderImpl(container: BakePageContainer,
             onItemPress = { itemId -> host.dispatchHeaderItemPress(hdr, itemId) },
             onBackPress = { screenStack?.popActive() },
         )
-        val isActivePage = if (headerPage != null) {
-            page === headerPage
-        } else {
-            screenStack?.activePageContainer() === container
-        }
         if (pinnedHeader != null && isActivePage) {
             pinnedHeader?.let { removeView(it) }
             pinnedHeader = null
@@ -458,6 +463,9 @@ internal fun BakeNativeRootView.syncPageHeaderImpl(container: BakePageContainer,
         }
     } else {
         container.clearHeader()
+    }
+    if (isActivePage && container.contentInsetTopPx != prevInset && width > 0 && height > 0) {
+        syncViewportForSize(width, height)
     }
 }
 
@@ -649,23 +657,29 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
     }
 }
 
-internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
-    if (w <= 0 || h <= 0) return
+private fun BakeNativeRootView.buildRootChildrenLayoutInput(w: Int, h: Int): RootChildrenLayoutInput {
     val hdr = pinnedHeader
     val headerVisible = !fitsContent && hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE
     val inlineHeaderVisible = !headerVisible && hasActiveInlineHeader()
     val bar = pinnedTabBar
     val tabVisible = !fitsContent && bar != null && bar.parent === this && bar.visibility == View.VISIBLE
     val hostedTabVisible = !fitsContent && bar != null && tabBarHostView != null && bar.parent === tabBarHostView && bar.visibility == View.VISIBLE
-    val layout = computeRootChildrenLayout(
-        RootChildrenLayoutInput(
-            w, h, density, fitsContent, ignoresSafeArea,
-            windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
-            insetTopDp, insetBottomDp,
-            headerVisible, hdr?.desiredHeightPx ?: 0, hdr?.isTransparentHeader == true,
-            inlineHeaderVisible, tabVisible, hostedTabVisible, bar?.desiredHeightPx ?: 0,
-        ),
+    return RootChildrenLayoutInput(
+        w, h, density, fitsContent, ignoresSafeArea,
+        windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
+        insetTopDp, insetBottomDp,
+        headerVisible, hdr?.desiredHeightPx ?: 0, hdr?.isTransparentHeader == true,
+        inlineHeaderVisible, tabVisible, hostedTabVisible, bar?.desiredHeightPx ?: 0,
     )
+}
+
+internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
+    if (w <= 0 || h <= 0) return
+    val hdr = pinnedHeader
+    val headerVisible = !fitsContent && hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE
+    val bar = pinnedTabBar
+    val tabVisible = !fitsContent && bar != null && bar.parent === this && bar.visibility == View.VISIBLE
+    val layout = computeRootChildrenLayout(buildRootChildrenLayoutInput(w, h))
     if (headerVisible) {
         hdr!!.setPadding(layout.effLeftPx, layout.headerTopPadPx, layout.effRightPx, 0)
     }

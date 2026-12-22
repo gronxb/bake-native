@@ -11,6 +11,23 @@ extension BakeNativeRootView {
     pageScrollView.contentInsetAdjustmentBehavior = .never
     pageScrollView.alwaysBounceVertical = false
     pageScrollView.isScrollEnabled = false
+    pageScrollView.setAdjustedContentInsetHandler { [weak self] in
+      guard let self, !self.fitsContent else { return }
+      let sv = self.pageScrollView
+      if self.adjustedInsetCommitGate.onAdjustedContentInsetDidChange(
+        isTracking: sv.isTracking,
+        isDragging: sv.isDragging,
+        isDecelerating: sv.isDecelerating
+      ) {
+        self.commitViewportIfNeeded()
+      }
+    }
+    pageScrollView.setScrollSettleHandler { [weak self] in
+      guard let self, !self.fitsContent else { return }
+      if self.adjustedInsetCommitGate.onScrollDidSettle() {
+        self.commitViewportIfNeeded()
+      }
+    }
     pageScrollView.setScrollHandler { [weak self] _, vpSize in
       self?.host.afterPatch { [weak self] in
         guard let self, !self.fitsContent else { return }
