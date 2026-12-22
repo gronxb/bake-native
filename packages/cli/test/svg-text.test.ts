@@ -10,6 +10,7 @@ import { describe, onTestFinished, test, vi } from 'vitest';
 import { SUPPORT } from '@bake-native/compiler';
 import { createMockHost } from '../../core/src/signal/mock-host.js';
 import { createSignalSession } from '../../core/src/signal/signal-driver.js';
+import { nativeMarkupIssues } from '../../compiler/src/fail-closed/support.ts';
 import { lowerViews as lowerOctane } from '../../octane/compiler/lower-views.ts';
 import { lowerViews as lowerReact } from '../../react/compiler/intrinsics.ts';
 import { imageAssets } from '../src/assets.ts';
@@ -40,6 +41,18 @@ test('the support list refuses every SVG text element with one reason and one wa
     assert.equal(entry?.svg, true, tag);
     assert.match(entry.instead, WAY_OUT, tag);
     assert.deepEqual(entry, SUPPORT.elements.unsupported.text);
+  }
+});
+
+// A package that does not declare its renderer keeps <text> as written (#586). That is the Text
+// primitive, not SVG text, so neither "place Text over the SVG" nor "put it inside <svg>" helps.
+test('<text> outside an SVG is not reported as SVG text', () => {
+  for (const target of TARGETS.slice(1)) {
+    const [finding] = nativeMarkupIssues('text', [], [], target);
+    assert.ok(finding, target);
+    assert.doesNotMatch(finding.message, /over the SVG|inside <svg>|enclosing <svg>/, target);
+    const [inside] = nativeMarkupIssues('text', [], [], target, true);
+    assertRefusal(inside?.message ?? '(no error)', target);
   }
 });
 
