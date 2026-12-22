@@ -16,6 +16,7 @@ import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
 import { inlineStyleIssues } from './inline-styles.ts';
+import { alternatives, bindings, type CallRules, referencedStyles } from './source-bindings.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
@@ -297,6 +298,16 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
  */
+/** `StyleSheet` of @bake-native/octane in the bundle, which may have renamed it. */
+const styleSheetMethod = (call: any): string | undefined =>
+  /^StyleSheet(?:\$\d+)?$/.test(call.callee.object?.name ?? '') ? call.callee.property.name : undefined;
+
+const styleSheetCalls: CallRules = {
+  expand: (call, choices) =>
+    ['flatten', 'compose'].includes(styleSheetMethod(call) ?? '') ? call.arguments.flatMap(choices) : undefined,
+  object: (call) => (styleSheetMethod(call) === 'create' ? call.arguments[0] : undefined),
+};
+
 export function markupIssues(
   program: any,
   target: string,
@@ -335,16 +346,22 @@ export function markupIssues(
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
+  let scope: any;
+  const follow = (expr: any, expandArrays = true): any[] =>
+    alternatives(expr, (scope ??= bindings(program)), { calls: styleSheetCalls, expandArrays });
+  const valueOf = (expr: any): any[] => follow(expr, false);
   const addStyle = (slot: any): void => {
-    for (const val of rowMembers.get(slot) ?? [slot]) {
-      const css = styleCss(val);
+    const values = rowMembers.get(slot) ?? [slot];
+    // The value itself, and each style it reaches by name: a finding then points to that object.
+    for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow)])) {
+      const css = styleCss(val, valueOf);
       if (css) styles.push({ css, start: val.start });
     }
   };
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
     if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
-      for (const finding of inlineStyleIssues(val)) {
+      for (const finding of inlineStyleIssues(val, { resolve: valueOf })) {
         out.push({ ...finding, tag, nth });
       }
     }

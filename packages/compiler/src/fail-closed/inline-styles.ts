@@ -8,7 +8,7 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from '@bake-native/core/host';
-import { lit, literalPrefix } from './ast-utils.ts';
+import { lit, literalPrefix, styleKeyOf } from './ast-utils.ts';
 
 export interface InlineStyleFinding {
   id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
@@ -200,8 +200,8 @@ export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => a
           visitStyleExpr(p.argument);
           continue;
         }
-        if (p.type !== 'Property' || p.computed) continue;
-        const rawKey = p.key.type === 'Identifier' ? p.key.name : lit(p.key);
+        if (p.type !== 'Property') continue;
+        const rawKey = styleKeyOf(p, opts?.resolve);
         if (typeof rawKey !== 'string') continue;
         checkProp(rawKey, p.value, p.start ?? n.start ?? 0);
       }

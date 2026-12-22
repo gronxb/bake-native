@@ -1,84 +1,11 @@
-import { patternNames } from 'bake-native/compiler';
+import { alternatives as sharedAlternatives, bindings, type CallRules, propName } from 'bake-native/compiler';
 
 const nameOf = (node) => node?.name ?? node?.value;
 const unwrap = (node) => (node?.type === 'JSXExpressionContainer' ? node.expression : node);
-const propName = (node) => (node.computed && node.key.type !== 'Literal' ? undefined : nameOf(node.key));
 
 function loc(file, source, offset) {
   const prefix = source.slice(0, offset);
   return { file, line: prefix.split('\n').length, column: offset - prefix.lastIndexOf('\n') };
-}
-
-// Imports and constants resolve where the expression is declared. A prop, destructured
-// parameter or local mutable binding shadows an outer constant even before its first use.
-function bindings(program: any) {
-  const frames = new WeakMap();
-  const frame = (parent) => ({ parent, names: new Map(), resolved: null });
-  const root = frame(null);
-  function scan(node, local, fn) {
-    if (!node?.type) return;
-    const functionNode = ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(node.type);
-    if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') {
-      if (node.id) local.names.set(node.id.name, { value: node });
-    }
-    if (functionNode) {
-      local = fn = frame(local);
-      if (node.id) local.names.set(node.id.name, { value: node });
-      for (const param of node.params) for (const name of patternNames(param)) local.names.set(name, { param: true });
-    } else if (
-      ['BlockStatement', 'CatchClause', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement'].includes(
-        node.type,
-      )
-    ) {
-      local = frame(local);
-      if (node.param) for (const name of patternNames(node.param)) local.names.set(name, null);
-    }
-    frames.set(node, local);
-    if (node.type === 'ImportDeclaration') {
-      for (const spec of node.specifiers)
-        local.names.set(spec.local.name, {
-          imported: {
-            module: node.source.value,
-            name: nameOf(spec.imported) ?? '*',
-            defaultImport: spec.type === 'ImportDefaultSpecifier',
-          },
-        });
-    }
-    if (node.type === 'VariableDeclaration') {
-      const defined = node.kind === 'var' ? fn : local;
-      for (const d of node.declarations)
-        for (const name of patternNames(d.id)) {
-          defined.names.set(name, node.kind === 'const' && d.id.type === 'Identifier' ? { value: d.init } : null);
-        }
-    }
-    for (const child of Object.values<any>(node)) {
-      if (Array.isArray(child)) for (const n of child) scan(n, local, fn);
-      else if (child?.type) scan(child, local, fn);
-    }
-  }
-  scan(program, root, root);
-  function resolveFrame(f) {
-    if (f.resolved) return f.resolved;
-    const parent = f.parent && resolveFrame(f.parent);
-    const values = new Map(parent?.values),
-      imports = new Map(parent?.imports),
-      params = new Set(parent?.params);
-    for (const [name, decl] of f.names) {
-      if (decl?.value) values.set(name, decl.value);
-      else values.delete(name);
-      if (decl?.imported) imports.set(name, decl.imported);
-      else imports.delete(name);
-      if (decl?.param) params.add(name);
-      else params.delete(name);
-    }
-    f.resolved = {
-      values, imports, params,
-      has: (name: string) => f.names.has(name) || !!parent?.has(name),
-      at: (node) => resolveFrame(frames.get(node) ?? f),
-    };
-    return f.resolved;
-  }
-  return resolveFrame(root);
 }
 
 export function rootParams(program, source, rel) {
@@ -163,28 +90,13 @@ function reference(node, scope, seen = new Set()) {
   }
 }
 
-// Follow static style objects, their conditional/array composition and StyleSheet.create keys.
-// Dynamic leaf values are legal: native hosts can update a value of a known supported property.
-function alternatives(node, scope, seen = new Set(), expandArrays = true, includeAbsent = false) {
-  const { values } = scope.at(node);
-  if (!node || seen.has(node)) return [null];
-  const next = new Set(seen).add(node);
-  const choices = (child) => alternatives(child, scope, next, expandArrays, includeAbsent);
-  if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(node.type))
-    return choices(node.expression);
-  if (node.type === 'Identifier' && values.has(node.name)) return choices(values.get(node.name));
-  if (node.type === 'ConditionalExpression') return [...choices(node.consequent), ...choices(node.alternate)];
-  if (node.type === 'LogicalExpression') {
-    // A falsy spread preserves earlier handlers, even when reached through a field or hook.
-    if (node.operator === '&&') return includeAbsent ? [null, ...choices(node.right)] : choices(node.right);
-    return [...choices(node.left), ...choices(node.right)];
-  }
-  if (expandArrays && node.type === 'ArrayExpression') return node.elements.flatMap(choices);
-  if (node.type === 'CallExpression') {
+const styleSheetCall = (ref: any, ...names: string[]) =>
+  isReactModule(ref?.module) && names.some((name) => ref.name === 'StyleSheet.' + name);
+
+const callRules = (scope: any): CallRules => ({
+  expand(node, choices, includeAbsent) {
     const api = reference(node.callee, scope);
-    if (isReactModule(api?.module) && ['StyleSheet.flatten', 'StyleSheet.compose'].includes(api.name)) {
-      return node.arguments.flatMap(choices);
-    }
+    if (styleSheetCall(api, 'flatten', 'compose')) return node.arguments.flatMap(choices);
     if (api?.module === 'react' && api.name === 'useCallback') return choices(node.arguments[0]);
     if (api?.module === 'react' && api.name === 'useMemo') {
       const fn = node.arguments[0];
@@ -208,28 +120,19 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true, includ
         };
         collectReturns(fn.body);
         if (includeAbsent && fn.body.body.at(-1)?.type !== 'ReturnStatement') returns.push({ argument: null });
-        if (returns.length) return returns.flatMap((r) => (r.argument ? choices(r.argument) : [null]));
+        if (returns.length) return returns.flatMap((r: any) => (r.argument ? choices(r.argument) : [null]));
       }
     }
-  }
-  if (node.type === 'MemberExpression') {
-    const ref = reference(node, scope);
-    if (
-      isReactModule(ref?.module) &&
-      (ref.name === 'StyleSheet.absoluteFill' || ref.name === 'StyleSheet.absoluteFillObject')
-    ) {
-      return [node];
-    }
-    const objects = choices(node.object);
-    return objects.flatMap((obj) => {
-      const api = obj?.type === 'CallExpression' ? reference(obj.callee, scope) : null;
-      const object = isReactModule(api?.module) && api.name === 'StyleSheet.create' ? obj.arguments[0] : obj;
-      const key = node.computed ? node.property.value : node.property.name;
-      const field = object?.properties?.find((p) => p.type === 'Property' && propName(p) === key);
-      return field ? choices(field.value) : [node];
-    });
-  }
-  return [node];
+  },
+  object(node) {
+    if (styleSheetCall(reference(node.callee, scope), 'create')) return node.arguments[0];
+  },
+  opaque: (node) => styleSheetCall(reference(node, scope), 'absoluteFill', 'absoluteFillObject'),
+});
+
+// Dynamic leaf values are legal: native hosts can update a value of a known supported property.
+function alternatives(node: any, scope: any, seen = new Set(), expandArrays = true, includeAbsent = false): any[] {
+  return sharedAlternatives(node, scope, { calls: callRules(scope), expandArrays, includeAbsent }, seen);
 }
 
 export { nameOf, unwrap, propName, loc, bindings, isReactModule, reference, alternatives };
