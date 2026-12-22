@@ -99,7 +99,7 @@ class ScreenUnderlayReleaseTest {
     private fun runAndClose(left: MutableList<String>, scenario: (Stage) -> Unit): Map<String, WeakReference<Any>> {
         val stage = Stage()
         stage.addScreen()
-        main.idle()
+        layOut()
         scenario(stage)
         main.idleFor(1, TimeUnit.SECONDS)
         repeat(stage.underlays().size) { left.add("underlay") }
@@ -108,6 +108,9 @@ class ScreenUnderlayReleaseTest {
         main.idle()
         return stage.references()
     }
+
+    /** The next frame. A transition only starts in a root that was laid out. */
+    private fun layOut() = main.idleFor(32, TimeUnit.MILLISECONDS)
 
     private fun Stage.leaveAndCheckUnderlay(onEnd: () -> Unit = {}) {
         leave(screens.single(), onEnd)
@@ -190,7 +193,7 @@ class ScreenUnderlayReleaseTest {
         emptyList<String>(),
         afterClosing { stage ->
             val next = stage.addScreen()
-            main.idle()
+            layOut()
             stage.leave(stage.screens.first()) {
                 Handler(Looper.getMainLooper()).post { stage.leave(next) }
             }
