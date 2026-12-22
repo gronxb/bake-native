@@ -1,3 +1,4 @@
+import { runCleanups } from '@bake-native/core/host';
 import { mountNative } from '@bake-native/core/host-runtime';
 
 // The same driver contract as a reconciler, with every mutation specified by the app.
@@ -6,6 +7,7 @@ function createRoot(driver) {
   let commands = [];
   const listeners = new Map();
   const roots = new Set();
+  const cleanups = [];
 
   function add(parent, type, props, handlers = {}) {
     const id = next++;
@@ -45,7 +47,8 @@ function createRoot(driver) {
   }
   function draw(App) {
     for (const node of roots) remove(node);
-    App({ add, update, remove });
+    runCleanups(cleanups.splice(0));
+    App({ add, update, remove, onCleanup: (fn) => cleanups.push(fn) });
   }
   return {
     render(App) {
@@ -61,8 +64,12 @@ function createRoot(driver) {
       commit();
     },
     dispose() {
-      for (const node of roots) remove(node);
-      commit();
+      try {
+        runCleanups(cleanups.splice(0));
+      } finally {
+        for (const node of roots) remove(node);
+        commit();
+      }
     },
   };
 }

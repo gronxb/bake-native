@@ -179,10 +179,11 @@ if (__BAKE_VIEW_REF__) {
 let current;
 const hostEvent = globalThis.__bakeHostEvent;
 const hostTimer = globalThis.__bakeTimer;
-// The host drops the document immediately after Hermes. Disconnect its nodes
-// before running cleanup so even a cached view ref cannot write during deinit.
+// The host drops the document immediately after Hermes. Block writes during
+// cleanup, including cached ref writes, but leave the final layout readable.
 globalThis.__bakeUnmount = () => {
   if (!current?.live) return;
+  globalThis.__bakeClosing = true;
   current.closing = true;
   current.handle.unmount();
 };
@@ -311,7 +312,7 @@ if (signalSession) {
   }
   if (!globalThis.__bakeTranslate) {
     globalThis.__bakeTranslate = (el, tx, ty) => {
-      if (!el || typeof el.id !== 'number') return false;
+      if (current?.closing || !el || typeof el.id !== 'number') return false;
       return signalSession.setTransformDirect(el.id, { _pure: 1, _tx: tx, _ty: ty });
     };
   }
@@ -337,7 +338,7 @@ if (signalSession && !globalThis.__bakeElement) {
       return false;
     }
     if (op === 5) return signalSession.getComputedStyle(id, a);
-    if (op === 6) {
+    if (op === 6 && !current?.closing) {
       if (b) signalSession.registerRefListener(id, a, null);
       else signalSession.unregisterRefListener(id, a, null);
       return;
@@ -395,7 +396,7 @@ const elementProtoMethods = {
     return captured.get(pointerId) === this.id;
   },
   scrollTo(xOrOpts, y) {
-    if (!signalSession) return;
+    if (!signalSession || current?.closing) return;
     if (xOrOpts && typeof xOrOpts === 'object') {
       signalSession.scrollTo(this.id, xOrOpts.left ?? 0, xOrOpts.top ?? 0, xOrOpts.behavior === 'smooth');
     } else {
@@ -403,7 +404,7 @@ const elementProtoMethods = {
     }
   },
   scrollIntoView(arg) {
-    if (!signalSession) return;
+    if (!signalSession || current?.closing) return;
     signalSession.scrollIntoView(this.id, arg);
   },
   get value() {
@@ -412,6 +413,7 @@ const elementProtoMethods = {
     return undefined;
   },
   set value(v) {
+    if (current?.closing) return;
     if (signalSession && signalSession.setControlValue(this.id, v)) {
       return;
     }
@@ -548,10 +550,12 @@ export function mountNative(App, adapter) {
     try {
       if (mount.closing) {
         driver.finishReactCommit = undefined;
-        signalSession?.dispose();
+        if (signalSession) signalSession.closing = true;
       }
       root.dispose();
     } finally {
+      // Leave the node store readable until the last cleanup has measured its refs.
+      if (mount.closing) signalSession?.dispose();
       signalSession?.setHostContext(null, element);
       current = null;
       globalThis.__bakeRoot = null;

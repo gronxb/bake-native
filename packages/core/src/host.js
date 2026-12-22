@@ -1,3 +1,4 @@
+export { runCleanups } from './run-cleanups.js';
 export { documentRoot, mountRootLifetime } from './app-state.js';
 export { overlayOptions, syncOverlay } from './web-overlay.js';
 // Framework-agnostic host & adapter contract shared by BakeNative renderers (`@bake-native/react`,

@@ -8,7 +8,7 @@ import {
   universalContext,
   universalHostTemplates,
 } from 'octane/universal/native';
-import { documentRoot, mountRootLifetime } from '@bake-native/core/host';
+import { documentRoot, mountRootLifetime, runCleanups } from '@bake-native/core/host';
 import { rootContext } from './root-context.js';
 
 export const octaneRenderer = {
@@ -71,14 +71,13 @@ export const octaneRenderer = {
     const bind = (method) =>
       EmbeddedRoot ? (App, props) => root[method](EmbeddedRoot, { App, props }) : root[method].bind(root);
     const unmount = () => {
-      lifetime.dispose();
-      const tasks = [];
+      // The iterator also visits passive tasks appended by root.unmount().
+      const tasks = [() => lifetime.dispose(), () => root.unmount()];
       teardown = tasks;
       try {
-        root.unmount();
+        runCleanups(tasks);
       } finally {
         teardown = undefined;
-        for (const task of tasks) task();
       }
     };
     return {

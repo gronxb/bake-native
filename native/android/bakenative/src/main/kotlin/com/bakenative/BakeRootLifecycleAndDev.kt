@@ -429,7 +429,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  * instance, which is emptied in place (the JS runtime first, then the document and its views), and
  * the observers of the window this root stays in.
  */
-private fun BakeNativeRootView.resetForReload(h: Long) {
+internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     jniReset(h)
     devState.visibilityTracker = BakeVisibilityTracker()
