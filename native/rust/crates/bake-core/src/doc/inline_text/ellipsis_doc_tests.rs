@@ -83,9 +83,9 @@ fn no_css_value_is_taken_for_the_inserted_ellipsis() {
                 let measured = TEXTS.take();
                 assert!(measured.iter().any(|t| t == text), "{numeric}: {measured:?}");
                 assert!(!measured.iter().any(|t| t == "…"), "{numeric}: {measured:?}");
-                let paint = decoded_paint(&doc, p);
-                let kept = &paint.inline_texts[0];
-                assert!((kept.xywh[2] - if calls == 0 { 32.0 } else { 88.0 }).abs() <= 0.05, "{numeric}: {text}");
+                // Text without a box or a cut is drawn by the host itself, so read the core's pieces.
+                let kept = (*p).text_fragments()[0].frame.w;
+                assert!((kept - if calls == 0 { 32.0 } else { 88.0 }).abs() <= 0.05, "{numeric}: {text}, {kept}");
             }
         }
     }

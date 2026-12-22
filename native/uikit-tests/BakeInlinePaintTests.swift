@@ -218,19 +218,29 @@ final class BakeInlinePaintTests: XCTestCase {
     try withParagraph(css, lead: "סטטוס 120 ", pill: "תווית RTL", tail: " סוף") { label in
       label.ensureInlineTextCache()
       let pieces = try XCTUnwrap(label.inlinePaint).preparedFragments
-      XCTAssertGreaterThan(pieces.count, 4)
+      var words = 0
       for piece in pieces {
         let line = try XCTUnwrap(piece.line)
+        var xs: [CGFloat] = []
+        var hasInk = false
         for run in try XCTUnwrap(CTLineGetGlyphRuns(line) as? [CTRun]) {
-          var positions = [CGPoint](repeating: .zero, count: CTRunGetGlyphCount(run))
-          CTRunGetPositions(run, CFRange(location: 0, length: positions.count), &positions)
-          // Core Text puts the space that ends a right-to-left line at a negative x, so a word
-          // drawn together with its space covers the gap before the pill.
-          for position in positions {
-            XCTAssertGreaterThanOrEqual(position.x, -0.01, "a glyph is left of its piece")
-          }
+          let all = CFRange(location: 0, length: CTRunGetGlyphCount(run))
+          var positions = [CGPoint](repeating: .zero, count: all.length)
+          var glyphs = [CGGlyph](repeating: 0, count: all.length)
+          CTRunGetPositions(run, all, &positions)
+          CTRunGetGlyphs(run, all, &glyphs)
+          let attributes = CTRunGetAttributes(run) as NSDictionary
+          let font = try XCTUnwrap(attributes[kCTFontAttributeName as String]) as! CTFont
+          hasInk = hasInk || !CTFontGetBoundingRectsForGlyphs(font, .default, glyphs, nil, glyphs.count).isEmpty
+          xs += positions.map(\.x)
         }
+        // Core Text puts the space that ends a right-to-left line at a negative x, so a word drawn
+        // together with its space covers the gap before the pill. A space alone draws nothing.
+        guard hasInk else { continue }
+        words += 1
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(xs.min()), -0.01, "a glyph is left of its piece")
       }
+      XCTAssertEqual(words, 5, "סטטוס, 120, תווית, RTL, סוף")
     }
   }
 
@@ -239,7 +249,7 @@ final class BakeInlinePaintTests: XCTestCase {
     // of 220px, so it stays only beside the first one. Chromium keeps it.
     let css = """
       .p { width: 220px; font-family: Probe; font-size: 16px; line-height: 26px; display: -webkit-box;
-           -webkit-line-clamp: 2; overflow: hidden }
+           -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }
       .pill { padding: 2px 6px; border: 2px solid blue; border-radius: 6px }
       """
     let pill = "a very long pill that wraps on to a third line of text"
