@@ -136,6 +136,10 @@ class BakeImeDeviceTest {
                 screen.openKeyboard(screen.field)
                 screen.waitFor("mode $mode: open") { screen.isOpen() && screen.root.imeBottomInsetPx > 0 }
                 note("already open mode=$mode, our field: height=${screen.read { screen.height() }} events=${screen.events}")
+                // This window does not go behind the bars, so with adjustResize the page ends at the keyboard: open, covered by nothing.
+                val height = screen.read { screen.height() }
+                if (mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE) assertEquals("the page ends at the keyboard", 0, height)
+                else assertTrue("mode $mode: covers the page", height > 0)
                 screen.back()
                 screen.waitForKeyboard(false)
                 screen.waitFor("mode $mode: closed") { !screen.isOpen() && screen.height() == 0 }
