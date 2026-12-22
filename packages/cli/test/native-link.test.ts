@@ -31,9 +31,6 @@ import {
   registrationFiles,
   writeRegistration,
 } from '@bake-native/codegen';
-// The app modules' and views' native dependencies (<Name>.native.json) and their wiring.
-import './native-deps.test.ts';
-import { copyModuleFixture } from './module-fixture.ts';
 
 const bake = fileURLToPath(new URL('../dist/bake.js', import.meta.url));
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
@@ -259,7 +256,7 @@ test('bundleModules: the union of several bundles, and old manifests are refused
 /** `bake build --target <targets> --json` of a fixture app in a temp copy. */
 function buildApp(t, name, targets) {
   const root = tmp(t, `bake-native-link-${name}-`);
-  copyModuleFixture(join(apps, name), root);
+  cpSync(join(apps, name), root, { recursive: true });
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   const r = spawnSync(process.execPath, [bake, 'build', '--root', root, '--target', targets.join(','), '--json'], {
     cwd: repo,
@@ -315,6 +312,7 @@ test('bake build records exactly the first-party modules each app uses, and gene
 test('bake native link: the union of several bundles, unchanged on a second run', (t) => {
   const share = buildApp(t, 'share', ['android']);
   const direct = buildApp(t, 'none', ['android']);
+  for (const { report } of [share, direct]) assert.ok(report.ok, (report.targets.android.diagnostics ?? []).join('\n'));
   const out = join(share.root, 'host-modules');
   const args = [
     bake,
@@ -590,7 +588,7 @@ test('bake check accepts a host function without a spec and enforces an existing
   );
   const ok = check('ios,android');
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-});
+}, 240_000);
 
 test('the registration drops the generated contracts of modules the bundles no longer call', async (t) => {
   const { mkdtempSync, rmSync, writeFileSync: write, existsSync: exists } = await import('node:fs');

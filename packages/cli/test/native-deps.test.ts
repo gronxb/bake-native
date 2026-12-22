@@ -1,10 +1,11 @@
 // Native dependencies of app modules and views (@bake-native/codegen, `<Name>.native.json`): the
 // manifest's checks (fail closed with the line and a supported alternative), merging across
 // modules, the generated units (Package.swift, build.gradle.kts, Cargo.toml), the Package.resolved
-// pin of a SwiftPM `from` and the `bake package` thirdParty check. Imported by native-link.test.ts.
+// pin of a SwiftPM `from` and the `bake package` thirdParty check.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -33,7 +34,6 @@ import {
   unpinnedPackages,
 } from '@bake-native/codegen';
 import { rangeAccepts } from '../dist/internal.js';
-import { copyModuleFixture } from './module-fixture.ts';
 
 const CHECKSUM = 'a'.repeat(64);
 
@@ -864,7 +864,7 @@ test('bake check: a packaged app needs a shared thirdParty entry for each native
 test('bake build: the fixture the PC compiles (tests/native-deps/app) links JNA as an AAR, its bindings and a crate', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-fixture-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
+  cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   const r = run(root, ['build', '--target', 'ios,android,windows']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -914,7 +914,7 @@ test(
   (t) => {
     const root = mkdtempSync(join(tmpdir(), 'bake-native-deps-hosts-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    copyModuleFixture(join(repo, 'tests/native-deps/app'), root);
+    cpSync(join(repo, 'tests/native-deps/app'), root, { recursive: true });
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     const r = run(root, ['build', '--target', hosts.join(',')]);
     assert.equal(r.status, 0, r.stdout + r.stderr);

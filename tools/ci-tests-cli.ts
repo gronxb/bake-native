@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// The CI side of tools/ci-tests.ts:
+//   node tools/ci-tests-cli.ts check                every test file has a job; the exceptions only shrink
+//   node tools/ci-tests-cli.ts run --shard 1/3      runs that part of the `unit-tests` job
+//   node tools/ci-tests-cli.ts counts --job <name>  what the job's Vitest runs did ($BAKE_TEST_COUNTS)
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import {
+  assignmentProblems,
+  assignTests,
+  EXCEPTIONS_PATH,
+  missingRuns,
+  runProblems,
+  shardFiles,
+  testFiles,
+  UNIT_JOB,
+  type Exceptions,
+  type FileResult,
+  type StageSteps,
+} from './ci-tests.ts';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const { values: o, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    base: { type: 'string', default: process.env.BAKE_CHECK_BASE || 'origin/main' },
+    job: { type: 'string' },
+    shard: { type: 'string', default: '1/1' },
+  },
+});
+
+const git = (...args: string[]): string =>
+  execFileSync('git', args, { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] });
+
+function withTempDir<T>(use: (dir: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-ci-tests-'));
+  try {
+    return use(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** The stages of tools/check.ts as they are on `platform`. */
+function stageSteps(platform: string): StageSteps {
+  return withTempDir((dir) => {
+    const file = join(dir, 'steps.json');
+    const args = ['tools/check.ts', '--full', '--platform', platform, '--print-steps', file];
+    const r = spawnSync(process.execPath, args, { cwd: repo, encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`tools/check.ts --print-steps failed:\n${r.stdout}${r.stderr}`);
+    return JSON.parse(readFileSync(file, 'utf8')) as StageSteps;
+  });
+}
+
+function assignment() {
+  const blobs = new Map<string, string>();
+  for (const line of git('ls-files', '-s', '-z').split('\0').filter(Boolean)) {
+    const [meta, file] = line.split('\t') as [string, string];
+    blobs.set(file, meta.split(' ')[1]!);
+  }
+  const rust = git('grep', '--cached', '-lE', '#\\[(tokio::)?test\\]', '--', '*.rs').split('\n').filter(Boolean);
+  const steps = { linux: stageSteps('linux'), darwin: stageSteps('darwin') };
+  const files = testFiles([...blobs.keys()], rust);
+  return { files, ...assignTests(files, blobs, (job) => steps[job.platform]) };
+}
+
+const exceptions = (): Exceptions => JSON.parse(readFileSync(join(repo, EXCEPTIONS_PATH), 'utf8')) as Exceptions;
+
+/** The list at the merge base with main; null in the change that adds the list. */
+function baseExceptions(): Exceptions | null {
+  const mergeBase = git('merge-base', 'HEAD', o.base).trim();
+  if (!git('ls-tree', '--name-only', mergeBase, EXCEPTIONS_PATH).trim()) return null;
+  return JSON.parse(git('show', `${mergeBase}:${EXCEPTIONS_PATH}`)) as Exceptions;
+}
+
+function finish(problems: readonly string[], ok: string): void {
+  for (const p of problems) console.error(`✗ ${p}`);
+  if (problems.length) process.exitCode = 1;
+  else console.log(`✓ ${ok}`);
+}
+
+function check(): void {
+  const a = assignment();
+  const list = exceptions();
+  const rows: [string, number][] = [...a.jobs].map(([job, files]) => [job, files.length]);
+  rows.push(['copies of registry tests', a.copies.length], ['no job', a.unowned.length]);
+  for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
+  const sum = rows.reduce((n, [, count]) => n + count, 0);
+  console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
+  const problems = assignmentProblems(a, list, baseExceptions());
+  if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
+  finish(problems, `every test file has a job or a reason (${list.failing.length} known failures)`);
+}
+
+interface JsonReport {
+  testResults: {
+    name: string;
+    status: string;
+    assertionResults: { ancestorTitles: string[]; title: string; status: string }[];
+  }[];
+}
+
+function readReport(file: string): FileResult[] {
+  if (!existsSync(file)) return [];
+  const report = JSON.parse(readFileSync(file, 'utf8')) as JsonReport;
+  return report.testResults.map((r) => ({
+    file: relative(repo, r.name).replaceAll('\\', '/'),
+    failed: r.status === 'failed',
+    tests: r.assertionResults.map((t) => ({
+      name: [...t.ancestorTitles, t.title].join(' > '),
+      status: t.status === 'passed' || t.status === 'failed' ? t.status : 'skipped',
+    })),
+  }));
+}
+
+function run(): void {
+  const [index, count] = o.shard.split('/').map(Number) as [number, number];
+  const selected = shardFiles(assignment().jobs.get(UNIT_JOB)!, index, count);
+  // Vitest with no names would run every file.
+  if (!selected.length) return finish(runProblems(selected, [], []), '');
+  const results = withTempDir((dir) => {
+    const report = join(dir, 'report.json');
+    const reporters = ['default', ...(process.env.GITHUB_ACTIONS ? ['github-actions'] : []), 'json'];
+    const args = [
+      join(repo, 'node_modules/vitest/vitest.mjs'),
+      'run',
+      ...selected,
+      ...reporters.map((r) => `--reporter=${r}`),
+      `--outputFile.json=${report}`,
+    ];
+    const r = spawnSync(process.execPath, args, { cwd: repo, stdio: 'inherit' });
+    if (r.error) throw r.error;
+    return readReport(report);
+  });
+  const tests = results.flatMap((r) => r.tests);
+  const of = (status: string) => tests.filter((t) => t.status === status).length;
+  console.log(
+    `${UNIT_JOB} ${o.shard}: ${results.length} files, ${tests.length} tests ` +
+      `(${of('passed')} passed, ${of('failed')} failed, ${of('skipped')} skipped)`,
+  );
+  for (const r of results)
+    for (const t of r.tests) if (t.status === 'skipped') console.log(`  skipped: ${r.file} > ${t.name}`);
+  finish(runProblems(selected, results, exceptions().failing), 'only the listed tests fail');
+}
+
+function counts(): void {
+  const owned = assignment().jobs.get(o.job ?? '');
+  if (!owned) throw new Error(`--job ${o.job}: not a job in tools/ci-tests.ts`);
+  const file = process.env.BAKE_TEST_COUNTS;
+  const lines = file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [];
+  const ran = new Map(lines.map((l) => JSON.parse(l) as { file: string; tests: number }).map((r) => [r.file, r.tests]));
+  const tests = [...ran.values()].reduce((n, t) => n + t, 0);
+  console.log(`${o.job}: owns ${owned.length} test files; Vitest ran ${ran.size} files with ${tests} tests`);
+  finish(
+    missingRuns(owned, new Set(ran.keys())).map((f) => `${f}: belongs to ${o.job}, but no Vitest run reported it`),
+    'every Vitest file of this job ran',
+  );
+}
+
+const command = { check, run, counts }[positionals[0] as 'check'];
+if (!command) throw new Error('usage: node tools/ci-tests-cli.ts check | run --shard <i>/<n> | counts --job <name>');
+command();

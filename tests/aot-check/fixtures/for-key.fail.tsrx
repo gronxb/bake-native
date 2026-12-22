@@ -2,25 +2,25 @@
 // expect: aot-for-key 10 13 16 19 22
 const ROWS = [{ id: 1, name: 'a' }, { id: 2, name: 'b' }];
 const PREFIX = 'row';
-
+import { View } from '@bake-native/octane';
 export function App() @{
   const salt = 'k';
 
-  <ul>
+  <View>
     @for (const r of ROWS) {
-      <li>{r.name}</li>
+      <View>{r.name}</View>
     }
     @for (const r of ROWS; index i; key i) {
-      <li>{r.name}</li>
+      <View>{r.name}</View>
     }
     @for (const r of ROWS; key 'row') {
-      <li>{r.name}</li>
+      <View>{r.name}</View>
     }
     @for (const r of ROWS; key PREFIX + salt) {
-      <li>{r.name}</li>
+      <View>{r.name}</View>
     }
     @for (const r of ROWS; key r.id + Math.random()) {
-      <li>{r.name}</li>
+      <View>{r.name}</View>
     }
-  </ul>
+  </View>
 }

@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'vitest';
+import {
+  assignmentProblems,
+  assignTests,
+  missingRuns,
+  runProblems,
+  shardFiles,
+  testFiles,
+  testFilters,
+  UNIT_JOB,
+  WHOLE_FILE,
+  type CiJob,
+  type Exceptions,
+  type FileResult,
+} from './ci-tests.ts';
+
+const VITEST = '/repo/node_modules/vitest/vitest.mjs';
+const vitestStep = (...args: string[]) => ({ cmd: 'node', args: [VITEST, 'run', ...args] });
+const JOBS: CiJob[] = [
+  { name: 'rules', platform: 'linux', stages: ['a'], native: [] },
+  { name: 'mac', platform: 'darwin', stages: ['b'], native: [/^native\/ios\//] },
+];
+const steps = () => ({ a: [vitestStep('tools/a.test.ts')], b: [vitestStep('tools/', '--maxWorkers=2')] });
+const assign = (files: string[], blobs: [string, string][] = []) => assignTests(files, new Map(blobs), steps, JOBS);
+const NONE: Exceptions = { failing: [], noJob: [] };
+const known = (file: string, name: string) => ({ file, test: name, reason: 'old mock', issue: 1 });
+
+describe('which files are tests', () => {
+  test('TypeScript, JavaScript, Swift, Kotlin and Rust tests are, vendored and template files are not', () => {
+    const files = [
+      'packages/x/a.test.ts',
+      'packages/x/a.test.js',
+      'packages/x/a.ts',
+      'registry/modules/m/MTest.kt',
+      'native/uikit-tests/Helper.swift',
+      'packages/cli/templates/module/__NAME__Test.kt',
+    ];
+    assert.deepEqual(testFiles(files, ['native/rust/crates/c/src/lib.rs', 'native/rust/vendor/taffy/src/a.rs']), [
+      'native/rust/crates/c/src/lib.rs',
+      'native/uikit-tests/Helper.swift',
+      'packages/x/a.test.js',
+      'packages/x/a.test.ts',
+      'registry/modules/m/MTest.kt',
+    ]);
+  });
+
+  test('a step names tests through Vitest, the oracle config or node --test', () => {
+    assert.deepEqual(testFilters(vitestStep('a.test.ts', '--maxWorkers=2')), ['a.test.ts']);
+    assert.deepEqual(testFilters(vitestStep('--config', 'vitest.oracle.config.ts')), ['.oracle.test.ts']);
+    assert.deepEqual(testFilters({ cmd: 'node', args: ['--test', 'b.test.js'] }), ['b.test.js']);
+    assert.equal(testFilters({ cmd: 'cargo', args: ['run', '-p', 'x'] }), null);
+  });
+});
+
+describe('one job per file', () => {
+  test('the first job that names a file owns it and a new file goes to the unit job', () => {
+    const { jobs, unowned } = assign([
+      'native/ios/ATests.swift',
+      'packages/new.test.ts',
+      'tools/a.test.ts',
+      'tools/b.test.ts',
+    ]);
+    assert.deepEqual(
+      [...jobs],
+      [
+        ['rules', ['tools/a.test.ts']],
+        ['mac', ['native/ios/ATests.swift', 'tools/b.test.ts']],
+        [UNIT_JOB, ['packages/new.test.ts']],
+      ],
+    );
+    assert.deepEqual(unowned, []);
+  });
+
+  test('a native or plain JavaScript test that no job builds or names has no job', () => {
+    assert.deepEqual(assign(['packages/x.test.js', 'other/ATest.kt']).unowned, [
+      'packages/x.test.js',
+      'other/ATest.kt',
+    ]);
+  });
+
+  test('only an identical copy of a registry test counts as a copy', () => {
+    const { copies, unowned } = assign(
+      ['registry/modules/m/MTest.kt', 'app/m/MTest.kt', 'app/changed/MTest.kt'],
+      [
+        ['registry/modules/m/MTest.kt', '1'],
+        ['app/m/MTest.kt', '1'],
+        ['app/changed/MTest.kt', '2'],
+      ],
+    );
+    assert.deepEqual(copies, ['app/m/MTest.kt']);
+    assert.deepEqual(unowned, ['registry/modules/m/MTest.kt', 'app/changed/MTest.kt']);
+  });
+
+  test('a stage that check.ts does not have is an error', () => {
+    assert.throws(() => assignTests([], new Map(), () => ({ a: [] }), JOBS), /no stage b/);
+  });
+});
+
+describe('the exceptions list', () => {
+  const entry = { file: 'other/ATest.kt', reason: 'needs a device', issue: 1 };
+  const listed: Exceptions = { failing: [], noJob: [entry] };
+
+  test('a file without a job needs an entry', () => {
+    const a = assign(['other/ATest.kt']);
+    assert.match(assignmentProblems(a, NONE, null).join(), /ATest\.kt: no CI job runs this test file/);
+    assert.deepEqual(assignmentProblems(a, listed, null), []);
+  });
+
+  test('may only shrink', () => {
+    const a = assign(['other/ATest.kt', 'packages/x.test.ts']);
+    assert.match(assignmentProblems(a, listed, NONE).join(), /"noJob" may only shrink/);
+    assert.deepEqual(assignmentProblems(a, listed, listed), []);
+    const more = { ...listed, failing: [known('packages/x.test.ts', 'new')] };
+    assert.match(assignmentProblems(a, more, listed).join(), /"failing" may only shrink/);
+  });
+
+  test('old, repeated and unexplained entries are errors', () => {
+    assert.match(assignmentProblems(assign([]), listed, null).join(), /a job runs it or the file is gone/);
+    const gone = { failing: [known('packages/gone.test.ts', 'x')], noJob: [] };
+    assert.match(assignmentProblems(assign([]), gone, null).join(), /does not run this file/);
+    const a = assign(['other/ATest.kt']);
+    assert.match(assignmentProblems(a, { failing: [], noJob: [entry, entry] }, null).join(), /listed twice/);
+    assert.match(
+      assignmentProblems(a, { failing: [], noJob: [{ ...entry, reason: '' }] }, null).join(),
+      /needs a reason/,
+    );
+  });
+});
+
+describe('a run', () => {
+  const F = 'packages/x.test.ts';
+  const result = (status: 'passed' | 'failed' | 'skipped', failed = status === 'failed'): FileResult[] => [
+    { file: F, failed, tests: [{ name: 's > t', status }] },
+  ];
+
+  test('passes when only listed tests fail', () => {
+    assert.deepEqual(runProblems([F], result('passed'), []), []);
+    assert.deepEqual(runProblems([F], result('failed'), [known(F, 's > t')]), []);
+  });
+
+  test('fails on an unlisted failure, in a test or in the file', () => {
+    assert.match(runProblems([F], result('failed'), []).join(), /s > t: failed/);
+    assert.match(runProblems([F], [{ file: F, failed: true, tests: [] }], []).join(), /\(file\): failed/);
+    assert.deepEqual(runProblems([F], [{ file: F, failed: true, tests: [] }], [known(F, WHOLE_FILE)]), []);
+  });
+
+  test('fails when a listed test passes, is skipped or is gone', () => {
+    assert.match(runProblems([F], result('passed'), [known(F, 's > t')]).join(), /passes now/);
+    assert.match(runProblems([F], result('passed'), [known(F, WHOLE_FILE)]).join(), /passes now/);
+    assert.match(runProblems([F], result('skipped'), [known(F, 's > t')]).join(), /was skipped/);
+    assert.match(runProblems([F], result('passed'), [known(F, 'old name')]).join(), /does not exist/);
+  });
+
+  test('fails when it has no files or Vitest ran other files than the selected ones', () => {
+    assert.match(runProblems([], [], []).join(), /selected no test files/);
+    assert.match(runProblems([F], [], []).join(), /did not run it/);
+    assert.match(runProblems(['packages/y.test.ts'], result('passed'), []).join(), /belongs to another job or shard/);
+  });
+
+  test('a job must report each Vitest file it owns', () => {
+    assert.deepEqual(missingRuns([F, 'a.test.js', 'ATest.kt'], new Set()), [F]);
+    assert.deepEqual(missingRuns([F], new Set([F])), []);
+  });
+
+  test('shards hold every file once', () => {
+    const files = ['a', 'b', 'c', 'd', 'e'];
+    assert.deepEqual([1, 2, 3].flatMap((i) => shardFiles(files, i, 3)).sort(), files);
+    assert.throws(() => shardFiles(files, 0, 3));
+    assert.throws(() => shardFiles(files, 4, 3));
+  });
+});

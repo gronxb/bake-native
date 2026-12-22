@@ -26,6 +26,7 @@ export const GATED_JOBS: Readonly<Record<string, { readonly planOutput?: string 
   'catalog-bundles': { planOutput: 'catalog_bundles' },
   android: {},
   'web-and-docs': {},
+  'unit-tests': {},
   plan: {},
   hermes: { planOutput: 'hermes' },
   'signal-engine-and-rust': { planOutput: 'signal_engine_and_rust' },
