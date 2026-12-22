@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { aggregateBallTrials, type BallTrial, everyOrNone } from './trials.ts';
+import { aggregateBallTrials, type BallTrial, everyOrNone, median } from './trials.ts';
 
 const trial: BallTrial = {
   id: 'arm',
@@ -46,4 +46,8 @@ test('the majority verdict stays when the medians pass', () => {
   const failed = { ...trial, sustained: false };
   expect(aggregate(failed, trial, failed).sustained).toBe(false);
   expect(aggregate(trial, failed, trial).sustained).toBe(true);
+});
+test('no values have no median', () => {
+  expect(median([3, 1, 2])).toBe(2);
+  expect(() => median([])).toThrow('median of no values');
 });

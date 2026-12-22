@@ -41,7 +41,6 @@ internal fun BakeNativeRootView.layoutDumpJsonImpl(): String {
                 ?: if (textPtr != 0L && textPtr != ptr) jniViewForNode(h, textPtr) as? BakeText else null
             DumpNodeViewMetrics(
                 onScreen = v.visibility == View.VISIBLE && v.width > 0 && v.height > 0,
-                dumpLineCount = tv?.dumpLineCount(),
                 dumpFontFamily = tv?.dumpFontFamily(),
             )
         }

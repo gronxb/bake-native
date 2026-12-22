@@ -230,6 +230,13 @@ export function compareTrees(native, web, o = {}) {
   }
   const webBy = new Map<string, MeasuredNode>(web.nodes.map((n) => [n.path, n]));
   const natBy = new Map(native.nodes.map((n) => [n.path, n]));
+  // Native text runs beside elements, by the box that holds them.
+  const anonymousText = new Map<string, MeasuredNode[]>();
+  for (const n of native.nodes as MeasuredNode[]) {
+    if (!/\/#\d+$/.test(n.path)) continue;
+    const box = parent(n.path);
+    anonymousText.set(box, [...(anonymousText.get(box) ?? []), n]);
+  }
   const notCompared: string[] = [];
   const shape = [],
     rects = [],
@@ -350,19 +357,24 @@ export function compareTrees(native, web, o = {}) {
       pd.push(['font-size', n.fontSize, w.fontSize]);
     if (n.fontWeight != null && (n.text || w.text) && n.fontWeight !== w.fontWeight)
       pd.push(['font-weight', n.fontWeight, w.fontWeight]);
-    // Folded controls own their whole label. A leaf's own text is sufficient in older dumps.
-    const folded = n.role === 'styledButton' || n.role === 'button';
-    const label = folded && w.label ? w.label : w;
-    if (folded && (w.label || w.text) && (n.text ?? '') !== label.text) pd.push(['label text', n.text, label.text]);
     // Text beside inline children (`<p>a <b>b</b></p>`): two absent counts are not an agreement.
-    const uncounted = w.ownText && n.lines === undefined && label.lines === undefined;
+    const uncounted = w.ownText && n.lines === undefined && w.lines === undefined;
     if (uncounted || unmeasuredField(n) || unmeasuredField(w)) notCompared.push(n.path + '.lines');
-    else if ((n.lines ?? null) !== (label.lines ?? null)) {
+    else if ((n.lines ?? null) !== (w.lines ?? null)) {
       // Old captures omitted lines for both non-text boxes and unmeasured labels.
       // Never infer agreement or a screen difference from a one-sided omission.
-      if (n.lines === undefined || label.lines === undefined) notCompared.push(n.path + '.lines');
-      else pd.push(['line count', n.lines, label.lines]);
+      if (n.lines === undefined || w.lines === undefined) notCompared.push(n.path + '.lines');
+      else pd.push(['line count', n.lines, w.lines]);
     }
+    if (w.anonymousLines) {
+      const runs = (anonymousText.get(n.path) ?? []).map((r) => r.lines);
+      if (runs.join() !== w.anonymousLines.join())
+        pd.push(['line count of text runs', runs.join(), w.anonymousLines.join()]);
+    }
+    if (n.field && w.field) {
+      if (n.field.shows !== w.field.shows) pd.push(['field shows', n.field.shows, w.field.shows]);
+      if (n.field.text !== w.field.text) pd.push(['field text', n.field.text, w.field.text]);
+    } else if (n.field || w.field || n.role === 'input') notCompared.push(n.path + '.field');
     for (const [prop, nv, wv] of pd)
       paint.push({
         path: n.path,

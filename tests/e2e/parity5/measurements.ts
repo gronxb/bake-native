@@ -1,6 +1,11 @@
 // The capture contract is checked before filtering by visibility, element role or path.
 export const requiredFields = ['rect', 'fontSize', 'fontWeight', 'color', 'background', 'lines'] as const;
 type NodeFields = Record<string, unknown>;
+/** What a text field shows: its value, else its placeholder. */
+export interface FieldText {
+  shows: 'value' | 'placeholder' | 'none';
+  text: string;
+}
 export interface MeasuredNode {
   path: string;
   tag: string;
@@ -14,7 +19,11 @@ export interface MeasuredNode {
   fontWeight: number;
   lineHeight?: string;
   lines?: number | null;
-  label?: { text: string; lines: number | null };
+  /** Lines of each text run beside flex items or blocks (native: the `#k` children). */
+  anonymousLines?: number[];
+  /** An inline box that a clamp left on no line: it has text and `lines` is null. */
+  noLine?: boolean;
+  field?: FieldText;
   fonts?: string[];
 }
 
@@ -51,22 +60,37 @@ export function validateGeometry(tree: { nodes: NodeFields[]; scroll?: unknown; 
 }
 
 const FORM_FIELDS = new Set(['textarea', 'input', 'bake-textinput']);
-/** A form field whose drawn lines the capture could not count. A DOM range does not see the text a
- *  field draws, so its 0 was never a measurement either. */
-export function unmeasuredField(n: { tag?: unknown; text?: unknown; lines?: unknown }) {
-  return FORM_FIELDS.has(String(n.tag)) && !!n.text && (n.lines === null || n.lines === 0);
+/** A form field of an old capture, which could not count its lines. A DOM range does not see the text
+ *  a field draws, so its 0 was never a measurement either. */
+export function unmeasuredField(n: { tag?: unknown; text?: unknown; lines?: unknown; field?: unknown }) {
+  return FORM_FIELDS.has(String(n.tag)) && !n.field && !!n.text && (n.lines === null || n.lines === 0);
 }
+
+/** 0 lines is right only for a box that cannot show half a line: a hidden element (0 x 0) or
+ *  `.sr-only` (1 x 1, clipped). Anywhere else the text is there and was not counted. */
+function showsNoLine(n: NodeFields) {
+  const [, , width, height] = n.rect as number[];
+  return Math.min(width, height) < Number(n.fontSize) / 2;
+}
+
+const isCount = (v: unknown) => Number.isInteger(v) && Number(v) >= 0;
 
 export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
   validateGeometry(tree, side);
   for (const n of tree.nodes) {
     const label = side + ' ' + n.path + '.';
     if (typeof n.path !== 'string' || !n.path) invalid(label + 'path');
-    if (n.label !== undefined) {
-      const value = n.label as NodeFields;
-      if (typeof value?.text !== 'string') invalid(label + 'label.text');
-      if (value.text === '' ? value.lines !== null : !Number.isInteger(value.lines) || Number(value.lines) < 0)
-        invalid(label + 'label.lines');
+    // The core says why it could not count. It never leaves the count out silently.
+    if (n.linesError !== undefined) invalid(label + 'lines (' + n.linesError + ')');
+    const runs = n.anonymousLines;
+    if (runs !== undefined && !(Array.isArray(runs) && runs.length > 0 && runs.every((v) => isCount(v) && v > 0)))
+      invalid(label + 'anonymousLines');
+    const field = n.field as NodeFields | undefined;
+    if (field !== undefined) {
+      if (typeof field?.text !== 'string') invalid(label + 'field.text');
+      if (!['value', 'placeholder', 'none'].includes(String(field.shows))) invalid(label + 'field.shows');
+      if ((field.shows === 'none') !== (field.text === '')) invalid(label + 'field.shows');
+      if (field.text ? !(isCount(n.lines) && Number(n.lines) > 0) : n.lines !== null) invalid(label + 'lines');
     }
     for (const key of requiredFields) {
       const v = n[key];
@@ -78,11 +102,14 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
           color(v, label + key);
           break;
         case 'lines':
-          // `null` says "does not apply": only a node without text of its own may say it. A folded
-          // control counts in its label, and a form field is "not compared" (see below).
-          if (v === null && ((!n.text && !n.ownText) || n.label !== undefined || unmeasuredField(n))) break;
+          // `null` says "does not apply": a node without text of its own, text in anonymous boxes, or
+          // an inline box on no line. An old form field is "not compared" (see above).
+          if (v === null && ((!n.text && !n.ownText) || runs || n.noLine === true || field || unmeasuredField(n)))
+            break;
           if (v === undefined && !n.text) break;
-          if (!Number.isInteger(v) || Number(v) < 0) invalid(label + key);
+          if (!isCount(v)) invalid(label + key);
+          if (v === 0 && n.text && !unmeasuredField(n) && !showsNoLine(n))
+            invalid(label + key + ' (0 with visible text)');
           break;
         default:
           if (!Number.isFinite(v)) invalid(label + key);
@@ -95,22 +122,6 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
       colors.forEach((c, i) => color(c, label + key + '[' + i + ']'));
     }
   }
-}
-
-// Native fragments share a line iff they belong to the same line box. DOM Range
-// exposes only rectangles. Group text fragments (never icons) when their vertical
-// overlap exceeds half the smaller height. Use the tallest run as the line's
-// representative so a superscript cannot bridge two lines. Ignore reading order.
-type Band = readonly [number, number];
-export function labelLineCount(fragments: readonly Band[]) {
-  const height = ([top, bottom]: Band) => finite(bottom - top, 'label fragment height');
-  const lines: Band[] = [];
-  for (const band of fragments) if (!(height(band) > 0)) invalid('label fragment height');
-  for (const band of [...fragments].sort((a, b) => height(b) - height(a))) {
-    if (!lines.some((line) => Math.min(line[1], band[1]) - Math.max(line[0], band[0]) > height(band) / 2))
-      lines.push(band);
-  }
-  return lines.length;
 }
 
 // Coverage is independent of the verdict. A missing measurement cannot erase a known difference.

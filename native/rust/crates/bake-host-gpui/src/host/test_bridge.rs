@@ -163,37 +163,16 @@ impl BakeDesktopHost {
         if let Some(nodes) = val.get_mut("nodes").and_then(|v| v.as_array_mut()) {
             for n in nodes.iter_mut() {
                 if let Some(obj) = n.as_object_mut() {
-                    let (is_text_role, is_btn, has_text) = {
+                    let (is_text_role, has_text) = {
                         let role = obj.get("role").and_then(|v| v.as_str()).unwrap_or("");
                         let txt = obj.get("text").and_then(|v| v.as_str()).unwrap_or("");
                         (
-                            matches!(role, "text" | "styledButton" | "button"),
-                            matches!(role, "styledButton" | "button"),
+                            role == "text",
                             !txt.is_empty(),
                         )
                     };
                     if has_text && is_text_role {
                         obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
-                        let fs = obj.get("fontSize").and_then(|v| v.as_f64()).unwrap_or(16.0) as f32;
-                        let lh = obj
-                            .get("lineHeight")
-                            .and_then(|v| v.as_str())
-                            .and_then(|s| s.strip_suffix("px"))
-                            .and_then(|s| s.parse::<f32>().ok())
-                            .unwrap_or((fs * 1.2).max(1.0));
-                        let h = obj
-                            .get("rect")
-                            .and_then(|v| v.as_array())
-                            .and_then(|a| a.get(3))
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(lh as f64) as f32;
-                        let est_lines = if is_btn {
-                            1
-                        } else {
-                            (h / lh.max(1.0)).round().max(1.0) as u32
-                        };
-                        obj.entry("lines")
-                            .or_insert_with(|| serde_json::Value::from(est_lines));
                     }
                     obj.remove("node_ptr");
                     obj.remove("text_node_ptr");

@@ -5,12 +5,8 @@ import org.json.JSONObject
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal fun resolveDumpLineCount(coreLines: Int, viewLines: Int): Int =
-    if (coreLines == 0) 0 else viewLines
-
 internal data class DumpNodeViewMetrics(
     val onScreen: Boolean,
-    val dumpLineCount: Int? = null,
     val dumpFontFamily: String? = null,
 )
 
@@ -26,11 +22,9 @@ internal fun enrichLayoutDumpJson(
         val textPtr = n.optLong("text_node_ptr", ptr)
         val metrics = if (ptr != 0L) lookupMetrics(ptr, textPtr) else null
         if (metrics != null) {
+            // `lines` stays the core's, `null` included: a view never counts lines itself.
             // Keep core's CSS rect. Android view bounds have already been snapped for paint.
             n.put("onScreen", metrics.onScreen)
-            if (metrics.dumpLineCount != null) {
-                n.put("lines", resolveDumpLineCount(n.optInt("lines", -1), metrics.dumpLineCount))
-            }
             if (metrics.dumpFontFamily != null) {
                 n.put("font", metrics.dumpFontFamily)
             }

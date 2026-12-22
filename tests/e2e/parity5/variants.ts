@@ -124,6 +124,29 @@ const RTL_ROOT_CSS = `${RTL_FONT_CSS}html { direction: rtl; }
 
 const GEIST_FILE = '../../../packages/core/fonts/Geist-Variable.ttf';
 
+// One long line: it wraps in the widest window too.
+const EDITOR_CONTENT = [
+  "import { useState } from 'react';",
+  '',
+  `// ${'The relay keeps one session for each paired device and sends every message through it in order. '.repeat(4).trim()}`,
+  "export type RelayScreen = 'pair' | 'chat';",
+  'export default function App() {',
+  "  const [screen, setScreen] = useState('pair');",
+  '  return renderScreen(screen, setScreen);',
+  '}',
+].join('\n');
+const EDITOR_FILE = {
+  binary: false,
+  content: EDITOR_CONTENT,
+  directory: 'src',
+  language: 'tsx',
+  name: 'App.tsx',
+  path: 'src/App.tsx',
+  size: EDITOR_CONTENT.length,
+  truncated: false,
+  workspacePath: '/workspace/codex-relay',
+};
+
 /** name → example dir + patches. `platformUI`: parts drawn by the platform, not by CSS.
  *  `files`: extra sources (variant path → path under tests/e2e/parity5). */
 export const VARIANTS = {
@@ -526,7 +549,20 @@ export const VARIANTS = {
       {
         file: 'src/lib/app-router.tsx',
         find: 'initialRoute = { pathname: "/", params: {} },',
-        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: {} },',
+        replace: 'initialRoute = { pathname: "/workspace-file-editor", params: { path: "src/App.tsx" } },',
+      },
+      // The file comes from a server the parity run does not have.
+      {
+        file: 'src/app/workspace-file-editor.tsx',
+        find: '    staleTime: 10_000,',
+        replace: `    initialData: ${JSON.stringify(EDITOR_FILE)},\n    staleTime: Infinity,`,
+      },
+      // The desktop editor on every target: a text field instead of a web page in a WebView, whose
+      // pixels are not compared.
+      {
+        file: 'src/components/chat/workspace-preview/WorkspaceCodeWebView.tsx',
+        find: 'if (import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows") {',
+        replace: 'if (true) {',
       },
     ],
   },

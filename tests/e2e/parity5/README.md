@@ -123,6 +123,13 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   under "platform controls"; any other amount is a difference
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
+- text fields: what the field shows (its value, else its placeholder) and its lines
+
+A line count is the number of lines the Rust core laid out. Hosts pass it on and never count
+themselves, so a host that breaks a line elsewhere shows up in the pixels, not here. An inline
+box counts the lines on which it has at least one fragment. `null` means that no count applies; a
+failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
+fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.
 
 ### Matching host elements
 
@@ -986,7 +993,7 @@ instance ran (4 s per `wm` command after a few hours, 17 s per `screencap`).
   context, every `<bundle>/fonts/*.ttf` registered as "Bake Parity Sans" for the process
   (`BakeText.registerFont`), hydration held (`BakeNativeView.hydration = NEVER`, then `hydrate()`).
 - Dump: the core's `inspect {"query":"layout"}` joined by host id with where each `NodeView` is
-  on screen (`BakeNativeView.documentRect`), the line count of the text as the host lays it out and
+  on screen (`BakeNativeView.documentRect`), and
   the font files its glyphs resolved to (`textInfo`: `TextRunShaper`, a registered font by its
   family name).
 - Pixels: `adb exec-out screencap`, cropped to the page (`page` in the dump: the view below the

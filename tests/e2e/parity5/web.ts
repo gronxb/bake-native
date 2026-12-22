@@ -4,6 +4,7 @@
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { countLines } from './text-lines.ts';
 
 export const CHROMIUM_ARGS = [
   '--force-color-profile=srgb', // the native captures are sRGB
@@ -84,16 +85,104 @@ export const MEASURE = () => {
     const [r, g, b, a = '1'] = m[1].split(/[ ,/]+/).filter(Boolean);
     return '#' + h(+r) + h(+g) + h(+b) + h(+a * 255);
   };
-  const lines = (el) => {
+  // The text of a paragraph as vertical bands, one per fragment. `countLines` (text-lines.ts)
+  // turns them into lines, so the page holds no line rule of its own.
+  const REPLACED = /^(IMG|SVG|VIDEO|CANVAS|IFRAME|INPUT|TEXTAREA|SELECT|OBJECT|EMBED)$/i;
+  const rectsOf = (node) => {
     const r = document.createRange();
-    r.selectNodeContents(el);
-    const tops = new Set();
-    // Lines a clipping box hides (after a -webkit-line-clamp) are not drawn.
-    const box = el.getBoundingClientRect();
-    const clips = getComputedStyle(el).overflowY !== 'visible';
-    for (const q of r.getClientRects())
-      if (q.width > 0 && q.height > 0 && !(clips && (q.top + q.bottom) / 2 >= box.bottom)) tops.add(Math.round(q.top));
-    return tops.size;
+    r.selectNodeContents(node);
+    return [...r.getClientRects()];
+  };
+  const inFlow = (st) => st.display !== 'none' && !/^(absolute|fixed)$/.test(st.position) && st.float === 'none';
+  /** `nodes`: child nodes of one inline formatting context. A line without glyphs (a blank line) has
+   *  a zero-width break. An inline-block or an image is on its line as a whole. */
+  const bandsOf = (nodes) => {
+    const bands = [];
+    const add = (q, blank = false) => {
+      if (q.height > 0 && (blank || q.width > 0)) bands.push([q.top, q.bottom]);
+    };
+    for (const k of nodes) {
+      if (k.nodeType === 3) {
+        const preserved = /^(pre|pre-wrap|pre-line|break-spaces)$/.test(getComputedStyle(k.parentElement).whiteSpace);
+        for (const q of rectsOf(k)) add(q, preserved);
+      } else if (k.nodeType === 1) {
+        const st = getComputedStyle(k);
+        if (!inFlow(st)) continue;
+        if (k.tagName === 'BR') for (const q of k.getClientRects()) add(q, true);
+        else if (st.display === 'contents' || (st.display === 'inline' && !REPLACED.test(k.tagName)))
+          bands.push(...bandsOf(k.childNodes));
+        else if (/^inline/.test(st.display)) add(k.getBoundingClientRect());
+      }
+    }
+    return bands;
+  };
+  /** The bands of the lines a clipping block (a -webkit-line-clamp, .sr-only) leaves visible. */
+  const drawn = (el, nodes) => {
+    let block = el;
+    while (block.parentElement && getComputedStyle(block).display === 'inline') block = block.parentElement;
+    const { bottom } = block.getBoundingClientRect();
+    const clips = getComputedStyle(block).overflowY !== 'visible';
+    return bandsOf(nodes).filter(([t, b]) => !(clips && (t + b) / 2 >= bottom));
+  };
+  /** Text beside flex or grid items or beside blocks is not in a paragraph of `el`: each run is an
+   *  anonymous box with lines of its own (native: the `#k` children). */
+  const anonymousRuns = (el, st) => {
+    const split = (k) => {
+      const ks = getComputedStyle(k);
+      return inFlow(ks) && !/^(inline|contents)/.test(ks.display);
+    };
+    if (!/flex|grid/.test(st.display) && ![...el.children].some(split)) return null;
+    const runs = [];
+    let run = [];
+    const end = () => {
+      if (run.some((k) => k.textContent.trim())) runs.push(run);
+      run = [];
+    };
+    for (const k of el.childNodes) {
+      if (k.nodeType === 3) run.push(k);
+      else if (k.nodeType === 1) end();
+    }
+    end();
+    return runs;
+  };
+  // What a text field shows. Its text is in no DOM range, so a textarea is laid out again in a box
+  // of the same width with the same text style, outside the page's stylesheets.
+  const FIELD_TYPES = /^(text|search|email|password|tel|url|number)$/;
+  const TEXT_STYLE = [
+    ...['font-family', 'font-size', 'font-weight', 'font-style', 'font-stretch', 'font-variant', 'font-kerning'],
+    ...['font-feature-settings', 'font-variation-settings', 'font-optical-sizing', 'font-synthesis', 'line-height'],
+    ...['letter-spacing', 'word-spacing', 'text-transform', 'text-indent', 'text-rendering', 'text-align'],
+    ...['white-space', 'word-break', 'overflow-wrap', 'line-break', 'hyphens', 'tab-size', 'direction', 'unicode-bidi'],
+  ];
+  const fieldOf = (el) => {
+    const multiline = el.tagName === 'TEXTAREA';
+    if (!multiline && !(el.tagName === 'INPUT' && FIELD_TYPES.test(el.type))) return null;
+    const text = el.value || el.placeholder || '';
+    const shows = el.value ? 'value' : text ? 'placeholder' : 'none';
+    if (!text || !multiline) return { shows, text, bands: text ? [[0, 1]] : null };
+    const st = getComputedStyle(el, shows === 'placeholder' ? '::placeholder' : undefined);
+    const own = getComputedStyle(el);
+    const host = document.createElement('div');
+    host.style.cssText = 'all: initial; position: fixed; top: 0; left: 0; visibility: hidden;';
+    const box = document.createElement('div');
+    for (const p of TEXT_STYLE) box.style.setProperty(p, st.getPropertyValue(p));
+    // clientWidth leaves out a scrollbar that takes room, as the field's own lines do.
+    box.style.width = el.clientWidth - parseFloat(own.paddingLeft) - parseFloat(own.paddingRight) + 'px';
+    // A field shows the empty line after a final line break; a box needs something on it.
+    box.textContent = /\n$/.test(text) ? text + '\u200b' : text;
+    host.attachShadow({ mode: 'open' }).append(box);
+    document.documentElement.append(host);
+    try {
+      return {
+        shows,
+        text,
+        bands: rectsOf(box)
+          .filter((q) => q.height > 0)
+          .map((q) => [q.top, q.bottom]),
+      };
+    } finally {
+      host.remove();
+    }
   };
   const out = [];
   // Translucent boxes the top layer puts over an element: the ::backdrop of every open popover
@@ -179,7 +268,12 @@ export const MEASURE = () => {
         display: cs.display,
         smoothing: cs.getPropertyValue('-webkit-font-smoothing') || 'auto',
       };
-      if (text) n.lines = lines(c);
+      const field = fieldOf(c);
+      if (field) {
+        n.field = { shows: field.shows, text: field.text };
+        n.bands = field.bands;
+      } else if (text) n.bands = drawn(c, c.childNodes);
+      else n.bands = null;
       // Glyphs in colours other than the element's: generated text (`::before` / `::after` with a
       // `color` of its own) and text shadows. compare.ts judges each glyph pixel by the colour
       // that explains Chromium's pixel there.
@@ -223,8 +317,15 @@ export const MEASURE = () => {
           .map((k) => k.textContent)
           .join('')
           .trim();
-        if (own) n.ownText = own;
+        if (own) {
+          n.ownText = own;
+          const runs = anonymousRuns(c, cs);
+          if (runs) n.anonymousBands = runs.map((run) => drawn(c, run));
+          else n.bands = drawn(c, c.childNodes);
+        }
       }
+      // A clamp can leave an inline box on no line at all: it has text and no line count.
+      if (shown && cs.display === 'inline' && n.bands?.length === 0) n.noLine = true;
       // `occluders`: boxes painted over this text node's visible part (a fixed footer over a row
       // that scrolled under it). Sampled with hit testing on a grid over the node's box in the
       // viewport: where the topmost element is not this node, one of its ancestors or one of its
@@ -536,6 +637,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
       prev = await settle();
     }
     const m = JSON.parse(prev);
+    countLines(m.nodes);
     if (errors.length) throw new Error('page errors:\n' + errors.join('\n'));
     // Which face Chromium really used for each text element (CDP platform fonts): a fallback
     // invalidates the comparison.
@@ -591,11 +693,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     const cdpRootCount = walkCdp(rootEl.children ?? [], '', 0);
     if (bodyEl) {
       const portalNodes = (bodyEl.children ?? []).filter(
-        (c) =>
-          c.nodeType === 1 &&
-          c !== rootEl &&
-          !SKIP.has(c.nodeName) &&
-          !hasCdpAttr(c, 'data-radix-focus-guard'),
+        (c) => c.nodeType === 1 && c !== rootEl && !SKIP.has(c.nodeName) && !hasCdpAttr(c, 'data-radix-focus-guard'),
       );
       walkCdp(portalNodes, '', cdpRootCount);
     }

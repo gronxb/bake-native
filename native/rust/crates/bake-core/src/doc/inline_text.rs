@@ -78,6 +78,23 @@ impl Node {
 }
 
 impl ParagraphState {
+    /// The lines the paragraph was broken into, after its line clamp, down to `bottom` (from the
+    /// content box top). `None` before its first layout.
+    pub(super) fn line_count(&self, bottom: f64) -> Option<usize> {
+        self.width.is_some().then(|| self.layout.lines.iter().filter(|l| l.top + l.height / 2. < bottom).count())
+    }
+
+    /// Number of lines on which `child`'s inline box has at least one fragment after line breaking
+    /// and clamping. Several fragments on one line count once. `Some(0)`: the paragraph knows the
+    /// box and it is on no line. `None`: not a box of this paragraph.
+    pub(super) fn child_line_count(&self, child: *const Node, bottom: f64) -> Option<usize> {
+        let index = self.boxes.iter().position(|&(n, _)| std::ptr::eq(n, child))?;
+        let on = |i: usize, l: &bake_text::inline::InlineLine| {
+            l.top + l.height / 2. < bottom && self.layout.boxes.iter().any(|b| b.inline_box == index && b.line == i)
+        };
+        Some(self.layout.lines.iter().enumerate().filter(|&(i, l)| on(i, l)).count())
+    }
+
     pub(super) unsafe fn resolved_runs(&self) -> Vec<ResolvedTextRun> {
         self.runs
             .iter()
