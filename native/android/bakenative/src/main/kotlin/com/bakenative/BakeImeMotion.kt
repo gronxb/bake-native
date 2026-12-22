@@ -8,6 +8,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+/** Test build only, for tools/android-ime-probe/film.sh: the same clock as the probe keyboard's lines. */
+internal fun logImeTime(what: String) {
+    android.util.Log.i("ImeTimes", "$what ${System.nanoTime() / 1000}")
+}
+
 /** Where the keyboard is said to be on its way to another height. A new aim starts from there, so nothing jumps. */
 internal class ImeGlide {
     var overlapPx = 0
@@ -52,6 +57,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     private val glide = ImeGlide()
     private val animator = ValueAnimator.ofFloat(0f, 1f).setDuration(DURATION_MS)
     private var open = false
+    private var hasMoved = false
 
     var isRunning = false
         private set
@@ -67,6 +73,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         glide.aim(targetPx, open)
         report(if (open) "willShow" else "willHide", DURATION_MS)
         isRunning = true
+        hasMoved = false
         animator.interpolator = if (open) SHOW else HIDE
         animator.start()
     }
@@ -90,6 +97,8 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         val fraction = animation.animatedFraction
         // The animator's first call comes from start().
         if (!isRunning || fraction == 0f) return
+        if (!hasMoved) logImeTime("moved")
+        hasMoved = true
         glide.at(fraction)
         report("move", DURATION_MS)
     }

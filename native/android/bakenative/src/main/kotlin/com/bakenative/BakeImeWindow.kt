@@ -54,6 +54,7 @@ internal class BakeImeWindow private constructor(private val decor: View) :
 
     /** The extra window was told something. */
     override fun onGlobalLayout() {
+        logImeTime("told")
         // An event can take a root out of the window.
         for (i in watchers.indices.reversed()) watchers.getOrNull(i)?.onGlobalLayout()
         refresh()
