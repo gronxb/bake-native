@@ -154,6 +154,29 @@ impl BakeDesktopHost {
         self.doc.hit_test(x, y)
     }
 
+    /// Walks the real paint/stacking-order hit-test target at window coordinates `(vx, vy)`
+    /// (with the page starting `page_top` below the window top) up through its ancestors,
+    /// returning accessibility `node_key`s from deepest hit to root. When a separate modal layer
+    /// is active (`separate_modal_layer()`), overlays are laid out in full-window coordinates
+    /// from `y = 0`; otherwise page content starts at `y = page_top`.
+    pub(crate) fn hit_test_a11y_keys_in_window(&self, vx: f32, vy: f32, page_top: f32) -> Vec<u64> {
+        let hit_y = if self.separate_modal_layer() {
+            vy
+        } else {
+            if vy < page_top {
+                return Vec::new();
+            }
+            vy - page_top
+        };
+        let mut keys = Vec::new();
+        let mut cur = unsafe { self.hit_test_desktop(vx, hit_y) };
+        while !cur.is_null() {
+            keys.push(crate::a11y::node_key_of(cur as usize));
+            cur = unsafe { (*cur).parent };
+        }
+        keys
+    }
+
     unsafe fn is_point_inside_top_layer_frame(node: *const Node, x: f32, y: f32) -> bool {
         if node.is_null() || (*node).removed {
             return false;

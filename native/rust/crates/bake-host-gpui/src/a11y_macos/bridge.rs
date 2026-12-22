@@ -14,11 +14,11 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use super::cache::AxElementCache;
 use super::mapping::point_in_frame;
 use super::objc_ffi::{
-    AxElementData, NSPoint, ViewA11yState, class_addMethod, ns_string,
+    AxElementData, NSPoint, ViewA11yState, class_addMethod, host_hit_test_keys, ns_string,
     object_getClass, register_main_thread_host, registry, screen_point_to_view_top_left,
     sync_view_state, unregister_main_thread_host,
 };
-use crate::a11y::{A11yAnnouncement, DesktopA11yNode};
+use crate::a11y::{A11yAnnouncement, DesktopA11yNode, is_chrome_part_key};
 use crate::host::{BakeDesktopHost, DesktopHostHandle};
 
 extern "C" fn view_is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
@@ -64,36 +64,81 @@ extern "C" fn view_ax_focused_element(this: &Object, _sel: Sel) -> *mut Object {
     }
 }
 
-extern "C" fn view_ax_hit_test(this: &Object, _sel: Sel, pt: NSPoint) -> *mut Object {
-    unsafe {
-        let key = this as *const Object as usize;
-        let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
-        // The elements answer for themselves once the view's lock is let go: they take it too.
-        let roots = state.and_then(|state| {
-            let mut st = state.lock().ok()?;
+unsafe fn resolve_view_ax_hit(
+    view_ptr: *mut Object,
+    pt: NSPoint,
+    vx: f32,
+    vy: f32,
+    state: &Arc<Mutex<ViewA11yState>>,
+) -> *mut Object {
+    let key = view_ptr as usize;
+    // The elements answer for themselves once the view's lock is let go: they take it too.
+    let (content_y_offset, roots) = match state.lock() {
+        Ok(mut st) => {
             st.ensure_elements();
-            Some(st.elements.roots.clone())
-        });
-        if let (Some(roots), Some((vx, vy))) = (
-            roots,
-            screen_point_to_view_top_left(this as *const Object as *mut Object, pt),
-        ) {
-            for &root_ptr in roots.iter().rev() {
-                let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");
-                if raw.is_null() {
-                    continue;
-                }
-                let inside = point_in_frame(vx, vy, (*(raw as *const AxElementData)).frame);
-                if inside {
-                    let hit: *mut Object =
-                        msg_send![root_ptr as *mut Object, accessibilityHitTest: pt];
-                    if !hit.is_null() {
-                        return hit;
+            (st.content_y_offset, st.elements.roots.clone())
+        }
+        Err(_) => return view_ptr,
+    };
+    // Ask the live desktop host for its true CSS stacking-order / overflow-clipped /
+    // modal-aware hit-test chain so NSAccessibility hit-testing matches real pointer dispatch.
+    if let Some(hit_keys) = host_hit_test_keys(key, vx, vy, content_y_offset) {
+        if let Ok(st) = state.lock() {
+            for node_key in hit_keys {
+                let elem = st.elements.element_of(node_key);
+                if elem != 0 {
+                    let raw: *mut c_void = *(*(elem as *const Object)).get_ivar("_data");
+                    if !raw.is_null() {
+                        let d = &*(raw as *const AxElementData);
+                        for &child in d.children.iter().rev() {
+                            let craw: *mut c_void =
+                                *(*(child as *const Object)).get_ivar("_data");
+                            if !craw.is_null() {
+                                let cd = &*(craw as *const AxElementData);
+                                if is_chrome_part_key(cd.node_key)
+                                    && point_in_frame(vx, vy, cd.frame)
+                                {
+                                    return child as *mut Object;
+                                }
+                            }
+                        }
                     }
+                    return elem as *mut Object;
                 }
             }
         }
-        this as *const Object as *mut Object
+        // The live host answered the hit test (e.g. backdrop, elided cover, or empty space):
+        // never fall back to the legacy DOM-order frame search, which could hit a covered node.
+        return view_ptr;
+    }
+    for &root_ptr in roots.iter().rev() {
+        let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");
+        if raw.is_null() {
+            continue;
+        }
+        let inside = point_in_frame(vx, vy, (*(raw as *const AxElementData)).frame);
+        if inside {
+            let hit: *mut Object = msg_send![root_ptr as *mut Object, accessibilityHitTest: pt];
+            if !hit.is_null() {
+                return hit;
+            }
+        }
+    }
+    view_ptr
+}
+
+extern "C" fn view_ax_hit_test(this: &Object, _sel: Sel, pt: NSPoint) -> *mut Object {
+    unsafe {
+        let view_ptr = this as *const Object as *mut Object;
+        let key = view_ptr as usize;
+        let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
+        let Some((vx, vy)) = screen_point_to_view_top_left(view_ptr, pt) else {
+            return view_ptr;
+        };
+        let Some(state) = state else {
+            return view_ptr;
+        };
+        resolve_view_ax_hit(view_ptr, pt, vx, vy, &state)
     }
 }
 

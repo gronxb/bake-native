@@ -65,7 +65,6 @@ impl AxElementCache {
     }
 
     /// The element that stands for the node `node_key`, or 0.
-    #[cfg(test)]
     pub(super) fn element_of(&self, node_key: u64) -> usize {
         self.by_key.get(&node_key).copied().unwrap_or(0)
     }

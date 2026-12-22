@@ -157,6 +157,17 @@ pub(super) fn select_payload(d: &AxElementData) -> Option<String> {
     host.try_borrow().ok()?.select_payload(d.node_key)
 }
 
+pub(super) fn host_hit_test_keys(
+    ns_view: usize,
+    view_x: f32,
+    view_y: f32,
+    content_y_offset: f32,
+) -> Option<Vec<u64>> {
+    let host = MAIN_THREAD_HOSTS.with(|m| m.borrow().get(&ns_view)?.upgrade())?;
+    let borrowed = host.try_borrow().ok()?;
+    Some(borrowed.hit_test_a11y_keys_in_window(view_x, view_y, content_y_offset))
+}
+
 pub(super) fn register_main_thread_host(ns_view: usize, entry: MainThreadA11yHost) {
     MAIN_THREAD_HOSTS.with(|m| {
         m.borrow_mut().insert(ns_view, entry);

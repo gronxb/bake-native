@@ -21,6 +21,10 @@
       "types": "./src/windows-engine.d.ts",
       "default": "./src/windows-engine.ts"
     },
+    "./macos-engine": {
+      "types": "./src/macos-engine.d.ts",
+      "default": "./src/macos-engine.ts"
+    },
     "./targets": {
       "types": "./src/targets.d.ts",
       "default": "./src/targets.ts"

@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import type { MacInputDriver } from '@bake-native/testing/macos-engine';
 import { macosTarget } from './macos.ts';
 
 const context = {
@@ -9,30 +10,81 @@ const context = {
   origin: 'test',
 } as const;
 
-test.each(['', 'down', 'up'])(
-  'macOS rejects an incomplete tap even when Swift exits successfully (%j)',
-  async (stdout) => {
-    const { engine } = macosTarget(vi.fn().mockResolvedValue({ stdout }));
-    await expect(engine.performAt!({ x: 51.5, y: 335 }, { kind: 'tap' }, context)).rejects.toMatchObject({
-      code: 'ACTION_MAY_HAVE_COMMITTED',
-      retryable: false,
-    });
-  },
-);
+function makeDriver(): MacInputDriver & {
+  click: ReturnType<typeof vi.fn>;
+  wheel: ReturnType<typeof vi.fn>;
+  move: ReturnType<typeof vi.fn>;
+  drag: ReturnType<typeof vi.fn>;
+  hitTest: ReturnType<typeof vi.fn>;
+  close: ReturnType<typeof vi.fn>;
+} {
+  const ok = {
+    pid: 10,
+    windowNumber: 123,
+    bounds: { x: 0, y: 0, width: 1024, height: 802 },
+    cursorBefore: { x: 400, y: 400 },
+    cursorAfter: { x: 400, y: 400 },
+  };
+  return {
+    activate: vi.fn().mockResolvedValue({ pid: 10, windowNumber: 123, bounds: ok.bounds, isActive: true }),
+    hitTest: vi.fn().mockResolvedValue({ appPid: 10, ownerPid: 10, chain: [] }),
+    cursorPosition: vi.fn().mockResolvedValue({ x: 400, y: 400 }),
+    click: vi.fn().mockResolvedValue(ok),
+    wheel: vi.fn().mockResolvedValue(ok),
+    move: vi.fn().mockResolvedValue(ok),
+    drag: vi.fn().mockResolvedValue(ok),
+    close: vi.fn(),
+  };
+}
 
-test('macOS sends a brief tap, an exact swipe path and duration, and a held drag', async () => {
-  const run = vi.fn().mockResolvedValue({ stdout: 'down\nup\n' });
-  const { app, engine } = macosTarget(run);
+test('macOS target exposes window-addressed pointer actions and dispatches tap, secondaryTap, swipeTo, and dragTo', async () => {
+  const driver = makeDriver();
+  const { app, engine } = macosTarget({ driver, pause: async () => {} });
   const from = { x: 10.5, y: 463 };
   const target = { x: 10.5, y: 157 };
-  expect(engine.pointerActions).toContain('tap');
+
+  expect(engine.pointerActions).toEqual(
+    expect.arrayContaining(['tap', 'doubleTap', 'secondaryTap', 'hover', 'swipe', 'swipeTo', 'dragTo']),
+  );
+
   await engine.performAt!(from, { kind: 'tap' }, context);
-  expect(engine.pointerActions).toContain('swipeTo');
+  await engine.performAt!(from, { kind: 'secondaryTap' }, context);
   await engine.performAt!(from, { kind: 'swipeTo', target, durationMs: 450 }, context);
   await engine.performAt!(target, { kind: 'dragTo', target: from }, context);
-  expect(run.mock.calls.map(([, args]) => args.slice(1))).toEqual([
-    [app.appPath, '10.5', '463', '10.5', '463', '0', '50'],
-    [app.appPath, '10.5', '463', '10.5', '157', '450', '0'],
-    [app.appPath, '10.5', '157', '10.5', '463', '300', '500'],
-  ]);
+
+  expect(driver.click).toHaveBeenNthCalledWith(
+    1,
+    { appPath: app.appPath },
+    from,
+    expect.objectContaining({ button: 'left', clickCount: 1, activate: true }),
+  );
+  expect(driver.click).toHaveBeenNthCalledWith(
+    2,
+    { appPath: app.appPath },
+    from,
+    expect.objectContaining({ button: 'right', clickCount: 1, activate: true }),
+  );
+  expect(driver.drag).toHaveBeenNthCalledWith(
+    1,
+    { appPath: app.appPath },
+    from,
+    target,
+    expect.objectContaining({ durationMs: 450, holdMs: 0, activate: true }),
+  );
+  expect(driver.drag).toHaveBeenNthCalledWith(
+    2,
+    { appPath: app.appPath },
+    target,
+    from,
+    expect.objectContaining({ durationMs: 300, holdMs: 250, activate: true }),
+  );
+});
+
+test('macOS target rejects unsupported pointer action kinds', async () => {
+  const driver = makeDriver();
+  const { engine } = macosTarget({ driver, pause: async () => {} });
+  await expect(engine.performAt!({ x: 50, y: 50 }, { kind: 'longPress' } as any, context)).rejects.toMatchObject({
+    code: 'UNSUPPORTED_CAPABILITY',
+    retryable: false,
+  });
 });
