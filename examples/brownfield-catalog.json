@@ -1140,11 +1140,22 @@
       }
     },
     {
+      "id": "header-viewport",
+      "renderer": "react",
+      "category": "navigation",
+      "section": "screen",
+      "order": 90,
+      "title": "Header viewport",
+      "description": "100vh page, useWindowDimensions().height, and fixed bottom footer below opaque, transparent, and hidden native headers (tests/e2e/scenarios/navigation)",
+      "example": "tests/header-viewport/react",
+      "bundle": "header-viewport"
+    },
+    {
       "id": "core-tree",
       "renderer": "vanilla",
       "category": "apps",
       "section": "screen",
-      "order": 90,
+      "order": 91,
       "title": "Plain JavaScript",
       "description": "Edit a native tree, enter text, open a modal and remount the app",
       "example": "examples/vanilla",
@@ -1155,7 +1166,7 @@
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 92,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

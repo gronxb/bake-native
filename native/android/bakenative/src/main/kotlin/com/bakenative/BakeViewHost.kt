@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import com.bakenative.batch.AndroidBatchRegistry
 import com.bakenative.batch.BakeCommitBatchApplier
 import com.bakenative.batch.DecodedTransform2D
@@ -110,8 +111,18 @@ class BakeViewHost(
     internal var initialUrl: String? = null
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
+    internal var modalContainerProvider: (() -> ViewGroup?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null
+    internal var readRootWindowOriginInto: ((FloatArray) -> Unit)? = null
+    internal val pointerPointScratch = FloatArray(2)
+    internal val pointerClientDpScratch = FloatArray(2)
+    internal val rootOriginScratch = FloatArray(2)
+    internal val pageScreenLocScratch = IntArray(2)
+    internal val refScreenLocScratch = IntArray(2)
+    internal val fallbackScreenLocScratch = IntArray(2)
+    internal val decorCandidateScratch = WindowOriginCandidate()
+    internal val fallbackCandidateScratch = WindowOriginCandidate()
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null
     internal var onSetIntrinsicSize: ((nodePtr: Long, view: View, wDp: Float, hDp: Float) -> Unit)? = null
     internal var onSettlePromise: ((promiseId: Long, ok: Boolean, value: Any?) -> Unit)? = null
@@ -483,8 +494,27 @@ class BakeViewHost(
         mainHandler.post { onDrainWorkerEvents?.invoke() }
     }
 
+    internal fun readRootWindowOriginDp(out: FloatArray) {
+        val reader = readRootWindowOriginInto
+        if (reader != null) {
+            reader(out)
+            return
+        }
+        val origin = rootWindowOriginProvider?.invoke()
+        if (origin != null && origin.size >= 2) {
+            out[0] = origin[0]
+            out[1] = origin[1]
+        } else {
+            out[0] = 0f
+            out[1] = 0f
+        }
+    }
+
     @Suppress("unused")
-    private fun rootWindowOrigin(): FloatArray = rootWindowOriginProvider?.invoke() ?: floatArrayOf(0f, 0f)
+    private fun rootWindowOrigin(): FloatArray {
+        readRootWindowOriginDp(rootOriginScratch)
+        return rootOriginScratch
+    }
 
     fun cancelAllTimers() {
         cancelAllTimersImpl()

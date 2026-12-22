@@ -136,6 +136,8 @@ export function isHiddenRec(rec) {
 export function isDisabledRec(rec) {
   const p = rec.props ?? {};
   if (p.disabled === true || p.disabled === 'true') return true;
+  const handleDisabled = rec.handle?.attrs?.get('disabled');
+  if (handleDisabled !== undefined) return handleDisabled !== 'false';
   if (p['aria-disabled'] === true || p['aria-disabled'] === 'true') return true;
   if (rec.handle?.attrs?.get('aria-disabled') === 'true') return true;
   if (p.editable === false) return true;
@@ -258,10 +260,6 @@ export function currentValueOf(rec) {
 }
 
 export function currentCheckedOf(rec) {
-  const ariaChecked = getAttrOrProp(rec, 'aria-checked');
-  if (ariaChecked === 'true' || ariaChecked === true) return true;
-  if (ariaChecked === 'false' || ariaChecked === false) return false;
-  if (ariaChecked === 'mixed') return 'mixed';
   if (typeof rec.props?.checked === 'boolean') return rec.props.checked;
   if (
     typeof rec.props?.value === 'boolean' &&
@@ -272,6 +270,10 @@ export function currentCheckedOf(rec) {
   const handleChecked = rec.handle?.attrs?.get('checked');
   if (handleChecked === 'true') return true;
   if (handleChecked === 'false') return false;
+  const ariaChecked = getAttrOrProp(rec, 'aria-checked');
+  if (ariaChecked === 'true' || ariaChecked === true) return true;
+  if (ariaChecked === 'false' || ariaChecked === false) return false;
+  if (ariaChecked === 'mixed') return 'mixed';
   if (typeof rec.props?.defaultChecked === 'boolean') return rec.props.defaultChecked;
   return undefined;
 }

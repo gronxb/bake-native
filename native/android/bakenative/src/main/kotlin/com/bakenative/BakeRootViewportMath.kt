@@ -34,6 +34,21 @@ internal fun computeViewportSizePx(
     return w to h
 }
 
+/**
+ * Computes the logical page viewport size (px) inside the root view after excluding safe-area
+ * insets, an opaque pinned/inline navigation header, and a pinned bottom tab bar. A transparent
+ * header overlays the page and contributes 0 top inset.
+ */
+internal fun computePageViewportSizePx(
+    layout: RootChildrenLayoutResult,
+    inlineHeaderInsetTopPx: Int = 0,
+): Pair<Int, Int> {
+    val effTopPx = max(layout.scrollTopPx, inlineHeaderInsetTopPx.coerceAtLeast(0))
+    val w = (layout.scrollRightPx - layout.scrollLeftPx).coerceAtLeast(0)
+    val h = (layout.scrollBottomPx - effTopPx).coerceAtLeast(0)
+    return w to h
+}
+
 internal fun computeAutoSafeAreaDp(
     fitsContent: Boolean,
     hasExplicitSafeAreaInsets: Boolean,

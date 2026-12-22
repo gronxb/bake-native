@@ -859,7 +859,11 @@ export function callOptClone(getEl, props) {
         );
       }
     `);
-    assert.deepEqual(res.errors, []);
+    // The runtime rejects this value too: a browser would not split it into a second declaration.
+    assert.deepEqual(
+      res.errors.map(({ id, line, subject }) => ({ id, line, subject })),
+      [{ id: 'inline-style-value', line: 6, subject: '--x' }],
+    );
     const allCss = res.styles.map((s) => s.css).join('\n');
     assert.ok(allCss.includes('--bg: oklch(0.6 0.2 250)'), `expected --bg in styles, got: ${allCss}`);
     assert.ok(allCss.includes('--mix: color-mix(in srgb, red, blue)'), `expected --mix in styles, got: ${allCss}`);

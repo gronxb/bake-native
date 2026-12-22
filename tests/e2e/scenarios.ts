@@ -107,6 +107,7 @@ export const SCENARIOS = {
 
   navigation: scenario('octane/navigation'),
   'navigation-react': scenario('react/navigation', english),
+  'header-viewport-react': scenario('react/header-viewport', english),
   tabs: scenario('octane/tabs'),
   'tabs-react': scenario('react/tabs'),
   router: scenario('octane/router', animated),

@@ -13,7 +13,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -255,112 +254,16 @@ class ExampleActivity : FragmentActivity() {
         container.addView(bn, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(container)
 
-        // The part of the page a shown action bar covers (containerTopPadding): measure the
-        // action_bar_container's actual window bottom (`top + height`) rather than adding
-        // `statusBarTop + bar.height`, because on Android 15+ edge-to-edge `action_bar_container`
-        // starts at y = 0 and already includes the status bar inside its height.
-        var barInsetsTop = 0
-        val windowTop = IntArray(2)
-        val barLoc = IntArray(2)
-        val barContainerId = resources.getIdentifier("action_bar_container", "id", "android")
-        fun measureActionBarBottom(statusBarTop: Int): Int {
-            val bar = actionBar ?: return 0
-            if (!bar.isShowing) return 0
-            val barView = if (barContainerId != 0) window.decorView.findViewById<View>(barContainerId) else null
-            if (barView != null && barView.height > 0) {
-                barView.getLocationInWindow(barLoc)
-                return barLoc[1] + barView.height
-            }
-            return if (Build.VERSION.SDK_INT >= 35) bar.height else statusBarTop + bar.height
-        }
-        // After a whole layout pass: the bar lays out after the page.
-        container.viewTreeObserver.addOnGlobalLayoutListener {
-            val v = container
-            v.getLocationInWindow(windowTop)
-            val statusBarTop = if (Build.VERSION.SDK_INT >= 30) {
-                v.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
-            } else {
-                0
-            }
-            val bar = actionBar
-            val topPad = containerTopPadding(
-                showing = bar?.isShowing == true,
-                barBottom = measureActionBarBottom(statusBarTop),
-                viewTop = windowTop[1],
-                insetsTop = barInsetsTop,
-            )
-            if (!edgeToEdge && topPad != v.paddingTop) {
-                v.post { v.setPadding(v.paddingLeft, topPad, v.paddingRight, v.paddingBottom) }
-            }
-        }
-        container.setOnApplyWindowInsetsListener { v, insets ->
-            val top: Int
-            val right: Int
-            val bottom: Int
-            val left: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-                top = bars.top
-                right = bars.right
-                bottom = bars.bottom
-                left = bars.left
-            } else {
-                @Suppress("DEPRECATION")
-                val cutout = insets.displayCutout
-                @Suppress("DEPRECATION")
-                top = maxOf(insets.systemWindowInsetTop, cutout?.safeInsetTop ?: 0)
-                @Suppress("DEPRECATION")
-                right = maxOf(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
-                @Suppress("DEPRECATION")
-                bottom = maxOf(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
-                @Suppress("DEPRECATION")
-                left = maxOf(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
-            }
-            if (edgeToEdge) {
+        if (edgeToEdge) {
+            container.setOnApplyWindowInsetsListener { v, insets ->
+                val bars = barInsets(insets)
                 v.setPadding(0, 0, 0, 0)
-                bn.setSafeAreaInsets(
-                    top / dp,
-                    right / dp,
-                    bottom / dp,
-                    left / dp,
-                )
+                bn.setSafeAreaInsets(bars.top / dp, bars.right / dp, bars.bottom / dp, bars.left / dp)
                 insets
-            } else {
-                barInsetsTop = top
-                val statusBarTop = if (Build.VERSION.SDK_INT >= 30) {
-                    v.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: top
-                } else {
-                    top
-                }
-                val bar = actionBar
-                val topPad = if (v.isLaidOut) {
-                    v.getLocationInWindow(windowTop)
-                    containerTopPadding(
-                        showing = bar?.isShowing == true,
-                        barBottom = measureActionBarBottom(statusBarTop),
-                        viewTop = windowTop[1],
-                        insetsTop = top,
-                    )
-                } else {
-                    expectedContainerTopPadding(
-                        showing = bar?.isShowing == true,
-                        statusBarTop = statusBarTop,
-                        insetsTop = top,
-                        sdkInt = Build.VERSION.SDK_INT,
-                    )
-                }
-                v.setPadding(left, topPad, right, bottom)
-                bn.setSafeAreaInsets(0f, 0f, 0f, 0f)
-                if (Build.VERSION.SDK_INT >= 30) {
-                    // Padding consumes the bars, but the child still needs window-relative IME insets.
-                    WindowInsets.Builder(insets)
-                        .setInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(), android.graphics.Insets.NONE)
-                        .build()
-                } else {
-                    @Suppress("DEPRECATION")
-                    insets.consumeSystemWindowInsets()
-                }
             }
+        } else {
+            keepClearOfBars(container)
+            bn.setSafeAreaInsets(0f, 0f, 0f, 0f)
         }
         container.requestApplyInsets()
 

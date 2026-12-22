@@ -275,6 +275,26 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
+  bind("lintInlineStyle", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isString()) {
+          return jsi::Value::null();
+        }
+        std::string css = args[0].getString(rt).utf8(rt);
+        uint8_t stack_buf[512];
+        size_t need =
+            bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), stack_buf, sizeof(stack_buf));
+        if (need == 0) {
+          return jsi::Value::null();
+        }
+        if (need < sizeof(stack_buf)) {
+          return jsi::String::createFromUtf8(rt, stack_buf, need);
+        }
+        std::vector<uint8_t> big(need + 1);
+        bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), big.data(), big.size());
+        return jsi::String::createFromUtf8(rt, big.data(), need);
+      });
+
   bind("stylesheet", 2,
       // stylesheet(css): add css unless it is loaded. stylesheet(css, key): the stylesheet
       // named key is css, replaced where it stands in the cascade (empty css removes it).
@@ -369,30 +389,61 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           return o;
         });
   };
-  bindFrame("rect", JSI_RECT);
+  bindFrame("localRect", JSI_RECT);
   bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
 
-  bind("measureInWindow", 1,
-      [doc = ctx.doc, env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
-          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+  bind("rootWindowOrigin", 0,
+      [env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        float ox = 0.0f;
+        float oy = 0.0f;
+        if (root_origin) {
+          root_origin(env_ctx, &ox, &oy);
+        }
+        jsi::Object o(rt);
+        o.setProperty(rt, "x", static_cast<double>(ox));
+        o.setProperty(rt, "y", static_cast<double>(oy));
+        return o;
+      });
+
+  bind("isInModal", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         float f[4]{};
         if (count >= 1) {
           if (bake_node *node = unwrapNode(rt, args[0])) {
-            float ox = 0.0f;
-            float oy = 0.0f;
-            if (root_origin) {
-              root_origin(env_ctx, &ox, &oy);
-            }
-            bake_jsi_core_measure_in_window(doc.ctx, node, ox, oy, f);
+            bake_jsi_core_geometry(doc.ctx, node, JSI_IS_IN_MODAL, f);
           }
         }
-        jsi::Object o(rt);
-        o.setProperty(rt, "x", static_cast<double>(f[0]));
-        o.setProperty(rt, "y", static_cast<double>(f[1]));
-        o.setProperty(rt, "width", static_cast<double>(f[2]));
-        o.setProperty(rt, "height", static_cast<double>(f[3]));
-        return o;
+        return jsi::Value(f[0] != 0.0f);
       });
+
+  // Both `rect` (getBoundingClientRect) and `measureInWindow` return OS window coordinates
+  // (adding the host's root window origin on the page and skipping it inside a hoisted <Modal>).
+  auto bindWindowRect = [&](const char *name) {
+    bind(name, 1,
+        [doc = ctx.doc, env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
+            jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          float f[4]{};
+          if (count >= 1) {
+            if (bake_node *node = unwrapNode(rt, args[0])) {
+              float ox = 0.0f;
+              float oy = 0.0f;
+              if (root_origin) {
+                root_origin(env_ctx, &ox, &oy);
+              }
+              bake_jsi_core_measure_in_window(doc.ctx, node, ox, oy, f);
+            }
+          }
+          jsi::Object o(rt);
+          o.setProperty(rt, "x", static_cast<double>(f[0]));
+          o.setProperty(rt, "y", static_cast<double>(f[1]));
+          o.setProperty(rt, "width", static_cast<double>(f[2]));
+          o.setProperty(rt, "height", static_cast<double>(f[3]));
+          return o;
+        });
+  };
+  bindWindowRect("rect");
+  bindWindowRect("measureInWindow");
 
   bind("scrollSize", 1,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
