@@ -1,25 +1,24 @@
 package com.bakenative
 
 import android.os.Build
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.OnBackPressedDispatcher
-import androidx.annotation.RequiresApi
+import com.bakenative.newer.Back33
 
 /**
  * Coordinates Android back-navigation dispatch for [BakeNativeRootView] across predictive-back
- * (API 33+ [OnBackInvokedDispatcher], enabled by default on Android 16 with `targetSdk = 36`)
+ * (API 33+ `OnBackInvokedDispatcher`, enabled by default on Android 16 with `targetSdk = 36`)
  * and legacy / programmatic [OnBackPressedDispatcher] paths.
  *
  * Callbacks are registered only while [hasTargets] is true (e.g. an active JS `CloseWatcher`,
  * auto popover, or non-hoisted modal) so that when no in-window close target is open, Android 16
  * predictive-back animations and host navigation stacks (`FragmentManager`, tabs, Activity finish)
- * run unobstructed. When active, API 33+ registers at [OnBackInvokedDispatcher.PRIORITY_OVERLAY]
+ * run unobstructed. When active, API 33+ registers at `OnBackInvokedDispatcher.PRIORITY_OVERLAY`
  * so in-window overlays and close watchers always take precedence over pushed fragments and tabs.
+ * This class names no newer Android class: [Back33] does, and the dispatcher and callback are `Any` here.
  */
 internal class BakeBackDispatcher(
-    private val invokedDispatcherProvider: () -> OnBackInvokedDispatcher?,
+    private val invokedDispatcherProvider: () -> Any?,
     private val pressedDispatcherProvider: () -> OnBackPressedDispatcher?,
     private val onBackInvoked: () -> Boolean,
     private val onUnhandledFallback: () -> Unit = {},
@@ -29,8 +28,8 @@ internal class BakeBackDispatcher(
     private var hasTargets: Boolean = false
     private var dispatching: Boolean = false
 
-    private var registeredInvokedDispatcher: OnBackInvokedDispatcher? = null
-    private var invokedCallback: OnBackInvokedCallback? = null
+    private var registeredInvokedDispatcher: Any? = null
+    private var invokedCallback: Any? = null
 
     private var registeredPressedDispatcher: OnBackPressedDispatcher? = null
     private var pressedCallback: OnBackPressedCallback? = null
@@ -82,7 +81,7 @@ internal class BakeBackDispatcher(
             if (dispatcher != null) {
                 if (registeredInvokedDispatcher !== dispatcher || invokedCallback == null) {
                     unregisterInvoked()
-                    val callback = Api33BackBridge.registerOverlay(dispatcher) {
+                    val callback = Back33.registerOverlay(dispatcher) {
                         dispatch(fromPressedDispatcher = false)
                     }
                     registeredInvokedDispatcher = dispatcher
@@ -144,7 +143,7 @@ internal class BakeBackDispatcher(
         registeredInvokedDispatcher = null
         invokedCallback = null
         if (dispatcher != null && callback != null && Build.VERSION.SDK_INT >= 33) {
-            runCatching { Api33BackBridge.unregister(dispatcher, callback) }
+            runCatching { Back33.unregister(dispatcher, callback) }
         }
     }
 
@@ -153,24 +152,5 @@ internal class BakeBackDispatcher(
         registeredPressedDispatcher = null
         pressedCallback = null
         callback?.remove()
-    }
-
-    @RequiresApi(33)
-    private object Api33BackBridge {
-        fun registerOverlay(
-            dispatcher: OnBackInvokedDispatcher,
-            onInvoked: () -> Unit,
-        ): OnBackInvokedCallback {
-            val callback = OnBackInvokedCallback { onInvoked() }
-            dispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-                callback,
-            )
-            return callback
-        }
-
-        fun unregister(dispatcher: OnBackInvokedDispatcher, callback: OnBackInvokedCallback) {
-            dispatcher.unregisterOnBackInvokedCallback(callback)
-        }
     }
 }
