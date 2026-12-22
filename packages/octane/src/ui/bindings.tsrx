@@ -88,6 +88,7 @@ export function SliderTrack(p) @{
   @if (WEB) {
     <div
       class={p.class}
+      style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
       aria-valuemin={p['aria-valuemin']}
@@ -104,6 +105,7 @@ export function SliderTrack(p) @{
   } @else {
     <bake-container
       class={p.class}
+      style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
       aria-valuemin={p['aria-valuemin']}

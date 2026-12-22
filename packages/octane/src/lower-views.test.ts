@@ -932,13 +932,42 @@ function classPropsByExportFromDts(entryDts: string): Map<string, string[]> {
 }
 
 /**
- * Inspect a .tsrx module AST and return every exported PascalCase function mapped to all
- * `class`, `className`, and `*Class`/`*ClassName` props read on its props parameter.
+ * Inspect a .tsrx module AST (following local .tsrx re-exports, conditional exports, and JSX spread
+ * forwarding) and return every exported PascalCase component mapped to all `class`, `className`,
+ * and `*Class`/`*ClassName` props read on its props parameter.
  */
-function classPropsByExportFromTsrx(tsrxPath: string): Map<string, string[]> {
-  const parsed = parseSync(tsrxPath, readFileSync(tsrxPath, 'utf8'), { lang: 'tsrx' });
-  assert.equal(parsed.errors.length, 0, `${tsrxPath} failed to parse`);
-  const found = new Map<string, string[]>();
+function classPropsByExportFromTsrx(tsrxPath: string, seen = new Set<string>()): Map<string, string[]> {
+  const fullPath = resolve(tsrxPath);
+  if (seen.has(fullPath)) return new Map();
+  seen.add(fullPath);
+  const parsed = parseSync(fullPath, readFileSync(fullPath, 'utf8'), { lang: 'tsrx' });
+  assert.equal(parsed.errors.length, 0, `${fullPath} failed to parse`);
+
+  const localFns = new Map<string, any>();
+  const importedTsrx = new Map<string, { file: string; imported: string }>();
+  for (const stmt of parsed.program.body) {
+    if (stmt.type === 'FunctionDeclaration' && stmt.id?.name) {
+      localFns.set(stmt.id.name, stmt);
+    } else if (
+      stmt.type === 'ExportNamedDeclaration' &&
+      stmt.declaration?.type === 'FunctionDeclaration' &&
+      stmt.declaration.id?.name
+    ) {
+      localFns.set(stmt.declaration.id.name, stmt.declaration);
+    } else if (
+      stmt.type === 'ImportDeclaration' &&
+      typeof stmt.source?.value === 'string' &&
+      stmt.source.value.startsWith('.') &&
+      stmt.source.value.endsWith('.tsrx')
+    ) {
+      const target = resolve(dirname(fullPath), stmt.source.value);
+      for (const sp of stmt.specifiers ?? []) {
+        if (sp.type === 'ImportSpecifier')
+          importedTsrx.set(sp.local.name, { file: target, imported: sp.imported.name });
+      }
+    }
+  }
+
   const collectReads = (node: any, paramName: string, out: Set<string>): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -953,21 +982,80 @@ function classPropsByExportFromTsrx(tsrxPath: string): Map<string, string[]> {
         : node.property?.name;
       if (prop && isExhaustiveClassProp(prop)) out.add(prop);
     }
+    // Follow `<ImportedOrLocal {...props} />` forwarding.
+    if (
+      node.type === 'JSXElement' &&
+      node.openingElement?.name?.type === 'JSXIdentifier' &&
+      node.openingElement.attributes?.some(
+        (a: any) =>
+          a.type === 'JSXSpreadAttribute' && a.argument?.type === 'Identifier' && a.argument.name === paramName,
+      )
+    ) {
+      const targetName = node.openingElement.name.name;
+      if (localFns.has(targetName)) {
+        for (const p of fnClassProps(localFns.get(targetName))) out.add(p);
+      } else {
+        const imp = importedTsrx.get(targetName);
+        if (imp) {
+          for (const p of classPropsByExportFromTsrx(imp.file, new Set(seen)).get(imp.imported) ?? []) out.add(p);
+        }
+      }
+    }
     for (const k in node) {
       if (k === 'parent') continue;
       collectReads(node[k], paramName, out);
     }
   };
-  for (const stmt of parsed.program.body) {
-    if (stmt.type !== 'ExportNamedDeclaration' || stmt.declaration?.type !== 'FunctionDeclaration') continue;
-    const fn = stmt.declaration;
-    const name: string | undefined = fn.id?.name;
-    if (!name || !/^[A-Z]/.test(name)) continue;
-    const param = fn.params?.[0];
-    if (param?.type !== 'Identifier') continue;
+
+  const fnClassProps = (fn: any): string[] => {
+    const param = fn?.params?.[0];
+    if (param?.type !== 'Identifier') return [];
     const props = new Set<string>();
     collectReads(fn.body, param.name, props);
-    if (props.size > 0) found.set(name, [...props].sort());
+    return [...props].sort();
+  };
+
+  const exprClassProps = (expr: any): string[] => {
+    if (!expr || typeof expr !== 'object') return [];
+    if (expr.type === 'Identifier') return localFns.has(expr.name) ? fnClassProps(localFns.get(expr.name)) : [];
+    if (expr.type === 'ConditionalExpression') {
+      const left = exprClassProps(expr.consequent);
+      const right = exprClassProps(expr.alternate);
+      if (left.length === 0 || right.length === 0) return [];
+      return [...new Set([...left, ...right])].sort();
+    }
+    return [];
+  };
+
+  const found = new Map<string, string[]>();
+  for (const stmt of parsed.program.body) {
+    if (stmt.type !== 'ExportNamedDeclaration') continue;
+    if (stmt.source?.value && stmt.source.value.startsWith('.') && stmt.source.value.endsWith('.tsrx')) {
+      const target = resolve(dirname(fullPath), stmt.source.value);
+      const targetProps = classPropsByExportFromTsrx(target, new Set(seen));
+      for (const sp of stmt.specifiers ?? []) {
+        const exported = sp.exported?.name;
+        const local = sp.local?.name;
+        const props = exported && /^[A-Z]/.test(exported) ? targetProps.get(local) : undefined;
+        if (props && props.length > 0) found.set(exported, props);
+      }
+      continue;
+    }
+    if (stmt.declaration?.type === 'FunctionDeclaration') {
+      const name: string | undefined = stmt.declaration.id?.name;
+      if (name && /^[A-Z]/.test(name)) {
+        const props = fnClassProps(stmt.declaration);
+        if (props.length > 0) found.set(name, props);
+      }
+    } else if (stmt.declaration?.type === 'VariableDeclaration') {
+      for (const decl of stmt.declaration.declarations ?? []) {
+        const name: string | undefined = decl.id?.name;
+        if (name && /^[A-Z]/.test(name)) {
+          const props = exprClassProps(decl.init);
+          if (props.length > 0) found.set(name, props);
+        }
+      }
+    }
   }
   return new Map([...found.entries()].sort(([a], [b]) => a.localeCompare(b)));
 }
@@ -1019,7 +1107,7 @@ test('every export and every *Class/*ClassName prop of @bake-native/octane, /ui,
     uiMetaClassExports,
     '@bake-native/octane/ui elements.tsrx and UI_COMPONENTS class props diverged',
   );
-  assert.deepEqual(uiDtsClassExports, ['Picker']);
+  assert.deepEqual(uiDtsClassExports, ['Picker', 'Slider']);
   const uiScoped = SCOPED_COMPONENTS['@bake-native/octane/ui'];
   const missingUi = uiDtsClassExports.filter((name) => !uiScoped.has(name));
   assert.deepEqual(
@@ -1142,7 +1230,6 @@ export function App() @{
     ['@bake-native/octane/ui', 'TabBar'],
     ['@bake-native/octane/ui', 'BottomSheet'],
     ['@bake-native/octane/ui', 'Switch'],
-    ['@bake-native/octane/ui', 'Slider'],
     ['@bake-native/octane/ui/swift-ui', 'Link'],
     ['@bake-native/octane/ui/swift-ui', 'Toggle'],
     ['@bake-native/octane/ui/swift-ui', 'TextField'],

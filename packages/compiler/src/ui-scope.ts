@@ -29,7 +29,20 @@ export const UI_COMPONENTS: Record<string, UiComponentSpec> = {
   Checkbox: { props: ['value', 'onValueChange', 'label', 'disabled', 'testID'] },
   Slider: {
     values: { appearance: ['native'] },
-    props: ['appearance', 'value', 'onValueChange', 'min', 'max', 'step', 'disabled', 'accessibilityLabel', 'testID'],
+    props: [
+      'appearance',
+      'value',
+      'onValueChange',
+      'min',
+      'max',
+      'step',
+      'disabled',
+      'accessibilityLabel',
+      'testID',
+      'style',
+      'class',
+      'className',
+    ],
   },
   Picker: {
     props: [

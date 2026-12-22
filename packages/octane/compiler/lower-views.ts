@@ -62,7 +62,7 @@ const RN_SCOPED_PRIMITIVES = new Set([
   'KeyboardAvoidingView',
   'ImageBackground',
 ]);
-// Derived directly from @bake-native/compiler's UI_COMPONENTS table (currently Picker).
+// Derived directly from @bake-native/compiler's UI_COMPONENTS table (currently Picker, Slider).
 const UI_SCOPED_COMPONENTS = new Set(
   Object.entries(UI_COMPONENTS as Record<string, { props: string[] }>)
     .filter(([, spec]) => spec.props.includes('class') || spec.props.includes('className'))

@@ -229,3 +229,29 @@ test('Web Switch selector scopes strictly to input[type=checkbox][role=switch]:n
     );
   }
 });
+
+test('Slider baseline rules stay at zero specificity on both Web and Native so author class/style override 160px', () => {
+  const clean = stripComments(CONTROLS_CSS);
+  const splitAt = clean.indexOf('@supports (-bake-native: true)');
+  assert.ok(splitAt > 0, 'controls.css has both web and native @supports blocks');
+  const webBlock = clean.slice(clean.indexOf('{') + 1, clean.lastIndexOf('}', splitAt));
+  const nativeOpen = clean.indexOf('{', splitAt);
+  const nativeBlock = clean.slice(nativeOpen + 1, clean.lastIndexOf('}'));
+
+  const authorClass = specificity('.custom-slider');
+  for (const [label, block] of [
+    ['web', webBlock],
+    ['native', nativeBlock],
+  ] as const) {
+    const sliderRules = parseRules(block).filter((r) => r.selector.includes('.bake-ui-slider'));
+    assert.ok(sliderRules.length >= 5, `${label} block defines slider track/fill/thumb/disabled rules`);
+    const base = sliderRules.find((r) => r.selector === ':where(.bake-ui-slider)');
+    assert.ok(base, `${label} block wraps .bake-ui-slider in :where(...)`);
+    assert.equal(base.decls.get('width'), '160px');
+    for (const rule of sliderRules) {
+      const spec = specificity(rule.selector);
+      assert.deepEqual(spec, [0, 0, 0], `${label} ${rule.selector} must stay at (0,0,0) specificity`);
+      assert.ok(compareSpecificity(authorClass, spec) > 0, `.custom-slider beats ${label} ${rule.selector}`);
+    }
+  }
+});

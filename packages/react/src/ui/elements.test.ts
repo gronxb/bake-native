@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { DirectHost } from '../host-target.js';
+import { reactRenderer } from '../native-reconciler.js';
 import { BottomSheet, Picker, PickerItem, Slider, Text } from './elements.js';
 
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
@@ -54,6 +55,145 @@ test('Slider exposes its label and measures web pointer coordinates without a wi
   assert.match(renderToStaticMarkup(h(Slider, { accessibilityLabel: 'Volume' })), /aria-label="Volume"/);
   const source = readFileSync(new URL('./elements.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /\bwindow\.scrollX\b/);
+});
+
+test('Slider forwards style and class/className cleanly on Web and Native without clobbering internal classes', () => {
+  const webDefault = renderToStaticMarkup(h(Slider, { value: 0.5 }));
+  assert.match(webDefault, /^<div class="bake-ui-slider" role="slider"/);
+  assert.doesNotMatch(webDefault, /^<div[^>]*\bstyle=/);
+  assert.match(webDefault, /class="bake-ui-slider-fill" style="width:50%"/);
+  assert.match(webDefault, /class="bake-ui-slider-thumb" style="left:50%"/);
+
+  const webStyled = renderToStaticMarkup(
+    h(Slider, {
+      value: 0.5,
+      disabled: true,
+      className: 'custom-slider',
+      class: 'extra-cls',
+      style: { width: '100%', marginTop: 8 },
+    }),
+  );
+  assert.match(
+    webStyled,
+    /^<div class="bake-ui-slider bake-ui-disabled custom-slider extra-cls" style="width:100%;margin-top:8px" role="slider"/,
+  );
+  assert.match(webStyled, /class="bake-ui-slider-fill" style="width:50%"/);
+  assert.match(webStyled, /class="bake-ui-slider-thumb" style="left:50%"/);
+
+  const nativeDefault = renderToStaticMarkup(h(DirectHost.Provider, { value: true }, h(Slider, { value: 0.5 })));
+  assert.match(nativeDefault, /^<bake-slider class="bake-ui-range"/);
+  assert.doesNotMatch(nativeDefault, /\bstyle=/);
+
+  const nativeStyled = renderToStaticMarkup(
+    h(
+      DirectHost.Provider,
+      { value: true },
+      h(Slider, {
+        value: 0.5,
+        className: 'custom-slider',
+        class: 'extra-cls',
+        style: { width: '100%' },
+      }),
+    ),
+  );
+  assert.match(nativeStyled, /^<bake-slider class="bake-ui-range custom-slider extra-cls" style="width:100%"/);
+
+  const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
+  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
+  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
+  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+});
+
+test('React CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
+  try {
+    for (const mode of ['web', 'windows'] as const) {
+      vi.resetModules();
+      vi.stubGlobal('__BAKE_TARGET__', mode);
+      const { DirectHost: TargetDirectHost } = await import('../host-target.js');
+      const { Slider: TargetSlider } = await import('./elements.js');
+      const commands: any[] = [];
+      const root = reactRenderer.createRoot({
+        id: 'native',
+        events: { classify: (prop: string) => ({ type: prop.slice(2).toLowerCase(), priority: 'discrete' }) },
+        updates: { classify: () => 'update' },
+        getPublicInstance: (_: unknown, id: number) => ({ id }),
+        prepareBatch: (_: unknown, batch: { commands: any[] }) => ({ apply: () => commands.push(...batch.commands) }),
+      });
+      const values: number[] = [];
+      const isNative = mode !== 'web';
+      function Harness({ value }: { value: number }) {
+        return h(
+          TargetDirectHost.Provider,
+          { value: isNative },
+          h(TargetSlider, {
+            value,
+            min: 0,
+            max: 100,
+            step: 5,
+            style: { width: '100%' },
+            onValueChange: (next: number) => values.push(next),
+          }),
+        );
+      }
+      const renderAt = (value: number) => root.render(Harness, { value });
+      const listenerId = (type: string) => {
+        const ev = [...commands].reverse().find((c) => c.op === 'event' && c.type === type);
+        assert.ok(ev, `${mode} registers ${type}`);
+        return ev.listener.id;
+      };
+
+      try {
+        renderAt(50);
+        const sliderCreate = commands.find((c) => c.op === 'create');
+        assert.equal(sliderCreate.type, isNative ? 'bake-container' : 'div');
+        assert.equal(sliderCreate.props.className, 'bake-ui-slider');
+
+        let currentRect = { left: 16, width: 288 };
+        const pointerDown = (x: number, withRect = !isNative, clientX = x) => {
+          root.dispatchEvent(listenerId('pointerdown'), {
+            pointerId: 1,
+            pageX: x,
+            clientX,
+            currentTarget: withRect ? { getBoundingClientRect: () => currentRect } : {},
+          });
+        };
+
+        // 1) Initial wide track (x=16, width=288) via onLayout (native) or getBoundingClientRect (web)
+        if (isNative) {
+          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 288, height: 28 });
+        }
+        pointerDown(16 + 288 * 0.25);
+        assert.equal(values.at(-1), 25);
+        renderAt(25);
+        pointerDown(16 + 288 * 0.75);
+        assert.equal(values.at(-1), 75);
+        renderAt(75);
+
+        // 2) Resized narrow track (x=16, width=168)
+        currentRect = { left: 16, width: 168 };
+        if (isNative) {
+          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 168, height: 28 });
+        }
+        pointerDown(16 + 168 * 0.25);
+        assert.equal(values.at(-1), 25);
+        renderAt(25);
+        pointerDown(16 + 168 * 0.75);
+        assert.equal(values.at(-1), 75);
+        renderAt(75);
+
+        // 3) Live getBoundingClientRect with horizontal scroll offset works even before onLayout fires
+        currentRect = { left: 10, width: 240 };
+        pointerDown(50 + 10 + 240 * 0.25, true, 10 + 240 * 0.25);
+        assert.equal(values.at(-1), 25);
+      } finally {
+        root.dispose?.();
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
 });
 
 test('Picker overlays its transparent menu inside the field on both native and web', () => {
