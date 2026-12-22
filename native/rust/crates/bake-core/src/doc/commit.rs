@@ -19,8 +19,13 @@ impl DocCore {
 
         self.css.ensure_resolver();
         if let Some(vp) = self.overlays.modal_viewport() {
-            if self.overlays.has_modal() || !self.open_native_sheet_node().is_null() {
+            if self.overlays.has_modal() {
                 self.css.ensure_modal_resolver(vp.size, vp.insets);
+            }
+        }
+        if let Some(vp) = self.overlays.sheet_viewport() {
+            if !self.tracked_open_sheet(false, true).is_null() {
+                self.css.ensure_sheet_resolver(vp.size, vp.insets);
             }
         }
 
@@ -57,7 +62,7 @@ impl DocCore {
             None,
             line_clamp::ClampContext::default(),
             false,
-            false,
+            ViewportSlot::Page,
             false,
             false,
             None,

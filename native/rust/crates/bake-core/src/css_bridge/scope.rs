@@ -19,11 +19,21 @@ use crate::node::Node;
 /// The attribute that makes an element the root of a style scope; its value names the sheet.
 pub const STYLE_SCOPE_ATTR: &str = "data-bake-style-scope";
 
+/// Which viewport environment styles a node: the root page area, the OS modal window, or
+/// a native sheet's own presentation surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewportSlot {
+    #[default]
+    Page,
+    Modal,
+    Sheet,
+}
+
 /// Which resolver styles a node: the document's or a style scope's (an index from
-/// [`CssEngine::style_scope`]), in the window's environment or the modal layer's.
+/// [`CssEngine::style_scope`]), in the page, modal, or native sheet environment.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StyleContext {
-    pub modal: bool,
+    pub viewport: ViewportSlot,
     pub scope: Option<u16>,
 }
 
@@ -51,6 +61,7 @@ pub(super) struct ScopeEntry<B: CssBackend> {
     pub(super) key: String,
     pub(super) window: Option<Built<B>>,
     pub(super) modal: Option<Built<B>>,
+    pub(super) sheet: Option<Built<B>>,
 }
 
 impl<B: CssBackend> CssEngine<B> {
@@ -59,7 +70,12 @@ impl<B: CssBackend> CssEngine<B> {
         if let Some(at) = self.scope_index(key) {
             return at;
         }
-        self.scopes.push(ScopeEntry { key: key.to_owned(), window: None, modal: None });
+        self.scopes.push(ScopeEntry {
+            key: key.to_owned(),
+            window: None,
+            modal: None,
+            sheet: None,
+        });
         (self.scopes.len() - 1) as u16
     }
 
@@ -89,17 +105,21 @@ impl<B: CssBackend> CssEngine<B> {
         None
     }
 
-    /// The resolver for `cx` and the root style the top of its tree inherits from. The modal
-    /// layer falls back to the window's resolver until its own is built.
+    /// The resolver for `cx` and the root style the top of its tree inherits from. Modal and
+    /// sheet layers fall back to the page resolver until their own is built.
     pub(super) fn pick(&self, cx: StyleContext) -> Option<(&B::Resolver, &Arc<CssComputed>)> {
-        let (window, modal) = match cx.scope {
+        let (window, modal, sheet) = match cx.scope {
             Some(at) => {
                 let scope = self.scopes.get(at as usize)?;
-                (&scope.window, &scope.modal)
+                (&scope.window, &scope.modal, &scope.sheet)
             }
-            None => (&self.window, &self.modal),
+            None => (&self.window, &self.modal, &self.sheet),
         };
-        let built = if cx.modal { modal.as_ref().or(window.as_ref()) } else { window.as_ref() }?;
+        let built = match cx.viewport {
+            ViewportSlot::Page => window.as_ref(),
+            ViewportSlot::Modal => modal.as_ref().or(window.as_ref()),
+            ViewportSlot::Sheet => sheet.as_ref().or(window.as_ref()),
+        }?;
         Some((&built.resolver, &built.root))
     }
 }

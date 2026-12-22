@@ -360,8 +360,13 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
-            if (*node).kind == Tag::Modal && matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
-                self.configure_overlay(node, self.overlays.focus_scope());
+            if (*node).kind == Tag::Modal {
+                if matches!(name, "data-bake-level" | "data-bake-pass" | "aria-modal") {
+                    self.configure_overlay(node, self.overlays.focus_scope());
+                }
+                if name.eq_ignore_ascii_case("open") || name.eq_ignore_ascii_case("data-bake-level") {
+                    self.sync_open_sheet_candidate(node);
+                }
             }
             if !self.css.is_empty()
                 || ((matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS))

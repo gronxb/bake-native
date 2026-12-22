@@ -466,7 +466,7 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
         dismissModalDialog(clearNativeViewport = nativeHandle != 0L)
     }
     if ((sheetState.dialog != null || sheetState.hoistedView != null) && openSheetView == null) {
-        dismissSheetDialog(notifyJs = false, clearNativeViewport = !useModalDialog)
+        dismissSheetDialog(notifyJs = false, clearNativeViewport = true)
     }
     if (useModalDialog) {
         removeDecorOuterScrim()

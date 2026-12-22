@@ -512,6 +512,34 @@ pub unsafe extern "C" fn bake_native_doc_clear_modal_viewport(doc: *mut NativeDo
 /// # Safety
 /// Use a live document or null on its thread, without reentry.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_sheet_viewport(
+    doc: *mut NativeDoc,
+    w: f32,
+    h: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+    left: f32,
+) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).set_sheet_viewport(w, h, top, right, bottom, left);
+}
+
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_clear_sheet_viewport(doc: *mut NativeDoc) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).clear_sheet_viewport();
+}
+
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_dismiss_top_overlay(doc: *mut NativeDoc) -> u8 {
     if doc.is_null() {
         return 0;

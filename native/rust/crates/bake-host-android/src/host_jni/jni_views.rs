@@ -198,6 +198,42 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeClear
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSheetViewport<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    w: jfloat,
+    h: jfloat,
+    top: jfloat,
+    right: jfloat,
+    bottom: jfloat,
+    left: jfloat,
+) {
+    if handle == 0 {
+        return;
+    }
+    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    inst.doc.set_sheet_viewport(w, h, top, right, bottom, left);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeClearSheetViewport<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    inst.doc.clear_sheet_viewport();
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewById<'local>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,

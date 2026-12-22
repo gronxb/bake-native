@@ -22,6 +22,10 @@ impl DocCore {
         self.overlays.modal_viewport().map(|vp| vp.size)
     }
 
+    pub fn sheet_viewport(&self) -> Option<(f32, f32)> {
+        self.overlays.sheet_viewport().map(|vp| vp.size)
+    }
+
     /// Set a separate window viewport and safe-area insets for top-layer modal overlays
     /// (so modals can fill the full window with window safe-area insets without reflowing the page).
     /// Returns `true` when the modal viewport or insets changed and modal overlays were marked dirty.
@@ -46,11 +50,43 @@ impl DocCore {
         self.update_modal_viewport(None)
     }
 
+    /// Set a separate presentation viewport and safe-area insets for an OS-presented native
+    /// `<BottomSheet>` (`<dialog open>`), independent of `modal_viewport` so opening a `<Modal>`
+    /// from inside a sheet never shrinks the sheet back to an embedded card's width.
+    pub fn set_sheet_viewport(
+        &mut self,
+        w: f32,
+        h: f32,
+        top: f32,
+        right: f32,
+        bottom: f32,
+        left: f32,
+    ) -> bool {
+        self.update_sheet_viewport(Some(ModalViewport {
+            size: (w, h),
+            insets: [top, right, bottom, left],
+        }))
+    }
+
+    /// Clear the native sheet viewport override so a closed sheet falls back to the page viewport.
+    pub fn clear_sheet_viewport(&mut self) -> bool {
+        self.update_sheet_viewport(None)
+    }
+
     fn update_modal_viewport(&mut self, next: Option<ModalViewport>) -> bool {
         let changed = self.overlays.set_modal_viewport(next);
         if changed {
             self.css.invalidate_modal_resolver();
             unsafe { self.mark_modal_overlays_dirty() };
+        }
+        changed
+    }
+
+    fn update_sheet_viewport(&mut self, next: Option<ModalViewport>) -> bool {
+        let changed = self.overlays.set_sheet_viewport(next);
+        if changed {
+            self.css.invalidate_sheet_resolver();
+            unsafe { self.mark_sheet_overlays_dirty() };
         }
         changed
     }
@@ -77,26 +113,35 @@ impl DocCore {
     }
 
     unsafe fn mark_modal_overlays_dirty(&mut self) {
-        let mut targets: Vec<*mut Node> = self
+        let targets: Vec<*mut Node> = self
             .overlays
             .entries
             .iter()
             .filter(|e| !e.node.is_null() && !(*e.node).removed && self.overlays.is_window_layer(e.node))
             .map(|e| e.node)
             .collect();
-        let sheet = self.open_native_sheet_node();
-        if !sheet.is_null() && !targets.contains(&sheet) {
-            targets.push(sheet);
-        }
         for node in targets {
             self.mark_subtree_dirty_for_modal(node);
         }
     }
 
-    /// True when `node` is an open native OS-presented `<BottomSheet>` (`<dialog open>` without
-    /// `showModal()`, `data-bake-level`, or `position: fixed`).
-    pub(super) unsafe fn is_open_native_sheet(&self, node: *const Node) -> bool {
-        if node.is_null() || (*node).removed || (*node).computed.is_hidden() {
+    unsafe fn mark_sheet_overlays_dirty(&mut self) {
+        if self.open_sheets.is_empty() {
+            return;
+        }
+        let targets = self.open_sheets.clone();
+        for node in targets {
+            if !node.is_null() && !(*node).removed {
+                self.mark_subtree_dirty_for_modal(node);
+            }
+        }
+    }
+
+    /// Single predicate for whether `node` is an open native `<BottomSheet>` candidate
+    /// (`<dialog open>` without `data-bake-level` and not promoted to top-layer `MODAL`).
+    #[inline]
+    pub(super) unsafe fn is_sheet_candidate(node: *const Node) -> bool {
+        if node.is_null() || (*node).removed {
             return false;
         }
         let n = &*node;
@@ -104,50 +149,106 @@ impl DocCore {
             && n.get_attr("open").is_some()
             && n.get_attr("data-bake-level").is_none()
             && !n.element_state.contains(bake_css::ElementState::MODAL)
-            && n.computed.position != POSITION_FIXED
     }
 
-    pub(super) unsafe fn open_native_sheet_node(&self) -> *mut Node {
-        if self.root.is_null() {
+    /// Incrementally maintain `self.open_sheets` whenever `open`, `data-bake-level`, or
+    /// `ElementState::MODAL` changes on a `Tag::Modal` node.
+    pub(super) unsafe fn sync_open_sheet_candidate(&mut self, node: *mut Node) {
+        if node.is_null() || (*node).kind != Tag::Modal {
+            return;
+        }
+        let candidate = Self::is_sheet_candidate(node);
+        let pos = self.open_sheets.iter().position(|&n| n == node);
+        match (candidate, pos) {
+            (true, None) => {
+                self.open_sheets.push(node);
+                if self.overlays.sheet_viewport().is_some() {
+                    self.mark_subtree_dirty_for_modal(node);
+                }
+            }
+            (false, Some(idx)) => {
+                self.open_sheets.remove(idx);
+                if !(*node).removed && self.overlays.sheet_viewport().is_some() {
+                    self.mark_subtree_dirty_for_modal(node);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// O(1) lookup of the active tracked native `<BottomSheet>` (zero tree walk when no sheet
+    /// is open).
+    #[inline]
+    pub(super) unsafe fn tracked_open_sheet(
+        &self,
+        require_view: bool,
+        exclude_fixed: bool,
+    ) -> *mut Node {
+        if self.open_sheets.is_empty() {
             return std::ptr::null_mut();
         }
-        unsafe fn walk(n: *mut Node, out: &mut *mut Node) {
-            if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
-                return;
-            }
-            let node = &*n;
-            if node.kind == Tag::Modal
-                && node.get_attr("open").is_some()
-                && node.get_attr("data-bake-level").is_none()
-                && !node.element_state.contains(bake_css::ElementState::MODAL)
-                && node.computed.position != POSITION_FIXED
+        for &n in self.open_sheets.iter().rev() {
+            if Self::is_sheet_candidate(n)
+                && !(*n).computed.is_hidden()
+                && (!require_view || !(*n).view.is_null())
+                && (!exclude_fixed || (*n).computed.position != POSITION_FIXED)
+                && self.is_connected(n)
             {
-                *out = n;
-            }
-            for &c in &node.children {
-                walk(c, out);
+                return n;
             }
         }
-        let mut found = std::ptr::null_mut();
-        walk(self.root, &mut found);
-        found
+        std::ptr::null_mut()
     }
 
-    /// True when `node` itself is laid out against `modal_viewport` (OS window size + insets):
-    /// either a `<Modal>`, an `<Overlay>` stacked above an open `<Modal>`, or an open native sheet.
-    pub(super) unsafe fn is_window_overlay_node(&self, node: *const Node) -> bool {
-        self.overlays.is_window_layer(node)
-            || (!self.overlays.has_modal() && self.is_open_native_sheet(node))
+    /// True when `node` is an open native OS-presented `<BottomSheet>` (`<dialog open>` without
+    /// `showModal()`, `data-bake-level`, or `position: fixed`).
+    #[inline]
+    pub(super) unsafe fn is_open_native_sheet(&self, node: *const Node) -> bool {
+        if self.open_sheets.is_empty() {
+            return false;
+        }
+        Self::is_sheet_candidate(node)
+            && !(*node).computed.is_hidden()
+            && (*node).computed.position != POSITION_FIXED
     }
 
-    pub(super) unsafe fn is_in_modal_subtree(&self, mut node: *const Node) -> bool {
+    /// Viewport slot introduced directly by `node` itself (if any).
+    #[inline]
+    pub(super) unsafe fn viewport_slot_for_node(&self, node: *const Node) -> ViewportSlot {
+        if self.overlays.is_window_layer(node) {
+            ViewportSlot::Modal
+        } else if self.is_open_native_sheet(node) {
+            ViewportSlot::Sheet
+        } else {
+            ViewportSlot::Page
+        }
+    }
+
+    /// Active viewport slot for `node` or its nearest window-layer / native-sheet ancestor.
+    /// Checking the nearest ancestor ensures a `<Modal>` opened from inside a `<BottomSheet>`
+    /// resolves against `modal_viewport` while the sheet and its own children keep `sheet_viewport`.
+    pub(super) unsafe fn effective_viewport_slot(&self, mut node: *const Node) -> ViewportSlot {
+        if self.overlays.entries.is_empty() && self.open_sheets.is_empty() {
+            return ViewportSlot::Page;
+        }
         while !node.is_null() {
-            if self.is_window_overlay_node(node) {
-                return true;
+            let slot = self.viewport_slot_for_node(node);
+            if slot != ViewportSlot::Page {
+                return slot;
             }
             node = (*node).parent;
         }
-        false
+        ViewportSlot::Page
+    }
+
+    /// Active viewport override `(size, insets)` for `slot`, if configured by the host.
+    #[inline]
+    pub(super) fn viewport_override_for(&self, slot: ViewportSlot) -> Option<ModalViewport> {
+        match slot {
+            ViewportSlot::Page => None,
+            ViewportSlot::Modal => self.overlays.modal_viewport(),
+            ViewportSlot::Sheet => self.overlays.sheet_viewport(),
+        }
     }
 
     pub(super) unsafe fn dirty_window_scope_changes(&mut self, prev_window_nodes: &[*mut Node]) {
@@ -228,6 +329,7 @@ impl DocCore {
         self.overlays.show_modal(node, prev);
         self.configure_overlay(node, before);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
+        self.sync_open_sheet_candidate(node);
         self.mark_subtree_dirty_for_modal(node);
     }
 
@@ -269,6 +371,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).element_state = (*node)
                 .element_state
                 .without(bake_css::ElementState::MODAL);
+            self.sync_open_sheet_candidate(node);
             if was_window {
                 self.mark_subtree_dirty_for_modal(node);
             } else {
@@ -288,6 +391,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).element_state = (*node)
                     .element_state
                         .without(bake_css::ElementState::MODAL);
+                self.sync_open_sheet_candidate(node);
                 if was_window {
                     self.mark_subtree_dirty_for_modal(node);
                 } else {
@@ -395,29 +499,7 @@ impl DocCore {
     }
 
     pub(super) fn open_sheet_node(&self) -> *mut Node {
-        if self.root.is_null() {
-            return std::ptr::null_mut();
-        }
-        unsafe fn walk(n: *mut Node, out: &mut *mut Node) {
-            if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
-                return;
-            }
-            let node = &*n;
-            if node.kind == Tag::Modal
-                && node.get_attr("open").is_some()
-                && node.get_attr("data-bake-level").is_none()
-                && !node.element_state.contains(bake_css::ElementState::MODAL)
-                && !node.view.is_null()
-            {
-                *out = n;
-            }
-            for &c in &node.children {
-                walk(c, out);
-            }
-        }
-        let mut found = std::ptr::null_mut();
-        unsafe { walk(self.root, &mut found) };
-        found
+        unsafe { self.tracked_open_sheet(true, false) }
     }
 
     /// Host view pointer of the top open overlay, or NULL if none.

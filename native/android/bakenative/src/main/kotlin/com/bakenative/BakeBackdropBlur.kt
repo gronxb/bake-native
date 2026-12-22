@@ -4,14 +4,45 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/**
+ * Asynchronous OS window capture hook backed by [PixelCopy.request] (`minSdk` 29+).
+ * Injectable so unit tests can simulate hardware-bitmap host views and count captures.
+ */
+internal typealias WindowPixelCopyFn = (
+    window: Window,
+    srcRect: Rect,
+    dest: Bitmap,
+    onFinished: (Int) -> Unit,
+) -> Unit
+
+internal fun defaultWindowPixelCopy(
+    window: Window,
+    srcRect: Rect,
+    dest: Bitmap,
+    onFinished: (Int) -> Unit,
+) {
+    val handler = Handler(Looper.getMainLooper())
+    try {
+        PixelCopy.request(window, srcRect, dest, { copyResult ->
+            onFinished(copyResult)
+        }, handler)
+    } catch (_: Throwable) {
+        onFinished(PixelCopy.ERROR_UNKNOWN)
+    }
+}
 
 /**
  * Per-view CSS `backdrop-filter: blur(...)` state rendered behind the view's own background
@@ -24,10 +55,26 @@ internal class BakeBackdropBlurState(var radiusDp: Float) {
         private set
     var offsetYPx: Float = 0f
         private set
+    internal var inFlightWindowCopy: Boolean = false
+    internal var lastCapturedGeneration: Long = -1L
+    internal var lastCapturedCap: Rect? = null
+    internal var lastCapturedSigmaPx: Float = -1f
     private val drawPaint = Paint()
 
     val hasBitmap: Boolean
         get() = bitmap != null
+
+    fun matchesWindowCapture(generation: Long, cap: Rect, sigmaPx: Float): Boolean =
+        hasBitmap &&
+            lastCapturedGeneration == generation &&
+            lastCapturedCap == cap &&
+            lastCapturedSigmaPx == sigmaPx
+
+    fun recordWindowCapture(generation: Long, cap: Rect, sigmaPx: Float) {
+        lastCapturedGeneration = generation
+        lastCapturedCap = Rect(cap)
+        lastCapturedSigmaPx = sigmaPx
+    }
 
     fun update(bmp: Bitmap, offsetXPx: Float, offsetYPx: Float) {
         this.bitmap = bmp
@@ -39,6 +86,9 @@ internal class BakeBackdropBlurState(var radiusDp: Float) {
         bitmap = null
         offsetXPx = 0f
         offsetYPx = 0f
+        lastCapturedGeneration = -1L
+        lastCapturedCap = null
+        lastCapturedSigmaPx = -1f
     }
 
     fun draw(canvas: Canvas, box: BakeBoxVisual, w: Float, h: Float) {
@@ -272,4 +322,87 @@ internal fun refreshBackdropBlur(
         offsetYPx = (cap.top - rectInRoot.top).toFloat(),
     )
     target.invalidate()
+}
+
+/**
+ * Captures the backdrop behind a window-scoped overlay ([target] in a `<Modal>` or `<BottomSheet>`)
+ * from the host Activity [window] using [PixelCopy.request] (`minSdk` 29+) so host views using
+ * `Bitmap.Config.HARDWARE`, `SurfaceView`, Maps, or Video never crash software `Canvas` rendering.
+ *
+ * Keeps the previous blurred bitmap intact until the asynchronous copy finishes, and performs zero
+ * repeated captures when [sceneGeneration], capture bounds, and blur sigma are unchanged.
+ * Returns `true` when a new window capture was started.
+ */
+internal fun refreshWindowBackdropBlur(
+    target: BakeView,
+    window: Window,
+    fallbackBgArgb: Int,
+    density: Float,
+    sceneGeneration: Long,
+    overlayContainer: ViewGroup? = null,
+    pixelCopyFn: WindowPixelCopyFn = ::defaultWindowPixelCopy,
+    blurFn: (ByteBuffer, Int, Int, Float) -> Unit,
+): Boolean {
+    val state = target.backdropBlur ?: return false
+    val sigmaPx = computeBackdropBlurSigmaPx(state.radiusDp, density)
+    if (sigmaPx <= 0f || target.visibility != View.VISIBLE || target.alpha <= 0.01f) {
+        val hadBitmap = state.hasBitmap
+        state.clearBitmap()
+        if (hadBitmap) target.invalidate()
+        return false
+    }
+    val decor = window.decorView as? ViewGroup ?: return false
+    val rectInRoot = rectInSnapshotRoot(target, decor)
+    val cap = rectInRoot?.let { computeBackdropCaptureBounds(it, decor.width, decor.height) }
+    if (rectInRoot == null || cap == null) {
+        val hadBitmap = state.hasBitmap
+        state.clearBitmap()
+        if (hadBitmap) target.invalidate()
+        return false
+    }
+    if (state.inFlightWindowCopy || state.matchesWindowCapture(sceneGeneration, cap, sigmaPx)) {
+        return false
+    }
+    val cw = cap.width()
+    val ch = cap.height()
+    val staging = Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+    staging.eraseColor(if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt())
+    state.inFlightWindowCopy = true
+    val offsetX = (cap.left - rectInRoot.left).toFloat()
+    val offsetY = (cap.top - rectInRoot.top).toFloat()
+    pixelCopyFn(window, cap, staging) { copyResult ->
+        state.inFlightWindowCopy = false
+        if (target.backdropBlur !== state || !target.isAttachedToWindow) {
+            return@pixelCopyFn
+        }
+        if (copyResult != PixelCopy.SUCCESS) {
+            // Keep the previous blurred bitmap intact; never fall back to decorView.draw(softwareCanvas).
+            return@pixelCopyFn
+        }
+        if (overlayContainer != null && overlayContainer !== decor) {
+            val hiddenOverlay = collectForegroundViewsForBackdrop(target, overlayContainer)
+            val oLoc = IntArray(2)
+            val rLoc = IntArray(2)
+            overlayContainer.getLocationOnScreen(oLoc)
+            decor.getLocationOnScreen(rLoc)
+            val ox = (oLoc[0] - rLoc[0]).toFloat()
+            val oy = (oLoc[1] - rLoc[1]).toFloat()
+            val canvas = Canvas(staging)
+            BackdropCaptureSuppression.withHidden(hiddenOverlay) {
+                val save = canvas.save()
+                canvas.translate(ox - cap.left.toFloat(), oy - cap.top.toFloat())
+                overlayContainer.draw(canvas)
+                canvas.restoreToCount(save)
+            }
+        }
+        val buf = ByteBuffer.allocateDirect(cw * ch * 4)
+        staging.copyPixelsToBuffer(buf)
+        blurFn(buf, cw, ch, sigmaPx)
+        buf.rewind()
+        staging.copyPixelsFromBuffer(buf)
+        state.update(bmp = staging, offsetXPx = offsetX, offsetYPx = offsetY)
+        state.recordWindowCapture(sceneGeneration, cap, sigmaPx)
+        target.invalidate()
+    }
+    return true
 }

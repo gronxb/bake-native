@@ -348,6 +348,8 @@ bake_node *bake_native_doc_release_touch(BakeNativeDoc *doc, float x, float y, u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
+void     bake_native_doc_set_sheet_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
+void     bake_native_doc_clear_sheet_viewport(BakeNativeDoc *doc);
 uint8_t  bake_native_doc_dismiss_top_overlay(BakeNativeDoc *doc);
 bake_node *bake_native_node_create(BakeNativeDoc *doc, uint32_t kind);
 void     bake_native_node_set_style(bake_node *node, uint16_t key, double value, uint8_t unit);

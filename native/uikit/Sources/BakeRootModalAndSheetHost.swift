@@ -271,7 +271,7 @@ extension BakeNativeRootView {
   }
 
   func clearModalViewportIfUnused() {
-    guard modalViewportActive, presentedModalVC == nil, presentedSheetVC == nil else { return }
+    guard modalViewportActive, presentedModalVC == nil else { return }
     modalViewportActive = false
     lastModalViewportSize = .zero
     lastModalSafeInsets = .zero

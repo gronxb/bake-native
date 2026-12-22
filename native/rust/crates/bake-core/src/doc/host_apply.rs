@@ -98,9 +98,10 @@ impl<H: NativeHostConfig> Doc<H> {
         let is_list_slot = !(*node).parent.is_null()
             && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST;
         // The host reparents a window-scoped overlay (`<Modal>`, any `<Overlay>` stacked above
-        // it, or an OS-presented `<BottomSheet>`) into its own OS window. Its CSSOM frame stays
-        // parent-relative, while the host frame and scroll origin start at the window.
-        let window_modal = self.overlays.modal_viewport().is_some() && self.is_window_overlay_node(node);
+        // it, or an OS-presented `<BottomSheet>`) into its own OS presentation surface. Its CSSOM
+        // frame stays parent-relative, while the host frame and scroll origin start at the surface.
+        let window_modal = (self.overlays.modal_viewport().is_some() && self.overlays.is_window_layer(node))
+            || (self.overlays.sheet_viewport().is_some() && self.is_open_native_sheet(node));
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
         let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {

@@ -14,6 +14,17 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     return nil
   }
 
+  private func evalJS(_ root: BakeNativeRootView, _ code: String) throws {
+    let rt = try XCTUnwrap(root.runtime, "Hermes runtime must be initialized")
+    let data = Data(code.utf8)
+    data.withUnsafeBytes { buf in
+      guard let base = buf.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+      "test.js".withCString { urlPtr in
+        _ = bake_jsi_eval_bundle(rt, base, buf.count, urlPtr, nil, 0)
+      }
+    }
+  }
+
   private func makeTempBundle(css: String, js: String) throws -> URL {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -270,6 +281,153 @@ final class BrownfieldEmbeddedOverlayTests: XCTestCase {
     XCTAssertGreaterThan(expectedWidth, 280, "presented sheet must be wider than the 280pt embedded card")
     XCTAssertEqual(sheetView.frame.width, expectedWidth, accuracy: 0.5, "native sheet must use OS sheet/window width, not card width (280)")
     XCTAssertEqual(rowView.frame.width, expectedWidth - 32, accuracy: 0.5, "sheet children must lay out against OS sheet/window width")
+  }
+
+  /// Audit Fix 5: A `.pageSheet` below the status bar must resolve `env(safe-area-inset-top) == 0`,
+  /// NEVER inheriting the window's ~59pt status-bar top inset.
+  func testNativeSheetUsesSheetOwnSafeAreaInsetsInsteadOfWindowTopInset() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    owner.additionalSafeAreaInsets = UIEdgeInsets(top: 59, left: 0, bottom: 34, right: 0)
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    owner.view.frame = window.bounds
+    owner.view.layoutIfNeeded()
+
+    let card = BakeNativeRootView(frame: CGRect(x: 40, y: 160, width: 300, height: 180))
+    card.ignoresSafeArea = true
+    owner.view.addSubview(card)
+    defer { card.destroy(); window.isHidden = true }
+
+    let css = """
+      body { margin: 0; }
+      bake-modal { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; }
+      .sheet-hdr { box-sizing: content-box; padding-top: env(safe-area-inset-top); height: 24px; background: #fff; }
+    """
+    let js = """
+      const sheet = __bn.create(9);
+      __bn.attr(sheet, 'data-testid', 'safe-sheet');
+      __bn.attr(sheet, 'open', 'true');
+      const hdr = __bn.create(0);
+      __bn.className(hdr, 'sheet-hdr');
+      __bn.attr(hdr, 'data-testid', 'sheet-hdr');
+      __bn.insert(sheet, hdr, null);
+      __bn.insert(__bn.root(), sheet, null);
+      __bn.commit();
+    """
+    let dir = try makeTempBundle(css: css, js: js)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    card.loadBundle(at: dir, initialSize: card.bounds.size, deferHermes: false)
+    card.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+    let sheetVC = try XCTUnwrap(card.presentedSheetVC)
+    XCTAssertTrue(card.sheetViewportActive)
+    XCTAssertEqual(card.lastSheetSafeInsets.top, 0, accuracy: 0.5, "sheet top safe-area inset must be 0 below the status bar")
+    let hdrView = try XCTUnwrap(findView(in: sheetVC.view, id: "sheet-hdr"))
+    XCTAssertEqual(hdrView.frame.height, 24, accuracy: 0.5, "env(safe-area-inset-top) inside pageSheet must resolve to 0px, not 59px")
+  }
+
+  /// Audit Fix 3: Opening a `<Modal>` from inside an open native `<BottomSheet>` (tablet size)
+  /// must lay out the Modal at OS window width while keeping the sheet at its own sheet width
+  /// (never collapsing the sheet back to the 280pt embedded card width), even after closing the Modal.
+  func testModalOpenedFromInsideSheetPreservesSheetWidthAcrossOpenAndClose() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 768, height: 1024))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    owner.view.frame = window.bounds
+    owner.view.layoutIfNeeded()
+
+    let card = BakeNativeRootView(frame: CGRect(x: 40, y: 120, width: 280, height: 160))
+    card.ignoresSafeArea = true
+    owner.view.addSubview(card)
+    defer { card.destroy(); window.isHidden = true }
+
+    let css = """
+      body { margin: 0; }
+      .card { width: 280px; height: 160px; }
+      .sheet { margin: 0; padding: 16px; border: 0; display: flex; flex-direction: column; }
+      .sheet-row { width: 100%; height: 48px; background: #eee; }
+      .modal {
+        position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+        width: 100vw; height: 100dvh; max-width: none; max-height: none;
+      }
+    """
+    let js = """
+      const card = __bn.create(0);
+      __bn.className(card, 'card');
+      __bn.insert(__bn.root(), card, null);
+
+      const sheet = __bn.create(9);
+      __bn.className(sheet, 'sheet');
+      __bn.attr(sheet, 'data-testid', 'tablet-sheet');
+      __bn.attr(sheet, 'open', 'true');
+      const row = __bn.create(0);
+      __bn.className(row, 'sheet-row');
+      __bn.attr(row, 'data-testid', 'tablet-sheet-row');
+      __bn.insert(sheet, row, null);
+      __bn.insert(card, sheet, null);
+
+      const modal = __bn.create(9);
+      __bn.className(modal, 'modal');
+      __bn.attr(modal, 'data-testid', 'sheet-child-modal');
+      __bn.attr(modal, 'data-bake-level', '1');
+      __bn.attr(modal, 'aria-modal', 'true');
+      __bn.insert(sheet, modal, null);
+      __bn.commit();
+
+      globalThis.__openChildModal = () => {
+        __bn.attr(modal, 'open', 'true');
+        __bn.showModal(modal);
+        __bn.commit();
+      };
+      globalThis.__closeChildModal = () => {
+        __bn.hideOverlay(modal);
+        __bn.attr(modal, 'open', null);
+        __bn.commit();
+      };
+    """
+    let dir = try makeTempBundle(css: css, js: js)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    card.loadBundle(at: dir, initialSize: card.bounds.size, deferHermes: false)
+    card.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+    let sheetVC = try XCTUnwrap(card.presentedSheetVC)
+    // Simulate a tablet sheet narrower than the 768pt window (540pt) but wider than the 280pt card.
+    card.applySheetViewportAndCommit(size: CGSize(width: 540, height: 1024), insets: .zero)
+    let sheetView = try XCTUnwrap(findView(in: sheetVC.view, id: "tablet-sheet"))
+    let rowView = try XCTUnwrap(findView(in: sheetVC.view, id: "tablet-sheet-row"))
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5)
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
+
+    // Open Modal from inside the sheet.
+    try evalJS(card, "globalThis.__openChildModal()")
+    card.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    card.syncOverlayBackdrop()
+
+    let modalVC = try XCTUnwrap(card.presentedModalVC)
+    let modalView = try XCTUnwrap(findView(in: modalVC.view, id: "sheet-child-modal"))
+    XCTAssertTrue(card.modalViewportActive)
+    XCTAssertTrue(card.sheetViewportActive)
+    XCTAssertEqual(modalView.frame.width, window.bounds.width, accuracy: 0.5, "Modal must lay out at full OS window width")
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5, "Sheet must NOT collapse to 280pt card width while Modal is open")
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
+
+    // Close Modal; sheet remains open at 540pt width.
+    try evalJS(card, "globalThis.__closeChildModal()")
+    card.syncOverlayBackdrop()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+
+    XCTAssertNil(card.presentedModalVC)
+    XCTAssertFalse(card.modalViewportActive)
+    XCTAssertTrue(card.sheetViewportActive)
+    XCTAssertEqual(sheetView.bakeLayoutFrame.width, 540, accuracy: 0.5, "Sheet must stay 540pt wide after Modal closes")
+    XCTAssertEqual(rowView.bakeLayoutFrame.width, 508, accuracy: 0.5)
   }
 }
 #endif
