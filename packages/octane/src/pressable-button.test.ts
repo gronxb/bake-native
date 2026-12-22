@@ -13,7 +13,7 @@ import { createTestRoot } from '../test/host-commands.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const renderer = {
   id: 'native',
-  target: 'universal',
+  target: 'universal' as const,
   text: 'host',
   module: 'bake:renderer',
   capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
