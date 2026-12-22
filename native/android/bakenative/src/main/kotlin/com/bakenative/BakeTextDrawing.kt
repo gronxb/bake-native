@@ -7,6 +7,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.batch.ensureStyledText
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -14,6 +15,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
+    ensureStyledText()
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == availW) return existing
     val align = when (textAlign) {
@@ -166,6 +168,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     if (textValue.isNotEmpty()) {
         val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
         val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
+        ensureStyledText()
         refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
