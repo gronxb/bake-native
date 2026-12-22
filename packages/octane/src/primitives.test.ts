@@ -820,3 +820,46 @@ test('native Picker.Item and both Slider hosts use supported attributes', async 
     }
   }
 });
+
+test('web Switch renders an accessible checkbox role="switch" while preserving radio and author overrides', async () => {
+  const { Switch } = await loadPrimitives('web', 'components');
+  const cases = [
+    {
+      props: { value: false, accessibilityLabel: 'Alerts' },
+      type: 'checkbox',
+      role: 'switch',
+      checked: false,
+      disabled: undefined,
+    },
+    {
+      props: { value: true, disabled: true, class: 'custom-switch', style: { width: 44 } },
+      type: 'checkbox',
+      role: 'switch',
+      checked: true,
+      disabled: true,
+    },
+    {
+      props: { value: true, accessibilityRole: 'radio', name: 'density' },
+      type: 'radio',
+      role: 'radio',
+      checked: true,
+      disabled: undefined,
+    },
+  ];
+  for (const c of cases) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Switch, c.props);
+      const host = commands.find((cmd) => cmd.op === 'create');
+      assert.equal(host.type, 'input');
+      assert.equal(host.props.type, c.type);
+      assert.equal(host.props.role, c.role);
+      assert.equal(host.props.checked, c.checked);
+      assert.equal(host.props.disabled, c.disabled);
+      if (c.props.class) assert.equal(host.props.class, c.props.class);
+      if (c.props.style) assert.equal(host.props.style.width, 44);
+    } finally {
+      root.unmount();
+    }
+  }
+});
