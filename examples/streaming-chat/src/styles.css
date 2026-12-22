@@ -31,11 +31,19 @@
   }
 }
 
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background-color: var(--bg);
+}
+
 .workspace {
   display: flex;
   flex-direction: row;
   width: 100%;
   height: 100%;
+  min-height: 100vh;
   background-color: var(--bg);
   color: var(--text);
 }
@@ -143,6 +151,7 @@
 .spinner-badge {
   width: 12px;
   height: 12px;
+  flex-shrink: 0;
   border-radius: 3px;
   background-color: var(--accent);
 }
@@ -174,6 +183,7 @@
 .avatar {
   width: 32px;
   height: 32px;
+  flex-shrink: 0;
   border-radius: 16px;
   background-color: var(--surface-alt);
 }
@@ -181,12 +191,14 @@
 .bubble {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-width: 82%;
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
   background-color: var(--bubble-ai);
   gap: 8px;
+  overflow: hidden;
 }
 
 .bubble-user {
@@ -208,6 +220,9 @@
   display: flex;
   flex-direction: row;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   gap: 6px;
   padding: 4px 8px;
   border-radius: 6px;
@@ -217,9 +232,18 @@
   font-size: 12px;
 }
 
+.thinking-label {
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chevron {
   width: 14px;
   height: 14px;
+  flex-shrink: 0;
   background-color: var(--accent);
   border-radius: 3px;
 }
@@ -261,6 +285,7 @@
 
 .composer-input {
   flex: 1;
+  min-width: 0;
   min-height: 52px;
   padding: 8px 10px;
   border-radius: 10px;
@@ -271,6 +296,11 @@
 }
 
 .btn {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   padding: 8px 14px;
   border-radius: 8px;
   border: 1px solid var(--border);

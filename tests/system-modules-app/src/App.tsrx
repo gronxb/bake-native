@@ -29,7 +29,7 @@ export function App() @{
     <style>
       .page { display: flex; flex-direction: column; gap: 10px; padding: 16px; font-family: var(--font-sans, system-ui); }
       .row { display: flex; flex-direction: column; gap: 4px; }
-      .action { padding: 10px 12px; border: 1px solid #888; border-radius: 8px; background: #f2f2f2; font-size: 16px; text-align: left; }
+      .action { padding: 10px 12px; border: 1px solid #888; border-radius: 8px; background: #f2f2f2; color: #111; font-size: 16px; text-align: left; }
       .out { font-size: 13px; color: #333; }
     </style>
     <View accessibilityRole="main" class="page">

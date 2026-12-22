@@ -80,7 +80,7 @@ function MessageRow(props) @{
           class={props.expandedThinking === props.message.id ? 'chevron chevron-open' : 'chevron'}
           testID={'chevron-' + props.message.id}
         />
-        <Text>Reasoning</Text>
+        <Text class="thinking-label">Reasoning</Text>
       </Pressable>
       <Text
         class={props.message.thinking && props.expandedThinking === props.message.id ? 'thinking-body' : 'hidden'}

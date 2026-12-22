@@ -69,6 +69,7 @@ function WebHeader(p) {
   return h(
     'header',
     {
+      className: 'bake-ui-header',
       style: {
         position: p.transparent ? 'fixed' : 'sticky',
         top: 0,
@@ -81,9 +82,9 @@ function WebHeader(p) {
         padding: '10px 16px',
         minHeight: '44px',
         boxSizing: 'border-box',
-        background: p.transparent ? 'transparent' : (p.backgroundColor ?? 'rgba(249,249,249,0.85)'),
+        background: p.transparent ? 'transparent' : p.backgroundColor,
         backdropFilter: p.transparent ? 'none' : 'blur(20px)',
-        borderBottom: p.shadowVisible === false || p.transparent ? '0' : '1px solid rgba(0,0,0,0.12)',
+        borderBottom: p.shadowVisible === false || p.transparent ? '0' : undefined,
         color: p.titleColor,
         fontFamily: 'system-ui, -apple-system, sans-serif',
       },

@@ -66,7 +66,7 @@
   }
 }
 
-html, body { margin: 0; background: var(--bg); }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
 p, h1, h2, h3 { margin: 0; }
 
 /* One column, at most 640 px wide and centered: on a desktop window or a wide browser the shop

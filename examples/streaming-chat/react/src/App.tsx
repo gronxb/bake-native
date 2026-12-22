@@ -406,7 +406,7 @@ export function App() {
                     className={expandedThinking === m.id ? 'chevron chevron-open' : 'chevron'}
                     testID={'chevron-' + m.id}
                   />
-                  <Text>Reasoning</Text>
+                  <Text className="thinking-label">Reasoning</Text>
                 </Pressable>
                 <Text
                   className={m.thinking && expandedThinking === m.id ? 'thinking-body' : 'hidden'}

@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { cssBox, cssScale } from '../../support/css-box.ts';
 
 // tests/web-crypto: crypto.randomUUID() returns RFC 4122 version 4 UUIDs and
 // crypto.getRandomValues() fills integer arrays from the OS random source, with the web's errors
@@ -14,8 +15,17 @@ test(
   { tags: scenarioTags('web-crypto') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'web-crypto');
-    await expect(screen.getByText('Not generated')).toBeVisible();
-    await screen.getByRole('button', 'Generate').tap();
+    const status = screen.getByText('Not generated');
+    const generate = screen.getByRole('button', 'Generate');
+    await expect(status).toBeVisible();
+    // Verify scoped <style> rules reach imported Octane primitives (<View class="page"> gap: 12px
+    // and <Pressable class="action"> padding: 12px + 1px border -> ~44px tall vs ~18-22px unstyled).
+    const scale = await cssScale(platform, device);
+    const buttonBox = cssBox((await generate.boundingBox())!, scale);
+    const statusBox = cssBox((await status.boundingBox())!, scale);
+    expect(buttonBox.height).toBeGreaterThanOrEqual(36);
+    expect(statusBox.y - (buttonBox.y + buttonBox.height)).toBeGreaterThanOrEqual(8);
+    await generate.tap();
     await expect(screen.getByText(UUID_V4)).toBeVisible();
     await expect(screen.getByText('200 v4, 200 unique')).toBeVisible();
     // 64 random 32-bit words: a repeat is a 1 in 10^6 event.

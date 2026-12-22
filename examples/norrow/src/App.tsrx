@@ -71,6 +71,7 @@ export function App() @{
       title={current.title}
       largeTitle
       tintColor={WEB ? 'var(--text)' : undefined}
+      titleColor={WEB ? 'var(--text)' : undefined}
       backgroundColor={WEB ? 'var(--bg)' : undefined}
       shadowVisible={false}
       rightItems={items}

@@ -150,3 +150,23 @@ test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surfa
   assert.match(webSheetRule, /border-radius:\s*20px 20px 0 0;/);
   assert.match(webSheetRule, /env\(safe-area-inset-bottom\)/);
 });
+
+test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules without hardcoded light inline background', () => {
+  const webCss = css.slice(css.indexOf('@supports not (-bake-native: true)'));
+  const lightHeader = rule(':where(.bake-ui-header)', webCss);
+  assert.match(lightHeader, /background-color:\s*rgba\(249,\s*249,\s*249,\s*0\.85\);/);
+  assert.match(lightHeader, /color:\s*#1d1d1f;/);
+
+  const darkBlockAt = webCss.indexOf('@media (prefers-color-scheme: dark)');
+  assert.ok(darkBlockAt >= 0, 'ui.css has dark media query');
+  const darkHeader = rule(':where(.bake-ui-header)', webCss.slice(darkBlockAt));
+  assert.match(darkHeader, /background-color:\s*rgba\(28,\s*28,\s*30,\s*0\.85\);/);
+  assert.match(darkHeader, /color:\s*#f5f5f7;/);
+
+  const reactNav = readFileSync(new URL('./navigation.js', import.meta.url), 'utf8');
+  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/header.tsrx', import.meta.url), 'utf8');
+  assert.match(reactNav, /className:\s*'bake-ui-header'/);
+  assert.doesNotMatch(reactNav, /rgba\(249,\s*249,\s*249/);
+  assert.match(octaneHeader, /class="bake-ui-header"/);
+  assert.doesNotMatch(octaneHeader, /rgba\(249,\s*249,\s*249/);
+});

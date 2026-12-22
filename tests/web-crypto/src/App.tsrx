@@ -44,7 +44,7 @@ export function App() @{
     <style>
       body { margin: 0 }
       .page { display: flex; flex-direction: column; gap: 12px; padding: 80px 16px 16px; font-family: var(--font-sans, system-ui); font-size: 15px }
-      .action { padding: 12px; font-size: 16px }
+      .action { padding: 12px; font-size: 16px; background-color: rgba(127, 127, 127, 0.16); border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; align-items: center; justify-content: center; text-align: center }
     </style>
     <View accessibilityRole="main" class="page">
       <Pressable class="action" onPress={() => setResult(generate())}>Generate</Pressable>

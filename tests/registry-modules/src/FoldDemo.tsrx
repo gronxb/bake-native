@@ -23,19 +23,33 @@ export function FoldDemo() @{
     setPreview(false);
     setOverlay(false);
   };
-  <View>
-    <Pressable class="btn" testID="fold-demo" onPress={() => setOpen(value => !value)}>{open ? 'Close panes' : 'Try foldable panes'}</Pressable>
-    @if (open) { <>
-      <Pressable class="btn" testID="fold-mode" onPress={() => overlay ? split() : setOverlay(true)}>{overlay ? 'Use split' : 'Use overlay'}</Pressable>
-      @if (overlay) { <Pressable class="btn" testID="fold-switch" onPress={() => setPreview(value => !value)}>{preview ? 'Show editor' : 'Show preview'}</Pressable> }
-      <ArrangementView arrangement={overlay ? 'overlay' : 'split'} axes="both" style={{ width: '100%', height: 190 }}>
-        <Primary hidden={preview}><Counter /></Primary>
-        <Secondary>
-          <View testID="fold-preview" style={{ backgroundColor: '#ccfbf1', padding: 10, height: '100%' }}>
-            @if (preview) { <Pressable class="btn" testID="fold-restore" onPress={split}>{'Back to split'}</Pressable> } @else { <Text style={{ color: '#134e4a' }}>{'Preview'}</Text> }
-          </View>
-        </Secondary>
-      </ArrangementView></>
-    }
-  </View>
+  <>
+    <style>
+      .fold-btn {
+        align-self: flex-start;
+        padding: 4px 12px;
+        border: 1px solid rgba(127, 127, 127, 0.32);
+        border-radius: 6px;
+        background-color: rgba(127, 127, 127, 0.16);
+        font-size: 14px;
+        align-items: center;
+        justify-content: center;
+      }
+    </style>
+    <View>
+      <Pressable class="fold-btn" testID="fold-demo" onPress={() => setOpen(value => !value)}>{open ? 'Close panes' : 'Try foldable panes'}</Pressable>
+      @if (open) { <>
+        <Pressable class="fold-btn" testID="fold-mode" onPress={() => overlay ? split() : setOverlay(true)}>{overlay ? 'Use split' : 'Use overlay'}</Pressable>
+        @if (overlay) { <Pressable class="fold-btn" testID="fold-switch" onPress={() => setPreview(value => !value)}>{preview ? 'Show editor' : 'Show preview'}</Pressable> }
+        <ArrangementView arrangement={overlay ? 'overlay' : 'split'} axes="both" style={{ width: '100%', height: 190 }}>
+          <Primary hidden={preview}><Counter /></Primary>
+          <Secondary>
+            <View testID="fold-preview" style={{ backgroundColor: '#ccfbf1', padding: 10, height: '100%' }}>
+              @if (preview) { <Pressable class="fold-btn" testID="fold-restore" onPress={split}>{'Back to split'}</Pressable> } @else { <Text style={{ color: '#134e4a' }}>{'Preview'}</Text> }
+            </View>
+          </Secondary>
+        </ArrangementView></>
+      }
+    </View>
+  </>
 }
