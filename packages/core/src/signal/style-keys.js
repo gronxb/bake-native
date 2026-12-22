@@ -1,6 +1,7 @@
 import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
 import { encoderOrder, overlapsStyle } from '../style-order.js';
+import { refuseStyleSource } from '../style-source.js';
 import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
 import {
   BAKE_CSS_SUPPORTED_PROPS,
@@ -239,6 +240,7 @@ function encodeOneStyleObject(obj, map, checked) {
  * Returns bit flags: bit 0 (`1`) = mayHaveExtra, bit 1 (`2`) = encountered unencodable entry (dev only).
  */
 function encodePlainStyleObject(style, map, checked) {
+  refuseStyleSource(style);
   const obj = encoderOrder(style);
   const logicalMask = logicalFamilyMask(obj);
   let flags = logicalMask !== 0 ? 1 : 0;
@@ -249,6 +251,7 @@ function encodePlainStyleObject(style, map, checked) {
     const k = styleKey(rawKey);
     const v = obj[rawKey];
     if (v === undefined || v === null) continue;
+    if (typeof v === 'object' || typeof v === 'function') refuseStyleSource(v, rawKey);
     if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) {
       if (IS_DEV && checked) {
         if (formatDelegatedCssValue(k, v) === null && !reportUnencodable(rawKey, k, v, checked)) {

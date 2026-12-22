@@ -9,6 +9,8 @@ import {
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { hasSignal, isSignal, mapStyle, mapStyleValues } from './style-binding.js';
+import { useDomStyle } from './hooks.tsrx';
 import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
@@ -16,7 +18,9 @@ const WEB = import.meta.env.BAKE_TARGET === 'web';
 function nativeImageStyle(props) {
   const base = octaneStyle(props.style);
   if (props.resizeMode == null) return base;
-  return keepMark({ objectFit: imageFit(props.resizeMode), ...(typeof base === 'object' ? base : {}) }, props.style);
+  return mapStyle(base, (value) =>
+    keepMark({ objectFit: imageFit(props.resizeMode), ...(typeof value === 'object' ? value : {}) }, props.style),
+  );
 }
 
 // `ref` gives the View's ViewRef (setTransform, setOpacity: view-ref.js).
@@ -25,7 +29,7 @@ function nativeImageStyle(props) {
 export function NativeBox(p) @{
   const props = p.input;
   const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
-  const style = ref === undefined ? p.style : keepMark(writtenStyle(p.style), props.style);
+  const style = ref === undefined ? p.style : mapStyle(p.style, (value) => keepMark(writtenStyle(value), props.style));
   const host = p.handlers ?? hostAttributes(props, NATIVE_BOX_EXPLICIT_ATTRS);
   <bake-container
     ref={ref}
@@ -108,7 +112,7 @@ export function NativeBox(p) @{
 
 function BakeNativeSafeAreaViewImpl(props) @{
   const normalized = octaneStyle(props.style);
-  const style = safeAreaStyle(normalized, props.edges);
+  const style = mapStyleValues(normalized, (value) => safeAreaStyle(value, props.edges));
   <NativeBox input={props} style={style}>{props.children}</NativeBox>
 }
 
@@ -237,11 +241,14 @@ export {
 };
 
 export function Svg(props) @{
+  // SVG presentation properties stay as they are written, so only a signal needs a binding.
+  const style = Array.isArray(props.style) || (WEB && hasSignal(props.style)) ? octaneStyle(props.style) : props.style;
+  const dom = WEB && isSignal(style) ? useDomStyle(style, props.ref) : null;
   @if (WEB) {
     <svg
-      ref={props.ref}
+      ref={dom === null ? props.ref : dom.ref}
       class={props.class ?? props.className}
-      style={props.style}
+      style={dom === null ? style : dom.style}
       {...hostAttributes(props)}
       viewBox={props.viewBox}
       preserveAspectRatio={props.preserveAspectRatio}
@@ -260,7 +267,7 @@ export function Svg(props) @{
     <svg
       ref={props.ref}
       class={props.class ?? props.className}
-      style={props.style}
+      style={style}
       id={props.id}
       role={props.role}
       aria-hidden={props['aria-hidden']}

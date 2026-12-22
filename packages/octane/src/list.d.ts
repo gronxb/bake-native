@@ -1,5 +1,6 @@
 import type { JSX } from 'octane/jsx-runtime';
-import type { StyleProp, ViewStyle } from '@bake-native/core';
+import type { ViewStyle } from '@bake-native/core';
+import type { OctaneStyle } from './style-types.js';
 
 export type ListRenderItem<Item> = (info: { item: Item; index: number }) => unknown;
 
@@ -39,7 +40,7 @@ export interface ListProps<Item> {
   onScroll?: (event: ListScrollEvent) => void;
   class?: string;
   className?: string;
-  style?: StyleProp<ViewStyle> | JSX.IntrinsicElements['div']['style'];
+  style?: OctaneStyle<ViewStyle>;
   ref?: { current: ListHandle | null } | ((handle: ListHandle | null) => void);
   /** Optional native slot renderer for signal-driven rows. */
   renderSlot?(initialIndex: number, registerBinder: (fn: (index: number) => void) => () => void, slot: number): unknown;

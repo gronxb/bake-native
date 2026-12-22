@@ -33,6 +33,7 @@ export {
   webSourceOrder,
 } from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
+export { refuseStyleSource } from './style-source.js';
 export declare function browserFrame(
   box: object,
   parent: object,

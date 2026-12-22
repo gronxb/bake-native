@@ -1,6 +1,7 @@
 import { createContext, createElement as h, useContext, useState } from 'react';
 import { swiftHost as S } from '@bake-native/core/host';
 import * as E from './elements.js';
+import { plainStyle } from '../plain-style.js';
 import { InSwiftHost as InHost } from './swift-context.js';
 
 const PickerValues = createContext(null);
@@ -36,7 +37,11 @@ function stack(p, scope, column) {
     {
       alignment,
       spacing: p.spacing ?? 0,
-      modifiers: [...S.styleModifiers(p.style), ...block(scope, column ? alignment : 'leading'), ...S.common(p)],
+      modifiers: [
+        ...S.styleModifiers(plainStyle(p.style)),
+        ...block(scope, column ? alignment : 'leading'),
+        ...S.common(p),
+      ],
     },
     h(InHost.Provider, { value: true }, p.children),
   );
@@ -66,7 +71,7 @@ export function Text(p) {
     {
       modifiers: [
         ...S.textModifiers(p.textStyle, p.numberOfLines),
-        ...S.styleModifiers(p.style),
+        ...S.styleModifiers(plainStyle(p.style)),
         ...block(scope, S.TEXT_FRAME_ALIGN[p.textStyle?.textAlign] ?? 'leading'),
         ...S.common(p),
       ],
@@ -87,7 +92,7 @@ export function Button(p) {
       onPress: p.onPress && (() => p.onPress()),
       modifiers: [
         S.buttonStyle(S.BUTTON_STYLE[p.variant ?? 'filled']),
-        ...S.styleModifiers(p.style),
+        ...S.styleModifiers(plainStyle(p.style)),
         ...S.common(p, p.disabled),
       ],
     },
@@ -124,7 +129,7 @@ export function Slider(p) {
     max: p.max ?? 1,
     step: p.step,
     modifiers: [
-      ...S.styleModifiers(p.style),
+      ...S.styleModifiers(plainStyle(p.style)),
       ...S.common(p, p.disabled),
       ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
     ],
@@ -176,7 +181,7 @@ function SwiftTextInput(p) {
     modifiers: [
       ...(p.multiline ? [S.lineLimit(p.rows ?? 2, true)] : []),
       S.textFieldStyle('roundedBorder'),
-      ...S.styleModifiers(p.style),
+      ...S.styleModifiers(plainStyle(p.style)),
       ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
       ...S.common(p),
     ],

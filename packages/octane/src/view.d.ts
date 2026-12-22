@@ -1,7 +1,8 @@
 import type { Ref } from 'octane';
 import type { JSX } from 'octane/jsx-runtime';
-import type { SafeAreaEdge, StyleProp, TextStyle, ViewRef, ViewStyle } from '@bake-native/core';
+import type { SafeAreaEdge, TextStyle, ViewRef, ViewStyle } from '@bake-native/core';
 import type { PressEvent } from './components.js';
+import type { OctaneStyle } from './style-types.js';
 
 export type { SafeAreaEdge };
 
@@ -97,8 +98,6 @@ interface KeyboardEventLike {
   preventDefault?: () => void;
   stopPropagation?: () => void;
 }
-
-type OctaneStyle<T> = StyleProp<T> | JSX.IntrinsicElements['div']['style'];
 
 interface StandardProps extends Pick<
   JSX.IntrinsicElements['div'],

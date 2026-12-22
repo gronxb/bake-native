@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import MagicString from 'magic-string';
 import { authoringIssue, checkElement, parseSync, pressableStyleDisplayWarnings } from 'bake-native/compiler';
 import { bindings, loc, reference, propName, nameOf, unwrap } from './source-bindings.ts';
@@ -21,6 +22,16 @@ const components = new Map(
   }),
 );
 const tags = new Map([...components].map(([tag, component]) => [component, tag]));
+
+const svgCheck = fileURLToPath(new URL('../src/plain-style.js', import.meta.url)).replaceAll('\\', '/');
+
+/** A style whose every value is written in place, so it cannot hold a signal. */
+function writtenStyle(node) {
+  if (node?.type !== 'ObjectExpression') return node?.type === 'Literal';
+  return node.properties.every((p) => p.type === 'Property' && writtenValue(p.value));
+}
+const writtenValue = (node) =>
+  node.type === 'Literal' || node.type === 'TemplateLiteral' || node.type === 'UnaryExpression';
 
 export function intrinsicComponent(opening) {
   return components.get(opening.name.name);
@@ -69,6 +80,20 @@ export function lowerViews(
   const imports = new Map<string, string>();
   const where = (node) => file + ':' + loc(file, code, node.start).line + ': ';
   let jsx = false;
+  let checker = '';
+  // On the web an SVG element's style goes straight to React DOM: check it for a signal first.
+  function checkSvgStyle(opening) {
+    for (const attr of opening.attributes) {
+      const spread = attr.type === 'JSXSpreadAttribute';
+      if (!spread && attr.name.name !== 'style') continue;
+      const value = spread ? attr.argument : unwrap(attr.value);
+      if (!value || (!spread && writtenStyle(value))) continue;
+      if (!checker) for (checker = '__bakeSvg'; code.includes(checker);) checker += '_';
+      output
+        .appendLeft(value.start, `${checker}.${spread ? 'plainProps' : 'plainStyle'}(`)
+        .prependRight(value.end, ')');
+    }
+  }
   function alias(component: string) {
     if (!imports.has(component)) {
       let local = component;
@@ -139,8 +164,10 @@ export function lowerViews(
           if (close) output.overwrite(close.start, close.end, local);
         }
       }
+      const svg = tag === 'svg' || imported === 'svg';
+      if (target === 'web' && (svg || (inSvg && tag && /^[a-z]/.test(tag)))) checkSvgStyle(opening);
       visit(opening, inSvg);
-      for (const child of node.children) visit(child, inSvg || tag === 'svg' || imported === 'svg');
+      for (const child of node.children) visit(child, inSvg || svg);
       return;
     }
     for (const child of Object.values<any>(node)) {
@@ -153,9 +180,10 @@ export function lowerViews(
   const specs = [...imports].map(([name, local]) => (name === local ? name : name + ' as ' + local));
   // Leave file directives and JSX pragmas ahead of all imports.
   const source = authoring.importSource ?? '@bake-native/react';
-  if (specs.length) {
+  if (specs.length || checker) {
     const first = program.body.find((statement) => !statement.directive);
-    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}';\n`);
+    if (checker) output.appendLeft(first.start, `import * as ${checker} from ${JSON.stringify(svgCheck)};\n`);
+    if (specs.length) output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}';\n`);
   }
   if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */\n`);
   return { code: output.toString(), map: output.generateMap({ hires: true }), count: imports.size };

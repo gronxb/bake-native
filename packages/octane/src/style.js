@@ -2,7 +2,6 @@
 // Shares the same `StyleSheet` engine as `@bake-native/react` while preserving Octane CSS
 // properties (e.g. `background`, `'40px'`, signals) and the non-enumerable `NO_DIRECT` mark.
 
-import { isSignalHandle } from 'octane/signals';
 import {
   NO_DIRECT,
   addDeclarations,
@@ -15,6 +14,7 @@ import {
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
+import { bindStyle, bindWhole, isSignal } from './style-binding.js';
 
 const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
@@ -30,6 +30,7 @@ export { passesThrough, validateStyleProperty };
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
 // On native the encoder does this once more, after all merges (core style-keys.js).
 export const inOrder = WEB ? webSourceOrder : encoderOrder;
+const CONVERTED = new Set(['flex', 'fontSize', 'lineHeight', 'fontFamily', 'textAlign']);
 const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
@@ -38,13 +39,15 @@ function isPlainObject(v) {
   return proto === Object.prototype || proto === null;
 }
 
+/** Returns true when the style has a whole signal, which cannot be merged before it has a value. */
 function flattenLoose(style, out) {
-  if (style == null || style === false || style === 0 || style === '') return;
+  if (style == null || style === false || style === 0 || style === '') return false;
   if (Array.isArray(style)) {
-    for (let i = 0; i < style.length; i++) flattenLoose(style[i], out);
-    return;
+    for (let i = 0; i < style.length; i++) if (flattenLoose(style[i], out)) return true;
+    return false;
   }
   if (typeof style === 'object') {
+    if (isSignal(style)) return true;
     if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
@@ -52,7 +55,19 @@ function flattenLoose(style, out) {
     }
     addDeclarations(out, style);
   }
+  return false;
 }
+
+/** A signal of `normalize(style)`: with the values in place, so that a shorthand can be split. */
+function bind(style, defaults, normalize) {
+  if (!defaults && isSignal(style) && normalize === octaneStyle) return bindWhole(style, wholeStyle);
+  return bindStyle(style, (value) => keepMark(normalize(value, defaults) ?? {}, style));
+}
+
+const wholeStyle = (value) => octaneStyle(value);
+
+/** Native binds one signal per property itself, unless the property's value is converted here. */
+const viewBinds = (name) => WEB || CONVERTED.has(name) || name.startsWith('margin') || name.startsWith('padding');
 
 export function keepMark(copy, source) {
   if (copy !== source && source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
@@ -62,18 +77,19 @@ export function keepMark(copy, source) {
 // Match the small set directly so a plain CSS object needs no allocation or Set lookup.
 function needsTransform(obj) {
   for (const k in obj) {
+    if (isSignal(obj[k]) && viewBinds(k)) return true;
     switch (k) {
       case 'padding':
       case 'margin':
       case 'fontSize':
       case 'lineHeight':
-        if (typeof obj[k] === 'number') return true;
+        if (typeof obj[k] === 'number' || typeof obj[k] === 'object') return true;
         break;
       case 'fontFamily':
-        if (obj[k] === 'System') return true;
+        if (obj[k] === 'System' || typeof obj[k] === 'object') return true;
         break;
       case 'textAlign':
-        if (obj[k] === 'auto') return true;
+        if (obj[k] === 'auto' || typeof obj[k] === 'object') return true;
         break;
       case 'paddingHorizontal':
       case 'paddingVertical':
@@ -103,13 +119,13 @@ export const withDefaults = (own, ...parts) => inOrder(mergeStyle(own, ...parts)
  * as well as existing Octane CSS objects, CSS strings, and direct signal bindings.
  */
 export function octaneStyle(style, defaults) {
-  const loose = looseStyle(style, defaults);
-  if (loose == null || typeof loose !== 'object' || (!WEB && defaults === undefined)) return loose;
+  const loose = looseStyle(style, defaults, octaneStyle);
+  if (loose == null || typeof loose !== 'object' || isSignal(loose) || (!WEB && defaults === undefined)) return loose;
   return keepMark(inOrder(loose), loose);
 }
 
 /** As `octaneStyle`, for a caller that adds declarations and then calls `inOrder`. */
-export function looseStyle(style, defaults) {
+export function looseStyle(style, defaults, normalize = looseStyle) {
   if (style == null || style === false || style === 0 || style === '') {
     return defaults ? { ...defaults } : undefined;
   }
@@ -118,18 +134,22 @@ export function looseStyle(style, defaults) {
     return style;
   }
   const own = {};
-  flattenLoose(style, own);
+  if (flattenLoose(style, own)) return bind(style, defaults, normalize);
   const flat = defaults ? addDeclarations({ ...defaults }, own) : own;
   const result = {};
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
-    if (k.startsWith('--')) {
-      // Native resolves bindings before checkRuntimeCssVar validates each host write.
-      if (import.meta.env?.BAKE_TARGET !== 'web' && isSignalHandle(v)) {
+    // Native binds one signal per property itself, unless the property's value is converted here.
+    // For `--name` it calls checkRuntimeCssVar before each host write.
+    if (isSignal(v)) {
+      if (viewBinds(k)) return bind(style, defaults, normalize);
+      if (k.startsWith('--')) {
         result[k] = v;
         continue;
       }
+    }
+    if (k.startsWith('--')) {
       const text = customPropertyText(k, v, checked);
       if (text !== undefined) result[k] = text;
       continue;

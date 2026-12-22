@@ -6,6 +6,7 @@ import { pixelScale } from './platform.js';
 import { addDeclarations, addLonghands, inSourceOrder, overlapsStyle } from './style-order.js';
 import { Transform } from './transform.js';
 import { customPropertyText } from './css-var-validation.js';
+import { refuseStyleSource } from './style-source.js';
 
 // How convert() writes a property's value to the host style.
 const AS_IS = 0,
@@ -242,6 +243,7 @@ export function createStyleEngine(checked) {
       const prototype = Object.getPrototypeOf(style);
       if (prototype === Object.prototype || prototype === null) return style;
     }
+    refuseStyleSource(style);
     if (checked) throw new Error('Invalid React Native style. Use a plain object with named style properties.');
     return undefined;
   }
@@ -300,6 +302,7 @@ export function createStyleEngine(checked) {
       const name = names[i];
       const value = flat[name];
       const rule = rules[name];
+      if (typeof value === 'object' || typeof value === 'function') refuseStyleSource(value, name);
       if (rule === undefined) {
         if (name.startsWith('--')) {
           const textValue = customPropertyText(name, value, checked);
@@ -399,13 +402,17 @@ export function createStyleEngine(checked) {
       const cached = sheetHostStyle(kind, style);
       if (cached !== undefined) return cached;
       if (!checked) {
-        if (!Array.isArray(style)) return convert(kind, style);
+        if (!Array.isArray(style)) {
+          refuseStyleSource(style);
+          return convert(kind, style);
+        }
         if (style.length === 2) {
           const first = style[0];
           const second = style[1];
           if (!second) return hostStyle(kind, first);
           if (!first) return hostStyle(kind, second);
           if (typeof second === 'object' && !Array.isArray(second)) {
+            refuseStyleSource(second);
             const base = sheetHostStyle(kind, first);
             if (base !== undefined) {
               const text = kind.name === 'Text';

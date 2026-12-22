@@ -1,8 +1,7 @@
 import type { JSX } from 'octane/jsx-runtime';
-import type { StyleProp, TextStyle, ViewStyle } from '@bake-native/core';
+import type { TextStyle, ViewStyle } from '@bake-native/core';
+import type { OctaneStyle } from './style-types.js';
 import type { ViewProps } from './view.js';
-
-type OctaneStyle<T> = StyleProp<T> | JSX.IntrinsicElements['div']['style'];
 
 export interface ImageBackgroundProps extends ViewProps {
   source?: string | { uri: string } | null;

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'octane';
 import { webStyle, find } from '@bake-native/core/host';
 import { CssSlider } from '../ui/slider-css.tsrx';
+import { plainStyle } from '../style-binding.js';
 
 export {
   padding, frame, background, foregroundStyle, font, bold,
@@ -89,11 +90,11 @@ const ContextMenuWeb = createContext(null);
  */
 export function Host(props) @{
   @if (WEB) {
-    <div class={'sui-host ' + (props.class ?? '')} style={props.style}>{props.children}</div>
+    <div class={'sui-host ' + (props.class ?? '')} style={plainStyle(props.style, 'Host')}>{props.children}</div>
   } @else {
     <swiftui-host
       class={props.class}
-      style={props.style}
+      style={plainStyle(props.style, 'Host')}
       matchContents={props.matchContents ?? false}
       colorScheme={props.colorScheme}
     >
@@ -630,10 +631,10 @@ export function Tab(props) @{
  */
 export function BakeView(props) @{
   @if (WEB) {
-    <div class={props.class} style={props.style}>{props.children}</div>
+    <div class={props.class} style={plainStyle(props.style, 'BakeView')}>{props.children}</div>
   } @else {
     <swiftui-bakeview>
-      <bake-container class={props.class} style={props.style}>{props.children}</bake-container>
+      <bake-container class={props.class} style={plainStyle(props.style, 'BakeView')}>{props.children}</bake-container>
     </swiftui-bakeview>
   }
 }

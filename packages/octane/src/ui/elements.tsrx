@@ -3,6 +3,7 @@ import { Box, BlockText, Label, Action } from './bindings.tsrx';
 import { createContext, useContext } from 'octane';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
+import { plainStyle } from '../style-binding.js';
 
 // @bake-native/octane/ui as elements and CSS (ui.css): every component on web, Windows and Android, and
 // outside a Host on iOS and macOS (inside one, swift-host.tsrx draws it with SwiftUI). The
@@ -33,7 +34,7 @@ const cls = (...names) => names.filter(Boolean).join(' ');
 export function Host(props) @{
   <Box
     class={cls('bake-ui-host', props.matchContents ? 'bake-ui-fit' : '', props.colorScheme ? 'bake-ui-' + props.colorScheme : '')}
-    style={props.style}
+    style={plainStyle(props.style, 'Host')}
     hidden={props.hidden}
     data-testid={props.testID}
   >
@@ -45,7 +46,7 @@ export function Host(props) @{
 export function Column(props) @{
   <Box
     class="bake-ui-column"
-    style={{ gap: px(props.spacing ?? 0), alignItems: ALIGN[props.alignment ?? 'start'], ...props.style /* bake-allow aot-static-style -- the app's style prop passes through; its keys are checked where the app writes it */ }}
+    style={{ gap: px(props.spacing ?? 0), alignItems: ALIGN[props.alignment ?? 'start'], ...plainStyle(props.style, 'Column') /* bake-allow aot-static-style -- the app's style prop passes through; its keys are checked where the app writes it */ }}
     hidden={props.hidden}
     data-testid={props.testID}
   >
@@ -57,7 +58,7 @@ export function Column(props) @{
 export function Row(props) @{
   <Box
     class="bake-ui-row"
-    style={{ gap: px(props.spacing ?? 0), alignItems: ALIGN[props.alignment ?? 'start'], ...props.style /* bake-allow aot-static-style -- the app's style prop passes through; its keys are checked where the app writes it */ }}
+    style={{ gap: px(props.spacing ?? 0), alignItems: ALIGN[props.alignment ?? 'start'], ...plainStyle(props.style, 'Row') /* bake-allow aot-static-style -- the app's style prop passes through; its keys are checked where the app writes it */ }}
     hidden={props.hidden}
     data-testid={props.testID}
   >
@@ -91,7 +92,7 @@ export function Text(props) @{
       color: t.color, fontFamily: t.fontFamily, fontSize: rem(t.fontSize), fontWeight: t.fontWeight,
       letterSpacing: px(t.letterSpacing), lineHeight: lineHeight(t), textAlign: t.textAlign,
       ...(lines > 1 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
-      ...props.style,
+      ...plainStyle(props.style, 'Text'),
     }}
     hidden={props.hidden}
     data-testid={props.testID}
@@ -107,7 +108,7 @@ export function Button(props) @{
   <Action
     class={cls('bake-ui-button', 'bake-ui-button-' + (props.variant ?? 'filled'), props.disabled ? 'bake-ui-disabled' : '')}
     disabled={props.disabled ?? false}
-    style={props.style}
+    style={plainStyle(props.style, 'Button')}
     hidden={props.hidden}
     data-testid={props.testID}
     onClick={() => props.onPress?.()}
@@ -268,7 +269,7 @@ export function TextInput(props) @{
       enterKeyHint={props.enterKeyHint}
       autoComplete={props.autoComplete}
       aria-label={props.accessibilityLabel}
-      style={props.style}
+      style={plainStyle(props.style, 'TextInput')}
       hidden={props.hidden}
       data-testid={props.testID}
       onInput={(e) => props.onChangeText?.(e.target.value)}
@@ -289,7 +290,7 @@ export function TextInput(props) @{
       enterKeyHint={props.enterKeyHint}
       autoComplete={props.autoComplete}
       aria-label={props.accessibilityLabel}
-      style={props.style}
+      style={plainStyle(props.style, 'TextInput')}
       hidden={props.hidden}
       data-testid={props.testID}
       onInput={(e) => props.onChangeText?.(e.target.value)}
@@ -313,7 +314,7 @@ export function TextInput(props) @{
       enterKeyHint={props.enterKeyHint}
       autoComplete={props.autoComplete}
       aria-label={props.accessibilityLabel}
-      style={props.style}
+      style={plainStyle(props.style, 'TextInput')}
       hidden={props.hidden}
       data-testid={props.testID}
       onInput={(e) => props.onChangeText?.(e.target.value)}

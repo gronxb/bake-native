@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'octane';
 import { FocusedInput, Keyboard, KeyboardController } from '@bake-native/core';
 import { keyboardPhaseListener, settledKeyboardHeight } from '@bake-native/core/host';
 import { withDefaults } from './style.js';
+import { plainStyle } from './style-binding.js';
 import { useKeyboardFrame, useKeyboardState } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
@@ -92,6 +93,8 @@ export function KeyboardAwareScrollView(props) @{
     const el = scrollRef.current;
     if (el) Keyboard._syncScroll(session.current, el, field, open ? kb : null, bottomOffset, props.disableScrollOnKeyboardHide);
   }, [open, kb, field, bottomOffset, props.disableScrollOnKeyboardHide]);
+  plainStyle(props.style, 'KeyboardAwareScrollView');
+  plainStyle(props.contentContainerStyle, 'KeyboardAwareScrollView');
   const outer = withDefaults(
     { display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minHeight: 0, overflowY: 'auto' },
     props.style,
@@ -192,6 +195,7 @@ export function KeyboardToolbar(props) @{
   const field = useFocusedField();
   const testID = props.testID ?? 'keyboard-toolbar';
   const opened = Number.isFinite(props.offset?.opened) ? props.offset.opened : 0;
+  plainStyle(props.style, 'KeyboardToolbar');
   const barHeight = Number.isFinite(props.style?.height) && props.style.height >= 0 ? props.style.height : BAR.height;
   const lift = Math.max(0, kb.height - opened);
   const canPrev = field != null && KeyboardController.canFocus('prev');

@@ -1,4 +1,5 @@
-// The Octane case of packages/core/src/signal/style-overlay.test.ts, through the compiled View.
+// The Octane case of packages/core/src/signal/style-overlay.test.ts, through the compiled View. The
+// StyleSheet is the engine's, as in style.js, which Node cannot load as it is: it reaches a .tsrx file.
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
 import { compileNative, primitiveModule } from '../test/native-templates.ts';
@@ -32,7 +33,8 @@ test('one inline value over a StyleSheet style reaches the host, and goes again'
   const { code } = compileNative(
     `import { useState } from 'octane';
     import { View } from ${JSON.stringify(await primitiveModule('ios', 'view'))};
-    import { StyleSheet } from ${JSON.stringify(new URL('./style.js', import.meta.url).href)};
+    import { createStyleEngine } from ${JSON.stringify(import.meta.resolve('@bake-native/core/host'))};
+    const { StyleSheet } = createStyleEngine(false);
     const styles = StyleSheet.create({ card: { width: 100, opacity: 0.5 } });
     export let press;
     export function App() @{

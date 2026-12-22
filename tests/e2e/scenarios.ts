@@ -92,6 +92,7 @@ export const SCENARIOS = {
 
   'custom-properties': scenario('octane/custom-properties'),
   'custom-properties-react': scenario('react/custom-properties'),
+  'signal-style': scenario('octane/signal-style'),
   scroll: scenario('octane/scroll'),
   'scroll-react': scenario('react/scroll'),
   sticky: scenario('octane/sticky'),

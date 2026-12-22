@@ -1,6 +1,7 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
 import { octaneStyle, withDefaults } from './style.js';
+import { mapStyle } from './style-binding.js';
 import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
@@ -49,8 +50,11 @@ function NativeListSpacer(p) @{
 const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
 
 function scrollAreaStyle(style) {
-  if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
-  return withDefaults({ position: 'relative', overflowY: 'auto' }, style);
+  return mapStyle(style, (value) =>
+    typeof value === 'string'
+      ? 'position:relative;overflow-y:auto;' + value
+      : withDefaults({ position: 'relative', overflowY: 'auto' }, value),
+  );
 }
 
 function assignRef(ref, value) {

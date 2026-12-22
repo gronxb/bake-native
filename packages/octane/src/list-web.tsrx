@@ -1,3 +1,6 @@
+import { useDomStyle } from './hooks.tsrx';
+import { isSignal } from './style-binding.js';
+
 export function WebSlotBox(p) @{
   <div
     ref={p.ref}
@@ -8,11 +11,12 @@ export function WebSlotBox(p) @{
 }
 
 export function WebListBox(p) @{
+  const dom = isSignal(p.style) ? useDomStyle(p.style, p.ref) : null;
   <div
-    ref={p.ref}
+    ref={dom === null ? p.ref : dom.ref}
     role={p.role}
     class={p.class}
-    style={p.style}
+    style={dom === null ? p.style : dom.style}
     data-bake-virtual={p['data-bake-virtual']}
     onLayout={p.onLayout}
   >{p.children}</div>

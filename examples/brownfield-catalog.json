@@ -1173,11 +1173,22 @@
       "bundle": "custom-properties"
     },
     {
+      "id": "signal-style",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 93,
+      "title": "Signals in style",
+      "description": "Three bars follow signals in style, then show their base style without one",
+      "example": "tests/signal-style",
+      "bundle": "signal-style"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 93,
+      "order": 94,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

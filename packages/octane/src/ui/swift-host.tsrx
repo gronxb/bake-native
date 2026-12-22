@@ -1,6 +1,7 @@
 import { createContext, useContext, useState } from 'octane';
 import { swiftHost as S } from '@bake-native/core/host';
 import * as E from './elements.tsrx';
+import { plainStyle } from '../style-binding.js';
 
 // @bake-native/octane/ui on iOS and macOS. A Host's tree is SwiftUI: inside a Host each Universal
 // component renders its SwiftUI node (the `swiftui-*` elements @bake-native/octane/ui/swift-ui renders);
@@ -37,7 +38,7 @@ function SwiftColumn(p) @{
     <swiftui-vstack
       alignment={S.COLUMN_ALIGN[props.alignment ?? 'start']}
       spacing={props.spacing ?? 0}
-      modifiers={[...S.styleModifiers(props.style), ...block(p, S.COLUMN_ALIGN[props.alignment ?? 'start']), ...S.common(props)]}
+      modifiers={[...S.styleModifiers(plainStyle(props.style, 'Column')), ...block(p, S.COLUMN_ALIGN[props.alignment ?? 'start']), ...S.common(props)]}
     >
       <InHost value={true}>{props.children}</InHost>
     </swiftui-vstack>
@@ -51,7 +52,7 @@ function SwiftRow(p) @{
     <swiftui-hstack
       alignment={S.ROW_ALIGN[props.alignment ?? 'start']}
       spacing={props.spacing ?? 0}
-      modifiers={[...S.styleModifiers(props.style), ...block(p, 'leading'), ...S.common(props)]}
+      modifiers={[...S.styleModifiers(plainStyle(props.style, 'Row')), ...block(p, 'leading'), ...S.common(props)]}
     >
       <InHost value={true}>{props.children}</InHost>
     </swiftui-hstack>
@@ -75,7 +76,7 @@ function SwiftSpacer(p) @{
 function SwiftText(p) @{
   const props = p.props;
   @if (!props.hidden) {
-    <swiftui-text modifiers={[...S.textModifiers(props.textStyle, props.numberOfLines), ...S.styleModifiers(props.style), ...block(p, S.TEXT_FRAME_ALIGN[props.textStyle?.textAlign] ?? 'leading'), ...S.common(props)]}>
+    <swiftui-text modifiers={[...S.textModifiers(props.textStyle, props.numberOfLines), ...S.styleModifiers(plainStyle(props.style, 'Text')), ...block(p, S.TEXT_FRAME_ALIGN[props.textStyle?.textAlign] ?? 'leading'), ...S.common(props)]}>
       {props.children}
     </swiftui-text>
   }
@@ -88,7 +89,7 @@ function SwiftButton(p) @{
   @if (!props.hidden) {
     <swiftui-button
       label={label}
-      modifiers={[S.buttonStyle(S.BUTTON_STYLE[props.variant ?? 'filled']), ...S.styleModifiers(props.style), ...S.common(props, props.disabled)]}
+      modifiers={[S.buttonStyle(S.BUTTON_STYLE[props.variant ?? 'filled']), ...S.styleModifiers(plainStyle(props.style, 'Button')), ...S.common(props, props.disabled)]}
       onPress={() => props.onPress?.()}
     >
       @if (label == null) {
@@ -119,7 +120,7 @@ function SwiftSlider(p) @{
     min={props.min ?? 0}
     max={props.max ?? 1}
     step={props.step}
-    modifiers={[...S.styleModifiers(props.style), ...S.common(props, props.disabled), ...(props.accessibilityLabel != null ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}
+    modifiers={[...S.styleModifiers(plainStyle(props.style, 'Slider')), ...S.common(props, props.disabled), ...(props.accessibilityLabel != null ? [S.accessibilityLabel(props.accessibilityLabel)] : [])]}
     onValueChange={(e) => props.onValueChange?.(e.value)}
   ></swiftui-slider>
 }
@@ -156,7 +157,7 @@ function SwiftTextInput(p) @{
   const mods = [
     ...(props.multiline ? [S.lineLimit(props.rows ?? 2, true)] : []),
     S.textFieldStyle('roundedBorder'),
-    ...S.styleModifiers(props.style),
+    ...S.styleModifiers(plainStyle(props.style, 'TextInput')),
     ...(props.accessibilityLabel != null ? [S.accessibilityLabel(props.accessibilityLabel)] : []),
     ...S.common(props),
   ];

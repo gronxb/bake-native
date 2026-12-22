@@ -2,6 +2,7 @@ import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
 import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
+import { plainStyle } from '../plain-style.js';
 import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
@@ -12,7 +13,7 @@ const rem = (value) => (typeof value === 'number' ? value / 16 + 'rem' : value);
 // on a 20px line), not the default's fixed 20px: a large label's box then fits its text, and a Row
 // can line it up with its siblings.
 const lineHeight = (t) => rem(t.lineHeight ?? (t.fontSize != null ? (t.fontSize * 4) / 3 : undefined));
-const common = (p) => ({ hidden: p.hidden, 'data-testid': p.testID, style: p.style });
+const common = (p) => ({ hidden: p.hidden, 'data-testid': p.testID, style: plainStyle(p.style) });
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 export function Host(p) {
@@ -34,7 +35,7 @@ function stack(p, name) {
     {
       ...common(p),
       className: 'bake-ui-' + name,
-      style: { gap: px(p.spacing ?? 0), alignItems: align[p.alignment ?? 'start'], ...p.style },
+      style: { gap: px(p.spacing ?? 0), alignItems: align[p.alignment ?? 'start'], ...plainStyle(p.style) },
     },
     p.children,
   );
@@ -78,7 +79,7 @@ export function Text(p) {
           WebkitLineClamp: lines,
           overflow: 'hidden',
         }),
-        ...p.style,
+        ...plainStyle(p.style),
       },
     },
     p.children,
@@ -147,7 +148,7 @@ export function Switch(p) {
 function RangeSlider(p) {
   return h('bake-slider', {
     className: cls('bake-ui-range', p.className, p.class),
-    style: p.style,
+    style: plainStyle(p.style),
     'aria-label': p.accessibilityLabel,
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
@@ -183,7 +184,7 @@ function CssSlider(p) {
     web ? 'div' : 'bake-container',
     {
       className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled', p.className, p.class),
-      style: p.style,
+      style: plainStyle(p.style),
       role: 'slider',
       'aria-label': p.accessibilityLabel,
       // The value a range input has of its own: read by assistive technology, moved by its keys.

@@ -1,0 +1,16 @@
+{
+  "name": "@bake-native/signal-style-fixture",
+  "private": true,
+  "type": "module",
+  "description": "Octane signals in style: whole, in an array and in one property",
+  "scripts": {
+    "build": "bake build --target web,ios,mac,windows,android"
+  },
+  "dependencies": {
+    "octane": "catalog:octane"
+  },
+  "devDependencies": {
+    "@bake-native/octane": "workspace:*",
+    "vite": "catalog:devtools"
+  }
+}

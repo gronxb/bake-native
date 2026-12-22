@@ -36,7 +36,8 @@ import {
   wrapPressHandler,
   withDefaults,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
+import { currentStyle, isSignal, mapStyle, mapStyleValues } from './style-binding.js';
+import { useDomStyle, useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
@@ -89,7 +90,14 @@ export function Pressable(props) @{
     : typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
-  if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
+  const webStyle =
+    !WEB || props.ref == null ? style : mapStyle(style, (value) => keepMark(writtenStyle(value), resolvedStyle));
+  const webRef = props.ref == null ? elRef : (node) => {
+    elRef.current = node;
+    return node == null ? undefined : viewRefCallback(props.ref)(node);
+  };
+  const dom = WEB && isSignal(webStyle) ? useDomStyle(webStyle, webRef) : null;
+  if (DEV_WEB) useWebPressableDisplay(elRef, cls, currentStyle(style)?.display);
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   const cancelLongPress = () => {
@@ -169,13 +177,10 @@ export function Pressable(props) @{
   @if (WEB) {
     <button
       {...handlers}
-      ref={props.ref == null ? elRef : (node) => {
-        elRef.current = node;
-        return node == null ? undefined : viewRefCallback(props.ref)(node);
-      }}
+      ref={dom === null ? webRef : dom.ref}
       type="button"
       class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
-      style={props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle)}
+      style={dom === null ? webStyle : dom.style}
       disabled={typeof disabled === 'boolean' ? disabled : undefined}
     >{resolvedChildren}</button>
   } @else {
@@ -232,14 +237,15 @@ export function ScrollView(props) @{
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
+  const dom = WEB && isSignal(scrollStyle) ? useDomStyle(scrollStyle, elRef) : null;
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   @if (WEB) {
     <div
-      ref={elRef}
+      ref={dom === null ? elRef : dom.ref}
       data-bn-view=""
       class={cls}
-      style={scrollStyle}
+      style={dom === null ? scrollStyle : dom.style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
@@ -277,6 +283,7 @@ export function TextInput(props) @{
   const editable = props.editable !== false;
   const multiline = props.multiline === true;
   const style = octaneStyle(props.style);
+  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   // Host change means commit. TextInput reports both callbacks on the same edit.
@@ -300,8 +307,9 @@ export function TextInput(props) @{
     : props.onKeyDown;
   @if (WEB && multiline) {
     <textarea
+      ref={dom?.ref}
       class={inputCls}
-      style={style}
+      style={dom === null ? style : dom.style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
@@ -322,9 +330,10 @@ export function TextInput(props) @{
     />
   } @else if (WEB) {
     <input
+      ref={dom?.ref}
       type={inputType}
       class={inputCls}
-      style={style}
+      style={dom === null ? style : dom.style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
@@ -382,6 +391,7 @@ export function Switch(props) @{
   const value = Boolean(props.value);
   const disabled = props.disabled === true;
   const style = octaneStyle(props.style);
+  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   const onChange =
     typeof props.onValueChange === 'function'
@@ -389,11 +399,12 @@ export function Switch(props) @{
       : undefined;
   @if (WEB) {
     <input
+      ref={dom?.ref}
       type={(props.accessibilityRole ?? props.role) === 'radio' ? 'radio' : 'checkbox'}
       name={props.name}
       value={props.formValue}
       class={cls}
-      style={style}
+      style={dom === null ? style : dom.style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
@@ -426,15 +437,17 @@ export function ActivityIndicator(props) @{
   const color = props.color ?? '#6b7280';
   const style = octaneStyle([{ width: dim, height: dim, color }, props.style]);
   const cls = props.class ?? props.className;
+  const ringStyle = WEB ? mapStyle(style, (value) => withDefaults(webSpinnerStyle(dim), value)) : undefined;
   // The web has no spinner element: a ring in `color` that turns while it is shown.
   const ring = useRef(null);
+  const dom = WEB && isSignal(ringStyle) ? useDomStyle(ringStyle, ring) : null;
   useEffect(() => (WEB && animating ? spinWebElement(ring.current) : undefined), [animating]);
   @if (animating) {
     @if (WEB) {
       <span
-        ref={ring}
+        ref={dom === null ? ring : dom.ref}
         class={cls}
-        style={withDefaults(webSpinnerStyle(dim), style)}
+        style={dom === null ? ringStyle : dom.style}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
@@ -481,7 +494,7 @@ export function Modal(props) @{
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
   // The app's margin and padding win over the reset, as on every other view.
-  const style = withDefaults({ margin: 0, padding: 0 }, baseStyle, {
+  const style = mapStyle(baseStyle, (value) => withDefaults({ margin: 0, padding: 0 }, value, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -493,21 +506,22 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    zIndex: baseStyle?.zIndex ?? 1000,
+    zIndex: value?.zIndex ?? 1000,
     ...(WEB
       ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
       : {}),
-  });
+  }));
+  const dom = WEB && isSignal(style) ? useDomStyle(style, layer) : null;
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
       <div
         class={cls ? 'bake-modal ' + cls : 'bake-modal'}
-        style={style}
+        style={dom === null ? style : dom.style}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
-        ref={layer}
+        ref={dom === null ? layer : dom.ref}
         tabIndex={-1}
         data-bake-pass={options.passThrough ? 'true' : undefined}
         aria-modal={options.trapFocus ? 'true' : undefined}
@@ -568,9 +582,10 @@ export function Chart(props) @{
 
 export function CustomView(props) @{
   const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
+  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   @if (WEB) {
-    <div class={cls} style={style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
+    <div ref={dom?.ref} class={cls} style={dom === null ? style : dom.style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
   } @else {
     <bake-custom
       class={cls}
@@ -656,7 +671,7 @@ export function KeyboardAvoidingView(props) @{
       pad > 0
         ? behavior === 'height'
           ? [props.style, { height: nextH, maxHeight: nextH }]
-          : [props.style, { paddingBottom: readBasePaddingBottom(props.style) + pad }]
+          : mapStyleValues(props.style, (value) => [value, { paddingBottom: readBasePaddingBottom(value) + pad }])
         : props.style;
     <ForwardedView input={{ ...props, 'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined }} style={octaneStyle(mergedStyle)}>
       {props.children}
