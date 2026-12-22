@@ -11,6 +11,7 @@ export const refCases = [
     ),
   ),
   { tag: 'input', member: 'setOpacity', expression: 'box.current.setOpacity(1)' },
+  { tag: 'TextInput', member: 'setOpacity', expression: 'box.current.setOpacity(1)' },
   {
     tag: 'input',
     member: 'addEventListener',
@@ -32,12 +33,17 @@ export const refCases = [
 ];
 
 export function primitiveSource(tag: string, body: string, template: boolean) {
-  const node = '<' + tag + ' ref={box} ' + (tag === 'input' ? 'onFocus' : 'onKeyDown') + '={handle} />';
-  return `export function App() ${template ? '@' : ''}{
+  const node = '<' + tag + ' ref={box} ' + (tag === 'view' ? 'onKeyDown' : 'onFocus') + '={handle} />';
+  const imports =
+    tag === 'TextInput' ? `import { TextInput } from '@bake-native/${template ? 'octane' : 'react'}';` : '';
+  return (
+    imports +
+    `export function App() ${template ? '@' : ''}{
     const box = { current: null };
     function handle(event) { ${body} }
     ${template ? node : 'return ' + node + ';'}
-  }`;
+  }`
+  );
 }
 
 export const valid = `

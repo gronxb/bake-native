@@ -29,7 +29,7 @@ export {
   type BakeScreenRoute,
 } from './screen.js';
 export * from './transform.js';
-export type { ViewRef } from './view-ref.js';
+export type { TextInputHandle, ViewRef } from './view-ref.js';
 export * from './views.js';
 export type { SafeAreaEdge } from './safe-area.js';
 export type { StyleProp, StyleSheetStatic, TextStyle, ViewStyle } from './style.js';

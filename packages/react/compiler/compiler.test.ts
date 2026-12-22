@@ -921,6 +921,10 @@ test.each(refCases)('checks <$tag> $expression', async ({ tag, expression, membe
   );
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', async () => {
+  assert.deepEqual(
+    (await checkJsx(primitiveSource('TextInput', 'box.current.focus(); box.current.blur()', false))).errors,
+    [],
+  );
   assert.deepEqual((await checkJsx(primitiveSource('view', valid, false))).errors, []);
   assert.deepEqual(
     (await checkJsx(primitiveSource('view', 'box.current.matches()', false), 'src/App.tsx', 'web')).errors,

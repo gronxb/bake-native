@@ -1,5 +1,6 @@
+import type { Ref } from 'octane';
 import type { JSX } from 'octane/jsx-runtime';
-import type { StyleProp, TextStyle, ViewStyle } from '@bake-native/core';
+import type { StyleProp, TextInputHandle, TextStyle, ViewStyle } from '@bake-native/core';
 import type { ViewProps } from './view.js';
 
 type OctaneStyle<T> = StyleProp<T> | JSX.IntrinsicElements['div']['style'];
@@ -76,12 +77,10 @@ interface KeyboardEventLike {
   stopPropagation?: () => void;
 }
 
-export interface TextInputHandle {
-  focus(): void;
-  blur(): void;
-}
+export type { TextInputHandle };
 
 export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'aria-hidden' | 'style'> {
+  ref?: Ref<TextInputHandle>;
   style?: OctaneStyle<TextStyle>;
   value?: string;
   defaultValue?: string;

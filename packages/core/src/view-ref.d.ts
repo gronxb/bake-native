@@ -1,5 +1,11 @@
 import type { Transform } from './transform.js';
 
+/** The existing input or textarea element exposed by a TextInput ref. */
+export interface TextInputHandle {
+  focus(): void;
+  blur(): void;
+}
+
 /**
  * What the `ref` of a `View`, `Text`, or `Pressable` holds: direct transform/opacity updates
  * without a render, plus on-demand window measurement via `measureInWindow`.

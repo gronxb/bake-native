@@ -4,6 +4,7 @@
 // an element sends only its own style (primitives.test.ts covers the web, where they are inline).
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
+import { checkInputRefs } from '../../core/test/text-input-ref.ts';
 
 // The build defines the target; primitives.js reads it when it loads.
 globalThis.__BAKE_TARGET__ = 'ios';
@@ -14,6 +15,10 @@ const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await im
 const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
+
+test.each(['ios', 'android', 'mac', 'windows'] as const)('%s TextInput refs focus, blur and detach', (target) => {
+  checkInputRefs(reactRenderer, TextInput, target);
+});
 
 function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', priority: 'discrete' }) {
   const batches = [];

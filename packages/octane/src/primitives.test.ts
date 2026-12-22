@@ -8,6 +8,7 @@ import { test, vi } from 'vitest';
 import { parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
+import { checkInputRefs } from '../../core/test/text-input-ref.ts';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, createSignalSession, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
@@ -550,6 +551,11 @@ import { octaneRenderer } from './octane-renderer.js';
     assert.deepEqual(render(code), render(other));
   });
 }
+
+test.each(nativeTargets)('%s TextInput refs focus, blur and detach', async (target) => {
+  const { TextInput } = await loadPrimitives(target, 'components');
+  checkInputRefs(octaneRenderer, TextInput, target);
+});
 
 for (const target of ['windows', 'web']) {
   test(target + ' TextInput keeps the sizing class alongside app classes', async () => {

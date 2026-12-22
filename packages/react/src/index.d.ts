@@ -4,6 +4,7 @@ import type {
   SafeAreaEdge,
   StyleProp,
   StyleSheetStatic,
+  TextInputHandle,
   TextStyle,
   ViewRef,
   ViewStyle,
@@ -254,11 +255,6 @@ export interface ScrollViewProps extends Omit<ViewProps, 'ref'> {
   onScroll?: (event: unknown) => void;
   showsHorizontalScrollIndicator?: boolean;
   showsVerticalScrollIndicator?: boolean;
-}
-
-export interface TextInputHandle {
-  focus(): void;
-  blur(): void;
 }
 
 export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'aria-hidden'> {

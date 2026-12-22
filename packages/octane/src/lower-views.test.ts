@@ -1308,6 +1308,7 @@ test.each(refCases)('checks <$tag> $expression', ({ tag, expression, member }) =
   );
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', () => {
+  lower(primitiveSource('TextInput', 'box.current.focus(); box.current.blur()', true));
   lower(primitiveSource('view', valid, true));
   lower(primitiveSource('view', 'box.current.matches()', true), 'web');
 });
