@@ -176,6 +176,32 @@ function NativeVirtualSlot(props) @{
   </bake-container>
 }
 
+// A child can register once from its mount effect. A renderSlot callback
+// can also register synchronously, in which case only that render owns it
+// until the layout effect publishes the registration.
+function createSlotBinder() {
+  const state = { active: false, listener: null, detach: null, draft: null };
+  function attach(registration) {
+    state.detach?.();
+    state.listener = registration;
+    state.detach = state.active && registration
+      ? state.slot.subscribe(registration.fn, state.shown, state.view)
+      : null;
+  }
+  state.register = (fn) => {
+    const registration = { fn };
+    const draft = state.draft;
+    if (draft) draft.listener = registration;
+    else attach(registration);
+    return () => {
+      if (draft?.listener === registration) draft.listener = null;
+      if (state.listener === registration) attach(null);
+    };
+  };
+  state.attach = attach;
+  return state;
+}
+
 function NativeSignalSlot(props) @{
   const slot = props.slot;
   const h = props.itemHeight;
@@ -186,26 +212,31 @@ function NativeSignalSlot(props) @{
     slotStyleRef.current = dynamic ? { width: '100%' } : { width: '100%', height: wantHeight };
   }
   const initial = props.view.row(slot);
-  // A renderSlot callback may register immediately, before the host accepts this render.
-  let listener;
-  let active = false;
-  let detach;
-  const register = (fn) => {
-    listener = fn;
-    if (active) detach = slot.subscribe(fn, initial, props.view);
-    return () => {
-      if (listener === fn) {
-        listener = undefined;
-        detach?.();
-      }
-    };
-  };
+  const binderRef = useRef(null);
+  if (!binderRef.current) binderRef.current = createSlotBinder();
+  const binder = binderRef.current;
+  const draft = {};
+  useLayoutEffect(() => () => {
+    binder.active = false;
+    binder.attach(null);
+  }, [slot]);
   useLayoutEffect(() => {
-    active = true;
-    if (listener) detach = slot.subscribe(listener, initial, props.view);
-    return () => { active = false; detach?.(); };
+    binder.slot = slot;
+    binder.shown = initial;
+    binder.view = props.view;
+    const mounting = !binder.active;
+    binder.active = true;
+    if (draft.listener !== undefined) binder.attach(draft.listener);
+    else if (mounting && binder.listener) binder.attach(binder.listener);
   });
-  <bake-container data-bake-slot={slot.id} style={slotStyleRef.current}>{props.renderSlot(initial, register, slot.id)}</bake-container>
+  let content;
+  binder.draft = draft;
+  try {
+    content = props.renderSlot(initial, binder.register, slot.id);
+  } finally {
+    binder.draft = null;
+  }
+  <bake-container data-bake-slot={slot.id} style={slotStyleRef.current}>{content}</bake-container>
 }
 
 // Keep a distinct internal name so the native build checker can identify this component

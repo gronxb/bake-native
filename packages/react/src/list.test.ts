@@ -947,3 +947,37 @@ test('StrictMode preserves committed List slots across an abandoned empty render
   }
   assert.deepEqual(run(true), run(false));
 });
+
+test('a native List keeps its subscription across data and inline renderItem changes', (t) => {
+  const { root, commands } = mountList(t);
+  const data = rows.slice(0, 5);
+  const seen = [];
+  const lifecycle = [];
+  function Child({ item }) {
+    useLayoutEffect(() => {
+      lifecycle.push('mount');
+      return () => {
+        lifecycle.push('unmount');
+      };
+    }, []);
+    seen.push(item.id);
+    return h('bake-text', null, item.id);
+  }
+  const renderItem = ({ item }) => h(Child, { item });
+  const props = { data, renderItem, initialCount: 1, recycleItems: true, itemHeight: 40, style: { height: 40 } };
+  root.render(List, props);
+  const bind = commands.find((c) => c.type === 'bind').listener.id;
+  const next = data.slice();
+  root.render(List, { ...props, data: next });
+  root.dispatchEvent(bind, { slot: 0, position: 2 });
+  assert.equal(seen.at(-1), 'coin-2');
+  root.render(List, { ...props, data: next, renderItem: ({ item }) => h(Child, { item }) });
+  root.dispatchEvent(bind, { slot: 0, position: 3 });
+  assert.equal(seen.at(-1), 'coin-3');
+  assert.deepEqual(lifecycle, ['mount']);
+  root.render(List, { ...props, data: [] });
+  seen.length = 0;
+  root.dispatchEvent(bind, { slot: 0, position: 4 });
+  assert.deepEqual(seen, []);
+  assert.deepEqual(lifecycle, ['mount', 'unmount']);
+});

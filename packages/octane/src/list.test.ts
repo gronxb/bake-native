@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { createTestRoot } from '../test/host-commands.js';
 import { compileNative, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
 
@@ -105,5 +105,106 @@ test('a discarded renderSlot binder cannot replace the committed binder', async 
     assert.deepEqual(seen, [['live', 2]]);
   } finally {
     root.unmount();
+  }
+});
+
+test.each([false, true])(
+  'a renderSlot child registers once and detaches across updates (inline %s)',
+  async (inline) => {
+    const source = `
+    import { useLayoutEffect } from 'bake:renderer';
+    import { List } from 'test:list';
+    function Child(props) @{
+      props.probe.callback(props.register);
+      useLayoutEffect(() => {
+        const unregister = props.register(props.probe.bind);
+        props.probe.mounted(unregister);
+        return unregister;
+      }, []);
+      <bake-text>{props.initial}</bake-text>
+    }
+    export function App(props) @{
+      const stable = (initial, register) => <Child initial={initial} register={register} probe={props.probe} />;
+      <List data={props.data} itemHeight={40} initialCount={1} style={{ height: 40 }}
+        renderItem={props.renderItem} renderSlot={props.inline
+          ? (initial, register) => <Child initial={initial} register={register} probe={props.probe} />
+          : props.probe.stable(stable)} />
+    }`;
+    const code = compileNative(source, 'once-list.tsrx')
+      .code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')))
+      .replaceAll("'test:list'", JSON.stringify(await primitiveModule('ios', 'list')));
+    const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+    {
+      const { root, commands } = createTestRoot();
+      const seen = [];
+      const registrations = [];
+      const callbacks = [];
+      let stable;
+      const probe = {
+        callback: (register) => callbacks.push(register),
+        stable: (callback) => (stable ??= callback),
+        mounted: (unregister) => registrations.push(unregister),
+        bind: (row) => seen.push(row),
+      };
+      const data = ['a', 'b', 'c'];
+      const renderItem = ({ item }) => item;
+      try {
+        root.render(App, { data, probe, inline, renderItem });
+        const listener = commands.find((c) => c.type === 'onBind').listener.id;
+        root.render(App, { data: inline ? data : data.slice(), probe, inline, renderItem });
+        assert.equal(registrations.length, 1);
+        assert.equal(new Set(callbacks).size, 1);
+        root.dispatchEvent(listener, { slot: 0, position: 2 });
+        assert.deepEqual(seen, [2], inline ? 'inline renderSlot' : 'new data');
+        registrations[0]();
+        root.dispatchEvent(listener, { slot: 0, position: 1 });
+        assert.deepEqual(seen, [2]);
+
+        // The original callback must use the latest committed row (1), not
+        // spuriously replay it as a change from the first render (0).
+        root.render(App, { data: data.slice(0, 2), probe, inline, renderItem });
+        assert.equal(new Set(callbacks).size, 1);
+        const late = callbacks[0](probe.bind);
+        assert.deepEqual(seen, [2]);
+        root.dispatchEvent(listener, { slot: 0, position: 0 });
+        assert.deepEqual(seen, [2, 0]);
+        late();
+      } finally {
+        root.unmount();
+      }
+    }
+  },
+);
+
+test('unmount detaches a renderSlot listener even without a child cleanup', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  // Use the same native ESM instance as the compiled template.
+  const { createListSlotPool } = await import(
+    'data:text/javascript,' +
+      encodeURIComponent(
+        'export { createListSlotPool } from ' + JSON.stringify(import.meta.resolve('@bake-native/core/host')),
+      )
+  );
+  const prototype = Object.getPrototypeOf(createListSlotPool(1).update(['a']).slots[0]);
+  const subscribe = vi.spyOn(prototype, 'subscribe');
+  const { root } = createTestRoot();
+  try {
+    root.render(List, {
+      data: ['a', 'b'],
+      itemHeight: 40,
+      initialCount: 1,
+      style: { height: 40 },
+      renderItem: ({ item }) => item,
+      renderSlot(initial, register) {
+        register(() => {});
+        return String(initial);
+      },
+    });
+    const slot = subscribe.mock.contexts[0];
+    assert.equal(typeof slot.listener, 'function');
+    root.unmount();
+    assert.equal(slot.listener, undefined);
+  } finally {
+    subscribe.mockRestore();
   }
 });
