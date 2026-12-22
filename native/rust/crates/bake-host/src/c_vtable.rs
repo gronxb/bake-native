@@ -205,23 +205,30 @@ impl NativeHostConfig for CHostVTable {
             thread_local! {
                 static SPILL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
             }
+            // Take the buffer out before invoking the host callback so any re-entrant
+            // `with_paint` call on the same thread never panics with `BorrowMutError`.
+            let mut heap = SPILL.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
+            heap.clear();
+            heap.resize(n, 0);
+            if span.count != 0 {
+                record(&mut heap);
+            }
+            unsafe {
+                apply(
+                    self.ctx,
+                    view,
+                    &props,
+                    heap.as_ptr().cast(),
+                    span.count,
+                    size_of_val(heap.as_slice()),
+                    0,
+                )
+            }
+            heap.clear();
             SPILL.with(|cell| {
-                let mut heap = cell.borrow_mut();
-                heap.clear();
-                heap.resize(n, 0);
-                if span.count != 0 {
-                    record(&mut heap);
-                }
-                unsafe {
-                    apply(
-                        self.ctx,
-                        view,
-                        &props,
-                        heap.as_ptr().cast(),
-                        span.count,
-                        size_of_val(heap.as_slice()),
-                        0,
-                    )
+                let mut slot = cell.borrow_mut();
+                if heap.capacity() > slot.capacity() {
+                    *slot = heap;
                 }
             });
         }
@@ -437,5 +444,54 @@ impl NativeHostConfig for CHostVTable {
         if let Some(f) = self.invoke_module {
             unsafe { f(self.ctx, call as *const ModuleCall) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::paint::PaintSpan;
+    use crate::types::ResolvedVisual;
+
+    #[test]
+    fn reentrant_with_paint_spill_never_panics() {
+        struct Ctx {
+            vtable: CHostVTable,
+            calls: usize,
+        }
+        unsafe extern "C" fn apply(
+            ctx: *mut c_void,
+            view: *mut c_void,
+            _props: *const PaintProperties,
+            _items: *const PaintItem,
+            count: u32,
+            _bytes: usize,
+            _index: u32,
+        ) {
+            let state = unsafe { &mut *(ctx as *mut Ctx) };
+            state.calls += 1;
+            if state.calls == 1 {
+                // Trigger a nested spill (> 7 items) while the outer spill call is active.
+                let span = PaintSpan { count: 10, content_bytes: 0, flat: false };
+                let mut nested = state.vtable;
+                nested.with_paint(view, &ResolvedVisual::default(), span, |words| {
+                    words.fill(0x1234_5678);
+                });
+            }
+            assert!(count >= 10);
+        }
+        let mut ctx = Box::new(Ctx {
+            vtable: CHostVTable::default(),
+            calls: 0,
+        });
+        let raw_ctx: *mut c_void = (&mut *ctx as *mut Ctx).cast();
+        ctx.vtable.ctx = raw_ctx;
+        ctx.vtable.apply_paint = Some(apply);
+        let mut outer = ctx.vtable;
+        let span = PaintSpan { count: 12, content_bytes: 0, flat: false };
+        outer.with_paint(std::ptr::null_mut(), &ResolvedVisual::default(), span, |words| {
+            words.fill(0xabcd_ef01);
+        });
+        assert_eq!(ctx.calls, 2);
     }
 }

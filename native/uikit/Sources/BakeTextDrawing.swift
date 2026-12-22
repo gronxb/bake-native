@@ -13,9 +13,25 @@ extension BakeText {
   /// ascender/descender, underline, or text-shadow extends beyond `bounds`.
   func computeTextOverflowPadding() -> BakeTextOverflowPadding {
     if hasInlinePaint {
-      guard !textShadows.isEmpty, bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
-      return BakeTextOverflowPadding.forShadows(
+      guard bounds.width > 0.5, bounds.height > 0.5 else { return .zero }
+      let shadowPad = textShadows.isEmpty ? BakeTextOverflowPadding.zero : BakeTextOverflowPadding.forShadows(
         textShadows, clamped: false, hasEffects: effectsOverlay != nil, requiresCoreText: true
+      )
+      guard !clipsToBounds else { return shadowPad }
+      var padL = shadowPad.left
+      var padT = shadowPad.top
+      var padR = shadowPad.right
+      var padB = shadowPad.bottom
+      for box in inlineBoxes {
+        guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
+        if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
+        if box.rect.minY < 0 { padT = max(padT, ceil(-box.rect.minY)) }
+        if box.rect.maxX > bounds.width { padR = max(padR, ceil(box.rect.maxX - bounds.width)) }
+        if box.rect.maxY > bounds.height { padB = max(padB, ceil(box.rect.maxY - bounds.height)) }
+      }
+      return BakeTextOverflowPadding(
+        left: padL, top: padT, right: padR, bottom: padB,
+        forceOverlay: shadowPad.forceOverlay
       )
     }
     let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0

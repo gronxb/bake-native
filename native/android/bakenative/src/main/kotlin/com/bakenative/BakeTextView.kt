@@ -108,9 +108,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var inlineRuns: List<BakeInlineRun> = emptyList()
     internal var preparedInlineBoxes: List<PreparedInlineBox> = emptyList()
     internal var preparedInlineFragments: List<PreparedInlineFragment> = emptyList()
-    internal var inlineCacheDirty: Boolean = false
-    internal var inlineCacheFontGen: Int = -1
-    internal var inlinePrepareCount: Int = 0
+    internal val inlineCache = InlineCacheTracker()
     internal val hasInlinePaint: Boolean
         get() = inlineBoxes.isNotEmpty() || inlineFragments.isNotEmpty()
 
@@ -212,7 +210,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
-        invalidateInlineCache()
+        invalidateInlineTextCache()
         invalidate()
         if (shadowChanged || offsetChanged) (parent as? View)?.invalidate()
     }

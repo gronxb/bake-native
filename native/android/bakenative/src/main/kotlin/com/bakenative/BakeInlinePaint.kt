@@ -3,6 +3,8 @@ package com.bakenative
 import android.graphics.Canvas
 import android.os.Build
 import android.text.TextPaint
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -15,11 +17,11 @@ internal fun scaleInlineAlpha(argb: Int, opacity: Float): Int {
     return (a shl 24) or (argb and 0x00FF_FFFF)
 }
 
-/** Pure text slice extraction for a fragment (appending `…` when clamped with ellipsis). */
-internal fun sliceInlineFragmentText(text: String, utf16Start: Int, utf16End: Int, appendEllipsis: Boolean): String {
-    if (utf16Start < 0 || utf16End < utf16Start || utf16End > text.length) return ""
-    val slice = text.substring(utf16Start, utf16End)
-    return if (appendEllipsis) "$slice…" else slice
+/** Pure text extraction for a fragment (`"…"` when core emitted an ellipsis fragment). */
+internal fun sliceInlineFragmentText(text: String, utf16Start: Int, utf16End: Int, isEllipsis: Boolean): String {
+    if (isEllipsis) return "…"
+    if (utf16Start < 0 || utf16End <= utf16Start || utf16End > text.length) return ""
+    return text.substring(utf16Start, utf16End)
 }
 
 /** Decoded `INLINE_BOX` (tag 11) + optional `INLINE_BOX_BORDER` (tag 13) in logical dp. */
@@ -37,10 +39,7 @@ internal data class BakeInlineBoxPaint(
     val borderRight: Float,
     val borderBottom: Float,
     val borderLeft: Float,
-    val borderStyleTop: Int,
-    val borderStyleRight: Int,
-    val borderStyleBottom: Int,
-    val borderStyleLeft: Int,
+    val borderStyle: Int,
     val radiusTl: Float,
     val radiusTr: Float,
     val radiusBr: Float,
@@ -58,7 +57,7 @@ internal data class BakeInlineTextFragment(
     val h: Float,
     val runIndex: Int,
     val rtl: Boolean,
-    val appendEllipsis: Boolean,
+    val isEllipsis: Boolean,
     val baseline: Float,
     val ascent: Float,
     val descent: Float,
@@ -107,10 +106,83 @@ internal class PreparedInlineFragment(
     val strikeBottomPx: Float,
 )
 
-internal fun BakeText.invalidateInlineCache() {
-    if (hasInlinePaint) {
-        inlineCacheDirty = true
+/** Pure outsets (dp) where inline boxes extend past paragraph bounds (e.g. tall padded pills). */
+internal data class InlineBoxOverflowOutsets(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+)
+
+internal fun computeInlineBoxOverflowOutsets(
+    boxes: List<BakeInlineBoxPaint>,
+    widthDp: Float,
+    heightDp: Float,
+): InlineBoxOverflowOutsets {
+    var l = 0f
+    var t = 0f
+    var r = 0f
+    var b = 0f
+    for (i in boxes.indices) {
+        val bx = boxes[i]
+        if (bx.w <= 0f || bx.h <= 0f || bx.opacity <= 0.001f) continue
+        if (bx.x < 0f) l = max(l, ceil(-bx.x))
+        if (bx.y < 0f) t = max(t, ceil(-bx.y))
+        if (bx.x + bx.w > widthDp) r = max(r, ceil(bx.x + bx.w - widthDp))
+        if (bx.y + bx.h > heightDp) b = max(b, ceil(bx.y + bx.h - heightDp))
     }
+    return InlineBoxOverflowOutsets(l, t, r, b)
+}
+
+/**
+ * Independent box vs text dirty-state tracker (`fontGeneration` is `Long`).
+ * Ensures box-only visual changes (e.g. background/border animations) rebuild ONLY boxes
+ * and never re-shape text fragments.
+ */
+internal class InlineCacheTracker {
+    var boxesDirty: Boolean = false
+        private set
+    var textDirty: Boolean = false
+        private set
+    var fontGeneration: Long = -1L
+        private set
+    var boxPrepareCount: Int = 0
+        private set
+    var textPrepareCount: Int = 0
+        private set
+
+    fun onPaintUpdated(boxesChanged: Boolean, fragmentsChanged: Boolean, hasInlinePaint: Boolean) {
+        if (!hasInlinePaint) {
+            boxesDirty = false
+            textDirty = false
+            return
+        }
+        if (boxesChanged) boxesDirty = true
+        if (fragmentsChanged) textDirty = true
+    }
+
+    fun markTextDirty(hasInlinePaint: Boolean) {
+        if (hasInlinePaint) textDirty = true
+    }
+
+    fun consumeBoxesDirty(): Boolean {
+        if (!boxesDirty) return false
+        boxesDirty = false
+        boxPrepareCount++
+        return true
+    }
+
+    fun consumeTextDirty(currentFontGen: Long): Boolean {
+        if (!textDirty && fontGeneration == currentFontGen) return false
+        textDirty = false
+        fontGeneration = currentFontGen
+        textPrepareCount++
+        return true
+    }
+}
+
+internal fun BakeText.invalidateInlineTextCache() {
+    inlineCache.markTextDirty(hasInlinePaint)
 }
 
 internal fun BakeText.applyInlinePaint(
@@ -119,53 +191,52 @@ internal fun BakeText.applyInlinePaint(
 ) {
     val nextBoxes = if (boxes.isEmpty()) emptyList() else ArrayList(boxes)
     val nextFragments = if (fragments.isEmpty()) emptyList() else ArrayList(fragments)
-    if (inlineBoxes == nextBoxes && inlineFragments == nextFragments) return
-    inlineBoxes = nextBoxes
-    inlineFragments = nextFragments
+    val boxesChanged = inlineBoxes != nextBoxes
+    val fragmentsChanged = inlineFragments != nextFragments
+    if (!boxesChanged && !fragmentsChanged) return
+    if (boxesChanged) inlineBoxes = nextBoxes
+    if (fragmentsChanged) inlineFragments = nextFragments
     if (!hasInlinePaint) {
         inlineRuns = emptyList()
         preparedInlineBoxes = emptyList()
         preparedInlineFragments = emptyList()
-        inlineCacheDirty = false
-    } else {
-        inlineCacheDirty = true
     }
+    inlineCache.onPaintUpdated(boxesChanged, fragmentsChanged, hasInlinePaint)
     invalidate()
 }
 
 internal fun BakeText.applyInlineRuns(runs: List<BakeInlineRun>) {
     if (inlineRuns == runs) return
     inlineRuns = runs
-    if (hasInlinePaint) {
-        inlineCacheDirty = true
-    }
+    inlineCache.markTextDirty(hasInlinePaint)
     invalidate()
 }
 
-internal fun BakeText.ensureInlineCache() {
-    val gen = BakeTextLines.fontGeneration
-    if (!inlineCacheDirty && inlineCacheFontGen == gen) return
-    inlineCacheDirty = false
-    inlineCacheFontGen = gen
-    inlinePrepareCount++
-
+internal fun BakeText.ensureInlineBoxCache() {
+    if (!inlineCache.consumeBoxesDirty()) return
     val d = density
     if (inlineBoxes.isEmpty()) {
         preparedInlineBoxes = emptyList()
-    } else {
-        val next = ArrayList<PreparedInlineBox>(inlineBoxes.size)
-        for (i in inlineBoxes.indices) {
-            val box = inlineBoxes[i]
-            if (box.w <= 0f || box.h <= 0f || box.opacity <= 0.001f) continue
-            val visual = BakeBoxVisual()
-            visual.applyInlineBox(box, d)
-            if (visual.hasDrawableContent) {
-                next.add(PreparedInlineBox(visual, box.x * d, box.y * d, box.w * d, box.h * d))
-            }
-        }
-        preparedInlineBoxes = next
+        return
     }
+    val next = ArrayList<PreparedInlineBox>(inlineBoxes.size)
+    for (i in inlineBoxes.indices) {
+        val box = inlineBoxes[i]
+        if (box.w <= 0f || box.h <= 0f || box.opacity <= 0.001f) continue
+        val visual = BakeBoxVisual()
+        visual.applyInlineBox(box, d)
+        if (visual.hasDrawableContent) {
+            next.add(PreparedInlineBox(visual, box.x * d, box.y * d, box.w * d, box.h * d))
+        }
+    }
+    preparedInlineBoxes = next
+}
 
+internal fun BakeText.ensureInlineTextCache() {
+    val gen: Long = BakeTextLines.fontGeneration
+    if (!inlineCache.consumeTextDirty(gen)) return
+
+    val d = density
     // Defense in depth: if a single-run paragraph gains an inline box on identical text before
     // `applyInlineRuns` arrives, synthesize the run from BakeText's retained text + style.
     val activeRuns: List<BakeInlineRun> =
@@ -198,7 +269,7 @@ internal fun BakeText.ensureInlineCache() {
         val frag = inlineFragments[i]
         if (frag.runIndex !in activeRuns.indices) continue
         val run = activeRuns[frag.runIndex]
-        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.appendEllipsis)
+        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.isEllipsis)
         if (slice.isEmpty()) continue
         val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
         val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, fontSynthesis, slice)
@@ -206,19 +277,15 @@ internal fun BakeText.ensureInlineCache() {
         fp.shader = null
         fp.color = run.argb
         fp.textSize = run.fontSizeDp * d
-        fp.letterSpacing = if (run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
+        fp.letterSpacing = if (!frag.isEllipsis && run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
         fp.fontFeatureSettings = numericFeatures
         fp.typeface = resolved?.primaryTypeface
             ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, fontSynthesis)
         val fontRuns = resolved?.runs?.takeIf { it.size > 1 }
         val drawX = frag.x * d
         val baselineY = frag.baseline * d
-        val fragW = if (frag.appendEllipsis) {
-            fp.getRunAdvance(slice, 0, slice.length, 0, slice.length, frag.rtl, slice.length)
-        } else {
-            frag.w * d
-        }
-        val deco = run.textDecoration and 3
+        val fragW = frag.w * d
+        val deco = if (frag.isEllipsis) 0 else (run.textDecoration and 3)
         val hasUl = (deco and 1) != 0 && fragW > 0.5f
         val hasSt = (deco and 2) != 0 && fragW > 0.5f
         var ulTop = 0f
@@ -270,7 +337,7 @@ internal fun BakeText.ensureInlineCache() {
 }
 
 internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
-    ensureInlineCache()
+    ensureInlineBoxCache()
     val boxes = preparedInlineBoxes
     for (i in boxes.indices) {
         val bx = boxes[i]
@@ -283,7 +350,7 @@ internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
 }
 
 internal fun BakeText.drawInlineFragments(canvas: Canvas): Boolean {
-    ensureInlineCache()
+    ensureInlineTextCache()
     val frags = preparedInlineFragments
     if (frags.isEmpty()) return false
     val hasShadows = textShadows.isNotEmpty()

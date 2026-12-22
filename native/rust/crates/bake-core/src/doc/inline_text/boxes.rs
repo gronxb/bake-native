@@ -214,6 +214,83 @@ pub(super) fn resolve_inline_box_paint(
     })
 }
 
+/// True when any non-text-run child in `p.boxes` has inline box geometry or visible background.
+pub(super) unsafe fn any_child_has_inline_box_paint(
+    p: &super::ParagraphState,
+    ptr: *const Node,
+) -> bool {
+    for &(child_ptr, _) in &p.boxes {
+        let child = &*child_ptr;
+        if super::is_text_run(child) {
+            continue;
+        }
+        let s = &child.computed;
+        if has_inline_box_geometry(s) {
+            return true;
+        }
+        if (s.background_color >> 24) != 0
+            && !s.clip_path_empty
+            && s.inherited.visibility != 1
+            && effective_span_opacity(child_ptr as *const Node, ptr) > 0.0
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Resolves inline box paint commands in cached DOM-preorder into `out`.
+/// Returns `true` when any inline child box has non-trivial box layout geometry.
+pub(super) unsafe fn collect_inline_box_paint_into(
+    p: &super::ParagraphState,
+    ptr: *const Node,
+    width: f32,
+    top: f32,
+    left: f32,
+    out: &mut Vec<InlineBoxPaint>,
+) -> bool {
+    out.clear();
+    let mut has_box_layout = false;
+    let clip_ellipsis = (*ptr).computed.text_overflow == 1;
+    for &idx in &p.ordered_boxes {
+        let f = p.layout.boxes[idx];
+        let child = &*p.boxes[f.inline_box].0;
+        if super::is_text_run(child) {
+            continue;
+        }
+        if has_inline_box_geometry(&child.computed) {
+            has_box_layout = true;
+        }
+        let mut paint_rect = Frame {
+            x: left + f.x as f32,
+            y: top + f.y as f32,
+            w: f.width as f32,
+            h: f.height as f32,
+        };
+        if clip_ellipsis {
+            paint_rect.w = paint_rect.w.min((left + width - paint_rect.x).max(0.));
+        }
+        let atomic = matches!(child.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+            || (!child.parent.is_null()
+                && (*child.parent).computed.display == DISPLAY_INLINE_FLEX
+                && child.computed.display == super::DISPLAY_BLOCK);
+        let eff_opacity = effective_span_opacity(child as *const Node, ptr);
+        if let Some(cmd) = resolve_inline_box_paint(
+            u64::from(child.layout_id),
+            paint_rect,
+            &child.computed,
+            eff_opacity,
+            f.first,
+            f.last,
+            child.computed.inherited.direction == 1,
+            atomic,
+        ) {
+            out.push(cmd);
+        }
+    }
+    has_box_layout
+}
+
 /// Map a UTF-16 code-unit slice `[utf16_start, utf16_end)` inside `text` to UTF-8 byte offsets.
 pub(super) fn utf16_to_utf8_range(text: &str, utf16_start: usize, utf16_end: usize) -> (usize, usize) {
     let mut u16_pos = 0usize;

@@ -22,7 +22,6 @@ class BakeInlinePaintTest {
 
     @Test
     fun directPaintSpanDecodesInlineBoxSplitBordersAndInlineTextAndClearsOnNextRecord() {
-        // Direct prefix header (8 bytes) + record 1 (32 + 3*64 = 224 bytes) + record 2 (32 + 64 = 96 bytes)
         val totalPrefix = 8 + 224 + 96
         val buf = ByteBuffer.allocateDirect(totalPrefix).order(ByteOrder.nativeOrder())
         buf.put(0, 254.toByte())
@@ -30,14 +29,14 @@ class BakeInlinePaintTest {
 
         // Record 1: OP_APPLY_PAINT (tag 6) at seq 0, view 7, count = 3, content_bytes = 0
         var at = 8
-        buf.putInt(at, 0) // seq
-        buf.putInt(at + 4, 6) // OP_APPLY_PAINT
-        buf.putInt(at + 8, 7) // view lo
-        buf.putInt(at + 12, 0) // view hi
-        buf.putInt(at + 16, 3) // count
-        buf.putInt(at + 20, 0) // content bytes
-        buf.putFloat(at + 24, 1f) // opacity
-        buf.putInt(at + 28, 0) // flags
+        buf.putInt(at, 0)
+        buf.putInt(at + 4, 6)
+        buf.putInt(at + 8, 7)
+        buf.putInt(at + 12, 0)
+        buf.putInt(at + 16, 3)
+        buf.putInt(at + 20, 0)
+        buf.putFloat(at + 24, 1f)
+        buf.putInt(at + 28, 0)
 
         // Item 0: INLINE_BOX (tag 11) with split border flag (bit 18)
         val i0 = at + 32
@@ -56,10 +55,10 @@ class BakeInlinePaintTest {
         buf.putInt(i0 + 56, 64 or (128 shl 16)) // top=1, bottom=2
         buf.putInt(i0 + 60, 96 or (32 shl 16)) // right=1.5, left=0.5
 
-        // Item 1: INLINE_BOX_BORDER (tag 13) carrying 4 per-side colors, widths, styles
+        // Item 1: INLINE_BOX_BORDER (tag 13) carrying 4 per-side colors, widths, dashed style (1)
         val i1 = i0 + 64
         buf.putInt(i1, 13)
-        buf.putInt(i1 + 4, 0 or (1 shl 8) or (2 shl 16) or (0 shl 24))
+        buf.putInt(i1 + 4, 1 or (1 shl 8) or (1 shl 16) or (1 shl 24))
         buf.putInt(i1 + 32, 0xFFFF_0000.toInt())
         buf.putInt(i1 + 36, 0xFF00_FF00.toInt())
         buf.putInt(i1 + 40, 0xFF00_00FF.toInt())
@@ -69,20 +68,20 @@ class BakeInlinePaintTest {
         buf.putFloat(i1 + 56, 2f)
         buf.putFloat(i1 + 60, 0.5f)
 
-        // Item 2: INLINE_TEXT (tag 12) with rtl (bit 16) and appendEllipsis (bit 17)
+        // Item 2: INLINE_TEXT (tag 12) with rtl (bit 16) and core-positioned isEllipsis (bit 17)
         val i2 = i1 + 64
         buf.putInt(i2, 12)
         buf.putInt(i2 + 4, 2 or (1 shl 16) or (1 shl 17))
         buf.putFloat(i2 + 16, 18.5f)
         buf.putFloat(i2 + 20, 5f)
-        buf.putFloat(i2 + 24, 24f)
+        buf.putFloat(i2 + 24, 12f)
         buf.putFloat(i2 + 28, 18f)
-        buf.putFloat(i2 + 32, 19f) // baseline
-        buf.putFloat(i2 + 36, 14f) // ascent
-        buf.putFloat(i2 + 40, 4f) // descent
-        buf.putInt(i2 + 52, 1) // utf16Start
-        buf.putInt(i2 + 56, 4) // utf16End
-        buf.putInt(i2 + 60, 1) // line
+        buf.putFloat(i2 + 32, 19f)
+        buf.putFloat(i2 + 36, 14f)
+        buf.putFloat(i2 + 40, 4f)
+        buf.putInt(i2 + 52, 0)
+        buf.putInt(i2 + 56, 0)
+        buf.putInt(i2 + 60, 1)
 
         // Record 2: plain OP_APPLY_PAINT with count = 1 (FILL only) must clear reused inline lists
         at = 8 + 224
@@ -117,10 +116,7 @@ class BakeInlinePaintTest {
         assertEquals(1.5f, box.borderRight, 1e-5f)
         assertEquals(2f, box.borderBottom, 1e-5f)
         assertEquals(0.5f, box.borderLeft, 1e-5f)
-        assertEquals(0, box.borderStyleTop)
-        assertEquals(1, box.borderStyleRight)
-        assertEquals(2, box.borderStyleBottom)
-        assertEquals(0, box.borderStyleLeft)
+        assertEquals(1, box.borderStyle)
         assertEquals(6f, box.radiusTl, 1e-5f)
         assertEquals(1f, box.opacity, 1e-5f)
         assertFalse(box.borderIsRing)
@@ -129,10 +125,8 @@ class BakeInlinePaintTest {
         val frag = first.inlineFragments[0]
         assertEquals(2, frag.runIndex)
         assertTrue(frag.rtl)
-        assertTrue(frag.appendEllipsis)
+        assertTrue(frag.isEllipsis)
         assertEquals(19f, frag.baseline, 1e-5f)
-        assertEquals(1, frag.utf16Start)
-        assertEquals(4, frag.utf16End)
         assertEquals(1, frag.line)
 
         val second = (calls[1] as DecodedBatchOp.ApplyPaint).visual
@@ -142,7 +136,6 @@ class BakeInlinePaintTest {
 
     @Test
     fun bakeBoxVisualApplyInlineBoxHandlesWrappedRoundedAndSplitColorsAndDashedBorders() {
-        // Wrapped rounded pill: right border suppressed (0), semi-transparent red, radius 6dp @ 2x density
         val wrappedPill = BakeInlineBoxPaint(
             x = 0f, y = 0f, w = 50f, h = 24f,
             bgArgb = 0xFFFF_F3B0.toInt(),
@@ -151,7 +144,7 @@ class BakeInlinePaintTest {
             borderColorBottom = 0x80FF_0000.toInt(),
             borderColorLeft = 0x80FF_0000.toInt(),
             borderTop = 2f, borderRight = 0f, borderBottom = 2f, borderLeft = 2f,
-            borderStyleTop = 0, borderStyleRight = 3, borderStyleBottom = 0, borderStyleLeft = 0,
+            borderStyle = 0,
             radiusTl = 6f, radiusTr = 0f, radiusBr = 0f, radiusBl = 6f,
             opacity = 1f, backgroundClip = 0, borderIsRing = false,
         )
@@ -159,23 +152,20 @@ class BakeInlinePaintTest {
         visual.applyInlineBox(wrappedPill, 2f)
         assertTrue(visual.hasBg)
         assertTrue(visual.hasBorder)
-        // Right side is 0 -> unequal triggers BakeBoxVisual's single EVEN_ODD rounded ring path.
         assertTrue(visual.unequal)
         assertFalse(visual.splitBorder)
         assertEquals(0b1101, visual.borderSidesMask)
-        // Inner contour TL radii = (6*2 - 2*2) = 8px; TR radii = 0px.
         assertEquals(8f, visual.contour[0], 1e-5f)
         assertEquals(8f, visual.contour[1], 1e-5f)
         assertEquals(0f, visual.contour[2], 1e-5f)
 
-        // 4 distinct per-side colors + dashed style
         val splitDashed = wrappedPill.copy(
             borderColorTop = 0xFFFF_0000.toInt(),
             borderColorRight = 0xFF00_FF00.toInt(),
             borderColorBottom = 0xFF00_00FF.toInt(),
             borderColorLeft = 0xFFFF_8800.toInt(),
             borderRight = 2f,
-            borderStyleTop = 1, borderStyleRight = 1, borderStyleBottom = 1, borderStyleLeft = 1,
+            borderStyle = 1,
         )
         val splitVisual = BakeBoxVisual()
         splitVisual.applyInlineBox(splitDashed, 1f)
@@ -188,13 +178,68 @@ class BakeInlinePaintTest {
     }
 
     @Test
-    fun sliceInlineFragmentTextPreservesEmojiSurrogatesAndEllipsis() {
+    fun boxOnlyUpdateRebuildsOnlyBoxesWithoutReshapingTextAndTracksLongFontGeneration() {
+        val tracker = InlineCacheTracker()
+        val gen0: Long = 10L
+        // Initial paint with both boxes and fragments prepares each once.
+        tracker.onPaintUpdated(boxesChanged = true, fragmentsChanged = true, hasInlinePaint = true)
+        assertTrue(tracker.consumeBoxesDirty())
+        assertTrue(tracker.consumeTextDirty(gen0))
+        assertEquals(1, tracker.boxPrepareCount)
+        assertEquals(1, tracker.textPrepareCount)
+
+        // Repeated draws with no changes rebuild neither.
+        assertFalse(tracker.consumeBoxesDirty())
+        assertFalse(tracker.consumeTextDirty(gen0))
+
+        // Box-only animation frame (e.g. background color transition): rebuilds ONLY boxes, never text!
+        tracker.onPaintUpdated(boxesChanged = true, fragmentsChanged = false, hasInlinePaint = true)
+        assertTrue(tracker.consumeBoxesDirty())
+        assertFalse(tracker.consumeTextDirty(gen0))
+        assertEquals(2, tracker.boxPrepareCount)
+        assertEquals(1, tracker.textPrepareCount)
+
+        // Font generation bump (Long) rebuilds text only, never boxes!
+        val gen1: Long = 1L shl 33
+        assertFalse(tracker.consumeBoxesDirty())
+        assertTrue(tracker.consumeTextDirty(gen1))
+        assertEquals(2, tracker.boxPrepareCount)
+        assertEquals(2, tracker.textPrepareCount)
+    }
+
+    @Test
+    fun tallInlinePillPreservesUnclippedGeometryBeyondFirstAndLastLineBounds() {
+        val tallPill = BakeInlineBoxPaint(
+            x = 8f, y = -3f, w = 44f, h = 28f,
+            bgArgb = 0xFFEE_F6FF.toInt(),
+            borderColorTop = 0xFF0A_84FF.toInt(),
+            borderColorRight = 0xFF0A_84FF.toInt(),
+            borderColorBottom = 0xFF0A_84FF.toInt(),
+            borderColorLeft = 0xFF0A_84FF.toInt(),
+            borderTop = 1f, borderRight = 1f, borderBottom = 1f, borderLeft = 1f,
+            borderStyle = 0,
+            radiusTl = 4f, radiusTr = 4f, radiusBr = 4f, radiusBl = 4f,
+            opacity = 1f, backgroundClip = 0, borderIsRing = false,
+        )
+        val outsets = computeInlineBoxOverflowOutsets(listOf(tallPill), widthDp = 100f, heightDp = 22f)
+        assertEquals(0f, outsets.left, 1e-5f)
+        assertEquals(3f, outsets.top, 1e-5f)
+        assertEquals(0f, outsets.right, 1e-5f)
+        assertEquals(3f, outsets.bottom, 1e-5f)
+        val visual = BakeBoxVisual()
+        visual.applyInlineBox(tallPill, 2f)
+        val prepared = PreparedInlineBox(visual, tallPill.x * 2f, tallPill.y * 2f, tallPill.w * 2f, tallPill.h * 2f)
+        assertEquals(-6f, prepared.yPx, 1e-5f)
+        assertEquals(56f, prepared.hPx, 1e-5f)
+    }
+
+    @Test
+    fun sliceInlineFragmentTextPreservesEmojiSurrogatesAndCoreEllipsis() {
         val text = "Hi 😀 world"
-        // UTF-16: "Hi "(0..3), "😀"(3..5), " world"(5..11)
         assertEquals("😀", sliceInlineFragmentText(text, 3, 5, false))
-        assertEquals("Hi 😀…", sliceInlineFragmentText(text, 0, 5, true))
+        assertEquals("…", sliceInlineFragmentText(text, 0, 0, true))
         assertEquals("", sliceInlineFragmentText(text, 5, 2, false))
-        assertEquals("", sliceInlineFragmentText(text, 0, 99, true))
+        assertEquals("", sliceInlineFragmentText(text, 0, 99, false))
     }
 
     @Test
@@ -203,7 +248,6 @@ class BakeInlinePaintTest {
         assertEquals(0x40FF_1122.toInt(), scaleInlineAlpha(0x80FF_1122.toInt(), 0.5f))
         assertEquals("\"tnum\" 1", fontFeatureSettingsForNumeric(FONT_VARIANT_NUMERIC_TABULAR))
         val ul = computeUnderlineRectPx(baselinePx = 20f, fontSizePx = 16f, explicitOffsetCssPx = 6f, density = 2f)
-        // Explicit 6dp offset @ 2x = 12px below baseline 20px -> topPx ~ 32px.
         assertTrue("expected explicit underline offset >= 31px, got ${ul.topPx}", ul.topPx >= 31f)
     }
 }

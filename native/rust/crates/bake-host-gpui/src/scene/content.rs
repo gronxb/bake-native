@@ -148,12 +148,13 @@ unsafe fn build_text_content(
             .iter()
             .filter_map(|cmd| {
                 let src = runs.runs.get(cmd.run)?;
-                let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
                 let mut part = src.clone();
                 part.text.clear();
-                part.text.push_str(slice);
-                if cmd.append_ellipsis {
+                if cmd.is_ellipsis {
                     part.text.push('…');
+                } else {
+                    let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
+                    part.text.push_str(slice);
                 }
                 part.font_size *= scale.font;
                 part.letter_spacing *= scale.x;
@@ -178,9 +179,11 @@ unsafe fn build_text_content(
             .iter()
             .filter_map(|fragment| {
                 let mut part = runs.runs.get(fragment.run)?.clone();
-                part.text.clone_from(&fragment.text);
-                if fragment.append_ellipsis {
+                if fragment.is_ellipsis {
+                    part.text.clear();
                     part.text.push('…');
+                } else {
+                    part.text.clone_from(&fragment.text);
                 }
                 part.font_size *= scale.font;
                 part.letter_spacing *= scale.x;

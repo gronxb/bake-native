@@ -54,18 +54,18 @@ final class BakeInlinePaintTests: XCTestCase {
     baseline: Float = 24,
     width: CGFloat = 60,
     rtl: Bool = false,
-    appendEllipsis: Bool = false
+    isEllipsis: Bool = false
   ) -> BakeInlineTextFragment {
     BakeInlineTextFragment(
       rect: CGRect(x: x, y: 4, width: width, height: 24),
       runIndex: 0,
       rtl: rtl,
-      appendEllipsis: appendEllipsis,
+      isEllipsis: isEllipsis,
       baseline: baseline,
       ascent: 18,
       descent: 5,
       utf16Start: 0,
-      utf16End: (text as NSString).length,
+      utf16End: isEllipsis ? 0 : (text as NSString).length,
       line: 0
     )
   }
@@ -99,7 +99,7 @@ final class BakeInlinePaintTests: XCTestCase {
     )
     label.applyInlineRuns([makeRun("1111")])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("1111")])
-    label.ensureInlineCache()
+    label.ensureInlineTextCache()
     let frag = try XCTUnwrap(label.preparedInlineFragments.first)
     let desc = CTFontCopyFontDescriptor(frag.primaryFont)
     let features = CTFontDescriptorCopyAttribute(desc, kCTFontFeatureSettingsAttribute) as? [[CFString: Any]]
@@ -131,7 +131,7 @@ final class BakeInlinePaintTests: XCTestCase {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 160, height: 40))
     label.applyInlineRuns([makeRun("AB", fontSize: 16, letterSpacing: 6.0)])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag("AB", width: 80)])
-    label.ensureInlineCache()
+    label.ensureInlineTextCache()
     let frag = try XCTUnwrap(label.preparedInlineFragments.first)
     XCTAssertFalse(frag.spacedRuns.isEmpty, "letter-spacing must precompute spaced glyph runs")
     let positions = frag.spacedRuns.flatMap(\.positions)
@@ -144,10 +144,11 @@ final class BakeInlinePaintTests: XCTestCase {
     let label = BakeText(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
     label.applyInlineRuns([makeRun(text, fontFamily: "MissingFontA, MissingFontB")])
     label.applyInlinePaint(boxes: [], fragments: [makeFrag(text, width: 160)])
-    label.ensureInlineCache()
+    label.ensureInlineTextCache()
     let frag = try XCTUnwrap(label.preparedInlineFragments.first)
-    XCTAssertGreaterThan(CTLineGetGlyphCount(frag.line), 0)
-    XCTAssertGreaterThan(CTLineGetTypographicBounds(frag.line, nil, nil, nil), 10.0)
+    let line = try XCTUnwrap(frag.line)
+    XCTAssertGreaterThan(CTLineGetGlyphCount(line), 0)
+    XCTAssertGreaterThan(CTLineGetTypographicBounds(line, nil, nil, nil), 10.0)
   }
 
   func testInlineEllipsisAndLineClampAttachesCmapEllipsis() throws {
@@ -155,11 +156,16 @@ final class BakeInlinePaintTests: XCTestCase {
     label.applyInlineRuns([makeRun("Clamped")])
     label.applyInlinePaint(
       boxes: [],
-      fragments: [makeFrag("Clamped", width: 60, appendEllipsis: true)]
+      fragments: [
+        makeFrag("Clamped", x: 4, width: 52, isEllipsis: false),
+        makeFrag("", x: 56, width: 12, isEllipsis: true),
+      ]
     )
-    label.ensureInlineCache()
-    let frag = try XCTUnwrap(label.preparedInlineFragments.first)
-    XCTAssertNotNil(frag.cmapEllipsis, "clamped inline fragment must attach cmap ellipsis glyph")
+    label.ensureInlineTextCache()
+    XCTAssertEqual(label.preparedInlineFragments.count, 2)
+    XCTAssertNil(label.preparedInlineFragments[0].cmapEllipsis)
+    XCTAssertNotNil(label.preparedInlineFragments[1].cmapEllipsis, "core-positioned ellipsis fragment must attach cmap glyph")
+    XCTAssertEqual(label.preparedInlineFragments[1].originX, 56)
   }
 
   func testWrappedRoundedSemiTransparentInlineBoxDoesNotDoublePaintCorners() throws {
@@ -219,11 +225,50 @@ final class BakeInlinePaintTests: XCTestCase {
     _ = try render(label, width: 120, height: 32)
     XCTAssertEqual(label.preparedInlineBoxes.count, 1)
     XCTAssertEqual(label.preparedInlineFragments.count, 1)
-    let preparesAfterFirstDraw = label.inlinePrepareCount
+    let boxPrepares = label.inlineBoxPrepareCount
+    let textPrepares = label.inlineTextPrepareCount
     // Repeated draws must reuse cached prepared boxes and CTLine fragments with zero rebuilds.
     _ = try render(label, width: 120, height: 32)
     _ = try render(label, width: 120, height: 32)
-    XCTAssertEqual(label.inlinePrepareCount, preparesAfterFirstDraw)
+    XCTAssertEqual(label.inlineBoxPrepareCount, boxPrepares)
+    XCTAssertEqual(label.inlineTextPrepareCount, textPrepares)
+
+    // Box-only visual update (e.g. animating background color) rebuilds ONLY boxes, never text!
+    let updatedBox = BakeInlineBoxPaint(
+      rect: box.rect,
+      bgArgb: 0xffaa_bbcc,
+      borderColors: box.borderColors,
+      borderWidths: box.borderWidths,
+      borderStyles: box.borderStyles,
+      radii: box.radii,
+      opacity: box.opacity,
+      backgroundClip: box.backgroundClip,
+      borderIsRing: box.borderIsRing
+    )
+    label.applyInlinePaint(boxes: [updatedBox], fragments: [makeFrag("SameText", width: 70)])
+    _ = try render(label, width: 120, height: 32)
+    XCTAssertEqual(label.inlineBoxPrepareCount, boxPrepares + 1)
+    XCTAssertEqual(label.inlineTextPrepareCount, textPrepares, "box-only update must never re-shape text")
+  }
+
+  func testTallInlinePillOnFirstAndLastLineExpandsOverflowPaddingUnclipped() throws {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 22))
+    let tallPill = BakeInlineBoxPaint(
+      rect: CGRect(x: 8, y: -3, width: 44, height: 28), // extends 3pt above top and 3pt below bottom
+      bgArgb: 0xffff_0000,
+      borderColors: SIMD4(0xff00_00ff, 0xff00_00ff, 0xff00_00ff, 0xff00_00ff),
+      borderWidths: SIMD4(1, 1, 1, 1),
+      borderStyles: SIMD4(0, 0, 0, 0),
+      radii: SIMD4(4, 4, 4, 4),
+      opacity: 1.0,
+      backgroundClip: 0,
+      borderIsRing: false
+    )
+    label.applyInlinePaint(boxes: [tallPill], fragments: [])
+    let pad = label.computeTextOverflowPadding()
+    XCTAssertGreaterThanOrEqual(pad.top, 3, "tall pill above first line must expand top overflow padding")
+    XCTAssertGreaterThanOrEqual(pad.bottom, 3, "tall pill below last line must expand bottom overflow padding")
+    XCTAssertNotNil(label.overflowTextView, "tall pill extending outside bounds must mount overflow overlay")
   }
 }
 #endif

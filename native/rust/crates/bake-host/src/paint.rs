@@ -24,7 +24,8 @@ pub const OUTER_RING: u32 = 10;
 /// packed 1/64 px LayoutUnit border widths [top | (bottom << 16), right | (left << 16)].
 pub const INLINE_BOX: u32 = 11;
 /// Positioned inline text fragment inside a laid-out text paragraph (`xywh` in paragraph-view coords).
-/// Flags: run index (0..15), rtl bit (bit 16), clamped trailing ellipsis bit (bit 17).
+/// Flags: run index (0..15), rtl bit (bit 16), core-positioned ellipsis fragment bit (bit 17).
+/// When bit 17 is set, hosts draw `"…"` at `xywh`/`baseline` using `run`'s font/color.
 /// Payload: baseline, ascent, descent (f32 bits), utf8_start, utf8_end, utf16_start, utf16_end, line_index.
 pub const INLINE_TEXT: u32 = 12;
 /// Companion per-side border item immediately following `INLINE_BOX` when bit 18 is set

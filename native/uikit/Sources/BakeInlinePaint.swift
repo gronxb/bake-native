@@ -90,7 +90,7 @@ struct BakeInlineTextFragment: Equatable {
   let rect: CGRect
   let runIndex: Int
   let rtl: Bool
-  let appendEllipsis: Bool
+  let isEllipsis: Bool
   let baseline: Float
   let ascent: Float
   let descent: Float
@@ -109,7 +109,7 @@ struct BakeInlineTextFragment: Equatable {
       ),
       runIndex: Int(item.flags & 0xFFFF),
       rtl: (item.flags & (1 << 16)) != 0,
-      appendEllipsis: (item.flags & (1 << 17)) != 0,
+      isEllipsis: (item.flags & (1 << 17)) != 0,
       baseline: Float(bitPattern: p.0),
       ascent: Float(bitPattern: p.1),
       descent: Float(bitPattern: p.2),
@@ -158,7 +158,7 @@ struct BakePreparedGlyphRun {
 
 /// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws.
 struct BakePreparedInlineFragment {
-  let line: CTLine
+  let line: CTLine?
   let primaryFont: CTFont
   let color: UIColor
   let originX: CGFloat
@@ -344,21 +344,27 @@ extension BakeBorderPaint {
 
 @MainActor
 extension BakeText {
-  func invalidateInlineCache() {
-    inlineCacheDirty = true
+  func invalidateInlineTextCache() {
+    if hasInlinePaint {
+      inlineTextDirty = true
+    }
   }
 
   func applyInlinePaint(boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
-    if inlineBoxes == boxes && inlineFragments == fragments { return }
-    inlineBoxes = boxes
-    inlineFragments = fragments
+    let boxesChanged = inlineBoxes != boxes
+    let fragsChanged = inlineFragments != fragments
+    if !boxesChanged && !fragsChanged { return }
+    if boxesChanged { inlineBoxes = boxes }
+    if fragsChanged { inlineFragments = fragments }
     if !hasInlinePaint {
       inlineRuns.removeAll(keepingCapacity: false)
       preparedInlineBoxes.removeAll(keepingCapacity: false)
       preparedInlineFragments.removeAll(keepingCapacity: false)
-      inlineCacheDirty = false
+      inlineBoxesDirty = false
+      inlineTextDirty = false
     } else {
-      inlineCacheDirty = true
+      if boxesChanged { inlineBoxesDirty = true }
+      if fragsChanged { inlineTextDirty = true }
     }
     updateOverflowTextLayer()
     setNeedsDisplay()
@@ -368,24 +374,28 @@ extension BakeText {
     if inlineRuns == runs { return }
     inlineRuns = runs
     if hasInlinePaint {
-      inlineCacheDirty = true
+      inlineTextDirty = true
     }
     setNeedsDisplay()
   }
 
-  /// Prepares all inline boxes, CoreText lines, fallback runs, and spaced glyph arrays once
-  /// outside `draw(_:)` so repeated draws allocate nothing.
-  func ensureInlineCache() {
-    let scale = textScale
-    guard inlineCacheDirty || inlineCacheScale != scale else { return }
-    inlineCacheDirty = false
-    inlineCacheScale = scale
-    inlinePrepareCount += 1
-
+  /// Prepares inline box painters independently from text shaping so box-only updates
+  /// (e.g. background/border transitions) never re-shape text fragments.
+  func ensureInlineBoxCache() {
+    guard inlineBoxesDirty else { return }
+    inlineBoxesDirty = false
+    inlineBoxPrepareCount += 1
     preparedInlineBoxes = inlineBoxes.compactMap { BakeBorderPaint.prepareInlineBox($0) }
+  }
 
-    // Defense in depth: if a single-run paragraph gains an inline box on identical text before
-    // `applyInlineRuns` runs, synthesize the run from BakeText's retained text + meta.
+  /// Prepares CoreText lines, fallback runs, and spaced glyph arrays once outside `draw(_:)`.
+  func ensureInlineTextCache() {
+    let scale = textScale
+    guard inlineTextDirty || inlineCacheScale != scale else { return }
+    inlineTextDirty = false
+    inlineCacheScale = scale
+    inlineTextPrepareCount += 1
+
     let activeRuns: [BakeInlineRun]
     if inlineRuns.isEmpty, !inlineFragments.isEmpty, !rawText.isEmpty, let meta = lastMeta {
       activeRuns = [BakeInlineRun(
@@ -408,11 +418,6 @@ extension BakeText {
     for frag in inlineFragments {
       guard frag.runIndex >= 0, frag.runIndex < activeRuns.count else { continue }
       let run = activeRuns[frag.runIndex]
-      let ns = run.text as NSString
-      guard frag.utf16Start >= 0, frag.utf16End >= frag.utf16Start, frag.utf16End <= ns.length else { continue }
-      let slice = ns.substring(with: NSRange(location: frag.utf16Start, length: frag.utf16End - frag.utf16Start))
-      if slice.isEmpty && !frag.appendEllipsis { continue }
-
       let fallback = bakeFont(
         size: CGFloat(run.fontSize),
         weight: run.weight,
@@ -420,13 +425,61 @@ extension BakeText {
         fontVariantNumeric: fontVariantNumeric
       )
       let color = bakeColor(run.argb)
+      let familyCsv = run.fontFamily.isEmpty ? customFontFamilyCSV : run.fontFamily
+
+      if frag.isEllipsis {
+        // Core-positioned ellipsis fragment: draw cmap `U+2026` directly at core's exact origin.
+        let ellPrimaryFont: CTFont
+        if !familyCsv.isEmpty,
+           let custom = BakeFontFaceRegistry.shared.firstAvailableFont(
+             familiesCSV: familyCsv,
+             size: CGFloat(run.fontSize),
+             weight: run.weight,
+             italic: run.italic,
+             synthesis: fontSynthesis,
+             fallbackFont: fallback as CTFont,
+             fontVariantNumeric: fontVariantNumeric
+           )
+        {
+          ellPrimaryFont = custom.font
+        } else {
+          ellPrimaryFont = fallback as CTFont
+        }
+        let cmapEll = BakeTextLayoutLogic.cmapEllipsisGlyph(for: ellPrimaryFont)
+        let fallbackLine: CTLine? = cmapEll == nil
+          ? BakeTextLines.shared.paragraph(
+              NSAttributedString(string: "…", attributes: [.font: ellPrimaryFont, .foregroundColor: color]),
+              scale: scale
+            ).line
+          : nil
+        preparedInlineFragments.append(BakePreparedInlineFragment(
+          line: fallbackLine,
+          primaryFont: ellPrimaryFont,
+          color: color,
+          originX: frag.rect.minX,
+          baselineY: CGFloat(frag.baseline),
+          width: frag.rect.width,
+          fontSize: run.fontSize,
+          letterSpacing: 0,
+          textDecoration: 0,
+          rtl: frag.rtl,
+          spacedRuns: [],
+          cmapEllipsis: cmapEll
+        ))
+        continue
+      }
+
+      let ns = run.text as NSString
+      guard frag.utf16Start >= 0, frag.utf16End > frag.utf16Start, frag.utf16End <= ns.length else { continue }
+      let slice = ns.substring(with: NSRange(location: frag.utf16Start, length: frag.utf16End - frag.utf16Start))
+      if slice.isEmpty { continue }
+
       var extraAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
       if frag.rtl {
         let ps = NSMutableParagraphStyle()
         ps.baseWritingDirection = .rightToLeft
         extraAttrs[.paragraphStyle] = ps
       }
-      let familyCsv = run.fontFamily.isEmpty ? customFontFamilyCSV : run.fontFamily
       let attrStr: NSAttributedString
       let primaryFont: CTFont
       if !familyCsv.isEmpty,
@@ -476,7 +529,6 @@ extension BakeText {
           glyphIndex += count
         }
       }
-      let ell = frag.appendEllipsis ? BakeTextLayoutLogic.cmapEllipsisGlyph(for: primaryFont) : nil
       preparedInlineFragments.append(BakePreparedInlineFragment(
         line: line,
         primaryFont: primaryFont,
@@ -489,20 +541,20 @@ extension BakeText {
         textDecoration: run.textDecoration,
         rtl: frag.rtl,
         spacedRuns: spacedRuns,
-        cmapEllipsis: ell
+        cmapEllipsis: nil
       ))
     }
   }
 
   func drawInlineBoxes(in ctx: CGContext) {
-    ensureInlineCache()
+    ensureInlineBoxCache()
     for prepared in preparedInlineBoxes {
       prepared.borderPaint.drawPreparedBox(prepared, in: ctx)
     }
   }
 
   func drawInlineFragments(in ctx: CGContext) -> Bool {
-    ensureInlineCache()
+    ensureInlineTextCache()
     guard !preparedInlineFragments.isEmpty else { return false }
     let scale = textScale
     ctx.saveGState()
@@ -517,23 +569,21 @@ extension BakeText {
       let origin = CGPoint(x: frag.originX, y: yUp)
       let drawTextBlock = {
         ctx.setFillColor(frag.color.cgColor)
-        if frag.spacedRuns.isEmpty {
+        if let ell = frag.cmapEllipsis {
           ctx.textPosition = origin
-          CTLineDraw(frag.line, ctx)
-        } else {
+          var g = ell.glyph
+          var pos = CGPoint.zero
+          CTFontDrawGlyphs(ell.font, &g, &pos, 1, ctx)
+        } else if !frag.spacedRuns.isEmpty {
           ctx.saveGState()
           ctx.translateBy(x: origin.x, y: origin.y)
           for sr in frag.spacedRuns {
             CTFontDrawGlyphs(sr.font, sr.glyphs, sr.positions, sr.glyphs.count, ctx)
           }
           ctx.restoreGState()
-        }
-        if let ell = frag.cmapEllipsis {
-          let ellX = frag.rtl ? max(0, frag.originX - ell.advance) : (frag.originX + frag.width)
-          ctx.textPosition = CGPoint(x: ellX, y: yUp)
-          var g = ell.glyph
-          var pos = CGPoint.zero
-          CTFontDrawGlyphs(ell.font, &g, &pos, 1, ctx)
+        } else if let line = frag.line {
+          ctx.textPosition = origin
+          CTLineDraw(line, ctx)
         }
       }
       if !textShadows.isEmpty {
@@ -547,14 +597,13 @@ extension BakeText {
       drawTextBlock()
 
       if (frag.textDecoration & 3) != 0 {
-        let decoW = frag.width + (frag.cmapEllipsis?.advance ?? 0)
         drawCoreTextDecorations(
           textDecoration: frag.textDecoration,
           font: frag.primaryFont,
           fontSize: frag.fontSize,
           color: frag.color,
           lineX: frag.originX,
-          lineWidth: decoW,
+          lineWidth: frag.width,
           baselineY: frag.baselineY,
           scale: scale,
           in: ctx
