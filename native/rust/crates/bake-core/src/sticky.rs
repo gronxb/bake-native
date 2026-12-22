@@ -139,7 +139,7 @@ impl StickyConstraint {
     }
 }
 
-fn dim_px(d: Dim, basis: f32) -> f32 {
+pub(crate) fn dim_px(d: Dim, basis: f32) -> f32 {
     match d {
         Dim::Point(v) => v,
         Dim::Percent(p) => basis * (p / 100.0),

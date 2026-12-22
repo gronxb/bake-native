@@ -4,6 +4,34 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/inline-block-asymmetric-edges",
+      "spec": "CSS 2.2 §10.6.1, §10.8.1",
+      "css": "body { margin: 0 } .line { display: block; width: 200px; font: 16px/24px FixtureMono } .label { display: inline-block; padding: 2px 5px 4px 3px; border: 1px solid; margin: 3px 6px 5px 4px }",
+      "tree": {
+        "tag": "span", "key": "line", "classes": ["line"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "A" },
+          { "tag": "span", "key": "label", "classes": ["label"], "text": "box" },
+          { "tag": "span", "key": "tail", "text": "B" }
+        ]
+      },
+      "expect": { "line": [0, 0, 200, 40], "lead": [0, 7, 9.609375, 21], "label": [13.609375, 3, 38.8125, 32], "tail": [58.421875, 7, 9.609375, 21] }
+    },
+    {
+      "id": "layout/inline-asymmetric-edges",
+      "spec": "CSS 2.2 §10.6.1, §10.8.1",
+      "css": "body { margin: 0 } .line { display: block; width: 200px; font: 16px/24px FixtureMono } .label { display: inline; padding: 2px 5px 4px 3px; border: 1px solid; margin: 3px 6px 5px 4px }",
+      "tree": {
+        "tag": "span", "key": "line", "classes": ["line"],
+        "children": [
+          { "tag": "span", "key": "lead", "text": "A" },
+          { "tag": "span", "key": "label", "classes": ["label"], "text": "box" },
+          { "tag": "span", "key": "tail", "text": "B" }
+        ]
+      },
+      "expect": { "line": [0, 0, 200, 24], "lead": [0, 1, 9.609375, 21], "label": [13.609375, -2, 38.8125, 29], "tail": [58.421875, 1, 9.609375, 21] }
+    },
+    {
       "id": "layout/nested-text-break-inside-bold",
       "spec": "CSS Text 3 §4, §5",
       "css": "body { margin: 0 } .outer { display: block; width: 171px; font: 16px/24px FixtureMono } .bold { font-weight: 700; color: red }",
