@@ -1,8 +1,7 @@
 // Platform UI (masked in the cross-platform comparison) checked per platform instead:
 //   - a baseline image per device and cell (baselines/<platform>-<device>/<cell>.png): the system
 //     navigation bar of examples/navigation, the whole SwiftUI screen of examples/swift-ui. A
-//     missing baseline is recorded (and reported as recorded, not as passed);
-//     PARITY5_UPDATE_BASELINES=1 re-records.
+//     missing baseline fails closed; PARITY5_UPDATE_BASELINES=1 records or updates baselines.
 //   - structural facts the baseline image alone would not explain:
 //       iOS 26+: Liquid Glass is really drawn (glass views in the window)
 //       navigation: the system back button exists, on the left on a phone and on the right on
@@ -244,12 +243,24 @@ export function platformChecks(o) {
     cur,
     region.map((x) => x * s),
   );
-  const base = join(here, 'baselines', `${o.platform}-${o.device.replace(/\s+/g, '-')}`, `${o.cell}.png`);
-  if (!existsSync(base) || process.env.PARITY5_UPDATE_BASELINES) {
+  const updateBaselines = process.env.PARITY5_UPDATE_BASELINES === '1';
+  const base = join(
+    o.baselinesDir ?? join(here, 'baselines'),
+    `${o.platform}-${o.device.replace(/\s+/g, '-')}`,
+    `${o.cell}.png`,
+  );
+  if (updateBaselines) {
     mkdirSync(dirname(base), { recursive: true });
     copyFileSync(cur, base);
     res.baseline = { status: 'recorded', path: base };
     res.checks.push({ name: 'baseline', pass: null, detail: `recorded ${base}` });
+  } else if (!existsSync(base)) {
+    res.baseline = { status: 'missing', path: base };
+    ok(
+      'per-device baseline present',
+      false,
+      `missing baseline ${base} (run with PARITY5_UPDATE_BASELINES=1 to record)`,
+    );
   } else {
     const masks = statusBarMasks(d, region);
     const p = comparePixels(cur, base, join(o.dir, 'diff-platform-ui.png'), s, BASELINE_TOL, masks);
