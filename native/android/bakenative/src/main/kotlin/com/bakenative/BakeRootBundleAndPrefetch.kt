@@ -142,6 +142,10 @@ private fun BakeNativeRootView.startPrefetchesForManifest(
         extracted.storageJson,
         allowHttpPrefetch,
     ) ?: return
+    startResolvedPrefetches(resolvedJson)
+}
+
+internal fun BakeNativeRootView.startResolvedPrefetches(resolvedJson: String) {
     host.onPrefetchClaimed = { count ->
         metrics = metrics.copy(prefetchesClaimed = count)
         onMetricsUpdated?.invoke(metrics)

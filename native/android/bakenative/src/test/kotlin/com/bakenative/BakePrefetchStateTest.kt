@@ -1,14 +1,19 @@
 package com.bakenative
 
+import android.os.Looper
+import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -290,14 +295,59 @@ class BakePrefetchStateTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class PrefetchTeardownTest {
-    @Test
-    fun reloadKeepsExecutorsReusableAndDestroyShutsBothDown() {
+    private fun testRoot(): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
-        val root = try {
+        return try {
             BakeNativeRootView(RuntimeEnvironment.getApplication())
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
+    }
+
+    @Test
+    @LooperMode(LooperMode.Mode.PAUSED)
+    fun queuedClaimDoesNotUpdateMetricsAfterReload() {
+        val root = testRoot()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/feed") { exchange ->
+            exchange.sendResponseHeaders(200, -1)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/feed"
+            val plan = """[{"url":"$url"}]"""
+            val updates = mutableListOf<Int>()
+            root.onMetricsUpdated = { updates.add(it.prefetchesClaimed) }
+            val store = root.host.prefetchStore
+            fun claim() = store.claim(1, "GET", url, emptyMap(), "same-origin", true)
+
+            root.startResolvedPrefetches(plan)
+            assertTrue(claim())
+            assertEquals(1, store.claimedCount)
+            assertTrue(updates.isEmpty())
+
+            // Exercise the reload boundary without JNI, before the queued claim can run.
+            root.releaseDocument {}
+            root.startResolvedPrefetches(plan)
+            assertEquals(0, root.metrics.prefetchesClaimed)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(0, root.metrics.prefetchesClaimed)
+            assertTrue(updates.isEmpty())
+
+            assertTrue(claim())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, root.metrics.prefetchesClaimed)
+            assertEquals(listOf(1), updates)
+        } finally {
+            root.destroy()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun reloadKeepsExecutorsReusableAndDestroyShutsBothDown() {
+        val root = testRoot()
         val store = root.host.prefetchStore
         store.scheduleGraceCleanup()
         root.releaseDocument { }
