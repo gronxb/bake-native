@@ -216,7 +216,16 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
 const GUARDED = /^com\.bakenative\.newer\.[A-Za-z]+(\d\d)(?:\$[A-Za-z]\w*)*$/;
 const OUTLINE = /\$\$ExternalSyntheticApiModelOutline\d+$/;
 
+/** An outline that none of our classes calls, whatever class R8 named it after. */
+export const OTHER_LIBRARY = 'outline called only by another library';
+
 const isGuarded = (owner: string, since: number) => Math.floor(since) <= Number(GUARDED.exec(owner)?.[1] ?? 0);
+
+/**
+ * Whether `allowedBecause` judges a use, or it belongs to another library. R8 names an outline class
+ * after one of its users and shares it, so every outline is judged, by its callers.
+ */
+export const isJudged = ({ owner }: NewerApi, { isOurs }: DexReport) => isOurs(owner) || OUTLINE.test(owner);
 
 /**
  * Why a class may name a newer API, or null when it may not. A class made from a lambda never may: R8
@@ -228,6 +237,9 @@ export function allowedBecause(
   hiddenOnAndroid9: ReadonlySet<string>,
 ): string | null {
   if (isGuarded(owner, since)) return 'guarded package';
+  const from = OUTLINE.test(owner) ? [...(callers.get(at) ?? [])] : [];
+  const ours = from.filter(isOurs);
+  if (from.length && !ours.length) return OTHER_LIBRARY;
   const shape = shapes.get(owner);
   if (OUTLINE.test(owner) && shape && !shape.fields && !shape.instanceMethods) {
     // R8 moves a call to a newer method into a static method of such a class and calls that one in its
@@ -235,14 +247,10 @@ export function allowedBecause(
     // class on an older version runs nothing in it.
     if (use === 'member' || use === 'signature') return 'call moved by R8';
     // A cast or a new instance fails even for null, and R8 could have put it in front of the check.
-    if (use === 'cast' || use === 'type') {
-      const from = [...(callers.get(at) ?? [])];
-      const ours = from.filter(isOurs);
-      if (ours.length)
-        return ours.every((caller) => isGuarded(caller, since)) ? 'moved by R8 from the guarded package' : null;
-      return from.length ? 'moved by R8 from another library' : null;
-    }
-    return null;
+    const loads = use === 'cast' || use === 'type';
+    return loads && ours.length && ours.every((caller) => isGuarded(caller, since))
+      ? 'moved by R8 from the guarded package'
+      : null;
   }
   if (use === 'member' && hiddenOnAndroid9.has(api.replace(/\(.*$/, ''))) return 'hidden method of Android 9';
   return null;

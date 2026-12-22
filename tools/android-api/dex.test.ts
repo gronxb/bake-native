@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { allowedBecause, hasKeepRule, KEEP_RULE, newerApis, parseApiLevels, parseMapping } from './dex.ts';
+import {
+  allowedBecause,
+  hasKeepRule,
+  isJudged,
+  KEEP_RULE,
+  newerApis,
+  OTHER_LIBRARY,
+  parseApiLevels,
+  parseMapping,
+} from './dex.ts';
 
 const levels = parseApiLevels(`<?xml version="1.0" encoding="utf-8"?>
 <api version="4">
@@ -149,7 +158,7 @@ function mayStay(
   );
   const own = report.found.filter((u) => u.owner === original);
   assert.ok(own.length > 0);
-  return own.every((u) => allowedBecause(u, report, hidden) !== null);
+  return own.every((u) => !isJudged(u, report) || allowedBecause(u, report, hidden) !== null);
 }
 
 test('only the guarded package, up to its level, may name newer APIs', () => {
@@ -177,6 +186,26 @@ test('an outline of R8 may call a newer method and read a newer field', () => {
   // Only such a class: static methods, no fields.
   assert.equal(mayStay(OUTLINE, { methods: [call], fields: ['I'] }), false);
   assert.equal(mayStay(OUTLINE, { methods: [{ ...call, access: '0x0001 (PUBLIC)' }] }), false);
+});
+
+test('the callers of an outline decide whose it is, not its name', () => {
+  // R8 names an outline class after one of its users, so a cast of ours can be in one of androidx.
+  const foreign = 'androidx.core.view.ViewCompat$$ExternalSyntheticApiModelOutline0';
+  const caller: Method = { name: 'n', code: ['invoke-static {v0}, La;.m:()V'] };
+  const mayCast = (...from: string[]) =>
+    mayStay(foreign, { methods: [cast] }, Object.fromEntries(from.map((name) => [name, caller])));
+  assert.equal(mayCast('androidx.core.view.ViewCompat'), true);
+  assert.equal(mayCast('com.bakenative.newer.Text29'), true);
+  assert.equal(mayCast('com.bakenative.BakeTextDrawingKt'), false);
+  assert.equal(mayCast('androidx.core.view.ViewCompat', 'com.bakenative.BakeTextDrawingKt'), false);
+  assert.equal(mayCast(), false, 'no caller found');
+  // One named after our class that only androidx calls is a use of androidx.
+  const report = scan(
+    dexClass('a', { methods: [cast] }) + dexClass('b', { methods: [caller] }),
+    `${OUTLINE} -> a:\nandroidx.core.view.ViewCompat -> b:`,
+  );
+  assert.deepEqual(new Set(report.found.map((u) => allowedBecause(u, report, none))), new Set([OTHER_LIBRARY]));
+  assert.deepEqual([...report.callers.get(report.found[0].at)!], ['androidx.core.view.ViewCompat']);
 });
 
 for (const [what, code] of [

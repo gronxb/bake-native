@@ -16,7 +16,9 @@ import {
   allowedBecause,
   hasKeepRule,
   KEEP_RULE,
+  isJudged,
   newerApis,
+  OTHER_LIBRARY,
   parseApiLevels,
   parseMapping,
   type NewerApi,
@@ -152,7 +154,7 @@ const line = (use: NewerApi) =>
 const allowed = new Map<string, NewerApi[]>();
 let libraries = 0;
 for (const use of report.found) {
-  if (!report.isOurs(use.owner)) {
+  if (!isJudged(use, report)) {
     libraries++;
     continue;
   }
@@ -164,7 +166,11 @@ for (const use of report.found) {
 console.log(mappingLines.slice(0, 3).join(', '));
 for (const [why, uses] of allowed) {
   console.log(`allowed, ${why}: ${uses.length} uses in ${new Set(uses.map((use) => use.owner)).size} classes`);
-  if (options.verbose) for (const use of uses) console.log(`  ${line(use)}`);
+  if (options.verbose)
+    for (const use of uses) {
+      const from = why === OTHER_LIBRARY ? `, called by ${[...report.callers.get(use.at)!].join(', ')}` : '';
+      console.log(`  ${line(use)}${from}`);
+    }
 }
 console.log(`not checked: ${libraries} uses in other libraries`);
 if (problems.length) {
