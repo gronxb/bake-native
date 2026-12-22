@@ -53,10 +53,13 @@ test('the control baseline yields to authored axes and to Preflight', () => {
   });
   expect(migrationDefaults('button', { authored: ['padding', 'alignItems'] })).toMatchObject({
     borderWidth: 1,
+    borderStyle: 'solid',
     borderRadius: 6,
     fontSize: '0.875em',
     justifyContent: 'center',
   });
+  expect(migrationDefaults('button', { authored: ['borderStyle'] })).not.toHaveProperty('borderStyle');
+  expect(migrationDefaults('button', { authored: ['border'] })).not.toHaveProperty('borderStyle');
 });
 
 test('headings and paragraphs use relative metrics unless reset or styled', () => {
@@ -164,6 +167,7 @@ test('row-removal calibration: every row of migrationSources is required and tes
         paddingLeft: 12,
         paddingRight: 12,
         borderWidth: 1,
+        borderStyle: 'solid',
         borderColor: 'rgba(127, 127, 127, 0.32)',
         borderRadius: 6,
         backgroundColor: 'rgba(127, 127, 127, 0.16)',

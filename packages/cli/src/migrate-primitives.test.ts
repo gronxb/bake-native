@@ -60,7 +60,7 @@ test.each([
   ],
   [
     '<button type="button" onClick={go}>Go</button>',
-    "<pressable onPress={go} style={{ fontSize: '0.875em', paddingTop: 4, paddingBottom: 4, paddingLeft: 12, paddingRight: 12, borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6, backgroundColor: 'rgba(127, 127, 127, 0.16)', textAlign: 'center', alignItems: 'center', justifyContent: 'center', width: 'fit-content' }}>Go</pressable>",
+    "<pressable onPress={go} style={{ fontSize: '0.875em', paddingTop: 4, paddingBottom: 4, paddingLeft: 12, paddingRight: 12, borderWidth: 1, borderStyle: 'solid', borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6, backgroundColor: 'rgba(127, 127, 127, 0.16)', textAlign: 'center', alignItems: 'center', justifyContent: 'center', width: 'fit-content' }}>Go</pressable>",
   ],
   ['<input type="text" value={name} />', "<input value={name} style={{ boxSizing: 'content-box' }} />"],
   ['<textarea class="field" />', '<input multiline class="field" style={{ boxSizing: \'content-box\' }} />'],
@@ -446,11 +446,61 @@ test.each([
     '.row { display: flex; }',
     '<div className="row">',
   ],
+  [
+    'CSS all: unset shorthand on button',
+    '<button type="button" className="b" onClick={go}>Go</button>',
+    '.b { all: unset; }',
+    '<button type="button" className="b"',
+  ],
+  [
+    'CSS var() in display property',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '.row { display: var(--d); }',
+    '<div className="row">',
+  ],
+  [
+    'CSS var() in inline display style',
+    "<div style={{ display: 'var(--d)' }}><p>A</p><p>B</p></div>",
+    '',
+    "<div style={{ display: 'var(--d)' }}>",
+  ],
+  [
+    'CSS var() in non-Tailwind button padding',
+    '<button type="button" className="btn" onClick={go}>Go</button>',
+    '.btn { padding: var(--pad); }',
+    '<button type="button" className="btn"',
+  ],
 ])('reports and leaves unchanged for %s', (_label, source, contextCss, mustKeep) => {
   const result = migratePrimitives('Case.tsx', source, undefined, { contextCss });
   expect(result.flags.length, 'must report uncertain element').toBeGreaterThan(0);
   expect(result.code).toContain(mustKeep);
   expect(result.code).not.toContain("flexDirection: 'row'");
+});
+
+test('preserves button borderStyle: solid and keeps grid children stretching without self-start or w-fit', () => {
+  const plainBtn = migratePrimitives('PlainBtn.tsx', '<button type="button" onClick={go}>Go</button>');
+  expect(plainBtn.flags).toEqual([]);
+  expect(plainBtn.code).toContain("borderStyle: 'solid'");
+
+  const tw = { contextCss: '@import "tailwindcss";' };
+  const gridBtn = migratePrimitives(
+    'Grid.tsx',
+    '<div className="grid"><button type="button" className="px-3 py-1" onClick={go}>Save</button></div>',
+    undefined,
+    tw,
+  );
+  expect(gridBtn.flags).toEqual([]);
+  expect(gridBtn.code).not.toContain('self-start');
+  expect(gridBtn.code).not.toContain('w-fit');
+  expect(gridBtn.code).toContain('<pressable className="text-center items-center justify-center px-3 py-1"');
+
+  const inlineGridBtn = migratePrimitives(
+    'GridInline.tsx',
+    "<div style={{ display: 'grid' }}><div style={{ display: 'inline-flex' }}>Tag</div></div>",
+  );
+  expect(inlineGridBtn.flags).toEqual([]);
+  expect(inlineGridBtn.code).not.toContain('alignSelf');
+  expect(inlineGridBtn.code).not.toContain('fit-content');
 });
 
 test('preserves full-width children in already-flex columns and reports block-flow inline/margin hazards', () => {

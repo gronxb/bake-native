@@ -65,6 +65,7 @@ const buttonBox = {
   paddingLeft: 12,
   paddingRight: 12,
   borderWidth: 1,
+  borderStyle: 'solid',
   borderColor: 'rgba(127, 127, 127, 0.32)',
   borderRadius: 6,
   backgroundColor: 'rgba(127, 127, 127, 0.16)',
@@ -128,7 +129,7 @@ function explicitProperties(authored: Iterable<string>) {
     if (key === 'flexFlow') keys.add('flexDirection');
     if (key === 'font') keys.add('fontSize').add('fontWeight');
     if (key === 'background') keys.add('backgroundColor');
-    if (key === 'border') keys.add('borderWidth').add('borderColor');
+    if (key === 'border') keys.add('borderWidth').add('borderColor').add('borderStyle');
     for (const prop of ['padding', 'margin']) {
       if ([prop, prop + 'Vertical', prop + 'Block'].includes(key)) keys.add(prop + 'Top').add(prop + 'Bottom');
       if ([prop, prop + 'Horizontal', prop + 'Inline'].includes(key)) keys.add(prop + 'Left').add(prop + 'Right');

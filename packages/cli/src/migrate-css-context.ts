@@ -49,6 +49,7 @@ export interface TailwindTokenEffect {
 }
 
 export const LAYOUT_RELEVANT_KEYS = new Set([
+  'all',
   'display',
   'flex',
   'flexDirection',
@@ -91,10 +92,30 @@ export const ALL_RELEVANT_KEYS = new Set([
   'marginRight',
   'border',
   'borderWidth',
+  'borderStyle',
   'borderColor',
   'borderRadius',
   'background',
   'backgroundColor',
+  'appearance',
+  'webkitAppearance',
+]);
+
+const ALWAYS_UNCERTAIN_VAR_KEYS = new Set([
+  'all',
+  'display',
+  'flex',
+  'flexDirection',
+  'flexFlow',
+  'flexShrink',
+  'alignItems',
+  'justifyContent',
+  'alignContent',
+  'alignSelf',
+  'position',
+  'boxSizing',
+  'textAlign',
+  'borderStyle',
   'appearance',
   'webkitAppearance',
 ]);
@@ -165,7 +186,8 @@ const TOKEN_RULES: readonly [RegExp, string[]][] = [
   [/^-?mb-/, ['marginBottom']],
   [/^-?m[ls]-/, ['marginLeft']],
   [/^-?m[re]-/, ['marginRight']],
-  [/^border-none$/, ['borderWidth', 'borderColor']],
+  [/^border-none$/, ['borderWidth', 'borderColor', 'borderStyle']],
+  [/^border-(?:solid|dashed|dotted|double|hidden)$/, ['borderStyle']],
   [/^(?:border|border-(?:0|2|4|8|\[(?:\d|length:)|[xytrblse](?:-|$)))/, ['borderWidth']],
   [/^rounded(?:-|$)/, ['borderRadius']],
   [/^box-(?:border|content)$/, ['boxSizing']],
@@ -399,8 +421,10 @@ export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[
 
       const declarations = new Map<string, string>();
       const importantRelevant = new Set<string>();
+      const varRelevant = new Set<string>();
       const relevantProps = new Set<string>();
       let hasApply = false;
+      let hasAll = false;
 
       for (const child of rule.nodes ?? []) {
         if (child.type === 'atrule' && child.name.toLowerCase() === 'apply') {
@@ -414,9 +438,11 @@ export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[
           const value = child.value.trim();
           if (!value) continue;
           declarations.set(key, value);
+          if (key === 'all') hasAll = true;
           if (ALL_RELEVANT_KEYS.has(key)) {
             relevantProps.add(key);
             if (child.important) importantRelevant.add(key);
+            if (/\bvar\s*\(/i.test(value)) varRelevant.add(key);
           }
         }
       }
@@ -451,8 +477,25 @@ export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[
         if (info.simple?.selectorType === 'class') knownClasses.add(info.simple.value);
         for (const cls of info.classes) knownClasses.add(cls);
 
+        // Allow var() on Tailwind utility classes (e.g. `.px-3`, `.text-sm`, `.border-border`) or
+        // universal `*` reset `border-color: var(--border)` for non-keyword properties; report any other var().
+        const isTailwindUtilityClass =
+          info.simple?.selectorType === 'class' && resolveBaseTailwindToken(info.simple.value).isTailwind;
+        const unsafeVarProps = [...varRelevant].filter((prop) => {
+          if (ALWAYS_UNCERTAIN_VAR_KEYS.has(prop)) return true;
+          if (isTailwindUtilityClass) return false;
+          if (info.simple?.selectorType === 'universal' && prop === 'borderColor') return false;
+          return true;
+        });
+
         const isFullyUnderstood =
-          !isNested && !conditionalAtRule && !hasApply && !importantRelevant.size && !!info.simple;
+          !isNested &&
+          !conditionalAtRule &&
+          !hasApply &&
+          !hasAll &&
+          !importantRelevant.size &&
+          !unsafeVarProps.length &&
+          !!info.simple;
 
         if (isFullyUnderstood && info.simple) {
           rules.push({
@@ -471,7 +514,7 @@ export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[
           continue;
         }
 
-        if (!hasApply && !relevantProps.size) continue;
+        if (!hasApply && !hasAll && !relevantProps.size) continue;
 
         const tags = new Set(info.tags);
         const classes = new Set(info.classes);
@@ -485,13 +528,17 @@ export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[
 
         const reason = hasApply
           ? '@apply directive in "' + rule.selector + '"'
-          : importantRelevant.size
-            ? '!important declaration in "' + rule.selector + '"'
-            : isNested
-              ? 'nested CSS rule "' + rule.selector + '"'
-              : conditionalAtRule
-                ? conditionalAtRule + ' rule "' + rule.selector + '"'
-                : 'complex CSS selector "' + selNode.toString().trim() + '"';
+          : hasAll
+            ? 'all shorthand declaration in "' + rule.selector + '"'
+            : unsafeVarProps.length
+              ? 'CSS var() in ' + unsafeVarProps[0] + ' inside "' + rule.selector + '"'
+              : importantRelevant.size
+                ? '!important declaration in "' + rule.selector + '"'
+                : isNested
+                  ? 'nested CSS rule "' + rule.selector + '"'
+                  : conditionalAtRule
+                    ? conditionalAtRule + ' rule "' + rule.selector + '"'
+                    : 'complex CSS selector "' + selNode.toString().trim() + '"';
 
         const isSimpleMediaClass =
           !isNested &&

@@ -175,6 +175,7 @@ export class Appearance {
         'paddingLeft',
         'paddingRight',
         'borderWidth',
+        'borderStyle',
         'borderColor',
         'borderRadius',
         'backgroundColor',

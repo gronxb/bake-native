@@ -41,6 +41,7 @@ button { padding: 0; }
 .font-bold { font-weight: 700; }
 .hidden { display: none; }
 .box-content { box-sizing: content-box; }
+.grid { display: grid; grid-template-columns: 200px; grid-auto-rows: 60px; }
 @media (min-width: 600px) {
   .lg\\:flex { display: flex; }
   .lg\\:flex-row { flex-direction: row; }
@@ -58,6 +59,8 @@ const TRICKY_CSS_SNIPPETS = [
   '.x { .y { display: flex; } }',
   '.row { display: flex !important; } .row { display: block; }',
   '.row { @apply flex; }',
+  '.row { display: var(--d); }',
+  '.row { all: unset; }',
   '.row { display: flex; }',
   '@media (min-width: 500px) { button { padding: 12px; } }',
 ];
@@ -135,6 +138,7 @@ const caseArb: fc.Arbitrary<GeneratedCase> = fc.record({
         'flex flex-col gap-2',
         'flex flex-row gap-2',
         'inline-flex gap-2 items-center',
+        'grid gap-2',
         'hidden flex-col gap-2 lg:flex',
         'flex flex-col gap-2 lg:flex-row',
         '[display:flex]',

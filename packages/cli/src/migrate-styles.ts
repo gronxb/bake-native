@@ -58,6 +58,7 @@ const TAILWIND_DEFAULTS = new Map<string, string>([
   ['justifyContent:center', 'justify-center'],
   ['textAlign:center', 'text-center'],
   ['fontWeight:bold', 'font-bold'],
+  ['borderStyle:solid', 'border-solid'],
   ['boxSizing:content-box', 'box-content'],
   ['flexShrink:0', 'shrink-0'],
   ['minWidth:0', 'min-w-0'],
@@ -66,9 +67,10 @@ const TAILWIND_DEFAULTS = new Map<string, string>([
   ['alignContent:flex-start', 'content-start'],
 ]);
 
-const BLOCK_FLEX_RELEVANT_KEYS = new Set(['display', 'flexDirection', 'flexFlow']);
-const INLINE_FLEX_RELEVANT_KEYS = new Set(['display', 'flexDirection', 'flexFlow', 'width', 'alignSelf']);
+const BLOCK_FLEX_RELEVANT_KEYS = new Set(['all', 'display', 'flexDirection', 'flexFlow']);
+const INLINE_FLEX_RELEVANT_KEYS = new Set(['all', 'display', 'flexDirection', 'flexFlow', 'width', 'alignSelf']);
 const RN_VIEW_RELEVANT_KEYS = new Set([
+  'all',
   'display',
   'flex',
   'flexShrink',
@@ -77,9 +79,10 @@ const RN_VIEW_RELEVANT_KEYS = new Set([
   'position',
   'alignContent',
 ]);
-const INPUT_RELEVANT_KEYS = new Set(['display', 'boxSizing']);
+const INPUT_RELEVANT_KEYS = new Set(['all', 'display', 'boxSizing']);
 
 const HEADING_RELEVANT_KEYS = new Set([
+  'all',
   'display',
   'flexDirection',
   'flexFlow',
@@ -94,6 +97,7 @@ const HEADING_RELEVANT_KEYS = new Set([
 ]);
 
 const PARAGRAPH_RELEVANT_KEYS = new Set([
+  'all',
   'display',
   'flexDirection',
   'flexFlow',
@@ -228,6 +232,13 @@ function parseInlineStyle(attr: any): ParsedInlineStyle {
       };
     }
     const key = camelCaseProperty(rawKey);
+    if (key === 'all') {
+      return {
+        uncertain: 'has an inline all shorthand whose defaults cannot be determined statically',
+        authored,
+        styleObject: null,
+      };
+    }
     const value = staticPrimitive(prop.value);
     if (value === null) continue;
     if (value === undefined) {
@@ -239,6 +250,13 @@ function parseInlineStyle(attr: any): ParsedInlineStyle {
         };
       }
       continue;
+    }
+    if (ALL_RELEVANT_KEYS.has(key) && typeof value === 'string' && /\bvar\s*\(/i.test(value)) {
+      return {
+        uncertain: 'has CSS var() in inline ' + rawKey + ' style whose defaults cannot be determined statically',
+        authored,
+        styleObject: null,
+      };
     }
     authored.add(key);
     if (key === 'display') display = String(value);
@@ -259,7 +277,13 @@ function childLayoutOf(
   flexDirection: string | undefined,
   alignItems: string | undefined,
 ): ParentLayout {
-  if (display === 'flex' || display === 'inline-flex' || hasResponsiveFlex) {
+  if (
+    display === 'flex' ||
+    display === 'inline-flex' ||
+    display === 'grid' ||
+    display === 'inline-grid' ||
+    hasResponsiveFlex
+  ) {
     return 'already-flex';
   }
   if (target === 'view' || target === 'pressable' || target === 'scroll-view') {
@@ -579,15 +603,42 @@ export function layoutForUnconvertedParent(node: any, css: CssContext): ParentLa
   const attrs = new Map<string, any>();
   for (const a of node.openingElement?.attributes ?? []) if (a.name) attrs.set(a.name.name, a);
   const inline = parseInlineStyle(attrs.get('style'));
-  if (inline.display === 'flex' || inline.display === 'inline-flex') return 'already-flex';
+  if (
+    inline.display === 'flex' ||
+    inline.display === 'inline-flex' ||
+    inline.display === 'grid' ||
+    inline.display === 'inline-grid'
+  ) {
+    return 'already-flex';
+  }
   const cls = extractStaticClassBranches(attrs.get('class') ?? attrs.get('className'));
   if (cls?.length === 1) {
     for (const tok of cls[0].tokens) {
       const eff = resolveTailwindToken(tok, css.tailwindPrefix);
-      if (eff.display === 'flex' || eff.display === 'inline-flex') return 'already-flex';
+      if (
+        eff.display === 'flex' ||
+        eff.display === 'inline-flex' ||
+        eff.display === 'grid' ||
+        eff.display === 'inline-grid'
+      ) {
+        return 'already-flex';
+      }
     }
   }
-  return hasMultipleInlineChildren(node, css) ? 'inline-block-flow' : 'unknown';
+  if (hasMultipleInlineChildren(node, css)) return 'inline-block-flow';
+  // If an unconverted parent matches an uncertain `all` or `display` rule (e.g. `all: unset` -> `display: inline`),
+  // child buttons cannot safely assume block/flex parent sizing.
+  const tagName = (node.openingElement?.name?.name ?? '').toLowerCase();
+  const tokens = new Set(cls?.length === 1 ? cls[0].tokens : []);
+  for (const rule of css.uncertainRules) {
+    if (!rule.props.has('all') && !rule.props.has('display')) continue;
+    const classOk = rule.classes.size === 0 || [...rule.classes].some((c) => tokens.has(c));
+    const tagOk = rule.tags.size === 0 || rule.tags.has(tagName);
+    if (rule.universal || (classOk && tagOk && rule.ids.size === 0 && rule.attrs.size === 0)) {
+      return 'inline-block-flow';
+    }
+  }
+  return 'unknown';
 }
 
 /** Check whether an unconverted block container has 2+ inline-flow direct children. */
