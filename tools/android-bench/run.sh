@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run.sh <base commit> jvm | apk [min sdk]   from the root of a clean checkout of the change (with tools/android-api/consumer).
-# apk: an R8 release app with both versions of the text code. Removes its files again. Build the Android libraries
-# first (examples/android-brownfield/make.ts --no-run). The app and its folder are in build/android-bench.
+# apk: an R8 release app with both versions of the text code. Removes its files again. It needs no Rust and
+# no Hermes: the text code is Kotlin only. The app and its folder are in build/android-bench.
 set -u; B=$(cd "$(dirname "$0")" && pwd); BASE=$1; MODE=$2; MIN=${3:-29}
 [ -z "$(git status --porcelain)" ] || { echo "not clean"; exit 1; }
 w() { command -v cygpath >/dev/null && cygpath -m "$1" || echo "$1"; }
