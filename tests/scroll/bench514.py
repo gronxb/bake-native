@@ -127,6 +127,20 @@ def android_lost_word(message):
 
 
 SIDES = {"b": "B", "c": "C"}
+TIMED = {"b": "24701ec8897c1160b4ae5c125c983a682781e330",
+         "c": "b9d0d0342f2b11998c416e6abdaccde609877f96"}
+ALLOC = {"b": "5441c584bd6b47088dedbb463f380e226ca32610",
+         "c": "c9e2dc252f2075cd843677688ce47bab2b319ebc"}
+
+
+def commits(out, expected):
+    """Refuse builds of another commit, such as an earlier C."""
+    found = {side: (out / (side + ".sha")).read_text().strip() for side in SIDES}
+    if found != expected:
+        raise RuntimeError(f"wrong builds: {found}, expected {expected}")
+    return found
+
+
 ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
                  "managed_live", "native_live", "live_blocks", "hook_status",
                  "rust_bytes", "rust_calls", "libc_bytes", "libc_calls")
@@ -134,8 +148,7 @@ ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
 
 def allocation_pass(platform, out):
     rust = rust_libraries(platform, out)
-    shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
-    assert len(set(shas.values())) == len(SIDES)
+    shas = commits(out, ALLOC)
     with (out / "alloc.jsonl").open("x") as log:
         for side, variant in SIDES.items():
             if platform == "android":
@@ -238,6 +251,7 @@ def report(blocks):
 def check(platform, out, save):
     # The exact preflight used by the full run, including all scripts and
     # the narrow control. Never create raw.jsonl or enter a paired block.
+    commits(out, TIMED)
     save({"rust": rust_libraries(platform, out)})
     wrong = []
     for side in SIDES:
@@ -265,8 +279,7 @@ def check(platform, out, save):
 
 
 def measure(platform, out):
-    shas = {s: (out / (s + ".sha")).read_text().strip() for s in SIDES}
-    assert len(set(shas.values())) == len(SIDES)
+    shas = commits(out, TIMED)
     def trial(side, index):
         print(index, side, flush=True)
         if platform == "android":
