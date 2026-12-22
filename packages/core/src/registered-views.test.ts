@@ -57,21 +57,25 @@ test('a release build logs an unregistered view once and keeps the screen', () =
   assert.match(String(error.mock.calls[0]![0]), /native view "ReleaseMissingView" is not registered/);
 });
 
-// A desktop host: it registered the app's own view and has none of the built-in ones.
-test('a built-in view the host does not have is named as not available', () => {
+// A desktop host: it registered the app's own view and has none of the built-in ones. The build lets an
+// app use `WebView` there when the app implements it, so the text names the missing registration.
+test('a built-in view the host does not have is not registered, and BakeNative brings none', () => {
+  const text = (name: string) =>
+    `The native view "${name}" is not registered on this host. Register it under the same name before it is ` +
+    `first shown. In a starter app, rebuild the app. BakeNative brings no ${name} of its own on this host.`;
   stubHost('AppView');
   const error = vi.spyOn(console, 'error').mockImplementation(() => {});
   assert.deepEqual(BUILTIN_VIEWS, ['CameraView', 'WebView']);
   for (const name of BUILTIN_VIEWS) {
     vi.stubGlobal('__BAKE_DEV__', true);
-    assert.throws(() => create(name), { message: `BakeNative fail-closed: ${name} is not available on this host.` });
+    assert.throws(() => create(name), { message: 'BakeNative fail-closed: ' + text(name) });
     vi.stubGlobal('__BAKE_DEV__', false);
     assert.equal(create(name).tag, TAG_ID.Custom);
     create(name);
   }
   assert.deepEqual(
     error.mock.calls.map(([text]) => text),
-    BUILTIN_VIEWS.map((name) => `[BakeNative] ${name} is not available on this host.`),
+    BUILTIN_VIEWS.map((name) => '[BakeNative] ' + text(name)),
   );
   vi.stubGlobal('__BAKE_DEV__', true);
   customViewBindings({ name: 'UnknownAppView' });

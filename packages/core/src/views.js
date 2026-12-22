@@ -73,12 +73,12 @@ export function requireRegisteredView(typeId) {
   if (answer === true) foundTypes.add(typeId);
   if (answer !== false) return;
   const builtin = BUILTIN_VIEWS.find((name) => customViewTypeId(name) === typeId);
-  const name = definedNames.get(typeId);
+  const name = definedNames.get(typeId) ?? builtin;
   const view = name === undefined ? `with type number ${typeId}` : `"${name}"`;
-  const text = builtin
-    ? `${builtin} is not available on this host.`
-    : `The native view ${view} is not registered on this host. Register it under the same name before ` +
-      'it is first shown. In a starter app, rebuild the app.';
+  const text =
+    `The native view ${view} is not registered on this host. Register it under the same name before ` +
+    'it is first shown. In a starter app, rebuild the app.' +
+    (builtin ? ` BakeNative brings no ${builtin} of its own on this host.` : '');
   if (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__) throw new Error('BakeNative fail-closed: ' + text);
   reportedTypes.add(typeId);
   console.error('[BakeNative] ' + text);
