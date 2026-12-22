@@ -135,9 +135,9 @@ export function createOctaneSignalAdapter(bnOverride) {
 
     if (typeof bn.attr === 'function') {
       const isSvg = tag === TAG_ID.Svg;
-      const writeAttr = (name, raw) => {
-        if (raw === undefined || raw === null || raw === false) bn.attr(handle, name, null);
-        else bn.attr(handle, name, raw === true ? 'true' : String(raw));
+      const writeAttr = (name, raw, isDataOrAria) => {
+        if (raw === undefined || raw === null || (!isDataOrAria && raw === false)) bn.attr(handle, name, null);
+        else bn.attr(handle, name, raw === true ? 'true' : raw === false ? 'false' : String(raw));
       };
       for (const k in props) {
         if (
@@ -153,23 +153,32 @@ export function createOctaneSignalAdapter(bnOverride) {
           /^on[A-Z]/.test(k)
         )
           continue;
+        const c0 = k.charCodeAt(0);
+        const isDataOrAria = (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+        const isSvgStructural =
+          isSvg && (k === 'viewBox' || k === 'preserveAspectRatio' || k === 'width' || k === 'height');
         if (
-          !isSvg &&
+          !isSvgStructural &&
           k !== 'id' &&
           k !== 'role' &&
           k !== 'dir' &&
           k !== 'tabIndex' &&
           k !== 'tabindex' &&
-          !k.startsWith('data-') &&
-          !k.startsWith('aria-')
+          !isDataOrAria
         )
           continue;
         const v = props[k];
         if (typeof v === 'function' && typeof v.subscribe === 'function') {
-          writeAttr(k, v());
-          v.subscribe((next) => writeAttr(k, next));
-        } else if (v !== undefined && v !== null && v !== false && typeof v !== 'function' && typeof v !== 'object') {
-          writeAttr(k, v);
+          writeAttr(k, v(), isDataOrAria);
+          v.subscribe((next) => writeAttr(k, next, isDataOrAria));
+        } else if (
+          v !== undefined &&
+          v !== null &&
+          (isDataOrAria || v !== false) &&
+          typeof v !== 'function' &&
+          typeof v !== 'object'
+        ) {
+          writeAttr(k, v, isDataOrAria);
         }
       }
     }

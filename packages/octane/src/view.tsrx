@@ -1,4 +1,12 @@
-import { extraHostAttrs, hostAttributes, NATIVE_MINIMAL_EXPLICIT_ATTRS, textAttributes } from './host-attributes.js';
+import {
+  extraHostAttrs,
+  hostAttributes,
+  NATIVE_BOX_EXPLICIT_ATTRS,
+  NATIVE_IMAGE_EXPLICIT_ATTRS,
+  NATIVE_SVG_EXPLICIT_ATTRS,
+  NATIVE_TEXT_EXPLICIT_ATTRS,
+  textAttributes,
+} from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
 import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
@@ -18,7 +26,7 @@ export function NativeBox(p) @{
   const props = p.input;
   const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
   const style = ref === undefined ? p.style : keepMark(writtenStyle(p.style), props.style);
-  const host = p.handlers ?? hostAttributes(props);
+  const host = p.handlers ?? hostAttributes(props, NATIVE_BOX_EXPLICIT_ATTRS);
   <bake-container
     ref={ref}
     class={props.class ?? props.className}
@@ -77,7 +85,7 @@ export function NativeBox(p) @{
     data-focus={host['data-focus']}
     data-visible={host['data-visible']}
     data-type={host['data-type']}
-    data-bake-attrs={extraHostAttrs(host)}
+    data-bake-attrs={host['data-bake-attrs']}
     onPointerDown={host.onPointerDown}
     onPointerMove={host.onPointerMove}
     onPointerUp={host.onPointerUp}
@@ -120,7 +128,7 @@ function BakeNativeTextNative(props) @{
     typeof props.numberOfLines === 'number' && Number.isInteger(props.numberOfLines) && props.numberOfLines >= 0
       ? props.numberOfLines
       : undefined;
-  const host = textAttributes(props);
+  const host = textAttributes(props, NATIVE_TEXT_EXPLICIT_ATTRS);
   <bake-text
     ref={ref}
     class={cls}
@@ -179,7 +187,7 @@ function BakeNativeTextNative(props) @{
     data-focus={host['data-focus']}
     data-visible={host['data-visible']}
     data-type={host['data-type']}
-    data-bake-attrs={extraHostAttrs(host)}
+    data-bake-attrs={host['data-bake-attrs']}
     onPointerDown={host.onPointerDown}
     onPointerMove={host.onPointerMove}
     onPointerUp={host.onPointerUp}
@@ -210,7 +218,7 @@ function BakeNativeImageNative(props) @{
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props.accessibilityHint}
-    data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+    data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
     role={mapRole(props.accessibilityRole ?? props.role)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
@@ -258,7 +266,7 @@ export function Svg(props) @{
       aria-hidden={props['aria-hidden']}
       aria-label={props['aria-label']}
       data-testid={props['data-testid']}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_SVG_EXPLICIT_ATTRS)}
       viewBox={props.viewBox}
       preserveAspectRatio={props.preserveAspectRatio}
       width={props.width}

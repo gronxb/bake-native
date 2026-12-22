@@ -254,23 +254,24 @@ export function serializeSvgNode(rec, isRoot = false) {
     styleEntries.has('opacity') &&
     isHostForwardedOpacity(styleEntries.get('opacity'));
 
-  for (const k of Object.keys(props)) {
+  for (const k in props) {
     if (k === 'children' || k === 'style' || k === 'class' || k === 'className' || k.startsWith('on')) continue;
     if (hostOwnsOpacity && k === 'opacity') continue;
     const v = props[k];
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'data-bake-attrs') {
+    if (v === undefined || v === null || (v === false && !k.startsWith('data-') && !k.startsWith('aria-'))) continue;
+    if (k.charCodeAt(0) === 100 && k === 'data-bake-attrs') {
       if (typeof v === 'object') {
-        for (const [ek, ev] of Object.entries(v)) {
-          if (ev === undefined || ev === null || ev === false) continue;
+        for (const ek in v) {
+          const ev = v[ek];
+          if (ev === undefined || ev === null) continue;
           if (!ek.startsWith('data-') && !ek.startsWith('aria-')) continue;
-          out += ` ${ek}="${escapeXml(ev === true ? 'true' : ev)}"`;
+          out += ` ${ek}="${escapeXml(ev === true ? 'true' : ev === false ? 'false' : ev)}"`;
         }
       }
       continue;
     }
-    const attrName = svgAttrName(k);
-    out += ` ${attrName}="${escapeXml(v === true ? 'true' : v)}"`;
+    const attrName = SVG_ATTR_MAP[k] || k;
+    out += ` ${attrName}="${escapeXml(v === true ? 'true' : v === false ? 'false' : v)}"`;
   }
   if (styleEntries && styleEntries.size > 0) {
     if (hostOwnsOpacity) styleEntries.delete('opacity');

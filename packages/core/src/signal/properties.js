@@ -14,7 +14,7 @@ import {
 import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
-import { parseCssStyleObject, svgAttrName } from './svg.js';
+import { parseCssStyleObject } from './svg.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
@@ -137,6 +137,60 @@ export const SPECIAL_PROP_KINDS = new Set([
 ]);
 const STYLE_ONLY_PROPS = { style: null };
 
+function isDataOrAriaAttr(k) {
+  const c0 = k.charCodeAt(0);
+  return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+}
+
+function writeSingleAttr(bn, h, rec, prevAttrs, attrName, rawVal) {
+  const s =
+    attrName === 'open' && rec.isSheet && rawVal === true
+      ? ''
+      : rawVal === true
+        ? 'true'
+        : rawVal === false
+          ? 'false'
+          : String(rawVal);
+  const map = rec.attrs || (rec.attrs = new Map());
+  const prev = prevAttrs !== null ? prevAttrs.get(attrName) : undefined;
+  if (prev !== s) {
+    if (attrName === 'data-bake-ime' && bn.bindKeyboard) {
+      const [kind, offset, closed] = parseKeyboardBinding(s);
+      bn.bindKeyboard(h, kind, offset, closed);
+    } else bn.attr(h, attrName, s);
+    map.set(attrName, s);
+  }
+  return prev !== undefined ? 1 : 0;
+}
+
+function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
+  const bag = props['data-bake-attrs'];
+  const hasBag = bag !== null && bag !== undefined && typeof bag === 'object';
+  for (const k of prevAttrs.keys()) {
+    let keep = false;
+    const dataOrAria = isDataOrAriaAttr(k);
+    if (Object.hasOwn(props, k)) {
+      const v = props[k];
+      const eligible = isSvgRoot
+        ? k === 'preserveAspectRatio' || k === 'width' || k === 'height' || PASSTHROUGH_ATTRS.has(k) || dataOrAria
+        : ((k === 'width' || k === 'height') &&
+            (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Image)) ||
+          PASSTHROUGH_ATTRS.has(k) ||
+          dataOrAria;
+      keep = eligible && v !== undefined && v !== null && (dataOrAria || v !== false);
+    }
+    if (!keep && hasBag && dataOrAria && Object.hasOwn(bag, k)) {
+      const bv = bag[k];
+      keep = bv !== undefined && bv !== null;
+    }
+    if (!keep) {
+      if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(h, 0, 0, 0);
+      else bn.attr(h, k, null);
+      prevAttrs.delete(k);
+    }
+  }
+}
+
 export function resolveImageUrl(props) {
   if (!props) return null;
   if (typeof props.src === 'string') return props.src;
@@ -162,6 +216,7 @@ export function resetHandleProps(rec) {
   rec.styleMap = null;
   rec.styleMapShared = false;
   rec.attrs = null;
+  rec.lastViewBox = null;
   rec.lastClass = '';
   rec.lastExtraStyle = '';
   rec.lastCustomPayload = undefined;
@@ -559,30 +614,24 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       }
     }
 
-    // Passthrough attributes (value, placeholder, checked, disabled, min/max/step, aria-*, open, etc.)
+    // Passthrough attributes (value, placeholder, checked, disabled, min/max/step, aria-*, data-*, viewBox, etc.)
     if (typeof bn.attr === 'function') {
-      const prevAttrs = rec.attrs;
-      const trackRemoval = !isInitial && prevAttrs && prevAttrs.size > 0;
-      let nextKeys = null;
-      const writeAttr = (attrName, rawVal) => {
-        if (rawVal === undefined || rawVal === null || rawVal === false) return;
-        const s =
-          attrName === 'open' && rec.isSheet && rawVal === true ? '' : rawVal === true ? 'true' : String(rawVal);
-        if (trackRemoval) {
-          if (!nextKeys) nextKeys = new Set();
-          nextKeys.add(attrName);
-        }
-        const map = rec.attrs || (rec.attrs = new Map());
-        if (map.get(attrName) !== s) {
-          if (attrName === 'data-bake-ime' && bn.bindKeyboard) {
-            const [kind, offset, closed] = parseKeyboardBinding(s);
-            bn.bindKeyboard(h, kind, offset, closed);
-          } else bn.attr(h, attrName, s);
-          map.set(attrName, s);
-        }
-      };
       const isSvgRoot = rec.kind === TAG_ID.Svg;
+      // Fast O(1) cached path for `<svg viewBox>`: avoids allocating `rec.attrs` Map on icon lists
+      // and avoids Map lookups/diffing on animated SVG frames.
+      if (isSvgRoot) {
+        const rawVb = props.viewBox;
+        const nextVb = rawVb === undefined || rawVb === null || rawVb === false ? null : String(rawVb);
+        if (nextVb !== (rec.lastViewBox ?? null)) {
+          bn.attr(h, 'viewBox', nextVb);
+          rec.lastViewBox = nextVb;
+        }
+      }
+      const prevAttrs = !isInitial && rec.attrs && rec.attrs.size > 0 ? rec.attrs : null;
+      let seenExisting = 0;
       for (const k in props) {
+        const v = props[k];
+        if (v === undefined || v === null) continue;
         if (
           k === 'style' ||
           k === 'children' ||
@@ -590,43 +639,36 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           k === 'class' ||
           k === 'points' ||
           k === 'lineColor' ||
-          k === 'ref' ||
-          k === 'key'
+          k === 'viewBox'
         )
           continue;
-        if (k === 'data-bake-attrs') {
-          const bag = props[k];
-          if (bag && typeof bag === 'object') {
-            for (const bk in bag) {
-              if (!bk.startsWith('data-') && !bk.startsWith('aria-')) continue;
-              writeAttr(bk, bag[bk]);
+        const c0 = k.charCodeAt(0);
+        if (c0 === 100 && k === 'data-bake-attrs') {
+          if (typeof v === 'object') {
+            for (const bk in v) {
+              const bv = v[bk];
+              if (bv === undefined || bv === null || Object.hasOwn(props, bk) || !isDataOrAriaAttr(bk)) continue;
+              seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, bk, bv);
             }
           }
           continue;
         }
-        const isPresentationalDimAttr =
-          (k === 'width' || k === 'height') &&
-          (rec.customTypeId === CUSTOM_TYPE.Canvas || isSvgRoot || rec.kind === TAG_ID.Image);
-        if (isSvgRoot) {
-          if (k.startsWith('on') || k === 'customPayload' || k === 'customTypeId') continue;
-          const v = props[k];
-          if (v === undefined || v === null || v === false || typeof v === 'function' || typeof v === 'object')
+        const dataOrAria = (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+        if (!dataOrAria) {
+          if (v === false) continue;
+          if (
+            !PASSTHROUGH_ATTRS.has(k) &&
+            !(isSvgRoot
+              ? k === 'preserveAspectRatio' || k === 'width' || k === 'height'
+              : (k === 'width' || k === 'height') &&
+                (rec.customTypeId === CUSTOM_TYPE.Canvas || rec.kind === TAG_ID.Image))
+          )
             continue;
-          writeAttr(svgAttrName(k), v);
-          continue;
         }
-        if (!isPresentationalDimAttr && !PASSTHROUGH_ATTRS.has(k) && !k.startsWith('aria-') && !k.startsWith('data-'))
-          continue;
-        writeAttr(k, props[k]);
+        seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, k, v);
       }
-      if (trackRemoval) {
-        for (const k of prevAttrs.keys()) {
-          if (!nextKeys || !nextKeys.has(k)) {
-            if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(h, 0, 0, 0);
-            else bn.attr(h, k, null);
-            prevAttrs.delete(k);
-          }
-        }
+      if (prevAttrs !== null && seenExisting < prevAttrs.size) {
+        removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot);
       }
     }
 

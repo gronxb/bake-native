@@ -1156,15 +1156,19 @@ test('native Octane View, Text, and Svg forward arbitrary data-* (data-n, data-f
   assert.equal(textNode.attrs.get('aria-label'), 'Notice');
   textRoot.unmount();
 
-  // Issue #434: Svg with viewBox, arbitrary data-*, and aria-label
+  // Issue #434: Svg with viewBox, arbitrary data-*, and aria-label (including false values!)
   const svgRoot = mountWithSignal(Svg, {
     viewBox: '0 0 24 24',
     'data-foo': 'bar',
+    'data-open': false,
+    'aria-expanded': false,
     'aria-label': 'Alert icon',
   });
   const svgNode = bn.root().children[0];
   assert.equal(svgNode.attrs.get('viewBox'), '0 0 24 24', 'Svg must forward exact-case viewBox to native host');
   assert.equal(svgNode.attrs.get('data-foo'), 'bar', 'Svg must forward arbitrary data-foo attribute');
+  assert.equal(svgNode.attrs.get('data-open'), 'false', 'Svg must preserve false on data-*');
+  assert.equal(svgNode.attrs.get('aria-expanded'), 'false', 'Svg must preserve false on aria-*');
   assert.equal(svgNode.attrs.get('aria-label'), 'Alert icon');
   assert.equal(svgNode.customPayload.includes('data-bake-attrs'), false, 'Svg XML must not contain data-bake-attrs');
   svgRoot.unmount();

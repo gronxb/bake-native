@@ -76,7 +76,9 @@ test('signal session forwards SVG viewBox/data-*/aria-* and unpacks data-bake-at
   const [svgNode, viewNode] = bn.root().children;
   assert.equal(svgNode.attrs.get('viewBox'), '0 0 24 24');
   assert.equal(svgNode.attrs.get('preserveAspectRatio'), 'xMidYMid meet');
-  assert.equal(svgNode.attrs.get('stroke-width'), '2');
+  // Paint/animated SVG presentation attrs stay in SVG XML payload rather than duplicating into bn.attr.
+  assert.equal(svgNode.attrs.has('stroke-width'), false);
+  assert.equal(svgNode.customPayload.includes('stroke-width="2"'), true);
   assert.equal(svgNode.attrs.get('data-foo'), 'bar');
   assert.equal(svgNode.attrs.get('aria-label'), 'Alert icon');
 

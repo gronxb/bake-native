@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
 import { transform } from '@bake-native/core';
 import {
+  createMockHost,
   CUSTOM_TYPE,
   encodePropsStyles,
   STYLE_KEY,
@@ -10,6 +13,7 @@ import {
   UNIT_POINT,
   UNIT_UNSET,
 } from '@bake-native/core/host';
+import { createRenderer } from '../reconciler.js';
 import {
   applyHtmlSizeAttrs,
   applyInitialOrHydratedProps,
@@ -396,13 +400,13 @@ test('syncAttributes forwards viewBox, data-*, and aria-* on svg, view, and text
     viewBox: '0 0 24 24',
     preserveAspectRatio: 'xMidYMid meet',
     strokeWidth: 2,
+    opacity: '0.5',
     'data-foo': 'bar',
     'aria-label': 'Alert icon',
   });
   assert.deepEqual(bn.log, [
     ['attr', 'viewBox', '0 0 24 24'],
     ['attr', 'preserveAspectRatio', 'xMidYMid meet'],
-    ['attr', 'stroke-width', '2'],
     ['attr', 'data-foo', 'bar'],
     ['attr', 'aria-label', 'Alert icon'],
   ]);
@@ -417,7 +421,6 @@ test('syncAttributes forwards viewBox, data-*, and aria-* on svg, view, and text
     ['attr', 'viewBox', '0 0 16 16'],
     ['attr', 'data-foo', 'baz'],
     ['attr', 'preserveAspectRatio', null],
-    ['attr', 'stroke-width', null],
     ['attr', 'aria-label', null],
   ]);
 
@@ -433,5 +436,84 @@ test('syncAttributes forwards viewBox, data-*, and aria-* on svg, view, and text
       ['attr', 'data-foo', 'bar'],
       ['attr', 'aria-label', 'Close'],
     ]);
+  }
+});
+
+test('React direct reconciler matches real react-dom/server for data-* and aria-* across false/true/0/""/null/undefined', () => {
+  const parseAttr = (html: string, name: string) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = html.match(new RegExp(`\\b${escaped}="([^"]*)"`));
+    return m ? m[1] : undefined;
+  };
+  const values = [
+    ['false', false],
+    ['true', true],
+    ['0', 0],
+    ['empty', ''],
+    ['null', null],
+    ['undefined', undefined],
+  ] as const;
+
+  for (const [label, val] of values) {
+    const domDiv = renderToStaticMarkup(
+      React.createElement('div', {
+        'data-open': val as any,
+        'aria-expanded': val as any,
+        'aria-hidden': val as any,
+        disabled: val as any,
+      }),
+    );
+    const domSvg = renderToStaticMarkup(
+      React.createElement('svg', {
+        viewBox: '0 0 24 24',
+        'data-open': val as any,
+        'aria-hidden': val as any,
+      }),
+    );
+
+    const host = createMockHost();
+    const renderer = createRenderer(host);
+    const root = renderer.createRoot();
+    root.render(
+      React.createElement(
+        'bake-container',
+        { 'data-open': val, 'aria-expanded': val, 'aria-hidden': val, disabled: val },
+        React.createElement('svg', { viewBox: '0 0 24 24', 'data-open': val, 'aria-hidden': val }),
+      ),
+    );
+    const viewNode = host.root().children[0];
+    const svgNode = viewNode.children[0];
+
+    assert.equal(viewNode.attrs.get('data-open'), parseAttr(domDiv, 'data-open'), `React View data-open (${label})`);
+    assert.equal(
+      viewNode.attrs.get('aria-expanded'),
+      parseAttr(domDiv, 'aria-expanded'),
+      `React View aria-expanded (${label})`,
+    );
+    assert.equal(
+      viewNode.attrs.get('aria-hidden'),
+      parseAttr(domDiv, 'aria-hidden'),
+      `React View aria-hidden (${label})`,
+    );
+    if (val === false || val === null || val === undefined) {
+      assert.equal(viewNode.attrs.has('disabled'), false, `React View disabled (${label}) must be omitted`);
+    }
+
+    assert.equal(svgNode.attrs.get('data-open'), parseAttr(domSvg, 'data-open'), `React Svg data-open (${label})`);
+    assert.equal(
+      svgNode.attrs.get('aria-hidden'),
+      parseAttr(domSvg, 'aria-hidden'),
+      `React Svg aria-hidden (${label})`,
+    );
+    assert.equal(
+      parseAttr(svgNode.customPayload, 'data-open'),
+      parseAttr(domSvg, 'data-open'),
+      `React Svg XML data-open (${label})`,
+    );
+    assert.equal(
+      parseAttr(svgNode.customPayload, 'aria-hidden'),
+      parseAttr(domSvg, 'aria-hidden'),
+      `React Svg XML aria-hidden (${label})`,
+    );
   }
 });

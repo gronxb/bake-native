@@ -13,7 +13,16 @@ import {
   writtenStyle,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
-import { extraHostAttrs, hostAttributes, NATIVE_MINIMAL_EXPLICIT_ATTRS } from './host-attributes.js';
+import {
+  extraHostAttrs,
+  hostAttributes,
+  NATIVE_BOX_EXPLICIT_ATTRS,
+  NATIVE_CHART_EXPLICIT_ATTRS,
+  NATIVE_CONTROL_EXPLICIT_ATTRS,
+  NATIVE_CUSTOM_EXPLICIT_ATTRS,
+  NATIVE_MODAL_EXPLICIT_ATTRS,
+  NATIVE_SCROLL_EXPLICIT_ATTRS,
+} from './host-attributes.js';
 import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
@@ -28,13 +37,6 @@ import {
 import { useKeyboardFrame, useWebLayout } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
-const MODAL_EXPLICIT_ATTRS = new Set([
-  ...NATIVE_MINIMAL_EXPLICIT_ATTRS,
-  'aria-modal',
-  'data-bake-pass',
-  'data-bake-level',
-  'data-bake-listen',
-]);
 
 export function ImageBackground(props) @{
   <View
@@ -92,7 +94,7 @@ export function Pressable(props) @{
       longPressTimerRef.current = null;
     }
   };
-  const host = hostAttributes(props);
+  const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) host.role ??= 'button';
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
@@ -254,7 +256,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       aria-hidden={mapAriaHidden(props['aria-hidden'])}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >
@@ -345,7 +347,7 @@ export function TextInput(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -401,7 +403,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -439,7 +441,7 @@ export function ActivityIndicator(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }
@@ -516,7 +518,7 @@ export function Modal(props) @{
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
         aria-modal={options.trapFocus ? 'true' : undefined}
         data-bake-pass={options.passThrough ? 'true' : undefined}
-        data-bake-attrs={extraHostAttrs(props, MODAL_EXPLICIT_ATTRS)}
+        data-bake-attrs={extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
         tabindex="-1"
         data-bake-level={String(options.level)}
         data-bake-listen={props.onRequestClose ? 'true' : undefined}
@@ -551,6 +553,7 @@ export function Chart(props) @{
       aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
       aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
       aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CHART_EXPLICIT_ATTRS)}
       onKeyDown={props.onKeyDown}
       onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
       points={props.points}
@@ -570,7 +573,7 @@ export function CustomView(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_MINIMAL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
       onCustomEvent={props.onCustomEvent}
