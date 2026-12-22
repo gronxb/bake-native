@@ -120,6 +120,9 @@ impl BakeDesktopHost {
         if let Some(dirty) = self.activate_checkable_control(target, false) {
             return dirty;
         }
+        if let Some(dirty) = self.activate_select_control(target, false) {
+            return dirty;
+        }
         let handled = !pressable.is_null()
             && self
                 .runtime

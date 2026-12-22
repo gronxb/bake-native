@@ -320,6 +320,7 @@ impl Render for Parity5View {
                 drag_origin: self.drag_origin.clone(),
                 focus_handle: None,
                 ime_register: None,
+                select_menu: None,
             })
     }
 }

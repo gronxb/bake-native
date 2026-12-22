@@ -14,7 +14,10 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GUI_INMENUMODE, GUI_POPUPMENUMODE, GUITHREADINFO, GetGUIThreadInfo, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL,
+};
 use windows::core::{GUID, HSTRING};
 
 use super::{composed, window};
@@ -56,6 +59,12 @@ pub fn capture(request: &Request) -> Reply {
         None if !answers(hwnd) => match composed(hwnd) {
             Ok(image) => (image, "composed"),
             Err(error) => (on_screen(hwnd).map_err(|_| error)?, "screen"),
+        },
+        // A native Win32 popup menu (`#32768`) is a separate top-level window above `hwnd`, so
+        // `PrintWindow(hwnd)` omits it; read the screen pixels while menu mode is active.
+        None if in_menu_mode(hwnd) => match on_screen(hwnd) {
+            Ok(image) if lit_share(&image.pixels) > 0.0 => (image, "screen"),
+            _ => (rendered(hwnd)?, "window"),
         },
         None => {
             let window = rendered(hwnd);
@@ -107,6 +116,22 @@ fn rendered(hwnd: HWND) -> Result<Image, String> {
     let crop = crop_within((width, height), (origin.0 - frame.left, origin.1 - frame.top, size.0, size.1))
         .ok_or("the window has no client area to capture")?;
     Ok(Image { width: crop.2, height: crop.3, pixels: crop_pixels(&pixels, width, crop) })
+}
+
+/// Whether `hwnd`'s UI thread is currently tracking a native Win32 popup menu.
+fn in_menu_mode(hwnd: HWND) -> bool {
+    let tid = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    if tid == 0 {
+        return false;
+    }
+    let mut info = GUITHREADINFO {
+        cbSize: size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetGUIThreadInfo(tid, &mut info) }.is_err() {
+        return false;
+    }
+    (info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0
 }
 
 /// Whether the window's thread takes messages now.

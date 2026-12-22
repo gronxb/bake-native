@@ -79,6 +79,7 @@ impl BakeDesktopHost {
             dev: None,
             dev_build: 0,
             visual_dirty: false,
+            pending_select_menu: None,
         }
     }
 
@@ -202,6 +203,7 @@ impl BakeDesktopHost {
         self.views_before_hermes = 0;
         self.views_created_on_adopt = 0;
         self.baked_loaded = false;
+        self.pending_select_menu = None;
         self.document_epoch += 1;
     }
 

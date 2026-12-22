@@ -4,7 +4,7 @@
 #![allow(non_upper_case_globals)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gpui::Window;
@@ -85,6 +85,7 @@ impl WinA11yBridge {
         window: &Window,
         host_handle: DesktopHostHandle,
         content_y_offset: f32,
+        open_select_key: Arc<AtomicU64>,
     ) -> Option<Self> {
         let Ok(wh) = HasWindowHandle::window_handle(window) else {
             return None;
@@ -101,6 +102,7 @@ impl WinA11yBridge {
             content_y_offset,
             scale_factor: window.scale_factor(),
             host_handle,
+            open_select_key,
             tree: Mutex::default(),
         });
         let root_provider: IRawElementProviderSimple =

@@ -469,6 +469,10 @@ impl BakeDesktopHost {
                 dirty: js_handled,
                 stop_propagation: false,
             };
+        } else if let Some(outcome) =
+            self.handle_select_key(focused, &norm_key, alt, ctrl, meta, js_handled)
+        {
+            return outcome;
         } else if norm_key == "Enter" || norm_key == " " {
             if let Some(dirty) = self.activate_checkable_control(focused, true) {
                 if dirty {
