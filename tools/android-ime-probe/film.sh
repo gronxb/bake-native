@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # film.sh <adb serial> <label>   from the repository root, API 28 and 29, needs ffmpeg. Install an example app with the keyboard movement
 # below Android 11 first, once for each movement to compare, each with its own label.
-# Is the field covered while the keyboard opens and closes? BakeNative times its own movement and cannot follow the keyboard's frames.
+# What does a user see while the keyboard opens and closes: is the field covered, is there empty space after closing? BakeNative times its own movement and cannot follow the keyboard's frames.
 # Films react/keyboard with the field Company at normal speed and five times slower (SCALES="1 5"): both movements are stretched alike,
 # so the slow film shows more pictures of each. About 40 s.
 # Writes build/ime-film/<label>-x<scale>-{open,close}.png: the pictures from the first change on, left to right, and their times in .txt.
@@ -33,6 +33,13 @@ for scale in ${SCALES:-1 5}; do
   echo "field open [$(bounds)]"
   film close keyevent 4
 done
-echo "Look at each .png: from which to which picture does the keyboard cover a part of the field? Then, for each film:"
-echo "  node tools/android-ime-probe/film.mjs covered $O/$L-x1-open.txt <first> <last>"
-echo "Report the x1 number (one frame is 17 ms). The system's delay before the keyboard moves is not stretched, so x5 is only for a closer look."
+cat <<END
+Look at each .png and report the x1 number for each question (one frame is 17 ms). "none" is an answer too.
+  open   From which to which picture does the keyboard cover a part of the field?
+         node tools/android-ime-probe/film.mjs covered $O/$L-x1-open.txt <first> <last>
+  close  1. The same: does the page come down before the keyboard is gone, so that it covers the field?
+         node tools/android-ime-probe/film.mjs covered $O/$L-x1-close.txt <first> <last>
+         2. From the picture without the keyboard to the last one before the page rests: is there empty space where the keyboard was?
+         node tools/android-ime-probe/film.mjs gap $O/$L-x1-close.txt <first> <last>
+The system's delay before the keyboard moves is not stretched, so x5 is only for a closer look.
+END
