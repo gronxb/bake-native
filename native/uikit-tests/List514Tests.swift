@@ -115,8 +115,8 @@ final class List514Tests: XCTestCase {
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
     format.opaque = false
-    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { _ in
-      label.draw(label.bounds)
+    let image = UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { r in
+      label.draw(label.bounds); if let o = label.overflowTextView { r.cgContext.translateBy(x: o.frame.minX, y: o.frame.minY); o.draw(o.bounds) }
     }
     let cg = try XCTUnwrap(image.cgImage)
     let width = cg.width

@@ -69,6 +69,41 @@ class HiddenOverflow514Test {
     @Test
     fun hiddenOverflowCutsAtTheSnappedEdge() = check(hidden = true)
 
+    @Test
+    fun visibleOverflowDrawsAccentsAndDescenders() = checkTopAndBottom(hidden = false)
+
+    @Test
+    fun hiddenOverflowCutsAccentsAndDescenders() = checkTopAndBottom(hidden = true)
+
+    /** The same text with 20 px of padding above and below has all of its ink inside the box. */
+    private fun checkTopAndBottom(hidden: Boolean) {
+        fun pixels(padding: Int, hidden: Boolean): IntArray {
+            val view = BakeText(RuntimeEnvironment.getApplication())
+            view.applyVisual(
+                bgArgb = Color.TRANSPARENT, rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f, borderWidthPx = 0f,
+                borderArgb = 0, opacity = 1f, overflowClip = hidden, elevationPx = 0f,
+            )
+            view.applyText(
+                str = "\u00c5\u00c9\u1ebe wraps\ngjpq\u00c7", argb = Color.BLACK, fontSizePx = 20f, weight = 400,
+                maxLines = 0, textAlign = 0, lineHeightPx = 12f,
+                insetTopPx = padding.toFloat(), insetBottomPx = padding.toFloat(),
+            )
+            view.applyFrame(0, 0, 200, 24 + 2 * padding)
+            val bitmap = Bitmap.createBitmap(200, 64, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            view.draw(Canvas(bitmap).apply { translate(0f, 20f - padding) })
+            return IntArray(200 * 64) { Color.red(bitmap.getPixel(it % 200, it / 200)) }
+        }
+        val wanted = pixels(20, hidden = false)
+        val shown = pixels(0, hidden)
+        assertTrue("no ink above", wanted.indices.any { it / 200 < 20 && wanted[it] < 224 })
+        assertTrue("no ink below", wanted.indices.any { it / 200 >= 44 && wanted[it] < 224 })
+        val wrong = wanted.indices.count {
+            abs(shown[it] - if (hidden && it / 200 !in 20 until 44) 255 else wanted[it]) > 24
+        }
+        assertEquals(0, wrong)
+    }
+
     private fun check(hidden: Boolean) {
         val wrong = mutableListOf<String>()
         var reached = 0

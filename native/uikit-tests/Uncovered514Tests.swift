@@ -24,8 +24,9 @@ final class Uncovered514Tests: XCTestCase {
     format.scale = scale
     format.opaque = false
     let size = CGSize(width: CGFloat(width) / scale, height: 48)
-    let cg = try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { _ in
+    let cg = try XCTUnwrap(UIGraphicsImageRenderer(size: size, format: format).image { r in
       label.draw(label.bounds)
+      if let o = label.overflowTextView { r.cgContext.translateBy(x: o.frame.minX, y: o.frame.minY); o.draw(o.bounds) }
     }.cgImage)
     let h = Int(48 * scale)
     let ctx = try XCTUnwrap(CGContext(
@@ -268,6 +269,7 @@ final class Uncovered514Tests: XCTestCase {
     ctx.translateBy(x: 0, y: CGFloat(h))
     ctx.scaleBy(x: scale, y: -scale)
     label.layer.displayIfNeeded()
+    label.overflowTextView?.layer.displayIfNeeded()
     label.layer.render(in: ctx)
     let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
     return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
