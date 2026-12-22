@@ -28,11 +28,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private var density: Float = context.resources.displayMetrics.density
 
+    // Keep the fractional row position in dp while child bounds still use the old density.
+    internal var densityOffset: Float? = null
+
     internal fun changeDensity(next: Float): () -> Unit {
-        val offset = liveOffset()
+        if (densityOffset == null) densityOffset = liveOffset()
         val pinned = metrics.pinned
         density = next
         return {
+            val offset = densityOffset ?: liveOffset()
+            densityOffset = null
             val target = if (pinned) metrics.maxScrollDp() else offset
             scrollToDp(target, target)
         }
@@ -294,9 +299,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     internal fun applyPrepend(seq: Int, delta: Int) {
         if (!pending.acceptPrepend(seq, delta)) return
-        val prevScrollDp = liveOffset()
+        val prevScrollDp = densityOffset ?: liveOffset()
         metrics.currentScrollOffsetDp = prevScrollDp
         val targetScrollDp = metrics.prepend(delta)
+        if (densityOffset != null) densityOffset = targetScrollDp
         configuredItemCount = metrics.itemCount
         updateShortListPadding()
 

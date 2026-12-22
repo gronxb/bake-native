@@ -55,15 +55,15 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
     private val views = LongSparseArray<View>()
     private val ids = java.util.IdentityHashMap<View, Long>()
 
-    // Only called between commits, when density actually changes. Capture logical
-    // offsets before new frames and list configuration are applied to retained views.
     private var densityScrolls: MutableMap<View, () -> Unit>? = null
     val hasDensityChange get() = densityScrolls != null
 
     fun cancelDensityScroll(view: View) {
-        densityScrolls?.remove(view)
+        if (densityScrolls?.remove(view) != null && view is BakeRecyclerList) view.densityOffset = null
     }
 
+    // Only called between commits, when density actually changes. Capture logical
+    // offsets before new frames and list configuration are applied to retained views.
     fun changeDensity(next: Float, page: BakeScroll) {
         val restore = densityScrolls ?: linkedMapOf<View, () -> Unit>().also { densityScrolls = it }
         // A second change during a hold still needs to update each view's scale.
@@ -200,7 +200,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
 
     override fun releaseView(view: Long) {
         val target = requireNotNull(views[view]) { "Cannot release Android view $view" }
-        densityScrolls?.remove(target)
+        cancelDensityScroll(target)
         ids.remove(target)
         views.remove(view)
         host.releaseViewResources(target)
@@ -230,7 +230,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         host.setFrame(resolve(view), x, y, w, h)
 
     override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) {
-        densityScrolls?.remove(resolve(view))
+        if (hasDensityChange) cancelDensityScroll(resolve(view))
         command(view) { host.setScrollTo(it, x, y, animated) }
     }
 

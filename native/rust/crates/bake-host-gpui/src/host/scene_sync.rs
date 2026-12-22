@@ -37,6 +37,9 @@ impl BakeDesktopHost {
         if let Some(rt) = &self.runtime {
             rt.update_viewport(w, h, dpr);
         }
+        // resize handlers synchronously measure and scroll against the new bounds.
+        // The scene builder reuses this commit for both size and scale changes.
+        self.commit_current();
         if changed {
             self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
         }
@@ -300,8 +303,9 @@ impl BakeDesktopHost {
     ) -> SceneFrame {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
+        } else {
+            self.commit_current();
         }
-        self.commit_current();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
