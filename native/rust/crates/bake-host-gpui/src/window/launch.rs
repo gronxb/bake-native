@@ -222,7 +222,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
                 host.set_environment(dark, scale, false, "en-US");
-                host.set_viewport(w, h, scale);
+                host.commit_window_viewport(w, h, scale);
                 host.report_dev_shown();
                 cx.new(|cx| {
                     BakeGpuiView::new_with_visibility(

@@ -111,6 +111,7 @@ pub struct GpuiNativeHost {
     free: Vec<GpuiViewId>,
     dirty_lists: HashSet<GpuiViewId>,
     commits: u64,
+    list_scroll_requests: u64,
     created: u32,
     measurement: Option<Rc<RefCell<DesktopFonts>>>,
     desktop: Option<crate::host::DesktopHostHandle>,
@@ -134,6 +135,7 @@ impl GpuiNativeHost {
             free: Vec::new(),
             dirty_lists: HashSet::new(),
             commits: 0,
+            list_scroll_requests: 0,
             created: 0,
             measurement: None,
             desktop: None,
@@ -244,6 +246,11 @@ impl GpuiNativeHost {
             }
             view.scroll_offset = list.scroll_xy();
         }
+    }
+
+    // A list scroll can queue a rebind without dirtying a node or committing.
+    pub(crate) fn resize_checkpoint(&self) -> (u64, u64) {
+        (self.commits, self.list_scroll_requests)
     }
 
     /// Counts tree commits only. Direct writes are visible without a commit.
@@ -466,6 +473,7 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
+        self.list_scroll_requests = self.list_scroll_requests.wrapping_add(1);
         let desktop = self.desktop.is_some();
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));

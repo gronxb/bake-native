@@ -27,6 +27,14 @@ impl BakeDesktopHost {
     }
 
     pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
+        self.sync_viewport(w, h, dpr, false);
+    }
+
+    pub(crate) fn commit_window_viewport(&mut self, w: f32, h: f32, dpr: f32) {
+        self.sync_viewport(w, h, dpr, true);
+    }
+
+    fn sync_viewport(&mut self, w: f32, h: f32, dpr: f32, building_frame: bool) {
         let changed = self.viewport_changed(w, h, dpr);
         self.doc.viewport_w = w;
         self.doc.viewport_h = h;
@@ -37,11 +45,25 @@ impl BakeDesktopHost {
         if let Some(rt) = &self.runtime {
             rt.update_viewport(w, h, dpr);
         }
-        // resize handlers synchronously measure and scroll against the new bounds.
-        // The scene builder reuses this commit for both size and scale changes.
-        self.commit_current();
-        if changed {
-            self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
+        // Setting up a viewport before loading a bundle needs no empty commit.
+        // A live resize handler measures and scrolls against the new bounds.
+        if building_frame || (changed && self.runtime.is_some()) {
+            self.commit_current();
+        }
+        if !changed {
+            return;
+        }
+        let before = self.doc.host.resize_checkpoint();
+        self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
+        // Raw writes dirty the tree. A JS commit clears those bits, but its
+        // images and list slots still need desktop sync before this frame.
+        // SAFETY: Doc owns its root for the entire window lifetime.
+        if self.runtime.is_some()
+            && (self.doc.host.resize_checkpoint() != before
+                || self.doc.layout_dirty()
+                || unsafe { (*self.doc.root).dirty != 0 })
+        {
+            self.commit_current();
         }
     }
 
@@ -302,7 +324,7 @@ impl BakeDesktopHost {
         include_modal_overlays: bool,
     ) -> SceneFrame {
         if self.viewport_changed(w, h, dpr) {
-            self.set_viewport(w, h, dpr);
+            self.commit_window_viewport(w, h, dpr);
         } else {
             self.commit_current();
         }

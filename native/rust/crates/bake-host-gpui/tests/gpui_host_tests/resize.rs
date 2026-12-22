@@ -77,8 +77,10 @@ fn gpui_resize_applies_an_uncommitted_mutation_in_the_first_scene() {
 
 #[test]
 fn gpui_resize_commits_once_without_a_mutating_handler() {
-    for handler in ["", r#"globalThis.__bnHostEvent = function() { __bn.rect(__bn.root()); };"#] {
+    for handler in ["__bn.commit();", r#"globalThis.__bnHostEvent = function() { __bn.rect(__bn.root()); };"#] {
         let mut host = BakeDesktopHost::new(320.0, 300.0, 1.0);
+        host.set_viewport(320.0, 300.0, 1.0);
+        assert_eq!(host.document().host.commit_count(), 0);
         host.boot_hermes_and_eval(handler.as_bytes(), "resize_read.js").expect("eval");
         host.build_scene(320.0, 300.0, 1.0);
         for (height, scale) in [(200.0, 1.0), (200.0, 1.5)] {
