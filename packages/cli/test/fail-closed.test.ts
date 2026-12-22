@@ -752,7 +752,7 @@ test('host.emit is removed: a build error naming the replacement', () => {
   );
 });
 
-test('document.documentElement and document.body pass in *.web.* files and fail closed on native check', () => {
+function makePageElementFixture() {
   const repo = fileURLToPath(new URL('../../..', import.meta.url));
   const root = mkdtempSync(join(tmpdir(), 'bake-page-el-web-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
@@ -770,6 +770,11 @@ test('document.documentElement and document.body pass in *.web.* files and fail 
       dependencies: { '@bake-native/react': '*', react: '*', 'react-dom': '*', vite: '*' },
     }),
   );
+  return { root, bin: join(repo, 'packages/cli/dist/bake.js') };
+}
+
+test('document.documentElement and document.body pass in *.web.* files and BAKE_TARGET === "web" branches', () => {
+  const { root, bin } = makePageElementFixture();
   writeFileSync(
     join(root, 'src/theme.web.ts'),
     `export function applyTheme(dark: boolean) {
@@ -784,12 +789,18 @@ test('document.documentElement and document.body pass in *.web.* files and fail 
     `import { Text, View } from '@bake-native/react';
 import { applyTheme } from './theme';
 export default function App() {
-  applyTheme(true);
-  return <View className="dark"><Text>Theme</Text></View>;
+  const onPress = () => {
+    applyTheme(true);
+    if (import.meta.env.BAKE_TARGET === 'web') {
+      document.documentElement.classList.add('dark');
+      document.body.style.overflow = 'hidden';
+    }
+  };
+  return <View className="dark" onClick={onPress}><Text>Theme</Text></View>;
 }
 `,
   );
-  const bin = join(repo, 'packages/cli/dist/bake.js');
+
   const webBuild = spawnSync(process.execPath, [bin, 'build', '--root', root, '--target', 'web', '--json'], {
     encoding: 'utf8',
   });
@@ -801,8 +812,10 @@ export default function App() {
   });
   assert.equal(iosClean.status, 0, iosClean.stdout + iosClean.stderr);
   assert.equal(JSON.parse(iosClean.stdout).targets.ios.ok, true);
+});
 
-  // Moving literal + dynamic documentElement/body access into shared code must fail closed on native.
+test('unguarded, typeof-guarded, and dynamic documentElement/body accesses fail closed on native check', () => {
+  const { root, bin } = makePageElementFixture();
   writeFileSync(
     join(root, 'src/App.tsx'),
     `import { Text, View } from '@bake-native/react';
@@ -810,7 +823,9 @@ export default function App() {
   const key = Math.random() > 0.5 ? 'documentElement' : 'body';
   const onPress = () => {
     document.documentElement.classList.add('dark');
-    document.body.style.backgroundColor = '#000';
+    if (typeof document !== 'undefined') {
+      document.body.style.backgroundColor = '#000';
+    }
     (document as any)[key].className = 'dark';
   };
   return <View onClick={onPress}><Text>Theme</Text></View>;

@@ -167,6 +167,14 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
         document.documentElement.classList.add('dark');
         return document.body;
       }
+      function universalIf(c, t) {
+        if (c) t();
+      }
+      const isWeb = false;
+      universalIf(isWeb, () => {
+        document.documentElement.classList.add('dark');
+        document.body.style.overflow = 'hidden';
+      });
       globalThis.__bakeDocument.visibilityState;
       globalThis.__bakeDocument.hidden;
     `);
