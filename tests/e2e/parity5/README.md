@@ -111,7 +111,12 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
 
 - shape: the same element at the same path (a missing or extra element is reported first)
 - rect: x, y, width, height within 0.5 CSS px of where Chromium paints the element (its
-  `getBoundingClientRect` rect snapped to device px, see Pixel snapping below). A node that only moved with its parent or with an
+  `getBoundingClientRect` rect snapped to device px, see Pixel snapping below). On iOS, the
+  layout dump reads each live `UIView`'s real window frame, clipping ancestors (`clipsToBounds`),
+  visibility (`isHidden`, `alpha`), and window attachment; it keeps core's rectangle when the
+  real `UIView` frame is within one device pixel (for pixel rounding), and replaces it with the
+  real view frame (or zero for hidden/detached views) whenever they diverge. A node that only
+  moved with its parent or with an
   earlier sibling's edge is a cascade, not a cause; a box that only grew because a child did is
   listed after it ("contains a differing node"). A box whose change is exactly that of a platform
   control next to or inside it (a switch is wider than Chromium's checkbox, by design) is listed
@@ -149,11 +154,11 @@ above 0.1% of the viewport or 4% of any 32 CSS px tile. Differing pixels are att
 deepest element that contains them. The noise floor (the same native screen captured twice) is in
 every report (`noise`). Platform UI is masked from these numbers: nodes of role swiftUI / control /
 sheet, and the system navigation bar, which is outside the native viewport (the web's stand-in
-`<header>` from `@bake-native/octane/ui` is hidden in the reference). On iOS, a page scrolled under the
+`<header>` from `@bake-native/octane/ui` is hidden in the reference). On iOS 26+, a page scrolled under the
 navigation bar also gets the system's scroll edge effect, a shade just below the bar that the app
 keeps (native look): measured on an iPhone 17 Pro (iOS 26.4), 15/255 at the bar's edge, under the
-12/255 threshold after 4 pt, gone by 30 pt. The 30 pt band below the bar (`SCROLL_EDGE_PT`,
-`scrollEdgeMask` in `compare.ts`) is masked as platform UI only on a scrolled page under a bar.
+12/255 threshold after 4 pt, gone by 30 pt. Only the 4 pt band below the bar (`SCROLL_EDGE_PT`,
+`scrollEdgeMask` in `compare.ts`) is masked as platform UI, strictly on iOS 26+ scrolled under a bar.
 
 ### Text anti-aliasing: the only allowance
 
