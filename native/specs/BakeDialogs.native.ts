@@ -14,5 +14,9 @@ export interface BakeDialogs extends NativeModule {
   /** Shows `message` with a text field pre-filled with `defaultValue`, OK and Cancel; entered string for OK, null for Cancel or dismissal. */
   prompt(message: string, defaultValue?: string): Promise<string | null>;
   /** Shows a structured multi-button alert (JSON `{ title, message, buttons, cancelable }`); resolves the pressed button index or `-1` on dismissal. */
-  showAlert(payloadJson: string): Promise<number>;
+  showAlert(payloadJson: string, dialogId?: string): Promise<number>;
+  /** Whether this document currently has a presenter. */
+  canPresentAlert(): boolean;
+  /** Cancel only this presentation, including a pending UI task. */
+  dismissAlert(dialogId: string): void;
 }

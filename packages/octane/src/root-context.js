@@ -8,9 +8,9 @@ export function rootContext(createContext) {
   return contexts.get(createContext);
 }
 
-export function createAppStateHook(createContext, useContext) {
+export function createRootHook(createContext, useContext, key) {
   const context = rootContext(createContext);
-  return function useAppState() {
-    return (useContext(context) ?? documentRoot()).appState;
+  return function useRootValue() {
+    return (useContext(context) ?? documentRoot())[key];
   };
 }

@@ -8,7 +8,7 @@ use block::ConcreteBlock;
 use objc::runtime::Object;
 use objc::{Encode, Encoding, class, msg_send, rc::autoreleasepool, sel, sel_impl};
 
-use super::{DialogKind, ERR_NO_WINDOW};
+use super::DialogKind;
 use crate::host::{DesktopHostHandle, DesktopModuleResult};
 
 #[repr(C)]
@@ -69,8 +69,9 @@ struct DialogRequest {
     kind: DialogKind,
     message: String,
     default_value: String,
-    ns_window: usize,
+    ticket: std::sync::Arc<super::owner::Presentation>,
     handle: DesktopHostHandle,
+    present: fn(DialogRequest, Option<usize>),
 }
 
 unsafe fn nsstring(s: &str) -> *mut Object {
@@ -91,24 +92,18 @@ unsafe fn nsstring_to_rust(ns: *mut Object) -> String {
 
 extern "C" fn present_on_main_queue(ctx: *mut c_void) {
     let req = unsafe { Box::from_raw(ctx as *mut DialogRequest) };
+    let window = req.ticket.pending().then_some(req.ticket.window);
+    (req.present)(*req, window);
+}
+
+fn present_sheet(req: DialogRequest, window: Option<usize>) {
+    let Some(window) = window else {
+        req.handle
+            .settle_promise(req.req_id, Ok(bake_jsi::JsiValue::Number(-1.0)));
+        return;
+    };
     autoreleasepool(|| unsafe {
-        let mut win = req.ns_window as *mut Object;
-        if win.is_null() {
-            let app: *mut Object = msg_send![class!(NSApplication), sharedApplication];
-            if !app.is_null() {
-                let key_w: *mut Object = msg_send![app, keyWindow];
-                win = if !key_w.is_null() {
-                    key_w
-                } else {
-                    msg_send![app, mainWindow]
-                };
-            }
-        }
-        if win.is_null() {
-            req.handle
-                .settle_promise(req.req_id, Err(ERR_NO_WINDOW.to_owned()));
-            return;
-        }
+        let win = window as *mut Object;
 
         let alert: *mut Object = msg_send![class!(NSAlert), new];
         let mut show_alert_button_count: usize = 0;
@@ -192,7 +187,10 @@ extern "C" fn present_on_main_queue(ctx: *mut c_void) {
         let req_id = req.req_id;
         let kind = req.kind;
         let handle = req.handle;
+        let ticket = req.ticket;
+        let keep_alive = ticket.clone();
         let completion = ConcreteBlock::new(move |response: isize| {
+            let _hold = &keep_alive;
             let ok = response == NS_ALERT_FIRST_BUTTON_RETURN;
             let result_val = match &kind {
                 DialogKind::Alert => bake_jsi::JsiValue::Null,
@@ -224,12 +222,20 @@ extern "C" fn present_on_main_queue(ctx: *mut c_void) {
         })
         .copy();
 
+        // AppKit's endSheet must receive this exact sheet, even if another
+        // window has become key since the request was made.
+        let sheet: *mut Object = msg_send![alert, window];
+        let sheet = sheet as usize;
+        let parent = ticket.window;
         let completion_ptr = &*completion as *const _ as *mut Object;
         let _: () = msg_send![
             alert,
             beginSheetModalForWindow: win
             completionHandler: completion_ptr
         ];
+        ticket.attach(move || {
+            let _: () = msg_send![parent as *mut Object, endSheet: sheet as *mut Object returnCode: 0_isize];
+        });
     });
 }
 
@@ -238,19 +244,17 @@ pub fn present_dialog(
     kind: DialogKind,
     message: String,
     default_value: String,
-    native_window: usize,
+    ticket: std::sync::Arc<super::owner::Presentation>,
     handle: DesktopHostHandle,
 ) -> DesktopModuleResult {
-    if native_window == 0 {
-        return DesktopModuleResult::Sync(Err(ERR_NO_WINDOW.to_owned()));
-    }
     let boxed = Box::new(DialogRequest {
         req_id,
         kind,
         message,
         default_value,
-        ns_window: native_window,
+        ticket,
         handle,
+        present: present_sheet,
     });
     unsafe {
         dispatch_async_f(
@@ -260,4 +264,49 @@ pub fn present_dialog(
         );
     }
     DesktopModuleResult::AsyncPending
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{dialogs::Dialogs, host::HostCommand};
+
+    #[test]
+    fn macos_dialogs_use_the_captured_window_when_b_is_frontmost() {
+        let a = Dialogs::default();
+        let b = Dialogs::default();
+        let _front = b.reserve(22, "B".into());
+        for closed in [false, true] {
+            let (handle, rx) = DesktopHostHandle::new_for_test();
+            let request = Box::new(DialogRequest {
+                req_id: 5,
+                kind: DialogKind::Alert,
+                message: String::new(),
+                default_value: String::new(),
+                ticket: a.reserve(11, "A".into()),
+                handle,
+                present: if closed {
+                    present_sheet
+                } else {
+                    |req, window| {
+                        req.handle.settle_promise(
+                            req.req_id,
+                            Ok(bake_jsi::JsiValue::Number(window.unwrap() as f64)),
+                        );
+                    }
+                },
+            });
+            if closed {
+                a.dismiss(None);
+            }
+            present_on_main_queue(Box::into_raw(request).cast());
+            let HostCommand::SettlePromise { result, .. } = rx.try_recv().unwrap() else {
+                panic!()
+            };
+            assert_eq!(
+                result.unwrap(),
+                bake_jsi::JsiValue::Number(if closed { -1.0 } else { 11.0 })
+            );
+        }
+    }
 }

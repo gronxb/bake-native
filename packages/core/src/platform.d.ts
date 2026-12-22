@@ -80,7 +80,12 @@ export interface AlertOptions {
 }
 
 export interface AlertStatic {
-  alert(title: string, message?: string, buttons?: readonly AlertButton[], options?: AlertOptions): void;
+  alert(
+    title?: string | null,
+    message?: string | null,
+    buttons?: readonly AlertButton[] | null,
+    options?: AlertOptions | null,
+  ): void;
 }
 
 export const Alert: AlertStatic;

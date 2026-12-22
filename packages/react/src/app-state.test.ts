@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { AppState, useAppState, type AppStateStatic } from './index.js';
+import { Alert, AppState, useAlert, useAppState, type AlertStatic, type AppStateStatic } from './index.js';
 import { reactRenderer } from './native-reconciler.js';
 
 test('React binds each hook to its own document and keeps module subscriptions through mount', () => {
@@ -13,8 +13,10 @@ test('React binds each hook to its own document and keeps module subscriptions t
   AppState.addEventListener('change', (value) => globalTrace.push(value));
   const a = reactRenderer.createRoot(driver);
   const states: AppStateStatic[] = [];
+  const alerts: AlertStatic[] = [];
   function Probe() {
     states.push(useAppState());
+    alerts.push(useAlert());
     return null;
   }
   try {
@@ -25,6 +27,11 @@ test('React binds each hook to its own document and keeps module subscriptions t
     try {
       b.render(Probe, {});
       a.render(Probe, {});
+      expect(alerts[0]).toBe(alerts[2]);
+      expect(alerts[0]).toBe(a.lifetime.alert);
+      expect(alerts[1]).toBe(b.lifetime.alert);
+      expect(alerts[0]).not.toBe(alerts[1]);
+      expect(() => Alert.alert('ambiguous')).toThrow(/E_ROOT_CONTEXT.*useAlert.*rootView.isAppRoot/);
       expect(states[0]).toBe(states[2]);
       expect(states[0].currentState).toBe('background');
       expect(states[1].currentState).toBe('active');

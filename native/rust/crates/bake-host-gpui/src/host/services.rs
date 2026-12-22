@@ -173,7 +173,7 @@ pub(super) fn invoke(
             handle.wake.notify();
             result
         } else {
-            crate::dialogs::invoke_dialog(req_id, f, args, win, handle)
+            crate::dialogs::invoke_dialog(req_id, f, args, win, handle, &st.dialogs)
         };
         if result != DesktopModuleResult::Unhandled {
             return result;

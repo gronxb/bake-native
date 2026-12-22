@@ -1,11 +1,11 @@
 ---
 title: Alert
-description: Show a system alert with a title and a message, and run a callback when the user accepts or cancels.
+description: Show a system alert on the screen that requested it and respond to the selected button.
 ---
 
-<Availability scope="core" />
+<Availability scope="renderer" />
 
-`Alert.alert` opens the system alert. Import `Alert` from `@bake-native/core`.
+Import `useAlert` from `@bake-native/react` or `@bake-native/octane` and call it in your component. It returns a stable `AlertStatic` for the screen’s root.
 
 ## Usage [#usage]
 
@@ -16,18 +16,18 @@ Replace the root component of a [starter app](/docs/quick-start). One button sho
 
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
-import { Alert } from '@bake-native/core'; // [!code ++]
-import { Pressable, Text, View } from '@bake-native/react';
+import { Pressable, Text, View, useAlert } from '@bake-native/react'; // [!code ++]
 
 export default function App() {
+  const alerts = useAlert(); // [!code ++]
   const [draft, setDraft] = useState('Draft saved');
   const showReceipt = () => {
-    Alert.alert('Order received', 'Your receipt is ready.'); // [!code ++]
+    alerts.alert('Order received', 'Your receipt is ready.'); // [!code ++]
   };
   const deleteDraft = () => {
-    Alert.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
+    alerts.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
       { text: 'Cancel', style: 'cancel' }, // [!code ++]
-      { text: 'Delete', onPress: () => setDraft('Draft deleted') }, // [!code ++]
+      { text: 'OK', onPress: () => setDraft('Draft deleted') }, // [!code ++]
     ]); // [!code ++]
   };
   return (
@@ -45,18 +45,18 @@ export default function App() {
 
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
-import { Alert } from '@bake-native/core'; // [!code ++]
-import { Pressable, Text, View } from '@bake-native/octane';
+import { Pressable, Text, View, useAlert } from '@bake-native/octane'; // [!code ++]
 
 export function App() @{
+  const alerts = useAlert(); // [!code ++]
   const [draft, setDraft] = useState('Draft saved');
   const showReceipt = () => {
-    Alert.alert('Order received', 'Your receipt is ready.'); // [!code ++]
+    alerts.alert('Order received', 'Your receipt is ready.'); // [!code ++]
   };
   const deleteDraft = () => {
-    Alert.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
+    alerts.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
       { text: 'Cancel', style: 'cancel' }, // [!code ++]
-      { text: 'Delete', onPress: () => setDraft('Draft deleted') }, // [!code ++]
+      { text: 'OK', onPress: () => setDraft('Draft deleted') }, // [!code ++]
     ]); // [!code ++]
   };
   <View>
@@ -71,7 +71,7 @@ export function App() @{
 </FrameworkTabs>
 
 1. [Run the app](/docs/quick-start#run-the-counter) and press **Show receipt**. The alert shows **Order received** above **Your receipt is ready.**
-2. Press **OK**, then press **Delete draft**. The confirmation shows **Cancel** and **OK**: the system supplies these labels and ignores `text`.
+2. Press **OK**, then press **Delete draft**. The confirmation offers **Cancel** and **OK**.
 3. Press **OK**. **Draft saved** changes to **Draft deleted**.
 
 <Tabs items={['iOS', 'Android']}>
@@ -87,30 +87,67 @@ export function App() @{
 </Tab>
 </Tabs>
 
+## Choose the owning screen [#root]
+
+Use `useAlert()` from `@bake-native/react` or `@bake-native/octane` to select the component’s root.
+Each root shows its alerts in request order and has its own queue.
+Disposing or reloading a root closes its open alert, drops queued alerts and ignores late answers.
+
+In a standalone app with one app root, import the global `Alert` from `@bake-native/core`.
+You can call it before mount once the host has a window.
+It shares the same queue as `useAlert()`.
+
+```ts
+import { Alert } from '@bake-native/core';
+
+Alert.alert('Order received', 'Your receipt is ready.');
+```
+
+With multiple roots or no app root, global `Alert.alert` throws `E_ROOT_CONTEXT` immediately.
+Use `useAlert()` in [embedded screens](/docs/guides/brownfield#app-state), even with just one card.
+
+For a standalone iOS or Android host, set `rootView.isAppRoot = true` before loading the bundle. Starter apps already do this.
+
 ## API [#api]
 
-`Alert.alert(title, message, buttons)` returns `void`. Only `title` is required.
+`alerts.alert(title, message, buttons, options)` returns `void`. Passing `null` or `undefined` for any argument uses its default.
 
 | Argument | Type | What it does |
 | --- | --- | --- |
-| `title` | `string` | The first line of the alert. |
-| `message` | `string` | Shown on the line below the title. |
-| `buttons` | `AlertButton[]` | Callbacks for the alert's buttons. See below. |
+| `title` | `string` | First line, empty by default. |
+| `message` | `string` | Shown below the title, empty by default. |
+| `buttons` | `AlertButton[]` | Omit or pass an empty array for a single OK button. |
+| `options` | `AlertOptions` | Set `cancelable` and `onDismiss` for dismissal without a button. |
 
-Each `AlertButton` has optional `text`, `onPress` and `style` (`'default'`, `'cancel'` or `'destructive'`).
+Each button accepts optional `text` (default `'OK'`), `style` (`'default'`, `'cancel'` or `'destructive'`) and `onPress`.
+Only the selected button’s `onPress` runs, once the host reports the choice. This includes a button styled as `'cancel'`.
 
-| `buttons` | What the user sees | Which `onPress` runs |
-| --- | --- | --- |
-| Omitted | An alert with one button. | None. |
-| One entry | An alert with one button. | Its `onPress`, as soon as the alert is requested: before dismissal on native, after dismissal in a browser. |
-| Two or more | A confirmation with Cancel and accept buttons. | Cancel runs the first entry with `style: 'cancel'`, or the first entry. Accept runs the first other entry. |
+`cancelable` defaults to `false`. On Android, set it to `true` to allow Back or a tap outside the dialog.
+On Windows, `cancelable: true` also allows Escape.
 
-<Callout title="The system draws the buttons">
-  The button labels come from the platform. `text` and `style: 'destructive'` do not change how the buttons look.
-  To wait until the user dismisses a message, use [`await alert(message)`](/docs/reference/api-dialogs) instead.
+When a cancelable alert closes without a choice, `onDismiss` runs. Windows maps Escape to the cancel button when you provide one.
 
-  For your own button labels or several fields, use [Modal](/docs/reference/api-modal) or [a dialog](/docs/guides/styling-and-controls#controls).
-</Callout>
+## Button limits [#limits]
+
+| Target | Supported choices |
+| --- | --- |
+| Android | Up to three. Android’s `AlertDialog` provides positive, negative and neutral buttons. |
+| macOS and Windows | Up to three in the current BakeNative desktop host. |
+| iOS | No fixed BakeNative limit. |
+| Web | Up to two. The web dialog offers OK alone or Cancel and OK. |
+
+A three-button alert works on all four native targets. On the web, that same call throws `E_UNSUPPORTED` because the dialog supports only two choices.
+[Issue #355](https://github.com/gronxb/bake-native/issues/355) tracks more choices on desktop and web.
+
+On the web, Cancel selects the first button styled as `'cancel'`, or the first button if neither has that style.
+OK selects the other button. Native hosts use your labels and apply styles where supported.
+
+Too many buttons throw `E_UNSUPPORTED` synchronously. Invalid argument types throw `TypeError`.
+A missing presenter, such as a detached root window, throws `E_UNAVAILABLE` immediately.
+
+These errors leave the queue unchanged. No partial dialog opens.
+
+For more choices, use [Modal](/docs/reference/api-modal). To wait for a single message to close, use [`await alert(message)`](/docs/reference/api-dialogs).
 
 <Cards>
   <Card title="Dialogs" href="/docs/reference/api-dialogs" description="Ask for text and wait for each answer with prompt, confirm and alert." />

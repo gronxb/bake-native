@@ -111,88 +111,13 @@ extension BakeUIKitHost {
       }
       return .asyncPending
 
-    case "BakeDialogs.alert":
-      let message = (args.first as? String) ?? ""
-      guard rootView?.window != nil, let topVC = BakeResourceLoader.topViewController(from: rootView) else {
-        DispatchQueue.main.async { [weak self] in
-          self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no window to present from")
-        }
-        return .asyncPending
-      }
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
-        self?.onSettlePromise?(reqId, true, nil, nil)
-      })
-      topVC.present(alert, animated: true)
-      return .asyncPending
-
-    case "BakeDialogs.confirm":
-      let message = (args.first as? String) ?? ""
-      guard rootView?.window != nil, let topVC = BakeResourceLoader.topViewController(from: rootView) else {
-        DispatchQueue.main.async { [weak self] in
-          self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no window to present from")
-        }
-        return .asyncPending
-      }
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
-        self?.onSettlePromise?(reqId, true, false, nil)
-      })
-      alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
-        self?.onSettlePromise?(reqId, true, true, nil)
-      })
-      topVC.present(alert, animated: true)
-      return .asyncPending
-
-    case "BakeDialogs.prompt":
-      let message = (args.first as? String) ?? ""
-      let defaultValue = (args.count > 1 ? args[1] as? String : nil) ?? ""
-      guard rootView?.window != nil, let topVC = BakeResourceLoader.topViewController(from: rootView) else {
-        DispatchQueue.main.async { [weak self] in
-          self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no window to present from")
-        }
-        return .asyncPending
-      }
-      let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
-      alert.addTextField { tf in
-        tf.text = defaultValue
-      }
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { [weak self] _ in
-        self?.onSettlePromise?(reqId, true, nil, nil)
-      })
-      alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self, weak alert] _ in
-        let val = alert?.textFields?.first?.text ?? ""
-        self?.onSettlePromise?(reqId, true, val, nil)
-      })
-      topVC.present(alert, animated: true)
-      return .asyncPending
-
-    case "BakeDialogs.showAlert":
-      let raw = (args.first as? String) ?? ""
-      guard rootView?.window != nil, let topVC = BakeResourceLoader.topViewController(from: rootView) else {
-        DispatchQueue.main.async { [weak self] in
-          self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no window to present from")
-        }
-        return .asyncPending
-      }
-      let spec = BakeAlertSpec.parse(rawJSON: raw)
-      let alert = UIAlertController(
-        title: spec.title,
-        message: spec.message,
-        preferredStyle: .alert
-      )
-      for button in spec.buttons {
-        let style: UIAlertAction.Style = switch button.style {
-        case .cancel: .cancel
-        case .destructive: .destructive
-        case .default: .default
-        }
-        alert.addAction(UIAlertAction(title: button.title, style: style) { [weak self] _ in
-          self?.onSettlePromise?(reqId, true, button.index, nil)
-        })
-      }
-      topVC.present(alert, animated: true)
-      return .asyncPending
+    case "BakeDialogs.canPresentAlert":
+      return .sync(alertPresenter != nil)
+    case "BakeDialogs.dismissAlert":
+      if let id = args.first as? String { dismissDialogs(id: id) }
+      return .sync(nil)
+    case "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt", "BakeDialogs.showAlert":
+      return presentDialog(reqId: reqId, method: method, args: args)
 
     case "Clipboard.writeText", "Clipboard.setString":
       let text = (args.first as? String) ?? ""

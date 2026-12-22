@@ -16,6 +16,8 @@ export interface DialogAnswer {
   /** Which call opened it. The browser reports it; a native dialog shows it by its shape. */
   kind: 'alert' | 'confirm' | 'prompt';
   message: string;
+  /** Structured Alert uses custom button IDs starting at 1000 in TaskDialog. */
+  structured?: boolean;
   /** `back` is Android's system back, which cancels. */
   press: 'ok' | 'cancel' | 'back';
   /** prompt(): the default the field holds, left as it is when OK is pressed. */
@@ -31,7 +33,10 @@ export interface SystemDialogs {
 
 type Button = 'ok' | 'cancel';
 
-async function browserDialogs(browser: NonNullable<Fixtures['browser']>): Promise<SystemDialogs> {
+async function browserDialogs(
+  browser: NonNullable<Fixtures['browser']>,
+  screen: Fixtures['screen'],
+): Promise<SystemDialogs> {
   const pending: DialogAnswer[] = [];
   const seen: string[] = [];
   await browser.onDialog(async (dialog: any) => {
@@ -44,6 +49,14 @@ async function browserDialogs(browser: NonNullable<Fixtures['browser']>): Promis
   });
   return {
     async answer(trigger, ...answers) {
+      if (answers[0]?.structured) {
+        await trigger();
+        for (const answer of answers) {
+          await expect(screen.getByText(answer.message)).toBeVisible();
+          await screen.getByRole('button', answer.press === 'ok' ? 'OK' : 'Cancel').tap();
+        }
+        return;
+      }
       const from = seen.length;
       pending.push(...answers);
       await trigger();
@@ -70,10 +83,12 @@ function hostDialogs({ device, platform, screen }: Pick<Fixtures, 'device' | 'pl
   return {
     async answer(trigger, ...answers) {
       await trigger();
-      for (const { message, press, types } of answers) {
+      for (const { message, press, types, structured } of answers) {
         await expect(screen.getByText(message)).toBeVisible();
         if (types !== undefined) await screen.getByRole('textbox').first().fill(types);
         if (press === 'back') await device!.back();
+        else if (structured && platform === 'windows')
+          await screen.getByRole('button', press === 'ok' ? 'OK' : 'Cancel').tap();
         else await hostButton({ platform, screen }, press).tap();
       }
     },
@@ -89,7 +104,7 @@ export async function systemDialogs({
 }: Pick<Fixtures, 'browser' | 'device' | 'platform' | 'screen'>): Promise<SystemDialogs> {
   if (platform === 'web') {
     if (!browser) throw new Error('system dialogs: the browser fixture is required on web');
-    return browserDialogs(browser);
+    return browserDialogs(browser, screen);
   }
   return hostDialogs({ device, platform, screen });
 }

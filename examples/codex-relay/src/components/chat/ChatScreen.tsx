@@ -27,7 +27,7 @@ import { useFocusEffect, useNavigation } from '@/lib/app-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  useAlert,
   useAppState,
   Keyboard,
   KeyboardStickyView,
@@ -175,6 +175,7 @@ type ChatScreenProps = {
 };
 
 export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenProps = {}) {
+  const alerts = useAlert();
   const isHandlingPairingLink = useRef(false);
   const lastHandledPairingUrl = useRef<string | undefined>(undefined);
   const { width } = useWindowSize();
@@ -946,7 +947,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (!parsedRequest.success) {
-        Alert.alert('Unable to open preview', 'This workspace preview request is invalid.');
+        alerts.alert('Unable to open preview', 'This workspace preview request is invalid.');
         return;
       }
 
@@ -956,7 +957,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       if (previewRequest.tab === 'markdown') {
         const path = workspaceRelativeMarkdownPath(previewRequest.target.path, workspacePath);
         if (!path) {
-          Alert.alert('Unable to open Markdown', 'This document is not inside the current workspace.');
+          alerts.alert('Unable to open Markdown', 'This document is not inside the current workspace.');
           return;
         }
 
@@ -1191,7 +1192,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         onPairingComplete?.();
       } catch (caught) {
         setPastePairOpen(false);
-        Alert.alert('Pairing failed', caught instanceof Error ? caught.message : pairingFailureAlertMessage);
+        alerts.alert('Pairing failed', caught instanceof Error ? caught.message : pairingFailureAlertMessage);
       } finally {
         isHandlingPairingLink.current = false;
         setPastePairing(false);
@@ -1270,7 +1271,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         setPasteApprovalServerUrl(undefined);
         const isInvalidPairingQr = isPairingQrPayloadError(caught);
         setScannerMessage(scannerPairingFailureMessage(caught));
-        Alert.alert(
+        alerts.alert(
           isInvalidPairingQr ? 'Invalid QR code' : 'Pairing failed',
           isInvalidPairingQr ? invalidPairingQrAlertMessage : pairingFailureAlertMessage,
         );
@@ -1602,7 +1603,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       const attachments = getComposerAttachments(composerThreadId);
       const remainingSlots = MAX_IMAGE_ATTACHMENTS - attachments.length;
       if (remainingSlots <= 0) {
-        Alert.alert('Image limit reached', `Attach up to ${MAX_IMAGE_ATTACHMENTS} images at a time.`);
+        alerts.alert('Image limit reached', `Attach up to ${MAX_IMAGE_ATTACHMENTS} images at a time.`);
         return;
       }
 
@@ -1625,7 +1626,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (filteredAssets.length === 0) {
-        Alert.alert('Image attach failed', 'Could not read the selected image.');
+        alerts.alert('Image attach failed', 'Could not read the selected image.');
         return;
       }
 
@@ -1656,16 +1657,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (nextAttachments.length === 0) {
-        Alert.alert('Image attach failed', 'Could not read the selected image.');
+        alerts.alert('Image attach failed', 'Could not read the selected image.');
         return;
       }
 
       appendComposerAttachments(nextAttachments, composerThreadId);
       if (skippedImages > 0) {
-        Alert.alert('Some images were skipped', 'Choose fewer or smaller images so the chat stays stable.');
+        alerts.alert('Some images were skipped', 'Choose fewer or smaller images so the chat stays stable.');
       }
     } catch (caught) {
-      Alert.alert('Image attach failed', errorMessage(caught));
+      alerts.alert('Image attach failed', errorMessage(caught));
     } finally {
       isAttachingImagesRef.current = false;
       setAttachingImages(false);
@@ -1757,7 +1758,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       return;
     }
 
-    Alert.alert('Rewind chat?', 'This removes this prompt and everything after it from the chat.', [
+    alerts.alert('Rewind chat?', 'This removes this prompt and everything after it from the chat.', [
       { style: 'cancel', text: 'Cancel' },
       {
         style: 'destructive',
@@ -1785,7 +1786,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       await refreshUsageStatus(activeThreadId);
     } catch (caught) {
       syncPairedSessionState();
-      Alert.alert('Couldn’t rewind chat', errorMessage(caught));
+      alerts.alert('Couldn’t rewind chat', errorMessage(caught));
     }
   }
 

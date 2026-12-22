@@ -37,11 +37,13 @@ impl BakeDesktopHost {
     /// Record the attached native desktop window handle (`HWND` on Windows, `NSWindow *` on macOS)
     /// so `native.BakeDialogs` can present native system dialogs. Pass `0` when detached/headless.
     pub fn set_native_window(&self, raw_handle: usize) {
-        self.state.native_window.store(raw_handle, Ordering::Release);
+        if self.state.native_window.swap(raw_handle, Ordering::AcqRel) != raw_handle {
+            self.state.dialogs.dismiss(None);
+        }
     }
 
     pub fn clear_native_window(&self) {
-        self.state.native_window.store(0, Ordering::Release);
+        self.set_native_window(0);
     }
 
     pub fn native_window(&self) -> usize {

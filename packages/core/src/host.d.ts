@@ -1,5 +1,6 @@
 export interface RootLifetime {
   readonly live: boolean;
+  readonly alert: import('./platform.js').AlertStatic;
   readonly appState: import('./platform.js').AppStateStatic;
   dispatch(event: 'visible' | 'hidden' | import('./platform.js').AppStateStatus): void;
   dispose(): void;

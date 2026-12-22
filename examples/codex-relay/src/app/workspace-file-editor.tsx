@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
+  useAlert,
   Keyboard,
   KeyboardAvoidingView,
   Pressable,
@@ -28,6 +28,7 @@ import {
 } from "@/lib/workspace-file-queries";
 
 export default function WorkspaceFileEditorScreen() {
+  const alerts = useAlert();
   const params = useLocalSearchParams<{ path?: string; workspacePath?: string }>();
   const path = normalizedParam(params.path);
   const workspacePath = normalizedParam(params.workspacePath);
@@ -82,7 +83,7 @@ export default function WorkspaceFileEditorScreen() {
       router.back();
       return;
     }
-    Alert.alert("Discard changes?", "Your unsaved edits will be lost.", [
+    alerts.alert("Discard changes?", "Your unsaved edits will be lost.", [
       {
         text: "Keep Editing",
         style: "cancel",

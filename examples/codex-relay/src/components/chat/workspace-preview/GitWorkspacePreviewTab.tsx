@@ -1,6 +1,6 @@
 import type { WorkspaceChangesResponse } from "codex-relay/api-schema";
 import { memo, useMemo, useState } from "react";
-import { StyleSheet, ActivityIndicator, Alert, Pressable, ScrollView, View } from "@bake-native/react";
+import { StyleSheet, ActivityIndicator, useAlert, Pressable, ScrollView, View } from "@bake-native/react";
 
 import { ThemedText } from "@/components/themed-text";
 import {
@@ -45,6 +45,7 @@ export const GitWorkspacePreviewTab = memo(function GitWorkspacePreviewTab({
   onCreatePullRequest: () => Promise<void> | void;
   onRefreshChanges: () => Promise<void> | void;
 }) {
+  const alerts = useAlert();
   const [isPullRefreshing, setPullRefreshing] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [publishConfirmation, setPublishConfirmation] = useState<PublishConfirmation>(null);
@@ -65,7 +66,7 @@ export const GitWorkspacePreviewTab = memo(function GitWorkspacePreviewTab({
     try {
       await callback();
     } catch (caught) {
-      Alert.alert("Action failed", errorMessage(caught));
+      alerts.alert("Action failed", errorMessage(caught));
     } finally {
       setPendingAction(null);
     }

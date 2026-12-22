@@ -398,6 +398,7 @@ export function CustomView(props: CustomViewProps): ReactElement;
 export function defineCustomView<Props extends ViewProps = ViewProps>(
   spec: DefineCustomViewSpec<Props>,
 ): DefinedCustomViewComponent<Props>;
+export function useAlert(): import('@bake-native/core').AlertStatic;
 export function useAppState(): import('@bake-native/core').AppStateStatic;
 export function useKeyboardState(): KeyboardState;
 export function useWindowDimensions(): {

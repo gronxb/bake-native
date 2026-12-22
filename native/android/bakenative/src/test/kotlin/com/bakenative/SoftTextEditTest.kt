@@ -338,7 +338,7 @@ class SoftTextEditTest {
 
     @Test
     fun promptDialogPresentsEditTextAndSettlesOkAndCancel() {
-        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val settled = ArrayList<Triple<Long, Boolean, Any?>>()
         val host = BakeViewHost(
             context = activity,
@@ -347,6 +347,7 @@ class SoftTextEditTest {
             onFireRaf = { _, _ -> },
             onResolveFetch = { _, _, _, _, _ -> },
         ).apply {
+            rootViewProvider = { activity.window.decorView }
             onSettlePromise = { id, ok, value -> settled.add(Triple(id, ok, value)) }
         }
 

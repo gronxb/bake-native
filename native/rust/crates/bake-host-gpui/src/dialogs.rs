@@ -10,6 +10,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+mod owner;
+pub(crate) use owner::Dialogs;
 use bake_jsi::JsiValue;
 
 use crate::host::{DesktopHostHandle, DesktopModuleResult};
@@ -36,6 +38,17 @@ enum DialogKind {
     Confirm,
     Prompt,
     ShowAlert(ShowAlertSpec),
+}
+
+impl DialogKind {
+    // Only structured alerts carry a cancellation ID. A prompt's initial
+    // text can equal that ID and must never be mistaken for it.
+    fn split_argument(&self, second: String) -> (String, String) {
+        match self {
+            Self::ShowAlert(_) => (second, String::new()),
+            _ => (String::new(), second),
+        }
+    }
 }
 
 fn parse_dialog_args(args: &[JsiValue]) -> (String, String) {
@@ -87,14 +100,29 @@ fn parse_show_alert_spec(payload_json: &str) -> ShowAlertSpec {
 }
 
 /// Dispatch a `native.BakeDialogs.{alert,confirm,prompt,showAlert}` call.
-pub fn invoke_dialog(
+pub(crate) fn invoke_dialog(
     req_id: u32,
     method: &str,
     args: &[JsiValue],
     native_window: usize,
     handle: DesktopHostHandle,
+    dialogs: &Dialogs,
 ) -> DesktopModuleResult {
     let (message, default_value) = parse_dialog_args(args);
+    if method == "dismissAlert" {
+        dialogs.dismiss(Some(&message));
+        return DesktopModuleResult::Sync(Ok(JsiValue::Null));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let available = native_window != 0;
+    #[cfg(target_os = "windows")]
+    let available = win32::available(native_window);
+    if method == "canPresentAlert" {
+        return DesktopModuleResult::Sync(Ok(JsiValue::Bool(available)));
+    }
+    if !available {
+        return DesktopModuleResult::Sync(Err(ERR_NO_WINDOW.to_owned()));
+    }
     let kind = match method {
         "alert" => DialogKind::Alert,
         "confirm" => DialogKind::Confirm,
@@ -105,24 +133,27 @@ pub fn invoke_dialog(
         }
     };
 
+    let (id, default_value) = kind.split_argument(default_value);
+    let ticket = dialogs.reserve(native_window, id);
+
     #[cfg(target_os = "windows")]
     {
-        win32::present_dialog(req_id, kind, message, default_value, native_window, handle)
+        win32::present_dialog(req_id, kind, message, default_value, ticket, handle)
     }
 
     #[cfg(target_os = "macos")]
     {
-        macos::present_dialog(req_id, kind, message, default_value, native_window, handle)
+        macos::present_dialog(req_id, kind, message, default_value, ticket, handle)
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     {
-        let _ = (req_id, kind, message, default_value, native_window, handle);
+        let _ = (req_id, kind, message, default_value, ticket, handle);
         DesktopModuleResult::Sync(Err(ERR_NO_WINDOW.to_owned()))
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", test))]
 mod win32;
 #[cfg(any(target_os = "windows", test))]
 mod win32_template;
@@ -132,6 +163,13 @@ mod macos;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_text_cannot_be_used_as_an_alert_cancellation_id() {
+        let alert = DialogKind::ShowAlert(parse_show_alert_spec("{}"));
+        assert_eq!(alert.split_argument("1".into()), ("1".into(), String::new()));
+        assert_eq!(DialogKind::Prompt.split_argument("1".into()), (String::new(), "1".into()));
+    }
 
     #[test]
     fn alert_preserves_button_indices_and_limits_native_choices() {

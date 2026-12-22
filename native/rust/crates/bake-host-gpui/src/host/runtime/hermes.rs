@@ -83,7 +83,7 @@ impl BakeDesktopHost {
             ("Share", &["share"]),
             (
                 "BakeDialogs",
-                &["alert", "confirm", "prompt", "showAlert", "pickImages"],
+                &["alert", "confirm", "prompt", "showAlert", "canPresentAlert", "dismissAlert", "pickImages"],
             ),
             ("HttpStream", &["open", "abort"]),
             ("Storage", &["set", "setItem", "get", "getItem", "keys"]),

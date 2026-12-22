@@ -1,5 +1,5 @@
 import {
-  Alert,
+  useAlert,
   NativeModuleRegistry,
   Pressable,
   StyleSheet,
@@ -29,6 +29,7 @@ export function CopyableCommand({
   style?: ViewProps["style"];
   textStyle?: StyleProp<TextStyle>;
 }) {
+  const alerts = useAlert();
   const [isCopied, setCopied] = useState(false);
   const handleCopyPress = useCallback(() => {
     hapticSelection();
@@ -45,7 +46,7 @@ export function CopyableCommand({
     };
     write().catch((error: unknown) => {
       setCopied(false);
-      Alert.alert("Copy failed", copyFailureMessage(error));
+      alerts.alert("Copy failed", copyFailureMessage(error));
     });
   }, [command]);
 

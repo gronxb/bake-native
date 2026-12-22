@@ -1,6 +1,6 @@
 import { useSelector } from '@legendapp/state/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Linking, NativeModuleRegistry } from '@bake-native/react';
+import { useAlert, Linking, NativeModuleRegistry } from '@bake-native/react';
 import type { AppInfo } from '../../../native/app-info/AppInfo.native';
 
 import {
@@ -48,6 +48,7 @@ const HOT_UPDATER_LOG_REVEAL_TAPS = 5;
 
 // Settings state and actions shared by the SwiftUI and React Native screens.
 export function useSettingsScreen() {
+  const alerts = useAlert();
   const queryClient = useQueryClient();
   const connection = useSelector(() => chatStore$.connection.get());
   const hasPairedSession = useSelector(() => chatStore$.hasPairedSession.get());
@@ -236,7 +237,7 @@ export function useSettingsScreen() {
     } catch (caught) {
       setPushNotificationPreferences(previousPreferences);
       hapticWarning();
-      Alert.alert('Notifications unavailable', settingsErrorMessage(caught));
+      alerts.alert('Notifications unavailable', settingsErrorMessage(caught));
     } finally {
       setPushNotificationsUpdating(false);
     }
@@ -266,7 +267,7 @@ export function useSettingsScreen() {
     } catch (caught) {
       const message = settingsErrorMessage(caught);
       setConnection('offline', message);
-      Alert.alert('Server unavailable', message);
+      alerts.alert('Server unavailable', message);
     } finally {
       setSwitchingServerUrl(undefined);
     }

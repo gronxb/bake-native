@@ -138,6 +138,7 @@ impl BakeDesktopHost {
 
     /// Drop the JS runtime and the document, and everything this host holds about them.
     fn reset_document(&mut self) {
+        self.state.dialogs.dismiss(None);
         self.runtime = None;
         // The node the focus report holds belongs to the document going away.
         self.forget_focus_report();

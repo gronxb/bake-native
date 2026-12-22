@@ -144,6 +144,7 @@ impl BakeDesktopHost {
 
 impl Drop for BakeDesktopHost {
     fn drop(&mut self) {
+        self.state.dialogs.dismiss(None);
         self.forget_focus_report();
         self.state.prefetch.cancel_all();
     }

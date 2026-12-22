@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,11 +12,8 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
-import android.widget.EditText
-import android.widget.FrameLayout
 import com.bakenative.modules.PromiseHandle
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
 
 internal fun BakeViewHost.writeStorageScalar(key: String, value: String) {
     when (val route = parseStorageKey(key)) {
@@ -68,8 +64,10 @@ internal fun BakeViewHost.readStorageScalar(key: String): String? {
     }
 }
 
-internal fun BakeViewHost.hostActivity(): Activity? {
-    var ctx = context
+internal fun BakeViewHost.hostActivity(): Activity? = context.findHostActivity()
+
+internal fun Context.findHostActivity(): Activity? {
+    var ctx = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx
         ctx = ctx.baseContext
@@ -150,178 +148,18 @@ internal fun BakeViewHost.invokeModuleWithReqId(
                 }
                 arrayOf(2, null)
             }
-            "BakeDialogs.alert" -> presentAlertDialog(reqId, argString(args, 0))
-            "BakeDialogs.confirm" -> presentConfirmDialog(reqId, argString(args, 0))
-            "BakeDialogs.prompt" -> presentPromptDialog(reqId, argString(args, 0), argString(args, 1))
-            "BakeDialogs.showAlert" -> presentCustomAlertDialog(reqId, argString(args, 0))
+            "BakeDialogs.canPresentAlert" -> arrayOf(1, alerts.available())
+            "BakeDialogs.dismissAlert" -> {
+                alerts.dismiss(argString(args, 0))
+                arrayOf(1, null)
+            }
+            "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt", "BakeDialogs.showAlert" ->
+                alerts.present(reqId, method, args)
             else -> invokeBuiltinModuleTyped(module, method, args)
         }
     } catch (t: Throwable) {
         formatModuleThrowable(t)
     }
-}
-
-private fun BakeViewHost.activeDialogActivity(): Activity? {
-    val act = hostActivity()
-    return if (act == null || act.isFinishing || act.isDestroyed) null else act
-}
-
-private fun BakeViewHost.presentAlertDialog(reqId: Int, msg: String): Array<Any?> {
-    val act = activeDialogActivity()
-        ?: return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
-    mainHandler.post {
-        var settled = false
-        fun done() {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), true, null)
-            }
-        }
-        try {
-            AlertDialog.Builder(act)
-                .setMessage(msg)
-                .setPositiveButton(android.R.string.ok) { _, _ -> done() }
-                .setOnCancelListener { done() }
-                .setOnDismissListener { done() }
-                .show()
-        } catch (_: Throwable) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
-            }
-        }
-    }
-    return arrayOf(2, null)
-}
-
-private fun BakeViewHost.presentConfirmDialog(reqId: Int, msg: String): Array<Any?> {
-    val act = activeDialogActivity()
-        ?: return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
-    mainHandler.post {
-        var settled = false
-        fun done(ok: Boolean) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), true, ok)
-            }
-        }
-        try {
-            AlertDialog.Builder(act)
-                .setMessage(msg)
-                .setPositiveButton(android.R.string.ok) { _, _ -> done(true) }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> done(false) }
-                .setOnCancelListener { done(false) }
-                .setOnDismissListener { done(false) }
-                .show()
-        } catch (_: Throwable) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
-            }
-        }
-    }
-    return arrayOf(2, null)
-}
-
-private fun BakeViewHost.presentPromptDialog(reqId: Int, msg: String, defaultVal: String): Array<Any?> {
-    val act = activeDialogActivity()
-        ?: return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
-    mainHandler.post {
-        var settled = false
-        fun done(resultVal: Any?) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), true, resultVal)
-            }
-        }
-        try {
-            val editText = EditText(act).apply {
-                isSingleLine = true
-                setText(defaultVal)
-                if (defaultVal.isNotEmpty()) {
-                    setSelection(0, defaultVal.length)
-                }
-                contentDescription = "prompt input"
-            }
-            val padH = (20f * density).roundToInt()
-            val padV = (8f * density).roundToInt()
-            val container = FrameLayout(act).apply {
-                setPadding(padH, padV, padH, padV)
-                addView(
-                    editText,
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
-                    ),
-                )
-            }
-            AlertDialog.Builder(act)
-                .setMessage(msg)
-                .setView(container)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    done(editText.text?.toString() ?: "")
-                }
-                .setNegativeButton(android.R.string.cancel) { _, _ -> done(null) }
-                .setOnCancelListener { done(null) }
-                .setOnDismissListener { done(null) }
-                .show()
-        } catch (_: Throwable) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
-            }
-        }
-    }
-    return arrayOf(2, null)
-}
-
-private fun BakeViewHost.presentCustomAlertDialog(reqId: Int, raw: String): Array<Any?> {
-    val act = activeDialogActivity()
-        ?: return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
-    mainHandler.post {
-        var settled = false
-        fun done(index: Int) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), true, index)
-            }
-        }
-        try {
-            val spec = parseAlertDialogSpec(raw)
-            val slots = assignAlertButtonSlots(spec.buttons)
-            val builder = AlertDialog.Builder(act)
-            if (spec.title.isNotEmpty()) builder.setTitle(spec.title)
-            if (spec.message.isNotEmpty()) builder.setMessage(spec.message)
-            slots.neutral?.let { slot ->
-                val label = slot.text ?: ""
-                builder.setNeutralButton(label) { _, _ -> done(slot.index) }
-            }
-            slots.negative?.let { slot ->
-                val label = slot.text ?: ""
-                builder.setNegativeButton(label) { _, _ -> done(slot.index) }
-            }
-            slots.positive?.let { slot ->
-                val label = slot.text
-                if (label != null) {
-                    builder.setPositiveButton(label) { _, _ -> done(slot.index) }
-                } else {
-                    builder.setPositiveButton(android.R.string.ok) { _, _ -> done(slot.index) }
-                }
-            }
-            builder.setCancelable(spec.cancelable)
-            builder.setOnCancelListener { done(-1) }
-            builder.setOnDismissListener { done(-1) }
-            val dialog = builder.create()
-            dialog.setCanceledOnTouchOutside(spec.cancelable)
-            dialog.show()
-        } catch (_: Throwable) {
-            if (!settled) {
-                settled = true
-                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
-            }
-        }
-    }
-    return arrayOf(2, null)
 }
 
 internal fun BakeViewHost.invokeBuiltinModuleTyped(

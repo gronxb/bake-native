@@ -9,7 +9,12 @@ Import shared APIs from `@bake-native/core` in a [starter app](/docs/quick-start
 
 ## Show the platform and language
 
-Add this file beside your root component.
+In a standalone app with one root, add this file beside your root component.
+
+For embedded screens or multiple roots, import [`useAlert`](/docs/reference/api-alert#root) from `@bake-native/react` or `@bake-native/octane`.
+Call `useAlert()` in the component. Global `Alert.alert` throws `E_ROOT_CONTEXT` there.
+
+Check the [button limits](/docs/reference/api-alert#limits) before adding choices. Android and desktop support up to three, and web supports up to two.
 
 ```ts title="src/about.ts"
 import { Alert, Platform, locale } from '@bake-native/core'; // [!code ++]

@@ -14,7 +14,7 @@ export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>>
   Clipboard: new Set(['writeText', 'readText', 'setString', 'getString']),
   Linking: new Set(['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL']),
   Share: new Set(['share']),
-  BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'showAlert', 'pickImages']),
+  BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'showAlert', 'canPresentAlert', 'dismissAlert', 'pickImages']),
   HttpStream: new Set(['open', 'abort']),
   Storage: new Set(['set', 'setItem', 'get', 'getItem', 'keys']),
 };
