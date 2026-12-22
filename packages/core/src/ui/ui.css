@@ -45,6 +45,9 @@
     line-height: 1.25rem;
   }
   .bake-ui-chevron { flex: none; }
+  .bake-ui-picker-menu {
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0;
+  }
   .bake-ui-textinput {
     align-self: stretch; box-sizing: border-box; font-size: 0.9375rem; line-height: 1.25rem;
     padding: 7px 10px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 8px;

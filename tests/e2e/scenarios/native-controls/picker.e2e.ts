@@ -9,11 +9,12 @@ import { isMobile, option, tapsAtPoint } from '../../support/platform.ts';
 
 test(
   'a Universal UI Picker outside Host opens the platform menu, commits a selection and takes no press when disabled',
-  { tags: scenarioTags('native-controls') },
+  { tags: [...scenarioTags('native-controls'), 'a11y'] },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'native-controls');
     // iOS reads the select as the button that pulls its menu down; elsewhere it is a combobox.
     const picker = screen.getByRole(platform === 'ios' ? 'button' : 'combobox', 'Color theme');
+    await expect(picker, 'one accessible picker for the label and menu').toHaveCount(1);
     await expect(screen.getByText('Theme setting: system')).toBeVisible();
     await expect(picker).toBeEnabled();
 
@@ -28,10 +29,29 @@ test(
       await picker.tap();
       await expect(item('Dark mode')).toBeVisible();
       await item('Dark mode').tap();
-    } else await picker.selectOption(option(platform, 'Dark mode', 'dark'));
+    } else {
+      if (platform === 'windows') {
+        const box = await picker.boundingBox();
+        await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        await expect(picker, 'the transparent picker receives the pointer press').toBeFocused();
+        await app.screenshot('picker-tapped');
+      }
+      await picker.selectOption(option(platform, 'Dark mode', 'dark'));
+    }
     await expect(screen.getByText('Theme setting: dark')).toBeVisible();
+    await expect(picker).toHaveCount(1);
 
-    await screen.getByRole('button', 'Disable theme picker').tap();
+    const disable = screen.getByRole('button', 'Disable theme picker');
+    const menu = await picker.boundingBox();
+    const beside = await disable.boundingBox();
+    expect(menu.width).toBeGreaterThan(0);
+    expect(menu.height).toBeGreaterThan(0);
+    expect(menu.x + menu.width <= beside.x || menu.y + menu.height <= beside.y).toBe(true);
+    if (tapsAtPoint(platform)) {
+      await screen.tapAt({ x: beside.x + beside.width / 2, y: beside.y + beside.height / 2 });
+    } else {
+      await disable.tap();
+    }
     await expect(picker).toBeDisabled();
     if (tapsAtPoint(platform)) {
       const { x, y, width, height } = await picker.boundingBox();
