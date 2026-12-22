@@ -75,15 +75,17 @@ final class Uncovered514Tests: XCTestCase {
   }
 
   /// A font size and the content width that just holds the phrase, plus `slack` points. The box
-  /// loses 0.6 to 0.8 device pixels at the positions where both of its edges round down.
-  @MainActor private func fit(_ line: Line, slack: CGFloat, scale: CGFloat) throws
+  /// loses `loss` device pixels at the positions where both of its edges round down.
+  @MainActor private func fit(
+    _ line: Line, slack: CGFloat, scale: CGFloat, loss: ClosedRange<CGFloat> = 0.6...0.8
+  ) throws
     -> (size: CGFloat, advance: CGFloat, width: CGFloat) {
-    for i in 0..<128 {
-      let size = 16 + CGFloat(i) / 32
+    for i in 0..<512 {
+      let size = 16 + CGFloat(i) / 128
       let advance = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(line(size)), nil, nil, nil))
       // Each run can be rounded up to 1/64 device pixel.
       let device = (ceil(advance * scale * 64) + 2) / 64 + slack * scale
-      if (0.6...0.8).contains(device - floor(device)) { return (size, advance, device / scale) }
+      if loss.contains(device - floor(device)) { return (size, advance, device / scale) }
     }
     let none: (size: CGFloat, advance: CGFloat, width: CGFloat)? = nil
     return try XCTUnwrap(none, "no font size fits")
@@ -251,6 +253,71 @@ final class Uncovered514Tests: XCTestCase {
     }
     try expectNoLoss(check("font-first", text, css: family, line: line))
     try expectNoLoss(check("text-first", text, lateCSS: family, line: line))
+  }
+
+  /// Gray pixels of the second line as the screen shows them: with the clip of the label and the
+  /// end of its own drawing surface.
+  @MainActor private func shownSecondLine(_ label: BakeText, scale: CGFloat, width: Int) throws -> [UInt8] {
+    let h = Int(48 * scale)
+    let ctx = try XCTUnwrap(CGContext(
+      data: nil, width: width, height: h, bitsPerComponent: 8, bytesPerRow: width,
+      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+    ))
+    ctx.setFillColor(gray: 1, alpha: 1)
+    ctx.fill(CGRect(x: 0, y: 0, width: width, height: h))
+    ctx.translateBy(x: 0, y: CGFloat(h))
+    ctx.scaleBy(x: scale, y: -scale)
+    label.layer.displayIfNeeded()
+    label.layer.render(in: ctx)
+    let gray = try XCTUnwrap(ctx.data).assumingMemoryBound(to: UInt8.self)
+    return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
+  }
+
+  /// A line can be up to one device pixel wider than its snapped box. `overflow: hidden` on the
+  /// label must not cut the ink there. The full block has ink up to its advance, which makes it
+  /// the worst case. Ink outside the advance of the line is not part of this rule.
+  @MainActor func testHiddenOverflowKeepsTheExtraPixel() throws {
+    try withWindow { vc, scale in
+      var cut: [String] = []
+      var reached = 0
+      for word in ["break", "half", "all\u{2014}", "bar\u{2588}"] {
+        let phrase = "after a forced " + word
+        let (size, advance, width) = try fit({ size in
+          NSAttributedString(string: phrase, attributes: [.font: bakeFont(size: size, weight: 400)])
+        }, slack: 0, scale: scale, loss: 0.8...0.97)
+        let columns = Int(ceil(advance * scale))
+        let two = [Piece(text: phrase + "\n" + phrase)], one = [Piece(text: phrase + " " + phrase)]
+        // Measured lines, the fallback with a width, the fallback without a width.
+        for (kind, pieces, style, css) in [
+          ("measured", two, "", ""),
+          ("limit", one, "n.style(label, 108, 2, 0);", ""),
+          ("balanced", one, "", "text-wrap: balance;"),
+        ] {
+          let hidden = css + " overflow: hidden;"
+          let wanted = try mount(in: vc, two, size: size, width: 300, css: hidden) {
+            try shownSecondLine($0, scale: scale, width: columns)
+          }
+          var worst = 0, edge = 0
+          for i in 0...15 {
+            try mount(in: vc, pieces, size: size, width: width, x: CGFloat(i) / (16 * scale),
+                      style: style, css: hidden) { label in
+              XCTAssertTrue(label.clipsToBounds, "overflow: hidden must reach the label")
+              let end = Int((label.bounds.width * scale).rounded())
+              guard end < columns else { return }
+              let pixels = try shownSecondLine(label, scale: scale, width: columns)
+              let ink = wanted.indices.filter { $0 % columns >= end && wanted[$0] < 224 }
+              edge = max(edge, ink.count)
+              worst = max(worst, ink.filter { Int(pixels[$0]) - Int(wanted[$0]) > 24 }.count)
+            }
+          }
+          reached += edge
+          print("UNCOVERED514 hidden \(kind) \(word) ink-in-extra-pixel=\(edge) cut=\(worst)")
+          if worst > 0 { cut.append("\(kind) \(word)") }
+        }
+      }
+      XCTAssertGreaterThan(reached, 0, "no ink reaches the extra pixel, so this proves nothing")
+      XCTAssertEqual(cut, [])
+    }
   }
 
   /// The core cuts a paragraph of spans itself and sends the result. The host cuts plain text.
