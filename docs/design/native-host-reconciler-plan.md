@@ -41,6 +41,10 @@ All 15 `04e8435e6` full-run failures (4 Windows, 1 macOS, 9 iOS, 1 Android) pass
 | A6 | Rust microbench (mount / width / 100k style) | 29.61 / 3.28 / 9.10 ms | −47.6% / −14.4% / −21.1% | PASS |
 | A7 | Stripped binaries (macOS / iOS Hermes / plain) | 15.67 / 18.45 / 4.15 MB | −0.53% / +0.55% / +0.74% | PASS |
 
+Correction: A5 is measured by [`BatchAllocationTest.kt`](../../native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt) on a PC JVM: the Kotlin decoder, not JNI and not a device. The repository has no runnable harness for the A6 numbers.
+
+The Rust commit path without JNI and Kotlin is now measured with [`commit_bench.rs`](../../native/rust/crates/bake-host-android/examples/commit_bench.rs), in alternating pairs of runs; it does not reproduce the A6 numbers.
+
 ### Next (post-merge follow-ups and operating rules)
 
 1. **PR #236 (`feat/host-semantics-core`, rebased on `main`)**: enforce "hosts do not decide semantics" with shared `Doc` pointers, no second tree, and no reconcile pass. Keep hot-path hops ≤ `origin/main`, add the Chromium visual parity gate, HTML diagnostics, `bake migrate-primitives`, core `AxRole` defaults, and scoped JNI codegen.
