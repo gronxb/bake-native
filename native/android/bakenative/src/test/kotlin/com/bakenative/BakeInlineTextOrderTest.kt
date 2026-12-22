@@ -10,6 +10,7 @@ import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -158,16 +159,36 @@ class BakeInlineTextOrderTest {
         }
     }
 
-    /** Without a pill Android's own layout orders the text. */
+    /** The widths of the words `text` draws, from left to right. A gap of 8px ends a word. */
+    private fun wordWidths(text: String, direction: Int): List<Int> {
+        val view = view()
+        view.applyText(text, Color.BLACK, 40f, 400, 0, 0, direction = direction)
+        val bitmap = Bitmap.createBitmap(800, 200, Bitmap.Config.ARGB_8888)
+        view.drawBakeText(Canvas(bitmap))
+        val inked = (0 until 800).filter { x -> (0 until 200).any { y -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
+        val words = ArrayList<IntRange>()
+        for (x in inked) {
+            val last = words.lastOrNull()
+            if (last != null && x - last.last <= 8) words[words.lastIndex] = last.first..x else words.add(x..x)
+        }
+        return words.map { it.last - it.first + 1 }
+    }
+
+    /**
+     * Without a pill Android orders the text, so the test reads pixels. Every word has another width.
+     * Not covered: a left-to-right line that starts with Hebrew. `Canvas.drawText` takes the direction
+     * of that line from its first strong letter and not from the CSS direction.
+     */
     @Test
     fun mixedLinesWithoutAPill() {
-        for ((text, rtl, want) in listOf(
-            Triple("$AB 120 $GD RTL\n$AB", true, "RTL ${GD.reversed()} 120 ${AB.reversed()}"),
-            Triple("ab $AB 12 $GD\nab", false, "ab ${GD.reversed()} 12 ${AB.reversed()}"),
-        )) {
-            val view = view()
-            view.applyText(text, Color.BLACK, 16f, 400, 0, 0, direction = if (rtl) 1 else 0)
-            assertEquals(want, draw(view))
+        val long = "$AB$GD\u05d4"
+        val want = listOf("WWWW", GD, "888", long).map { wordWidths(it, 0).single() }
+        val sorted = want.sorted()
+        assertTrue("$want", sorted.zipWithNext().all { (a, b) -> b - a > 6 })
+        for ((text, direction) in listOf("$long 888 $GD WWWW" to 1, "WWWW $long 888 $GD" to 0)) {
+            val got = wordWidths(text, direction)
+            assertEquals("direction $direction: $got", want.size, got.size)
+            for ((g, w) in got.zip(want)) assertEquals("direction $direction: $got, want $want", w.toFloat(), g.toFloat(), 2f)
         }
     }
 }
