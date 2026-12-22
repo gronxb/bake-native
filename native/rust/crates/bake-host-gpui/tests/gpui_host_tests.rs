@@ -388,6 +388,9 @@ mod modules;
 #[path = "gpui_host_tests/chrome.rs"]
 mod chrome;
 
+#[path = "gpui_host_tests/resize.rs"]
+mod resize;
+
 #[path = "gpui_host_tests/scrolling.rs"]
 mod scrolling;
 

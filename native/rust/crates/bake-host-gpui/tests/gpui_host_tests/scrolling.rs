@@ -595,7 +595,6 @@ fn resize_scroll(height: f32, scale: f32) {
     let scroller = unsafe { (&(*host.document().root).children)[0] };
     assert_eq!(unsafe { (*scroller).scroll_y }, 116.0);
     host.build_scene(320.0, height, scale);
-    host.build_scene(320.0, height, scale);
     let logs = host.logs();
     let sizes: Vec<_> = logs.iter().filter(|(_, msg)| msg.starts_with("resize="))
         .map(|(_, msg)| msg.as_str()).collect();
