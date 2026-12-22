@@ -2,28 +2,17 @@
 // member allow-list, ref `addEventListener` events, and Canvas view `getContext()` types.
 import { issue } from '@bake-native/core/host';
 import { lit } from './ast-utils.ts';
-import { isFeatureTestPosition, OBJECT_PROTO_MEMBERS, unwrap } from './binding-utils.ts';
+import {
+  buildConstBindings,
+  resolveConstChain,
+  isFeatureTestPosition,
+  OBJECT_PROTO_MEMBERS,
+  unwrap,
+} from './binding-utils.ts';
 import { elementOrigin } from './element-origin.ts';
-import { walkLive } from './dead-branches.ts';
+import { markDeadBranches, walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
-
-// Primitive bindings are checked in source, before the bundler folds target guards.
-function webBranch(test: any): boolean | undefined {
-  const expr = unwrap(test);
-  if (expr?.type !== 'BinaryExpression' || !/^[!=]==?$/.test(expr.operator)) return;
-  const target = expr.right?.value === 'web' ? expr.left : expr.left?.value === 'web' ? expr.right : undefined;
-  const env = target?.object;
-  if (
-    target?.type === 'MemberExpression' &&
-    staticPropName(target.property, target.computed) === 'BAKE_TARGET' &&
-    env?.type === 'MemberExpression' &&
-    staticPropName(env.property, env.computed) === 'env' &&
-    env.object?.type === 'MetaProperty' &&
-    env.object.meta.name === 'import'
-  )
-    return expr.operator.startsWith('=');
-}
 
 export function elementRefIssues(
   program: any,
@@ -32,6 +21,7 @@ export function elementRefIssues(
   scopes?: WeakMap<any, Set<string> | undefined>,
   guardedPaths?: WeakMap<any, Set<string>>,
   hostHandlers: any[] = [],
+  target?: string,
 ): any[] {
   const allowedMembers = new Set<string>(SUPPORT.element.members ?? []);
   const allowedEvents = new Set<string>(SUPPORT.element.events ?? []);
@@ -41,24 +31,26 @@ export function elementRefIssues(
   const resolvedGuards = guardedPaths ?? new WeakMap<any, Set<string>>();
   if (!scopes) freeReferences(program, undefined, resolvedScopes, resolvedGuards);
 
-  if (hostHandlers.some((group) => group.primitive)) {
+  const bindings = buildConstBindings(program, dead, resolvedScopes);
+  if (target && hostHandlers.some((group) => group.primitive)) {
     dead = new Set(dead);
-    walkLive(
-      program,
-      (node) => {
-        if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'JSXIfExpression') {
-          const web = webBranch(node.test);
-          if (web !== undefined) dead.add(web ? node.consequent : node.alternate);
-        } else if (node.type === 'LogicalExpression') {
-          const web = webBranch(node.left);
-          if ((web === true && node.operator === '&&') || (web === false && node.operator === '||'))
-            dead.add(node.right);
-        }
-      },
-      dead,
-    );
+    markDeadBranches(program, dead, (node) => {
+      const expr = unwrap(node);
+      const value = expr?.type === 'Identifier' ? resolveConstChain(expr, resolvedScopes, bindings) : expr;
+      const env = value?.object;
+      if (
+        value?.type === 'MemberExpression' &&
+        staticPropName(value.property, value.computed) === 'BAKE_TARGET' &&
+        env?.type === 'MemberExpression' &&
+        staticPropName(env.property, env.computed) === 'env' &&
+        env.object?.type === 'MetaProperty' &&
+        env.object.meta.name === 'import'
+      )
+        return { type: 'Literal', value: target };
+      return value;
+    });
   }
-  const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers);
+  const origin = elementOrigin(program, dead, resolvedScopes, hostRefs, hostHandlers, bindings);
   const out: any[] = [];
 
   const pageElementUnsupported: Record<string, { why: string; instead: string }> =

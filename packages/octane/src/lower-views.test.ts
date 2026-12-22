@@ -3,7 +3,7 @@
 // The build-time rewrite of pass-through `View` and `Text` uses to host elements: what it rewrites,
 // what stays a component, and that it moves no line.
 import assert from 'node:assert/strict';
-import { refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
+import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1323,4 +1323,14 @@ test('checks callback refs on imported primitives and ignores a local component'
     );
   }
   lower(screen('<Box ref={el => el?.getBoundingClientRect()} />', 'function Box() @{ <view/> }'));
+});
+
+test.each(guardCases)('ref guard $name on $target, live=$live', ({ body, target, live }) => {
+  const source = primitiveSource('view', body, true);
+  if (!live) return void lower(source, target);
+  const line = source.slice(0, source.indexOf('.matches')).split('\n').length;
+  assert.throws(
+    () => lower(source, target),
+    (e: Error) => e.message.includes('App.tsrx:' + line + ':') && e.message.includes('element-ref-member'),
+  );
 });

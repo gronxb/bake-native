@@ -488,7 +488,7 @@ function checkSource(
     } else checkTag(tag, attrs, n);
   });
   if (native && hostProps.length) {
-    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps))
+    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target))
       if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
   }
 }

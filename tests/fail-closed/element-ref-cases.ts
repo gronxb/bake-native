@@ -52,3 +52,27 @@ export const valid = `
   event.currentTarget.getBoundingClientRect();
   event.currentTarget.ownerDocument.activeElement?.focus();
 `;
+
+const platform = 'import.meta.env.BAKE_TARGET';
+const call = "box.current.matches('.x')";
+export const guardCases = ['ios', 'mac', 'android', 'windows'].flatMap((target) => {
+  const isApple = target === 'ios' || target === 'mac';
+  return [false, true].flatMap((live) => {
+    const op = live ? '!==' : '===';
+    const cond = platform + ' ' + op + " 'web'";
+    const reverse = platform + (live ? " === 'web'" : " !== 'web'");
+    const examples = {
+      direct: `if (${cond}) ${call}`,
+      early: `if (${reverse}) return;\n      ${call}`,
+      alias: `const isWeb = ${platform} === 'web'; if (${live ? '!' : ''}isWeb) ${call}`,
+      conjunction: `if (${cond} && ready) ${call}`,
+      optional: `if (import.meta.env?.BAKE_TARGET ${op} 'web') ${call}`,
+      platformAlias: `const platform = ${platform}; if (platform ${op} 'web') ${call}`,
+      ternary: `const result = ${cond} ? ${call} : false`,
+      scoped: `const isWeb = ${platform} === 'web'; { const isWeb = ${platform} !== 'web'; if (${live ? '' : '!'}isWeb) ${call} }`,
+      logical: `${cond} && ${call}`,
+      apple: `const isApple = ${platform} === 'ios' || ${platform} === 'mac';\n      if (${live === isApple ? '' : '!'}isApple) ${call}`,
+    };
+    return Object.entries(examples).map(([name, body]) => ({ name, target, live, body }));
+  });
+});

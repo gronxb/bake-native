@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
+import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
@@ -937,5 +937,13 @@ test('checks a callback on an imported View without treating a local component a
   assert.deepEqual(
     result.errors.map((e) => [e.id, e.subject]),
     [['element-ref-member', 'getBoundingClientRect']],
+  );
+});
+
+test.each(guardCases)('ref guard $name on $target, live=$live', async ({ body, target, live }) => {
+  const result = await checkJsx(primitiveSource('view', body, false), 'src/App.tsx', target);
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    live ? [['element-ref-member', 'matches']] : [],
   );
 });

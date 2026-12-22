@@ -471,7 +471,7 @@ function analyzeViews(
   };
   visit(program);
   if (app && hostProps.length) {
-    const [issue] = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps);
+    const [issue] = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
     if (issue)
       throw new Error(app.file + ':' + app.code.slice(0, issue.start).split('\n').length + ': ' + issue.message);
   }

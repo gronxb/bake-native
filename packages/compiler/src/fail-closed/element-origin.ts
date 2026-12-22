@@ -1,7 +1,7 @@
 // Follow only values introduced by the renderer's host bindings. An arbitrary object with
 // a target property or an event-like parameter name is not evidence of an element handle.
 import { FUNCTION_TYPES } from './ast-utils.ts';
-import { buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
+import { type buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
 import { walkLive } from './dead-branches.ts';
 import { hostBindings, type HostProps } from './host-handler-props.ts';
 import { staticPropName } from './scope.ts';
@@ -24,8 +24,8 @@ export function elementOrigin(
   scopes: WeakMap<any, Set<string> | undefined>,
   refs: any[],
   props: HostProps[],
+  bindings: ReturnType<typeof buildConstBindings>,
 ): (node: any) => Origin {
-  const bindings = buildConstBindings(program, dead, scopes);
   const origins = new Map<Set<string>, Map<string, () => Origin>>();
   const patterns = new WeakMap<object, () => Origin>();
   const cache = new WeakMap<object, Origin>();
