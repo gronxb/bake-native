@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'octane';
 import { webStyle, find } from '@bake-native/core/host';
+import { CssSlider } from '../ui/slider-css.tsrx';
 
 export {
   padding, frame, background, foregroundStyle, font, bold,
@@ -32,6 +33,7 @@ export {
 // stacks, <button>, <input>, a fixed bottom sheet, a tab bar) so the same screen works there.
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+const MAC = import.meta.env.BAKE_TARGET === 'mac';
 
 if (WEB && typeof document !== 'undefined' && !document.getElementById('bake-swift-ui')) {
   const el = document.createElement('style');
@@ -302,6 +304,9 @@ export function Slider(props) @{
   @if (WEB) {
     <input class="native" type="range" min={props.min ?? 0} max={props.max ?? 1} step={props.step ?? 'any'} value={props.value ?? 0} style={webStyle(props.modifiers)}
       onInput={(e) => props.onValueChange?.(Number(e.target.value))} />
+  } @else if (MAC) {
+    <CssSlider value={props.value ?? 0} min={props.min ?? 0} max={props.max ?? 1} step={props.step} accessibilityLabel={props.label}
+      onValueChange={props.onValueChange} />
   } @else {
     <swiftui-slider value={props.value ?? 0} min={props.min ?? 0} max={props.max ?? 1} step={props.step} label={props.label} modifiers={props.modifiers}
       onValueChange={(e) => props.onValueChange?.(e.value)}></swiftui-slider>

@@ -227,7 +227,7 @@ function CssSlider(p) {
   );
 }
 export function Slider(p) {
-  return h(!useNativeHost() || target === 'windows' ? CssSlider : RangeSlider, p);
+  return h(!useNativeHost() || target === 'windows' || target === 'mac' ? CssSlider : RangeSlider, p);
 }
 
 export function Picker(p) {

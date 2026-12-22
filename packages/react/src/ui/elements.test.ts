@@ -107,7 +107,7 @@ test('Slider forwards style and class/className cleanly on Web and Native withou
 
 test('React CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
   try {
-    for (const mode of ['web', 'windows'] as const) {
+    for (const mode of ['web', 'windows', 'mac'] as const) {
       vi.resetModules();
       vi.stubGlobal('__BAKE_TARGET__', mode);
       const { DirectHost: TargetDirectHost } = await import('../host-target.js');
@@ -190,6 +190,56 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         root.dispose?.();
       }
     }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('macOS Universal UI Slider shares CssSlider both outside and inside Host while iOS keeps SwiftUI/RangeSlider', async () => {
+  try {
+    vi.stubGlobal('__BAKE_TARGET__', 'mac');
+    vi.resetModules();
+    const macUi = await import('./index.js');
+    const macOutside = renderToStaticMarkup(
+      h(DirectHost.Provider, { value: true }, h(macUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
+    );
+    const macInside = renderToStaticMarkup(
+      h(
+        DirectHost.Provider,
+        { value: true },
+        h(macUi.Host, null, h(macUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
+      ),
+    );
+    const macSwiftUi = await import('./swift-ui/index.js');
+    const macDirectSwift = renderToStaticMarkup(
+      h(
+        DirectHost.Provider,
+        { value: true },
+        h(macSwiftUi.Host, null, h(macSwiftUi.Slider, { label: 'Volume', value: 0.4 })),
+      ),
+    );
+    assert.match(macOutside, /^<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
+    assert.match(macInside, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
+    assert.match(macDirectSwift, /<bake-container\b[^>]*class="bake-ui-slider"[^>]*role="slider"/);
+    assert.doesNotMatch(macInside, /<swiftui-slider\b|<bake-slider\b/);
+    assert.doesNotMatch(macDirectSwift, /<swiftui-slider\b|<bake-slider\b/);
+
+    vi.stubGlobal('__BAKE_TARGET__', 'ios');
+    vi.resetModules();
+    const iosUi = await import('./index.js');
+    const iosOutside = renderToStaticMarkup(
+      h(DirectHost.Provider, { value: true }, h(iosUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
+    );
+    const iosInside = renderToStaticMarkup(
+      h(
+        DirectHost.Provider,
+        { value: true },
+        h(iosUi.Host, null, h(iosUi.Slider, { accessibilityLabel: 'Volume', value: 0.4 })),
+      ),
+    );
+    assert.match(iosOutside, /^<bake-slider\b/);
+    assert.match(iosInside, /<swiftui-slider\b/);
   } finally {
     vi.unstubAllGlobals();
     vi.resetModules();

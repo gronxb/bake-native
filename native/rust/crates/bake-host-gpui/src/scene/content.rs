@@ -188,9 +188,15 @@ unsafe fn build_control_content(
     let Some(ctrl) = &n.control else {
         return PaintContent::Box;
     };
+    // Desktop GPUI renders sliders with the shared CssSlider rather than a fake native slider.
     if matches!(
         ctrl.kind,
-        ControlKind::Select | ControlKind::Color | ControlKind::Date | ControlKind::Time | ControlKind::DateTime
+        ControlKind::Slider
+            | ControlKind::Select
+            | ControlKind::Color
+            | ControlKind::Date
+            | ControlKind::Time
+            | ControlKind::DateTime
     ) {
         return PaintContent::Box;
     }
@@ -213,7 +219,7 @@ unsafe fn build_control_content(
     let raw_insets = doc.layout.content_insets(n.layout_id);
     PaintContent::Control {
         kind: ctrl.kind,
-        fraction: crate::control_paint::fraction(ctrl, n.get_attr("max")),
+        fraction: crate::control_paint::fraction(ctrl),
         accent: n
             .css_computed
             .as_ref()
