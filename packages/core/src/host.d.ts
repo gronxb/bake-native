@@ -209,6 +209,33 @@ export declare function validateListProps(
   props: Record<string, unknown>,
   options?: { allowOctaneExtras?: boolean; hasRef?: boolean },
 ): void;
+export interface ListSlot {
+  readonly id: number;
+  readonly index: number;
+  readonly key: string | undefined;
+  readonly type: unknown;
+  readonly reused: boolean;
+  subscribe(listener: (index: number) => void, shown?: number): () => void;
+  assign(key: string | undefined, type?: unknown, recycleItems?: boolean): string | null | undefined;
+  release(): void;
+}
+export declare function defaultListKey(item: unknown, index: number): string;
+export declare function listRowKey<T>(
+  keyExtractor: (item: T, index: number) => string,
+  item: T,
+  index: number,
+  recycleItems?: boolean,
+): string;
+export declare function createListSlotPool(capacity: number): {
+  readonly capacity: number;
+  resize(count: number, capacity?: number): readonly ListSlot[];
+  scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
+  bind(slot: number, index: number): void;
+  onBind(event: { slot: number; position: number }): void;
+  release(slot: number): void;
+  slotForKey(key: string): ListSlot | undefined;
+  dispose(): void;
+};
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function detectPrependDelta(
