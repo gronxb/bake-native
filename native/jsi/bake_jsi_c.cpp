@@ -96,18 +96,6 @@ void c_fetch_cancel(void *ctx, uint32_t req_id) {
 int c_invoke_module(void *ctx, uint32_t req_id, const char *mod, const char *meth,
                     const bake_jsi_value *args, bake_jsi_value *out_sync, std::string *out_err) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->bridge->closing()) {
-    // Module calls can release external resources. Only refuse new event
-    // sources. The generated onX(true/false) protocol reserves these names.
-    const bool open = std::strcmp(meth, "open") == 0 &&
-        (std::strcmp(mod, "WebSocket") == 0 || std::strcmp(mod, "HttpStream") == 0);
-    const bool subscribe = meth[0] == 'o' && meth[1] == 'n' && meth[2] >= 'A' && meth[2] <= 'Z' &&
-        args && !args->items.empty() && args->items[0].kind == BAKE_JSI_BOOL && args->items[0].boolean;
-    if (open || subscribe) {
-      *out_sync = bake_jsi_value{};
-      return 1;
-    }
-  }
   bake_jsi_value *out_ptr = nullptr;
   char err_buf[1024] = {0};
   int rc = r->env_c.invoke_module(
@@ -417,8 +405,8 @@ bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi
 
 void bake_jsi_runtime_free(bake_jsi_runtime *rt) {
   if (!rt) return;
-  // iOS and Android have already cancelled document work. Keep module
-  // results intact for cleanups, but do not enqueue work against this document.
+  // Keep module calls live for cleanups. Hosts cancel outstanding subscriptions
+  // and network work after this returns, before loading the next document.
   withBridge(rt, [&](bake::JsiBridge &bridge) {
     bridge.beginTeardown();
     rt->env_c.schedule_timeout = nullptr;

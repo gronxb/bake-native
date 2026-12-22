@@ -5,12 +5,27 @@ import XCTest
 
 @MainActor
 final class DocumentTeardownTests: XCTestCase {
+  private final class Source: BakeNativeModule {
+    static let name = "Source"
+    let cancelled: XCTestExpectation
+
+    init(_ cancelled: XCTestExpectation) { self.cancelled = cancelled }
+
+    var bakeNativeMembers: [BakeNativeMember] {
+      [BakeNativeGenerated.event("onTick", returns: "number") { [cancelled] _ in
+        BakeNativeSubscription { cancelled.fulfill() }
+      }]
+    }
+  }
+
   func testReloadUnsubscribesAndDropsLateRecorderResult() {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     defer { root.destroy() }
     var subscriptions: [Bool] = []
     var stops: [@MainActor (Result<Any?, Error>) -> Void] = []
     var messages: [String] = []
+    let cancelled = expectation(description: "cleanup-created source cancelled")
+    root.registerModule(Source(cancelled))
     let fresh = expectation(description: "replacement recorder completed")
     root.registerModule("Recorder") { method, args in
       guard method == "onLevel" else { return nil }
@@ -30,19 +45,31 @@ final class DocumentTeardownTests: XCTestCase {
       globalThis.__bakeUnmount = function () {
         __bn.invokeModule('Recorder', 'onLevel', [false]);
         __bn.invokeModule('Recorder', 'stop', []).catch(function () {});
-        console.log('stopped');
+        __bn.invokeModule('Source', 'onTick', [true]);
+        __bn.invokeModule('HttpStream', 'open', ['https://127.0.0.1:1/']);
+        const opened = __bn.invokeModule('WebSocket', 'open', [42, 'wss://127.0.0.1:1/', []]);
+        if (opened === true) console.log('stopped');
       };
       """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    root.host.startFetch(reqId: 99, urlString: "https://127.0.0.1:1/", method: "GET", body: "")
+    XCTAssertNotNil(root.host.fetchTasks[99])
     root.resetDocument()
+    XCTAssertTrue(root.host.fetchTasks.isEmpty)
+    XCTAssertTrue(root.host.httpStreams.isEmpty)
     XCTAssertEqual(subscriptions, [true, false])
+    XCTAssertTrue(root.moduleSubscriptions.isEmpty)
+    guard case .sync(let present) = root.host.webSockets.invoke("cancel", [42]) else {
+      return XCTFail("socket probe failed")
+    }
+    XCTAssertEqual(present as? Bool, false)
     XCTAssertEqual(messages, ["stopped"])
     let next = "__bn.invokeModule('Recorder', 'stop', []).then(function (v) { console.log(v); });"
     root.loadBundle(baked: nil, bundle: Data(next.utf8), initialSize: root.bounds.size, deferHermes: false)
     guard stops.count == 2 else { return XCTFail("expected two recorder calls") }
     stops[0](.success("stale"))
     stops[1](.success("fresh"))
-    wait(for: [fresh], timeout: 3)
+    wait(for: [cancelled, fresh], timeout: 3)
     XCTAssertEqual(messages, ["stopped", "fresh"])
   }
 

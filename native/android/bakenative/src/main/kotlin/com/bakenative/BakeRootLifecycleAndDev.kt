@@ -430,8 +430,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  * the observers of the window this root stays in.
  */
 internal fun BakeNativeRootView.resetForReload(h: Long) {
-    releaseDocumentChrome()
-    jniReset(h)
+    releaseDocument { jniReset(h) }
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
     hermesStarting = false
@@ -447,8 +446,19 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
 }
 
-/** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
-internal fun BakeNativeRootView.releaseDocumentChrome() {
+/** Cleanup runs inside freeRuntime and can start work that must end with this document. */
+internal fun BakeNativeRootView.releaseDocument(freeRuntime: () -> Unit) {
+    releaseDocumentChrome()
+    try {
+        freeRuntime()
+    } finally {
+        moduleSubscriptions.values.forEach { it.cancel() }
+        moduleSubscriptions.clear()
+        host.cancelAllTimers()
+    }
+}
+
+private fun BakeNativeRootView.releaseDocumentChrome() {
     host.alerts.dismiss()
     backDispatcher.setHasTargets(false)
     screenStack?.dispose()
@@ -478,9 +488,6 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         restoreUnpinnedTabBarAppearance(bar)
     }
     pinnedTabBar = null
-    moduleSubscriptions.values.forEach { it.cancel() }
-    moduleSubscriptions.clear()
-    host.cancelAllTimers()
 }
 
 internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configuration) {
@@ -512,7 +519,6 @@ internal fun BakeNativeRootView.dispatchDrawImpl(canvas: Canvas, callSuper: (Can
 }
 
 internal fun BakeNativeRootView.destroyImpl() {
-    host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
     mountedInsets = null
@@ -522,12 +528,17 @@ internal fun BakeNativeRootView.destroyImpl() {
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
-    releaseDocumentChrome()
-    val h = nativeHandle
-    if (h != 0L) {
-        appRoots.stop(this)
-        nativeHandle = 0L
-        jniDestroy(h)
+    try {
+        releaseDocument {
+            val h = nativeHandle
+            if (h != 0L) {
+                appRoots.stop(this)
+                nativeHandle = 0L
+                jniDestroy(h)
+            }
+        }
+    } finally {
+        host.prefetchStore.shutdown()
     }
     viewportRequests.awaitingLayout = false
 }

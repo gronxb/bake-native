@@ -5,6 +5,7 @@ import com.bakenative.modules.BakeNativeGenerated
 import com.bakenative.modules.BakeNativeMember
 import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.BakeNativeSpecModule
+import com.bakenative.modules.BakeNativeSubscription
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,6 +71,33 @@ class ModuleRegistrationTest {
             assertTrue(results.isEmpty())
             shadowOf(Looper.getMainLooper()).idle()
             assertEquals(listOf(false to "E_LOCKED: locked", true to "first", false to "E_NATIVE: unsupported"), results)
+        } finally {
+            root.destroy()
+        }
+    }
+
+    @Test
+    fun teardownCancelsSubscriptionsStartedByCleanup() {
+        val root = testRoot()
+        var cancelled = 0
+        val fetch = ActiveHttpStream()
+        root.registerModule(object : BakeNativeSpecModule("Source") {
+            override fun members() = listOf(
+                BakeNativeGenerated.event("onTick", "number") {
+                    BakeNativeSubscription { cancelled++ }
+                },
+            )
+        })
+        try {
+            root.host.activeFetches[99] = fetch
+            root.releaseDocument {
+                root.host.invokeModule("Source", "onTick", listOf(true))
+                assertEquals(1, root.moduleSubscriptions.size)
+            }
+            assertTrue(fetch.cancelled.get())
+            assertTrue(root.host.activeFetches.isEmpty())
+            assertEquals(1, cancelled)
+            assertTrue(root.moduleSubscriptions.isEmpty())
         } finally {
             root.destroy()
         }

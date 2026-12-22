@@ -529,8 +529,8 @@ public final class BakeNativeRootView: UIView {
     return bakeMountedView(raw)
   }
 
-  /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
-  /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
+  /// Detach chrome, free Hermes, cancel work including anything started by
+  /// effect cleanup, then release the document and its views.
   func releaseDocument() {
     host.dismissDialogs()
     pendingDeferredHermes = false
@@ -548,10 +548,6 @@ public final class BakeNativeRootView: UIView {
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil
-    for subscription in moduleSubscriptions.values { subscription.cancel() }
-    moduleSubscriptions.removeAll()
-    host.cancelAllTimers()
-    host.clearPendingCustomEvents()
     // Free Hermes runtime BEFORE doc so Hades GC finalizers push into live release_queue!
     if let rt = runtime {
       runtime = nil
@@ -559,6 +555,10 @@ public final class BakeNativeRootView: UIView {
       lastVisibilitySent = "visible"
       bake_jsi_runtime_free(rt)
     }
+    for subscription in moduleSubscriptions.values { subscription.cancel() }
+    moduleSubscriptions.removeAll()
+    host.cancelAllTimers()
+    host.clearPendingCustomEvents()
     if let d = doc {
       doc = nil
       host.docPtr = nil

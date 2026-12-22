@@ -416,7 +416,16 @@ fn cleanup_can_stop_native_work_without_settling_a_new_runtime() {
     drop(rt);
     assert_eq!(
         recorder.calls,
-        ["Recorder.onLevel", "WebSocket.close", "HttpStream.abort", "Storage.set", "Recorder.stop"]
+        [
+            "Recorder.onLevel",
+            "Recorder.onLevel",
+            "WebSocket.open",
+            "WebSocket.close",
+            "HttpStream.open",
+            "HttpStream.abort",
+            "Storage.set",
+            "Recorder.stop",
+        ]
     );
     assert_eq!(recorder.logs, ["saved", "done"]);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
