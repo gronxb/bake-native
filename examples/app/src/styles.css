@@ -49,6 +49,7 @@ no shadows, gradients, transforms, transitions or inner scrolling. */
   --text-xl: 28px;
   --text-2xl: 32px;
   --text-hero: 56px;
+  color-scheme: dark;
 }
 /* octanejs.dev defaults to dark and offers a toggle. A scaffold has no
 toggle to offer, so the same palette follows the operating system
@@ -72,6 +73,7 @@ instead — and the values on both sides are the site's own. */
     --surface-subtle: rgba(0, 0, 0, 0.025);
     --chart-bar: #868d9a;
     --header-bg: rgba(255, 255, 255, 0.85);
+    color-scheme: light;
   }
 }
 * {
@@ -89,8 +91,6 @@ body {
   line-height: 1.6;
 }
 @supports not (-bake-native: true) {
-  :root { color-scheme: dark; }
-  @media (prefers-color-scheme: light) { :root { color-scheme: light; } }
   .segment, .btn, .btn-quiet, .chip { cursor: pointer; }
   .btn:disabled, .btn-quiet:disabled { cursor: default; }
 }

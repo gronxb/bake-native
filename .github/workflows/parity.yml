@@ -2,10 +2,14 @@ name: CI
 
 # The regression gate (`pnpm check`, tools/check.ts), split into isolated per-concern jobs so no
 # single runner holds Xcode + Android SDK + Playwright + multiple Rust target trees at once:
+#   - plan (ubuntu-latest): decides which macOS jobs a PR needs (`tools/ci-parity-plan.ts`) and
+#     checks the Actions Cache API for the macOS Hermes cache so warm-cache runs and JS/web/docs
+#     PRs never queue a Mac runner for `hermes`
 #   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
 #     react, swift-api, e2e-helpers, licenses
 #   - android (ubuntu-latest): android-host, kotlin-api
 #   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
+#   - hermes (xcode-27): builds the static Apple Hermes VM on cold cache misses only
 #   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
 #     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
 #   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
@@ -23,6 +27,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   CARGO_INCREMENTAL: 0
@@ -56,6 +61,8 @@ jobs:
           save-if: ${{ env.SAVE_CACHES == 'true' }}
       - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
         run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
+      - name: Verify CI macOS parity job planner
+        run: pnpm exec vitest run tools/ci-parity-plan.test.ts
 
   android:
     name: Android Host & Kotlin API (Linux)
@@ -118,32 +125,63 @@ jobs:
       - name: pnpm check (web-virtual, docs)
         run: pnpm check --only web-virtual,docs --no-cache
 
+  # Lightweight Linux planner (~10s, no pnpm install): decides whether a PR touches any path tested
+  # by the macOS jobs (`tools/ci-parity-plan.ts`), computes the macOS Hermes cache key, and checks
+  # the Actions Cache API so JS/web/docs PRs and warm-cache runs never wait for a Mac runner on `hermes`.
+  # On `push` to `main` and `workflow_dispatch`, both macOS test jobs always run.
+  plan:
+    name: Plan macOS Jobs (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      signal_engine_and_rust: ${{ steps.plan.outputs.signal_engine_and_rust }}
+      apple_host: ${{ steps.plan.outputs.apple_host }}
+      hermes: ${{ steps.plan.outputs.hermes }}
+      hermes_key: ${{ steps.plan.outputs.hermes_key }}
+      hermes_hit: ${{ steps.plan.outputs.hermes_hit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Plan macOS jobs and check Hermes cache
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_BASE_REF: ${{ github.base_ref }}
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HERMES_PLUGIN_HASH: ${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}
+        run: node tools/ci-parity-plan.ts
+
   # Hermes VM + hermesc (and the static VM bake-jsi links), built from the commit pinned in the
-  # build-hermes plugin. Built once per pin and plugin change; the other jobs restore it.
+  # build-hermes plugin. Runs only when a macOS parity job needs Hermes AND the cache missed.
   hermes:
     name: Hermes (macOS)
+    needs: plan
+    if: needs.plan.outputs.hermes == 'true'
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:
-      key: ${{ steps.key.outputs.key }}
+      key: ${{ needs.plan.outputs.hermes_key }}
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.2
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
-      - name: Cache key (pinned SHA + plugin)
-        id: key
-        run: |
-          sha=$(sed -n 's/.*pinnedSHA = "\([0-9a-f]*\)".*/\1/p' tools/build-hermes/Plugins/BuildHermes/plugin.swift)
-          test -n "$sha" || { echo "::error::no pinnedSHA in the build-hermes plugin"; exit 1; }
-          echo "key=hermes-$sha-${{ hashFiles('tools/build-hermes/Package.swift', 'tools/build-hermes/Plugins/**') }}-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
       - name: Look up the cache
         id: cache
         uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ needs.plan.outputs.hermes_key }}
           lookup-only: true
       - name: Build Hermes (static Apple VM)
         if: steps.cache.outputs.cache-hit != 'true'
@@ -160,11 +198,16 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: native/hermes/artifacts
-          key: ${{ steps.key.outputs.key }}
+          key: ${{ needs.plan.outputs.hermes_key }}
 
   signal-engine-and-rust:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
-    needs: hermes
+    needs: [plan, hermes]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.signal_engine_and_rust == 'true' &&
+      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -180,11 +223,26 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Restore Hermes
+        id: hermes-cache
         uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: ${{ needs.hermes.outputs.key }}
-          fail-on-cache-miss: true
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - name: Build Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
+                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
+            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
+          done
+      - name: Save Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
       - run: rustup target add wasm32-unknown-unknown
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
@@ -210,7 +268,12 @@ jobs:
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
-    needs: hermes
+    needs: [plan, hermes]
+    if: >-
+      always() && !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.plan.outputs.apple_host == 'true' &&
+      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -228,11 +291,26 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Restore Hermes
+        id: hermes-cache
         uses: actions/cache/restore@v4
         with:
           path: native/hermes/artifacts
-          key: ${{ needs.hermes.outputs.key }}
-          fail-on-cache-miss: true
+          key: ${{ needs.plan.outputs.hermes_key }}
+      - name: Build Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+          for f in native/hermes/artifacts/static/{macosx,iphoneos,iphonesimulator}/libhermes.a native/hermes/artifacts/bin/hermesc \
+                   native/hermes/artifacts/hermesvm.xcframework/macos-arm64; do
+            test -e "$f" || { echo "::error::missing $f (build-hermes --platforms macosx,iphoneos,iphonesimulator --static)"; exit 1; }
+          done
+      - name: Save Hermes (fallback on cache miss)
+        if: steps.hermes-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.plan.outputs.hermes_key }}
       - run: rustup target add aarch64-apple-ios-sim
       - name: Restore SwiftPM builds
         id: swiftpm

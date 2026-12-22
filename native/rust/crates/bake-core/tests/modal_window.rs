@@ -158,3 +158,68 @@ fn absent_or_detached_opener_restores_keyboard_focus_before_tab_order() {
         }
     }
 }
+
+#[test]
+fn modal_emits_css_children_instead_of_masked_sheet_leaf_in_layout_dump() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 }
+             bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+                          width: 100vw; height: 100dvh; max-width: none; max-height: none;
+                          display: flex; flex-direction: column }
+             .panel { margin: 40px 0 0 20px; width: 200px; height: 80px }
+             .item { height: 24px }",
+        );
+        let modal = doc.create_node(Tag::Modal);
+        let panel = doc.create_node(Tag::View);
+        doc.set_class_list(panel, "panel");
+        let label = doc.create_node(Tag::Text);
+        doc.set_class_list(label, "item");
+        doc.set_text(label, "Menu action");
+        doc.insert_node(doc.root, modal, null_mut());
+        doc.insert_node(modal, panel, null_mut());
+        doc.insert_node(panel, label, null_mut());
+        doc.show_modal(modal);
+        doc.commit(390., 844.);
+
+        let dump = doc.layout_dump_json();
+        let parsed: serde_json::Value =
+            serde_json::from_str(&dump).expect("valid layout_dump_json");
+        let nodes = parsed["nodes"].as_array().expect("nodes array");
+        assert!(
+            nodes.iter().all(|n| n["role"].as_str() != Some("sheet")),
+            "CSS-drawn modal must never emit role=\"sheet\": {dump}"
+        );
+        let by_path = |path: &str| {
+            nodes
+                .iter()
+                .find(|n| n["path"].as_str() == Some(path))
+                .unwrap_or_else(|| panic!("missing node {path} in {dump}"))
+        };
+        let rect_of = |node: &serde_json::Value| -> [f64; 4] {
+            let arr = node["rect"].as_array().expect("rect array");
+            [
+                arr[0].as_f64().unwrap(),
+                arr[1].as_f64().unwrap(),
+                arr[2].as_f64().unwrap(),
+                arr[3].as_f64().unwrap(),
+            ]
+        };
+
+        let modal_node = by_path("0");
+        assert_eq!(modal_node["tag"].as_str(), Some("bake-modal"));
+        assert_eq!(modal_node["role"].as_str(), Some("box"));
+        assert_eq!(rect_of(modal_node), [0.0, 0.0, 390.0, 844.0]);
+
+        let panel_node = by_path("0/0");
+        assert_eq!(panel_node["tag"].as_str(), Some("bake-container"));
+        assert_eq!(panel_node["role"].as_str(), Some("box"));
+        assert_eq!(rect_of(panel_node), [20.0, 40.0, 200.0, 80.0]);
+
+        let label_node = by_path("0/0/0");
+        assert_eq!(label_node["tag"].as_str(), Some("bake-text"));
+        assert_eq!(label_node["role"].as_str(), Some("text"));
+        assert_eq!(label_node["text"].as_str(), Some("Menu action"));
+    }
+}

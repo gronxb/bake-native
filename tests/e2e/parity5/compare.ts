@@ -118,7 +118,7 @@ const LOW_CONTRAST = 2 * MIN_CONTRAST;
 /** Roles drawn by the platform, not by CSS: their subtree is not compared across platforms, their
  *  box is (geometry) and its pixels are masked. `nativeView`: a spec'd native view (bake-<name>,
  *  docs/design/native-views.md). */
-export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'sheet', 'header', 'nativeView']);
+export const PLATFORM_ROLES = new Set(['swiftUI', 'control', 'header', 'nativeView']);
 /** Roles whose web descendants are inline content of one native view (text runs, SVG, labels). */
 // `flow`: an inline formatting context draws its inline elements as line fragments, so
 // they have no node of their own; its atomic inlines are nodes and are compared.
@@ -566,9 +566,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
           const ao = o[3] / 255;
           const outA = ao + af * (1 - ao);
           if (outA <= 0) return [0, 0, 0, 0];
-          return [0, 1, 2]
-            .map((c) => (o[c] * ao + f[c] * af * (1 - ao)) / outA)
-            .concat(Math.round(outA * 255));
+          return [0, 1, 2].map((c) => (o[c] * ao + f[c] * af * (1 - ao)) / outA).concat(Math.round(outA * 255));
         };
         const composited = pairs.map((p) => ({
           ...p,
@@ -930,6 +928,7 @@ export function comparePixelsAttributed(
   masks,
   tol = PIXEL_TOLERANCES,
   text = null,
+  opts = {},
 ) {
   masks = shiftMasks(masks, web?.scroll);
   const p = comparePixels(
@@ -941,9 +940,20 @@ export function comparePixelsAttributed(
     masks,
   );
   if (!(p.pixels > 0)) {
-    // Everything is platform UI (e.g. a SwiftUI screen): nothing left to compare across
-    // platforms; the per-device baseline checks it instead.
-    return { ...p, ok: true, fullyMasked: true, diffRatio: 0, nodesHit: [], unattributed: 0 };
+    if (opts?.platformUI === 'swiftUI') {
+      // Everything is SwiftUI platform UI: nothing left to compare across platforms;
+      // platformChecks enforces a per-device baseline instead.
+      return { ...p, ok: true, fullyMasked: true, diffRatio: 0, nodesHit: [], unattributed: 0 };
+    }
+    return {
+      ...p,
+      ok: false,
+      fullyMasked: true,
+      reason: 'viewport fully masked without platformUI baseline',
+      diffRatio: 0,
+      nodesHit: [],
+      unattributed: 0,
+    };
   }
   // Attribute red (differing) pixels of the diff image to the deepest node containing them.
   const img = PNG.sync.read(readFileSync(diffPNG));
@@ -1360,6 +1370,16 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
   checks.push([
     'a canvas frame participates in the pixel comparison',
     platformMasks({ nodes: [node('0', 'canvas', [16, 180, 358, 358], { role: 'nativeView' })] }).length === 0,
+  ]);
+  checks.push([
+    'CSS-drawn modal/sheet nodes are never masked as platform UI',
+    !PLATFORM_ROLES.has('sheet') &&
+      platformMasks({
+        nodes: [
+          node('0', 'bake-modal', [0, 0, 390, 844], { role: 'box' }),
+          node('1', 'dialog', [0, 0, 390, 844], { role: 'sheet' }),
+        ],
+      }).length === 0,
   ]);
   const barDump = (y) => ({
     navigationBar: { frame: [0, 62, 402, 54] },
@@ -2250,7 +2270,10 @@ function controlShiftSelfTest() {
     draw2([
       [[5, 10, 25, 10], blue],
       [[90, 15, 14, 10], green],
-      [[108, 15, 7, 10], [200, 200, 200]],
+      [
+        [108, 15, 7, 10],
+        [200, 200, 200],
+      ],
     ]),
   );
   const sbNatPng = file(
@@ -2258,7 +2281,10 @@ function controlShiftSelfTest() {
     draw2([
       [[5, 10, 25, 10], blue],
       [[70, 15, 14, 10], green],
-      [[88, 10, 27, 20], [120, 120, 120]],
+      [
+        [88, 10, 27, 20],
+        [120, 120, 120],
+      ],
     ]),
   );
   const sbWeb = {
@@ -2302,6 +2328,39 @@ function controlShiftSelfTest() {
       )
     : null;
   checks.push(['space-between gap shrunk by wider right-aligned control leaves no ghost pixels', !!sbRes?.ok]);
+
+  // A 100% masked viewport must fail closed unless platformUI is 'swiftUI'.
+  const fullMask = [{ id: 'nativeView 0', rect: [0, 0, W, H] }];
+  const maskedFail = comparePixelsAttributed(
+    natPNG,
+    webPNG,
+    join(dir, 'full-mask-fail.png'),
+    1,
+    native,
+    web,
+    fullMask,
+    PIXEL_TOLERANCES,
+  );
+  const maskedSwift = comparePixelsAttributed(
+    natPNG,
+    webPNG,
+    join(dir, 'full-mask-swift.png'),
+    1,
+    native,
+    web,
+    fullMask,
+    PIXEL_TOLERANCES,
+    null,
+    { platformUI: 'swiftUI' },
+  );
+  checks.push([
+    'a fully masked viewport fails closed without platformUI swiftUI and passes only for swiftUI',
+    maskedFail.ok === false &&
+      maskedFail.fullyMasked === true &&
+      typeof maskedFail.reason === 'string' &&
+      maskedSwift.ok === true &&
+      maskedSwift.fullyMasked === true,
+  ]);
 
   rmSync(dir, { recursive: true, force: true });
   return checks;

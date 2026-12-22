@@ -1,4 +1,4 @@
-@supports not (-bake-native: true) { :root { color-scheme: light dark; } }
+:root { color-scheme: light dark; }
 body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7; }
 .row { display: flex; flex-direction: row; align-items: center; gap: 12px; padding: 14px 16px; background: white; border-bottom: 1px solid #e5e5ea; }
 .dot { width: 12px; height: 12px; border-radius: 6px; }

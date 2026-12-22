@@ -24,7 +24,7 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
         },
         Tag::Switch | Tag::Slider => ("input", "control"),
         Tag::ActivityIndicator => ("ActivityIndicator", "control"),
-        Tag::Modal => ("dialog", "sheet"),
+        Tag::Modal => ("bake-modal", "box"),
         Tag::WebView => ("bake-webview", "nativeView"),
         Tag::Custom => match node.custom_type_id() {
             CUSTOM_TYPE_VIDEO => ("video", "nativeView"),
@@ -255,7 +255,7 @@ impl DocCore {
                 let is_leaf_role = matches!(
                     role,
                     "text" | "styledButton" | "button" | "svg" | "input" | "flow"
-                        | "swiftUI" | "control" | "sheet" | "header" | "nativeView"
+                        | "swiftUI" | "control" | "header" | "nativeView"
                 );
                 // As the web dump: an element with element children has no text of its own; a
                 // `<Text>` (a span on the web) is an element, so it is never folded into its parent.

@@ -5,7 +5,15 @@ import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { caughtBy, paintTree } from './cell.ts';
-import { compareTrees, PLATFORM_ROLES, TEXT_AA, textAA } from './compare.ts';
+import {
+  comparePixelsAttributed,
+  compareTrees,
+  PIXEL_TOLERANCES,
+  PLATFORM_ROLES,
+  platformMasks,
+  TEXT_AA,
+  textAA,
+} from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
 import { MUTATIONS } from './variants.ts';
 
@@ -160,6 +168,289 @@ test('textAA bgOff stays reflexive when backdrop-filter blur leaves a 2-level ta
     const diff = textAA(faint, web, noText, 1, dump, dump, TEXT_AA.ios);
     assert.equal(diff.nodes[0].ok, false);
     assert.ok(diff.nodes[0].why.some((msg: string) => msg.includes('ink ×')));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function writeRgbPng(
+  filePath: string,
+  width: number,
+  height: number,
+  bg: [number, number, number],
+  rects: { rect: [number, number, number, number]; color: [number, number, number] }[] = [],
+) {
+  const png = new PNG({ width, height });
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let c = bg;
+      for (const r of rects) {
+        const [rx, ry, rw, rh] = r.rect;
+        if (x >= rx && x < rx + rw && y >= ry && y < ry + rh) c = r.color;
+      }
+      const i = (y * width + x) * 4;
+      png.data[i] = c[0];
+      png.data[i + 1] = c[1];
+      png.data[i + 2] = c[2];
+      png.data[i + 3] = 255;
+    }
+  }
+  writeFileSync(filePath, PNG.sync.write(png));
+}
+
+test('calibration 1: removing an open menu inside a modal/overlay fails on pixels', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-cal1-'));
+  try {
+    const w = 120;
+    const h = 120;
+    const webPng = join(dir, 'web.png');
+    const nativePng = join(dir, 'native.png');
+    writeRgbPng(
+      webPng,
+      w,
+      h,
+      [244, 245, 247],
+      [
+        { rect: [10, 10, 80, 60], color: [255, 255, 255] },
+        { rect: [16, 18, 68, 16], color: [37, 99, 235] },
+        { rect: [16, 40, 68, 16], color: [37, 99, 235] },
+      ],
+    );
+    // Native removes the open menu completely.
+    writeRgbPng(nativePng, w, h, [244, 245, 247]);
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'div', sel: 'div.overlay', rect: [10, 10, 80, 60] },
+        { path: '0/0/0', tag: 'div', sel: 'div.menu', rect: [16, 18, 68, 38] },
+      ],
+    };
+
+    assert.equal(PLATFORM_ROLES.has('sheet'), false);
+    for (const modalRole of ['sheet', 'box']) {
+      const native = {
+        document: [w, h],
+        nodes: [
+          { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+          { path: '0/0', tag: 'bake-modal', role: modalRole, rect: [10, 10, 80, 60] },
+          { path: '0/0/0', tag: 'bake-container', role: 'box', rect: [16, 18, 68, 38] },
+        ],
+      };
+      const masks = platformMasks(native);
+      assert.deepEqual(masks, []);
+      const px = comparePixelsAttributed(
+        nativePng,
+        webPng,
+        join(dir, `diff-${modalRole}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, false, `open menu removed must fail pixels for role=${modalRole}`);
+      assert.ok(px.diffPixels > 0);
+      assert.ok(px.nodesHit.some((n: { path: string }) => n.path === '0/0/0'));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('calibration 2: dark popover with inverted colors fails on pixels', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-cal2-'));
+  try {
+    const w = 120;
+    const h = 120;
+    const webPng = join(dir, 'web.png');
+    const nativePng = join(dir, 'native.png');
+    // Chromium draws a dark-on-dark popover.
+    writeRgbPng(
+      webPng,
+      w,
+      h,
+      [24, 24, 27],
+      [
+        { rect: [20, 30, 80, 50], color: [39, 39, 42] },
+        { rect: [28, 46, 64, 16], color: [228, 228, 231] },
+      ],
+    );
+    // Native draws a white-on-dark popover (inverted Canvas color, like app-overlay-dark-phone).
+    writeRgbPng(
+      nativePng,
+      w,
+      h,
+      [24, 24, 27],
+      [
+        { rect: [20, 30, 80, 50], color: [255, 255, 255] },
+        { rect: [28, 46, 64, 16], color: [24, 24, 27] },
+      ],
+    );
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'div', sel: 'div.overlay', rect: [0, 0, w, h] },
+        { path: '0/0/0', tag: 'div', sel: 'div.ov-center', rect: [20, 30, 80, 50] },
+      ],
+    };
+
+    for (const modalRole of ['sheet', 'box']) {
+      const native = {
+        document: [w, h],
+        nodes: [
+          { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+          { path: '0/0', tag: 'bake-modal', role: modalRole, rect: [0, 0, w, h] },
+          { path: '0/0/0', tag: 'bake-container', role: 'box', rect: [20, 30, 80, 50] },
+        ],
+      };
+      const masks = platformMasks(native);
+      assert.deepEqual(masks, []);
+      const px = comparePixelsAttributed(
+        nativePng,
+        webPng,
+        join(dir, `diff-${modalRole}.png`),
+        1,
+        native,
+        web,
+        masks,
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, false, `inverted dark popover must fail pixels for role=${modalRole}`);
+      assert.ok(px.diffPixels > 0);
+      assert.ok(px.nodesHit.some((n: { path: string }) => n.path === '0/0/0'));
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('calibration 3: blank modal fails on both structure and pixels', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-cal3-'));
+  try {
+    const w = 120;
+    const h = 120;
+    const webPng = join(dir, 'web.png');
+    const nativePng = join(dir, 'native.png');
+    writeRgbPng(
+      webPng,
+      w,
+      h,
+      [220, 222, 226],
+      [
+        { rect: [16, 24, 88, 72], color: [255, 255, 255] },
+        { rect: [24, 34, 72, 20], color: [17, 24, 39] },
+      ],
+    );
+    // Native renders a completely blank modal surface.
+    writeRgbPng(nativePng, w, h, [220, 222, 226]);
+
+    const web = {
+      document: [w, h],
+      nodes: [
+        { path: '0', tag: 'div', sel: 'div.page', rect: [0, 0, w, h] },
+        { path: '0/0', tag: 'div', sel: 'div.modal', rect: [0, 0, w, h] },
+        { path: '0/0/0', tag: 'div', sel: 'div.modal-card', rect: [16, 24, 88, 72] },
+        { path: '0/0/0/0', tag: 'span', sel: 'span.modal-title', rect: [24, 34, 72, 20], text: 'Invite' },
+      ],
+    };
+
+    for (const modalRole of ['sheet', 'box']) {
+      const native = {
+        document: [w, h],
+        nodes: [
+          { path: '0', tag: 'bake-container', role: 'box', rect: [0, 0, w, h] },
+          { path: '0/0', tag: 'bake-modal', role: modalRole, rect: [0, 0, w, h] },
+        ],
+      };
+      const tr = compareTrees(native, web);
+      assert.equal(tr.ok, false, `blank modal must fail structure for role=${modalRole}`);
+      assert.ok(
+        tr.shape.some((s: { kind: string; path: string }) => s.kind === 'missing on native' && s.path === '0/0/0'),
+      );
+
+      const px = comparePixelsAttributed(
+        nativePng,
+        webPng,
+        join(dir, `diff-${modalRole}.png`),
+        1,
+        native,
+        web,
+        platformMasks(native),
+        PIXEL_TOLERANCES,
+      );
+      assert.equal(px.ok, false, `blank modal must fail pixels for role=${modalRole}`);
+      assert.ok(px.diffPixels > 0);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('calibration 4: fully masked cell fails closed unless platformUI is swiftUI', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-cal4-'));
+  try {
+    const w = 64;
+    const h = 64;
+    const webPng = join(dir, 'web.png');
+    const nativePng = join(dir, 'native.png');
+    writeRgbPng(webPng, w, h, [30, 64, 175]);
+    writeRgbPng(nativePng, w, h, [220, 38, 38]);
+
+    const web = { document: [w, h], nodes: [{ path: '0', tag: 'div', sel: 'div.root', rect: [0, 0, w, h] }] };
+    const native = {
+      document: [w, h],
+      nodes: [{ path: '0', tag: 'bake-custom', role: 'nativeView', rect: [0, 0, w, h] }],
+    };
+    const masks = platformMasks(native);
+    assert.equal(masks.length, 1);
+
+    const unbacked = comparePixelsAttributed(
+      nativePng,
+      webPng,
+      join(dir, 'diff-none.png'),
+      1,
+      native,
+      web,
+      masks,
+      PIXEL_TOLERANCES,
+    );
+    assert.equal(unbacked.ok, false);
+    assert.equal(unbacked.fullyMasked, true);
+    assert.match(unbacked.reason ?? '', /fully masked/i);
+
+    const headerOnly = comparePixelsAttributed(
+      nativePng,
+      webPng,
+      join(dir, 'diff-header.png'),
+      1,
+      native,
+      web,
+      masks,
+      PIXEL_TOLERANCES,
+      null,
+      { platformUI: 'header' },
+    );
+    assert.equal(headerOnly.ok, false);
+    assert.equal(headerOnly.fullyMasked, true);
+
+    const swiftUI = comparePixelsAttributed(
+      nativePng,
+      webPng,
+      join(dir, 'diff-swiftui.png'),
+      1,
+      native,
+      web,
+      masks,
+      PIXEL_TOLERANCES,
+      null,
+      { platformUI: 'swiftUI' },
+    );
+    assert.equal(swiftUI.ok, true);
+    assert.equal(swiftUI.fullyMasked, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
