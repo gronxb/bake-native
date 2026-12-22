@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { allowedBecause, hasKeepRule, KEEP_RULE, newerApis, parseApiLevels, parseMapping } from './dex.ts';
+import {
+  allowedBecause,
+  hasKeepRule,
+  isJudged,
+  KEEP_RULE,
+  newerApis,
+  OTHER_LIBRARY,
+  parseApiLevels,
+  parseMapping,
+} from './dex.ts';
 
 const levels = parseApiLevels(`<?xml version="1.0" encoding="utf-8"?>
 <api version="4">
@@ -126,12 +135,47 @@ test('names come from the mapping, and code merged into a class of a library is 
   const cast: Method = { name: 'cast', code: [`check-cast v0, ${MEASURED}`] };
   const report = scan(dexClass('a', { methods: [cast] }) + dexClass('b', { methods: [cast] }), mapping);
   assert.deepEqual(
-    report.found.map((u) => [u.owner, u.method, report.isOurs(u.owner)]),
+    report.found.map((u) => [u.owner, u.method, isJudged(u)]),
     [
       ['com.google.Other', 'com.bakenative.BakeRoot.show', true],
       ['androidx.Plain', 'run', false],
     ],
   );
+});
+
+test('a method or field belongs to the class it comes from', () => {
+  const code = [`check-cast v0, ${MEASURED}`];
+  const judged = (mapping: string, parts: Parameters<typeof dexClass>[1]) =>
+    scan(dexClass('androidx/activity/b', parts), mapping).found.map((u) => [u.use, u.method, isJudged(u)]);
+
+  // From R8 9.4.24: our Back callbacks are inlined into one method of androidx's dispatcher. The class
+  // checks the version around its own fields and calls.
+  const dispatcher = `androidx.activity.OnBackPressedDispatcher -> androidx.activity.b:
+    android.window.OnBackInvokedCallback onBackInvokedCallback -> f0
+    1:5:void onBackPressed():271:271 -> c
+    389:392:void com.bakenative.BakeBackDispatcher$reconcile$callback$2.handleOnBackPressed():103:103 -> c
+    393:396:void com.bakenative.BakeBackDispatcher.access$dispatch(com.bakenative.BakeBackDispatcher,boolean):20:20 -> c
+    27:30:void updateBackInvokedCallbackState(boolean):102:102 -> d`;
+  const methods = ['c', 'd'].map((name) => ({ name, code }));
+  const [field, both, theirs] = judged(dispatcher, { fields: ['Landroid/window/BackEvent;'], methods });
+  assert.deepEqual(field, ['field', '', false]);
+  assert.deepEqual([both[0], both[2]], ['cast', true]);
+  assert.deepEqual(theirs, ['cast', 'updateBackInvokedCallbackState', false]);
+  assert.deepEqual(
+    judged(dispatcher, { base: 'android/window/BackEvent', methods: [{ name: 'c', code: ['return-void'] }] }),
+    [['supertype', '', false]],
+  );
+
+  // The same the other way round: R8 moved members of androidx into a class of ours.
+  const moved = `com.bakenative.BakeRoot -> androidx.activity.b:
+    android.window.BackEvent androidx.activity.Other.event -> f0
+    1:1:void androidx.activity.Other.run():3:3 -> c
+    1:1:void BakeRoot$$ExternalSyntheticLambda0.run():0:0 -> d`;
+  assert.deepEqual(judged(moved, { fields: ['Landroid/window/BackEvent;'], methods }), [
+    ['field', '', false],
+    ['cast', 'androidx.activity.Other.run', false],
+    ['cast', 'BakeRoot$$ExternalSyntheticLambda0.run', true],
+  ]);
 });
 
 const cast: Method = { name: 'm', code: [`check-cast v0, ${MEASURED}`] };
@@ -149,7 +193,7 @@ function mayStay(
   );
   const own = report.found.filter((u) => u.owner === original);
   assert.ok(own.length > 0);
-  return own.every((u) => allowedBecause(u, report, hidden) !== null);
+  return own.every((u) => !isJudged(u) || allowedBecause(u, report, hidden) !== null);
 }
 
 test('only the guarded package, up to its level, may name newer APIs', () => {
@@ -177,6 +221,26 @@ test('an outline of R8 may call a newer method and read a newer field', () => {
   // Only such a class: static methods, no fields.
   assert.equal(mayStay(OUTLINE, { methods: [call], fields: ['I'] }), false);
   assert.equal(mayStay(OUTLINE, { methods: [{ ...call, access: '0x0001 (PUBLIC)' }] }), false);
+});
+
+test('the callers of an outline decide whose it is, not its name', () => {
+  // R8 names an outline class after one of its users, so a cast of ours can be in one of androidx.
+  const foreign = 'androidx.core.view.ViewCompat$$ExternalSyntheticApiModelOutline0';
+  const caller: Method = { name: 'n', code: ['invoke-static {v0}, La;.m:()V'] };
+  const mayCast = (...from: string[]) =>
+    mayStay(foreign, { methods: [cast] }, Object.fromEntries(from.map((name) => [name, caller])));
+  assert.equal(mayCast('androidx.core.view.ViewCompat'), true);
+  assert.equal(mayCast('com.bakenative.newer.Text29'), true);
+  assert.equal(mayCast('com.bakenative.BakeTextDrawingKt'), false);
+  assert.equal(mayCast('androidx.core.view.ViewCompat', 'com.bakenative.BakeTextDrawingKt'), false);
+  assert.equal(mayCast(), false, 'no caller found');
+  // One named after our class that only androidx calls is a use of androidx.
+  const report = scan(
+    dexClass('a', { methods: [cast] }) + dexClass('b', { methods: [caller] }),
+    `${OUTLINE} -> a:\nandroidx.core.view.ViewCompat -> b:`,
+  );
+  assert.deepEqual(new Set(report.found.map((u) => allowedBecause(u, report, none))), new Set([OTHER_LIBRARY]));
+  assert.deepEqual([...report.callers.get(report.found[0].at)!.keys()], ['androidx.core.view.ViewCompat']);
 });
 
 for (const [what, code] of [
