@@ -161,6 +161,10 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   const unit = new Set(a.jobs.get(UNIT_JOB));
   for (const e of list.failing)
     if (!unit.has(e.file)) out.push(`${keyOf(e)}: remove it from "failing", ${UNIT_JOB} does not run this file`);
+  // A listed test may move to another file, or become a describe() with a test for each of its parts.
+  const listed = new Set(list.failing.map(keyOf));
+  const gone = (base?.failing ?? []).filter((e) => !listed.has(keyOf(e))).map((e) => e.test);
+  const moved = (e: { test?: string }) => gone.some((test) => e.test === test || e.test?.startsWith(`${test} > `));
   for (const kind of ['failing', 'noJob'] as const) {
     const seen = new Set<string>();
     const before = base && new Set(base[kind].map(keyOf));
@@ -169,7 +173,8 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
       if (seen.has(key)) out.push(`${key}: listed twice in "${kind}"`);
       seen.add(key);
       if (!e.reason?.trim() || !Number.isInteger(e.issue)) out.push(`${key}: needs a reason and an issue number`);
-      if (before && !before.has(key)) out.push(`${key}: "${kind}" may only shrink; fix the test or give it a job`);
+      if (before && !before.has(key) && !moved(e))
+        out.push(`${key}: "${kind}" may only shrink; fix the test or give it a job`);
     }
   }
   return out;
@@ -177,15 +182,25 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
 
 /** Files of a minute or more, in seconds on a busy Windows PC. Only the proportions matter: they spread the shards. */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
-  'tests/fail-closed/fail-closed.test.ts': 1230,
   'packages/cli/test/swift-ui-target-dev.test.ts': 974,
-  'packages/cli/test/native-link.test.ts': 690,
   'tests/aot-check/aot-check.test.ts': 496,
+  'packages/cli/test/native-link-builds.test.ts': 490,
+  'tests/fail-closed/renderer-rules.test.ts': 340,
   'packages/cli/test/native-deps.test.ts': 316,
   'packages/cli/test/dev.test.ts': 306,
+  'tests/fail-closed/platform-files.test.ts': 240,
+  'packages/cli/test/native-link-modules.test.ts': 235,
+  'tests/fail-closed/renderer-first-screen.test.ts': 190,
+  'tests/fail-closed/apps-globals.test.ts': 160,
   'packages/cli/test/web-favicon.test.ts': 138,
   'tests/bake-config/bake-config.test.ts': 133,
   'packages/cli/test/symbolication.test.ts': 128,
+  'tests/fail-closed/apps-first-screen.test.ts': 120,
+  'tests/fail-closed/renderer-output.test.ts': 120,
+  'tests/fail-closed/app-rules.test.ts': 110,
+  'tests/fail-closed/apps-markup.test.ts': 110,
+  'tests/fail-closed/apps-ui.test.ts': 110,
+  'tests/fail-closed/apps-assets.test.ts': 100,
   'packages/cli/test/unsupported-noop.test.ts': 98,
   'tests/e2e/streaming-chat/streaming-chat.test.ts': 92,
   'packages/octane/test/pressable-display.web.test.ts': 88,

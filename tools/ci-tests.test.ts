@@ -118,6 +118,17 @@ describe('the exceptions list', () => {
     assert.match(assignmentProblems(a, more, listed).join(), /"failing" may only shrink/);
   });
 
+  test('a listed test may move to another file or be split into its parts', () => {
+    const a = assign(['packages/x.test.ts', 'packages/y.test.ts']);
+    const base = { failing: [known('packages/x.test.ts', 'all rows')], noJob: [] };
+    const now = (...failing: Exceptions['failing']) => assignmentProblems(a, { failing, noJob: [] }, base);
+    assert.deepEqual(now(known('packages/y.test.ts', 'all rows')), []);
+    assert.deepEqual(now(known('packages/y.test.ts', 'all rows > a'), known('packages/y.test.ts', 'all rows > b')), []);
+    assert.match(now(known('packages/y.test.ts', 'all rows, too')).join(), /may only shrink/);
+    // The old entry is still there: the other one is new.
+    assert.match(now(...base.failing, known('packages/y.test.ts', 'all rows')).join(), /may only shrink/);
+  });
+
   test('old, repeated and unexplained entries are errors', () => {
     assert.match(assignmentProblems(assign([]), listed, null).join(), /a job runs it or the file is gone/);
     const gone = { failing: [known('packages/gone.test.ts', 'x')], noJob: [] };

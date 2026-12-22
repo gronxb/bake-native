@@ -199,75 +199,33 @@
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "octane native diagnostics recommend the public API for observers and navigation",
+      "file": "tests/fail-closed/app-rules.test.ts",
+      "test": "a mobile-only module fails at live required calls and permits a guarded desktop fallback",
       "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "the bake CLI for octane ships the initial content and the registry module used by its button",
+      "file": "tests/fail-closed/app-rules.test.ts",
+      "test": "an iOS package omits signatures for its guarded Android-only module",
       "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React native view bindings follow the generated spec and report unsupported uses at the authored element",
-      "reason": "product bug: a native view that an app declares itself does not build",
-      "issue": 559
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires visible baked content in both device color schemes",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires content above a viewport cover and before an image loads",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires visible first-frame ink alongside device-shaped SVG text",
-      "reason": "the build no longer reports an empty first screen, and it refuses the <text> in this SVG",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React box measurements keep a visible baked default and declare the parent-relative host event",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React checks props spread onto a host when the element is created",
-      "reason": "product bug: the error for a spread prop points to the wrong place",
-      "issue": 561
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React checks an element type chosen at run time and cloneElement against the real host",
-      "reason": "product bug: the error for an element type chosen at run time points to the wrong place",
-      "issue": 561
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a stylesheet with cascade layers and CSS Color 4 reaches native and is checked at its source",
-      "reason": "it expects an older advice text for clip-path",
+      "file": "tests/fail-closed/app-rules.test.ts",
+      "test": "a library with its own installed core retains native module checks and registration",
+      "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a web-only pseudo-class inside :is(), :where() or :not() leaves its selector out on native",
-      "reason": "its stylesheet has an svg selector, which the build refuses now",
+      "file": "tests/fail-closed/app-rules.test.ts",
+      "test": "importing a locale helper from the package root adds no unused octane code",
+      "reason": "its app uses internal tags that the build refuses now",
+      "issue": 487
+    },
+    {
+      "file": "tests/fail-closed/css-rules.test.ts",
+      "test": "the Hermes globals match native-support.json",
+      "reason": "needs a native build: bake_gpui_check",
       "issue": 487
     },
     {
@@ -277,52 +235,94 @@
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "importing a locale helper from the package root adds no unused octane code",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/first-frame.test.ts",
       "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
       "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a mobile-only module fails at live required calls and permits a guarded desktop fallback",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "an iOS package omits signatures for its guarded Android-only module",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a library with its own installed core retains native module checks and registration",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/first-frame.test.ts",
       "test": "a failed locale bake leaves no shippable native bundle",
       "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/first-frame.test.ts",
       "test": "a requested bake records the render without running effects",
       "reason": "its app uses internal tags that the build refuses now",
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "the Hermes globals match native-support.json",
-      "reason": "needs a native build: bake_gpui_check",
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
+      "reason": "the build no longer reports an empty first screen",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires visible baked content in both device color schemes",
+      "reason": "the build no longer reports an empty first screen",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires content above a viewport cover and before an image loads",
+      "reason": "the build no longer reports an empty first screen",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires visible first-frame ink alongside device-shaped SVG text",
+      "reason": "the build no longer reports an empty first screen, and it refuses the <text> in this SVG",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React box measurements keep a visible baked default and declare the parent-relative host event",
+      "reason": "the build no longer reports an empty first screen",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-output.test.ts",
+      "test": "a stylesheet with cascade layers and CSS Color 4 reaches native and is checked at its source",
+      "reason": "it expects an older advice text for clip-path",
       "issue": 487
+    },
+    {
+      "file": "tests/fail-closed/renderer-output.test.ts",
+      "test": "a web-only pseudo-class inside :is(), :where() or :not() leaves its selector out on native",
+      "reason": "its stylesheet has an svg selector, which the build refuses now",
+      "issue": 487
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
+      "test": "octane native diagnostics recommend the public API for observers and navigation",
+      "reason": "its app uses internal tags that the build refuses now",
+      "issue": 487
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
+      "test": "the bake CLI for octane ships the initial content and the registry module used by its button",
+      "reason": "its app uses internal tags that the build refuses now",
+      "issue": 487
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
+      "test": "React native view bindings follow the generated spec and report unsupported uses at the authored element",
+      "reason": "product bug: a native view that an app declares itself does not build",
+      "issue": 559
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
+      "test": "React checks props spread onto a host when the element is created",
+      "reason": "product bug: the error for a spread prop points to the wrong place",
+      "issue": 561
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
+      "test": "React checks an element type chosen at run time and cloneElement against the real host",
+      "reason": "product bug: the error for an element type chosen at run time points to the wrong place",
+      "issue": 561
     },
     {
       "file": "tests/native-modules/custom-view.test.ts",
