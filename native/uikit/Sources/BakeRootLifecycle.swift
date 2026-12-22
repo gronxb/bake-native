@@ -156,6 +156,7 @@ extension BakeNativeRootView {
     cssAutoLoaded = false
     pendingBundle = nil
     pendingDeferredLoad = nil
+    cancelDeferredLoadWarning()
     lastReportedScreenMetrics = nil
     pendingHostEvents.removeAll()
     pendingPreHermesEvents.removeAll()
@@ -186,6 +187,7 @@ extension BakeNativeRootView {
     screenStack?.removeTabs()
     pendingMount = nil
     pendingDeferredLoad = nil
+    cancelDeferredLoadWarning()
     lastReportedScreenMetrics = nil
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     devClient?.close()

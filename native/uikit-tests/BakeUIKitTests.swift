@@ -1568,5 +1568,72 @@ final class BakeUIKitTests: XCTestCase {
     XCTAssertEqual(screen["width"] as? Double ?? 0, Double(UIScreen.main.bounds.width), accuracy: 0.5)
     XCTAssertEqual(screen["height"] as? Double ?? 0, Double(UIScreen.main.bounds.height), accuracy: 0.5)
   }
+
+  #if DEBUG
+  @MainActor
+  func testDeferredLoadWarningFiresOnceAndCancelsOnLayoutOrDetach() {
+    let bundle = Data("__bn.commit();".utf8)
+
+    // 1. Stuck 0x0 root warns once after the delay naming the bundle and 0x0pt.
+    let stuckRoot = BakeNativeRootView(frame: .zero)
+    defer { stuckRoot.destroy() }
+    stuckRoot.bundleDirectory = URL(fileURLWithPath: "/tmp/chat-card")
+    stuckRoot.deferredLoadWarningDelayForTesting = 0.05
+    var warnings: [String] = []
+    stuckRoot.onDeferredLoadWarningForTesting = { warnings.append($0) }
+    stuckRoot.loadBundle(baked: nil, bundle: bundle, initialSize: nil, deferHermes: true)
+    XCTAssertNotNil(stuckRoot.deferredLoadWarningWorkItem)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    XCTAssertEqual(warnings.count, 1)
+    XCTAssertTrue(warnings[0].contains("chat-card"))
+    XCTAssertTrue(warnings[0].contains("0x0pt"))
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    XCTAssertEqual(warnings.count, 1)
+
+    // 2. Usable layout before the delay cancels the warning timer immediately.
+    let laidOutRoot = BakeNativeRootView(frame: .zero)
+    defer { laidOutRoot.destroy() }
+    laidOutRoot.deferredLoadWarningDelayForTesting = 0.05
+    var layoutWarnings: [String] = []
+    laidOutRoot.onDeferredLoadWarningForTesting = { layoutWarnings.append($0) }
+    laidOutRoot.loadBundle(baked: nil, bundle: bundle, initialSize: nil, deferHermes: false)
+    XCTAssertNotNil(laidOutRoot.deferredLoadWarningWorkItem)
+    laidOutRoot.frame = CGRect(x: 0, y: 0, width: 280, height: 180)
+    laidOutRoot.layoutIfNeeded()
+    XCTAssertNil(laidOutRoot.deferredLoadWarningWorkItem)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+    XCTAssertTrue(layoutWarnings.isEmpty)
+
+    // 3. Detaching from the window before the delay cancels the warning timer.
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let vc = UIViewController()
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    let detachedRoot = BakeNativeRootView(frame: .zero)
+    defer { detachedRoot.destroy() }
+    detachedRoot.deferredLoadWarningDelayForTesting = 0.05
+    var detachWarnings: [String] = []
+    detachedRoot.onDeferredLoadWarningForTesting = { detachWarnings.append($0) }
+    vc.view.addSubview(detachedRoot)
+    detachedRoot.loadBundle(baked: nil, bundle: bundle, initialSize: nil, deferHermes: true)
+    XCTAssertNotNil(detachedRoot.deferredLoadWarningWorkItem)
+    detachedRoot.removeFromSuperview()
+    XCTAssertNil(detachedRoot.deferredLoadWarningWorkItem)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+    XCTAssertTrue(detachWarnings.isEmpty)
+
+    // 4. destroy() before the delay cancels the warning timer.
+    let destroyedRoot = BakeNativeRootView(frame: .zero)
+    destroyedRoot.deferredLoadWarningDelayForTesting = 0.05
+    var destroyWarnings: [String] = []
+    destroyedRoot.onDeferredLoadWarningForTesting = { destroyWarnings.append($0) }
+    destroyedRoot.loadBundle(baked: nil, bundle: bundle, initialSize: nil, deferHermes: true)
+    XCTAssertNotNil(destroyedRoot.deferredLoadWarningWorkItem)
+    destroyedRoot.destroy()
+    XCTAssertNil(destroyedRoot.deferredLoadWarningWorkItem)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+    XCTAssertTrue(destroyWarnings.isEmpty)
+  }
+  #endif
 }
 #endif

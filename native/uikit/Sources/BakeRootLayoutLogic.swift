@@ -31,11 +31,43 @@ struct BakeScreenMetrics: Equatable, Sendable {
 
 /// Pure layout, safe-area, viewport, scrim, and luminance calculations for `BakeNativeRootView`.
 enum BakeRootLayoutLogic {
+  static let deferredLoadWarningDelaySeconds: TimeInterval = 2.0
+
   static func hasUsableLayoutSize(boundsSize: CGSize, fitsContent: Bool) -> Bool {
     if fitsContent {
       return boundsSize.width > 0
     }
     return boundsSize.width > 0 && boundsSize.height > 0
+  }
+
+  static func deferredLoadTargetLabel(bundleName: String?, screen: String?) -> String {
+    let cleanBundle = bundleName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let cleanScreen = screen?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let base = cleanBundle.isEmpty ? "bundle" : cleanBundle
+    return cleanScreen.isEmpty ? base : "\(base) (screen=\(cleanScreen))"
+  }
+
+  static func shouldEmitDeferredLoadWarning(
+    hasPendingDeferredLoad: Bool,
+    boundsSize: CGSize,
+    fitsContent: Bool
+  ) -> Bool {
+    hasPendingDeferredLoad && !hasUsableLayoutSize(boundsSize: boundsSize, fitsContent: fitsContent)
+  }
+
+  static func deferredLoadWarningMessage(
+    targetLabel: String,
+    boundsSize: CGSize,
+    fitsContent: Bool
+  ) -> String {
+    let label = targetLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+    let name = label.isEmpty ? "BakeNativeRootView" : label
+    let w = boundsSize.width.isFinite ? Int(boundsSize.width.rounded()) : 0
+    let h = boundsSize.height.isFinite ? Int(boundsSize.height.rounded()) : 0
+    let requirement = fitsContent ? "width > 0" : "width > 0 and height > 0"
+    return "[BakeNative] BakeNativeRootView (\(name)) is still waiting for a usable layout size "
+      + "(\(w)x\(h)pt; requires \(requirement)) after \(Int(deferredLoadWarningDelaySeconds))s. "
+      + "Bundle load remains deferred; check that the view is visible and given non-zero layout bounds."
   }
 
   static func resolveScreenMetrics(

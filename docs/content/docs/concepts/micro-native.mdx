@@ -116,8 +116,8 @@ fun createFeatureView(context: Context, dir: String, conversationId: String): Ba
             if (method == "getConversationId") conversationId else null
         }
     }
-    val baked = context.assets.open("$dir/frame.baked").readBytes()
-    val hbc = context.assets.open("$dir/app.hbc").readBytes()
+    val baked = context.assets.open("$dir/frame.baked").use { it.readBytes() }
+    val hbc = context.assets.open("$dir/app.hbc").use { it.readBytes() }
     rootView.loadBundle(baked, hbc)
     return rootView
 }

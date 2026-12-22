@@ -822,4 +822,49 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertFalse(BakeRootLayoutLogic.screenMetricsChanged(a, previous: BakeScreenMetrics(width: 393.2, height: 852, scale: 3)))
     XCTAssertTrue(BakeRootLayoutLogic.screenMetricsChanged(BakeScreenMetrics(width: 852, height: 393, scale: 3), previous: a))
   }
+
+  func testDeferredLoadWarningPolicyAndMessage() {
+    XCTAssertEqual(BakeRootLayoutLogic.deferredLoadWarningDelaySeconds, 2.0, accuracy: 0.001)
+    XCTAssertEqual(BakeRootLayoutLogic.deferredLoadTargetLabel(bundleName: "chat", screen: nil), "chat")
+    XCTAssertEqual(BakeRootLayoutLogic.deferredLoadTargetLabel(bundleName: "chat", screen: "inbox"), "chat (screen=inbox)")
+    XCTAssertEqual(BakeRootLayoutLogic.deferredLoadTargetLabel(bundleName: nil, screen: "  "), "bundle")
+
+    XCTAssertTrue(
+      BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+        hasPendingDeferredLoad: true,
+        boundsSize: .zero,
+        fitsContent: false
+      )
+    )
+    XCTAssertFalse(
+      BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+        hasPendingDeferredLoad: false,
+        boundsSize: .zero,
+        fitsContent: false
+      )
+    )
+    XCTAssertFalse(
+      BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+        hasPendingDeferredLoad: true,
+        boundsSize: CGSize(width: 320, height: 200),
+        fitsContent: false
+      )
+    )
+    XCTAssertFalse(
+      BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+        hasPendingDeferredLoad: true,
+        boundsSize: CGSize(width: 320, height: 0),
+        fitsContent: true
+      )
+    )
+
+    let msg = BakeRootLayoutLogic.deferredLoadWarningMessage(
+      targetLabel: "chat-card",
+      boundsSize: .zero,
+      fitsContent: false
+    )
+    XCTAssertTrue(msg.contains("chat-card"))
+    XCTAssertTrue(msg.contains("0x0pt"))
+    XCTAssertTrue(msg.contains("2s"))
+  }
 }

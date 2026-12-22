@@ -77,9 +77,11 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
         pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
             root.loadBundleDirectoryImpl(directory, wDp, hDp, screen, params)
         }
+        scheduleDeferredLoadWarning(buildDeferredLoadLabel(directory.name.ifBlank { directory.path }, screen))
         return
     }
     pendingDeferredLoad = null
+    cancelDeferredLoadWarning()
     val h = nativeHandle
     if (h == 0L) return
     val (resolvedWDp, resolvedHDp) = resolvedSize
@@ -125,9 +127,11 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
         pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
             root.loadBundleFromAssetsImpl(assetPrefix, wDp, hDp, screen, params)
         }
+        scheduleDeferredLoadWarning(buildDeferredLoadLabel(assetPrefix.trimEnd('/'), screen))
         return
     }
     pendingDeferredLoad = null
+    cancelDeferredLoadWarning()
     val h = nativeHandle
     if (h == 0L) return
     val (resolvedWDp, resolvedHDp) = resolvedSize
@@ -206,9 +210,14 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
         pendingDeferredLoad = BakeNativeRootView.MountLoader { root, wDp, hDp ->
             root.loadBundleBytesImpl(bakedBytes, hbcBytes, wDp, hDp)
         }
+        val source = bundleAssetPrefix?.takeIf { it.isNotBlank() }
+            ?: bundleDir?.name?.takeIf { it.isNotBlank() }
+            ?: "bytes"
+        scheduleDeferredLoadWarning(buildDeferredLoadLabel(source, devState.bundleScreen))
         return
     }
     pendingDeferredLoad = null
+    cancelDeferredLoadWarning()
     val h = nativeHandle
     if (h == 0L) return
     val (resolvedWDp, resolvedHDp) = resolvedSize

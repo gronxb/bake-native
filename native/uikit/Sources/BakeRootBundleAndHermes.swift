@@ -150,6 +150,7 @@ extension BakeNativeRootView {
     guard let doc else { return }
     pendingPreHermesEvents.removeAll()
     pendingDeferredLoad = nil
+    cancelDeferredLoadWarning()
     bundleInitialSize = initialSize
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     connectDevServerFromEnvironmentIfNeeded()
@@ -166,6 +167,11 @@ extension BakeNativeRootView {
     let rawSize = initialSize ?? bounds.size
     guard BakeRootLayoutLogic.hasUsableLayoutSize(boundsSize: rawSize, fitsContent: fitsContent) else {
       pendingDeferredLoad = PendingDeferredLoad(baked: baked, bundle: bundle, deferHermes: deferHermes)
+      let label = BakeRootLayoutLogic.deferredLoadTargetLabel(
+        bundleName: bundleDirectory?.lastPathComponent,
+        screen: resolvedScreen ?? bundleScreen
+      )
+      scheduleDeferredLoadWarning(targetLabel: label)
       return
     }
     let effInsets = effectiveLayoutSafeInsets()
@@ -234,6 +240,43 @@ extension BakeNativeRootView {
       loadBundleStylesheetIfNeeded()
       startHermesIfNeeded()
     }
+  }
+
+  func cancelDeferredLoadWarning() {
+    #if DEBUG
+    deferredLoadWarningWorkItem?.cancel()
+    deferredLoadWarningWorkItem = nil
+    #endif
+  }
+
+  func scheduleDeferredLoadWarning(targetLabel: String) {
+    #if DEBUG
+    cancelDeferredLoadWarning()
+    guard BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+      hasPendingDeferredLoad: pendingDeferredLoad != nil,
+      boundsSize: bounds.size,
+      fitsContent: fitsContent
+    ) else { return }
+    let delay = deferredLoadWarningDelayForTesting ?? BakeRootLayoutLogic.deferredLoadWarningDelaySeconds
+    let item = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      self.deferredLoadWarningWorkItem = nil
+      guard BakeRootLayoutLogic.shouldEmitDeferredLoadWarning(
+        hasPendingDeferredLoad: self.pendingDeferredLoad != nil,
+        boundsSize: self.bounds.size,
+        fitsContent: self.fitsContent
+      ) else { return }
+      let message = BakeRootLayoutLogic.deferredLoadWarningMessage(
+        targetLabel: targetLabel,
+        boundsSize: self.bounds.size,
+        fitsContent: self.fitsContent
+      )
+      self.onDeferredLoadWarningForTesting?(message)
+      NSLog("%@", message)
+    }
+    deferredLoadWarningWorkItem = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    #endif
   }
 
   func loadBundleStylesheetIfNeeded() {

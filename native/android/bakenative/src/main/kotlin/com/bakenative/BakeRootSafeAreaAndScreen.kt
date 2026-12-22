@@ -83,41 +83,23 @@ internal fun BakeNativeRootView.setSafeAreaInsetsImpl(
 }
 
 internal fun BakeNativeRootView.recomputeClippedWindowSafeArea(forceAutoSync: Boolean = false): Boolean {
-    val clipped = clippedSafeAreaScratch
-    if (width > 0 && height > 0 && rootView.width > 0 && rootView.height > 0) {
-        val pos = windowLocationScratch
+    val pos = safeAreaClipState.windowLocationScratch
+    val rootW = rootView.width
+    val rootH = rootView.height
+    if (width > 0 && height > 0 && rootW > 0 && rootH > 0) {
         getLocationInWindow(pos)
-        clipSafeAreaInsetsPx(
-            rawWindowSafeTopPx, rawWindowSafeRightPx, rawWindowSafeBottomPx, rawWindowSafeLeftPx,
-            pos[0], pos[1], width, height, rootView.width, rootView.height, clipped,
-        )
     } else {
-        clipped[0] = rawWindowSafeTopPx
-        clipped[1] = rawWindowSafeRightPx
-        clipped[2] = rawWindowSafeBottomPx
-        clipped[3] = rawWindowSafeLeftPx
+        pos[0] = 0
+        pos[1] = 0
     }
-    val safeChanged = clipped[0] != windowSafeTopPx ||
-        clipped[1] != windowSafeRightPx ||
-        clipped[2] != windowSafeBottomPx ||
-        clipped[3] != windowSafeLeftPx
-    if (safeChanged) {
-        windowSafeTopPx = clipped[0]
-        windowSafeRightPx = clipped[1]
-        windowSafeBottomPx = clipped[2]
-        windowSafeLeftPx = clipped[3]
-    }
+    val safeChanged = safeAreaClipState.recomputeClipped(pos[0], pos[1], width, height, rootW, rootH)
     if ((safeChanged || forceAutoSync) && !fitsContent) syncAutoSafeAreaInsets()
     return safeChanged
 }
 
 internal fun BakeNativeRootView.updateWindowSafeArea(insets: WindowInsets): Boolean {
     val rawPx = extractSafeAreaInsetsPx(insets)
-    rawWindowSafeTopPx = rawPx[0]
-    rawWindowSafeRightPx = rawPx[1]
-    rawWindowSafeBottomPx = rawPx[2]
-    rawWindowSafeLeftPx = rawPx[3]
-    hasWindowInsets = true
+    safeAreaClipState.setRawInsets(rawPx[0], rawPx[1], rawPx[2], rawPx[3])
     return recomputeClippedWindowSafeArea(forceAutoSync = true)
 }
 
@@ -145,22 +127,30 @@ internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
 }
 
 internal fun BakeNativeRootView.onAncestorScrollChanged() {
-    if (!hasWindowInsets || fitsContent || width <= 0 || height <= 0) return
-    val safeChanged = recomputeClippedWindowSafeArea()
-    if (!safeChanged) return
-    var notified = false
-    if (!ignoresSafeArea && !hasExplicitSafeAreaInsets) {
-        screenStack?.syncPageHeaders()
-        layoutRootChildren(width, height)
-        val prevW = viewportWDp
-        val prevH = viewportHDp
-        syncViewportForSize(width, height)
-        notified = prevW != viewportWDp || prevH != viewportHDp
-    }
-    if (!notified) {
-        notifyJsViewportChange()
-    }
-    sendEvent("safeArea", null)
+    safeAreaClipState.onAncestorScroll(
+        fitsContent = fitsContent,
+        viewWidth = width,
+        viewHeight = height,
+        rootWidth = rootView.width,
+        rootHeight = rootView.height,
+        readLocationInWindow = { pos -> getLocationInWindow(pos) },
+        onSafeAreaChanged = {
+            syncAutoSafeAreaInsets()
+            var notified = false
+            if (!ignoresSafeArea && !hasExplicitSafeAreaInsets) {
+                screenStack?.syncPageHeaders()
+                layoutRootChildren(width, height)
+                val prevW = viewportWDp
+                val prevH = viewportHDp
+                syncViewportForSize(width, height)
+                notified = prevW != viewportWDp || prevH != viewportHDp
+            }
+            if (!notified) {
+                notifyJsViewportChange()
+            }
+            sendEvent("safeArea", null)
+        },
+    )
 }
 
 internal fun BakeNativeRootView.readRealScreenMetricsDp(): Pair<Double, Double>? {

@@ -50,6 +50,39 @@ internal class RootDevState {
     var intrinsicCommitPending: Boolean = false
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
     var tickMotionForTest: ((Double) -> Int)? = null
+    var deferredLoadWarningRunnable: Runnable? = null
+    var deferredLoadWarningTarget: String? = null
+    var isDebugBuildForTest: Boolean? = null
+    var onDeferredLoadWarningForTest: ((String) -> Unit)? = null
+}
+
+internal fun BakeNativeRootView.cancelDeferredLoadWarning() {
+    devState.deferredLoadWarningRunnable?.let { mainHandler.removeCallbacks(it) }
+    devState.deferredLoadWarningRunnable = null
+    devState.deferredLoadWarningTarget = null
+}
+
+internal fun BakeNativeRootView.scheduleDeferredLoadWarning(targetLabel: String) {
+    cancelDeferredLoadWarning()
+    val isDebug = devState.isDebugBuildForTest ?: BuildConfig.DEBUG
+    if (!shouldScheduleDeferredLoadWarning(isDebug, pendingDeferredLoad != null, width, height, fitsContent)) {
+        return
+    }
+    devState.deferredLoadWarningTarget = targetLabel
+    val runnable = Runnable {
+        devState.deferredLoadWarningRunnable = null
+        val activeLabel = devState.deferredLoadWarningTarget ?: targetLabel
+        devState.deferredLoadWarningTarget = null
+        val stillDebug = devState.isDebugBuildForTest ?: BuildConfig.DEBUG
+        if (!shouldScheduleDeferredLoadWarning(stillDebug, pendingDeferredLoad != null, width, height, fitsContent)) {
+            return@Runnable
+        }
+        val message = formatDeferredLoadWarning(activeLabel, width, height, fitsContent)
+        devState.onDeferredLoadWarningForTest?.invoke(message)
+        Log.w(BakeNativeRootView.TAG, message)
+    }
+    devState.deferredLoadWarningRunnable = runnable
+    mainHandler.postDelayed(runnable, DEFERRED_LOAD_WARNING_DELAY_MS)
 }
 
 internal fun BakeNativeRootView.onAfterNativeMutation() {
@@ -294,6 +327,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
 }
 
 internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
+    cancelDeferredLoadWarning()
     devState.activityLifecycleCallbacks?.let { cb ->
         devState.registeredLifecycleApp?.unregisterActivityLifecycleCallbacks(cb)
     }
@@ -448,6 +482,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     hermesStarting = false
     pendingHbc = null
     pendingDeferredLoad = null
+    cancelDeferredLoadWarning()
     lastScreenWidthDp = 0.0
     lastScreenHeightDp = 0.0
     lastScreenScale = 0.0
@@ -532,7 +567,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     backDispatcher.dispose()
     pendingMount = null
     pendingDeferredLoad = null
-    hasWindowInsets = false
+    cancelDeferredLoadWarning()
+    safeAreaClipState.reset()
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
     host.onConsoleLog = null

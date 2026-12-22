@@ -83,6 +83,11 @@ public final class BakeNativeRootView: UIView {
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
   var pendingDeferredLoad: PendingDeferredLoad?
+  #if DEBUG
+  var deferredLoadWarningWorkItem: DispatchWorkItem?
+  var deferredLoadWarningDelayForTesting: TimeInterval?
+  var onDeferredLoadWarningForTesting: ((String) -> Void)?
+  #endif
   var lastReportedScreenMetrics: BakeScreenMetrics?
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
@@ -454,6 +459,7 @@ public final class BakeNativeRootView: UIView {
       }
       schedulePostCommitChromeSync()
     } else {
+      cancelDeferredLoadWarning()
       restoreSavedSystemChrome()
     }
   }
@@ -512,6 +518,7 @@ public final class BakeNativeRootView: UIView {
     }
     if let deferred = pendingDeferredLoad, usableSize {
       pendingDeferredLoad = nil
+      cancelDeferredLoadWarning()
       loadBundle(
         baked: deferred.baked,
         bundle: deferred.bundle,

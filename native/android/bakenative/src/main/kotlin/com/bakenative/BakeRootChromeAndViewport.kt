@@ -245,6 +245,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             val deferredLoader = pendingDeferredLoad
             if (deferredLoader != null) {
                 pendingDeferredLoad = null
+                cancelDeferredLoadWarning()
                 deferredLoader.load(this, widthDp, heightDp)
             }
         }

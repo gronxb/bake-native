@@ -103,13 +103,13 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Set before loading only for the standalone application's root. */
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
-    internal var hasWindowInsets = false
-    internal var rawWindowSafeTopPx = 0
-    internal var rawWindowSafeRightPx = 0
-    internal var rawWindowSafeBottomPx = 0
-    internal var rawWindowSafeLeftPx = 0
-    internal val windowLocationScratch = IntArray(2)
-    internal val clippedSafeAreaScratch = IntArray(4)
+    internal val safeAreaClipState = BakeSafeAreaClipState()
+    internal var hasWindowInsets: Boolean
+        get() = safeAreaClipState.hasWindowInsets
+        set(value) { safeAreaClipState.hasWindowInsets = value }
+    internal var updatingSafeAreaFromScroll: Boolean
+        get() = safeAreaClipState.updatingSafeAreaFromScroll
+        set(value) { safeAreaClipState.updatingSafeAreaFromScroll = value }
     internal var lastScreenWidthDp: Double = 0.0
     internal var lastScreenHeightDp: Double = 0.0
     internal var lastScreenScale: Double = 0.0
@@ -123,10 +123,18 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var insetBottomDp: Float = 0f
     internal var insetLeftDp: Float = 0f
     internal var hasExplicitSafeAreaInsets = false
-    internal var windowSafeTopPx = 0
-    internal var windowSafeRightPx = 0
-    internal var windowSafeBottomPx = 0
-    internal var windowSafeLeftPx = 0
+    internal var windowSafeTopPx: Int
+        get() = safeAreaClipState.clippedTopPx
+        set(value) { safeAreaClipState.clippedTopPx = value }
+    internal var windowSafeRightPx: Int
+        get() = safeAreaClipState.clippedRightPx
+        set(value) { safeAreaClipState.clippedRightPx = value }
+    internal var windowSafeBottomPx: Int
+        get() = safeAreaClipState.clippedBottomPx
+        set(value) { safeAreaClipState.clippedBottomPx = value }
+    internal var windowSafeLeftPx: Int
+        get() = safeAreaClipState.clippedLeftPx
+        set(value) { safeAreaClipState.clippedLeftPx = value }
     internal var savedWindowChrome: SavedWindowChromeState? = null
     internal var lastSyncedWindowChromeBg: Int = 0
     internal var lastSyncedPageBg: Int = 0

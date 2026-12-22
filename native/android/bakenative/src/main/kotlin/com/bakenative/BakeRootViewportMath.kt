@@ -7,6 +7,130 @@ import kotlin.math.roundToInt
 internal const val MEASURE_MODE_UNSPECIFIED: Int = 0
 internal const val MEASURE_MODE_EXACTLY: Int = 1
 internal const val MEASURE_MODE_AT_MOST: Int = 2
+internal const val DEFERRED_LOAD_WARNING_DELAY_MS: Long = 2_000L
+
+internal fun buildDeferredLoadLabel(source: String?, screen: String?): String {
+    val cleanSource = source?.trim().orEmpty().ifEmpty { "bundle" }
+    val cleanScreen = screen?.trim().orEmpty()
+    return if (cleanScreen.isEmpty()) cleanSource else "$cleanSource (screen=$cleanScreen)"
+}
+
+internal fun shouldScheduleDeferredLoadWarning(
+    isDebugBuild: Boolean,
+    hasPendingDeferredLoad: Boolean,
+    widthPx: Int,
+    heightPx: Int,
+    fitsContent: Boolean,
+): Boolean = isDebugBuild && hasPendingDeferredLoad && !hasUsableLayoutSize(widthPx, heightPx, fitsContent)
+
+internal fun formatDeferredLoadWarning(
+    targetLabel: String,
+    widthPx: Int,
+    heightPx: Int,
+    fitsContent: Boolean,
+): String {
+    val label = targetLabel.trim().ifEmpty { "BakeNativeRootView" }
+    val requirement = if (fitsContent) "width > 0" else "width > 0 and height > 0"
+    return "BakeNativeRootView ($label) is still waiting for a usable layout size " +
+        "(${widthPx}x${heightPx}px; requires $requirement) after ${DEFERRED_LOAD_WARNING_DELAY_MS}ms. " +
+        "Bundle load remains deferred; check that the view is visible and given non-zero layout bounds."
+}
+
+/**
+ * Pure, zero-allocation state for clipping raw window system-bar insets to a root view's window
+ * bounds across layout passes and ancestor scroll notifications, with an explicit re-entrancy guard.
+ */
+internal class BakeSafeAreaClipState {
+    val windowLocationScratch = IntArray(2)
+    val clippedSafeAreaScratch = IntArray(4)
+    var hasWindowInsets: Boolean = false
+    var updatingSafeAreaFromScroll: Boolean = false
+    var rawTopPx: Int = 0
+    var rawRightPx: Int = 0
+    var rawBottomPx: Int = 0
+    var rawLeftPx: Int = 0
+    var clippedTopPx: Int = 0
+    var clippedRightPx: Int = 0
+    var clippedBottomPx: Int = 0
+    var clippedLeftPx: Int = 0
+
+    fun setRawInsets(topPx: Int, rightPx: Int, bottomPx: Int, leftPx: Int) {
+        rawTopPx = topPx
+        rawRightPx = rightPx
+        rawBottomPx = bottomPx
+        rawLeftPx = leftPx
+        hasWindowInsets = true
+    }
+
+    fun reset() {
+        hasWindowInsets = false
+        updatingSafeAreaFromScroll = false
+    }
+
+    fun recomputeClipped(
+        posX: Int,
+        posY: Int,
+        viewWidth: Int,
+        viewHeight: Int,
+        rootWidth: Int,
+        rootHeight: Int,
+    ): Boolean {
+        val clipped = clippedSafeAreaScratch
+        if (viewWidth > 0 && viewHeight > 0 && rootWidth > 0 && rootHeight > 0) {
+            clipSafeAreaInsetsPx(
+                rawTopPx, rawRightPx, rawBottomPx, rawLeftPx,
+                posX, posY, viewWidth, viewHeight, rootWidth, rootHeight, clipped,
+            )
+        } else {
+            clipped[0] = rawTopPx
+            clipped[1] = rawRightPx
+            clipped[2] = rawBottomPx
+            clipped[3] = rawLeftPx
+        }
+        val changed = clipped[0] != clippedTopPx ||
+            clipped[1] != clippedRightPx ||
+            clipped[2] != clippedBottomPx ||
+            clipped[3] != clippedLeftPx
+        if (changed) {
+            clippedTopPx = clipped[0]
+            clippedRightPx = clipped[1]
+            clippedBottomPx = clipped[2]
+            clippedLeftPx = clipped[3]
+        }
+        return changed
+    }
+
+    inline fun onAncestorScroll(
+        fitsContent: Boolean,
+        viewWidth: Int,
+        viewHeight: Int,
+        rootWidth: Int,
+        rootHeight: Int,
+        readLocationInWindow: (IntArray) -> Unit,
+        onSafeAreaChanged: () -> Unit,
+    ): Boolean {
+        if (updatingSafeAreaFromScroll || !hasWindowInsets || fitsContent || viewWidth <= 0 || viewHeight <= 0) {
+            return false
+        }
+        updatingSafeAreaFromScroll = true
+        try {
+            val pos = windowLocationScratch
+            if (rootWidth > 0 && rootHeight > 0) {
+                readLocationInWindow(pos)
+            } else {
+                pos[0] = 0
+                pos[1] = 0
+            }
+            if (!recomputeClipped(pos[0], pos[1], viewWidth, viewHeight, rootWidth, rootHeight)) {
+                return false
+            }
+            onSafeAreaChanged()
+            return true
+        } finally {
+            updatingSafeAreaFromScroll = false
+        }
+    }
+}
 
 internal fun computeEffectiveSafeInsetsPx(
     fitsContent: Boolean,

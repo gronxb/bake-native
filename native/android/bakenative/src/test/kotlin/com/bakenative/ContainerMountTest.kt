@@ -3,10 +3,13 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.graphics.Insets
+import android.os.Looper
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +17,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -217,5 +221,122 @@ class ContainerMountTest {
         assertEquals(null, root.pendingDeferredLoad)
         assertEquals(210f to 130f, root.viewportDpForTest)
         root.destroy()
+    }
+
+    @Test
+    fun reEntrantOnAncestorScrollChangedIsIgnored() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get())
+        container.addView(root, FrameLayout.LayoutParams(420, 96))
+        val insets = WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96))
+            .build()
+        window.layout(0, 0, 420, 900)
+        root.dispatchApplyWindowInsets(insets)
+        layout(420, 96, top = 160)
+        assertEquals(0, root.pageScrollView.top)
+
+        // Simulate a nested scroll callback firing while a scroll-triggered safe-area update is in flight.
+        container.offsetTopAndBottom(-140)
+        root.updatingSafeAreaFromScroll = true
+        root.onAncestorScrollChanged()
+        assertEquals(0, root.pageScrollView.top)
+
+        // Once the guard clears, the next scroll notification applies the overlap.
+        root.updatingSafeAreaFromScroll = false
+        root.onAncestorScrollChanged()
+        assertEquals(28, root.pageScrollView.top)
+
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun deferredLoadSchedulesDevOnlyTwoSecondWarningAndCancelsOnLayoutOrDetach() {
+        val mainLooper = shadowOf(Looper.getMainLooper())
+
+        // 1. Debug build logs once at 2s when the root remains 0x0.
+        val stuckRoot = newRoot().apply {
+            bundleAssetPrefix = "cards/chat"
+            devState.isDebugBuildForTest = true
+        }
+        val warnings = mutableListOf<String>()
+        stuckRoot.devState.onDeferredLoadWarningForTest = { warnings.add(it) }
+        stuckRoot.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertTrue(stuckRoot.devState.deferredLoadWarningRunnable != null)
+        mainLooper.idleFor(1_999, TimeUnit.MILLISECONDS)
+        assertTrue(warnings.isEmpty())
+        mainLooper.idleFor(1, TimeUnit.MILLISECONDS)
+        assertEquals(1, warnings.size)
+        assertTrue(warnings[0].contains("cards/chat"))
+        assertTrue(warnings[0].contains("0x0px"))
+        mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
+        assertEquals(1, warnings.size)
+        stuckRoot.destroy()
+
+        // 2. Release build emits nothing and schedules no timer.
+        val releaseRoot = newRoot().apply {
+            bundleAssetPrefix = "cards/chat"
+            devState.isDebugBuildForTest = false
+        }
+        val releaseWarnings = mutableListOf<String>()
+        releaseRoot.devState.onDeferredLoadWarningForTest = { releaseWarnings.add(it) }
+        releaseRoot.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertNull(releaseRoot.devState.deferredLoadWarningRunnable)
+        mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
+        assertTrue(releaseWarnings.isEmpty())
+        releaseRoot.destroy()
+
+        // 3. Usable layout before 2s cancels the warning timer immediately.
+        val laidOutRoot = newRoot().apply {
+            bundleAssetPrefix = "cards/feed"
+            devState.isDebugBuildForTest = true
+        }
+        val layoutWarnings = mutableListOf<String>()
+        laidOutRoot.devState.onDeferredLoadWarningForTest = { layoutWarnings.add(it) }
+        container.addView(laidOutRoot, FrameLayout.LayoutParams(420, 260))
+        laidOutRoot.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertTrue(laidOutRoot.devState.deferredLoadWarningRunnable != null)
+        layout(420, 260)
+        assertNull(laidOutRoot.devState.deferredLoadWarningRunnable)
+        mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
+        assertTrue(layoutWarnings.isEmpty())
+        container.removeView(laidOutRoot)
+        laidOutRoot.destroy()
+
+        // 4. Window detach before 2s cancels the warning timer immediately.
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val hostContainer = FrameLayout(activity.get())
+        activity.get().setContentView(hostContainer)
+        val detachedRoot = newRoot(activity.get()).apply {
+            bundleAssetPrefix = "cards/detail"
+            devState.isDebugBuildForTest = true
+        }
+        val detachWarnings = mutableListOf<String>()
+        detachedRoot.devState.onDeferredLoadWarningForTest = { detachWarnings.add(it) }
+        hostContainer.addView(detachedRoot, FrameLayout.LayoutParams(0, 0))
+        detachedRoot.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertTrue(detachedRoot.devState.deferredLoadWarningRunnable != null)
+        hostContainer.removeView(detachedRoot)
+        assertNull(detachedRoot.devState.deferredLoadWarningRunnable)
+        mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
+        assertTrue(detachWarnings.isEmpty())
+        activity.pause().stop().destroy()
+
+        // 5. Direct destroy() on an unattached root before 2s cancels the warning timer.
+        val destroyedRoot = newRoot().apply {
+            bundleAssetPrefix = "cards/unattached"
+            devState.isDebugBuildForTest = true
+        }
+        val destroyWarnings = mutableListOf<String>()
+        destroyedRoot.devState.onDeferredLoadWarningForTest = { destroyWarnings.add(it) }
+        destroyedRoot.loadBundle(null, ByteArray(0), 0f, 0f)
+        assertTrue(destroyedRoot.devState.deferredLoadWarningRunnable != null)
+        destroyedRoot.destroy()
+        assertNull(destroyedRoot.devState.deferredLoadWarningRunnable)
+        mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
+        assertTrue(destroyWarnings.isEmpty())
     }
 }

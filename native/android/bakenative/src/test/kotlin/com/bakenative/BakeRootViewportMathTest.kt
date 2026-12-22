@@ -432,4 +432,90 @@ class BakeRootViewportMathTest {
         assertTrue(hasUsableInitialSizeDp(320f, 0f, fitsContent = true))
         assertTrue(hasUsableInitialSizeDp(320f, 200f, fitsContent = false))
     }
+
+    @Test
+    fun safeAreaClipStatePreventsReEntrancyDuringScrollUpdates() {
+        val state = BakeSafeAreaClipState()
+        state.setRawInsets(topPx = 80, rightPx = 0, bottomPx = 60, leftPx = 0)
+        state.recomputeClipped(0, 200, 1080, 400, 1080, 2400)
+        assertEquals(0, state.clippedTopPx)
+
+        var callbacks = 0
+        var reentrantReturned = true
+        var reentrantReadCalled = false
+        val changed = state.onAncestorScroll(
+            fitsContent = false,
+            viewWidth = 1080,
+            viewHeight = 400,
+            rootWidth = 1080,
+            rootHeight = 2400,
+            readLocationInWindow = { out ->
+                out[0] = 0
+                out[1] = 20
+            },
+            onSafeAreaChanged = {
+                callbacks++
+                assertTrue(state.updatingSafeAreaFromScroll)
+                reentrantReturned = state.onAncestorScroll(
+                    fitsContent = false,
+                    viewWidth = 1080,
+                    viewHeight = 400,
+                    rootWidth = 1080,
+                    rootHeight = 2400,
+                    readLocationInWindow = { out ->
+                        reentrantReadCalled = true
+                        out[0] = 0
+                        out[1] = 0
+                    },
+                    onSafeAreaChanged = { callbacks++ },
+                )
+            },
+        )
+        assertTrue(changed)
+        assertEquals(1, callbacks)
+        assertEquals(60, state.clippedTopPx)
+        assertFalse(reentrantReturned)
+        assertFalse(reentrantReadCalled)
+        assertFalse(state.updatingSafeAreaFromScroll)
+
+        // Guard resets cleanly even if the callback throws.
+        try {
+            state.onAncestorScroll(
+                fitsContent = false,
+                viewWidth = 1080,
+                viewHeight = 400,
+                rootWidth = 1080,
+                rootHeight = 2400,
+                readLocationInWindow = { out ->
+                    out[0] = 0
+                    out[1] = 0
+                },
+                onSafeAreaChanged = { throw IllegalStateException("boom") },
+            )
+        } catch (_: IllegalStateException) {
+            // expected
+        }
+        assertFalse(state.updatingSafeAreaFromScroll)
+        assertEquals(80, state.clippedTopPx)
+    }
+
+    @Test
+    fun deferredLoadWarningHelpersGateOnDebugBuildAndFormatActionableMessage() {
+        assertEquals(2_000L, DEFERRED_LOAD_WARNING_DELAY_MS)
+        assertEquals("chat", buildDeferredLoadLabel("chat", null))
+        assertEquals("chat (screen=inbox)", buildDeferredLoadLabel("chat", "inbox"))
+        assertEquals("bundle", buildDeferredLoadLabel("   ", ""))
+
+        assertFalse(shouldScheduleDeferredLoadWarning(isDebugBuild = false, hasPendingDeferredLoad = true, widthPx = 0, heightPx = 0, fitsContent = false))
+        assertFalse(shouldScheduleDeferredLoadWarning(isDebugBuild = true, hasPendingDeferredLoad = false, widthPx = 0, heightPx = 0, fitsContent = false))
+        assertFalse(shouldScheduleDeferredLoadWarning(isDebugBuild = true, hasPendingDeferredLoad = true, widthPx = 320, heightPx = 200, fitsContent = false))
+        assertFalse(shouldScheduleDeferredLoadWarning(isDebugBuild = true, hasPendingDeferredLoad = true, widthPx = 320, heightPx = 0, fitsContent = true))
+        assertTrue(shouldScheduleDeferredLoadWarning(isDebugBuild = true, hasPendingDeferredLoad = true, widthPx = 0, heightPx = 0, fitsContent = false))
+        assertTrue(shouldScheduleDeferredLoadWarning(isDebugBuild = true, hasPendingDeferredLoad = true, widthPx = 320, heightPx = 0, fitsContent = false))
+
+        val msg = formatDeferredLoadWarning("cards/chat", 0, 0, fitsContent = false)
+        assertTrue(msg.contains("cards/chat"))
+        assertTrue(msg.contains("0x0px"))
+        assertTrue(msg.contains("2000ms"))
+    }
 }

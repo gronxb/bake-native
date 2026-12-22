@@ -452,4 +452,66 @@ class BatchAllocationTest {
         assertEquals(null, activeScratch[1].view)
         assertEquals(0, retainedScratch.size)
     }
+
+    @Test
+    fun innerScrollWithUnchangedRootLocationAllocatesZeroBytes() {
+        val state = com.bakenative.BakeSafeAreaClipState()
+        state.setRawInsets(topPx = 80, rightPx = 0, bottomPx = 60, leftPx = 0)
+        state.recomputeClipped(
+            posX = 40,
+            posY = 240,
+            viewWidth = 1000,
+            viewHeight = 400,
+            rootWidth = 1080,
+            rootHeight = 2400,
+        )
+        var locationReads = 0
+        var layoutPasses = 0
+        var jniCalls = 0
+        repeat(100_000) {
+            state.onAncestorScroll(
+                fitsContent = false,
+                viewWidth = 1000,
+                viewHeight = 400,
+                rootWidth = 1080,
+                rootHeight = 2400,
+                readLocationInWindow = { out ->
+                    locationReads++
+                    out[0] = 40
+                    out[1] = 240
+                },
+                onSafeAreaChanged = {
+                    layoutPasses++
+                    jniCalls++
+                },
+            )
+        }
+        locationReads = 0
+        layoutPasses = 0
+        jniCalls = 0
+        val start = bean.currentThreadAllocatedBytes
+        repeat(1_000) {
+            state.onAncestorScroll(
+                fitsContent = false,
+                viewWidth = 1000,
+                viewHeight = 400,
+                rootWidth = 1080,
+                rootHeight = 2400,
+                readLocationInWindow = { out ->
+                    locationReads++
+                    out[0] = 40
+                    out[1] = 240
+                },
+                onSafeAreaChanged = {
+                    layoutPasses++
+                    jniCalls++
+                },
+            )
+        }
+        val bytes = bean.currentThreadAllocatedBytes - start
+        assertEquals(1_000, locationReads)
+        assertEquals(0, layoutPasses)
+        assertEquals(0, jniCalls)
+        assertEquals(0L, bytes)
+    }
 }
