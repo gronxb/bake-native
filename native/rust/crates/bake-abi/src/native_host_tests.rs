@@ -158,7 +158,7 @@ fn public_snapshot_handles_drive_gpu_and_recycler_callbacks() {
     }
     unsafe extern "C" fn bind(_: *mut c_void, _: *mut c_void, id: bake_host::NodeId, mask: u32) {
         let mut ids = IDS.get();
-        ids[(mask & 1) as usize] = id.0 as u64;
+        ids[(mask & 1) as usize] = id.bits();
         IDS.set(ids);
     }
     let mut mock = MockHostConfig::new();

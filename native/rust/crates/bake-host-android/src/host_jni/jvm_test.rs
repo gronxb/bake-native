@@ -185,7 +185,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
                     view,
                     node_id,
                     mask: HANDLER_PRESS,
-                } => Some((view.0, node_id.0 as u64)),
+                } => Some((view.0, node_id.bits())),
                 _ => None,
             })
             .expect("bound handler");
