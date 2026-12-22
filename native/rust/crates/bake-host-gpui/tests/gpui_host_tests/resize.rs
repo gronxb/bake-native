@@ -75,6 +75,7 @@ fn gpui_resize_applies_an_uncommitted_mutation_in_the_first_scene() {
     assert_eq!(unsafe { (*child).applied.frame.unwrap().w }, 96.0);
 }
 
+// Guard against paying for a second commit when resize does not dirty the tree.
 #[test]
 fn gpui_resize_commits_once_without_a_mutating_handler() {
     for handler in ["__bn.commit();", r#"globalThis.__bnHostEvent = function() { __bn.rect(__bn.root()); };"#] {
