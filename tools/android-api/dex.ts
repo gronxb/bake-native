@@ -2,13 +2,23 @@
 // Lint reads the source; R8 then moves code between classes. This reads what R8 wrote: the text of the
 // SDK's dexdump, with the SDK's api-versions.xml and the names in R8's mapping.txt.
 
-/** `type` is a type an instruction loads; `member` a called method, a read field, or a type in its signature. */
+/**
+ * `cast` is a check-cast or instance-of, `type` a new instance or a class literal: these load the class.
+ * `member` is a called method, a read field, or a type in its signature.
+ */
 export type Use = 'cast' | 'type' | 'member' | 'signature' | 'field' | 'supertype' | 'catch';
-export type NewerApi = { owner: string; method: string; use: Use; api: string; since: number };
+/** `at` is the method in the dex: `<class>.<name><descriptor>`, or '' outside methods. */
+export type NewerApi = { owner: string; method: string; at: string; use: Use; api: string; since: number };
 
 /** What a class consists of: R8's classes for newer calls hold nothing but static methods. */
 export type Shape = { fields: number; instanceMethods: number };
-export type DexReport = { found: NewerApi[]; shapes: Map<string, Shape>; isOurs(owner: string): boolean };
+export type DexReport = {
+  found: NewerApi[];
+  shapes: Map<string, Shape>;
+  /** The classes that call a method, by `at`. */
+  callers: Map<string, Set<string>>;
+  isOurs(owner: string): boolean;
+};
 
 type ApiClass = { since: number; supers: string[]; members: Map<string, number> };
 export type ApiLevels = Map<string, ApiClass>;
@@ -90,16 +100,19 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
   const shapes = new Map<string, Shape>();
   let shape: Shape = { fields: 0, instanceMethods: 0 };
   const found = new Map<string, NewerApi>();
-  const members: { owner: string; method: string; type: string; member: string }[] = [];
+  const members: { owner: string; method: string; at: string; type: string; member: string }[] = [];
   let owner = '';
   let section = '';
   let method = '';
+  let at = '';
   let instructions = 0;
+  const callers = new Map<string, Set<string>>();
 
   const add = (use: Use, api: string, since: number) => {
     const entry = {
       owner: names.classOf(dotted(owner)),
       method: method && names.methodOf(dotted(owner), method),
+      at,
       use,
       api,
       since,
@@ -123,9 +136,12 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
       if (member) {
         const [, type, name, descriptor] = member;
         types('member', descriptor);
+        const target = `${type}.${name}${descriptor}`;
+        (callers.get(target) ?? callers.set(target, new Set()).get(target)!).add(names.classOf(dotted(owner)));
         members.push({
           owner,
           method,
+          at,
           type,
           member: descriptor.startsWith('(') ? name + descriptor.replace(/\).*$/, ')') : name,
         });
@@ -145,7 +161,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
         supers.set(owner, []);
         shape = { fields: 0, instanceMethods: 0 };
         shapes.set(names.classOf(dotted(owner)), shape);
-        section = method = '';
+        section = method = at = '';
       } else if (key === 'Superclass' || (section === 'Interfaces' && key.startsWith('#'))) {
         supers.get(owner)!.push(text.slice(1, -1));
         types('supertype', text);
@@ -153,6 +169,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
         method = section.endsWith('methods') ? text : '';
       } else if (key === 'type') {
         const isMethod = section.endsWith('methods');
+        at = isMethod ? `${owner}.${method}${text}` : '';
         types(isMethod ? 'signature' : 'field', text);
         if (isMethod) declared.add(`${owner} ${method}${text.replace(/\).*$/, ')')}`);
       } else if (key === 'access') {
@@ -164,7 +181,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
     const heading = /^ {2}(Interfaces|(?:Static|Instance) fields|(?:Direct|Virtual) methods) +-$/.exec(line);
     if (heading) {
       section = heading[1];
-      method = '';
+      method = at = '';
       continue;
     }
     const handler = /^ +(L[\w$/-]+;) -> 0x[0-9a-f]+$/.exec(line);
@@ -188,32 +205,45 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
   for (const call of members) {
     const hit = sinceOf(call.type, call.member);
     if (!hit || hit.since <= minSdk) continue;
-    ({ owner, method } = call);
+    ({ owner, method, at } = call);
     add('member', hit.api, hit.since);
   }
   const isOurs = (name: string) => [...names.sourcesOf(name)].some((source) => source.startsWith('com.bakenative.'));
-  return { found: [...found.values()], shapes, isOurs };
+  return { found: [...found.values()], shapes, callers, isOurs };
 }
 
 /** The package that may name newer APIs, by the level at the end of each class name. */
 const GUARDED = /^com\.bakenative\.newer\.[A-Za-z]+(\d\d)(?:\$[A-Za-z]\w*)*$/;
 const OUTLINE = /\$\$ExternalSyntheticApiModelOutline\d+$/;
 
+const isGuarded = (owner: string, since: number) => Math.floor(since) <= Number(GUARDED.exec(owner)?.[1] ?? 0);
+
 /**
  * Why a class may name a newer API, or null when it may not. A class made from a lambda never may: R8
  * merges it with others, and then it casts a captured value before any version check.
  */
 export function allowedBecause(
-  { owner, use, api, since }: NewerApi,
-  shape: Shape | undefined,
+  { owner, at, use, api, since }: NewerApi,
+  { shapes, callers, isOurs }: DexReport,
   hiddenOnAndroid9: ReadonlySet<string>,
 ): string | null {
-  const guarded = GUARDED.exec(owner);
-  if (guarded && Math.floor(since) <= Number(guarded[1])) return 'guarded package';
-  // R8 moves a call to a newer method into a static method of such a class and calls that one in its
-  // place, so it still runs only behind the version check. Without fields and instances, loading the
-  // class on an older version runs nothing in it.
-  if (OUTLINE.test(owner) && shape && !shape.fields && !shape.instanceMethods) return 'outline made by R8';
+  if (isGuarded(owner, since)) return 'guarded package';
+  const shape = shapes.get(owner);
+  if (OUTLINE.test(owner) && shape && !shape.fields && !shape.instanceMethods) {
+    // R8 moves a call to a newer method into a static method of such a class and calls that one in its
+    // place, so it still runs only behind the version check. Without fields and instances, loading the
+    // class on an older version runs nothing in it.
+    if (use === 'member' || use === 'signature') return 'call moved by R8';
+    // A cast or a new instance fails even for null, and R8 could have put it in front of the check.
+    if (use === 'cast' || use === 'type') {
+      const from = [...(callers.get(at) ?? [])];
+      const ours = from.filter(isOurs);
+      if (ours.length)
+        return ours.every((caller) => isGuarded(caller, since)) ? 'moved by R8 from the guarded package' : null;
+      return from.length ? 'moved by R8 from another library' : null;
+    }
+    return null;
+  }
   if (use === 'member' && hiddenOnAndroid9.has(api.replace(/\(.*$/, ''))) return 'hidden method of Android 9';
   return null;
 }
