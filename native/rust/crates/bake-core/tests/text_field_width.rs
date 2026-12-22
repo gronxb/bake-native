@@ -337,28 +337,40 @@ fn cols_changes_no_width() {
     }
 }
 
-/// CSS Flexbox 4.5: only an automatic minimum width needs the content's width.
+/// Taffy's last run over a leaf (`RunMode::PerformLayout` in `compute/leaf.rs`) measures it without
+/// its known size, for the scrollable overflow. So a field whose own width is settled computes its
+/// default width too: once.
 #[test]
-fn a_field_whose_width_the_layout_knows_computes_no_default_width() {
+fn a_field_with_a_settled_width_computes_its_default_width_once() {
     unsafe {
         let mut doc = document(
-            ".row { flex-direction: row; width: 300px } .f { font-size: 15px; padding: 0; border: 0 }
+            ".row { flex-direction: row; width: 300px } .narrow { width: 250px }
+             .f { font-size: 15px; padding: 0; border: 0 } .pad { padding: 5px }
              .fixed { width: 200px } .grow { flex: 1 } .min { min-width: 0 }",
         );
         let root = doc.root;
         let col = add(&mut doc, root, Tag::View, "");
         let row = add(&mut doc, col, Tag::View, "row");
-        let fields = [
-            (add(&mut doc, col, Tag::TextInput, "f fixed"), 200.0),
-            (add(&mut doc, row, Tag::TextInput, "f fixed min"), 200.0),
-            (add(&mut doc, row, Tag::TextInput, "f grow min"), 100.0),
-        ];
+        let fields = [(col, "f fixed", 200.0), (row, "f fixed min", 200.0), (row, "f grow min", 100.0)]
+            .map(|(parent, class, want)| (add(&mut doc, parent, Tag::TextInput, class), class, want));
         doc.commit(390.0, 844.0);
-        for (field, want) in fields {
-            assert_eq!(width(field), want);
+        for (field, class, want) in fields {
+            assert_eq!(width(field), want, "{class}");
+        }
+        assert_eq!((doc.default_width_runs(), ASKED.get()), (3, 1), "one width per field, one font");
+
+        for (field, _, _) in fields {
             doc.set_attr(field, "value", Some("hello"));
         }
         doc.commit(390.0, 844.0);
-        assert_eq!((doc.default_width_runs(), ASKED.get()), (0, 0));
+        assert_eq!((doc.default_width_runs(), ASKED.get()), (3, 1), "a new value");
+        for (field, class, _) in fields {
+            doc.set_class_list(field, &format!("{class} pad"));
+        }
+        doc.commit(390.0, 844.0);
+        assert_eq!((doc.default_width_runs(), ASKED.get()), (3, 1), "new padding");
+        doc.set_class_list(row, "row narrow");
+        doc.commit(390.0, 844.0);
+        assert_eq!((doc.default_width_runs(), ASKED.get()), (3, 1), "a new row width");
     }
 }
