@@ -3318,10 +3318,34 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
-  // Invalid values fail closed (not encoded as currentColor)
-  const invalid = encodePropsStyles({ style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color' } });
+  // Non-color CSS strings on color props bypass STYLE_KEY and route to extraCss so bake-css decides validity;
+  // non-string / blank / non-finite color values fail closed immediately in dev and are ignored in prod.
+  const unparsedStrMeta = { mayHaveExtra: false, checked: true };
+  const unparsedStr = encodePropsStyles(
+    { style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color', opacity: 0.5 } },
+    unparsedStrMeta,
+  );
+  assert.equal(unparsedStr.has(STYLE_KEY.backgroundColor), false);
+  assert.equal(unparsedStr.has(STYLE_KEY.borderColor), false);
+  assert.deepEqual(unparsedStr.get(STYLE_KEY.opacity), { value: 0.5, unit: UNIT_POINT });
+  assert.equal(unparsedStrMeta.mayHaveExtra, true);
+  assert.equal(
+    encodeExtraInlineCss({ backgroundColor: 'currentColor2', borderColor: 'not-a-color', opacity: 0.5 }),
+    'background-color:currentColor2;border-color:not-a-color;',
+  );
+
+  assert.throws(
+    () => encodePropsStyles({ style: { backgroundColor: Number.NaN } }, { checked: true }),
+    /backgroundColor/,
+  );
+  assert.throws(() => encodePropsStyles({ style: { borderColor: '' } }, { checked: true }), /borderColor/);
+  const invalid = encodePropsStyles(
+    { style: { backgroundColor: Number.NaN, borderColor: '', opacity: 0.5 } },
+    { checked: false },
+  );
   assert.equal(invalid.has(STYLE_KEY.backgroundColor), false);
   assert.equal(invalid.has(STYLE_KEY.borderColor), false);
+  assert.deepEqual(invalid.get(STYLE_KEY.opacity), { value: 0.5, unit: UNIT_POINT });
 });
 
 test('signal-driver updates inline backgroundColor between concrete color and currentColor', () => {
@@ -3392,8 +3416,13 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
     assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 
-  for (const bad of [-1, '-1.5', '-10px', 'auto', '12pt']) {
-    assert.equal(encodePropsStyles({ style: { lineHeight: bad } }).has(STYLE_KEY.lineHeight), false);
+  // Negative numeric lineHeight fails directly in JS; unencoded CSS strings route to extraCss so bake-css validates them
+  assert.throws(() => encodePropsStyles({ style: { lineHeight: -1 } }, { checked: true }), /lineHeight/);
+  assert.equal(encodePropsStyles({ style: { lineHeight: -1 } }, { checked: false }).has(STYLE_KEY.lineHeight), false);
+  for (const raw of ['-1.5', '-10px', 'auto', '12pt']) {
+    const s = { lineHeight: raw };
+    assert.equal(encodePropsStyles({ style: s }, { checked: false }).has(STYLE_KEY.lineHeight), false);
+    assert.equal(encodeExtraInlineCss(s), `line-height:${raw};`);
   }
 });
 

@@ -410,13 +410,25 @@ export declare function resolveSignalTag(
   props?: Record<string, unknown>,
 ): { tag: number; customTypeId: number };
 export declare function resolveTag(type: string): number;
+export declare const BAKE_CSS_SUPPORTED_PROPS: ReadonlySet<string>;
+export declare const ENUM_TABLES: Readonly<Record<string, Readonly<Record<string, number>>>>;
+export declare const UNENCODABLE_SCHEMA_KEYS: ReadonlySet<string>;
+export declare function isInlineStyleChecked(): boolean;
+export interface InlineStyleDiagnostic {
+  id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
+  key: string;
+  cssProp: string;
+  message: string;
+}
+export declare function validateInlineStyleKey(rawKey: unknown): InlineStyleDiagnostic | null;
+export declare function validateInlineStyleEntry(rawKey: unknown, value: unknown): InlineStyleDiagnostic | null;
 export declare function tryParseColor(input: unknown): number | null;
 export declare function parseColor(input: unknown): number;
 export declare function parseDim(val: unknown): any;
 export declare function flattenStyle(style: unknown, out?: Record<string, unknown>): Record<string, unknown>;
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
 export declare function encodeExtraInlineCss(style: unknown): string;
-export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra: boolean }): any;
+export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
 export declare const TAB_ICONS: Record<string, any>;

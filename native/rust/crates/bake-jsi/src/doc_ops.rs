@@ -370,6 +370,31 @@ pub unsafe extern "C" fn bake_jsi_core_set_attr(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_lint_inline_style(
+    ctx: Ctx,
+    css: *const u8,
+    len: usize,
+    buf: *mut u8,
+    cap: usize,
+) -> usize {
+    let Some(doc) = ctx.cast::<DocCore>().as_ref() else {
+        return 0;
+    };
+    let Some(style_attr) = utf8(css, len) else {
+        return 0;
+    };
+    let Some(err) = doc.lint_inline_style(style_attr) else {
+        return 0;
+    };
+    if !buf.is_null() && cap > 0 {
+        let count = err.len().min(cap - 1);
+        std::ptr::copy_nonoverlapping(err.as_ptr(), buf, count);
+        buf.add(count).write(0);
+    }
+    err.len()
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_set_handlers(ctx: Ctx, node: *mut Node, mask: u32) {
     if let Some(doc) = core_owner(ctx, node) {
         doc.set_handlers(node, mask);

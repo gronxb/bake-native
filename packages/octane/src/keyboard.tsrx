@@ -124,7 +124,7 @@ const BAR = {
   paddingRight: 8,
   backgroundColor: '#f2f2f5',
   borderTopWidth: 1,
-  borderTopStyle: 'solid',
+  borderStyle: 'solid',
   borderTopColor: '#d4d4d8',
 };
 const ARROW = {
