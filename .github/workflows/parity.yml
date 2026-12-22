@@ -14,6 +14,8 @@ name: CI
 #     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
 #   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
 #     and iOS Simulator xcodebuild test
+#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
+#   - ci-gate (ubuntu-latest): one result for all of the above
 on:
   push:
     branches: [main]
@@ -61,8 +63,47 @@ jobs:
           save-if: ${{ env.SAVE_CACHES == 'true' }}
       - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
         run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
-      - name: Verify CI macOS parity job planner
-        run: pnpm exec vitest run tools/ci-parity-plan.test.ts
+      - name: Verify the CI job planner and the CI gate
+        run: pnpm exec vitest run tools/ci-parity-plan.test.ts tools/ci-gate.test.ts
+
+  catalog-bundles:
+    name: Catalog bundles (Linux, ${{ matrix.shard }}/4)
+    needs: plan
+    if: needs.plan.outputs.catalog_bundles == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    outputs:
+      shard_1: ${{ steps.complete.outputs.shard_1 }}
+      shard_2: ${{ steps.complete.outputs.shard_2 }}
+      shard_3: ${{ steps.complete.outputs.shard_3 }}
+      shard_4: ${{ steps.complete.outputs.shard_4 }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Restore cargo cache (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: 'false'
+      - name: Bundle for Android, iOS, macOS and Windows
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: node tools/check-catalog-bundles.ts ${{ matrix.shard }}
+      - id: complete
+        run: echo "shard_${{ matrix.shard }}=true" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android Host & Kotlin API (Linux)
@@ -134,6 +175,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      catalog_bundles: ${{ steps.plan.outputs.catalog_bundles }}
       signal_engine_and_rust: ${{ steps.plan.outputs.signal_engine_and_rust }}
       apple_host: ${{ steps.plan.outputs.apple_host }}
       hermes: ${{ steps.plan.outputs.hermes }}
@@ -356,3 +398,29 @@ jobs:
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+
+  # One result for the whole workflow (`tools/ci-gate.ts`): fails when a job failed or was cancelled,
+  # and accepts a skipped job only when `plan` said this change does not need it.
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - js-and-rules
+      - catalog-bundles
+      - android
+      - web-and-docs
+      - plan
+      - hermes
+      - signal-engine-and-rust
+      - apple-host
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check every job result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci-gate.ts
