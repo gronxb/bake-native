@@ -29,6 +29,8 @@ final class ViewDefinitionTests: XCTestCase {
     registry.register(name: "DarkTab") { UIButton() }
     registry.unregister(name: "NewView")
     XCTAssertTrue(registry.create(typeId: id) is UIButton)
+    XCTAssertTrue(registry.registeredTypeIds.contains(Int(id)))
+    XCTAssertFalse(registry.registeredTypeIds.contains(Int(BakeNativeCustomViewRegistry.typeId(for: "MissingView"))))
   }
 
   func testPayloadUpdatesAndEventsBelongToEachMountedView() throws {

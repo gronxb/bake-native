@@ -88,6 +88,7 @@ mod tests {
         );
         let js = format!(
             r#"
+            if (globalThis.__bnRegisteredViews.join() !== '{}') throw Error('registered views');
             const root = __bn.root();
             const badge = __bn.createCustom({});
             __bn.style(badge, {}, 120, 0);
@@ -102,6 +103,7 @@ mod tests {
             }};
             __bn.commit();
         "#,
+            custom_view_type_id("Badge"),
             custom_view_type_id("Badge"),
             StyleKey::Width as u32,
             StyleKey::Height as u32

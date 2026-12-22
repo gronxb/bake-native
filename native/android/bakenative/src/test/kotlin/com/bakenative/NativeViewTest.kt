@@ -41,6 +41,8 @@ class NativeViewTest {
             registry.register("DarkTab") { TextView(it).apply { text = "updated" } }
             assertThrows(IllegalArgumentException::class.java) { registry.register("NewView") { TextView(it) } }
             registry.unregister("NewView")
+            assertTrue(registry.registeredTypeIds().containsAll(listOf(id, registry.typeIdFor("WebView"))))
+            assertFalse(registry.registeredTypeIds().contains(registry.typeIdFor("MissingView")))
             assertEquals("updated", (registry.create(id, RuntimeEnvironment.getApplication()) as TextView).text)
         } finally {
             registry.unregister("DarkTab")

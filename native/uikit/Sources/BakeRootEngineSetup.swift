@@ -404,6 +404,13 @@ extension BakeNativeRootView {
       bake_jsi_set_global(rt, namePtr, rawModNames)
     }
 
+    // Core refuses or logs a named view that is not in this list (views.js).
+    let rawViews = BakeJsiValueCodec.toRaw(BakeNativeCustomViewRegistry.shared.registeredTypeIds)
+    defer { bake_jsi_value_free(rawViews) }
+    "__bnRegisteredViews".withCString { namePtr in
+      bake_jsi_set_global(rt, namePtr, rawViews)
+    }
+
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in

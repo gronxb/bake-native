@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -139,7 +140,12 @@ class BakeTransformMathTest {
         assertTrue(custom in 1000..60999)
         assertNotEquals(cam, web)
         assertNotEquals(cam, custom)
-        // FNV-1a 32-bit of empty string is 0x811c9dc5 = 2166136261 -> 1000 + (2166136261 % 60000) = 17261
-        assertEquals(17261, BakeTransformMath.customViewTypeId(""))
+        // Unit tests run in the module's directory, native/android/bakenative.
+        val rows = File("../../../tests/fixtures/custom-view-type-ids.tsv").readLines()
+        assertTrue(rows.size > 10)
+        for (row in rows) {
+            val (id, name) = row.split('\t')
+            assertEquals(name, id.toInt(), BakeTransformMath.customViewTypeId(name))
+        }
     }
 }

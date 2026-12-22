@@ -144,3 +144,28 @@ test('createHostConfig priority, text content, creation, mutation, clearContaine
   hc.detachDeletedInstance(view);
   assert.equal(state.getMeta(view).styleMap, null);
 });
+
+test('React creates no node for a view the host did not register', (t) => {
+  const g = globalThis as Record<string, unknown>;
+  g.__bnRegisteredViews = [1234];
+  t.onTestFinished(() => void delete g.__bnRegisteredViews);
+  const state = createRendererState();
+  const bn = createMockBn();
+  const getBn = () => bn;
+  const scheduleHydrationCommit = () => {};
+  const hc = createHostConfig({
+    state,
+    domContext: { state, getBn, scheduleHydrationCommit },
+    getBn,
+    getPriority: () => NoEventPriority,
+    setPriority: () => {},
+    flushLayoutListeners: () => {},
+    scheduleHydrationCommit,
+  });
+  hc.createInstance('bake-custom', { customTypeId: 1234 });
+  assert.throws(() => hc.createInstance('bake-custom', { customTypeId: 1235 }), /1235 is not registered on this host/);
+  assert.deepEqual(
+    bn.log.filter(([op]) => op === 'createCustom').map(([, type]) => type),
+    [1234],
+  );
+});

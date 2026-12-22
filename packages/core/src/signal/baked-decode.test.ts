@@ -8,6 +8,7 @@ import {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
+  BAKED_VERSION,
   BakedDecodeError,
   HANDLER_PRESS,
   HANDLER_SCROLL,
@@ -138,10 +139,13 @@ test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', ()
     mutate((_, dv) => dv.setUint32(0, 0xdeadbeef, true)),
     BAKED_ERROR.BadMagic.variant,
   );
-  expectVariant(
-    mutate((_, dv) => dv.setUint16(4, 99, true)),
-    BAKED_ERROR.BadVersion.variant,
-  );
+  // A newer bundle on this host, and an older one.
+  for (const version of [99, BAKED_VERSION - 1]) {
+    expectVariant(
+      mutate((_, dv) => dv.setUint16(4, version, true)),
+      BAKED_ERROR.BadVersion.variant,
+    );
+  }
   expectVariant(
     mutate((_, dv) => dv.setUint16(12, 99, true)),
     BAKED_ERROR.BadStyleSchema.variant,

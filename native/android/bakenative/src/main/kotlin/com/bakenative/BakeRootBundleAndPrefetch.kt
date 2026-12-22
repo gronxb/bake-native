@@ -317,6 +317,8 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
     }
     val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
     jniSetGlobal(handle, "__bnAllowedModules", knownModules)
+    // Core refuses or logs a named view that is not in this list (views.js).
+    jniSetGlobal(handle, "__bnRegisteredViews", BakeNativeCustomViewRegistry.registeredTypeIds())
     jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
     if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
 }
