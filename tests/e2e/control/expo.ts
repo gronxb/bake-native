@@ -12,6 +12,7 @@ import { existsSync } from 'node:fs';
 import type { MobilePlatform } from '../support/platform.ts';
 import { BUNDLE_ID, hostApp } from './app.ts';
 import type { ControlLayer, Env, MobileControl } from './types.ts';
+import { prepareWindowsHost } from './windows-host.ts';
 
 export interface ExpoPlan {
   /** Options of `expoSimulators()`. */
@@ -47,7 +48,7 @@ export function expoControl(env: Env = process.env): ControlLayer {
     name: 'expo',
     ios: control('ios', env),
     android: control('android', env),
-    // Expo runs the daemon and owns the devices: nothing to protect on this machine.
-    prepareRun() {},
+    // Expo runs the mobile daemon and owns mobile devices; only a Windows desktop run uses this PC.
+    prepareRun: (argv = process.argv) => prepareWindowsHost(env, argv).then(() => {}),
   };
 }

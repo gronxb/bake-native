@@ -1,7 +1,9 @@
 import type { E2EConfig } from 'e2e';
 import { windowsEngine } from '@bake-native/testing/windows-engine';
 import { windowsHostExe } from './control/desktop.ts';
+import { prepareWindowsHost } from './control/windows-host.ts';
 import { onRunExit } from './ios-target.ts';
+import { targetSelected } from './mobile-run.ts';
 
 // A measurement pipeline, not E2E (E2E is `pnpm e2e:windows`, e2e.config.ts).
 // The Windows legs of parity5 and of the accessibility trees, on the Windows engine
@@ -22,6 +24,9 @@ import { onRunExit } from './ios-target.ts';
 // E2E_WINDOWS_HOST_DIR names another build of the desktop host, as for `pnpm e2e:windows`.
 // PARITY5_ONLY=app-starter selects parity5 cells; the summary (parity5/report.ts) is written
 // when the run ends.
+await prepareWindowsHost(process.env, process.argv, {
+  selected: targetSelected('windows-parity5', process.argv) || targetSelected('windows-a11y', process.argv),
+});
 onRunExit('parity5/report.ts');
 export default {
   tests: ['parity5/windows.e2e.ts', 'a11y/windows.e2e.ts'],

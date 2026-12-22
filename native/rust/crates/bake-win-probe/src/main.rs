@@ -76,6 +76,7 @@
 mod geometry;
 mod messages;
 mod protocol;
+mod uia_retry;
 #[cfg(windows)]
 mod win;
 

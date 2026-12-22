@@ -12,6 +12,7 @@ use windows::core::BSTR;
 use super::window;
 use crate::geometry::to_dips;
 use crate::protocol::{Failure, Reply, Request};
+use crate::uia_retry::{MAX_UIA_TREE_ATTEMPTS, WalkError, walk_uia_tree_with_retry};
 
 /// What `uia-tree` reads of every node, fetched with the tree in one call to the window.
 const CACHED: &[UIA_PROPERTY_ID] = &[
@@ -169,8 +170,19 @@ impl Uia {
     /// `uia-tree`: the window's element and everything under it.
     pub fn tree(&self, request: &Request) -> Reply {
         let hwnd = window::of(request)?;
-        let root = unsafe { self.client.ElementFromHandleBuildCache(hwnd, &self.cache) }
-            .map_err(|e| format!("the window did not answer UI Automation: {e}"))?;
+        let root = walk_uia_tree_with_retry(
+            hwnd,
+            MAX_UIA_TREE_ATTEMPTS,
+            window::related_child_windows,
+            |main| unsafe { self.client.ElementFromHandleBuildCache(main, &self.cache) }.map_err(|e| (e.code().0, e)),
+            window::is_alive,
+        )
+        .map_err(|err| match err {
+            WalkError::MainWindowGone(_) => {
+                Failure::new("no-window", "`hwnd`: no such window (the app closed it or exited)")
+            }
+            WalkError::Failed(e) => Failure::from(format!("the window did not answer UI Automation: {e}")),
+        })?;
         let area = ClientArea { origin: window::client_origin(hwnd), scale: window::scale(hwnd) };
         let (width, height) = window::client_size(hwnd);
         Ok(json!({
