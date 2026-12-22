@@ -1303,7 +1303,10 @@ fn determine_flex_base_size(
             (None, None) => unreachable!(),
         };
         child.fit_content_min_main_size = match content_based_minimum {
-            Some(content) => content.maybe_max(child.min_size.main(dir)),
+            // Flexbox §9.9.3: a definite preferred size contributes even when
+            // the content alone is narrower (e.g. a fixed-width price column).
+            Some(content) => child.size.main(dir).unwrap_or(content)
+                .maybe_clamp(child.min_size.main(dir), child.max_size.main(dir)),
             None => child.resolved_minimum_main_size,
         };
 

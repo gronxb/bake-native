@@ -435,3 +435,16 @@ reserved 80px based on the original width, moving the next row 20px too far down
 The [`layout/flex-cross-constraint-before-ratio-transfer` fixture](../../../../tests/conformance/wpt/css/css-layout.json)
 checks that the column and ratio box are both 60px tall and the next row starts at y = 60px
 in `wpt_layout` and `pnpm conformance:css-diff`.
+
+## 20. Definite item widths in a fit-content row
+
+In `src/compute/flexbox.rs`, `determine_flex_base_size` uses the item's definite preferred
+main size when calculating its min-content contribution for patch 1. It clamps that
+contribution to the item's minimum and maximum sizes (CSS Flexbox §9.9.3).
+
+In the Chromium fixture `layout/fit-content-row-below-min-content`, a 60px label, an 8px
+gap and an empty 32px box set a 100px minimum for the row. Counting only the empty box's
+content lets the row shrink to its parent's 90px width and squeezes the label to 50px.
+
+Drop this change when upstream sizing preserves the 100px row and 60px label without it.
+Verify both the WPT layout suite and the Chromium layout differential before removal.

@@ -4,6 +4,21 @@
   "viewport": [400, 300],
   "cases": [
     {
+      "id": "layout/fit-content-row-below-min-content",
+      "spec": "CSS Flexbox 1 §9.9.3, CSS Sizing 3 §2",
+      "css": "body { margin: 0 } .slot { display: flex; flex-direction: column; width: 90px } .row { display: flex; flex-direction: row; width: fit-content; gap: 8px } .label { font: 10px/14px FixtureMono; white-space: nowrap; flex: 1; min-width: 0 } .price { width: 32px; height: 14px }",
+      "tree": {
+        "tag": "div", "classes": ["slot"],
+        "children": [
+          { "tag": "div", "key": "row", "classes": ["row"], "children": [
+            { "tag": "span", "key": "label", "classes": ["label"], "text": "Item title" },
+            { "tag": "div", "key": "price", "classes": ["price"] }
+          ] }
+        ]
+      },
+      "expect": { "row": [0, 0, 100, 14], "label": [0, 0, 60, 14], "price": [68, 0, 32, 14] }
+    },
+    {
       "id": "layout/input-type-box-sizing",
       "spec": "HTML Rendering §15.3.10 (form controls), CSS Box Sizing 3",
       "viewport": [400, 900],
