@@ -488,7 +488,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayou
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     let _fonts = inst.services.enter();
-    let json = inst.doc.layout_dump_json();
+    // Probe only. The public applied root frame is always the viewport.
+    use bake_core::layout::LayoutEngine;
+    let root = inst.doc.root;
+    let applied = inst.doc.node_rect(root).h;
+    let layout = inst.doc.layout.frame((*root).layout_id).h;
+    let mut json = inst.doc.layout_dump_json();
+    json.insert_str(1, &format!(r#""applied":{applied},"layout":{layout},"#));
     env.new_string(json)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
