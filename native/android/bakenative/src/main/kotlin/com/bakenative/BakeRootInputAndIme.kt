@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Rect
 import android.os.Build
@@ -13,6 +12,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import androidx.annotation.RequiresApi
 import androidx.core.view.OneShotPreDrawListener
 
 internal class RootImeState(touchSlopPx: Int) {
@@ -417,7 +417,7 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
     }
 }
 
-@TargetApi(30)
+@RequiresApi(30)
 internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): WindowInsetsAnimation.Callback {
     return object : WindowInsetsAnimation.Callback(
         WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE,
