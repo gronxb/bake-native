@@ -70,7 +70,7 @@ def android_sample(side, rotation, validate, alloc=False):
             raise RuntimeError(snapshot)
         match = re.search(("ALLOC514 " if alloc else "LIST514 ") + token + r" (.*?) END514", snapshot)
         if match:
-            return match[1] if alloc else parse(match[1])
+            return match[1] if alloc else parse(match[1], validate)
     raise TimeoutError(token)
 
 
@@ -79,14 +79,14 @@ def ios_sample(side, rotation, validate, out, alloc=False):
     prefix = "-only-testing:BakeNativeKitTests/List514Tests/"
     args = ["xcodebuild", "test-without-building", "-xctestrun", str(xctest),
             "-parallel-testing-enabled", "NO", "-destination", os.environ["DESTINATION"],
-            prefix + ("testAllocationPass" if alloc else TESTS[rotation])]
+            prefix + ("testAllocationPass" if alloc else "testValidation" if validate else TESTS[rotation])]
     if validate:
         args.append(prefix + "testBothSnapDirections")
     output = subprocess.check_output(args, text=True, cwd=ROOT, timeout=300)
     found = re.search(("ALLOC514" if alloc else "LIST514") + r" ios (.*?) END514", output)
     if not found:
         raise RuntimeError(output[-3000:])
-    return found[1] if alloc else parse(found[1])
+    return found[1] if alloc else parse(found[1], validate)
 
 
 SIDES = {"b": "B", "o": "A", "a": "A2", "c": "C"}
@@ -137,14 +137,16 @@ def allocation_pass(platform, out):
             assert seen == {"control", "idle", "short", "five", "row"}
 
 
-def parse(line):
+def parse(line, validate=False):
+    columns = COLUMNS[-4:] if validate else COLUMNS
     data = {}
     for part in line.split():
         script, values = part.split("=")
         numbers = [int(s) for s in values.split(",")]
-        assert len(numbers) == len(COLUMNS), (part, COLUMNS)
-        row = dict(zip(COLUMNS, numbers))
-        assert all(row[k] > 0 for k in ("mount", "edit", "idle", "scroll"))
+        assert len(numbers) == len(columns), (part, columns)
+        row = dict(zip(columns, numbers))
+        if not validate:
+            assert all(row[k] > 0 for k in ("mount", "edit", "idle", "scroll"))
         assert row["different"] == 0, ("line ends differ", part)
         data[SCRIPTS[int(script)]] = row
     assert len(data) == 3
