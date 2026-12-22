@@ -52,7 +52,11 @@ export interface BakeRouteOptions<
   /** Lazy module loader (`() => import('./screens/Detail')`) split into an on-demand `.hbc` chunk on native. */
   readonly lazy?: () =>
     | Promise<
-        | { readonly default: (props: BakeRouterScreenProps<Path, BakeExtractPathParams<Path>, DefaultSearch>) => Result }
+        | {
+            readonly default: (
+              props: BakeRouterScreenProps<Path, BakeExtractPathParams<Path>, DefaultSearch>,
+            ) => Result;
+          }
         | ((props: BakeRouterScreenProps<Path, BakeExtractPathParams<Path>, DefaultSearch>) => Result)
       >
     | { readonly default: (props: BakeRouterScreenProps<Path, BakeExtractPathParams<Path>, DefaultSearch>) => Result }
@@ -63,6 +67,11 @@ export interface BakeRouteOptions<
   readonly defaultSearch?: DefaultSearch;
   /** Whether to bake `frames/<slug>.baked` for 1-frame launch (default inherits group `bake`, or `true`). */
   readonly bake?: boolean;
+  /**
+   * `'empty'`: this screen shows nothing on its first screen, on purpose. `bake build` then accepts the
+   * empty first screen, and fails when the screen does show something.
+   */
+  readonly firstScreen?: 'empty';
   /** Mark this route as the default within its group (or top-level when ungrouped). */
   readonly default?: boolean;
 }
@@ -122,6 +131,11 @@ export interface BakeScreenDefinition<
   readonly default?: boolean;
   /** Whether to bake `frames/<name>.baked` for 1-frame launch (default `true`). Set `false` to boot Hermes directly. */
   readonly bake?: boolean;
+  /**
+   * `'empty'`: this screen shows nothing on its first screen, on purpose. `bake build` then accepts the
+   * empty first screen, and fails when the screen does show something.
+   */
+  readonly firstScreen?: 'empty';
   /** Default fallback string values for frame-0 parameters. */
   readonly defaultParams?: Params;
   /** Screen component receiving `{ bakedParam, screen }` with key-checked `bakedParam`. */
@@ -133,6 +147,11 @@ export interface BakeScreenOptions<Params extends BakeScreenDefaultParams = Bake
   readonly default?: boolean;
   /** Whether to bake `frames/<name>.baked` for 1-frame launch (default `true`). Set `false` to boot Hermes directly. */
   readonly bake?: boolean;
+  /**
+   * `'empty'`: this screen shows nothing on its first screen, on purpose. `bake build` then accepts the
+   * empty first screen, and fails when the screen does show something.
+   */
+  readonly firstScreen?: 'empty';
   /** Default fallback string values for frame-0 parameters. */
   readonly defaultParams?: Params;
 }
@@ -186,7 +205,7 @@ export type BakeScreenResolution =
     };
 
 /**
- * Declare a route with a path pattern (`'/login'`, `'/thread/$id'`) and `{ component, defaultParams?, defaultSearch?, bake?, default? }`.
+ * Declare a route with a path pattern (`'/login'`, `'/thread/$id'`) and `{ component, defaultParams?, defaultSearch?, bake?, firstScreen?, default? }`.
  */
 export function route<
   const Path extends `/${string}`,
@@ -209,7 +228,7 @@ export function group<const Name extends string>(
 export function routeFrameFile(routeKey: string): string;
 
 /**
- * Register a co-located launch screen with consistent `{ component, defaultParams?, bake?, default? }` descriptor.
+ * Register a co-located launch screen with consistent `{ component, defaultParams?, bake?, firstScreen?, default? }` descriptor.
  */
 export function registerScreen<
   Name extends string,

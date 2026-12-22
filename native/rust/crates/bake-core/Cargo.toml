@@ -11,6 +11,8 @@ crate-type = ["rlib", "staticlib"]
 
 [features]
 url-ffi = ["dep:url"]
+# The build's check for an empty first screen (bake-css-lint). Never on in an app's library.
+first-screen = ["dep:serde_json"]
 
 [dependencies]
 bake-text = { path = "../bake-text" }
@@ -19,6 +21,7 @@ bake-services = { path = "../bake-services" }
 roxmltree = "0.21.2"
 bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["raster"] }
+serde_json = { version = "1", optional = true }
 taffy = { version = "=0.16.1", default-features = false, features = [
     "std",
     "taffy_tree",

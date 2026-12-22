@@ -51,6 +51,7 @@ import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
 import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
+import type { ResolvedScreens } from '../cli/config/types.ts';
 export { bakePrelude } from './build-hermes.ts';
 export { webPlugins, webModuleFindings } from './build-web.ts';
 export { bakeNativeCheckout } from './build-modules.ts';
@@ -145,12 +146,7 @@ export function prepare(
   renderer?: string,
   fontSettings: any[] = [],
   adapterStyles: string[] = [],
-  screens?: {
-    names: string[];
-    defaultScreen: string;
-    entries: { name: string; entry?: string; default: boolean }[];
-    allHaveEntries: boolean;
-  },
+  screens?: ResolvedScreens,
   /** The app icon (bake.config.ts `app.icon`, an absolute PNG path): the web page's favicon. */
   webIcon?: string,
 ): string {
@@ -794,6 +790,7 @@ export async function checkCommand({
   css,
   notices,
   unbaked,
+  firstScreen,
   prefetch,
   prefetchTokenRefresh,
   resumable,
@@ -830,6 +827,7 @@ export async function checkCommand({
           css,
           notices,
           unbaked,
+          firstScreen,
           prefetch,
           prefetchTokenRefresh,
           resumable,

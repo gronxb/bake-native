@@ -117,6 +117,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     locales: config?.locales ?? [],
     screens: config?.screens,
     unbaked: config ? !config.bake : false,
+    firstScreen: config?.config.firstScreen,
     prefetch: config?.prefetch ?? true,
     ...(config?.prefetchTokenRefresh ? { prefetchTokenRefresh: config.prefetchTokenRefresh } : {}),
     resumable: config?.resumable.enabled ?? true,

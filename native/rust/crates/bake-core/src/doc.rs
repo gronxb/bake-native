@@ -8,6 +8,10 @@ mod callbacks;
 mod commit;
 mod restyle;
 mod computed_style;
+#[cfg(any(test, feature = "first-screen"))]
+mod first_screen;
+#[cfg(feature = "first-screen")]
+pub use first_screen::shows_first_screen;
 mod font_metrics;
 mod host_apply;
 mod host_content;

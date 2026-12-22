@@ -1,0 +1,191 @@
+//! What counts as visible on a first screen: plain values, no document.
+use crate::style::{Frame, Transform2D};
+
+/// A difference in layout this small (px) is rounding, not a gap.
+const ROUNDING: f32 = 0.5;
+
+/// The color behind the content, and whether something visible was drawn on it so far.
+pub(super) struct Page {
+    pub screen: Frame,
+    /// The opaque color behind everything drawn so far. `None`: not known (the app set none, or
+    /// put a translucent fill over it), so every color that is not transparent counts as visible.
+    canvas: Option<u32>,
+    pub visible: bool,
+}
+
+impl Page {
+    /// `background`: the page's own background (ARGB), 0 when the app sets none.
+    pub fn new(screen: Frame, background: u32) -> Self {
+        Self { screen, canvas: opaque(background).then_some(background), visible: false }
+    }
+
+    /// `color` (ARGB) can be told from what is behind it.
+    pub fn contrasts(&self, color: u32) -> bool {
+        color >> 24 != 0 && self.canvas.is_none_or(|bg| (bg ^ color) << 8 != 0)
+    }
+
+    pub fn ink(&mut self, color: u32) {
+        self.visible |= self.contrasts(color);
+    }
+
+    /// A box's background. One that covers the screen is the new page: it hides what is below it,
+    /// and is no content of its own.
+    pub fn fill(&mut self, color: u32, opacity: f32, covers_screen: bool) {
+        if !covers_screen {
+            return self.ink(color);
+        }
+        if color >> 24 == 0 {
+            return;
+        }
+        if opacity >= 1.0 && opaque(color) {
+            self.canvas = Some(color);
+            self.visible = false;
+        } else {
+            self.canvas = None;
+        }
+    }
+
+    /// Premultiplied RGBA pixels, such as a rasterized SVG.
+    pub fn pixels(&mut self, rgba: &[u8]) {
+        self.visible |= rgba.chunks_exact(4).any(|p| {
+            let alpha = u32::from(p[3]);
+            alpha != 0
+                && self.canvas.is_none_or(|bg| {
+                    p[..3].iter().zip([16, 8, 0]).any(|(&v, shift)| {
+                        // One step apart is the rasterizer's rounding of the same color.
+                        u32::from(v).abs_diff((((bg >> shift) & 255) * alpha + 127) / 255) > 1
+                    })
+                })
+        });
+    }
+
+    pub fn is_covered_by(&self, shown: Frame, m: Transform2D, square: bool) -> bool {
+        let s = self.screen;
+        square
+            && m.b == 0.0
+            && m.c == 0.0
+            && shown.x <= s.x + ROUNDING
+            && shown.y <= s.y + ROUNDING
+            && shown.x + shown.w >= s.x + s.w - ROUNDING
+            && shown.y + shown.h >= s.y + s.h - ROUNDING
+    }
+}
+
+fn opaque(color: u32) -> bool {
+    color >> 24 == 255
+}
+
+/// The part of `a` inside `b`. A box without a size that lies inside still intersects (a native
+/// control gets its size on the device); `None` when they are apart.
+pub(super) fn intersect(a: Frame, b: Frame) -> Option<Frame> {
+    let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+    let (w, h) = ((a.x + a.w).min(b.x + b.w) - x, (a.y + a.h).min(b.y + b.h) - y);
+    (w >= 0.0 && h >= 0.0).then_some(Frame { x, y, w, h })
+}
+
+/// The bounding box of a `w` x `h` box after `m`. `None` when a value is not finite.
+pub(super) fn bounds(w: f32, h: f32, m: Transform2D) -> Option<Frame> {
+    let corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)]
+        .map(|(x, y)| (m.a * x + m.c * y + m.tx, m.b * x + m.d * y + m.ty));
+    let edge = |pick: fn(f32, f32) -> f32, axis: fn((f32, f32)) -> f32| corners.map(axis).into_iter().reduce(pick);
+    let (x0, y0) = (edge(f32::min, |p| p.0)?, edge(f32::min, |p| p.1)?);
+    let (x1, y1) = (edge(f32::max, |p| p.0)?, edge(f32::max, |p| p.1)?);
+    let frame = Frame { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    [frame.x, frame.y, frame.w, frame.h].iter().all(|v| v.is_finite()).then_some(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: Frame = Frame { x: 0.0, y: 0.0, w: 100.0, h: 200.0 };
+    const WHITE: u32 = 0xffff_ffff;
+    const BLACK: u32 = 0xff00_0000;
+
+    fn page(background: u32) -> Page {
+        Page::new(SCREEN, background)
+    }
+
+    #[test]
+    fn a_color_is_visible_when_it_differs_from_a_known_page() {
+        assert!(page(WHITE).contrasts(BLACK));
+        assert!(!page(WHITE).contrasts(WHITE));
+        assert!(!page(WHITE).contrasts(0x80ff_ffff), "translucent white on white");
+        assert!(page(WHITE).contrasts(0xffff_fffe));
+        assert!(!page(WHITE).contrasts(0x0012_3456), "transparent");
+        // The app set no background, or a translucent one: the host's color shows through.
+        assert!(page(0).contrasts(WHITE));
+        assert!(page(0x80ff_ffff).contrasts(WHITE));
+    }
+
+    #[test]
+    fn a_fill_that_covers_the_screen_is_the_page_and_hides_what_is_below() {
+        let mut p = page(WHITE);
+        p.ink(BLACK);
+        assert!(p.visible);
+        p.fill(BLACK, 1.0, true);
+        assert!(!p.visible, "covered");
+        p.ink(BLACK);
+        assert!(!p.visible, "black on the new black page");
+        p.ink(WHITE);
+        assert!(p.visible);
+        p.fill(0, 1.0, true);
+        assert!(p.visible, "a transparent fill hides nothing");
+    }
+
+    #[test]
+    fn a_translucent_page_fill_hides_nothing_and_leaves_the_page_unknown() {
+        for (color, opacity) in [(0x8000_0000, 1.0), (BLACK, 0.5)] {
+            let mut p = page(WHITE);
+            p.fill(color, opacity, true);
+            assert!(!p.visible, "a page fill is no content");
+            p.ink(WHITE);
+            assert!(p.visible);
+        }
+    }
+
+    #[test]
+    fn pixels_are_compared_with_the_page() {
+        let seen = |background, rgba: &[u8]| {
+            let mut p = page(background);
+            p.pixels(rgba);
+            p.visible
+        };
+        assert!(!seen(WHITE, &[0, 0, 0, 0]));
+        assert!(!seen(WHITE, &[255, 255, 255, 255]));
+        assert!(!seen(WHITE, &[128, 128, 128, 128]), "half white, premultiplied");
+        assert!(seen(WHITE, &[0, 0, 0, 0, 0, 0, 0, 128]), "the second pixel");
+        assert!(seen(0xff10_2030, &[0x30, 0x20, 0x10, 255]), "channels in ARGB order");
+        assert!(!seen(0xff10_2030, &[0x10, 0x20, 0x30, 255]));
+        assert!(seen(0, &[255, 255, 255, 255]));
+    }
+
+    #[test]
+    fn only_a_square_unrotated_box_covers_the_screen() {
+        let p = page(WHITE);
+        let id = Transform2D::IDENTITY;
+        assert!(p.is_covered_by(SCREEN, id, true));
+        assert!(p.is_covered_by(Frame { h: 199.75, ..SCREEN }, id, true), "layout rounding");
+        assert!(!p.is_covered_by(Frame { h: 199.0, ..SCREEN }, id, true));
+        assert!(!p.is_covered_by(SCREEN, id, false), "rounded corners");
+        assert!(!p.is_covered_by(SCREEN, Transform2D { b: 0.1, ..id }, true));
+    }
+
+    #[test]
+    fn boxes_intersect_when_they_touch() {
+        let dot = |x| Frame { x, y: 10.0, w: 0.0, h: 0.0 };
+        assert_eq!(intersect(dot(10.0), SCREEN), Some(dot(10.0)));
+        assert_eq!(intersect(dot(101.0), SCREEN), None);
+        assert_eq!(
+            intersect(Frame { x: -10.0, y: 190.0, w: 20.0, h: 20.0 }, SCREEN),
+            Some(Frame { x: 0.0, y: 190.0, w: 10.0, h: 10.0 })
+        );
+    }
+
+    #[test]
+    fn bounds_follow_the_transform() {
+        let quarter_turn = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 50.0, ty: 5.0 };
+        assert_eq!(bounds(20.0, 10.0, quarter_turn), Some(Frame { x: 40.0, y: 5.0, w: 10.0, h: 20.0 }));
+        assert_eq!(bounds(20.0, 10.0, Transform2D { tx: f32::NAN, ..quarter_turn }), None);
+    }
+}

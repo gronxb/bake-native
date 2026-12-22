@@ -5,6 +5,7 @@ import {
   validateCss,
   validateDevtools,
   validateDirect,
+  validateFirstScreen,
   validateLocales,
   validateRegistries,
   validateResumable,
@@ -15,6 +16,17 @@ import { ConfigError } from './types.ts';
 const fail = (where: string, what: string): never => {
   throw new ConfigError(`bake.config.ts${where}: ${what}`);
 };
+
+describe('validateFirstScreen', () => {
+  const check = (config: object) => () => validateFirstScreen(config, '', fail);
+  test("the app's one screen may be empty on purpose", () => {
+    check({})();
+    check({ firstScreen: 'empty' })();
+    assert.throws(check({ firstScreen: false }), /firstScreen must be 'empty' or left out, not false/);
+    assert.throws(check({ firstScreen: 'empty', screens: ['a'] }), /set it on the screen that is empty/);
+    assert.throws(check({ firstScreen: 'empty', bake: false }), /has no effect with bake: false/);
+  });
+});
 
 describe('validateSourcemap & validateDevtools', () => {
   test('validateSourcemap accepts undefined, true, false, and "hidden"', () => {

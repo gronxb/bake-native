@@ -7,6 +7,8 @@
 // Core is 100% framework-agnostic (zero React or Octane imports). Renderer adapters subscribe to
 // `subscribeScreenGroup(listener)` to re-render immediately when `setScreenGroup(name)` is called.
 
+import { booleanOption, firstScreenOption } from './screen-options.js';
+
 const SCREEN_ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 const PARAM_SEG_RE = /^\$([A-Za-z_][A-Za-z0-9_]*)$/;
 const PARAM_KEY_RE = /^[A-Za-z0-9_.-]+$/;
@@ -248,15 +250,11 @@ function makeRouteDescriptor(spec) {
       });
     },
     bake(flag) {
-      if (typeof flag !== 'boolean') {
-        throw new TypeError(`route(${JSON.stringify(spec.path)}).bake(flag): flag must be a boolean`);
-      }
+      booleanOption(flag, `route(${JSON.stringify(spec.path)}).bake(flag): flag`);
       return makeRouteDescriptor({ ...spec, bake: flag });
     },
     default(flag = true) {
-      if (typeof flag !== 'boolean') {
-        throw new TypeError(`route(${JSON.stringify(spec.path)}).default(flag): flag must be a boolean`);
-      }
+      booleanOption(flag, `route(${JSON.stringify(spec.path)}).default(flag): flag`);
       return makeRouteDescriptor({ ...spec, isDefault: flag });
     },
   };
@@ -264,7 +262,7 @@ function makeRouteDescriptor(spec) {
 }
 
 /**
- * Declare a route with a path pattern (`'/login'`, `'/thread/$id'`) and `{ component, defaultParams?, defaultSearch?, bake?, default? }`.
+ * Declare a route with a path pattern (`'/login'`, `'/thread/$id'`) and `{ component, defaultParams?, defaultSearch?, bake?, firstScreen?, default? }`.
  * Separates path segments (`defaultParams` -> `route.params`) from query parameters
  * (`defaultSearch` -> `route.search`), matching TanStack Router/Start ergonomics on Frame 0.
  */
@@ -272,7 +270,7 @@ export function route(path, options) {
   const parsed = parseRoutePath(path, `route(${JSON.stringify(path)})`);
   if (!isPlainObject(options)) {
     throw new TypeError(
-      `route(${JSON.stringify(path)}): second argument must be an options object { component, defaultParams?, defaultSearch?, bake?, default? }`,
+      `route(${JSON.stringify(path)}): second argument must be an options object { component, defaultParams?, defaultSearch?, bake?, firstScreen?, default? }`,
     );
   }
   const hasComponent = isComponentLike(options.component);
@@ -287,8 +285,11 @@ export function route(path, options) {
   const lazy = hasLazy ? options.lazy : null;
   const __bnLoad = hasLoad ? options.__bnLoad : null;
   const __bnExport = typeof options.__bnExport === 'string' ? options.__bnExport : null;
-  let bake;
-  let isDefault = false;
+  const bake =
+    options.bake === undefined ? undefined : booleanOption(options.bake, `route(${JSON.stringify(path)}): bake`);
+  const isDefault =
+    options.default !== undefined && booleanOption(options.default, `route(${JSON.stringify(path)}): default`);
+  const firstScreen = firstScreenOption(options.firstScreen, `route(${JSON.stringify(path)})`);
   const mergedParams = Object.create(null);
   const mergedSearch = Object.create(null);
 
@@ -297,18 +298,6 @@ export function route(path, options) {
     mergedParams[pName] = '';
   }
 
-  if (options.bake !== undefined) {
-    if (typeof options.bake !== 'boolean') {
-      throw new TypeError(`route(${JSON.stringify(path)}): bake must be a boolean`);
-    }
-    bake = options.bake;
-  }
-  if (options.default !== undefined) {
-    if (typeof options.default !== 'boolean') {
-      throw new TypeError(`route(${JSON.stringify(path)}): default must be a boolean`);
-    }
-    isDefault = options.default;
-  }
   const explicitParams = validatePathParamDefaults(
     options.defaultParams,
     parsed.paramNames,
@@ -331,6 +320,7 @@ export function route(path, options) {
     defaultParams: mergedParams,
     defaultSearch: mergedSearch,
     bake,
+    firstScreen,
     isDefault,
   });
 }
@@ -344,15 +334,11 @@ function makeGroupDescriptor(spec) {
     }),
     name: spec.name,
     bake(flag) {
-      if (typeof flag !== 'boolean') {
-        throw new TypeError(`group(${JSON.stringify(spec.name)}).bake(flag): flag must be a boolean`);
-      }
+      booleanOption(flag, `group(${JSON.stringify(spec.name)}).bake(flag): flag`);
       return makeGroupDescriptor({ ...spec, bake: flag });
     },
     default(flag = true) {
-      if (typeof flag !== 'boolean') {
-        throw new TypeError(`group(${JSON.stringify(spec.name)}).default(flag): flag must be a boolean`);
-      }
+      booleanOption(flag, `group(${JSON.stringify(spec.name)}).default(flag): flag`);
       return makeGroupDescriptor({ ...spec, isDefault: flag });
     },
   };
@@ -383,16 +369,10 @@ export function group(name, routes, options) {
       throw new TypeError(`group(${JSON.stringify(name)}): options must be a plain object`);
     }
     if (options.bake !== undefined) {
-      if (typeof options.bake !== 'boolean') {
-        throw new TypeError(`group(${JSON.stringify(name)}): bake must be a boolean`);
-      }
-      bake = options.bake;
+      bake = booleanOption(options.bake, `group(${JSON.stringify(name)}): bake`);
     }
     if (options.default !== undefined) {
-      if (typeof options.default !== 'boolean') {
-        throw new TypeError(`group(${JSON.stringify(name)}): default must be a boolean`);
-      }
-      isDefault = options.default;
+      isDefault = booleanOption(options.default, `group(${JSON.stringify(name)}): default`);
     }
   }
   return makeGroupDescriptor({ name, routes, bake, isDefault });
@@ -532,6 +512,7 @@ function syncRegisteredGlobal() {
   const screenGroupsObj = Object.create(null);
   const filesObj = Object.create(null);
   const unbaked = [];
+  const empty = [];
   let hasParams = false;
   let hasSearch = false;
   let hasScreenGroups = false;
@@ -541,6 +522,7 @@ function syncRegisteredGlobal() {
     } else {
       filesObj[name] = entry.frameFile ?? routeFrameFile(name);
     }
+    if (entry.firstScreen) empty.push(name);
     if (entry.group) {
       screenGroupsObj[name] = entry.group;
       hasScreenGroups = true;
@@ -574,6 +556,7 @@ function syncRegisteredGlobal() {
     ...(hasScreenGroups ? { screenGroups: screenGroupsObj } : {}),
     hasNotFound: registeredNotFoundComponent !== null,
     ...(unbaked.length > 0 ? { unbaked } : {}),
+    ...(empty.length > 0 ? { empty } : {}),
     ...(hasParams ? { params: paramsByScreen } : {}),
     ...(hasSearch ? { search: searchByScreen } : {}),
     ...(globalThis.__bakePrefetchProbe ? { defaultParamsByScreen, defaultSearchByScreen } : {}),
@@ -646,6 +629,7 @@ export function __configureScreenRouter(options) {
       component: entry.component,
       isDefault: Boolean(entry.isDefault),
       bake: entry.bake !== false,
+      firstScreen: entry.firstScreen,
       group: entry.group ?? null,
       defaultParams: entry.defaultParams ?? Object.create(null),
       defaultSearch: entry.defaultSearch ?? Object.create(null),
@@ -725,6 +709,7 @@ export function normalizeScreensConfig(entriesArg, optionsArg) {
       __bnExport: rSpec.__bnExport ?? null,
       isDefault: false,
       bake,
+      firstScreen: rSpec.firstScreen,
       group: groupName,
       defaultParams: rSpec.defaultParams,
       defaultSearch: rSpec.defaultSearch,
@@ -849,7 +834,7 @@ export function normalizeScreensConfig(entriesArg, optionsArg) {
 
 /**
  * Register a single launch screen in code without needing `screens` in `bake.config.ts`.
- * Descriptor shape: `registerScreen('photo', { component: PhotoScreen, defaultParams?: { ... }, bake?: boolean, default?: boolean })`
+ * Descriptor shape: `registerScreen('photo', { component: PhotoScreen, defaultParams?: { ... }, bake?: boolean, firstScreen?: 'empty', default?: boolean })`
  */
 export function registerScreen(name, componentOrDef, options) {
   if (typeof name !== 'string' || !SCREEN_ID_RE.test(name)) {
@@ -879,10 +864,8 @@ export function registerScreen(name, componentOrDef, options) {
       `registerScreen(${JSON.stringify(name)}): at most one screen may set default: true (already set on "${registeredDefault}")`,
     );
   }
-  if (opts?.bake !== undefined && typeof opts.bake !== 'boolean') {
-    throw new TypeError(`registerScreen(${JSON.stringify(name)}): bake must be a boolean`);
-  }
-  const bake = opts?.bake !== undefined ? opts.bake : true;
+  const bake = opts?.bake === undefined || booleanOption(opts.bake, `registerScreen(${JSON.stringify(name)}): bake`);
+  const firstScreen = firstScreenOption(opts?.firstScreen, `registerScreen(${JSON.stringify(name)})`);
 
   const rawDefaults = opts?.defaultParams !== undefined ? opts.defaultParams : opts?.initialParams;
   const defaultParams = parseStringMap(rawDefaults, 'defaultParams', `registerScreen(${JSON.stringify(name)})`);
@@ -915,6 +898,7 @@ export function registerScreen(name, componentOrDef, options) {
     component: mountedComponent,
     isDefault,
     bake,
+    firstScreen,
     group: null,
     defaultParams,
     defaultSearch: Object.create(null),

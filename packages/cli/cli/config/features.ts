@@ -150,6 +150,28 @@ export function validateBake(bake: unknown, text: string, fail: FailFn): void {
   );
 }
 
+/** `firstScreen: 'empty'` at the top level: the one screen of the app shows nothing at first, on purpose. */
+export function validateFirstScreen(
+  config: { firstScreen?: unknown; screens?: unknown; bake?: unknown },
+  text: string,
+  fail: FailFn,
+): void {
+  if (config.firstScreen === undefined) return;
+  const at = locate(text, 'firstScreen');
+  if (config.firstScreen !== 'empty')
+    fail(at, `firstScreen must be 'empty' or left out, not ${JSON.stringify(config.firstScreen)}`);
+  if (config.screens !== undefined)
+    fail(
+      at,
+      "firstScreen is for an app with one screen; with screens, set it on the screen that is empty: screens: { main: { firstScreen: 'empty' } }",
+    );
+  if (config.bake === false)
+    fail(
+      at,
+      "firstScreen: 'empty' has no effect with bake: false, which leaves the app without a first screen; remove one of them",
+    );
+}
+
 /**
  * `resumable`: `true` (the default) shows the baked frame and evaluates the app right after it,
  * `'interaction'` waits for the first input, `false` evaluates the app at once.

@@ -569,6 +569,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: '/docs/concepts/instant-first-frame',
   },
   {
+    id: 'first-screen-empty',
+    category: 'first-screen',
+    severity: 'error',
+    summary: 'Require every baked first screen to show something in light and in dark mode',
+    why: 'The baked first screen is all a user sees until the app runs. An empty one looks like an app that does not start.',
+    fix: "Render visible text or a painted shape in the first render, such as a loading text while data arrives. For a screen that is empty on purpose, set `firstScreen: 'empty'` on it.",
+    docs: '/docs/concepts/instant-first-frame',
+  },
+  {
     id: 'resumable-no-wake',
     category: 'first-screen',
     severity: 'error',

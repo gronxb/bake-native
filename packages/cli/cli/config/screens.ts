@@ -77,7 +77,7 @@ export function validateScreens(
       fail(where, `screens.${name} must be an object { entry?, default? }, not ${JSON.stringify(val)}`);
     }
     const obj = val as Record<string, unknown>;
-    const allowed = ['entry', 'default', 'bake'];
+    const allowed = ['entry', 'default', 'bake', 'firstScreen'];
     for (const k of Object.keys(obj)) {
       if (!allowed.includes(k)) {
         fail(locate(text, k) || where, `unknown key screens.${name}.${k}; allowed: ${allowed.join(', ')}`);
@@ -88,6 +88,12 @@ export function validateScreens(
     }
     if (obj.bake !== undefined && typeof obj.bake !== 'boolean') {
       fail(locate(text, 'bake') || where, `screens.${name}.bake must be a boolean`);
+    }
+    if (obj.firstScreen !== undefined && obj.firstScreen !== 'empty') {
+      fail(
+        locate(text, 'firstScreen') || where,
+        `screens.${name}.firstScreen must be 'empty' or left out, not ${JSON.stringify(obj.firstScreen)}`,
+      );
     }
     if (obj.default === true) {
       if (explicitDefault !== undefined) {
@@ -122,6 +128,7 @@ export function validateScreens(
       ...(entry ? { entry, entryAbs } : {}),
       default: obj.default === true,
       ...(obj.bake === false ? { bake: false } : {}),
+      ...(obj.firstScreen === 'empty' ? { firstScreen: 'empty' as const } : {}),
     });
   }
 

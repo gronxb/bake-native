@@ -122,6 +122,8 @@ export interface ResolvedScreen {
   default: boolean;
   /** False when opted out of frame-0 baking (`bake: false`). Defaults to `true`. */
   bake?: boolean;
+  /** `'empty'`: the screen shows nothing on its first screen, on purpose. */
+  firstScreen?: 'empty';
 }
 
 export interface ResolvedScreens {

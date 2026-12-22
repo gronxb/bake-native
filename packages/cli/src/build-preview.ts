@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { firstScreenErrors, rootPropErrors, stackFrames } from './first-screen-report.ts';
+import { firstScreenErrors, rootPropErrors, stackFrames, type SourceLocation } from './first-screen-report.ts';
 import { pageListIssues } from '@bake-native/compiler';
 import { rootPropParams } from '@bake-native/compiler';
 import type { BuildTools } from './build-bundle.ts';
@@ -117,6 +117,7 @@ export function previewCommit(
     screenGroups?: Record<string, string>;
     hasNotFound?: boolean;
     unbaked?: string[];
+    empty?: string[];
     params?: Record<string, string[]>;
     search?: Record<string, string[]>;
   } | null = JSON.parse(
@@ -204,7 +205,7 @@ interface PreviewOptions {
   screens?: {
     names: string[];
     defaultScreen: string;
-    entries: { name: string; entry?: string; default: boolean; bake?: boolean }[];
+    entries: { name: string; entry?: string; default: boolean; bake?: boolean; firstScreen?: 'empty' }[];
     allHaveEntries: boolean;
   };
 }
@@ -232,6 +233,8 @@ export function previewScreens(
   const vp = [vpParts[0] || 800, vpParts[1] || 600];
   let declaredScreens = opts.screens?.entries?.length ? opts.screens : null;
   const screenPreviews = new Map<string, ReturnType<typeof previewCommit>>();
+  /** The component of each baked screen checkBake saw, by its label. */
+  const places = new Map<string, SourceLocation>();
   let notFoundPreview: ReturnType<typeof previewCommit> | null = null;
   let preview: ReturnType<typeof previewCommit>;
   // Strong (compiler.strong, verifyAdoption, strictPreview) also traps module initialization and the
@@ -272,6 +275,11 @@ export function previewScreens(
       : lookups.chunk
         ? rootPropParams(parseAst(lookups.chunk.code), (start: number) => lookups!.at(start)?.file === rootFile)
         : null;
+    places.set(
+      label,
+      params?.location ??
+        (params?.root === undefined ? null : lookups.at(params.root)) ?? { file: rootFile, line: 1, column: 1 },
+    );
     const locale = opts.locale ?? null;
     throwErrors(
       [
@@ -333,6 +341,7 @@ export function previewScreens(
     if (preview.registeredScreens?.names?.length) {
       const reg = preview.registeredScreens;
       const unbakedSet = new Set(reg.unbaked ?? []);
+      const emptySet = new Set(reg.empty ?? []);
       declaredScreens = {
         names: reg.names,
         defaultScreen: reg.defaultScreen,
@@ -340,6 +349,7 @@ export function previewScreens(
           name,
           default: name === reg.defaultScreen,
           ...(unbakedSet.has(name) ? { bake: false } : {}),
+          ...(emptySet.has(name) ? { firstScreen: 'empty' as const } : {}),
         })),
         allHaveEntries: false,
       };
@@ -374,5 +384,5 @@ export function previewScreens(
     }
   }
   throwErrors(failClosed(errors, opts.root), target);
-  return { preview, declaredScreens, screenPreviews, notFoundPreview, vp, warnings };
+  return { preview, declaredScreens, screenPreviews, notFoundPreview, places, vp, warnings };
 }

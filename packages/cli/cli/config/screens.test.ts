@@ -73,6 +73,19 @@ describe('validateScreens (in-memory ConfigFs)', () => {
     assert.equal(implicitDefault?.allHaveEntries, false);
   });
 
+  test("firstScreen: 'empty' marks one screen and takes no other value", () => {
+    const fs = createMemoryFs({ root: ROOT });
+    const { entries } = validateScreens({ main: {}, camera: { firstScreen: 'empty' } }, ROOT, '', fail, fs)!;
+    assert.deepEqual(entries, [
+      { name: 'main', default: true },
+      { name: 'camera', default: false, firstScreen: 'empty' },
+    ]);
+    assert.throws(
+      () => validateScreens({ a: { firstScreen: true } }, ROOT, '', fail, fs),
+      /screens\.a\.firstScreen must be 'empty' or left out, not true/,
+    );
+  });
+
   test('rejects invalid screen ids, duplicates, multiple defaults, unknown keys, and directory entries', () => {
     const fs = createMemoryFs({
       root: ROOT,

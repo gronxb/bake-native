@@ -10,6 +10,7 @@ import { standaloneApp } from '../standalone-app.js';
 import { validateWindowsProductName } from './desktop-packaging.ts';
 import {
   validateBake,
+  validateFirstScreen,
   validateCss,
   validateDevtools,
   validateDirect,
@@ -38,7 +39,7 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, firstScreen, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
@@ -53,6 +54,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'locales',
   'screens',
   'bake',
+  'firstScreen',
   'prefetch',
   'resumable',
   'compiler',
@@ -205,6 +207,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   validateLocales(config.locales, declared, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail, fs);
   validateBake(config.bake, text, fail);
+  validateFirstScreen(config, text, fail);
   const prefetchConfig = validatePrefetch(config.prefetch, text, fail);
   const resumable = validateResumable(
     config.resumable === undefined ? config.bake !== false : config.resumable,

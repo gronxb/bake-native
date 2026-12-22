@@ -41,8 +41,8 @@ import { createReactDomStubs } from './react-dom-stubs.ts';
 import { instrumentCheckedHost } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
 
+/** What `bake build` tells a React app whose baked first screen is empty (first-screen-empty). */
 export const firstFramePolicy = {
-  requireVisibleContent: true,
   emptyFrameGuide:
     'Render visible text outside SVG, a painted foreground, or a filled or stroked SVG shape on the initial screen or in a synchronous Suspense fallback. Bundled and remote images decode asynchronously.',
 };

@@ -35,6 +35,7 @@ import { COMPAT, toolchainFor } from './compat.js';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
+import { checkFirstScreens } from './first-screen-empty.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
@@ -389,6 +390,15 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     inputs,
   );
   const { declaredScreens } = previews;
+  if (opts.bake && !excluded && !dev)
+    throwErrors(
+      checkFirstScreens(previews, {
+        css,
+        guide: (tools.react ?? tools.compiler)?.firstFramePolicy?.emptyFrameGuide,
+        appSetting: opts.firstScreen === 'empty',
+      }),
+      target,
+    );
   if (resumable && resumableWake === 'interaction' && opts.bake && !excluded) {
     const baked = declaredScreens
       ? declaredScreens.entries

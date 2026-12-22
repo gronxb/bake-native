@@ -259,6 +259,11 @@ export interface BakeScreenConfig {
   default?: boolean;
   /** Whether to bake `frames/<name>.baked` for 1-frame launch (default `true`). Set `false` to boot Hermes directly. */
   bake?: boolean;
+  /**
+   * `'empty'`: this screen shows nothing on its first screen, on purpose. `bake build` then accepts the
+   * empty first screen, and fails when the screen does show something.
+   */
+  firstScreen?: 'empty';
 }
 
 /**
@@ -345,6 +350,12 @@ export interface BakeConfig {
    * always requires a verified first screen for native builds and conflicts with false.
    */
   bake?: boolean;
+  /**
+   * `'empty'`: the first screen of this app shows nothing, on purpose, such as an app that waits for
+   * the host app. `bake build` then accepts the empty first screen instead of failing. For an app with
+   * one screen; with `screens`, set `firstScreen` on the screen itself.
+   */
+  firstScreen?: 'empty';
   /**
    * When a baked native app evaluates `chunks/app-main-<hash>.hbc` behind its small `app.hbc` shell.
    * `true` (the default): right after the baked frame, so mount effects and animations start without

@@ -6,7 +6,10 @@
 //!
 //! `--supported-features`: the support data the docs are generated from (tools/native-support.ts).
 //! `--font-faces`: the `@font-face` rules of a stylesheet (stdin), as the bundle's `fonts` entries.
+//! `--first-screen`: whether each baked first screen shows anything ([`first_screen`]).
 //! `--version`: what the tool was built for (`@bake-native/core`'s compat.json), checked by `bake`.
+
+mod first_screen;
 
 use serde_json::{Value, json};
 use std::{
@@ -113,6 +116,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let mut css = String::new();
             io::stdin().read_to_string(&mut css)?;
             println!("{}", font_faces(&css));
+            return Ok(());
+        }
+        Some("--first-screen") => {
+            let mut input = String::new();
+            io::stdin().read_to_string(&mut input)?;
+            println!("{}", first_screen::first_screens(&input)?);
             return Ok(());
         }
         Some(other) => return Err(format!("unknown argument {other}").into()),
