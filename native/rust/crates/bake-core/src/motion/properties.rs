@@ -4,7 +4,7 @@ use super::{
     reversal::{Reversal, progress},
 };
 use crate::{
-    css_bridge::{extract_box_shadow_and_ring, transform_from_css_ops},
+    css_bridge::{extract_box_shadow_and_ring, rgba_to_argb, transform_from_css_ops},
     motion_interp::{interpolate_transform_ops, lerp_argb},
     motion_policy::find_transition,
     node::{DIRTY_TRANSFORM, DIRTY_VISUAL, Node},
@@ -87,6 +87,19 @@ impl PropertyTransition {
     fn progress(&self, now: f64) -> f64 {
         progress(now, self.start, self.delay, self.duration, self.easing)
     }
+    fn copy_endpoint<T: Copy + PartialEq>(&self, out: &mut Vec<T>, a: &[T], b: &[T], now: f64) -> bool {
+        let endpoint = if self.start.is_nan() || now < self.start + self.delay {
+            a
+        } else {
+            b
+        };
+        if out == endpoint {
+            return false;
+        }
+        out.clear();
+        out.extend_from_slice(endpoint);
+        true
+    }
     fn current(&self, now: f64, frame: Frame) -> Value {
         if self.start.is_nan() || now < self.start + self.delay {
             return self.from.clone();
@@ -98,6 +111,31 @@ impl PropertyTransition {
             .sample(&self.to, self.progress(now) as f32, frame)
             .expect("validated endpoints")
     }
+}
+
+fn current_color(css: &ComputedStyle, name: &str) -> bool {
+    css.declared.get(name).is_none_or(|v| {
+        ["currentcolor", "initial", "unset"]
+            .iter()
+            .any(|kw| v.trim().eq_ignore_ascii_case(kw))
+    })
+}
+
+// A spread-only shadow borrows the compact visual's border slots on borderless
+// boxes. The CSS colors still belong to the element underneath that ring.
+fn border_colors(style: &StyleComputed, css: Option<&ComputedStyle>) -> [u32; 4] {
+    if style.border_is_ring
+        && let Some(css) = css
+    {
+        let b = &css.border_color;
+        return [b.top, b.right, b.bottom, b.left].map(rgba_to_argb);
+    }
+    [
+        style.border_color_top,
+        style.border_color_right,
+        style.border_color_bottom,
+        style.border_color_left,
+    ]
 }
 
 fn color<'a>(c: &'a mut StyleComputed, name: &str) -> &'a mut u32 {
@@ -175,17 +213,53 @@ impl MotionEngine {
             self.properties.retain(|p| p.node != node);
             return false;
         }
+        if self.properties.is_empty()
+            && prev.is_some_and(|before| {
+                before.motion.individual_transforms == css.motion.individual_transforms
+                    && before.transform == css.transform
+                    && before.fx == css.fx
+                    && before.border_color == css.border_color
+                    && !old.border_is_ring
+                    && !new.border_is_ring
+                    && old.border_color_top == new.border_color_top
+                    && old.border_color_right == new.border_color_right
+                    && old.border_color_bottom == new.border_color_bottom
+                    && old.border_color_left == new.border_color_left
+                    && old.outline_color == new.outline_color
+            })
+        {
+            return false;
+        }
         let frame = (*node).applied.frame.unwrap_or_default();
-        for (name, a) in COLORS.into_iter().zip([
-            old.border_color_top,
-            old.border_color_right,
-            old.border_color_bottom,
-            old.border_color_left,
-            old.outline_color,
-        ]) {
-            let b = *color(new, name);
-            if a != b || !self.properties.is_empty() {
-                self.sync_property(node, name, specs, Value::Color(a), Value::Color(b), frame);
+        let before = border_colors(old, prev);
+        let after = border_colors(new, Some(css));
+        if before != after || old.outline_color != new.outline_color || !self.properties.is_empty() {
+            for (i, name) in COLORS.into_iter().enumerate() {
+                let (a, b) = if i == 4 {
+                    (old.outline_color, new.outline_color)
+                } else {
+                    (before[i], after[i])
+                };
+                if a == b && self.properties.is_empty() {
+                    continue;
+                }
+                // currentColor remains the same computed keyword when only color changes.
+                // Its used value follows the color sample, without its own transition.
+                let dependent = i < 4
+                    && prev.is_some_and(|old_css| {
+                        current_color(old_css, name)
+                            && current_color(css, name)
+                            && a == old.inherited.color
+                            && b == rgba_to_argb(css.color)
+                    });
+                self.sync_property(
+                    node,
+                    name,
+                    if dependent { &[] } else { specs },
+                    Value::Color(a),
+                    Value::Color(b),
+                    frame,
+                );
             }
         }
         let prev_fx = prev.map(|p| &*p.fx);
@@ -287,20 +361,22 @@ impl MotionEngine {
         let f = (*node).applied.frame.unwrap_or_default();
         let mut parts = [None; 4];
         let mut dirty = 0;
+        let mut border_samples = [None; 4];
         for p in group {
-            let v = p.current(now, f);
-            if let Some(i) = TRANSFORMS.iter().position(|name| *name == p.name) {
-                parts[i] = Some(v.matrix(f));
-                dirty |= DIRTY_TRANSFORM;
-                continue;
-            }
-            dirty |= DIRTY_VISUAL;
-            match v {
-                Value::Color(x) => *color(c, p.name) = x,
-                Value::Shadows(list) => {
-                    let (shadow, ring) = extract_box_shadow_and_ring(&list);
+            // Intermediate list samples can update the previous frame in place.
+            let intermediate =
+                !p.start.is_nan() && now >= p.start + p.delay && now < p.start + p.delay + p.duration;
+            match (&p.from, &p.to) {
+                (Value::Shadows(a), Value::Shadows(b)) => {
+                    let css = Arc::make_mut((*node).css_computed.as_mut().unwrap());
+                    let list = &mut css.fx.write().box_shadow;
+                    let changed = if intermediate {
+                        effects::update_shadows(list, a, b, p.progress(now)).expect("validated shadows")
+                    } else {
+                        p.copy_endpoint(list, a, b, now)
+                    };
+                    let (shadow, ring) = extract_box_shadow_and_ring(list);
                     c.shadow = shadow;
-                    let css = (*node).css_computed.as_mut().unwrap();
                     let (w, col) = ring.unwrap_or_default();
                     if c.border_is_ring
                         || (ring.is_some()
@@ -313,44 +389,77 @@ impl MotionEngine {
                             .iter()
                             .all(|w| *w == 0.))
                     {
+                        if ring.is_none() {
+                            let base = border_colors(c, Some(css));
+                            for (i, name) in COLORS[..4].iter().enumerate() {
+                                *color(c, name) = if current_color(css, name) {
+                                    c.inherited.color
+                                } else {
+                                    base[i]
+                                };
+                            }
+                        }
                         c.border_is_ring = ring.is_some();
                         c.border_width_top = w;
                         c.border_width_bottom = w;
                         c.border_width_left = w;
                         c.border_width_right = w;
-                        c.border_color_top = col;
-                        c.border_color_bottom = col;
-                        c.border_color_left = col;
-                        c.border_color_right = col;
+                        if ring.is_some() {
+                            c.border_color_top = col;
+                            c.border_color_bottom = col;
+                            c.border_color_right = col;
+                            c.border_color_left = col;
+                        }
                     } else {
                         c.ring_width = w;
                         c.ring_color = col;
                     }
-                    // The compact visual omits spread, inset, and filter lists. Invalidate it
-                    // only on a changed sample so a list-only change reaches the usual paint call.
-                    if css.fx.box_shadow != list {
-                        Arc::make_mut(css).fx.write().box_shadow = list;
+                    if changed {
                         (*node).applied.visual = None;
                     }
                 }
-                Value::Filters(list) => {
+                (Value::Filters(a), Value::Filters(b)) => {
+                    let css = Arc::make_mut((*node).css_computed.as_mut().unwrap());
+                    let list = &mut css.fx.write().filter;
+                    let changed = if intermediate {
+                        effects::update_filters(list, a, b, p.progress(now)).expect("validated filters")
+                    } else {
+                        p.copy_endpoint(list, a, b, now)
+                    };
                     c.filter_blur = list
                         .iter()
-                        .filter_map(|op| {
-                            if let CssFilterOp::Blur(v) = op {
-                                Some(*v as f32)
-                            } else {
-                                None
-                            }
+                        .filter_map(|op| match op {
+                            CssFilterOp::Blur(v) => Some(*v as f32),
+                            _ => None,
                         })
                         .fold(0., f32::max);
-                    let css = (*node).css_computed.as_mut().unwrap();
-                    if css.fx.filter != list {
-                        Arc::make_mut(css).fx.write().filter = list;
+                    if changed {
                         (*node).applied.visual = None;
                     }
                 }
-                _ => unreachable!(),
+                _ => {
+                    let v = p.current(now, f);
+                    if let Some(i) = TRANSFORMS.iter().position(|name| *name == p.name) {
+                        parts[i] = Some(v.matrix(f));
+                        dirty |= DIRTY_TRANSFORM;
+                        continue;
+                    }
+                    match v {
+                        Value::Color(x) if p.name == "outline-color" => c.outline_color = x,
+                        Value::Color(x) => {
+                            border_samples[COLORS.iter().position(|name| *name == p.name).unwrap()] = Some(x)
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            dirty |= DIRTY_VISUAL;
+        }
+        if !c.border_is_ring {
+            for (name, sample) in COLORS.iter().zip(border_samples) {
+                if let Some(value) = sample {
+                    *color(c, name) = value;
+                }
             }
         }
         if dirty & DIRTY_TRANSFORM != 0 {

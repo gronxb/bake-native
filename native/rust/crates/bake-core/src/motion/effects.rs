@@ -73,27 +73,52 @@ fn filter(a: Filter, b: Filter, t: f64) -> Option<Filter> {
     })
 }
 
-fn list<T: Copy>(
+// Reuse the node's uniquely owned effect list throughout a transition.
+fn update<T: Copy + PartialEq>(
+    out: &mut Vec<T>,
     a: &[T],
     b: &[T],
     t: f64,
     identity: fn(T) -> T,
     sample: fn(T, T, f64) -> Option<T>,
-) -> Option<Vec<T>> {
-    (0..a.len().max(b.len()))
-        .map(|i| {
-            let x = a.get(i).copied().unwrap_or_else(|| identity(b[i]));
-            let y = b.get(i).copied().unwrap_or_else(|| identity(a[i]));
-            sample(x, y, t)
-        })
-        .collect()
+) -> Option<bool> {
+    let len = a.len().max(b.len());
+    let mut changed = out.len() != len;
+    out.truncate(len);
+    for i in 0..len {
+        let x = a.get(i).copied().unwrap_or_else(|| identity(b[i]));
+        let y = b.get(i).copied().unwrap_or_else(|| identity(a[i]));
+        let next = sample(x, y, t)?;
+        if let Some(old) = out.get_mut(i) {
+            changed |= *old != next;
+            *old = next;
+        } else {
+            out.push(next);
+        }
+    }
+    Some(changed)
 }
 
+pub(super) fn update_shadows(
+    out: &mut Vec<CssShadow>,
+    a: &[CssShadow],
+    b: &[CssShadow],
+    t: f64,
+) -> Option<bool> {
+    update(out, a, b, t, transparent, shadow)
+}
+pub(super) fn update_filters(out: &mut Vec<Filter>, a: &[Filter], b: &[Filter], t: f64) -> Option<bool> {
+    update(out, a, b, t, neutral, filter)
+}
 pub(super) fn shadows(a: &[CssShadow], b: &[CssShadow], t: f64) -> Option<Vec<CssShadow>> {
-    list(a, b, t, transparent, shadow)
+    let mut out = Vec::new();
+    update_shadows(&mut out, a, b, t)?;
+    Some(out)
 }
 pub(super) fn filters(a: &[Filter], b: &[Filter], t: f64) -> Option<Vec<Filter>> {
-    list(a, b, t, neutral, filter)
+    let mut out = Vec::new();
+    update_filters(&mut out, a, b, t)?;
+    Some(out)
 }
 
 #[cfg(test)]

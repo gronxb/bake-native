@@ -113,8 +113,8 @@ impl MotionEngine {
     // The first host commit can be presented before the first display-link tick.
     // Resolve paint against the measured box without starting the animation clock.
     pub(crate) fn apply_initial_paint(&self, node: &mut Node) {
-        for anim in &self.animations {
-            if !std::ptr::eq(anim.node, node) || !anim.start_ms.is_nan() {
+        for anim in self.animations_for(node) {
+            if !anim.start_ms.is_nan() {
                 continue;
             }
             if anim.delay_ms != 0.0
@@ -140,8 +140,8 @@ impl MotionEngine {
     /// descendants on the initial commit and keeps `sample_paint`'s no-op guard accurate.
     pub(crate) fn initial_color(&self, node: *const Node) -> Option<u32> {
         let mut color = None;
-        for anim in &self.animations {
-            if !std::ptr::eq(anim.node, node) || !anim.start_ms.is_nan() {
+        for anim in self.animations_for(node) {
+            if !anim.start_ms.is_nan() {
                 continue;
             }
             if anim.delay_ms != 0.0
@@ -356,7 +356,7 @@ impl MotionEngine {
                     fill.transform_channels,
                 )
             });
-        let running = self.animations.iter().filter(move |a| a.node == node).map(|a| {
+        let running = self.animations_for(node).iter().map(|a| {
             let progress = a.sampled_progress.or_else(|| {
                 if !a.start_ms.is_nan()
                     || (a.delay_ms > 0. && !matches!(a.fill.as_str(), "both" | "backwards"))

@@ -39,6 +39,18 @@ fn runtime_frames(
 }
 
 impl MotionEngine {
+    // Keep a node's animations contiguous in declaration order. Restyling one
+    // row should not scan every other row once for each transitioning property.
+    fn animation_range(&self, node: *const Node) -> std::ops::Range<usize> {
+        let start = self.animations.partition_point(|a| a.node.cast_const() < node);
+        let count = self.animations[start..].partition_point(|a| std::ptr::eq(a.node, node));
+        start..start + count
+    }
+
+    pub(super) fn animations_for(&self, node: *const Node) -> &[ActiveAnimation] {
+        &self.animations[self.animation_range(node)]
+    }
+
     /// Synchronize a node's running CSS `@keyframes` animations with its resolved `AnimationSpec` list.
     pub fn sync_animations(&mut self, node: *mut Node, specs: &[AnimationSpec]) {
         self.sync_css_animations(node, specs, None)
@@ -51,14 +63,17 @@ impl MotionEngine {
         resolver: Option<&bake_css::StyleResolver>,
     ) {
         // Remove animations on this node whose names are no longer present
-        self.animations.retain(|anim| {
-            if anim.node != node {
-                return true;
-            }
-            specs
+        let mut range = self.animation_range(node);
+        for index in range.clone().rev() {
+            let anim = &self.animations[index];
+            if !specs
                 .iter()
-                .any(|s| s.name == anim.name && s.duration > 0.0 && !s.frames.is_empty())
-        });
+                .any(|s| s.name == anim.name && s.duration > 0. && !s.frames.is_empty())
+            {
+                self.animations.remove(index);
+                range.end -= 1;
+            }
+        }
         // Clear completed markers for animations no longer attached (so re-adding plays again)
         self.completed_animations.retain(|c| {
             if c.node != node {
@@ -95,10 +110,9 @@ impl MotionEngine {
                 }
                 continue;
             }
-            if let Some(existing) = self
-                .animations
+            if let Some(existing) = self.animations[range.clone()]
                 .iter_mut()
-                .find(|a| a.node == node && a.name == spec.name)
+                .find(|a| a.name == spec.name)
             {
                 existing.spec_order = spec_order;
                 existing.duration_ms = spec.duration;
@@ -112,29 +126,33 @@ impl MotionEngine {
                 existing.transform_channels = transform_channels;
             } else {
                 let (frames, transform_channels) = runtime_frames(spec, resolver);
-                self.animations.push(ActiveAnimation {
-                    node,
-                    name: spec.name.clone(),
-                    spec_order,
-                    start_ms: f64::NAN,
-                    duration_ms: spec.duration,
-                    delay_ms: spec.delay,
-                    easing: Easing::from_css(spec.timing),
-                    iterations: spec.iterations,
-                    direction: spec.direction.clone(),
-                    fill: spec.fill.clone(),
-                    sampled_progress: None,
-                    transform_channels,
-                    frames,
-                });
+                self.animations.insert(
+                    range.end,
+                    ActiveAnimation {
+                        node,
+                        name: spec.name.clone(),
+                        spec_order,
+                        start_ms: f64::NAN,
+                        duration_ms: spec.duration,
+                        delay_ms: spec.delay,
+                        easing: Easing::from_css(spec.timing),
+                        iterations: spec.iterations,
+                        direction: spec.direction.clone(),
+                        fill: spec.fill.clone(),
+                        sampled_progress: None,
+                        transform_channels,
+                        frames,
+                    },
+                );
+                range.end += 1;
             }
         }
     }
 
     pub(crate) fn keyframe_sets(&self, node: *mut Node, sets: fn(&KeyframeValues) -> bool) -> bool {
-        self.animations
+        self.animations_for(node)
             .iter()
-            .any(|a| a.node == node && a.frames.iter().any(sets))
+            .any(|a| a.frames.iter().any(sets))
             || self
                 .completed_animations
                 .iter()
@@ -149,11 +167,7 @@ impl MotionEngine {
         old: &crate::style::StyleComputed,
         new: &mut crate::style::StyleComputed,
     ) {
-        for anim in self
-            .animations
-            .iter()
-            .filter(|a| a.node == node && !a.start_ms.is_nan())
-        {
+        for anim in self.animations_for(node).iter().filter(|a| !a.start_ms.is_nan()) {
             if self.now_ms < anim.start_ms + anim.delay_ms
                 && !matches!(anim.fill.as_str(), "both" | "backwards")
             {

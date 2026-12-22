@@ -219,9 +219,9 @@ impl MotionEngine {
     }
 
     pub fn has_height_animation(&self, node: *mut Node) -> bool {
-        self.animations
+        self.animations_for(node)
             .iter()
-            .any(|a| a.node == node && a.frames.iter().any(|f| f.height.is_some()))
+            .any(|a| a.frames.iter().any(|f| f.height.is_some()))
     }
 
     /// Cancels all CSS transitions (`opacity`, colors, `transform`, `height`, etc.) on `node`.
@@ -317,15 +317,15 @@ impl MotionEngine {
                     )
             })
             || self
-                .animations
+                .animations_for(node)
                 .iter()
-                .any(|a| a.node == node && a.frames.iter().any(|f| f.transform.is_some()))
+                .any(|a| a.frames.iter().any(|f| f.transform.is_some()))
     }
 
     pub(crate) fn has_active_keyframe_opacity(&self, node: *mut Node) -> bool {
-        self.animations
+        self.animations_for(node)
             .iter()
-            .any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
+            .any(|a| a.frames.iter().any(|f| f.opacity.is_some()))
     }
 
     pub(crate) fn is_opacity_animated(&self, node: *mut Node) -> bool {
@@ -340,9 +340,9 @@ impl MotionEngine {
             .iter()
             .any(|t| t.node == node && t.prop == MotionProp::Color)
             || self
-                .animations
+                .animations_for(node)
                 .iter()
-                .any(|a| a.node == node && a.frames.iter().any(|f| f.color.is_some()))
+                .any(|a| a.frames.iter().any(|f| f.color.is_some()))
     }
 
     /// Collect all node pointers currently driven by active transitions/animations.
