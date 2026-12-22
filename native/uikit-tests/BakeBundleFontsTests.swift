@@ -61,6 +61,41 @@ final class BakeBundleFontsTests: XCTestCase {
     XCTAssertEqual(root.open(bundle).rules.map(\.fileURL?.lastPathComponent), ["late.ttf"])
   }
 
+  /// The files cannot show that nothing changed, so no root gets the set of another one.
+  func testAFontThatCannotBeReadNeverGivesASharedSet() throws {
+    func assertNotShared(_ bundle: URL, _ reason: String) {
+      let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table)
+      let fonts = one.open(bundle)
+      XCTAssertFalse(two.open(bundle) === fonts, reason)
+      XCTAssertFalse(one.open(bundle) === fonts, "\(reason): the same root again")
+    }
+    assertNotShared(try makeBundle(sources: ["fonts/none.ttf"]), "missing")
+    assertNotShared(try makeBundle(sources: ["fonts/none.ttf", "fonts/a.ttf"]), "one of two missing")
+
+    let bundle = try makeBundle()
+    let font = bundle.appendingPathComponent("fonts/a.ttf")
+    try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: font.path)
+    XCTAssertNotEqual(access(font.path, R_OK), 0, "setup: the file is readable")
+    assertNotShared(bundle, "no permission")
+    try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: font.path)
+    let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table)
+    XCTAssertTrue(one.open(bundle) === two.open(bundle), "readable again")
+  }
+
+  /// The file was fine when the bundle was opened, and was gone when a text needed it.
+  func testAFontThatFailedToLoadIsNotSharedAfterwards() throws {
+    let bundle = try makeBundle()
+    let font = bundle.appendingPathComponent("fonts/a.ttf"), away = bundle.appendingPathComponent("away.ttf")
+    let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table)
+    let fonts = one.open(bundle)
+    try FileManager.default.moveItem(at: font, to: away)
+    let rule = try XCTUnwrap(fonts.rules.first)
+    XCTAssertNil(fonts.makeCTFont(for: rule, size: 16, weight: 400, italic: false, synthesis: 0))
+    // The same file comes back, with the same inode, size and date.
+    try FileManager.default.moveItem(at: away, to: font)
+    XCTAssertFalse(two.open(bundle) === fonts)
+  }
+
   func testABundleWithoutUsableFontsHasNoRules() throws {
     for text in [nil, "", "{", "{}", manifest(sources: ["fonts/none.ttf"]), manifest(family: " ")] {
       let bundle = try makeBundle()
