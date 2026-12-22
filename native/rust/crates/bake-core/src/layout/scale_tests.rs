@@ -61,6 +61,14 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
         env.dpr = doc.dpr();
         doc.layout.set_env(env);
         assert_eq!(geometry(&doc), previous);
+        // An intrinsic probe can lay out one subtree before the full pass.
+        let unrelated = (*nodes[3]).layout_id;
+        let old_frame = doc.layout.frame(unrelated);
+        let label = (*nodes[2]).layout_id;
+        let measured = doc.layout.intrinsic_width_and_insets(label, false, |_, _| (16.0, 16.0));
+        assert_eq!(measured, (16.0, [0.0; 2]));
+        assert_eq!(doc.layout.frame(unrelated), old_frame);
+        assert_eq!(geometry(&doc), previous);
         doc.commit(390.0, 844.0);
         assert_ne!(old_padding, doc.layout.tree.style((*stack).layout_id).unwrap().padding);
         for (node, expected) in nodes.into_iter().zip(reference) {
@@ -266,7 +274,8 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                      .stack { display: flex; flex-direction: column; align-items: flex-start }
                      .row { display: flex; flex-direction: row; padding: 4px; gap: 6px }
                      .marker { width: 8px; height: 8px }
-                     .label { font-size: 16px; font-family: Probe; line-height: 16px }",
+                     .label { font-size: 16px; font-family: Probe; line-height: 16px }
+                     .narrow { width: 36px } .nowrap { white-space: nowrap } .pre { white-space: pre }",
                 );
                 let root = doc.root;
                 let mut add = |parent, tag, class: &str| {
@@ -280,6 +289,29 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                 add(row, Tag::View, "marker");
                 let labels = [stack, row].map(|p| add(p, Tag::Text, "label"));
                 let runs = labels.map(|n| if kind == "inline" { add(n, Tag::Text, "label") } else { n });
+                let narrow = add(root, Tag::View, "stack narrow");
+                let overflow = ["label nowrap", "label pre"].map(|class| {
+                    let label = add(narrow, Tag::Text, class);
+                    let run = if kind == "inline" { add(label, Tag::Text, class) } else { label };
+                    (label, run)
+                });
+                for (_, run) in overflow {
+                    doc.set_text(run, "62.103905");
+                }
+                doc.commit(8192.0, 400.0);
+                for (label, _) in overflow {
+                    let frame = doc.layout.frame((*label).layout_id);
+                    let advance: f32 = match kind {
+                        "fallback" => 9.0 * (16.0 * 0.6),
+                        "inline" => 62.109375, // bake-text first rounds up to 1/64 CSS px.
+                        _ => 62.103_905,
+                    };
+                    let units = 64.0 * f64::from(dpr);
+                    let expected = ((f64::from(advance) * units).ceil() / units) as f32;
+                    assert_eq!(frame.w, expected, "{kind} {dpr} {frame:?}");
+                    assert_eq!(frame.h, 16.0, "{kind} {dpr} {frame:?}");
+                }
+
                 let mut seed = 493u32;
                 for i in 0..64 {
                     seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -305,5 +337,56 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                 }
             }
         }
+    }
+}
+
+#[test]
+fn density_change_replays_direct_geometry_and_preserves_running_transitions() {
+    use crate::style::Transform2D;
+    use bake_host::HostCall;
+
+    unsafe fn scene(scale: f32) -> (Box<TestDoc>, *mut Node, *mut Node) {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.set_device_scale(scale);
+        doc.load_stylesheet(
+            ".plain, .tile { width: 80px; height: 24px; background-color: red }
+             .tile { transform: translateX(0px);
+                      transition: transform 200ms linear }
+             .tile.move { transform: translateX(20px) }",
+        );
+        let root = doc.root;
+        let direct = doc.create_node(Tag::View);
+        let moving = doc.create_node(Tag::View);
+        for node in [direct, moving] {
+            doc.set_class_list(node, if node == moving { "tile" } else { "plain" });
+            doc.insert_node(root, node, null_mut());
+        }
+        doc.commit(390.0, 844.0);
+        doc.set_transform_direct(direct, Transform2D { tx: 7.5, ty: -2.25, ..Transform2D::IDENTITY });
+        doc.set_opacity_direct(direct, 0.625);
+        doc.set_class_list(moving, "tile move");
+        doc.commit(390.0, 844.0);
+        doc.tick_motion_and_flush(1000.0);
+        doc.tick_motion_and_flush(1100.0);
+        (doc, direct, moving)
+    }
+
+    unsafe {
+        let (mut doc, direct, moving) = scene(1.0);
+        let (mut fresh, target, animated) = scene(2.625);
+        assert!(((*moving).computed.transform.tx - 10.0).abs() < 0.01);
+        doc.host.calls.clear();
+        doc.set_device_scale(2.625);
+        doc.commit(390.0, 844.0);
+        assert!(doc.host.calls.iter().any(|call| matches!(
+            call, HostCall::SetTransform { transform, .. } if transform.tx == 7.5 && transform.ty == -2.25
+        )));
+        assert_eq!((*direct).computed.opacity, 0.625);
+        assert_eq!((*direct).applied.transform, (*target).applied.transform);
+        assert_eq!((*moving).applied.transform, (*animated).applied.transform);
+        doc.tick_motion_and_flush(1200.0);
+        fresh.tick_motion_and_flush(1200.0);
+        assert_eq!((*moving).computed.transform.tx, 20.0);
+        assert_eq!((*moving).applied.transform, (*animated).applied.transform);
     }
 }

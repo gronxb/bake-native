@@ -362,9 +362,8 @@ impl DocCore {
         for (n, min, max) in found.into_iter().rev() {
             let lid = (*n).layout_id;
             let mut limit = |content_min: bool| {
-                let w = layout.intrinsic_width(lid, content_min, &mut *measure);
+                let (w, [l, r]) = layout.intrinsic_width_and_insets(lid, content_min, &mut *measure);
                 if (*n).computed.box_sizing == 0 {
-                    let [_, r, _, l] = layout.content_insets(lid);
                     Dim::Point((w - r - l).max(0.0))
                 } else {
                     Dim::Point(w)

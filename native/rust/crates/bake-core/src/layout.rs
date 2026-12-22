@@ -149,7 +149,7 @@ impl TaffyLayout {
             .unwrap_or((0.0, 0.0))
     }
 
-    fn compute_in<F>(&mut self, root: LayoutNodeId, avail: Size<AvailableSpace>, mut measure: F)
+    fn compute_in<F>(&mut self, root: LayoutNodeId, avail: Size<AvailableSpace>, mut measure: F) -> bool
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
@@ -182,9 +182,7 @@ impl TaffyLayout {
                 out
             },
         );
-        if result.is_ok() {
-            self.frame_scale = scale;
-        }
+        result.is_ok()
     }
 
     /// The border-box width of the box's min-content or max-content contribution: its content
@@ -194,7 +192,16 @@ impl TaffyLayout {
     where
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
-        let Ok(own) = self.tree.style(id).cloned() else { return 0.0 };
+        self.intrinsic_width_and_insets(id, min, measure).0
+    }
+
+    pub(crate) fn intrinsic_width_and_insets<F>(
+        &mut self, id: LayoutNodeId, min: bool, measure: F,
+    ) -> (f32, [f32; 2])
+    where
+        F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
+    {
+        let Ok(own) = self.tree.style(id).cloned() else { return (0.0, [0.0; 2]) };
         let mut probe = own.clone();
         probe.size.width = Dimension::auto();
         probe.min_size.width = LengthPercentageAuto::auto();
@@ -202,9 +209,14 @@ impl TaffyLayout {
         let _ = self.tree.set_style(id, probe);
         let space = if min { AvailableSpace::MinContent } else { AvailableSpace::MaxContent };
         self.compute_in(id, Size { width: space, height: AvailableSpace::MaxContent }, measure);
-        let w = self.tree.layout(id).map_or(0.0, |l| l.size.width);
+        let scale = self.scale();
+        let result = self.tree.layout(id).map_or((0.0, [0.0; 2]), |l| {
+            let insets = [l.padding.left + l.border.left, l.padding.right + l.border.right];
+            (scale.logical(l.size.width), insets.map(|px| scale.logical(px)))
+        });
         let _ = self.tree.set_style(id, own);
-        self.frame_scale.logical(w)
+        // This subtree used the new style scale. Other frames still belong to the last full layout.
+        result
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
@@ -368,7 +380,9 @@ impl LayoutEngine for TaffyLayout {
             width: AvailableSpace::Definite(w),
             height: AvailableSpace::Definite(h),
         };
-        self.compute_in(root, avail, measure);
+        if self.compute_in(root, avail, measure) {
+            self.frame_scale = self.scale();
+        }
     }
 
     fn frame(&self, id: LayoutNodeId) -> Frame {

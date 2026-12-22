@@ -1,4 +1,4 @@
-//! Copy this file unchanged to the base checkout for the same seeded trees and commit scenes.
+//! On the base checkout replace the timed scale setter with the equivalent direct dpr write.
 use bake_core::doc::{Doc, snap_edge};
 use bake_core::layout::LayoutEngine;
 use bake_core::node::Node;

@@ -46,7 +46,7 @@ pub(super) unsafe fn single_line_height(
 
 // Preserve the line constraint when the host filled it. Round only intrinsic advances.
 fn inline_width(width: f32, limit: f32, dpr: f32) -> f32 {
-    if width < limit {
+    if width != limit {
         let units = dpr * 64.0;
         let steps = (width * units).floor();
         let rounded = steps / units;
@@ -54,7 +54,8 @@ fn inline_width(width: f32, limit: f32, dpr: f32) -> f32 {
         // Multiplication can round either side of an integer, even for an input
         // that was already returned by a device-pixel shaper.
         let fit = if rounded < width { (steps + 1.0) / units } else { rounded };
-        fit.min(limit)
+        // An overflowing unbreakable run reports its full intrinsic advance.
+        if width > limit { fit } else { fit.min(limit) }
     } else {
         width
     }
@@ -304,7 +305,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let (w, mut h) = match width_mode {
             MeasureWidth::MaxContent => measure_slice(text, f32::INFINITY, max_lines),
             MeasureWidth::Definite(v) => {
-                let eff_max_w = if nowrap { f32::INFINITY } else { v };
+                let eff_max_w = if nowrap || pre { f32::INFINITY } else { v };
                 measure_slice(text, eff_max_w, max_lines)
             }
             MeasureWidth::MinContent => {
@@ -425,6 +426,7 @@ mod width_tests {
                         assert!(fit * dpr / dpr >= measured);
                     }
                     assert_eq!(inline_width(raw, raw, dpr), raw);
+                    assert_eq!(inline_width(raw, raw / 2.0, dpr), css);
                 }
             }
         }
