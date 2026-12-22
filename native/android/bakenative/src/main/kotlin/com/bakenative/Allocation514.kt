@@ -6,6 +6,9 @@ import android.os.Debug
 import android.view.View
 import kotlin.math.roundToInt
 
+// Calls into the separately built Rust allocator. Only primitives cross JNI.
+private external fun counter514(op: Int): Long
+
 // Separate launch. ART counters are process-wide; the two heap sizes are live deltas only.
 // The control includes the dispatch, draw and counter overhead, with no commit.
 internal fun List514Activity.allocations514(): String {
@@ -21,6 +24,7 @@ internal fun List514Activity.allocations514(): String {
     fun used() = runtime.totalMemory() - runtime.freeMemory()
     fun art(key: String) = Debug.getRuntimeStat(key)?.toLongOrNull() ?: -1L
     fun delta(before: Long, after: Long) = if (before >= 0 && after >= before) after - before else -1L
+    var hooks = -1L
     fun sample(name: String): String {
         val row = name == "row"
         val five = name == "five"
@@ -53,6 +57,10 @@ internal fun List514Activity.allocations514(): String {
                 if (list != null) list.scrollBy(0, step) else dispatch(event)
                 draw()
             }
+            if (hooks < 0) {
+                hooks = counter514(0)
+                check(hooks >= 0) { "Rust alloc/realloc/alloc_zeroed self-test failed" }
+            }
             repeat(16) { stepOnce() }
             val calls = Probe514.applied
             val measures = Probe514.measured
@@ -61,7 +69,12 @@ internal fun List514Activity.allocations514(): String {
             val native = Debug.getNativeHeapAllocatedSize()
             val heap = used()
             val iterations = 128
-            repeat(iterations) { stepOnce() }
+            counter514(1)
+            try {
+                repeat(iterations) { stepOnce() }
+            } finally {
+                counter514(2)
+            }
             val managedDelta = used() - heap
             val nativeDelta = Debug.getNativeHeapAllocatedSize() - native
             val objectDelta = delta(objects, art("art.gc.objects-allocated"))
@@ -76,7 +89,12 @@ internal fun List514Activity.allocations514(): String {
                 }
                 else -> check(edits == iterations)
             }
-            return "$name=$iterations,$edits,$measured,$byteDelta,$objectDelta,$managedDelta,$nativeDelta,-1"
+            val rustBytes = counter514(3)
+            val rustCalls = counter514(4)
+            val libcBytes = counter514(5)
+            val libcCalls = counter514(6)
+            return "$name=$iterations,$edits,$measured,$byteDelta,$objectDelta,$managedDelta,$nativeDelta,-1," +
+                "$hooks,$rustBytes,$rustCalls,$libcBytes,$libcCalls"
         } finally {
             root.destroy()
         }
@@ -84,6 +102,7 @@ internal fun List514Activity.allocations514(): String {
     return try {
         listOf("control", "idle", "short", "five", "row").joinToString(" ") { sample(it) }
     } finally {
+        if (hooks >= 0) counter514(7)
         bitmap.recycle()
     }
 }
