@@ -3,29 +3,32 @@
 //!
 //! Build tool only: the `first-screen` feature keeps it out of the app's library.
 //!
-//! What a device shows later does not count: images decode after the first frame, a view of the
-//! app's own attaches after it, and no host draws SVG `<text>`.
+//! What a device shows later does not count ([`Later`]): the answer names it, so the build can say
+//! what is missing.
 mod ink;
 
+pub use self::ink::{FirstScreen, Later};
 use self::ink::{bounds, intersect, Page};
 use super::*;
 use crate::baked::{load_baked, BakedError};
-use crate::custom_view::{CUSTOM_TYPE_CHART, CUSTOM_TYPE_SWIFTUI};
+use crate::custom_view::{
+    custom_view_type_id, CUSTOM_TYPE_CANVAS, CUSTOM_TYPE_CHART, CUSTOM_TYPE_FIRST_USER, CUSTOM_TYPE_SWIFTUI,
+};
 use crate::paint_order::{lifted_parent_offset, paint_children};
 use crate::style::AppliedVisual;
-use crate::tags::{VIEW_KIND_HEADER, VIEW_KIND_TABBAR};
+use crate::tags::{VIEW_KIND_HEADER, VIEW_KIND_TABBAR, VIEW_KIND_VIDEO};
 use bake_host::MockHostConfig;
 use bake_svg::{Size, SvgElement, SvgRgba};
 
-/// Whether the screen in `baked` shows something at `size` (px) in one color scheme.
-pub fn shows_first_screen(baked: &[u8], (w, h): (f32, f32), dark: bool) -> Result<bool, BakedError> {
+/// What the screen in `baked` shows at `w` x `h` (px) in one color scheme.
+pub fn judge_first_screen(baked: &[u8], (w, h): (f32, f32), dark: bool) -> Result<FirstScreen, BakedError> {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     load_baked(&mut doc, baked, None)?;
     // SAFETY: this function owns the document, and no other thread sees it.
     unsafe {
         doc.set_environment(dark, 1.0, false, "en");
         doc.commit(w, h);
-        Ok(shows_something(&doc))
+        Ok(judge(&doc))
     }
 }
 
@@ -40,9 +43,9 @@ struct Layer {
     scrollport: (f32, f32),
 }
 
-unsafe fn shows_something(doc: &DocCore) -> bool {
+unsafe fn judge(doc: &DocCore) -> FirstScreen {
     if doc.root.is_null() {
-        return false;
+        return FirstScreen::default();
     }
     let screen = Frame { x: 0.0, y: 0.0, w: doc.viewport_w, h: doc.viewport_h };
     let mut page = Page::new(screen, doc.root_bg_argb());
@@ -55,7 +58,7 @@ unsafe fn shows_something(doc: &DocCore) -> bool {
     // A header or tab bar is native chrome over the page: nothing in the page can cover it.
     let mut chrome = false;
     visit(doc, doc.root, std::ptr::null(), top, &mut page, &mut chrome);
-    chrome || page.visible
+    FirstScreen { visible: chrome || page.seen.visible, later: page.seen.later }
 }
 
 /// Paints `node` and then its children, back to front. `host`: the node it is painted in, which
@@ -154,8 +157,12 @@ unsafe fn paint(
     if matches!(kind, VIEW_KIND_CONTROL | VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA)
         || (n.is_custom(CUSTOM_TYPE_SWIFTUI) && swift_ui_has_content(payload(n)))
     {
-        page.visible |= !hidden;
+        page.seen.visible |= !hidden;
         return;
+    }
+    // Before the size is looked at: an image or a native view may get its size on the device.
+    if !hidden && let Some(later) = shown_later(n, kind) {
+        page.found_later(later);
     }
     if shown.w <= 0.0 || shown.h <= 0.0 {
         return;
@@ -195,6 +202,24 @@ unsafe fn paint(
             }
         }
         _ => {}
+    }
+}
+
+/// What `n` shows only after the first frame.
+fn shown_later(n: &Node, kind: u32) -> Option<Later> {
+    match kind {
+        VIEW_KIND_IMAGE => Some(Later::Image),
+        VIEW_KIND_VIDEO => Some(Later::Video),
+        VIEW_KIND_SVG if payload(n).contains("<text") => Some(Later::SvgText),
+        VIEW_KIND_CUSTOM => match n.custom_type_id() {
+            _ if n.kind == Tag::WebView => Some(Later::WebView),
+            id if id == custom_view_type_id("WebView") => Some(Later::WebView),
+            CUSTOM_TYPE_CANVAS => Some(Later::Canvas),
+            CUSTOM_TYPE_FIRST_USER.. => Some(Later::NativeView),
+            _ => None,
+        },
+        _ if n.computed.background_image.as_deref().is_some_and(|v| v.contains("url(")) => Some(Later::Image),
+        _ => None,
     }
 }
 

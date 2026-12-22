@@ -89,6 +89,30 @@ export function App({ name = 'there' }) @{
 </FrameworkTab>
 </FrameworkTabs>
 
+### Show something on the first screen [#empty-first-screen]
+
+People see the baked first screen until your app runs, so `bake build` fails with `first-screen-empty` when a screen shows nothing in light or dark mode.
+If your content comes from data, render a loading text or a skeleton first.
+
+| On the first screen | Counts as visible |
+| --- | --- |
+| Text, a colored box, a border, a gradient, or a shadow | Yes, when its color differs from the page |
+| An SVG shape with a visible fill or stroke | Yes |
+| A native control such as `TextInput`, `Switch`, or `ActivityIndicator` | Yes |
+| `Image` or a background image | No. Images decode after the first frame |
+| `WebView`, a camera, or another native view of your own | No. It attaches after the first frame |
+| `<svg-text>` | No |
+
+For a photo, give its box a color. People see the box until the photo arrives:
+
+```tsx
+<View style={{ width: 320, height: 240, backgroundColor: '#ddd' }}>
+  <Image source={{ uri: photoUrl }} alt="Beach" style={{ width: 320, height: 240 }} />
+</View>
+```
+
+A box that covers the whole screen counts as the page, so its color alone is not enough. A full-screen camera needs some text, or [`firstScreen: 'empty'`](/docs/guides/screens#empty-on-purpose) if it should start blank.
+
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).
 

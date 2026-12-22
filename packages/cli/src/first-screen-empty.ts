@@ -1,5 +1,6 @@
 // The build's check for an empty first screen (first-screen-empty): `bake-css-lint --first-screen`
-// says for every baked screen whether it shows anything in light and in dark mode. The rule is in
+// says for every baked screen whether it shows anything in light and in dark mode, and what is
+// there but does not count. The rule is in
 // Rust (bake-core first_screen.rs), because only the engine knows the resolved colors and layout.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import type { BuildFinding } from './build-checks.ts';
 import { frameCss } from './build-frames.ts';
 import type { NativePreviews } from './build-preview.ts';
 import type { SourceLocation } from './first-screen-report.ts';
-import { execTool } from './tool-run.ts';
+import { execTool, ToolError } from './tool-run.ts';
 import { nativeTool } from './toolchain.ts';
 
 /** One baked screen. */
@@ -21,20 +22,40 @@ export interface FirstScreen {
   at: SourceLocation;
   /** `firstScreen: 'empty'`: it shows nothing on purpose. */
   empty: boolean;
-  /** It has a view of the app's own, which a device attaches only after the first frame. */
-  ownView: boolean;
 }
 
-/** What the tool says about one screen: whether it shows anything in each color scheme. */
+/** What the tool can find on a screen that a device shows only after the first frame, or never. */
+const LATER = {
+  image: 'an image, which is decoded after the first frame',
+  nativeView: "a native view of the app's own, which attaches after the first frame",
+  webView: 'a WebView, which attaches after the first frame',
+  video: 'a video, which starts after the first frame',
+  canvas: 'a canvas, which is drawn after the first frame',
+  svgText: 'SVG text, which is not drawn',
+};
+export type Later = keyof typeof LATER;
+
+/** What the tool says about a screen in one color scheme. */
+export interface Scheme {
+  /** It shows something in the first frame. */
+  visible: boolean;
+  /** What is there, but does not count. */
+  later: Later[];
+}
+
+/** What the tool says about one screen. */
 export interface Shown {
-  light: boolean;
-  dark: boolean;
+  light: Scheme;
+  dark: Scheme;
 }
 
 const CONFIG = 'bake.config.ts';
 const DEFAULT_GUIDE = 'Render visible text or a painted shape on the initial screen.';
+const BOX_GUIDE =
+  'Give it, or the box around it, a background color that differs from the page. A box that covers the whole screen counts as the page.';
 const OWN_VIEW_GUIDE =
   ' App-owned native views attach after adoption. Render deterministic text or inline <svg> until the view is ready.';
+const DATA_GUIDE = ' If the content comes from data, render a loading text or skeleton until it arrives.';
 
 /** The names `bake.config.ts` and the errors use for a screen, with what follows it. */
 const screenPrefix = (name: string): string =>
@@ -49,9 +70,11 @@ export function parseShown(output: string, names: readonly string[]): Shown[] {
   try {
     answer = JSON.parse(output);
   } catch {}
+  const isScheme = (s: any): s is Scheme =>
+    typeof s?.visible === 'boolean' && Array.isArray(s.later) && s.later.every((l: string) => Object.hasOwn(LATER, l));
   return names.map((name, i) => {
     const shown = Array.isArray(answer) ? answer[i] : undefined;
-    if (shown?.name !== name || typeof shown.light !== 'boolean' || typeof shown.dark !== 'boolean')
+    if (shown?.name !== name || !isScheme(shown.light) || !isScheme(shown.dark))
       throw new Error(
         `bake-css-lint --first-screen gave no answer for ${name ? `screen "${name}"` : 'the first screen'}, ` +
           `so the build cannot tell whether it is empty. Reinstall bake-native, or rebuild the tool named by BAKE_CSS_LINT.`,
@@ -59,6 +82,25 @@ export function parseShown(output: string, names: readonly string[]): Shown[] {
     return { light: shown.light, dark: shown.dark };
   });
 }
+
+/** Runs the tool. One from another release does not know the option: say so, and how to get the right one. */
+function runTool(input: string): string {
+  const tool = nativeTool('bake-css-lint');
+  try {
+    return execTool(tool, ['--first-screen'], { input });
+  } catch (error) {
+    if (error instanceof ToolError && error.stderr.includes('unknown argument'))
+      throw new Error(oldToolMessage(tool, process.env.BAKE_CSS_LINT), { cause: error });
+    throw error;
+  }
+}
+
+/** `override`: BAKE_CSS_LINT, which names a tool of the user's own. */
+export const oldToolMessage = (tool: string, override?: string): string =>
+  `${tool} is from another release than this bake-native and cannot check the first screen, so the build stops. ` +
+  (override
+    ? 'BAKE_CSS_LINT names it: unset the variable to use the tool that comes with bake-native, or build the tool again from the same release.'
+    : 'Install bake-native again, so that its toolchain package has the same version.');
 
 /** The findings for `screens`: an empty one, and one marked empty that shows something. */
 export function firstScreenFindings(
@@ -68,7 +110,7 @@ export function firstScreenFindings(
 ): BuildFinding[] {
   return screens.flatMap((screen, i) => {
     const { light, dark } = shown[i];
-    const schemes = [...(light ? [] : ['light']), ...(dark ? [] : ['dark'])];
+    const schemes = [...(light.visible ? [] : ['light']), ...(dark.visible ? [] : ['dark'])];
     const finding = (message: string) => [
       { ...screen.at, id: 'first-screen-empty', message: screenPrefix(screen.name) + message },
     ];
@@ -80,18 +122,21 @@ export function firstScreenFindings(
           );
     }
     if (!schemes.length) return [];
-    const optOut =
-      screen.name === '__notFound' ? '' : `\nIf this screen is empty on purpose, set firstScreen: 'empty' on it.`;
+    const later = [...new Set([light, dark].flatMap((s) => (s.visible ? [] : s.later)))];
+    const only = later.length ? `: only ${later.map((l) => LATER[l]).join(', and ')}` : '';
+    const ownView = later.includes('nativeView') || later.includes('webView');
+    const ways = [
+      ...(later.some((l) => l !== 'svgText') ? [BOX_GUIDE] : []),
+      guide + (ownView ? OWN_VIEW_GUIDE : '') + DATA_GUIDE,
+      ...(screen.name === '__notFound'
+        ? []
+        : [`If a blank start is intended, set firstScreen: 'empty' on this screen.`]),
+    ];
     return finding(
-      `no visible first frame at ${width}×${height} in ${schemes.join(' and ')} mode.\n${guide}${screen.ownView ? OWN_VIEW_GUIDE : ''}` +
-        ` If the content comes from data, render a loading text or skeleton until it arrives.${optOut}`,
+      `no visible first frame at ${width}×${height} in ${schemes.join(' and ')} mode${only}.` +
+        ways.map((way) => `\n- ${way}`).join(''),
     );
   });
-}
-
-/** Whether the previewed tree has a view the app itself registered (custom_view.rs: ids from 1000). */
-function hasOwnView(node: any): boolean {
-  return node?.customTypeId >= 1000 || Boolean(node?.children?.some(hasOwnView));
 }
 
 /** `firstScreen` settings that cannot apply. `appSetting`: the one at the top level of bake.config.ts. */
@@ -147,9 +192,7 @@ export function checkFirstScreens(
       );
       return { name, file };
     });
-    const output = execTool(nativeTool('bake-css-lint'), ['--first-screen'], {
-      input: JSON.stringify({ width, height, screens }),
-    });
+    const output = runTool(JSON.stringify({ width, height, screens }));
     const shown = parseShown(
       output,
       baked.map((s) => s.name),
@@ -158,7 +201,6 @@ export function checkFirstScreens(
       name: s.name,
       at: places.get(s.name) ?? { file: s.preview.file, line: 1, column: 1 },
       empty: s.empty,
-      ownView: hasOwnView(s.preview.mockBn._root),
     }));
     return [...misplaced, ...firstScreenFindings(checked, shown, { size: vp, guide })];
   } finally {

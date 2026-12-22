@@ -553,169 +553,23 @@ export class App extends Component {
   }
 });
 
-test('a Suspense fallback needs visible first content even inside an empty layout wrapper', (t) => {
+test('an image beside text is bundled unchanged', (t) => {
   const { root, build, source } = app(t, 'react');
-  const screen = (content) => `import { Suspense, use } from 'react';
-const profile = new Promise(() => {});
-function Profile() { return use(profile); }
-export function App() {
-  return <bake-container><Suspense fallback={${content}}><Profile /></Suspense></bake-container>;
-}`;
-  source(screen('null'));
-  const empty = build('ios');
-  assert.equal(empty.ok, false);
-  assert.match(empty.diagnostics.join('\n'), /src\/App\.tsx.*no visible first frame.*Suspense fallback/);
-  assert.ok(
-    empty.errors.some((error) => error.id === 'first-screen-empty' && error.file === 'src/App.tsx' && error.line === 4),
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg==',
+    'base64',
   );
-
-  writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: #563416; }');
-  source(
-    screen("<bake-container style={{position: 'absolute', width: '24px', height: '24px', backgroundColor: 'red'}} />"),
-  );
-  firstFrame(build('ios'));
-
-  source(screen('<bake-textinput placeholder="Loading profile" />'));
-  firstFrame(build('ios'));
-
-  source(screen('<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="red" /></svg>'));
-  firstFrame(build('ios'));
-
-  for (const fallback of [
-    'null',
-    "<bake-container style={{width: '24px', height: '24px'}} />",
-    "<bake-container style={{width: '24px', height: '24px', backgroundColor: 'transparent'}} />",
-    '<bake-container style={{opacity: 0}}><bake-text>Loading profile</bake-text></bake-container>',
-    "<bake-container style={{width: '100vw', height: '100vh', backgroundColor: 'red'}} />",
-    "<bake-container style={{width: '24px', height: '24px', backgroundColor: '#563416'}} />",
-    "<bake-container style={{transform: 'translateX(10000px)', width: '24px', height: '24px', backgroundColor: 'red'}} />",
-    '<svg width="24" height="24"><circle cx="12" cy="12" r="10" fill="transparent" /></svg>',
-    '<bake-text />',
-  ]) {
-    source(screen(fallback));
-    const blank = build('ios');
-    assert.ok(
-      blank.errors?.some((e) => e.id === 'first-screen-empty'),
-      JSON.stringify({ fallback, diagnostics: blank.diagnostics }),
-    );
-  }
-});
-
-test('React requires visible baked content in both device color schemes', (t) => {
-  const { root, build, source } = app(t, 'react');
-  source('export function App() { return <bake-text className="pending">Loading profile</bake-text>; }');
-  const css = join(root, 'src/styles.css');
-  for (const scheme of ['dark', 'light']) {
-    writeFileSync(css, `@media (prefers-color-scheme: ${scheme}) { .pending { display: none; } }`);
-    const result = build('ios');
-    assert.equal(result.ok, false, `${scheme} has a blank baked screen`);
-    assert.ok(
-      result.errors.some(
-        (e) =>
-          e.id === 'first-screen-empty' &&
-          e.file === 'src/App.tsx' &&
-          e.message.includes(scheme) &&
-          e.message.includes('visible text'),
-      ),
-      JSON.stringify(result.errors),
-    );
-  }
-  source(
-    'export function App() { return <><bake-text className="day">Day profile</bake-text><bake-text className="night">Night profile</bake-text></>; }',
-  );
-  writeFileSync(
-    css,
-    `@media (prefers-color-scheme: light) { .night { display: none; } }
-@media (prefers-color-scheme: dark) { .day { display: none; } }`,
-  );
-  firstFrame(build('ios'));
-});
-
-test('React requires content above a viewport cover and before an image loads', (t) => {
-  const { root, build, source } = app(t, 'react');
-  writeFileSync(
-    join(root, 'src/styles.css'),
-    `.cover { position: absolute; inset: 0; background: white; }
-bake-image { width: 24px; height: 24px; }`,
-  );
-  // Single red pixels, transparent and opaque respectively.
-  for (const [file, png] of [
-    ['clear', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DAAAAEAQEAtXZJLAAAAABJRU5ErkJggg=='],
-    ['ink', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4AWP4z8DwHwAFAAH/e+m+7wAAAABJRU5ErkJggg=='],
-  ])
-    writeFileSync(join(root, 'src', file + '.png'), Buffer.from(png, 'base64'));
-  writeFileSync(
-    join(root, 'src/icon.svg'),
-    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10" fill="red"/></svg>',
-  );
-  const screen = (body) => source(`export function App() { return ${body}; }`);
-  for (const content of [
-    '<><bake-text>Loading profile</bake-text><bake-container className="cover"/></>',
-    '<bake-image src="./ink.png"/>',
-    '<bake-image src="./clear.png"/>',
-    '<bake-image src="./icon.svg"/>',
-    '<bake-container><bake-image src="./ink.png"/></bake-container>',
-    '<bake-image src="https://example.com/profile.png"/>',
-  ]) {
-    screen(content);
-    const blank = build('ios');
-    assert.ok(
-      blank.errors?.some(
-        (e) =>
-          e.id === 'first-screen-empty' &&
-          e.file === 'src/App.tsx' &&
-          e.line === 1 &&
-          e.message.includes('visible text') &&
-          e.message.includes('images decode asynchronously'),
-      ),
-      JSON.stringify(blank.diagnostics),
-    );
-  }
-  screen('<><bake-image src="./ink.png"/><bake-text>Loading profile</bake-text></>');
-  const withText = build('ios');
-  assert.ok(firstFrame(withText).bytes.includes(Buffer.from('Loading profile')));
-  const manifest = JSON.parse(readFileSync(withText.artifacts['manifest.json'], 'utf8'));
+  writeFileSync(join(root, 'src/ink.png'), png);
+  source(`import { Image, Text } from '@bake-native/react';
+import ink from './ink.png';
+export function App() { return <><Image source={ink} /><Text>Loading profile</Text></>; }`);
+  const result = build('ios');
+  assert.ok(firstFrame(result).bytes.includes(Buffer.from('Loading profile')));
+  const manifest = JSON.parse(readFileSync(result.artifacts['manifest.json'], 'utf8'));
   const [[file, asset]] = Object.entries<any>(manifest.assets);
-  const bundled = readFileSync(join(withText.dir, 'assets', file));
-  assert.deepEqual(bundled, readFileSync(join(root, 'src/ink.png')));
+  const bundled = readFileSync(join(result.dir, 'assets', file));
+  assert.deepEqual(bundled, png);
   assert.equal(createHash('sha256').update(bundled).digest('hex'), asset.sha256);
-  screen(
-    '<><bake-text style={{position:"absolute", zIndex:2}}>Loading profile</bake-text><bake-container className="cover"/></>',
-  );
-  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
-});
-
-test('React requires visible first-frame ink alongside device-shaped SVG text', (t) => {
-  const { root, build, source } = app(t, 'react');
-  writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: white; }');
-  const label = '<text x="2" y="18">Hi</text>';
-  const svg = (children) => `<svg width="32" height="24">${children}</svg>`;
-  const screen = (body) => source(`export function App() { return ${body}; }`);
-  for (const children of [
-    `<g visibility="hidden">${label}</g>`,
-    '<text y="18" fill="none">Hi</text>',
-    '<text x="1000" y="18">Hi</text>',
-    `<defs>${label}</defs>`,
-    `${label}<rect width="32" height="24" fill="white"/>`,
-    label,
-  ]) {
-    screen(svg(children));
-    const result = build('ios');
-    assert.ok(
-      result.errors?.some(
-        (e) =>
-          e.id === 'first-screen-empty' &&
-          e.file === 'src/App.tsx' &&
-          e.message.includes('visible text outside SVG') &&
-          e.message.includes('filled or stroked SVG shape'),
-      ),
-      JSON.stringify({ children, diagnostics: result.diagnostics }),
-    );
-  }
-  screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>${label}`));
-  firstFrame(build('ios'));
-  screen(`<><bake-text>Loading chart</bake-text>${svg(label)}</>`);
-  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading chart')));
 });
 
 test('React box measurements keep a visible baked default and declare the parent-relative host event', (t) => {

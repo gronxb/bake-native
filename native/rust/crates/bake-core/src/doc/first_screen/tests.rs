@@ -6,11 +6,15 @@ use crate::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR};
 type Build = Doc<MockHostConfig>;
 
 /// `[light, dark]` for a screen with `css`, built by `build` under the root.
-fn shows(css: &str, build: impl FnOnce(&mut Build)) -> [bool; 2] {
+fn judged(css: &str, build: impl FnOnce(&mut Build)) -> [FirstScreen; 2] {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     build(&mut doc);
     let baked = encode_baked_from_doc(&doc, css, 0, 0, 390.0, 844.0);
-    [false, true].map(|dark| shows_first_screen(&baked, (390.0, 844.0), dark).unwrap())
+    [false, true].map(|dark| judge_first_screen(&baked, (390.0, 844.0), dark).unwrap())
+}
+
+fn shows(css: &str, build: impl FnOnce(&mut Build)) -> [bool; 2] {
+    judged(css, build).map(|screen| screen.visible)
 }
 
 const SHOWN: [bool; 2] = [true, true];
@@ -172,8 +176,18 @@ fn svg_shapes_are_visible_and_svg_text_is_not() {
     assert_eq!(draw("", r#"<rect width="10" height="10" fill="white"/>"#), EMPTY, "the color of the page");
     assert_eq!(draw("", r#"<rect x="20" width="10" height="10"/>"#), EMPTY, "outside the viewBox");
     assert_eq!(draw("", r#"<defs><rect width="10" height="10"/></defs>"#), EMPTY);
-    // No host draws it today.
-    assert_eq!(draw("", r#"<text x="1" y="8">Hi</text>"#), EMPTY);
+    // No host draws it today (issue #580).
+    for text in [
+        r#"<text x="1" y="8">Hi</text>"#,
+        r#"<text x="1" y="8" fill="none">Hi</text>"#,
+        r#"<text x="90" y="8">Hi</text>"#,
+        r#"<g visibility="hidden"><text x="1" y="8">Hi</text></g>"#,
+        r#"<defs><text x="1" y="8">Hi</text></defs>"#,
+        r#"<text x="1" y="8">Hi</text><rect width="10" height="10" fill="white"/>"#,
+    ] {
+        assert_eq!(draw("", text), EMPTY, "{text}");
+    }
+    assert_eq!(draw("", r#"<text x="1" y="8">Hi</text><circle cx="7" cy="5" r="2" fill="red"/>"#), SHOWN);
     // currentColor follows the color scheme.
     let dark_page = "@media (prefers-color-scheme: dark) { html { background-color: #000 } }";
     assert_eq!(draw(dark_page, r#"<rect width="10" height="10" fill="currentColor"/>"#), [true, false]);
@@ -205,6 +219,52 @@ fn an_embedded_transparent_screen_with_one_small_control_is_visible() {
         add(doc, TOP, Tag::View, "b");
     });
     assert_eq!(button, SHOWN, "white may differ from what the host app shows");
+}
+
+#[test]
+fn what_a_device_shows_later_is_named_and_does_not_count() {
+    let own = custom_view_type_id("CameraView");
+    let cases: [(Tag, u32, Later); 5] = [
+        (Tag::Image, 0, Later::Image),
+        (Tag::WebView, 0, Later::WebView),
+        (Tag::Custom, custom_view_type_id("WebView"), Later::WebView),
+        (Tag::Custom, own, Later::NativeView),
+        (Tag::Custom, CUSTOM_TYPE_CANVAS, Later::Canvas),
+    ];
+    for (tag, type_id, later) in cases {
+        // `around`: the style of the box around it.
+        let screen = |css: &str, around: &str| {
+            judged(&format!("{PAGE} .v {{ {css} }} .p {{ {around} }}"), |doc| {
+                let parent = add(doc, TOP, Tag::View, "p");
+                let node = add(doc, parent, tag, "v");
+                if type_id != 0 {
+                    unsafe { doc.set_custom_type(node, type_id) };
+                }
+            })
+        };
+        let only = FirstScreen { visible: false, later: vec![later] };
+        assert_eq!(screen("", ""), [only.clone(), only.clone()], "{later:?} without a size");
+        assert_eq!(screen("width: 90px; height: 90px", ""), [only.clone(), only], "{later:?}");
+        assert_eq!(screen("display: none", ""), [FirstScreen::default(), FirstScreen::default()], "{later:?}");
+        // A box in another color than the page is there from the first frame.
+        for (css, around) in [("background-color: #ddd", ""), ("", "background-color: #ddd")] {
+            let size = "width: 90px; height: 90px;";
+            let shown = screen(&format!("{size} {css}"), around);
+            assert!(shown.iter().all(|s| s.visible), "{later:?}: {css} | {around}");
+        }
+    }
+}
+
+#[test]
+fn a_background_image_is_an_image() {
+    let only = FirstScreen { visible: false, later: vec![Later::Image] };
+    let screen = |style: &str| {
+        judged(&format!("{PAGE} .v {{ width: 90px; height: 90px; background-image: url(a.png); {style} }}"), |doc| {
+            add(doc, TOP, Tag::View, "v");
+        })
+    };
+    assert_eq!(screen(""), [only.clone(), only]);
+    assert!(screen("background-color: #ddd").iter().all(|s| s.visible));
 }
 
 #[test]
@@ -245,5 +305,5 @@ fn a_modal_counts_only_when_it_is_open() {
 
 #[test]
 fn a_file_that_is_no_baked_screen_is_an_error() {
-    assert_eq!(shows_first_screen(b"nope", (390.0, 844.0), false), Err(BakedError::TooShort));
+    assert_eq!(judge_first_screen(b"nope", (390.0, 844.0), false), Err(BakedError::TooShort));
 }

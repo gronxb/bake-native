@@ -4,19 +4,41 @@ use crate::style::{Frame, Transform2D};
 /// A difference in layout this small (px) is rounding, not a gap.
 const ROUNDING: f32 = 0.5;
 
-/// The color behind the content, and whether something visible was drawn on it so far.
+/// Something on the screen that a device shows only after the first frame, or not at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Later {
+    /// Decoded after the first frame, also as a background.
+    Image,
+    /// A view of the app's own, attached after the first frame.
+    NativeView,
+    WebView,
+    Video,
+    Canvas,
+    /// `<text>` in an SVG: no host draws it (issue #580).
+    SvgText,
+}
+
+/// What a first screen shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FirstScreen {
+    pub visible: bool,
+    /// What is there, but does not count, in paint order and without repeats.
+    pub later: Vec<Later>,
+}
+
+/// The color behind the content, and what was found on it so far.
 pub(super) struct Page {
     pub screen: Frame,
     /// The opaque color behind everything drawn so far. `None`: not known (the app set none, or
     /// put a translucent fill over it), so every color that is not transparent counts as visible.
     canvas: Option<u32>,
-    pub visible: bool,
+    pub seen: FirstScreen,
 }
 
 impl Page {
     /// `background`: the page's own background (ARGB), 0 when the app sets none.
     pub fn new(screen: Frame, background: u32) -> Self {
-        Self { screen, canvas: opaque(background).then_some(background), visible: false }
+        Self { screen, canvas: opaque(background).then_some(background), seen: FirstScreen::default() }
     }
 
     /// `color` (ARGB) can be told from what is behind it.
@@ -25,7 +47,13 @@ impl Page {
     }
 
     pub fn ink(&mut self, color: u32) {
-        self.visible |= self.contrasts(color);
+        self.seen.visible |= self.contrasts(color);
+    }
+
+    pub fn found_later(&mut self, later: Later) {
+        if !self.seen.later.contains(&later) {
+            self.seen.later.push(later);
+        }
     }
 
     /// A box's background. One that covers the screen is the new page: it hides what is below it,
@@ -39,7 +67,7 @@ impl Page {
         }
         if opacity >= 1.0 && opaque(color) {
             self.canvas = Some(color);
-            self.visible = false;
+            self.seen = FirstScreen::default();
         } else {
             self.canvas = None;
         }
@@ -47,7 +75,7 @@ impl Page {
 
     /// Premultiplied RGBA pixels, such as a rasterized SVG.
     pub fn pixels(&mut self, rgba: &[u8]) {
-        self.visible |= rgba.chunks_exact(4).any(|p| {
+        self.seen.visible |= rgba.chunks_exact(4).any(|p| {
             let alpha = u32::from(p[3]);
             alpha != 0
                 && self.canvas.is_none_or(|bg| {
@@ -122,15 +150,19 @@ mod tests {
     fn a_fill_that_covers_the_screen_is_the_page_and_hides_what_is_below() {
         let mut p = page(WHITE);
         p.ink(BLACK);
-        assert!(p.visible);
+        assert!(p.seen.visible);
         p.fill(BLACK, 1.0, true);
-        assert!(!p.visible, "covered");
+        assert!(!p.seen.visible, "covered");
         p.ink(BLACK);
-        assert!(!p.visible, "black on the new black page");
+        assert!(!p.seen.visible, "black on the new black page");
         p.ink(WHITE);
-        assert!(p.visible);
+        assert!(p.seen.visible);
+        p.found_later(Later::Image);
+        p.found_later(Later::Image);
         p.fill(0, 1.0, true);
-        assert!(p.visible, "a transparent fill hides nothing");
+        assert_eq!(p.seen, FirstScreen { visible: true, later: vec![Later::Image] }, "a transparent fill hides nothing");
+        p.fill(WHITE, 1.0, true);
+        assert_eq!(p.seen, FirstScreen::default());
     }
 
     #[test]
@@ -138,9 +170,9 @@ mod tests {
         for (color, opacity) in [(0x8000_0000, 1.0), (BLACK, 0.5)] {
             let mut p = page(WHITE);
             p.fill(color, opacity, true);
-            assert!(!p.visible, "a page fill is no content");
+            assert!(!p.seen.visible, "a page fill is no content");
             p.ink(WHITE);
-            assert!(p.visible);
+            assert!(p.seen.visible);
         }
     }
 
@@ -149,7 +181,7 @@ mod tests {
         let seen = |background, rgba: &[u8]| {
             let mut p = page(background);
             p.pixels(rgba);
-            p.visible
+            p.seen.visible
         };
         assert!(!seen(WHITE, &[0, 0, 0, 0]));
         assert!(!seen(WHITE, &[255, 255, 255, 255]));

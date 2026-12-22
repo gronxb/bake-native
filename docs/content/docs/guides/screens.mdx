@@ -114,6 +114,18 @@ Only keys declared in `defaultSearch` reach `route.search`.
   Render these values directly in text, image URLs, classes, or attributes without `if (route.search.img)` checks. Put skeleton placeholders in `defaultSearch`, such as an inline SVG data URI for `src`, placeholder text, or skeleton classes. If the initial layout needs runtime branching or fetching, set `bake: false` on the route.
 </Callout>
 
+## Keep a screen empty on purpose [#empty-on-purpose]
+
+`bake build` fails when a first screen [shows nothing](/docs/concepts/instant-first-frame#empty-first-screen). A camera attaches after the first frame, so this screen starts blank. Say so on the route:
+
+```tsx
+const CameraScreen = () => <CameraView style={{ flex: 1 }} />;
+
+route('/camera', { component: CameraScreen, firstScreen: 'empty' })
+```
+
+`CameraView` is a [registry view](/docs/modules/views#camera-view). The build then accepts the empty screen. It fails if the screen does show something, so an outdated setting cannot stay behind.
+
 ## Try the same link
 
 | Platform | How to open the thread |

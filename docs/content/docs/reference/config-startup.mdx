@@ -77,6 +77,7 @@ export default defineConfig({
 | `entry` | Selects the component file. Omit it to use the root App component. |
 | `default` | Mark at most one screen as the default. Otherwise the first key wins. |
 | `bake` | Defaults to `true`. Set `false` to wait for JavaScript on that screen. |
+| `firstScreen` | Set `'empty'` when the screen [shows nothing at first on purpose](/docs/guides/screens#empty-on-purpose). |
 
 Use unique IDs matching `^[a-z0-9][a-z0-9_-]*$`. Use `login` here and `/login` for [routes](/docs/guides/screens).
 
@@ -106,7 +107,9 @@ export default defineConfig({
 
 Use this when the root needs host data on its first render. The Octane starter enables [Strong mode](/docs/reference/config-build#compiler), so change its existing `compiler.strong` setting.
 
-Run `npx bake build` and check for `"frame": null` in the native manifest.
+For an app with one screen that starts empty on purpose, keep `bake` and set `firstScreen: 'empty'` at the top level instead.
+
+With `bake: false`, run `npx bake build` and check for `"frame": null` in the native manifest.
 
 React and Strong Octane require a predictable first screen. Show a placeholder and load host data in an effect, or [opt out for an individual screen](/docs/guides/screens).
 
