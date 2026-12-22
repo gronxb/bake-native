@@ -433,3 +433,40 @@ internal fun applyOverlayViewportFrame(
         view.layout(l, t, r, b)
     }
 }
+
+/**
+ * Reconciles the non-empty core overlay stack across inline overlays and the modal Dialog window.
+ * Always dismisses any stale legacy sheet Dialog when `openSheetView == null` before adopting
+ * overlay views so an empty full-screen Dialog window cannot remain stacked over the Activity.
+ */
+internal fun BakeNativeRootView.applyActiveOverlayStack(
+    entries: ArrayList<ResolvedOverlaySlot>,
+    activeCount: Int,
+    useModalDialog: Boolean,
+    backdropArgb: Int,
+    openSheetView: View?,
+) {
+    var firstModalIdx = activeCount
+    for (i in 0 until activeCount) {
+        if (entries[i].isModal) {
+            firstModalIdx = i
+            break
+        }
+    }
+    val inlineEnd = if (useModalDialog) firstModalIdx else activeCount
+
+    if (!useModalDialog && (modalState.dialog != null || modalState.hoistedModals.isNotEmpty())) {
+        // Restore views leaving the modal dialog to their DOM parents before inlineContainer adopts them.
+        dismissModalDialog(clearNativeViewport = nativeHandle != 0L)
+    }
+    if ((sheetState.dialog != null || sheetState.hoistedView != null) && openSheetView == null) {
+        dismissSheetDialog(notifyJs = false)
+    }
+    if (useModalDialog) {
+        removeDecorOuterScrim()
+    }
+    syncInlineOverlays(entries, 0, inlineEnd)
+    if (useModalDialog && firstModalIdx < activeCount) {
+        presentOrUpdateModalDialog(entries, firstModalIdx, activeCount, backdropArgb)
+    }
+}

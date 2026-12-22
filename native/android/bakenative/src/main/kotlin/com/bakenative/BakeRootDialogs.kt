@@ -265,33 +265,13 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         pageScrollView.scrollLocked = locked
         val activeCount = if (h != 0L) collectActiveOverlaysIntoScratch(h) else 0
         if (activeCount > 0) {
-            val entries = modalState.activeScratch
-            val hasModal = jniHasModal(h)
-            val useModalDialog = hasModal && jniTopModalView(h) != null
-            var firstModalIdx = activeCount
-            for (i in 0 until activeCount) {
-                if (entries[i].isModal) {
-                    firstModalIdx = i
-                    break
-                }
-            }
-            val inlineEnd = if (useModalDialog) firstModalIdx else activeCount
-            val backdropArgb = jniOverlayBackdropArgb(h)
-
-            if (!useModalDialog && (modalState.dialog != null || modalState.hoistedModals.isNotEmpty())) {
-                // Restore views leaving the modal dialog to their DOM parents before inlineContainer adopts them.
-                dismissModalDialog(clearNativeViewport = true)
-            }
-            if (useModalDialog) {
-                if (sheetState.dialog != null || sheetState.hoistedView != null) {
-                    dismissSheetDialog(notifyJs = false)
-                }
-                removeDecorOuterScrim()
-            }
-            syncInlineOverlays(entries, 0, inlineEnd)
-            if (useModalDialog && firstModalIdx < activeCount) {
-                presentOrUpdateModalDialog(entries, firstModalIdx, activeCount, backdropArgb)
-            }
+            applyActiveOverlayStack(
+                entries = modalState.activeScratch,
+                activeCount = activeCount,
+                useModalDialog = jniHasModal(h) && jniTopModalView(h) != null,
+                backdropArgb = jniOverlayBackdropArgb(h),
+                openSheetView = jniOpenSheetView(h),
+            )
             return
         }
         if (modalState.hoistedInlineOverlays.isNotEmpty() || modalState.inlineContainer?.parent === this) {

@@ -359,15 +359,15 @@ extension BakeNativeRootView {
     let overlayEnd = useModalVC ? firstModalIdx : activeCount
     var modalStart = useModalVC ? firstModalIdx : activeCount
 
+    if (presentedSheetVC != nil || hoistedSheetView != nil) && bake_native_doc_open_sheet_view(doc) == nil {
+      teardownOpenSheet(animated: false)
+    }
     if !useModalVC {
       if presentedModalVC != nil || !hoistedModals.isEmpty {
         // Restore views leaving modalVC to their DOM parents before overlayContainerView adopts them.
         teardownModalOverlay()
       }
     } else {
-      if (presentedSheetVC != nil || hoistedSheetView != nil) && bake_native_doc_open_sheet_view(doc) == nil {
-        teardownOpenSheet(animated: false)
-      }
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
         teardownFixedOverlay()
       }

@@ -1,5 +1,6 @@
 .b, .item, .tab, .toggle, .aria-radio, .opt { display: flex; flex-direction: column; box-sizing: border-box; }
-.page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; }
+.page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; background: #ffffff; }
+.page-dark { background: #1e293b; color: #f8fafc; }
 .row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; align-items: center; }
 .meta { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
 .b { align-items: center; justify-content: center; padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }

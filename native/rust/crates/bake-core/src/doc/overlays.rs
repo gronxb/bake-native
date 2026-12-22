@@ -313,6 +313,7 @@ impl DocCore {
             let node = &*n;
             if node.kind == Tag::Modal
                 && node.get_attr("open").is_some()
+                && node.get_attr("data-bake-level").is_none()
                 && !node.element_state.contains(bake_css::ElementState::MODAL)
                 && !node.view.is_null()
             {

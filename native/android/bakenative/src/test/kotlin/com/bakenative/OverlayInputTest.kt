@@ -429,4 +429,49 @@ class OverlayInputTest {
         assertTrue(root.modalState.hoistedInlineOverlays.isEmpty())
         assertTrue(root.modalState.hoistedModals.isEmpty())
     }
+
+    @Test
+    fun inlineOverlayDismissesStaleSheetDialogBeforeAdoptingView() {
+        activity.setContentView(root)
+        root.layout(0, 0, 390, 844)
+        root.pageScrollView.layout(0, 0, 390, 844)
+
+        val clip = BakeView(activity).apply { box.overflowClip = true }
+        val lower = BakeModalView(activity)
+        val upper = BakeModalView(activity)
+        root.pageScrollView.addView(clip)
+        clip.addView(lower)
+        root.pageScrollView.addView(upper)
+
+        // Simulate a stale full-screen legacy sheet Dialog holding `upper` before inline overlays
+        // become active.
+        upper.applyFrame(0, 0, 390, 844)
+        root.presentOrUpdateSheetDialog(upper)
+        val staleDialog = checkNotNull(root.sheetState.dialog)
+        assertTrue(staleDialog.isShowing)
+        assertSame(upper, root.sheetState.hoistedView)
+
+        val entries = ArrayList<ResolvedOverlaySlot>(2).apply {
+            add(ResolvedOverlaySlot().apply { set(lower, 0f, 0f, 390f, 844f, isModal = false, explicitLayer = true, trapFocus = false) })
+            add(ResolvedOverlaySlot().apply { set(upper, 0f, 0f, 390f, 844f, isModal = false, explicitLayer = true, trapFocus = false) })
+        }
+        try {
+            root.applyActiveOverlayStack(
+                entries = entries,
+                activeCount = 2,
+                useModalDialog = false,
+                backdropArgb = 0,
+                openSheetView = null,
+            )
+            assertNull("stale sheet Dialog must be dismissed before adopting inline overlays", root.sheetState.dialog)
+            assertFalse("stale sheet Dialog window must not remain showing", staleDialog.isShowing)
+            assertNull(root.sheetState.hoistedView)
+            val inlineContainer = checkNotNull(root.modalState.inlineContainer)
+            assertSame(inlineContainer, lower.parent)
+            assertSame(inlineContainer, upper.parent)
+            assertTrue(inlineContainer.indexOfChild(lower) < inlineContainer.indexOfChild(upper))
+        } finally {
+            root.teardownInlineOverlays()
+        }
+    }
 }

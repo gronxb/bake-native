@@ -199,11 +199,12 @@ export function App() @{
   const [outside, setOutside] = useState(0);
   const [scrolled, setScrolled] = useState(false);
   const [clipOpen, setClipOpen] = useState(false);
+  const [clipDark, setClipDark] = useState(false);
   const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
 
   <>
-    <view class="page" onKeyDown={activateButton}>
+    <view class={clipDark ? 'page page-dark' : 'page'} onKeyDown={activateButton}>
       <Pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}><Text>Open stack</Text></Pressable>
       <Modal visible={stackOpen} level={3} onRequestClose={() => setStackOpen(false)} backdropColor="#164c90" onPressOutside={() => setOutside(outside + 1)} style={{alignItems:'center', justifyContent:'center'}}>
         <View style={{width:220, backgroundColor:'white',padding:12,gap:10}}>
@@ -235,6 +236,7 @@ export function App() @{
           </Overlay>
         </View>
         <Text testID="clip-menu-result">{clipPicked}</Text>
+        <Pressable testID="clip-theme-toggle" class="b" onPress={() => setClipDark(!clipDark)}><Text>{clipDark ? 'Dark' : 'Light'}</Text></Pressable>
       </View>
       <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
         <View class="clip-upper-chip" testID="clip-upper-chip"><Text>Upper backdrop chip</Text></View>

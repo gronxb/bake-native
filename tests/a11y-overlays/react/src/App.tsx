@@ -201,12 +201,13 @@ export default function App() {
   const [target, setTarget] = useState('Ready to tap');
   const [scrolled, setScrolled] = useState(false);
   const [clipOpen, setClipOpen] = useState(false);
+  const [clipDark, setClipDark] = useState(false);
   const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TABS.find((t) => t.id === tab)?.panel ?? 'Overview panel';
 
   return (
     <>
-      <bake-container className="page" onKeyDown={activateButton}>
+      <bake-container className={clipDark ? 'page page-dark' : 'page'} onKeyDown={activateButton}>
         <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}>
           <text>Open stack</text>
         </pressable>
@@ -311,6 +312,9 @@ export default function App() {
             </Overlay>
           </View>
           <Text testID="clip-menu-result">{clipPicked}</Text>
+          <Pressable testID="clip-theme-toggle" className="b" onPress={() => setClipDark(!clipDark)}>
+            <Text>{clipDark ? 'Dark' : 'Light'}</Text>
+          </Pressable>
         </View>
         <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
           <View className="clip-upper-chip" testID="clip-upper-chip">
