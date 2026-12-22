@@ -15,6 +15,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createTimelineLayout,
+  createWebListViewportObserver,
   detectPrependDelta,
   encodeListFlags,
   usesTimelineScrollport,
@@ -601,27 +602,26 @@ function VirtualDivList({
     // More slots: the only window change the List itself renders for.
     if (grown) setPool(pool);
   }, [win, count, itemHeight, overscan]);
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const webObserver = useRef(null);
+  useLayoutEffect(() => {
+    if (!web) return undefined;
+    const observer = createWebListViewportObserver(el.current, port, ({ top: nextTop, y, height }) => {
+      top.current = nextTop;
+      viewport.current = { y, height };
+      updateRef.current();
+    });
+    webObserver.current = observer;
+    return () => {
+      if (webObserver.current === observer) webObserver.current = null;
+      observer.disconnect();
+    };
+  }, [port]);
   useLayoutEffect(() => {
     if (web) {
-      const node = el.current;
-      const scroller = port ? node : window;
-      function readViewport() {
-        if (port) {
-          top.current = 0;
-          viewport.current = { y: node.scrollTop, height: node.clientHeight };
-        } else {
-          top.current = node.getBoundingClientRect().top + window.scrollY;
-          viewport.current = { y: window.scrollY, height: window.innerHeight };
-        }
-        update();
-      }
-      readViewport();
-      scroller.addEventListener('scroll', readViewport, { passive: true });
-      window.addEventListener('resize', readViewport);
-      return () => {
-        scroller.removeEventListener('scroll', readViewport);
-        window.removeEventListener('resize', readViewport);
-      };
+      webObserver.current?.sync();
+      return undefined;
     }
     // A stationary page has a viewport before it sends its first scroll event.
     if (!viewport.current.height) viewport.current.height = globalThis.__bnViewport?.height ?? 0;
@@ -630,7 +630,7 @@ function VirtualDivList({
       viewport.current = next;
       update();
     });
-  }, [update, port]);
+  }, [update, port, count, itemHeight]);
   const onLayout = useCallback(
     (e) => {
       // The core's layout event is the List's box in the viewport (getBoundingClientRect); its

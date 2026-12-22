@@ -5,6 +5,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createTimelineLayout,
+  createWebListViewportObserver,
   detectPrependDelta,
   encodeListFlags,
   usesTimelineScrollport,
@@ -485,29 +486,31 @@ export function BakeList(props) @{
     };
   }, [useTimelineWeb]);
 
+  const updateRef = useRef(null);
+  updateRef.current = update;
+  const webObserver = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!WEB || useNativeList || useTimelineWeb) return;
+    const observer = createWebListViewportObserver(el.current, scrollInside, ({ top: nextTop, y, height }) => {
+      top.current = nextTop;
+      view.current = { y, height };
+      updateRef.current();
+    });
+    webObserver.current = observer;
+    return () => {
+      if (webObserver.current === observer) webObserver.current = null;
+      observer.disconnect();
+    };
+  }, [useNativeList, useTimelineWeb, scrollInside]);
+
+  useLayoutEffect(() => {
+    if (!WEB || useNativeList || useTimelineWeb) return;
+    webObserver.current?.sync();
+  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, n]);
+
   useEffect(() => {
-    if (useNativeList || useTimelineWeb) return;
-    if (WEB) {
-      const node = el.current;
-      const scroller = scrollInside ? node : window;
-      const onScroll = () => {
-        if (scrollInside) {
-          top.current = 0;
-          view.current = { y: node.scrollTop, height: node.clientHeight };
-        } else {
-          top.current = node.getBoundingClientRect().top + window.scrollY;
-          view.current = { y: window.scrollY, height: window.innerHeight };
-        }
-        update();
-      };
-      onScroll();
-      scroller.addEventListener('scroll', onScroll, { passive: true });
-      window.addEventListener('resize', onScroll);
-      return () => {
-        scroller.removeEventListener('scroll', onScroll);
-        window.removeEventListener('resize', onScroll);
-      };
-    }
+    if (WEB || useNativeList || useTimelineWeb) return;
     if (!view.current.height) view.current.height = globalThis.__bnViewport?.height ?? 0;
     update();
     return host.on('scroll', (v) => {

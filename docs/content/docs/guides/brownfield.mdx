@@ -3,9 +3,9 @@ title: Embed a screen or card
 description: Keep your native navigation, share data with an embedded screen and measure its startup cost.
 ---
 
-<Availability scope="core" targets="ios android" />
+<Availability scope="core" targets="ios android web" />
 
-Embed the same React or Octane screen you use on desktop and web in an existing iOS or Android app. This is called **brownfield integration**.
+Embed the same React or Octane screen you use on desktop and web in an existing iOS, Android or web container. This is called **brownfield integration**.
 
 The host owns navigation, the app icon and the splash screen. Each `BakeNativeRootView` loads a bundle and has its own event handlers and modules.
 
@@ -222,6 +222,26 @@ In Compose, store the reported height in dp and apply it with `Modifier.height`.
 </Tabs>
 
 Let the parent scroll. Avoid viewport-relative heights, fixed positioning and scroll listeners inside the card.
+
+## Embed inside a web page [#web-container]
+
+<Availability scope="core" targets="web" />
+
+Web builds (`bake build --target web`) mount into `#root`. Put `#root` inside a container with an explicit height, and give every wrapper between that container and `<ScreenStack>` (or `<RouterProvider>`) `height: 100%`.
+
+```css title="host.css"
+.embed-panel {
+  width: 400px;
+  height: 600px;
+  overflow-y: auto;
+}
+
+.embed-panel > #root {
+  height: 100%;
+}
+```
+
+`<ScreenStack>` fills its parent (`height: 100%`) when the parent has a definite height. Full-page mounts fall back to `100vh` (minus any tab bar space). A [`<List>` without a `style` prop](/docs/guides/lists#page-scroll-lists) listens to the nearest vertically scrolling ancestor and updates as rows or container sizes change.
 
 ## Measure embedding cost [#embedding-cost]
 

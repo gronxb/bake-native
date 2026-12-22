@@ -458,7 +458,9 @@ export interface WebViewProps {
   onError?: (error: { message: string }) => void;
   onMessage?: (data: string) => void;
 }
-export declare function webViewProps<T extends WebViewProps>(props: T): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
+export declare function webViewProps<T extends WebViewProps>(
+  props: T,
+): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
   sourceUrl?: string;
   onLoadEnd?: WebViewProps['onLoad'];
   onLoadError?: WebViewProps['onError'];
