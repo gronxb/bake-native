@@ -84,7 +84,8 @@ function buildConsumer(): { apk: string; mapping: string } {
     problems.push(`The AAR's proguard.txt lacks ${KEEP_RULE}`);
   }
   run('sh', [
-    options.gradle ?? 'native/android/gradlew',
+    // The daemon of another Gradle would keep the folder open, and Windows could not empty it for the next run.
+    ...(options.gradle ? [options.gradle, '--no-daemon'] : ['native/android/gradlew']),
     '--project-dir',
     consumer,
     '--project-cache-dir',
@@ -154,7 +155,7 @@ const line = (use: NewerApi) =>
 const allowed = new Map<string, NewerApi[]>();
 let libraries = 0;
 for (const use of report.found) {
-  if (!isJudged(use, report)) {
+  if (!isJudged(use)) {
     libraries++;
     continue;
   }
@@ -168,7 +169,7 @@ for (const [why, uses] of allowed) {
   console.log(`allowed, ${why}: ${uses.length} uses in ${new Set(uses.map((use) => use.owner)).size} classes`);
   if (options.verbose)
     for (const use of uses) {
-      const from = why === OTHER_LIBRARY ? `, called by ${[...report.callers.get(use.at)!].join(', ')}` : '';
+      const from = why === OTHER_LIBRARY ? `, called by ${[...report.callers.get(use.at)!.keys()].join(', ')}` : '';
       console.log(`  ${line(use)}${from}`);
     }
 }

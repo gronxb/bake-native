@@ -7,17 +7,25 @@
  * `member` is a called method, a read field, or a type in its signature.
  */
 export type Use = 'cast' | 'type' | 'member' | 'signature' | 'field' | 'supertype' | 'catch';
-/** `at` is the method in the dex: `<class>.<name><descriptor>`, or '' outside methods. */
-export type NewerApi = { owner: string; method: string; at: string; use: Use; api: string; since: number };
+export type NewerApi = {
+  owner: string;
+  method: string;
+  /** The method in the dex: `<class>.<name><descriptor>`, or '' outside methods. */
+  at: string;
+  /** Whether the class, or R8's copy of code in this member, comes from BakeNative. */
+  ours: boolean;
+  use: Use;
+  api: string;
+  since: number;
+};
 
 /** What a class consists of: R8's classes for newer calls hold nothing but static methods. */
 export type Shape = { fields: number; instanceMethods: number };
 export type DexReport = {
   found: NewerApi[];
   shapes: Map<string, Shape>;
-  /** The classes that call a method, by `at`. */
-  callers: Map<string, Set<string>>;
-  isOurs(owner: string): boolean;
+  /** The classes that call a method, by `at`, and whether code of ours in them does. */
+  callers: Map<string, Map<string, boolean>>;
 };
 
 type ApiClass = { since: number; supers: string[]; members: Map<string, number> };
@@ -54,30 +62,35 @@ export function parseApiLevels(xml: string): ApiLevels {
 export type Names = {
   classOf(residual: string): string;
   methodOf(residualClass: string, method: string): string;
-  /** The original classes whose code is in the class: R8 merges classes. */
-  sourcesOf(original: string): Set<string>;
+  /**
+   * Whether a class comes from BakeNative, or a method or field in it: R8 merges classes and inlines
+   * methods across them. A member with code of both counts as ours.
+   */
+  isOurs(residualClass: string, member?: string): boolean;
   classes: Set<string>;
 };
 
 export function parseMapping(lines: Iterable<string>): Names {
   const classes = new Map<string, string>();
   const methods = new Map<string, Set<string>>();
-  const sources = new Map<string, Set<string>>();
+  const ours = new Map<string, boolean>();
+  const isOurName = (name: string) => name.startsWith('com.bakenative.');
   let residual = '';
   for (const line of lines) {
     const header = /^(\S+) -> (\S+):$/.exec(line);
     if (header) {
       residual = header[2];
       classes.set(residual, header[1]);
-      sources.set(header[1], new Set([header[1]]));
       continue;
     }
-    const member = /^ +(?:\d+:\d+:)?\S+ ([^\s(]+)\(.*\)\S* -> (\S+)$/.exec(line);
+    const member = /^ +(?:\d+:\d+:)?\S+ ([^\s(]+)(\(.*\)\S*)? -> (\S+)$/.exec(line);
     if (!member) continue;
-    if (member[1].includes('.'))
-      sources.get(classes.get(residual)!)?.add(member[1].slice(0, member[1].lastIndexOf('.')));
-    const key = `${residual} ${member[2]}`;
-    (methods.get(key) ?? methods.set(key, new Set()).get(key)!).add(member[1]);
+    // R8 writes the class in front of a member that comes from another one.
+    const from = member[1].slice(0, Math.max(0, member[1].lastIndexOf('.')));
+    const origin = `${residual} ${member[3]}`;
+    ours.set(origin, ours.get(origin) || isOurName(from.includes('.') ? from : classes.get(residual)!));
+    if (!member[2]) continue;
+    (methods.get(origin) ?? methods.set(origin, new Set()).get(origin)!).add(member[1]);
   }
   return {
     classOf: (name) => classes.get(name) ?? name,
@@ -85,7 +98,7 @@ export function parseMapping(lines: Iterable<string>): Names {
       const names = [...(methods.get(`${owner} ${method}`) ?? [])];
       return names.length ? names.slice(0, 3).join(' + ') + (names.length > 3 ? ' + …' : '') : method;
     },
-    sourcesOf: (name) => sources.get(name) ?? new Set([name]),
+    isOurs: (name, member) => ours.get(`${name} ${member}`) ?? isOurName(classes.get(name) ?? name),
     classes: new Set(classes.values()),
   };
 }
@@ -104,15 +117,18 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
   let owner = '';
   let section = '';
   let method = '';
+  /** The method or field, or undefined for the class itself. */
+  let member: string | undefined;
   let at = '';
   let instructions = 0;
-  const callers = new Map<string, Set<string>>();
+  const callers = new Map<string, Map<string, boolean>>();
 
   const add = (use: Use, api: string, since: number) => {
     const entry = {
       owner: names.classOf(dotted(owner)),
       method: method && names.methodOf(dotted(owner), method),
       at,
+      ours: names.isOurs(dotted(owner), member),
       use,
       api,
       since,
@@ -132,12 +148,14 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
       instructions++;
       const [, op, operands] = code;
       if (op.startsWith('const-string')) continue;
-      const member = /L([\w$/-]+);\.([^\s:]+):(\S+)$/.exec(operands);
-      if (member) {
-        const [, type, name, descriptor] = member;
+      const target = /L([\w$/-]+);\.([^\s:]+):(\S+)$/.exec(operands);
+      if (target) {
+        const [, type, name, descriptor] = target;
         types('member', descriptor);
-        const target = `${type}.${name}${descriptor}`;
-        (callers.get(target) ?? callers.set(target, new Set()).get(target)!).add(names.classOf(dotted(owner)));
+        const from = callers.get(`${type}.${name}${descriptor}`) ?? new Map<string, boolean>();
+        callers.set(`${type}.${name}${descriptor}`, from);
+        const caller = names.classOf(dotted(owner));
+        from.set(caller, from.get(caller) || names.isOurs(dotted(owner), member));
         members.push({
           owner,
           method,
@@ -147,8 +165,8 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
         });
       }
       types(
-        op === 'check-cast' || op === 'instance-of' ? 'cast' : member ? 'member' : 'type',
-        member ? `L${member[1]};` : operands,
+        op === 'check-cast' || op === 'instance-of' ? 'cast' : target ? 'member' : 'type',
+        target ? `L${target[1]};` : operands,
       );
       continue;
     }
@@ -162,10 +180,12 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
         shape = { fields: 0, instanceMethods: 0 };
         shapes.set(names.classOf(dotted(owner)), shape);
         section = method = at = '';
+        member = undefined;
       } else if (key === 'Superclass' || (section === 'Interfaces' && key.startsWith('#'))) {
         supers.get(owner)!.push(text.slice(1, -1));
         types('supertype', text);
       } else if (key === 'name') {
+        member = text;
         method = section.endsWith('methods') ? text : '';
       } else if (key === 'type') {
         const isMethod = section.endsWith('methods');
@@ -182,6 +202,7 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
     if (heading) {
       section = heading[1];
       method = at = '';
+      member = undefined;
       continue;
     }
     const handler = /^ +(L[\w$/-]+;) -> 0x[0-9a-f]+$/.exec(line);
@@ -206,10 +227,10 @@ export function newerApis(lines: Iterable<string>, levels: ApiLevels, names: Nam
     const hit = sinceOf(call.type, call.member);
     if (!hit || hit.since <= minSdk) continue;
     ({ owner, method, at } = call);
+    member = method;
     add('member', hit.api, hit.since);
   }
-  const isOurs = (name: string) => [...names.sourcesOf(name)].some((source) => source.startsWith('com.bakenative.'));
-  return { found: [...found.values()], shapes, callers, isOurs };
+  return { found: [...found.values()], shapes, callers };
 }
 
 /** The package that may name newer APIs, by the level at the end of each class name. */
@@ -225,7 +246,7 @@ const isGuarded = (owner: string, since: number) => Math.floor(since) <= Number(
  * Whether `allowedBecause` judges a use, or it belongs to another library. R8 names an outline class
  * after one of its users and shares it, so every outline is judged, by its callers.
  */
-export const isJudged = ({ owner }: NewerApi, { isOurs }: DexReport) => isOurs(owner) || OUTLINE.test(owner);
+export const isJudged = ({ owner, ours }: NewerApi) => ours || OUTLINE.test(owner);
 
 /**
  * Why a class may name a newer API, or null when it may not. A class made from a lambda never may: R8
@@ -233,12 +254,12 @@ export const isJudged = ({ owner }: NewerApi, { isOurs }: DexReport) => isOurs(o
  */
 export function allowedBecause(
   { owner, at, use, api, since }: NewerApi,
-  { shapes, callers, isOurs }: DexReport,
+  { shapes, callers }: DexReport,
   hiddenOnAndroid9: ReadonlySet<string>,
 ): string | null {
   if (isGuarded(owner, since)) return 'guarded package';
   const from = OUTLINE.test(owner) ? [...(callers.get(at) ?? [])] : [];
-  const ours = from.filter(isOurs);
+  const ours = from.filter(([, isOurs]) => isOurs);
   if (from.length && !ours.length) return OTHER_LIBRARY;
   const shape = shapes.get(owner);
   if (OUTLINE.test(owner) && shape && !shape.fields && !shape.instanceMethods) {
@@ -248,7 +269,7 @@ export function allowedBecause(
     if (use === 'member' || use === 'signature') return 'call moved by R8';
     // A cast or a new instance fails even for null, and R8 could have put it in front of the check.
     const loads = use === 'cast' || use === 'type';
-    return loads && ours.length && ours.every((caller) => isGuarded(caller, since))
+    return loads && ours.length && ours.every(([caller]) => isGuarded(caller, since))
       ? 'moved by R8 from the guarded package'
       : null;
   }
