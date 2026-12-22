@@ -1,5 +1,5 @@
 //! Taffy uses device pixels. Document styles, host measurements and frames use CSS pixels.
-use crate::style::Dim;
+use crate::style::{Dim, Frame};
 use bake_css::Length;
 
 #[derive(Clone, Copy)]
@@ -12,6 +12,19 @@ impl LayoutScale {
 
     pub(super) fn logical(self, px: f32) -> f32 {
         px / self.0
+    }
+
+    // Blink's AdjustRectMaybeExcludingCSSZoom scales a RectF by the f32
+    // reciprocal. Direct division can move a component by one ULP. Keep
+    // scroll offsets and measurement constraints on their own conversion.
+    pub(super) fn logical_frame(self, layout: &taffy::Layout) -> Frame {
+        let inverse = self.0.recip();
+        Frame {
+            x: layout.location.x * inverse,
+            y: layout.location.y * inverse,
+            w: layout.size.width * inverse,
+            h: layout.size.height * inverse,
+        }
     }
 
     pub(super) fn dim(self, value: Dim) -> Dim {

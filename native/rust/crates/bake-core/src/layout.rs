@@ -380,12 +380,7 @@ impl LayoutEngine for TaffyLayout {
 
     fn frame(&self, id: LayoutNodeId) -> Frame {
         match self.tree.layout(id) {
-            Ok(l) => Frame {
-                x: self.frame_scale.logical(l.location.x),
-                y: self.frame_scale.logical(l.location.y),
-                w: self.frame_scale.logical(l.size.width),
-                h: self.frame_scale.logical(l.size.height),
-            },
+            Ok(layout) => self.frame_scale.logical_frame(layout),
             Err(_) => Frame::default(),
         }
     }

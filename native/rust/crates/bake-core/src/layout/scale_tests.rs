@@ -334,7 +334,11 @@ fn max_content_text_survives_the_final_constraint_with_and_without_row_spacing()
                     .map(|steps| steps as f32 / (64.0 * dpr))
                     .find(|width| *width >= advance)
                     .unwrap();
-                assert_eq!(frame.w, expected, "{kind} {dpr} {frame:?}");
+                // Check the grid point before client-rect conversion. The CSS
+                // frame may differ from the measurement by one f32 ULP.
+                let device = doc.layout.tree.layout((*label).layout_id).unwrap().size.width;
+                assert_eq!(device / dpr, expected, "{kind} {dpr} {frame:?}");
+                assert_eq!(frame.w, device * dpr.recip(), "{kind} {dpr} {frame:?}");
                 assert_eq!(frame.h, 16.0, "{kind} {dpr} {frame:?}");
 
                 let mut seed = 493u32;
