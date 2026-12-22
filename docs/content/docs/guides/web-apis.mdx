@@ -79,11 +79,11 @@ socket.onmessage = ({ data }) => console.log(data);
 socket.onclose = ({ code }) => console.log(code);
 ```
 
-Call `socket.close()` when the screen unmounts. Native hosts use code `1000` by default and allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
+Call `socket.close()` when the screen unmounts (pass `socket.close(1000)` for an explicit normal close; calling `close()` with no arguments reports `1005` on clean close). Native hosts allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
 
 Binary messages default to `Blob`. Keep each socket's pending sends within 16 MiB and 16,384 messages. Exceeding either limit closes the connection.
 
-On Android, `bufferedAmount` tracks handoff to OkHttp. Native events are plain objects and `extensions` returns an empty string.
+On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
 ## Generate an ID and confirm an action
 
@@ -130,7 +130,7 @@ useEffect(() => {
 
 | Unavailable API | Replacement |
 |---|---|
-| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use `Appearance` for light and dark mode, or isolate web-only DOM code in `*.web.*` files or `import.meta.env.BAKE_TARGET === 'web'` |
+| `window`; most of `document` | `document.activeElement` ([Element refs](/docs/guides/styling-and-controls#element-apis)) and visibility (`visibilityState`, `hidden`, `visibilitychange`); put classes or CSS variables on the top `<View>`/`<view>` and use `Appearance` (in `@bake-native/react`) or CSS `@media (prefers-color-scheme)` for light and dark mode, or isolate web-only DOM code in `*.web.*` files or `import.meta.env.BAKE_TARGET === 'web'` |
 | `EventSource`, `XMLHttpRequest`, `ReadableStream` constructor | `fetch` with a response reader or a [native module](/docs/guides/native-modules) |
 | Link navigation | In `onPress`, call [`router.push`](/docs/guides/router#use-router) inside the app or `Linking.openURL` for external URLs |
 
