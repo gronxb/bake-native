@@ -1,0 +1,13 @@
+diff --git a/packages/core/src/signal/baked-format.js b/packages/core/src/signal/baked-format.js
+index a92b8d41b..60ba9c9eb 100644
+--- a/packages/core/src/signal/baked-format.js
++++ b/packages/core/src/signal/baked-format.js
+@@ -110,7 +110,7 @@ export function encodeBaked(rootNode, options = {}) {
+ 
+     rows.push({
+       kind: node.kind,
+-      handlers: node.handlers || 0,
++      handlers: (node.handlers || 0) & 0xffff,
+       parent: parentRow >>> 0,
+       firstStyle,
+       styleCount,
