@@ -72,6 +72,11 @@
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustNothing" />
+        <!-- Test host for tools/android-ime-probe/window.sh. -->
+        <activity
+            android:name=".PlainHostActivity"
+            android:exported="true"
+            android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard" />
         <!-- Developer settings (appearance, metrics strip toggle, embedded outlines). -->
         <activity
             android:name=".SettingsActivity"

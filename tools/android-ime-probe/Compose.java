@@ -7,6 +7,7 @@ import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.InputConnection;
 import java.util.function.Consumer;
@@ -74,9 +75,25 @@ public class Compose extends InputMethodService {
                 for (String part : new String[] {"하", "한", "하", "ㅎ", ""}) compose(part, "한글한글" + part);
                 step("delete 1", "한글한", ic -> ic.deleteSurroundingText(1, 0));
                 break;
-            case "half": // after delete: stays composing, compose.sh then taps the other field
+            case "cursor": // after delete: the cursor leaves the composition, by the keyboard and by the left key
                 compose("하", "한글한하");
                 compose("한", "한글한한");
+                step("cursor to 1", "한|글한한", ic -> ic.setSelection(1, 1));
+                step("finish", "한|글한한", InputConnection::finishComposingText);
+                compose("가", "한가|글한한");
+                step("commit 각", "한각|글한한", ic -> ic.commitText("각", 1));
+                compose("나", "한각나|글한한");
+                // What a field does with a key during a composition is for the plain fields to say.
+                step("left key", null, ic -> {
+                    ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT));
+                    ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_LEFT));
+                });
+                step("finish after the key", null, InputConnection::finishComposingText);
+                step("cursor to the end", "한각나글한한", ic -> ic.setSelection(6, 6));
+                break;
+            case "half": // after cursor: stays composing, compose.sh then taps another field
+                compose("하", "한각나글한한하");
+                compose("한", "한각나글한한한");
                 break;
             default:
                 Log.i("ImeCompose", "BAD no script " + name);
@@ -88,19 +105,21 @@ public class Compose extends InputMethodService {
         step("compose '" + text + "'", want, ic -> ic.setComposingText(text, 1));
     }
 
-    /** One call, then a look at the field after the page had time to answer it. */
+    /** One call, then a look at the field after the page had time to answer it. want: null for "as the plain field does", | for the cursor. */
     private void step(String what, String want, Consumer<InputConnection> call) {
         handler.postDelayed(() -> {
             InputConnection ic = getCurrentInputConnection();
             if (ic != null) call.accept(ic);
         }, delay);
-        delay += 250;
+        delay += 180;
         handler.postDelayed(() -> {
             InputConnection ic = getCurrentInputConnection();
             String got = ic == null ? "no field" : ic.getTextBeforeCursor(100, 0) + "|" + ic.getTextAfterCursor(100, 0);
-            Log.i("ImeCompose", (got.equals(want + "|") ? "OK " : "BAD ") + what + ": want " + want + "| got " + got);
+            String wanted = want == null || want.indexOf('|') >= 0 ? want : want + "|";
+            String verdict = wanted == null ? "SAME? " : got.equals(wanted) ? "OK " : "BAD ";
+            Log.i("ImeCompose", verdict + what + ": want " + wanted + " got " + got);
         }, delay);
-        delay += 50;
+        delay += 30;
     }
 
     @Override

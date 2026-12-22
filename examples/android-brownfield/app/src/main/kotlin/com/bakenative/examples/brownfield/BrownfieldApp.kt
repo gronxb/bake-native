@@ -76,7 +76,7 @@ class BrownfieldApp : Application() {
         }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (activity is ExampleActivity) return
+                if (activity is ExampleActivity || activity is PlainHostActivity) return
                 val content = activity.findViewById<android.view.View>(android.R.id.content) ?: return
                 content.setOnApplyWindowInsetsListener { v, insets ->
                     if (Build.VERSION.SDK_INT >= 30) {
@@ -105,7 +105,10 @@ class BrownfieldApp : Application() {
                 content.requestApplyInsets()
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
-                if (activity is ExampleActivity) HostDialogTour.startIfAsked(activity)
+                if (activity is ExampleActivity) {
+                    HostDialogTour.startIfAsked(activity)
+                    DrawLog.startIfAsked(activity)
+                }
             }
             override fun onActivityStarted(activity: Activity) {}
             override fun onActivityResumed(activity: Activity) {}
