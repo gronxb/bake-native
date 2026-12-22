@@ -2,6 +2,8 @@ package com.bakenative.imeprobe;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.graphics.PixelFormat;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,7 +24,9 @@ import android.widget.PopupWindow;
 
 /**
  * What each window learns about the keyboard below API 30, for #557. Extras: mode (nothing, pan, resize),
- * edge (lay out behind the bars), dialog (the field is in a dialog), second (add a zero-width window).
+ * edge (lay out behind the bars), dialog or sheet (the field is in a dialog that fills the screen, or floats at the
+ * bottom), late (the second window comes while the keyboard is open), second (how the second window is made:
+ * popup, lynx or screen).
  */
 public class Probe extends Activity {
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -35,7 +39,8 @@ public class Probe extends Activity {
         int adjust = "pan".equals(mode) ? LayoutParams.SOFT_INPUT_ADJUST_PAN
             : "resize".equals(mode) ? LayoutParams.SOFT_INPUT_ADJUST_RESIZE : LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
         boolean edge = getIntent().getBooleanExtra("edge", false);
-        boolean inDialog = getIntent().getBooleanExtra("dialog", false);
+        boolean sheet = getIntent().getBooleanExtra("sheet", false);
+        boolean inDialog = sheet || getIntent().getBooleanExtra("dialog", false);
 
         EditText text = field("Text", InputType.TYPE_CLASS_TEXT);
         EditText number = field("Number", InputType.TYPE_CLASS_NUMBER);
@@ -50,7 +55,13 @@ public class Probe extends Activity {
         if (inDialog) {
             setContentView(new View(this));
             watch("activity", window.getDecorView());
-            Dialog dialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar) {
+            Dialog dialog = new Dialog(this, sheet ? 0 : android.R.style.Theme_Translucent_NoTitleBar) {
+                @Override
+                public void onWindowFocusChanged(boolean focus) {
+                    super.onWindowFocusChanged(focus);
+                    Log.i("ImeProbe", step + " FOCUS dialog " + focus);
+                }
+
                 @Override
                 public boolean dispatchKeyEvent(KeyEvent event) {
                     return back("dialog", event) || super.dispatchKeyEvent(event);
@@ -59,8 +70,10 @@ public class Probe extends Activity {
             dialog.setContentView(fields);
             dialog.setCancelable(false);
             window = dialog.getWindow();
-            window.setSoftInputMode(adjust);
-            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(adjust | LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                sheet ? ViewGroup.LayoutParams.WRAP_CONTENT : ViewGroup.LayoutParams.MATCH_PARENT);
             dialog.show();
             watch("dialog", window.getDecorView());
         } else {
@@ -72,7 +85,10 @@ public class Probe extends Activity {
             decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
         }
-        if (getIntent().getBooleanExtra("second", false)) decor.post(() -> addSecondWindow(decor));
+        String second = getIntent().getStringExtra("second");
+        if (second != null) {
+            handler.postDelayed(() -> addSecondWindow(second, decor), getIntent().getBooleanExtra("late", false) ? 3000 : 500);
+        }
 
         at(1500, "closed", null);
         at(1600, "open-text", text);
@@ -89,14 +105,41 @@ public class Probe extends Activity {
         return field;
     }
 
-    private void addSecondWindow(View decor) {
+    private void addSecondWindow(String kind, View decor) {
         View content = new View(this);
-        PopupWindow second = new PopupWindow(content, 0, ViewGroup.LayoutParams.MATCH_PARENT);
-        second.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        second.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
-        second.setTouchable(false);
-        second.setFocusable(false);
-        second.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+        if (kind.equals("popup")) {
+            // Attached to the window with the field, as large as that window. Can be the keyboard's target.
+            PopupWindow second = new PopupWindow(content, 0, ViewGroup.LayoutParams.MATCH_PARENT);
+            second.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            second.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
+            second.setTouchable(false);
+            second.setFocusable(false);
+            second.showAtLocation(decor, Gravity.NO_GRAVITY, 0, 0);
+        } else if (kind.equals("lynx")) {
+            // A window of its own beside the others, with the flags of Lynx's KeyboardMonitor.
+            Dialog second = new Dialog(this);
+            second.setContentView(content);
+            Window window = second.getWindow();
+            window.setGravity(Gravity.LEFT);
+            window.setBackgroundDrawable(new ColorDrawable(0));
+            window.setLayout(2, ViewGroup.LayoutParams.MATCH_PARENT);
+            window.setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            window.addFlags(LayoutParams.FLAG_NOT_TOUCH_MODAL | LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.clearFlags(LayoutParams.FLAG_DIM_BEHIND | LayoutParams.FLAG_FULLSCREEN | LayoutParams.FLAG_TRANSLUCENT_STATUS
+                | LayoutParams.FLAG_LAYOUT_IN_SCREEN | LayoutParams.FLAG_TRANSLUCENT_NAVIGATION);
+            window.getDecorView().setElevation(0);
+            window.getDecorView().setOutlineProvider(null);
+            second.show();
+        } else {
+            // Attached, but laid out in the screen. Is never the keyboard's target.
+            LayoutParams params = new LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT, LayoutParams.TYPE_APPLICATION_PANEL,
+                LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCHABLE | LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSPARENT);
+            params.gravity = Gravity.LEFT | Gravity.TOP;
+            params.softInputMode = LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            params.token = decor.getWindowToken();
+            getWindowManager().addView(content, params);
+        }
         watch("second", content);
     }
 
@@ -146,6 +189,12 @@ public class Probe extends Activity {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         return back("activity", event) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        Log.i("ImeProbe", step + " FOCUS activity " + focus);
     }
 
     @Override
