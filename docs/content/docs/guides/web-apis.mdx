@@ -79,7 +79,7 @@ socket.onmessage = ({ data }) => console.log(data);
 socket.onclose = ({ code }) => console.log(code);
 ```
 
-Call `socket.close()` when the screen unmounts (pass `socket.close(1000)` for an explicit normal close; calling `close()` with no arguments reports `1005` on clean close). Native hosts allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
+Call `socket.close(1000)` when the screen unmounts (pass an explicit close code on native targets; peer clean closes without a status code report `1005`). Native hosts allow up to 30 seconds for pending sends and the close handshake. A failed connection reports `error` followed by `close` with code `1006`.
 
 Binary messages default to `Blob`. Keep each socket's pending sends within 16 MiB and 16,384 messages. Exceeding either limit closes the connection.
 
