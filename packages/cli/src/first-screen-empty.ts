@@ -57,7 +57,7 @@ export interface Shown {
 const CONFIG = 'bake.config.ts';
 const DEFAULT_GUIDE = 'Render visible text or a painted shape on the initial screen.';
 const BOX_GUIDE =
-  'Give it, or the box around it, a background color that differs from the page. A box that covers the whole screen counts as the page.';
+  'Give it, or the box around it, a background color that differs from the page. A box that fills the whole screen counts as the page.';
 const OWN_VIEW_GUIDE =
   ' App-owned native views attach after adoption. Render deterministic text or inline <svg> until the view is ready.';
 const DATA_GUIDE = ' If the content comes from data, render a loading text or skeleton until it arrives.';
@@ -145,7 +145,11 @@ export function firstScreenFindings(
 }
 
 /** `firstScreen` settings that cannot apply. `appSetting`: the one at the top level of bake.config.ts. */
-function misplacedSettings({ declaredScreens, preview, places }: NativePreviews, appSetting: boolean, target: string): BuildFinding[] {
+function misplacedSettings(
+  { declaredScreens, preview, places }: NativePreviews,
+  appSetting: boolean,
+  target: string,
+): BuildFinding[] {
   const out: BuildFinding[] = [];
   if (appSetting && declaredScreens)
     out.push({
@@ -166,6 +170,10 @@ function misplacedSettings({ declaredScreens, preview, places }: NativePreviews,
   return out;
 }
 
+/** Every build error ends with its rule. */
+const withRule = (findings: BuildFinding[]): BuildFinding[] =>
+  findings.map((f) => ({ ...f, message: f.message.replace(/\.$/, ` (${f.id}).`) }));
+
 /** Checks every baked screen of a build with one run of the tool. */
 export function checkFirstScreens(
   previews: NativePreviews,
@@ -180,7 +188,7 @@ export function checkFirstScreens(
         .map((s) => ({ name: s.name, preview: screenPreviews.get(s.name)!, empty: emptyOn(s.firstScreen, target) }))
     : [{ name: '', preview, empty: appSetting }];
   if (notFoundPreview) baked.push({ name: '__notFound', preview: notFoundPreview, empty: false });
-  if (!baked.length) return misplaced;
+  if (!baked.length) return withRule(misplaced);
 
   const [width, height] = vp;
   const dir = mkdtempSync(join(tmpdir(), 'bake-first-screen-'));
@@ -208,7 +216,7 @@ export function checkFirstScreens(
       at: places.get(s.name) ?? { file: s.preview.file, line: 1, column: 1 },
       empty: s.empty,
     }));
-    return [...misplaced, ...firstScreenFindings(checked, shown, { size: vp, guide })];
+    return withRule([...misplaced, ...firstScreenFindings(checked, shown, { size: vp, guide })]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

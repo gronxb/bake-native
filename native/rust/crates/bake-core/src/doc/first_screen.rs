@@ -160,24 +160,44 @@ unsafe fn paint(
         page.seen.visible |= !hidden;
         return;
     }
-    // Before the size is looked at: an image or a native view may get its size on the device.
+    let sized = shown.w > 0.0 && shown.h > 0.0;
+    let is_page = page.is_covered_by(shown, to_screen);
+    if sized {
+        paint_box(n, hidden, visual, opacity, is_page, page);
+    }
+    // After the box's own background, which would clear it, and also without a size: an image or a
+    // native view may get one on the device.
     if !hidden && let Some(later) = shown_later(n, kind) {
         page.found_later(later);
     }
-    if shown.w <= 0.0 || shown.h <= 0.0 {
+    if hidden || !sized {
         return;
     }
 
-    let square = [visual.radius_tl, visual.radius_tr, visual.radius_br, visual.radius_bl] == [0.0; 4];
-    page.fill(visual.bg_argb, opacity, page.is_covered_by(shown, to_screen, square));
+    match kind {
+        VIEW_KIND_TEXT => paint_text(n, page),
+        VIEW_KIND_SVG => paint_svg(n, frame, to_screen, shown, page),
+        VIEW_KIND_CUSTOM if n.is_custom(CUSTOM_TYPE_CHART) => {
+            let has_points = n.custom.as_ref().and_then(|c| c.floats.as_deref()).is_some_and(|f| !f.is_empty());
+            if has_points {
+                page.ink(n.computed.line_color);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The background, border, ring and shadow. A box that fills the root is the page: nothing of these
+/// is content then, also with rounded corners.
+fn paint_box(n: &Node, hidden: bool, visual: &AppliedVisual, opacity: f32, is_page: bool, page: &mut Page) {
+    page.fill(visual.bg_argb, opacity, is_page);
     if visual.gradient.is_active() {
         let stops = (visual.gradient.stop_count as usize).min(visual.gradient.colors.len());
-        visual.gradient.colors[..stops].iter().for_each(|&c| page.ink(c));
+        page.gradient(&visual.gradient.colors[..stops], opacity, is_page);
     }
-    if hidden {
+    if hidden || is_page {
         return;
     }
-
     let s = &n.computed;
     let colors = [s.border_color_top, s.border_color_right, s.border_color_bottom, s.border_color_left];
     for (width, color) in visual.border_widths.into_iter().zip(colors) {
@@ -190,18 +210,6 @@ unsafe fn paint(
     }
     if visual.shadow.is_visible() {
         page.ink(visual.shadow.color_argb);
-    }
-
-    match kind {
-        VIEW_KIND_TEXT => paint_text(n, page),
-        VIEW_KIND_SVG => paint_svg(n, frame, to_screen, shown, page),
-        VIEW_KIND_CUSTOM if n.is_custom(CUSTOM_TYPE_CHART) => {
-            let has_points = n.custom.as_ref().and_then(|c| c.floats.as_deref()).is_some_and(|f| !f.is_empty());
-            if has_points {
-                page.ink(s.line_color);
-            }
-        }
-        _ => {}
     }
 }
 

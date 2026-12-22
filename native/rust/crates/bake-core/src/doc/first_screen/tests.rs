@@ -152,6 +152,49 @@ fn a_background_over_the_whole_screen_is_the_page() {
 }
 
 #[test]
+fn a_box_that_fills_the_root_is_no_content() {
+    let full = "width: 390px; height: 844px;";
+    for style in [
+        "background-color: #000",
+        "background-color: #000; border-radius: 24px",
+        "background-color: #000; border: 4px solid #f00",
+        "background-color: #000; box-shadow: 0 2px 8px #f00",
+        "background-image: linear-gradient(#f00, #000)",
+        "border: 4px solid #f00",
+    ] {
+        assert_eq!(view(&format!("{full} {style}")), EMPTY, "{style}");
+        // One side short of the root: the page shows next to it.
+        assert_eq!(view(&format!("width: 390px; height: 800px; {style}")), SHOWN, "{style}");
+    }
+    let nested = |inner: &str| {
+        shows(&format!("{PAGE} .o {{ {full} background-color: #000 }} .i {{ {inner} background-color: #f00 }}"), |doc| {
+            let outer = add(doc, TOP, Tag::View, "o");
+            add(doc, outer, Tag::View, "i");
+        })
+    };
+    assert_eq!(nested(full), EMPTY);
+    assert_eq!(nested("width: 40px; height: 40px;"), SHOWN);
+}
+
+#[test]
+fn a_full_screen_native_view_is_named_behind_any_background() {
+    let own = custom_view_type_id("CameraView");
+    // The black is on the camera itself, or on the box around it.
+    for (box_color, own_color) in [("transparent", "#000"), ("#000", "transparent")] {
+        let css = format!(
+            "{PAGE} .b, .c {{ width: 390px; height: 844px }} .b {{ background-color: {box_color} }} .c {{ background-color: {own_color} }}"
+        );
+        let screen = judged(&css, |doc| {
+            let parent = add(doc, TOP, Tag::View, "b");
+            let camera = add(doc, parent, Tag::Custom, "c");
+            unsafe { doc.set_custom_type(camera, own) };
+        });
+        let only = FirstScreen { visible: false, later: vec![Later::NativeView] };
+        assert_eq!(screen, [only.clone(), only], "{box_color} {own_color}");
+    }
+}
+
+#[test]
 fn each_color_scheme_is_judged_on_its_own() {
     let schemes = |light: &str, dark: &str| {
         let css = format!("html {{ {light} }} @media (prefers-color-scheme: dark) {{ html {{ {dark} }} }}");

@@ -28,6 +28,7 @@ pub struct FirstScreen {
 
 /// The color behind the content, and what was found on it so far.
 pub(super) struct Page {
+    /// The root, not the window: an embedded root can be smaller.
     pub screen: Frame,
     /// The opaque color behind everything drawn so far. `None`: not known (the app set none, or
     /// put a translucent fill over it), so every color that is not transparent counts as visible.
@@ -73,6 +74,18 @@ impl Page {
         }
     }
 
+    /// A gradient. Over the whole screen it is the page, whose color is then not known.
+    pub fn gradient(&mut self, stops: &[u32], opacity: f32, covers_screen: bool) {
+        if covers_screen {
+            if opacity >= 1.0 && stops.iter().all(|&color| opaque(color)) {
+                self.seen = FirstScreen::default();
+            }
+            self.canvas = None;
+        } else {
+            stops.iter().for_each(|&color| self.ink(color));
+        }
+    }
+
     /// Premultiplied RGBA pixels, such as a rasterized SVG.
     pub fn pixels(&mut self, rgba: &[u8]) {
         self.seen.visible |= rgba.chunks_exact(4).any(|p| {
@@ -87,11 +100,12 @@ impl Page {
         });
     }
 
-    pub fn is_covered_by(&self, shown: Frame, m: Transform2D, square: bool) -> bool {
+    /// A box covers the screen on all four sides. `shown`: its bounding box after `m`, which is the
+    /// box itself unless it is turned.
+    pub fn is_covered_by(&self, shown: Frame, m: Transform2D) -> bool {
         let s = self.screen;
-        square
-            && m.b == 0.0
-            && m.c == 0.0
+        let turned = (m.b != 0.0 || m.c != 0.0) && (m.a != 0.0 || m.d != 0.0);
+        !turned
             && shown.x <= s.x + ROUNDING
             && shown.y <= s.y + ROUNDING
             && shown.x + shown.w >= s.x + s.w - ROUNDING
@@ -177,6 +191,21 @@ mod tests {
     }
 
     #[test]
+    fn a_gradient_over_the_screen_is_the_page() {
+        for (stops, hides) in [([WHITE, BLACK], true), ([0x80ff_ffff, BLACK], false)] {
+            let mut p = page(WHITE);
+            p.ink(BLACK);
+            p.gradient(&stops, 1.0, true);
+            assert_eq!(p.seen.visible, !hides);
+            p.ink(WHITE);
+            assert!(p.seen.visible, "the color of the page is not known");
+        }
+        let mut p = page(WHITE);
+        p.gradient(&[WHITE, BLACK], 1.0, false);
+        assert!(p.seen.visible);
+    }
+
+    #[test]
     fn pixels_are_compared_with_the_page() {
         let seen = |background, rgba: &[u8]| {
             let mut p = page(background);
@@ -193,14 +222,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_square_unrotated_box_covers_the_screen() {
+    fn only_a_box_over_all_sides_covers_the_screen() {
         let p = page(WHITE);
         let id = Transform2D::IDENTITY;
-        assert!(p.is_covered_by(SCREEN, id, true));
-        assert!(p.is_covered_by(Frame { h: 199.75, ..SCREEN }, id, true), "layout rounding");
-        assert!(!p.is_covered_by(Frame { h: 199.0, ..SCREEN }, id, true));
-        assert!(!p.is_covered_by(SCREEN, id, false), "rounded corners");
-        assert!(!p.is_covered_by(SCREEN, Transform2D { b: 0.1, ..id }, true));
+        assert!(p.is_covered_by(SCREEN, id));
+        assert!(p.is_covered_by(Frame { h: 199.75, ..SCREEN }, id), "layout rounding");
+        assert!(!p.is_covered_by(Frame { h: 199.0, ..SCREEN }, id));
+        assert!(!p.is_covered_by(SCREEN, Transform2D { b: 0.1, ..id }), "turned");
+        let quarter_turn = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 100.0, ty: 0.0 };
+        assert!(p.is_covered_by(SCREEN, quarter_turn));
     }
 
     #[test]

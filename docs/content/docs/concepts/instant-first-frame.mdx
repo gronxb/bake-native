@@ -111,7 +111,7 @@ For a photo, give its box a color. People see the box until the photo arrives:
 </View>
 ```
 
-A box that covers the whole screen counts as the page, so its color alone is not enough. A full-screen camera needs some text, or [`firstScreen: 'empty'`](/docs/guides/screens#empty-on-purpose) if it should start blank.
+A box that fills the whole screen counts as the page, so its color, border, or shadow alone is not enough. A full-screen camera needs some text, or [`firstScreen: 'empty'`](/docs/guides/screens#empty-on-purpose) if it should start blank.
 
 App-level `bake: false` in [`bake.config.ts`](/docs/reference/config#bake) works only for non-Strong Octane apps.
 Native React and Strong Octane builds require a deterministic default, fallback, or per-screen `bake: false` in [`createRouter`](/docs/guides/screens).

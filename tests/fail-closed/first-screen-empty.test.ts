@@ -132,6 +132,8 @@ describe.concurrent.each(RENDERERS)('%s', (renderer) => {
       'page-color': `<View ${cls}="dot page" />`,
       'off-screen': `<View ${cls}="dot red away" />`,
       'full-cover': `<View ${cls}="cover" />`,
+      'cover-in-cover': `<View ${cls}="cover"><View ${cls}="cover black" /></View>`,
+      'framed-cover': `<View ${cls}="cover framed" />`,
       'text-under-cover': `<Text>Loading profile</Text><View ${cls}="cover" />`,
       'svg-clear': SVG('<circle cx="12" cy="12" r="10" fill="transparent" />'),
     };
@@ -143,6 +145,8 @@ describe.concurrent.each(RENDERERS)('%s', (renderer) => {
 .faded { opacity: 0; }
 .away { transform: translateX(10000px); }
 .cover { position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background-color: white; }
+.black { background-color: black; }
+.framed { border: 4px solid red; border-radius: 24px; box-shadow: 0 2px 8px red; }
 .above { position: absolute; }`;
     const found = await emptyScreens(renderer, { ...visible, ...empty }, css);
     assert.deepEqual([...found.keys()], Object.keys(empty));
