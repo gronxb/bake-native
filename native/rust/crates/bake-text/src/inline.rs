@@ -722,15 +722,13 @@ impl InlineParagraph {
                     }
                     _ => {}
                 }
-                // Boxes open before this line start at the line's start.
-                if let Kind::Text | Kind::Atomic(_) | Kind::Break = it.kind {
-                    let mut b = it.parent;
-                    while let Some(bx) = b {
-                        if open_x[bx].is_none() && !out.boxes.iter().any(|f| f.inline_box == bx && f.line == li) {
-                            open_x[bx] = Some((p.x, false));
-                        }
-                        b = self.boxes[bx].parent;
+                // Boxes open before this line start at its first piece, also at the edge of a nested box.
+                let mut b = it.parent;
+                while let Some(bx) = b {
+                    if open_x[bx].is_none() && !out.boxes.iter().any(|f| f.inline_box == bx && f.line == li) {
+                        open_x[bx] = Some((p.x, false));
                     }
+                    b = self.boxes[bx].parent;
                 }
             }
             for bx in 0..n_boxes {
