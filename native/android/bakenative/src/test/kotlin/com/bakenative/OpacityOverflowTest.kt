@@ -16,6 +16,47 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OpacityOverflowTest {
+    private class Swatch(opacity: Float) : BakeView(RuntimeEnvironment.getApplication()) {
+        private val pixels = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        private val canvas = Canvas(pixels)
+
+        init {
+            applyFrame(0, 0, 40, 40)
+            applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, opacity, false, 0f, 0, 0)
+        }
+
+        fun assertRedraw(expectedAlpha: Int) {
+            pixels.eraseColor(Color.WHITE)
+            draw(canvas)
+            val firstPixel = pixels.getPixel(20, 20)
+            // Hardware View.draw clears its drawing alpha after recording. The next recording
+            // precedes setDisplayListProperties and may have no intervening motion tick.
+            onSetAlpha(255)
+            pixels.eraseColor(Color.WHITE)
+            draw(canvas)
+            assertEquals(expectedAlpha, groupAlpha)
+            assertEquals(firstPixel, pixels.getPixel(20, 20))
+        }
+    }
+
+    @Test
+    fun displayListRedrawKeepsStaticHalfOpacity() {
+        Swatch(0.5f).assertRedraw(127)
+    }
+
+    @Test
+    fun displayListRedrawKeepsTheLastMotionSampleAfterReveal() {
+        val box = Swatch(0f)
+        box.alpha = 0.5f
+        box.assertRedraw(127)
+        box.alpha = 0.2f
+        box.assertRedraw(51)
+        box.alpha = 0.5f
+        box.assertRedraw(127)
+        box.alpha = 1f
+        box.assertRedraw(255)
+    }
+
     @Test
     fun translucentGroupBlendsOnceAcrossItsVisibleOverflow() {
         val context = RuntimeEnvironment.getApplication()
