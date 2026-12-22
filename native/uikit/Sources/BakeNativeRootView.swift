@@ -142,6 +142,7 @@ public final class BakeNativeRootView: UIView {
     let isModal: Bool
     let explicit: Bool
     let trapFocus: Bool
+    let inWindow: Bool
   }
 
   struct HoistedOverlayRecord {
@@ -154,6 +155,7 @@ public final class BakeNativeRootView: UIView {
     var lastIsModal: Bool = false
     var lastExplicit: Bool = false
     var lastTrapFocus: Bool = false
+    var lastInWindow: Bool = false
     var lastAppliedFrame: CGRect = .null
     var lastAppliedA11yHidden: Bool = false
     var lastAppliedA11yModal: Bool = false

@@ -204,10 +204,11 @@ extension BakeNativeRootView {
       }
       self.metrics.lastLayoutMs = total.layout_ms
       self.metrics.lastHostCalls = total.host_calls
-      if let doc = self.doc, !self.fitsContent {
+      if let doc = self.doc {
         if bake_native_doc_has_modal(doc) == 0 {
           self.syncOpenSheet(doc: doc)
-          if bake_native_doc_top_overlay_view(doc) == nil,
+          if !self.fitsContent,
+             bake_native_doc_top_overlay_view(doc) == nil,
              (total.host_calls > 0 || total.layout_ms > 0 || self.fixedOverlayContainer != nil)
           {
             self.syncFixedScrimTopBand()

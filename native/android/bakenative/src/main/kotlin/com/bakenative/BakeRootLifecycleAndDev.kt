@@ -71,10 +71,12 @@ internal fun BakeNativeRootView.invalidateBackdropBlurs() {
     if (host.backdropBlurViews.isNotEmpty()) {
         backdropBlurDirty = true
         invalidate()
+        modalState.container?.invalidate()
+        sheetState.container?.invalidate()
     }
 }
 
-internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
+internal fun BakeNativeRootView.refreshActiveBackdropBlurs(includeWindowOverlays: Boolean = !isDispatchingDraw) {
     if (capturingBackdropBlur || host.backdropBlurViews.isEmpty()) return
     capturingBackdropBlur = true
     try {
@@ -84,15 +86,36 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
             else -> if (isDark) Color.BLACK else Color.WHITE
         }
         val snapshot = host.backdropBlurViews.toList()
+        val decor = hostActivity()?.window?.decorView as? android.view.ViewGroup
+        val hasDecor = decor != null && decor.width > 0 && decor.height > 0
+        var deferredWindowOverlay = false
         for (bv in snapshot) {
             if (!bv.isAttachedToWindow) continue
+            val modalContainer = modalState.container
+            val sheetContainer = sheetState.container
+            val inModal = modalContainer != null && isDescendantOf(bv, modalContainer)
+            val inSheet = sheetContainer != null && isDescendantOf(bv, sheetContainer)
+            if ((inModal || inSheet) && !includeWindowOverlays) {
+                // Never call decorView.draw() re-entrantly while decorView is mid-dispatchDraw.
+                deferredWindowOverlay = true
+                continue
+            }
+            val (snapRoot, overlayContainer) = when {
+                inModal -> if (hasDecor) decor!! to modalContainer else modalContainer!! to null
+                inSheet -> if (hasDecor) decor!! to sheetContainer else sheetContainer!! to null
+                else -> pageScrollView to null
+            }
             refreshBackdropBlur(
                 target = bv,
-                snapshotRoot = pageScrollView,
+                snapshotRoot = snapRoot,
                 fallbackBgArgb = fallbackBg,
                 density = density,
+                overlayContainer = overlayContainer,
                 blurFn = devState.backdropBlurFn,
             )
+        }
+        if (deferredWindowOverlay) {
+            post { refreshActiveBackdropBlurs(includeWindowOverlays = true) }
         }
     } finally {
         capturingBackdropBlur = false

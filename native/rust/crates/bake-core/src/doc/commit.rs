@@ -19,7 +19,7 @@ impl DocCore {
 
         self.css.ensure_resolver();
         if let Some(vp) = self.overlays.modal_viewport() {
-            if self.overlays.has_modal() {
+            if self.overlays.has_modal() || !self.open_native_sheet_node().is_null() {
                 self.css.ensure_modal_resolver(vp.size, vp.insets);
             }
         }

@@ -31,6 +31,7 @@ internal class ResolvedOverlaySlot {
     var isModal: Boolean = false
     var explicitLayer: Boolean = false
     var trapFocus: Boolean = false
+    var inWindow: Boolean = false
 
     fun set(
         view: Any,
@@ -41,6 +42,7 @@ internal class ResolvedOverlaySlot {
         isModal: Boolean,
         explicitLayer: Boolean,
         trapFocus: Boolean,
+        inWindow: Boolean = isModal,
     ) {
         this.view = view
         this.xDp = xDp
@@ -50,6 +52,7 @@ internal class ResolvedOverlaySlot {
         this.isModal = isModal
         this.explicitLayer = explicitLayer
         this.trapFocus = trapFocus
+        this.inWindow = inWindow
     }
 
     fun clearView() {
@@ -77,6 +80,7 @@ internal class HoistedOverlayRecord(
     var isModal: Boolean,
     var explicitLayer: Boolean,
     var trapFocus: Boolean,
+    var inWindow: Boolean = isModal,
     var appliedA11y: Int = prevImportantForA11y,
     var appliedFrameL: Int = Int.MIN_VALUE,
     var appliedFrameT: Int = Int.MIN_VALUE,
@@ -218,12 +222,12 @@ internal fun isOverlaySliceUnchanged(
         if (ops.parentOf(v) !== container) return false
         if (ops.childAt(container, baseChildIndex + i) !== v) return false
         if (r.xDp != e.xDp || r.yDp != e.yDp || r.wDp != e.wDp || r.hDp != e.hDp) return false
-        if (r.isModal != e.isModal || r.explicitLayer != e.explicitLayer || r.trapFocus != e.trapFocus) return false
+        if (r.isModal != e.isModal || r.explicitLayer != e.explicitLayer || r.trapFocus != e.trapFocus || r.inWindow != e.inWindow) return false
         val l = (e.xDp * density).roundToInt()
         val t = (e.yDp * density).roundToInt()
         val rr = ((e.xDp + e.wDp) * density).roundToInt()
         val b = ((e.yDp + e.hDp) * density).roundToInt()
-        if (!ops.frameMatches(v, e.isModal, l, t, rr, b, r)) return false
+        if (!ops.frameMatches(v, e.isModal || e.inWindow, l, t, rr, b, r)) return false
     }
     return true
 }
@@ -293,6 +297,7 @@ internal fun reconcileOverlaySlice(
                     isModal = e.isModal,
                     explicitLayer = e.explicitLayer,
                     trapFocus = e.trapFocus,
+                    inWindow = e.inWindow,
                     appliedA11y = prevA11y,
                 )
             } else {
@@ -303,6 +308,7 @@ internal fun reconcileOverlaySlice(
                 rec.isModal = e.isModal
                 rec.explicitLayer = e.explicitLayer
                 rec.trapFocus = e.trapFocus
+                rec.inWindow = e.inWindow
             }
             ops.disableLightDismiss(v)
             ops.setHoisted(v, true)
@@ -346,7 +352,7 @@ internal fun reconcileOverlaySlice(
             ops.setA11y(r.view, desiredA11y)
             r.appliedA11y = desiredA11y
         }
-        ops.applyFrame(r.view, r.isModal, r.xDp, r.yDp, r.wDp, r.hDp, density, r)
+        ops.applyFrame(r.view, r.isModal || r.inWindow, r.xDp, r.yDp, r.wDp, r.hDp, density, r)
     }
     return true
 }
@@ -448,7 +454,7 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
 ) {
     var firstModalIdx = activeCount
     for (i in 0 until activeCount) {
-        if (entries[i].isModal) {
+        if (entries[i].inWindow || entries[i].isModal) {
             firstModalIdx = i
             break
         }
@@ -460,7 +466,7 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
         dismissModalDialog(clearNativeViewport = nativeHandle != 0L)
     }
     if ((sheetState.dialog != null || sheetState.hoistedView != null) && openSheetView == null) {
-        dismissSheetDialog(notifyJs = false)
+        dismissSheetDialog(notifyJs = false, clearNativeViewport = !useModalDialog)
     }
     if (useModalDialog) {
         removeDecorOuterScrim()

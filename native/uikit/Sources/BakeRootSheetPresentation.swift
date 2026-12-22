@@ -72,12 +72,14 @@ extension BakeNativeRootView {
 
     presentedSheetVC = nil
     vc.onUserDismiss = nil
+    vc.onViewportChange = nil
     let sheetView = hoistedSheetView
     let origParent = hoistedSheetOriginalParent
     let origIndex = hoistedSheetOriginalIndex
     hoistedSheetView = nil
     hoistedSheetOriginalParent = nil
     hoistedSheetOriginalIndex = 0
+    clearModalViewportIfUnused()
 
     if animated && vc.presentingViewController != nil {
       if vc.freezeForDismiss() {
@@ -135,12 +137,26 @@ extension BakeNativeRootView {
     if let presentedSheetVC { return presentedSheetVC }
     let vc = BakeSheetViewController()
     observeActivePress(in: vc.view, surface: .sheet)
+    vc.onViewportChange = { [weak self, weak vc] size, insets in
+      guard let self, let vc, self.presentedSheetVC === vc else { return }
+      let targetH = self.window?.bounds.height ?? size.height
+      let targetInsets = self.window?.safeAreaInsets ?? insets
+      self.applyModalViewportAndCommit(size: CGSize(width: size.width, height: targetH), insets: targetInsets)
+      if let sheetView = self.hoistedSheetView {
+        let updatedFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)
+          ? sheetView.bakeLayoutFrame
+          : sheetView.frame
+        vc.attach(view: sheetView, frame: updatedFrame)
+      }
+    }
     vc.onUserDismiss = { [weak self, weak vc] in
       guard let self, let vc, self.presentedSheetVC === vc else { return }
       let sheetView = self.hoistedSheetView
       sheetView?.isHidden = true
       self.presentedSheetVC = nil
+      vc.onViewportChange = nil
       self.restoreHoistedSheet()
+      self.clearModalViewportIfUnused()
       if let sheetView, let node = self.host.findNode(for: sheetView) {
         self.host.onDispatchEvent?(node, "dismiss", 0, nil)
       }
@@ -163,11 +179,19 @@ extension BakeNativeRootView {
       return sheetView
     }
     sheetView.isHidden = false
+
+    let sheetVC = currentSheetController()
+    sheetVC.loadViewIfNeeded()
+    if let win = window, win.bounds.width > 0, win.bounds.height > 0 {
+      let sheetW = sheetVC.view.bounds.width > 0 ? sheetVC.view.bounds.width : win.bounds.width
+      applyModalViewportAndCommit(
+        size: CGSize(width: sheetW, height: win.bounds.height),
+        insets: win.safeAreaInsets
+      )
+    }
     let rawFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)
       ? sheetView.bakeLayoutFrame
       : sheetView.frame
-
-    let sheetVC = currentSheetController()
 
     if hoistedSheetView !== sheetView {
       restoreHoistedSheet()

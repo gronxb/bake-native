@@ -106,10 +106,19 @@ class BakeRootGeometryLogicTest {
 
     @Test
     fun shouldPaintOuterScrimOnlyWhenRootLeavesOuterBand() {
+        // Edge-to-edge full-screen root: no outer band to dim.
         assertFalse(shouldPaintOuterScrim(0, 0, 1080, 2400, 1080, 2400))
         assertFalse(shouldPaintOuterScrim(0, 0, 1080, 2400, 0, 2400))
-        assertTrue(shouldPaintOuterScrim(0, 160, 1080, 2400, 1080, 2400))
-        assertTrue(shouldPaintOuterScrim(0, 0, 1080, 2336, 1080, 2400))
+        // Full-screen root inset only by status/action bar or system nav bar: dim outer chrome.
+        assertTrue(shouldPaintOuterScrim(0, 160, 1080, 2400, 1080, 2400, allowedTopPx = 160))
+        assertTrue(shouldPaintOuterScrim(0, 0, 1080, 2336, 1080, 2400, allowedBottomPx = 64))
+        assertTrue(shouldPaintOuterScrim(0, 160, 1080, 2336, 1080, 2400, allowedTopPx = 160, allowedBottomPx = 64))
+        // Embedded brownfield cards (offset, narrower, or shorter than window beyond chrome): NEVER dim outer screen!
+        assertFalse(shouldPaintOuterScrim(48, 300, 1032, 900, 1080, 2400, allowedTopPx = 160, allowedBottomPx = 64))
+        assertFalse(shouldPaintOuterScrim(0, 300, 1080, 900, 1080, 2400, allowedTopPx = 160, allowedBottomPx = 64))
+        assertFalse(shouldPaintOuterScrim(0, 160, 1080, 700, 1080, 2400, allowedTopPx = 160, allowedBottomPx = 64))
+        assertFalse(shouldPaintOuterScrim(0, 1200, 1080, 2400, 1080, 2400, allowedTopPx = 160, allowedBottomPx = 64))
+        assertFalse(shouldPaintOuterScrim(48, 0, 1032, 2400, 1080, 2400))
     }
 
     @Test
