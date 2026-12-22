@@ -24,9 +24,6 @@ internal class BakeViewportRequests {
     var heldWhileLayingOut = false
     var holdRelease: OneShotPreDrawListener? = null
     var size = false
-    // Keep logical offsets until the first commit with the new scale, even if
-    // a header, inset or native call holds the viewport until another pass.
-    var restoreAfterDensityChange: List<() -> Unit>? = null
     /** The document has new insets that no commit has applied. */
     var insets = false
     var resize = false
@@ -146,20 +143,49 @@ internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
     val layout = computeRootChildrenLayout(buildRootChildrenLayoutInput(w, h))
     val (effW, effH) = computePageViewportSizePx(layout, activeInlineHeaderInsetTopPx())
     val (wDp, hDp) = computeViewportDp(effW, effH, density, fitsContent, measuredContentHeightDp)
-    val restore = viewportRequests.restoreAfterDensityChange
-    if (restore != null || wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
-        viewportRequests.restoreAfterDensityChange = null
+    val densityChanged = host.batchRegistry.hasDensityChange
+    if (densityChanged || wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
         viewportWDp = wDp
         if (!fitsContent) viewportHDp = hDp
         val handle = nativeHandle
         if (handle != 0L) {
             val sent = viewportRequests.resizesSent
             viewportRequests.insets = false
-            jniCommit(handle, viewportWDp, viewportHDp, density)
+            if (!densityChanged) {
+                jniCommit(handle, viewportWDp, viewportHDp, density)
+            } else {
+                withDeferredListSync(syncLists = { flushDensityChange(pageScrollView) }) {
+                    nativeCommit(handle, viewportWDp, viewportHDp, density)
+                }
+            }
             onAfterNativeMutation()
             // The commit itself can change the chrome; then the newer size was already sent.
             if (viewportRequests.resizesSent == sent) notifyJsViewportChange()
+        } else if (densityChanged) {
+            host.flushDensityChange(pageScrollView)
         }
-        if (restore != null) for (scroll in restore) scroll()
     }
+}
+
+// The new frames must be live before clamping offsets. Hold list bind and scroll
+// events until all offsets are ready: they can call JS, publish a nested header
+// resize or drain commands. The normal JNI path needs none of this machinery.
+private fun BakeViewHost.flushDensityChange(page: BakeScroll) {
+    val restore = batchRegistry.takeDensityScrolls() ?: return
+    val pageScroll = restore.remove(page)
+    val events = mutableListOf<() -> Unit>()
+    val dispatch = onDispatchEvent
+    val dispatchHost = onDispatchHostEvent
+    onDispatchEvent = { ptr, name, value, extra -> events.add { dispatch(ptr, name, value, extra) } }
+    onDispatchHostEvent = { name, payload -> events.add { dispatchHost(name, payload) } }
+    try {
+        flushPendingListUpdates()
+        for (scroll in restore.values) scroll()
+    } finally {
+        onDispatchEvent = dispatch
+        onDispatchHostEvent = dispatchHost
+    }
+    // Page scroll dispatches directly through the root, so apply it last.
+    pageScroll?.invoke()
+    for (event in events) event()
 }

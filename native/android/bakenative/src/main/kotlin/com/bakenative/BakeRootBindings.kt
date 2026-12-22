@@ -21,7 +21,10 @@ data class BakeNativeMetrics(
     val prefetchesClaimed: Int = 0,
 )
 
-internal inline fun <T> BakeNativeRootView.withDeferredListSync(block: () -> T): T {
+internal inline fun <T> BakeNativeRootView.withDeferredListSync(
+    syncLists: BakeViewHost.() -> Unit = { flushPendingListUpdates() },
+    block: () -> T,
+): T {
     val prev = host.deferListSync
     host.deferListSync = true
     return try {
@@ -29,7 +32,7 @@ internal inline fun <T> BakeNativeRootView.withDeferredListSync(block: () -> T):
     } finally {
         host.deferListSync = prev
         if (!prev) {
-            host.flushPendingListUpdates()
+            host.syncLists()
             host.batchRegistry.drainActions()
             if (host.pendingCommit) {
                 host.pendingCommit = false

@@ -48,6 +48,7 @@ internal fun BakeViewHost.applyListScrollToIndexImpl(
 ) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
+    if (seq > 0) batchRegistry.cancelDensityScroll(list)
     if (deferListSync) {
         list.queueScrollToIndex(seq, index, animated)
         pendingListSyncs.add(list)
@@ -108,6 +109,7 @@ internal fun BakeViewHost.setScrollToImpl(view: View, xDp: Float, yDp: Float, an
     when (view) {
         is BakeScroll -> view.scrollToDp(xDp, yDp, animated)
         is BakeRecyclerList -> {
+            batchRegistry.cancelDensityScroll(view)
             activeLists.add(view)
             if (deferListSync) {
                 view.queueScrollTo(xDp, yDp, animated)

@@ -25,12 +25,12 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class BakeViewHost(
     internal val context: Context,
-    internal val onDispatchEvent: (nodePtr: Long, type: String, payload: Double, extra: Any?) -> Unit,
+    internal var onDispatchEvent: (nodePtr: Long, type: String, payload: Double, extra: Any?) -> Unit,
     internal val onFireTimer: (timerId: Int) -> Unit,
     internal val onFireRaf: (rafId: Int, nowMs: Double) -> Unit,
     internal val onResolveFetch: (reqId: Int, status: Int, headers: Map<String, String>, body: ByteArray, err: String?) -> Unit,
     internal val onSetScrollOffset: (nodePtr: Long, xDp: Float, yDp: Float) -> Unit = { _, _, _ -> },
-    internal val onDispatchHostEvent: (name: String, payload: Any?) -> Unit = { _, _ -> },
+    internal var onDispatchHostEvent: (name: String, payload: Any?) -> Unit = { _, _ -> },
     internal val onNativeCommit: () -> Unit = {},
 ) {
     companion object {

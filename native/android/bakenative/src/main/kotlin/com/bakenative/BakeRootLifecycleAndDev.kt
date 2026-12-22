@@ -502,8 +502,7 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     if (densityChanged) {
-        val restore = host.batchRegistry.changeDensity(nextDensity, pageScrollView)
-        if (viewportRequests.restoreAfterDensityChange == null) viewportRequests.restoreAfterDensityChange = restore
+        host.batchRegistry.changeDensity(nextDensity, pageScrollView)
         syncEnvironmentFromContext(newConfig)
         holdViewportUntilLayout()
         syncViewportForSize(width, height)
@@ -546,7 +545,7 @@ internal fun BakeNativeRootView.destroyImpl() {
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
     densityRefreshPosted = false
-    viewportRequests.restoreAfterDensityChange = null
+    host.batchRegistry.takeDensityScrolls()
     releaseDocumentChrome()
     val h = nativeHandle
     if (h != 0L) {
