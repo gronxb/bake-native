@@ -407,11 +407,6 @@ public final class BakeNativeRootView: UIView {
     // whenever the page paints its own background).
     backgroundColor = .white
     setupEngine()
-    if #available(iOS 17.0, *) {
-      registerForTraitChanges([UITraitDisplayScale.self]) { (root: BakeNativeRootView, _: UITraitCollection) in
-        root.setNeedsLayout()
-      }
-    }
   }
 
   @available(*, unavailable)

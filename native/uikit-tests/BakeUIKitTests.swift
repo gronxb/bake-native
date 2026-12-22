@@ -180,6 +180,36 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testBakedFirstLayoutAtSameSizeDoesNotCommitOrNotifyResize() {
+    let bundle = Data("""
+      __bn.takeHydrationTree();
+      globalThis.__bnDispatch = function(key, type) {
+        if (type === "resize") console.log("viewport resized");
+      };
+      __bn.commit();
+      """.utf8)
+    let baked = UIKitBakedFixture.encodeBaked(
+      roots: [BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.height, 0, 44)])],
+      bundleBytes: bundle, w: 320, h: 400
+    )
+    let root = BakeNativeRootView(frame: CGRect(x: 24, y: 80, width: 320, height: 400))
+    defer { root.destroy() }
+    var logs: [String] = []
+    root.onJsLog = { _, message in logs.append(message) }
+    root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: false)
+    XCTAssertTrue(root.metrics.bakedLoaded)
+    XCTAssertEqual(root.lastViewportScale, root.viewportDisplayScale)
+    logs.removeAll()
+    // Any viewport commit overwrites this counter, even when no views changed.
+    root.metrics.lastHostCalls = .max
+    root.commitViewportIfNeeded()
+    XCTAssertEqual(root.metrics.lastHostCalls, .max)
+    XCTAssertFalse(logs.contains("viewport resized"))
+    root.notifyJsViewportChange()
+    XCTAssertTrue(logs.contains("viewport resized"))
+  }
+
+  @MainActor
   func testLayoutDumpPreservesAppliedFontScaleThroughHydrationAndScroll() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
     defer { root.destroy() }

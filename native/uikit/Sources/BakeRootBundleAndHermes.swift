@@ -174,6 +174,7 @@ extension BakeNativeRootView {
     )
     _ = syncEffectiveCssSafeInsets()
     viewportSize = sz
+    lastViewportScale = viewportDisplayScale
     bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
