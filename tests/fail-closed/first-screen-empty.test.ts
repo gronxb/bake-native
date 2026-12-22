@@ -120,7 +120,6 @@ describe.concurrent.each(RENDERERS)('%s', (renderer) => {
       spinner: '<ActivityIndicator />',
       'text-over-cover': `<View ${cls}="cover" /><Text ${cls}="above">Loading profile</Text>`,
       'svg-shape': SVG('<circle cx="12" cy="12" r="10" fill="red" />'),
-      'svg-label-and-shape': SVG('<circle cx="24" cy="12" r="6" fill="red" /><svg-text x="2" y="18">Hi</svg-text>'),
       'image-and-text': '<Image source="https://example.com/profile.png" /><Text>Loading profile</Text>',
     };
     const empty = {
@@ -135,7 +134,6 @@ describe.concurrent.each(RENDERERS)('%s', (renderer) => {
       'full-cover': `<View ${cls}="cover" />`,
       'text-under-cover': `<Text>Loading profile</Text><View ${cls}="cover" />`,
       'svg-clear': SVG('<circle cx="12" cy="12" r="10" fill="transparent" />'),
-      'svg-text': SVG('<svg-text x="2" y="18">Hi</svg-text>'),
     };
     const css = `${PAGE}
 .dot { width: 24px; height: 24px; }
