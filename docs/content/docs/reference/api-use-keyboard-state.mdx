@@ -87,7 +87,8 @@ export function App() @{
 
 ## Platform differences [#platforms]
 
-- iOS and Android report each show and hide, with `'move'` updates during the animation.
+- iOS and Android 11 and newer report each show and hide, with `'move'` updates during the animation.
+- Android 10 and older report the final height, without `'move'` updates.
 - Browsers estimate the overlap from `visualViewport` when it is available.
 - On macOS and Windows no keyboard is reported: `visible` stays `false` and `height` stays `0`.
 - A hardware keyboard can leave `height` at `0`. On Android, a resized window can report zero overlap while the keyboard is visible.

@@ -102,6 +102,7 @@ private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
     if (Build.VERSION.SDK_INT < 30) {
         reportImeBelow30()
+        devState.imeWatcher?.refresh()
         if (isAttachedToWindow) requestApplyInsets()
         return
     }
