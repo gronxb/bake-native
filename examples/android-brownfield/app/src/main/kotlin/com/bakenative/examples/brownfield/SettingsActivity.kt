@@ -103,6 +103,21 @@ class SettingsActivity : ComponentActivity() {
                         HorizontalDivider()
                     }
 
+                    item(key = "window-header") { SectionHeader("Window that ends at the system bars") }
+                    listOf("react/keyboard", "react/offset-card").forEach { ref ->
+                        val example = BrownfieldApp.find(this@SettingsActivity, ref) ?: return@forEach
+                        item(key = "window-$ref") {
+                            ListItem(
+                                headlineContent = { Text(example.title) },
+                                supportingContent = { Text("The window becomes smaller when the keyboard opens (adjustResize)") },
+                                modifier = Modifier.clickable {
+                                    startActivity(FittedWindowActivity.intent(this@SettingsActivity, example))
+                                },
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+
                     item(key = "about-header") { SectionHeader("About") }
                     item(key = "engine-info") {
                         ListItem(

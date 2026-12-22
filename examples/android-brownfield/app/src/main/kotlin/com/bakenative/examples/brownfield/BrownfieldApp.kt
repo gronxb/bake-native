@@ -77,6 +77,7 @@ class BrownfieldApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is ExampleActivity || activity is PlainHostActivity) return
+                if (activity is FittedWindowActivity && Build.VERSION.SDK_INT < 35) return
                 val content = activity.findViewById<android.view.View>(android.R.id.content) ?: return
                 content.setOnApplyWindowInsetsListener { v, insets ->
                     if (Build.VERSION.SDK_INT >= 30) {

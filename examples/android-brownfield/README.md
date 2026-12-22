@@ -190,6 +190,11 @@ helpers in `tests/e2e/android-brownfield/host.ts`). The Galaxy A18 first-frame g
 - **Screens**: `am start -n com.bakenative.examples.brownfield/com.bakenative.examples.brownfield.CatalogActivity --es open <name>` opens
   a screen as a tap on its row does (`--es open react/<name>`: a React row; a bare name is the
   Octane catalog's; `--ez clearFrames true`: no cached first screens).
+- **Fitted window**: `--es window fitted` next to `--es open react/<name>` opens the screen in
+  `FittedWindowActivity`: a window that ends at the system bars and becomes smaller when the keyboard
+  opens (`adjustResize`), as many existing apps have it. An embedded entry (`react/offset-card`) is a card
+  between native views there. The app's Settings screen opens the keyboard form and the card this way. From
+  Android 15 the system lays the window out behind the bars, because the app targets Android 16.
 - **Test bundles**: a test builds an example with its own build env (e.g. examples/video with
   `VITE_VIDEO_SOURCE=asset`: its bundled clip, no network), pushes `dist/android` to the app's
   `files/e2e/<dir>` (`/sdcard/Android/data/<application id>/files/`) and opens it
