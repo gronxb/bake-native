@@ -334,7 +334,7 @@ export function BottomSheet(props) @{
     </Modal>
   } @else if (props.isPresented) {
     <bake-modal role="dialog" class="bake-ui-sheet" open={true} aria-modal="true" aria-label={props.accessibilityLabel} onClose={() => props.onIsPresentedChange(false)}>
-      {props.children}
+      <bake-scroll class="bake-ui-sheet-body">{props.children}</bake-scroll>
     </bake-modal>
   }
 }
