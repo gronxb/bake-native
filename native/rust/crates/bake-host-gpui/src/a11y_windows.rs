@@ -20,6 +20,9 @@ mod provider_tests;
 mod providers;
 mod tree;
 
+#[cfg(test)]
+pub(crate) use mapping::frame_to_client_rect_px;
+
 pub use mapping::{
     UIA_BUTTON_CONTROL_TYPE, UIA_CHECKBOX_CONTROL_TYPE, UIA_COMBOBOX_CONTROL_TYPE,
     UIA_CUSTOM_LANDMARK_TYPE, UIA_DATAGRID_CONTROL_TYPE, UIA_DATAITEM_CONTROL_TYPE,

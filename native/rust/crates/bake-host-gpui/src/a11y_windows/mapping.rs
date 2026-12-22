@@ -289,7 +289,7 @@ pub(super) fn dpi_to_scale(dpi: u32, fallback_scale: f32) -> f64 {
 }
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-pub(super) fn frame_to_client_rect_px(
+pub(crate) fn frame_to_client_rect_px(
     frame: Frame,
     content_y_offset: f32,
     scale: f64,

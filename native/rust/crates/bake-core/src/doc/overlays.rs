@@ -7,6 +7,7 @@ impl DocCore {
 
     /// Set a separate window viewport and safe-area insets for top-layer modal overlays
     /// (so modals can fill the full window with window safe-area insets without reflowing the page).
+    /// Returns `true` when the modal viewport or insets changed and modal overlays were marked dirty.
     pub fn set_modal_viewport(
         &mut self,
         w: f32,
@@ -15,23 +16,26 @@ impl DocCore {
         right: f32,
         bottom: f32,
         left: f32,
-    ) {
+    ) -> bool {
         self.update_modal_viewport(Some(ModalViewport {
             size: (w, h),
             insets: [top, right, bottom, left],
-        }));
+        }))
     }
 
     /// Clear the modal viewport and safe-area override so modal overlays fall back to the page viewport.
-    pub fn clear_modal_viewport(&mut self) {
-        self.update_modal_viewport(None);
+    /// Returns `true` when a modal viewport override was cleared.
+    pub fn clear_modal_viewport(&mut self) -> bool {
+        self.update_modal_viewport(None)
     }
 
-    fn update_modal_viewport(&mut self, next: Option<ModalViewport>) {
-        if self.overlays.set_modal_viewport(next) {
+    fn update_modal_viewport(&mut self, next: Option<ModalViewport>) -> bool {
+        let changed = self.overlays.set_modal_viewport(next);
+        if changed {
             self.css.invalidate_modal_resolver();
             unsafe { self.mark_modal_overlays_dirty() };
         }
+        changed
     }
 
     unsafe fn mark_subtree_dirty_for_modal(&mut self, node: *mut Node) {
