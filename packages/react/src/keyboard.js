@@ -92,6 +92,11 @@ function assignRef(ref, value) {
   else if (ref && typeof ref === 'object') ref.current = value;
 }
 
+function withViewMarker(cls, native) {
+  if (native) return cls;
+  return typeof cls === 'string' && cls ? `bake-view ${cls}` : 'bake-view';
+}
+
 /**
  * A vertical scroll view that keeps the focused text field inside it above the keyboard:
  * `bottomOffset` px clear of the keyboard's top as the keyboard shows and as focus moves between
@@ -140,7 +145,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
     native ? 'bake-scroll' : 'div',
     {
       ref: setRef,
-      className,
+      className: withViewMarker(className, native),
       'data-testid': testID,
       style: {
         display: 'flex',
@@ -156,7 +161,7 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
       native ? 'bake-container' : 'div',
       {
         'data-bake-ime': direct && enabled ? `6:${bottomOffset + extraKeyboardSpace}` : undefined,
-        className: contentContainerClassName,
+        className: withViewMarker(contentContainerClassName, native),
         style: {
           display: 'flex',
           flexDirection: 'column',

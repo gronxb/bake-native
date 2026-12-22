@@ -642,19 +642,63 @@ for (const target of ['windows', 'web']) {
 
   test(target + ' ScrollView leaves flex-shrink to author CSS unless supplied in style', async () => {
     const { ScrollView } = await loadPrimitives(target, 'components');
-    for (const style of [undefined, { flexShrink: 0 }]) {
+    for (const style of [undefined, { flexShrink: 0 }, { boxSizing: 'content-box' }]) {
       const { commands, root } = createTestRoot();
       try {
         root.render(ScrollView, { class: 'list', style });
         const host = commands.find((c) => c.op === 'create').props;
         assert.equal(host.style.flexShrink, style?.flexShrink);
-        assert.equal(host.style.boxSizing, undefined);
+        assert.equal(host.style.boxSizing, style?.boxSizing);
         if (target === 'web') assert.equal(host['data-bn-view'], '');
       } finally {
         root.unmount();
       }
     }
   });
+
+  test(
+    target + ' KeyboardAwareScrollView applies zero-specificity border-box on web without overriding author box-sizing',
+    async () => {
+      const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8');
+      assert.match(
+        css,
+        /:where\(\[data-bn-view\]\)\s*\{[^}]*box-sizing:\s*border-box/,
+        'primitives.css must apply box-sizing: border-box to [data-bn-view] inside zero-specificity :where()',
+      );
+
+      const { KeyboardAwareScrollView } = await loadPrimitives(target, 'keyboard');
+      for (const boxSizing of [undefined, 'content-box'] as const) {
+        const { commands, root } = createTestRoot();
+        try {
+          root.render(KeyboardAwareScrollView, {
+            class: 'panel',
+            contentContainerClass: 'panel-content',
+            testID: 'panel',
+            style: boxSizing ? { boxSizing } : undefined,
+            contentContainerStyle: boxSizing ? { boxSizing } : undefined,
+          });
+          const creates = commands.filter((c) => c.op === 'create');
+          const outer = creates[0];
+          const inner = creates[1];
+          assert.equal(outer.type, target === 'web' ? 'div' : 'bake-scroll');
+          assert.equal(inner.type, target === 'web' ? 'div' : 'bake-container');
+          assert.equal(outer.props.class ?? outer.props.className, 'panel');
+          assert.equal(inner.props.class ?? inner.props.className, 'panel-content');
+          assert.equal(outer.props.style.boxSizing, boxSizing);
+          assert.equal(inner.props.style.boxSizing, boxSizing);
+          if (target === 'web') {
+            assert.equal(outer.props['data-bn-view'], '');
+            assert.equal(inner.props['data-bn-view'], '');
+          } else {
+            assert.equal(outer.props['data-bn-view'], undefined);
+            assert.equal(inner.props['data-bn-view'], undefined);
+          }
+        } finally {
+          root.unmount();
+        }
+      }
+    },
+  );
 
   test(target + ' forwards primitive names and role overrides and infers web defaults', async () => {
     const { Image, Text } = await loadPrimitives(target, 'view');

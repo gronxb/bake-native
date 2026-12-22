@@ -18,6 +18,7 @@ import {
   TouchableOpacity,
   defineCustomView,
 } from './components.js';
+import { KeyboardAwareScrollView } from './keyboard.js';
 import { customViewTypeId } from '@bake-native/core';
 import { StyleSheet } from './style.js';
 
@@ -511,4 +512,58 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   assert.match(onDisabled, /class="author-switch"/);
   assert.match(onDisabled, /width:44px/);
   assert.match(onDisabled, /height:24px/);
+});
+
+test('web ScrollView and KeyboardAwareScrollView apply zero-specificity border-box without overriding author box-sizing', () => {
+  const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /:where\(bake-container,\s*\.bake-view,\s*\.bn-view\)\s*\{[^}]*box-sizing:\s*border-box/,
+    'primitives.css must apply box-sizing: border-box to .bake-view inside zero-specificity :where()',
+  );
+
+  // ScrollView outer wrapper carries .bake-view and no inline box-sizing default, so author CSS
+  // (e.g. `.list { box-sizing: content-box }`) beats the zero-specificity :where() rule.
+  const scrollDefault = renderToStaticMarkup(h(ScrollView, { className: 'list', testID: 'list' }, 'row'));
+  assert.match(scrollDefault, /^<div[^>]*class="bake-view list"/);
+  assert.doesNotMatch(scrollDefault, /box-sizing:/);
+
+  const scrollBare = renderToStaticMarkup(h(ScrollView, null, 'row'));
+  assert.match(scrollBare, /^<div[^>]*class="bake-view"/);
+  assert.doesNotMatch(scrollBare, /box-sizing:/);
+
+  // KeyboardAwareScrollView outer + inner wrappers both carry .bake-view and no inline box-sizing default.
+  const kasDefault = renderToStaticMarkup(
+    h(
+      KeyboardAwareScrollView,
+      { className: 'panel', contentContainerClassName: 'panel-content', testID: 'panel' },
+      'body',
+    ),
+  );
+  assert.match(
+    kasDefault,
+    /^<div class="bake-view panel" data-testid="panel" style="[^"]*"><div class="bake-view panel-content" style="[^"]*">body<\/div><\/div>$/,
+  );
+  assert.doesNotMatch(kasDefault, /box-sizing:/);
+
+  // Without author className/contentContainerClassName, both wrappers still get .bake-view.
+  const kasBare = renderToStaticMarkup(h(KeyboardAwareScrollView, null, 'body'));
+  assert.match(
+    kasBare,
+    /^<div class="bake-view" style="[^"]*"><div class="bake-view" style="[^"]*">body<\/div><\/div>$/,
+  );
+
+  // Author box-sizing: content-box on either container wins cleanly.
+  const kasAuthor = renderToStaticMarkup(
+    h(
+      KeyboardAwareScrollView,
+      {
+        className: 'panel',
+        style: { boxSizing: 'content-box' },
+        contentContainerStyle: { boxSizing: 'content-box' },
+      },
+      'body',
+    ),
+  );
+  assert.equal(kasAuthor.match(/box-sizing:content-box/g)?.length, 2, kasAuthor);
 });

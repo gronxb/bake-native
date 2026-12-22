@@ -100,8 +100,8 @@ export function KeyboardAwareScrollView(props) @{
     paddingBottom: pad > 0 ? pad : props.contentContainerStyle?.paddingBottom,
   };
   @if (WEB) {
-    <div ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
-      <div class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</div>
+    <div ref={scrollRef} data-bn-view="" class={props.class ?? props.className} data-testid={props.testID} style={outer}>
+      <div data-bn-view="" class={props.contentContainerClass ?? props.contentContainerClassName} style={inner}>{props.children}</div>
     </div>
   } @else {
     <bake-scroll ref={scrollRef} class={props.class ?? props.className} data-testid={props.testID} style={outer}>
