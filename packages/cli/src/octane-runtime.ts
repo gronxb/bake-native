@@ -1,0 +1,67 @@
+// Octane's hooks in plain modules of a native bundle.
+import { pathToFileURL } from 'node:url';
+import MagicString from 'magic-string';
+
+/** The module a native bundle runs Octane from: its universal runtime and Bake's style registry. */
+export const RENDERER_REQUEST = 'bake:renderer';
+
+const nameOf = (node: any): string => node.name ?? node.value;
+
+/**
+ * Octane's compiler points a `.tsrx` file at the renderer's runtime. In a plain `.ts` or `.js`
+ * module it only adds hook slots and keeps the imports from `octane`, which is the DOM runtime.
+ * This moves every name the native runtime has. The others are pure helpers such as
+ * `isChildrenBlock` and stay. No line moves, so the module needs no source map of its own.
+ */
+export function useNativeRuntime(code: string, program: any, nativeNames: ReadonlySet<string>): string | null {
+  const out = new MagicString(code);
+  const native = JSON.stringify(RENDERER_REQUEST);
+  for (const node of program.body) {
+    if (node.source?.value !== 'octane') continue;
+    const toNative = () => out.overwrite(node.source.start, node.source.end, native);
+    if (node.type === 'ExportAllDeclaration') {
+      // An explicit export takes the place of the same name from `*`.
+      if (node.exported) toNative();
+      else out.appendLeft(node.end, `;export { ${[...nativeNames].join(', ')} } from ${native};`);
+      continue;
+    }
+    const specifiers: any[] = node.specifiers;
+    if (specifiers.some((s) => s.type === 'ImportNamespaceSpecifier')) {
+      toNative();
+      continue;
+    }
+    const moved = specifiers.filter((s) => {
+      const name = s.type === 'ImportSpecifier' ? s.imported : s.type === 'ExportSpecifier' ? s.local : null;
+      return name && nativeNames.has(nameOf(name));
+    });
+    if (!moved.length) continue;
+    if (moved.length === specifiers.length) {
+      toNative();
+      continue;
+    }
+    const keyword = node.type === 'ImportDeclaration' ? 'import' : 'export';
+    const list = (from: any[]) => from.map((s) => code.slice(s.start, s.end)).join(', ');
+    const kept = specifiers.filter((s) => !moved.includes(s));
+    const lines = '\n'.repeat(code.slice(node.start, node.end).split('\n').length - 1);
+    out.overwrite(
+      node.start,
+      node.end,
+      `${keyword} { ${list(moved)} } from ${native};${keyword} { ${list(kept)} } from "octane";${lines}`,
+    );
+  }
+  return out.hasChanged() ? out.toString() : null;
+}
+
+/** The transform hook of the renderer plugin. It runs on JavaScript, after the compilers. */
+export const nativeRuntimeTransform = {
+  order: 'post' as const,
+  filter: { code: /(?:from|import)\s*['"]octane['"]/ },
+  async handler(this: any, code: string, id: string) {
+    // The app's own Octane, as the bundle resolves it. An app of another renderer has none.
+    const runtime = await this.resolve('octane/universal/native', id);
+    if (!runtime) return null;
+    const names = new Set(Object.keys(await import(pathToFileURL(runtime.id.split('?')[0]).href)));
+    const moved = useNativeRuntime(code, this.parse(code), names);
+    return moved === null ? null : { code: moved, map: null };
+  },
+};
