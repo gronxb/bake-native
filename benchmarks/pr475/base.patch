@@ -1,0 +1,49 @@
+diff --git a/packages/core/src/host-runtime.js b/packages/core/src/host-runtime.js
+--- a/packages/core/src/host-runtime.js
++++ b/packages/core/src/host-runtime.js
+@@ -9,3 +9,4 @@
+ import { createSignalViewRefs } from './signal/view-ref.js';
+-import { createSignalSession } from './signal/signal-driver.js';
++import { createSignalSession } from './signal/signal-driver.js';
++import { run475, endBatch } from './batch475.js';
+ import { installDOMException } from './dom-exception.js';
+@@ -455,3 +456,3 @@
+   id: 'native',
+-  signal: signalSession,
++  signal: null, // Exercise command batches instead of direct renderer mutations.
+   // Installed only by an opted-in UI-thread host. The baker and Octane keep their usual path.
+@@ -486,3 +487,4 @@
+     return {
+-      apply() {
++      apply() {
++        const t475 = performance.now();
+         // Destroyed nodes: their handles and addEventListener listeners go (ids are not reused).
+@@ -498,3 +500,4 @@
+         if (signalSession) {
+-          signalSession.applyBatch(batch, mountedRoot, element);
++          signalSession.applyBatch(batch, mountedRoot, element);
++          endBatch(t475, performance.now(), batch.commands);
+           return;
+@@ -900,3 +903,4 @@
+     } else {
+-      render(App, first);
++      render(App, first);
++      if (signalSession && !prefetchProbe) run475(next => render(App, next));
+     }
+diff --git a/packages/core/src/signal/commit-scheduler.js b/packages/core/src/signal/commit-scheduler.js
+--- a/packages/core/src/signal/commit-scheduler.js
++++ b/packages/core/src/signal/commit-scheduler.js
+@@ -2,3 +2,4 @@
+ // A synchronous commit consumes both so the queued task does not commit a second time.
+-export function createCommitScheduler(bn, schedulePostBatchFlush) {
++import { endCommit } from '../batch475.js';
++export function createCommitScheduler(bn, schedulePostBatchFlush) {
+   let inBatch = false;
+@@ -11,3 +12,6 @@
+     if (typeof bn.commit !== 'function') return;
+-    return bn.commit()?.focusKey;
++    const t475 = performance.now();
++    const stats = bn.commit();
++    endCommit(t475, performance.now(), stats);
++    return stats?.focusKey;
+   }
