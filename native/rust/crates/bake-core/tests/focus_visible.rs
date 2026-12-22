@@ -196,6 +196,30 @@ fn a_closing_dialog_shows_restored_focus_by_what_closed_it() {
     ]);
 }
 
+/// A modal without a level, as a sheet is, gives focus back as it closes, not in the next commit.
+#[test]
+fn a_modal_without_a_level_restores_focus_by_the_same_rule() {
+    for (steps, ring) in [(&[Press(Trigger), Open][..], false), (&[Press(Trigger), Open, Key], true)] {
+        for by_request in [false, true] {
+            unsafe {
+                let mut page = Page::new();
+                page.doc.set_attr(page.modal, "data-bake-level", None);
+                for &step in steps {
+                    page.run(step);
+                }
+                assert_eq!(page.doc.input.focused, page.node(Close), "{steps:?}: open");
+                if by_request {
+                    page.doc.request_close();
+                } else {
+                    page.doc.hide_overlay(page.modal);
+                }
+                assert_eq!(page.doc.input.focused, page.node(Trigger), "{steps:?}, request {by_request}");
+                assert_eq!(page.doc.input.focus_visible, ring, "{steps:?}, request {by_request}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_press_keeps_the_ring_of_what_it_is_on_and_takes_it_from_the_rest() {
     check(&[
