@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.view.DisplayCutout
 import android.view.MotionEvent
+import android.view.View
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -103,7 +104,7 @@ class HostIsolationAndPointerTest {
     }
 
     @Test
-    fun mapViewTouchToRootPxEliminatesRotationDrift() {
+    fun mapViewPointToAncestorPxIntoEliminatesRotationDrift() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
         val scroll = BakeScroll(activity)
         val content = BakeView(activity)
@@ -141,7 +142,9 @@ class HostIsolationAndPointerTest {
             )
             inv.mapPoints(localPts)
 
-            val (mappedX, mappedY) = mapViewTouchToRootPx(card, scroll, localPts[0], localPts[1])
+            val mapped = FloatArray(2)
+            assertTrue(mapViewPointToAncestorPxInto(card, scroll, localPts[0], localPts[1], mapped))
+            val (mappedX, mappedY) = mapped
             assertTrue(
                 "angle=$angle expected x=$targetRootX got $mappedX (diff=${abs(mappedX - targetRootX)})",
                 abs(mappedX - targetRootX) < 0.1f,
@@ -593,21 +596,21 @@ class HostIsolationAndPointerTest {
         activity.setContentView(rootContainer)
         rootContainer.layout(0, 0, (320f * density).toInt(), (316f * density).toInt())
         header.applyFrame(0, 0, (320f * density).toInt(), headerPx)
-        pageScroll.applyFrame(0, headerPx, (320f * density).toInt(), (260f * density).toInt())
+        pageScroll.applyFrame(0, headerPx, (320f * density).toInt(), (316f * density).toInt())
         docRoot.applyFrame(0, 0, (320f * density).toInt(), (260f * density).toInt())
-        pageTarget.applyFrame((16f * density).toInt(), (20f * density).toInt(), (120f * density).toInt(), (44f * density).toInt())
+        pageTarget.applyFrame((16f * density).toInt(), (20f * density).toInt(), (136f * density).toInt(), (64f * density).toInt())
 
         // Hoisted full-window modal container at (0, 0) with cover placed at window (40dp, 206dp).
         val modalContainer = FrameLayout(activity)
         val modalTarget = BakeView(activity)
         modalContainer.addView(modalTarget)
         modalContainer.layout(0, 0, (390f * density).toInt(), (844f * density).toInt())
-        modalTarget.applyFrame((40f * density).toInt(), (206f * density).toInt(), (120f * density).toInt(), (44f * density).toInt())
+        modalTarget.applyFrame((40f * density).toInt(), (206f * density).toInt(), (160f * density).toInt(), (250f * density).toInt())
 
         // Fixed element hoisted to rootContainer at window (40dp, 206dp) (same visual box on scrolled page).
         val fixedTarget = BakeView(activity)
         rootContainer.addView(fixedTarget)
-        fixedTarget.applyFrame((16f * density).toInt(), ((56f + 20f) * density).toInt(), (120f * density).toInt(), (44f * density).toInt())
+        fixedTarget.applyFrame((16f * density).toInt(), ((56f + 20f) * density).toInt(), (136f * density).toInt(), (120f * density).toInt())
 
         var originXDp = 24f
         var originYDp = 186f
@@ -712,6 +715,74 @@ class HostIsolationAndPointerTest {
         assertEquals(224.0, (modalHoverPayload["clientY"] as Number).toDouble(), 0.05)
         assertEquals(59.0, (modalHoverPayload["pageX"] as Number).toDouble(), 0.05)
         assertEquals(236.0, (modalHoverPayload["pageY"] as Number).toDouble(), 0.05)
+    }
+
+    /** The top view of an OS window whose top-left corner is at `(screenX, screenY)` on the screen. */
+    private class WindowAt(activity: Activity, val screenX: Int, val screenY: Int) : FrameLayout(activity) {
+        override fun isAttachedToWindow(): Boolean = true
+        override fun getLocationOnScreen(outLocation: IntArray) {
+            outLocation[0] = screenX
+            outLocation[1] = screenY
+        }
+    }
+
+    /**
+     * A sheet dialog's window starts neither at the screen's origin nor at the activity window's
+     * (here a split-screen activity at y = 1000dp). A touch in it reports activity-window
+     * coordinates: the same as a page touch at the same screen point, not dialog-local ones.
+     */
+    @Test
+    fun touchInOffsetDialogWindowReportsActivityWindowCoordinates() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val density = activity.resources.displayMetrics.density
+        fun px(dp: Float): Int = (dp * density).toInt()
+        val received = HashMap<Long, Map<*, *>>()
+        val host = createPointerTestHost(activity) { node, type, _, extra ->
+            if (type == "pointerdown" && extra is Map<*, *>) received[node] = extra
+        }
+        // The page starts at (24dp, 186dp) in the activity window.
+        val page = WindowAt(activity, px(24f), px(1000f + 186f))
+        val pageTarget = BakeView(activity)
+        page.addView(pageTarget)
+        page.layout(0, 0, px(320f), px(600f))
+        pageTarget.applyFrame(0, 0, px(320f), px(600f))
+        host.rootViewProvider = { page }
+        host.rootScrollProvider = { px(4f) to px(12f) }
+        host.readRootWindowOriginInto = { out ->
+            out[0] = 24f
+            out[1] = 186f
+        }
+        host.setHandlers(pageTarget, 11L, 1 shl 7)
+
+        fun down(view: View, xDp: Float, yDp: Float) {
+            val ev = MotionEvent.obtain(0L, 10L, MotionEvent.ACTION_DOWN, xDp * density, yDp * density, 0)
+            try {
+                view.dispatchTouchEvent(ev)
+            } finally {
+                ev.recycle()
+            }
+        }
+        fun value(node: Long, key: String): Double = (received.getValue(node)[key] as Number).toDouble()
+
+        // The dialog window at (8dp, 500dp) in the activity window, then at its origin.
+        for ((node, dialogX, dialogY) in listOf(Triple(22L, 8f, 500f), Triple(33L, 0f, 0f))) {
+            val dialog = WindowAt(activity, px(dialogX), px(1000f + dialogY))
+            val target = BakeView(activity)
+            dialog.addView(target)
+            dialog.layout(0, 0, px(320f), px(300f))
+            target.applyFrame(px(16f), px(20f), px(136f), px(64f))
+            host.setHandlers(target, node, 1 shl 7)
+            down(target, 15f, 18f)
+            assertEquals(dialogX + 31.0, value(node, "clientX"), 0.05)
+            assertEquals(dialogY + 38.0, value(node, "clientY"), 0.05)
+            assertEquals(dialogX + 35.0, value(node, "pageX"), 0.05)
+            assertEquals(dialogY + 50.0, value(node, "pageY"), 0.05)
+        }
+
+        // The page touch at the first dialog touch's screen point reports the same coordinates.
+        down(pageTarget, 39f - 24f, 538f - 186f)
+        assertEquals(value(22L, "clientX"), value(11L, "clientX"), 0.05)
+        assertEquals(value(22L, "clientY"), value(11L, "clientY"), 0.05)
     }
 
     /**

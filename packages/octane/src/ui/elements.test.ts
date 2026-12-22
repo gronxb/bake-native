@@ -153,7 +153,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
 });
 
-test('Octane CssSlider maps 25% and 75% track taps accurately across resizes, scroll, and offset roots via getBoundingClientRect + clientX', async () => {
+test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadSlider(target);
     const { root, commands } = createTestRoot();

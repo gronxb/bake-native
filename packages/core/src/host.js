@@ -17,14 +17,14 @@ export {
   VIEW_COMPUTED_DEFAULTS,
   VIEW_UA_DECLARATIONS,
 } from './view-defaults.js';
-export { keyboardPhaseListener, readRootWindowTop, revealFieldDelta, settledKeyboardHeight } from './platform.js';
+export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
-export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
+export { listPageTop, virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 export {
   LIST_FLAG_ALIGN_END,
   LIST_FLAG_DYNAMIC_HEIGHT,

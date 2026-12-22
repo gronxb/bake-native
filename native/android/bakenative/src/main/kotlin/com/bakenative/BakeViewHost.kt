@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import com.bakenative.batch.AndroidBatchRegistry
 import com.bakenative.batch.BakeCommitBatchApplier
 import com.bakenative.batch.DecodedTransform2D

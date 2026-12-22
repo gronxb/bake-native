@@ -327,7 +327,7 @@ export function settledKeyboardHeight(state) {
 }
 
 /** The BakeNative root viewport's top edge in OS window coordinates (0 on web or when at origin). */
-export function readRootWindowTop() {
+function readRootWindowTop() {
   const bn = globalThis.__bn;
   if (typeof bn?.rootWindowOrigin === 'function') return Number(bn.rootWindowOrigin()?.y) || 0;
   return typeof bn?.root === 'function' && typeof bn?.rect === 'function' ? Number(bn.rect(bn.root())?.y) || 0 : 0;

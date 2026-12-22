@@ -71,7 +71,7 @@ export function collectChangedLayouts(state, bn) {
         const layout = { x: wx, y: wy, width, height };
         pending.push({
           fn: meta.onLayout,
-          ev: { x: wx, y: wy, width, height, nativeEvent: { layout } },
+          ev: { x: wx, y: wy, width, height, rootTop: wy - y, nativeEvent: { layout } },
         });
       }
     }

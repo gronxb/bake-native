@@ -1,25 +1,19 @@
 package com.bakenative
 
-import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import java.lang.ref.WeakReference
 
 /**
- * Maps a touch point `(localX, localY)` in [v]'s local coordinate space into [rootView]'s
+ * Maps a touch point `(localX, localY)` in [v]'s local coordinate space into [ancestor]'s
  * unrotated coordinate space (in pixels) by walking ancestor transforms (`matrix`, `left`/`top`,
- * and parent scroll offsets).
+ * and parent scroll offsets), writing `(x, y)` into [outPts] with zero allocations. Returns
+ * `false` if [v] is not a descendant of [ancestor].
  *
  * Unlike `getLocationInWindow(loc) + localXY`, this avoids adding an unrotated window origin to a
  * rotated/scaled local touch point (which otherwise injects `+fingerY * sin(theta)` drift during
- * rotated drags). Falls back to screen-space raw coordinates when [v] is not a descendant of
- * [rootView] (e.g., hoisted modal/sheet dialogs).
- */
-/**
- * Maps a touch point `(localX, localY)` in [v]'s local coordinate space into [ancestor]'s
- * unrotated coordinate space (in pixels), writing `(x, y)` into [outPts] with zero allocations.
- * Returns `false` if [v] is not a descendant of [ancestor].
+ * rotated drags).
  */
 internal fun mapViewPointToAncestorPxInto(
     v: View,
@@ -61,37 +55,6 @@ internal fun mapViewPointToAncestorPx(
     } else {
         null
     }
-}
-
-internal fun mapViewTouchToRootPx(
-    v: View,
-    rootView: View?,
-    localX: Float,
-    localY: Float,
-    rawX: Float? = null,
-    rawY: Float? = null,
-): Pair<Float, Float> {
-    if (rootView != null) {
-        mapViewPointToAncestorPx(v, rootView, localX, localY)?.let { return it }
-    }
-    if (rawX != null && rawY != null) {
-        if (rootView != null) {
-            val rootLoc = IntArray(2)
-            rootView.getLocationOnScreen(rootLoc)
-            return (rawX - rootLoc[0]) to (rawY - rootLoc[1])
-        }
-        return rawX to rawY
-    }
-    val loc = IntArray(2)
-    v.getLocationInWindow(loc)
-    val (rx, ry) = if (rootView != null) {
-        val rootLoc = IntArray(2)
-        rootView.getLocationInWindow(rootLoc)
-        rootLoc[0] to rootLoc[1]
-    } else {
-        0 to 0
-    }
-    return ((loc[0] - rx) + localX) to ((loc[1] - ry) + localY)
 }
 
 internal fun BakeViewHost.dispatchPointerDown(node: Long, pointerId: Int, extra: Any?, eventTime: Long) {
@@ -386,32 +349,29 @@ private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nod
             )
         } else if (modalContainer != null && mapViewPointToAncestorPxInto(v, modalContainer, localX, localY, pointerPointScratch)) {
             computeModalPointerClientDpInto(pointerPointScratch[0], pointerPointScratch[1], density, pointerClientDpScratch)
-        } else if (v.rootView != null && mapViewPointToAncestorPxInto(v, v.rootView, localX, localY, pointerPointScratch)) {
-            computeModalPointerClientDpInto(pointerPointScratch[0], pointerPointScratch[1], density, pointerClientDpScratch)
         } else {
-            val rawX = if (Build.VERSION.SDK_INT >= 29) ev.getRawX(i) else if (i == 0) ev.rawX else null
-            val rawY = if (Build.VERSION.SDK_INT >= 29) ev.getRawY(i) else if (i == 0) ev.rawY else null
-            val winRoot = v.rootView
-            if (rawX != null && rawY != null) {
-                if (winRoot != null && winRoot.isAttachedToWindow) {
-                    winRoot.getLocationOnScreen(refScreenLocScratch)
-                    computeModalPointerClientDpInto(
-                        rawX - refScreenLocScratch[0].toFloat(),
-                        rawY - refScreenLocScratch[1].toFloat(),
-                        density,
-                        pointerClientDpScratch,
-                    )
-                } else {
-                    computeModalPointerClientDpInto(rawX, rawY, density, pointerClientDpScratch)
+            // Outside the page and the modal container: a fixed view, or another dialog window (a
+            // sheet) that may start anywhere on the screen. Go through the screen into page
+            // coordinates, so the point gets the same window origin as a page touch.
+            val windowRoot = v.rootView
+            mapViewPointToAncestorPxInto(v, windowRoot, localX, localY, pointerPointScratch)
+            if (rootView != null && rootView.isAttachedToWindow && windowRoot.isAttachedToWindow) {
+                if (!originRead) {
+                    readRootWindowOriginDp(rootOriginScratch)
+                    originRead = true
                 }
-            } else {
-                v.getLocationInWindow(pageScreenLocScratch)
-                computeModalPointerClientDpInto(
-                    pageScreenLocScratch[0].toFloat() + localX,
-                    pageScreenLocScratch[1].toFloat() + localY,
-                    density,
-                    pointerClientDpScratch,
+                windowRoot.getLocationOnScreen(refScreenLocScratch)
+                rootView.getLocationOnScreen(pageScreenLocScratch)
+                computePagePointerClientDpInto(
+                    localInPageXPx = pointerPointScratch[0] + (refScreenLocScratch[0] - pageScreenLocScratch[0]),
+                    localInPageYPx = pointerPointScratch[1] + (refScreenLocScratch[1] - pageScreenLocScratch[1]),
+                    rootOriginXDp = rootOriginScratch[0],
+                    rootOriginYDp = rootOriginScratch[1],
+                    density = density,
+                    out = pointerClientDpScratch,
                 )
+            } else {
+                computeModalPointerClientDpInto(pointerPointScratch[0], pointerPointScratch[1], density, pointerClientDpScratch)
             }
         }
         val cx = pointerClientDpScratch[0]

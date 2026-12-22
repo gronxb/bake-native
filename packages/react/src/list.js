@@ -18,7 +18,7 @@ import {
   createWebListViewportObserver,
   detectPrependDelta,
   encodeListFlags,
-  readRootWindowTop,
+  listPageTop,
   usesTimelineScrollport,
   validateListProps,
   virtualFirst,
@@ -634,10 +634,7 @@ function VirtualDivList({
   }, [update, port, count, itemHeight]);
   const onLayout = useCallback(
     (e) => {
-      // The core's layout event is the List's box in OS window coordinates (getBoundingClientRect);
-      // subtract the root's window top so `top` stays in page-document coordinates alongside
-      // `viewport.current.y` (the page root's scroll offset).
-      top.current = e.y - readRootWindowTop() + viewport.current.y;
+      top.current = listPageTop(e, viewport.current.y);
       update();
     },
     [update],

@@ -180,6 +180,7 @@ export declare function unitOpacity(o: unknown): number;
 export declare function viewRef(el: unknown): any;
 export declare function viewRefCallback(ref: unknown): any;
 export declare function writtenStyle(style: unknown): unknown;
+export declare function listPageTop(layout: { y: number; rootTop?: number }, scrollY: number): number;
 export declare function virtualFirst(
   scrollY: number,
   top: number,

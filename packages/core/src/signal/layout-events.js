@@ -73,7 +73,8 @@ export function flushNodeLayoutListeners({ bn, layoutListeners, root, boundEleme
         }
         const delivered = { x: wx, y: wy, width, height };
         let allDelivered = true;
-        const ev = { x: wx, y: wy, width, height, nativeEvent: { layout: delivered } };
+        // `rootTop`: the root's window top included in `y` (listPageTop takes it out again).
+        const ev = { x: wx, y: wy, width, height, rootTop: wy - y, nativeEvent: { layout: delivered } };
         for (const lid of [...set]) {
           try {
             root.dispatchEvent(lid, ev);
