@@ -4,6 +4,7 @@ import { test } from 'vitest';
 import { lowerViews } from '../../compiler/lower-views.ts';
 import { mapStyle } from '../../src/style-binding.js';
 import { octaneStyle } from '../../src/style.js';
+import { StyledElement, webStyle } from '../../src/web-style.js';
 
 const scope = createScope({ scopeKey: 'binding' });
 const style$ = scope.signal$(null, { width: 1 });
@@ -25,6 +26,18 @@ test('a value that contains itself is no signal', () => {
   cyclic.self = cyclic;
   assert.equal((octaneStyle({ top: cyclic, width: 1 }) as any).width, 1);
   assert.equal((octaneStyle([{ top: cyclic }, style$]) as any).get().width, 1);
+});
+
+test('the build mounts the web views on a host without a DOM: no style is written, and refs still work', () => {
+  const seen: unknown[] = [];
+  const styled = new StyledElement();
+  styled.follow(webStyle(octaneStyle([{ height: 2 }, style$])), 0);
+  const element = {};
+  const detach = styled.ref((value: unknown) => void seen.push(value))(element);
+  style$.set({ width: 3 });
+  detach();
+  assert.deepEqual(seen, [element, null]);
+  style$.set({ width: 1 });
 });
 
 test('Octane still has the style writer of its templates', async () => {

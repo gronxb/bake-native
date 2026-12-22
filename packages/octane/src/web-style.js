@@ -124,8 +124,9 @@ export class StyledElement {
     if (this.attach === undefined || this.user !== user) {
       this.user = user;
       this.attach = (element) => {
-        this.element = element;
-        this.web?.add(this);
+        // `bake build` looks for the first fetches of a web app on a host without a DOM: no `style`.
+        this.element = element.style === undefined ? null : element;
+        if (this.element !== null) this.web?.add(this);
         const detach = attachRef(user, element);
         // The element is gone, hidden by Suspense, or has a plain style now.
         return () => {
