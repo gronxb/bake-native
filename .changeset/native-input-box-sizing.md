@@ -4,6 +4,6 @@
 "@bake-native/react": patch
 ---
 
-React and Octane `TextInput` now use `border-box` on Web and native, including multiline fields. Padding and borders fit inside the specified `width` and `height`. Set `box-sizing: content-box` to keep the previous Octane sizing.
+Octane `<TextInput>` now uses `box-sizing: border-box` on Web and native, matching React `<TextInput>` for both single-line and multiline fields. On Web, fields with an explicit `width` or `height` now render smaller because padding and borders fit inside that dimension. For example, the `scroll` field with a 36px height and a 1px border on each side shrinks from 38px to 36px tall. Set `box-sizing: content-box` to keep the previous Web size.
 
-Unstyled native HTML text inputs now match the Web's `content-box` default. Set `box-sizing: border-box` to include padding and borders in their dimensions. Search inputs keep their `border-box` default.
+On native, raw HTML `<input>` elements of types such as `text`, `date`, `time`, and `datetime-local` now default to `box-sizing: content-box`, matching Chromium. Padding and borders now add to an explicit `width` or `height`, making the field larger. Set `box-sizing: border-box` to keep the previous native size. Search inputs still default to `border-box`.
