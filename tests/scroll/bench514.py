@@ -1,4 +1,4 @@
-"""#514 experiments only. Build in each of the four checkouts (b=B, o=A, a=A2, c=C); run once per leased target."""
+"""#514 allocation-only builds. Never use these for timing. Build in each of the four checkouts (b=B, o=A, a=A2, c=C); run once per leased target."""
 import json
 import os
 from pathlib import Path
@@ -24,7 +24,7 @@ def run(*args, **kwargs):
 
 
 def app(side):
-    return "com.bakenative.demo.p514" + side
+    return "com.bakenative.demo.alloc514" + side
 
 
 def build(platform, side, out):
@@ -41,6 +41,9 @@ def build(platform, side, out):
         run("sh", "gradlew", ":bakenative-demo:assembleRelease", "-Pbench514.id=" + app(side),
             "-Pbakenative.abis=" + abi, cwd=android)
         apk, = (android / "bakenative-demo/build/outputs/apk/release").glob("*.apk")
+        import zipfile
+        with zipfile.ZipFile(apk) as archive:
+            assert b"LIBC_HOOKS_ENABLE=1" in archive.read(f"lib/{abi}/wrap.sh")
         import shutil
         shutil.copyfile(apk, out / (side + ".apk"))
     else:
@@ -91,7 +94,8 @@ def ios_sample(side, rotation, validate, out, alloc=False):
 
 SIDES = {"b": "B", "o": "A", "a": "A2", "c": "C"}
 ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
-                 "managed_live", "native_live", "live_blocks")
+                 "managed_live", "native_live", "live_blocks", "hook_status",
+                 "rust_bytes", "rust_calls", "libc_bytes", "libc_calls")
 
 
 def allocation_pass(platform, out):
@@ -127,11 +131,20 @@ def allocation_pass(platform, out):
                 for counter in ("art_bytes", "art_objects"):
                     if totals[counter] < 0:
                         totals[counter] = None
+                hook = totals.pop("hook_status")
+                assert hook in (0, 1, 2)
+                assert totals["rust_bytes"] >= 0 and totals["rust_calls"] >= 0
+                if hook != 1:
+                    totals.update(libc_bytes=None, libc_calls=None)
                 unit = "text" if edits else "step"
                 mean = {key: value / (edits or 128) if value is not None else None
                         for key, value in totals.items() if key in ALLOC_COLUMNS[3:]}
                 result = dict(platform=platform, variant=variant, sha=shas[side], case=name,
-                              totals=totals, native_allocated="unresolved", **{"per_" + unit: mean})
+                              totals=totals, rust_self_test="16405 B / 3 calls",
+                              libc_hook={0: "not measured: unavailable or busy",
+                                         1: "19375 B / 4 calls; includes Rust",
+                                         2: "not measured: self-test mismatch"}[hook],
+                              **{"per_" + unit: mean})
                 print(json.dumps(result), file=log, flush=True)
                 print(json.dumps(result), flush=True)
             assert seen == {"control", "idle", "short", "five", "row"}
@@ -230,6 +243,8 @@ if __name__ == "__main__":
     command, target, path, *args = sys.argv[1:]
     assert target in ("android", "ios")
     out = Path(path).resolve()
+    if command not in ("build", "alloc"):
+        raise ValueError("Allocation-only branch: use the original SHAs for check and run")
     if command == "build":
         build(target, args[0], out)
     elif command == "check":

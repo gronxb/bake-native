@@ -17,3 +17,7 @@ pub use bake_text;
 pub mod svg;
 pub mod native_host;
 pub mod prefetch;
+
+#[cfg(all(target_os = "ios", not(test)))]
+#[path = "../../../alloc514.rs"]
+mod alloc514;
