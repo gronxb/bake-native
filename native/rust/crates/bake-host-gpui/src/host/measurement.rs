@@ -118,6 +118,8 @@ pub(super) unsafe fn gpui_styled_measure_text(
     if ctx.is_null() {
         return None;
     }
+    // The Core Text path measures and draws every "…" the same way, so it needs no other width.
+    let font_variant_numeric = font_variant_numeric & !bake_core::doc::INSERTED_ELLIPSIS;
     let st = &*(ctx as *const DesktopFonts);
     let default_font = st.window_font();
     let mut reg = st.app_fonts.borrow_mut();

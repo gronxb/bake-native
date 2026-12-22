@@ -39,14 +39,14 @@ unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Box<Doc<Moc
     (doc, p)
 }
 
-/// Like `fixed_measure`, but "…" is 10px as the inserted ellipsis (bit 7) and 14px as content.
+/// Like `fixed_measure`, but "…" is 10px as the inserted ellipsis and 14px as content.
 /// Fonts can have two glyphs for it, and the host draws the first one here.
 unsafe fn two_ellipsis_glyphs(
     ctx: *mut std::ffi::c_void, families: &[String], text: &str, size: f32, weight: u16, italic: bool,
     word_break: u8, spacing: f32, white_space: u8, numeric: u8,
 ) -> Option<(f32, f32)> {
     let (w, h) = fixed_measure(ctx, families, text, size, weight, italic, word_break, spacing, white_space, numeric)?;
-    Some((if text != "…" { w } else if numeric & 0x80 != 0 { 10.0 } else { 14.0 }, h))
+    Some((if text != "…" { w } else if numeric & INSERTED_ELLIPSIS != 0 { 10.0 } else { 14.0 }, h))
 }
 
 #[test]

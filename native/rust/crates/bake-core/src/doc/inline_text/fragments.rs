@@ -10,40 +10,46 @@ impl ParagraphState {
         // (run, UTF-16, UTF-8) end of the last fragment. The next one mostly starts there.
         let mut at = (0, 0, 0);
 
-        for f in &self.layout.fragments {
-            let run = self.runs.partition_point(|r| r.item < f.item);
-            let units = &paragraph.utf16()[f.start..f.end];
-            let hard_break = units.last() == Some(&u16::from(b'\n'));
-            let utf16_start = f.item_offset;
-            let utf16_end = utf16_start + units.len() - usize::from(hard_break);
-            if at.0 != run || at.1 > utf16_start {
-                at = (run, 0, 0);
+        for whole in &self.layout.fragments {
+            let pieces = match paragraph.split_trailing_space(whole) {
+                Some((text, space)) => [Some(text), Some(space).filter(|s| s.width > 0.)],
+                None => [Some(*whole), None],
+            };
+            for f in pieces.into_iter().flatten() {
+                let run = self.runs.partition_point(|r| r.item < f.item);
+                let units = &paragraph.utf16()[f.start..f.end];
+                let hard_break = units.last() == Some(&u16::from(b'\n'));
+                let utf16_start = f.item_offset;
+                let utf16_end = utf16_start + units.len() - usize::from(hard_break);
+                if at.0 != run || at.1 > utf16_start {
+                    at = (run, 0, 0);
+                }
+                let rest = &self.runs[run].text[at.2..];
+                let (start, end) = boxes::utf16_to_utf8_range(rest, utf16_start - at.1, utf16_end - at.1);
+                let text = rest[start..end].to_owned();
+                let (utf8_start, utf8_end) = (at.2 + start, at.2 + end);
+                at = (run, utf16_end, utf8_end);
+                self.paint.push(PaintFragment {
+                    run,
+                    text,
+                    baseline: f.baseline as f32,
+                    ascent: f.ascent as f32,
+                    descent: f.descent as f32,
+                    utf8_start: utf8_start as u32,
+                    utf8_end: utf8_end as u32,
+                    utf16_start: utf16_start as u32,
+                    utf16_end: utf16_end as u32,
+                    line: f.line as u32,
+                    rtl: f.rtl,
+                    is_ellipsis: false,
+                    frame: Frame {
+                        x: f.x as f32,
+                        y: (f.baseline - f.ascent) as f32,
+                        w: f.width as f32,
+                        h: (f.ascent + f.descent) as f32,
+                    },
+                });
             }
-            let rest = &self.runs[run].text[at.2..];
-            let (start, end) = boxes::utf16_to_utf8_range(rest, utf16_start - at.1, utf16_end - at.1);
-            let text = rest[start..end].to_owned();
-            let (utf8_start, utf8_end) = (at.2 + start, at.2 + end);
-            at = (run, utf16_end, utf8_end);
-            self.paint.push(PaintFragment {
-                run,
-                text,
-                baseline: f.baseline as f32,
-                ascent: f.ascent as f32,
-                descent: f.descent as f32,
-                utf8_start: utf8_start as u32,
-                utf8_end: utf8_end as u32,
-                utf16_start: utf16_start as u32,
-                utf16_end: utf16_end as u32,
-                line: f.line as u32,
-                rtl: self.runs[run].rtl,
-                is_ellipsis: false,
-                frame: Frame {
-                    x: f.x as f32,
-                    y: (f.baseline - f.ascent) as f32,
-                    w: f.width as f32,
-                    h: (f.ascent + f.descent) as f32,
-                },
-            });
         }
         for (atom, &(x, y)) in self.atoms.iter().zip(&self.layout.atomics) {
             let line = self.layout.lines.partition_point(|l| l.end <= atom.offset);

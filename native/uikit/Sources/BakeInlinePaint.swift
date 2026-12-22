@@ -375,6 +375,19 @@ extension BakeBorderPaint {
 }
 
 @MainActor
+/// The font of a "…" that core places, to measure and to draw it: the first family of the block,
+/// else the default font.
+@MainActor
+func inlineEllipsisFont(
+  familiesCSV: String, size: CGFloat, weight: UInt16, italic: Bool, synthesis: UInt8, fontVariantNumeric: UInt8
+) -> CTFont {
+  let fallback = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric) as CTFont
+  return BakeFontFaceRegistry.shared.firstAvailableFont(
+    familiesCSV: familiesCSV, size: size, weight: weight, italic: italic,
+    synthesis: synthesis, fallbackFont: fallback, fontVariantNumeric: fontVariantNumeric
+  )?.font ?? fallback
+}
+
 extension BakeText {
   /// Two empty lists drop the inline paint, and the label draws itself again.
   func applyInlinePaint(boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
@@ -458,22 +471,10 @@ extension BakeText {
 
       if frag.isEllipsis {
         // Core-positioned ellipsis fragment: draw cmap `U+2026` directly at core's exact origin.
-        let ellPrimaryFont: CTFont
-        if !familyCsv.isEmpty,
-           let custom = BakeFontFaceRegistry.shared.firstAvailableFont(
-             familiesCSV: familyCsv,
-             size: CGFloat(run.fontSize),
-             weight: run.weight,
-             italic: run.italic,
-             synthesis: fontSynthesis,
-             fallbackFont: fallback as CTFont,
-             fontVariantNumeric: fontVariantNumeric
-           )
-        {
-          ellPrimaryFont = custom.font
-        } else {
-          ellPrimaryFont = fallback as CTFont
-        }
+        let ellPrimaryFont = inlineEllipsisFont(
+          familiesCSV: familyCsv, size: CGFloat(run.fontSize), weight: run.weight, italic: run.italic,
+          synthesis: fontSynthesis, fontVariantNumeric: fontVariantNumeric
+        )
         let cmapEll = BakeTextLayoutLogic.cmapEllipsisGlyph(for: ellPrimaryFont)
         let fallbackLine: CTLine? = cmapEll == nil
           ? BakeTextLines.shared.paragraph(

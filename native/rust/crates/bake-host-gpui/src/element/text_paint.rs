@@ -35,6 +35,9 @@ pub(super) struct TextPaintParams<'a> {
     pub text_align: u8,
     pub max_lines: u8,
     pub ellipsis: bool,
+    /// The text is only the "…" a cut line ends in, placed by the core. The bake-text raster draws
+    /// the glyph the core measured. The GPUI text system measures and draws it as any text.
+    pub inserted_ellipsis: bool,
     pub preserve_spaces: bool,
     pub nowrap: bool,
     pub word_break: u8,
@@ -70,6 +73,7 @@ impl<'a> TextPaintParams<'a> {
             insets: [0.; 4],
             max_lines: 1,
             ellipsis: false,
+            inserted_ellipsis: fragment.is_ellipsis,
             nowrap: true,
             preserve_spaces: true,
             rtl: fragment.rtl,

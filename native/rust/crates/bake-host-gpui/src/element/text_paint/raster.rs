@@ -41,7 +41,10 @@ pub(super) fn paint_custom_face_text(
         .unwrap_or(0.);
     let fits_single = !p.ellipsis && !p.text.contains('\n')
         && p.fits_single(measure(p.text), content_w, content_h, lh_f);
-    let wrapped = if fits_single {
+    let wrapped = if p.inserted_ellipsis {
+        // An empty line with an ellipsis: drawn with the glyph the core measured.
+        vec![(String::new(), true)]
+    } else if fits_single {
         vec![(p.text.to_owned(), false)]
     } else {
         wrap_text_lines_styled(

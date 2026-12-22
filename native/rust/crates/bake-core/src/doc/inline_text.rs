@@ -88,6 +88,7 @@ struct Run {
     text: String,
     item: usize,
     nowrap: bool,
+    /// CSS `direction`. A change of it shapes the paragraph again.
     rtl: bool,
 }
 

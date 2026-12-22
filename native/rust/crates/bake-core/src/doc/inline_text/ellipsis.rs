@@ -2,13 +2,32 @@
 //! Single unified inline-coordinate pass for both LTR and RTL (mirrored around `content_width`).
 //! Hosts never trim or position inline ellipses; they draw the emitted `is_ellipsis` fragment
 //! styled with the block's run and aligned to the line's baseline.
-use super::{measure_inline_str, PaintFragment, ParagraphState};
-use crate::doc::{DocHooks, StyledFontMetricsFn, StyledMeasureFn};
+use super::{measure_inline_str, style, PaintFragment, ParagraphState};
+use crate::doc::measurement::Measurement;
+use crate::doc::{DocHooks, INSERTED_ELLIPSIS, StyledFontMetricsFn, StyledMeasureFn};
 use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
-use bake_text::cluster_boundary;
 use bake_text::inline::{BoxFragment, InlineLine};
+use bake_text::{TextSystem, cluster_boundary, hangs};
+
+/// The width of the "…" a cut line of `n` ends in, as Blink sets it up: the font's glyph for it
+/// without the forms of a script, and no letter spacing.
+unsafe fn measure_ellipsis(
+    n: &Node,
+    m: &mut Measurement<impl NativeHostConfig>,
+    styled: Option<StyledMeasureFn>,
+) -> f32 {
+    if TextSystem::installed().is_some() {
+        return TextSystem::ellipsis(&style(n, m.dpr).text).1 as f32;
+    }
+    let i = &n.computed.inherited;
+    let numeric = crate::text_extras::inherited_font_variant_numeric(n) | INSERTED_ELLIPSIS;
+    styled
+        .and_then(|measure| m.styled(measure, n, "…", 1, f32::INFINITY, numeric))
+        .unwrap_or_else(|| m.measure(Some(n), "…", i.font_size, i.font_weight, 1, f32::INFINITY))
+        .0
+}
 
 /// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when
 /// the last line needs an ellipsis. A paragraph without one is not measured.
@@ -18,7 +37,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     ptr: *mut Node,
     width: f32,
     hooks: &DocHooks,
-    metrics: &mut crate::doc::measurement::Measurement<impl NativeHostConfig>,
+    metrics: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
 ) -> bool {
@@ -33,7 +52,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     let (box_atomic_root, frag_atomic_root) =
         if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
 
-    let ell_w = measure_inline_str(&*ptr, "…", metrics, styled);
+    let ell_w = measure_ellipsis(&*ptr, metrics, styled);
     let (block_ascent, block_descent) = hooks
         .query_node_font_metrics(font, &*ptr)
         .map(|fm| (fm.ascent, fm.descent))
@@ -219,6 +238,13 @@ pub(super) fn apply_inline_ellipsis(
                         f.utf8_end = f.utf8_start + bytes as u32;
                         f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
                         (f.frame.x, f.frame.w) = to_physical(start, start + w, content_width, rtl);
+                        // As in `split_trailing_space`: the space of a right-to-left piece is on its own.
+                        let text = f.text.trim_end_matches(|c: char| u16::try_from(c as u32).is_ok_and(hangs)).len();
+                        if f.rtl && text > 0 && text < f.text.len() {
+                            let width = measure_prefix(run, &f.text[..text]).min(w);
+                            let space = split_piece(f, text, width);
+                            fragments.push(space);
+                        }
                         keep[frag] = true;
                         kept_end = kept_end.max(start + w);
                     }
@@ -262,6 +288,19 @@ pub(super) fn apply_inline_ellipsis(
         is_ellipsis: true,
     });
     true
+}
+
+/// Cuts a right-to-left piece after `bytes`, `width` wide, and gives the rest, on its left.
+fn split_piece(f: &mut PaintFragment, bytes: usize, width: f32) -> PaintFragment {
+    let mut rest = f.clone();
+    rest.text = f.text.split_off(bytes);
+    rest.frame.w = f.frame.w - width;
+    f.frame.x += rest.frame.w;
+    f.frame.w = width;
+    f.utf8_end = f.utf8_start + bytes as u32;
+    f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
+    (rest.utf8_start, rest.utf16_start) = (f.utf8_end, f.utf16_end);
+    rest
 }
 
 /// The last line's items (atomic inlines, and text outside them) from inline start to end.

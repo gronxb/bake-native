@@ -376,8 +376,9 @@ private fun drawPreparedFontRuns(
     scratchPaint.set(basePaint)
     var curX = frag.xPx + ox
     val baselineY = frag.baselinePx + oy
+    // A piece has one direction. Its fonts follow each other from the right in right-to-left text.
     for (j in runs.indices) {
-        val r = runs[j]
+        val r = runs[if (frag.rtl) runs.lastIndex - j else j]
         if (r.end <= r.start) continue
         scratchPaint.typeface = r.typeface
         canvas.drawTextRun(frag.text, r.start, r.end, r.start, r.end, curX, baselineY, frag.rtl, scratchPaint)

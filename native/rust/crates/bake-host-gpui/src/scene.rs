@@ -86,6 +86,7 @@ pub struct StyledFragment {
     pub frame: Frame,
     pub baseline: f32,
     pub rtl: bool,
+    pub is_ellipsis: bool,
     pub run: bake_host::OwnedTextRun,
     pub families: std::sync::Arc<Vec<String>>,
 }
