@@ -41,6 +41,9 @@ class List514Activity : Activity() {
         setContentView(result)
         result.post {
             val output = runCatching {
+                if (intent.getBooleanExtra("alloc", false)) {
+                    return@runCatching "ALLOC514 " + intent.getStringExtra("run") + " " + allocations514() + " END514"
+                }
                 val source = assets.open("list514.js").bufferedReader().use { it.readText() }
                 val rotation = intent.getStringExtra("rotation")!!.toInt()
                 Probe514.validate = intent.getBooleanExtra("validate", false)
@@ -55,7 +58,7 @@ class List514Activity : Activity() {
         }
     }
 
-    private fun findList(v: View): BakeRecyclerList? {
+    internal fun findList(v: View): BakeRecyclerList? {
         if (v is BakeRecyclerList) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) {
             findList(v.getChildAt(i))?.let { return it }
