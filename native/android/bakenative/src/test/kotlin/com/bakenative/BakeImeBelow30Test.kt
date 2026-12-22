@@ -188,6 +188,18 @@ class BakeImeBelow30Test {
         root.destroy()
     }
 
+    /** One row of keys, a tenth of the window: the old limit of 100 dp for Back did not count it as open. */
+    @Test
+    fun aSmallKeyboardIsOpenWithItsOwnHeight() {
+        val root = root()
+        tell(decor, system = BAR, visible = 710)
+        laidOut()
+        assertTrue(root.isOpen())
+        assertEquals(listOf("didShow" to 90), events)
+        assertTrue("Back closes the keyboard first", root.dismissVisibleImeOnBack(hideSoftInput = { true }))
+        root.destroy()
+    }
+
     @Test
     fun rotatingWithTheKeyboardOpenReportsTheNewHeightOnce() {
         val root = root()
