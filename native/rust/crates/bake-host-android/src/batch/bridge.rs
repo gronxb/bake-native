@@ -90,7 +90,7 @@ impl<F: AndroidFlushSink, C: Clock> AndroidHostBridge<F, C> {
         if std::mem::take(&mut self.direct_pending) || !self.batch.is_empty() {
             // A panicking sink must not replay a partial flush during Drop.
             let mut batch = std::mem::take(&mut self.batch);
-            self.sink.flush_batch(&batch);
+            self.sink.flush_batch(std::hint::black_box(&batch));
             batch.clear();
             self.pending_geometry.clear();
             self.pending_visuals.clear();

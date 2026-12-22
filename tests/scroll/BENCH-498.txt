@@ -1,0 +1,37 @@
+NEVER MERGE. #498 app benchmark. Only cherry-pick the benchmark commit onto clean
+31b367050 and db1496aac trees. Do not include the parent image-fixture commit.
+Use release and arm64-v8a throughout, as in #441. Keep identical flags except for the id.
+Build Rust with BAKE_ANDROID_ABIS=arm64-v8a sh native/android/bakenative/build-rust.sh
+on the Air, then run gradlew in native/android with -Pbakenative.abis=arm64-v8a
+-Pbench498.id=com.bakenative.demo.base :bakenative-demo:assembleRelease.
+Repeat with .head. Install both APKs on the same exclusive Simlock arm64 emulator.
+Export S with that session name. Run python3 tests/scroll/bench498.py <new-results-dir>.
+Close and disconnect the session when done. Stop on a lease failure or interference.
+Do not extend or discard a series based on timing results.
+
+Each fresh launch runs 300 warmups and 3,000 timed calls per enabled row on the UI thread.
+One timer starts just before jniCommit and ends on its return. The second includes that
+same call and the forced measure and layout of the existing root. No draw pass, JS,
+Hermes or app launch is timed. Root creation, resets and setup are outside both clocks.
+The first mount creates and inserts 40 views in a fresh Doc on each timed call.
+
+Negative widths select the test mutation inside the real nativeCommit JNI entry.
+Both APKs retain their own scale handling. The clock includes the Doc mutation, commit,
+Taffy when required, AndroidHostBridge batch write and flush, JniAndroidSink.send_batch,
+Kotlin applyCommitBatch and deferred commands, CSS extras and the JNI result array.
+The Rust patch consumes the selector, text, completed batch and stats via black_box.
+The test-only stats slot 0 is the difference in Doc.layout_runs. No inference from time.
+After both timers every sample checks the following on both revisions.
+1. One of 512 frames alternates between 80 and 96 dp. Layout runs. Assert width in pixels.
+2. A fixed 192 x 32 dp label alternates Alpha and Beta. Zero layouts. Assert text and height.
+3. An auto-height label changes between one and three lines. Layout runs. Assert text and height.
+4. First mount. Layout runs. Assert 40 children and the final child's width.
+
+The driver stores raw per-launch ns medians and exactly 40 alternating pairs per series.
+Base/base runs first. For each row if either 95% interval spans over 3 percentage points,
+report cannot answer for that row and omit it from the comparison. Run only the eligible
+rows for 40 base/head pairs. The two clocks share every sample and pair. For each clock
+compare the median of 100*(second/base - 1) against +3%. Print a distribution-free
+two-sided sign-test interval using sorted differences 14 through 27 (one-based).
+Preserve both raw files. Do not add runs. This replaces the earlier arm64 instructions.
+The Rust-only harness is separate and does not establish whole-app performance.

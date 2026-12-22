@@ -99,9 +99,16 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     if handle == 0 {
         return std::ptr::null_mut();
     }
+    let bench = w_dp < 0.;
+    let mut layouts = 0;
     let stats = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
         let _fonts = inst.services.enter();
+        if bench {
+            layouts = inst.doc.layout_runs;
+            apply_bench_input(inst, std::hint::black_box(-w_dp as i32));
+        }
+        let w_dp = if bench { 384. } else { w_dp };
         inst.doc.viewport_w = w_dp;
         inst.doc.viewport_h = h_dp;
         inst.doc.set_device_scale(dpr);
@@ -115,7 +122,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     };
     let inst = &*(handle as usize as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
-    stats_array(&env, encode_commit_stats(&stats))
+    let mut values = encode_commit_stats(&stats);
+    if bench {
+        values[0] = (inst.doc.layout_runs - layouts) as i64;
+    }
+    stats_array(&env, std::hint::black_box(values))
 }
 
 #[unsafe(no_mangle)]
@@ -492,4 +503,51 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayou
     env.new_string(json)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+// NEVER MERGE. Negative width is a private selector in the two benchmark APKs.
+// The normal nativeCommit body, including each revision's own DPR handling, follows.
+unsafe fn apply_bench_input(inst: &mut AndroidDirectInstance, code: i32) {
+    use bake_core::{style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
+    let d = &mut inst.doc;
+    let root = d.root;
+    let children = &(*root).children;
+    let row = code / 10;
+    let flip = code % 10 == 1;
+    match row {
+        1 | 4 => {
+            if children.is_empty() {
+                for _ in 0..if row == 1 { 512 } else { 40 } {
+                    let node = d.create_node(Tag::View);
+                    d.set_style(node, StyleKey::Width, 80., UNIT_POINT);
+                    d.set_style(node, StyleKey::Height, 1., UNIT_POINT);
+                    d.set_style(node, StyleKey::BackgroundColor, 0xff196a92u32 as f64, UNIT_POINT);
+                    d.insert_node(root, node, std::ptr::null_mut());
+                }
+            } else {
+                d.set_style(children[256], StyleKey::Width, if flip { 96. } else { 80. }, UNIT_POINT);
+            }
+        }
+        2 | 3 => {
+            let label = if children.is_empty() {
+                let node = d.create_node(Tag::Text);
+                d.set_style(node, StyleKey::Width, 192., UNIT_POINT);
+                if row == 2 {
+                    d.set_style(node, StyleKey::Height, 32., UNIT_POINT);
+                }
+                d.set_style(node, StyleKey::FontSize, 14., UNIT_POINT);
+                d.insert_node(root, node, std::ptr::null_mut());
+                node
+            } else {
+                children[0]
+            };
+            let text = match (row, flip) {
+                (3, true) => "Alpha\nBeta\nGamma",
+                (_, true) => "Beta",
+                _ => "Alpha",
+            };
+            d.set_text(label, std::hint::black_box(text));
+        }
+        _ => unreachable!(),
+    }
 }
