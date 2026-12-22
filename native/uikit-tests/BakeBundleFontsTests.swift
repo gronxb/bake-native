@@ -1,0 +1,141 @@
+@testable import BakeNativeKit
+import Foundation
+import XCTest
+
+/// One set of fonts per bundle, for all roots that show it, and only as long as a root shows it (#564).
+@MainActor
+final class BakeBundleFontsTests: XCTestCase {
+  private lazy var table = BakeBundleFontsTable()
+
+  func testRootsOfOneBundleShareItsFonts() throws {
+    let bundle = try makeBundle()
+    let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table), other = BakeRootFonts(table: table)
+    let fonts = one.open(bundle)
+    XCTAssertTrue(two.open(bundle.appendingPathComponent("../\(bundle.lastPathComponent)")) === fonts, "another spelling")
+    XCTAssertFalse(other.open(try makeBundle()) === fonts, "an equal bundle at another place")
+    XCTAssertEqual(fonts.rules.map(\.family), ["Brand"])
+    XCTAssertEqual(fonts.rules.first?.fileURL?.lastPathComponent, "a.ttf")
+  }
+
+  /// A bundle that was updated at the same path. A root that is still open keeps what it loaded.
+  func testAnotherManifestAtTheSamePathGivesNewFonts() throws {
+    let bundle = try makeBundle()
+    let before = BakeRootFonts(table: table), after = BakeRootFonts(table: table)
+    let old = before.open(bundle)
+    try write(manifest(family: "Renamed"), to: bundle, "manifest.json")
+    XCTAssertEqual(after.open(bundle).rules.map(\.family), ["Renamed"])
+    XCTAssertTrue(before.bundle === old)
+    XCTAssertEqual(old.rules.map(\.family), ["Brand"])
+  }
+
+  /// A manifest without file hashes does not change with the font. The files are looked at themselves.
+  func testAFontReplacedUnderTheSameManifestGivesNewFonts() throws {
+    let bundle = try makeBundle()
+    let font = bundle.appendingPathComponent("fonts/a.ttf")
+    let root = BakeRootFonts(table: table)
+    var last = root.open(bundle)
+    func assertNew(_ change: String, _ apply: () throws -> Void) rethrows {
+      try apply()
+      let next = root.open(bundle)
+      XCTAssertFalse(next === last, change)
+      XCTAssertTrue(root.open(bundle) === next, "\(change): opened again without a change")
+      last = next
+    }
+    try assertNew("another size") { try Data("longer font".utf8).write(to: font) }
+    try assertNew("the same size, another date") {
+      try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: font.path)
+    }
+    try assertNew("the same size and date, another file") {
+      let copy = bundle.appendingPathComponent("copy.ttf")
+      try Data("LONGER FONT".utf8).write(to: copy)
+      try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_000)], ofItemAtPath: copy.path)
+      _ = try FileManager.default.replaceItemAt(font, withItemAt: copy, options: .usingNewMetadataOnly)
+    }
+  }
+
+  func testAFontThatArrivesLaterIsFound() throws {
+    let bundle = try makeBundle(sources: ["fonts/late.ttf", "./fonts/a.ttf"])
+    let root = BakeRootFonts(table: table)
+    XCTAssertEqual(root.open(bundle).rules.map(\.fileURL?.lastPathComponent), ["a.ttf"])
+    try write("font", to: bundle, "fonts/late.ttf")
+    XCTAssertEqual(root.open(bundle).rules.map(\.fileURL?.lastPathComponent), ["late.ttf"])
+  }
+
+  func testABundleWithoutUsableFontsHasNoRules() throws {
+    for text in [nil, "", "{", "{}", manifest(sources: ["fonts/none.ttf"]), manifest(family: " ")] {
+      let bundle = try makeBundle()
+      if let text {
+        try write(text, to: bundle, "manifest.json")
+      } else {
+        try FileManager.default.removeItem(at: bundle.appendingPathComponent("manifest.json"))
+      }
+      XCTAssertEqual(BakeRootFonts(table: table).open(bundle).rules, [], text ?? "no manifest")
+    }
+  }
+
+  func testTheLastRootFreesTheFonts() throws {
+    let bundle = try makeBundle(), another = try makeBundle()
+    let one = BakeRootFonts(table: table), two = BakeRootFonts(table: table)
+    weak var fonts: BakeBundleFonts?
+    autoreleasepool {
+      fonts = one.open(bundle)
+      _ = two.open(bundle)
+      one.close()
+    }
+    XCTAssertNotNil(fonts, "root 2 still shows the bundle")
+    XCTAssertEqual(table.liveCount, 1)
+    autoreleasepool { _ = two.open(another) }
+    XCTAssertNil(fonts, "root 2 loaded another bundle")
+    XCTAssertEqual(table.liveCount, 1)
+    two.close()
+    XCTAssertEqual(table.liveCount, 0)
+  }
+
+  // MARK: - Bundles
+
+  private func manifest(family: String = "Brand", sources: [String] = ["fonts/a.ttf"]) -> String {
+    let list = sources.map { #"{"url":"\#($0)"}"# }.joined(separator: ",")
+    return #"{"fonts":[{"family":"\#(family)","weight":"400","style":"normal","css":"","sources":[\#(list)]}]}"#
+  }
+
+  private func makeBundle(sources: [String] = ["fonts/a.ttf"]) throws -> URL {
+    let bundle = FileManager.default.temporaryDirectory.appendingPathComponent("bn-fonts-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: bundle.appendingPathComponent("fonts"), withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: bundle) }
+    try write(manifest(sources: sources), to: bundle, "manifest.json")
+    try write("font", to: bundle, "fonts/a.ttf")
+    return bundle
+  }
+
+  private func write(_ text: String, to bundle: URL, _ path: String) throws {
+    try Data(text.utf8).write(to: bundle.appendingPathComponent(path))
+  }
+}
+
+#if canImport(UIKit)
+import UIKit
+
+@MainActor
+final class RootBundleFontsTests: XCTestCase {
+  /// `destroy()` and a second bundle both let go of the fonts. Until measuring and drawing use the fonts of
+  /// their root, the bundle that loaded last is also held for the process, so the test replaces it.
+  func testARootHoldsTheFontsOfItsBundleUntilItIsDestroyed() throws {
+    let bundle = FileManager.default.temporaryDirectory.appendingPathComponent("bn-fonts-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+    addTeardownBlock { try FileManager.default.removeItem(at: bundle) }
+    try Data("__bn.commit();".utf8).write(to: bundle.appendingPathComponent("app.js"))
+    try Data("{}".utf8).write(to: bundle.appendingPathComponent("manifest.json"))
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+    weak var fonts: BakeBundleFonts?
+    autoreleasepool {
+      root.loadBundle(at: bundle, initialSize: root.bounds.size, deferHermes: false)
+      fonts = root.host.fonts.bundle
+      XCTAssertTrue(BakeBundleFonts.current === fonts)
+      BakeBundleFonts.use(BakeBundleFonts(rules: []))
+    }
+    XCTAssertNotNil(fonts, "the root is open")
+    autoreleasepool { root.destroy() }
+    XCTAssertNil(fonts, "the root is destroyed")
+  }
+}
+#endif
