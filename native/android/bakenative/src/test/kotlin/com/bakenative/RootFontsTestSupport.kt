@@ -16,9 +16,11 @@ import java.nio.file.Files
 
 internal const val FONT_TEST_SIZE = 20f
 
-internal fun parityFontFile(script: String): File = generateSequence(File("").absoluteFile) { it.parentFile }
-    .map { File(it, "tests/e2e/parity5/fonts/BakeParity$script-Regular.ttf") }
+internal fun repositoryFile(path: String): File = generateSequence(File("").absoluteFile) { it.parentFile }
+    .map { File(it, path) }
     .first { it.isFile }
+
+internal fun parityFontFile(script: String) = repositoryFile("tests/e2e/parity5/fonts/BakeParity$script-Regular.ttf")
 
 /** A font of a bundle: the CSS family and its file. */
 internal class BundleFace(val family: String, val file: File)

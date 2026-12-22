@@ -34,7 +34,7 @@ private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 /**
  * Fonts belong to a root (#564): what one root loads or closes never changes the text of another.
  *
- * App fonts stay registered for the process, so here they are always the Arabic file, and only Hebrew text
+ * App fonts stay registered for the process, so here they are always the mono file, and only Hebrew text
  * asks for a gap to be filled.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -48,7 +48,8 @@ private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 class RootFontsTest {
     private val sans = parityFontFile("Sans")
     private val hebrew = parityFontFile("Hebrew")
-    private val arabic = parityFontFile("Arabic")
+    /** Unlike the Arabic file it has Latin glyphs, so the text is drawn with it and not with a fallback. */
+    private val mono = repositoryFile("examples/codex-relay/assets/fonts/GeistMono-Regular.ttf")
     private val controller = Robolectric.buildActivity(Activity::class.java).setup()
     private val activity = controller.get()
     private val window = FrameLayout(activity).also { activity.setContentView(it) }
@@ -71,23 +72,28 @@ class RootFontsTest {
     }
 
     @Test
-    fun theTwoFilesGiveDifferentText() {
-        val a = lookAlone(sans, TEXT)
-        val b = lookAlone(arabic, TEXT)
-        assertNotEquals(a.size, b.size)
-        assertNotEquals(a.metrics, b.metrics)
-        assertNotEquals(a.plainPixels, b.plainPixels)
-        assertNotEquals(a.mixedPixels, b.mixedPixels)
+    fun theTwoFilesAndTheSystemFontGiveDifferentText() {
+        for (text in listOf(TEXT, NEXT)) {
+            val system = openRoot().load(fontBundle(withManifest = false)).show(text, "Missing").look(text, "Missing")
+            val looks = listOf(lookAlone(sans, text), lookAlone(mono, text), system)
+            for ((a, b) in listOf(looks[0] to looks[1], looks[0] to looks[2], looks[1] to looks[2])) {
+                assertNotEquals(a.size, b.size)
+                assertNotEquals(a.metrics, b.metrics)
+                assertNotEquals(a.advances, b.advances)
+                assertNotEquals(a.plainPixels, b.plainPixels)
+                assertNotEquals(a.mixedPixels, b.mixedPixels)
+            }
+        }
     }
 
     @Test
     fun aRootKeepsItsFontWhenAnotherBundleLoadsTheSameFamily() {
         val expectedFirst = lookAlone(sans, TEXT)
-        val expectedSecond = lookAlone(arabic, TEXT)
+        val expectedSecond = lookAlone(mono, TEXT)
         val first = openRoot().load(fontBundle(BundleFace("Shared", sans))).show(TEXT, "Shared")
         assertEquals(expectedFirst, first.look(TEXT, "Shared"))
 
-        val second = openRoot().load(fontBundle(BundleFace("Shared", arabic))).show(TEXT, "Shared")
+        val second = openRoot().load(fontBundle(BundleFace("Shared", mono))).show(TEXT, "Shared")
         assertEquals("root 2", expectedSecond, second.look(TEXT, "Shared"))
         assertEquals("root 1 after root 2 loaded", expectedFirst, first.look(TEXT, "Shared"))
     }
@@ -95,11 +101,13 @@ class RootFontsTest {
     @Test
     fun aTextChangeAfterAnotherRootLoadedUsesTheRootsOwnFont() {
         val expected = lookAlone(sans, NEXT)
+        val other = lookAlone(mono, NEXT)
         val first = openRoot().load(fontBundle(BundleFace("Shared", sans))).show(TEXT, "Shared")
         first.look(TEXT, "Shared")
-        openRoot().load(fontBundle(BundleFace("Shared", arabic))).show(TEXT, "Shared").look(TEXT, "Shared")
+        openRoot().load(fontBundle(BundleFace("Shared", mono))).show(TEXT, "Shared").look(TEXT, "Shared")
 
-        assertEquals(expected, first.show(NEXT, "Shared").look(NEXT, "Shared"))
+        val changed = first.show(NEXT, "Shared").look(NEXT, "Shared")
+        assertEquals("root 1; exactly as with root 2's font: ${changed == other}", expected, changed)
     }
 
     @Test
@@ -116,13 +124,13 @@ class RootFontsTest {
     @Test
     fun closingOrReloadingARootLeavesTheOthersAlone() {
         val expectedFirst = lookAlone(sans, NEXT)
-        val expectedSecond = lookAlone(arabic, TEXT)
+        val expectedSecond = lookAlone(mono, TEXT)
         val bundle = fontBundle(BundleFace("Shared", sans))
         val first = openRoot().load(bundle).show(TEXT, "Shared")
-        openRoot().load(fontBundle(BundleFace("Shared", arabic))).close()
+        openRoot().load(fontBundle(BundleFace("Shared", mono))).close()
         assertEquals("root 2 closed", expectedFirst, first.show(NEXT, "Shared").look(NEXT, "Shared"))
 
-        val third = openRoot().load(fontBundle(BundleFace("Shared", arabic))).show(TEXT, "Shared")
+        val third = openRoot().load(fontBundle(BundleFace("Shared", mono))).show(TEXT, "Shared")
         first.load(bundle)
         assertEquals("root 1 loaded again", expectedSecond, third.look(TEXT, "Shared"))
         assertEquals("root 1 loaded again", expectedFirst, first.look(NEXT, "Shared"))
@@ -132,8 +140,8 @@ class RootFontsTest {
     fun theDefaultFamilyIsLookedUpInEachRootsOwnBundle() {
         BakeNativeRootView.setDefaultFontFamily("House")
         val first = openRoot().load(fontBundle(BundleFace("House", sans)))
-        val second = openRoot().load(fontBundle(BundleFace("House", arabic)))
-        for ((name, root, file) in listOf(Triple("root 1", first, sans), Triple("root 2", second, arabic))) {
+        val second = openRoot().load(fontBundle(BundleFace("House", mono)))
+        for ((name, root, file) in listOf(Triple("root 1", first, sans), Triple("root 2", second, mono))) {
             val expected = ascent(Paint().apply { typeface = Typeface.createFromFile(file) })
             val host = root.host
             assertEquals("$name: core metrics", expected, host.fontMetrics(100f, 400)[0] / 100f, 0.02f)
@@ -185,7 +193,7 @@ class RootFontsTest {
     @Test
     fun aBundleFontWinsOverAnAppFontWithTheSameName() {
         val expected = lookAlone(sans, TEXT)
-        BakeNativeRootView.registerFont("Brand", arabic)
+        BakeNativeRootView.registerFont("Brand", mono)
         BakeNativeRootView.setDefaultFontFamily("Brand")
         val root = openRoot().load(fontBundle(BundleFace("Brand", sans))).show(TEXT, "Brand")
         assertEquals(expected.plainPixels, root.look(TEXT, "Brand").plainPixels)
@@ -198,8 +206,8 @@ class RootFontsTest {
 
     @Test
     fun anAppFontIsFoundByItsNameInEveryRoot() {
-        val expected = lookAlone(arabic, TEXT)
-        BakeNativeRootView.registerFont("App Only", arabic)
+        val expected = lookAlone(mono, TEXT)
+        BakeNativeRootView.registerFont("App Only", mono)
         val withoutFonts = openRoot().load(fontBundle(withManifest = false)).show(TEXT, "App Only")
         assertEquals(expected, withoutFonts.look(TEXT, "App Only"))
         val withFonts = openRoot().load(fontBundle(BundleFace("Other", sans))).show(TEXT, "App Only")
@@ -209,11 +217,11 @@ class RootFontsTest {
     /** No looper runs between the end of `registerFont` on another thread and the draw. */
     @Test
     fun theNextDrawSeesADefaultFontRegisteredOnAnotherThread() {
-        val expected = lookAlone(arabic, TEXT)
+        val expected = lookAlone(mono, TEXT)
         BakeNativeRootView.setDefaultFontFamily("Late Default")
         val root = openRoot().load(fontBundle(withManifest = false)).show(TEXT, "")
         assertNotEquals(expected.plainPixels, pixels(root.plain))
-        thread { BakeNativeRootView.registerFont("Late Default", arabic) }.join()
+        thread { BakeNativeRootView.registerFont("Late Default", mono) }.join()
 
         assertEquals("a text that was drawn before", expected.plainPixels, pixels(root.plain))
         val fresh = openRoot().load(fontBundle(withManifest = false)).show(TEXT, "")
@@ -226,10 +234,10 @@ class RootFontsTest {
 
     @Test
     fun theNextDrawSeesANamedFontRegisteredOnAnotherThread() {
-        val expected = lookAlone(arabic, TEXT)
+        val expected = lookAlone(mono, TEXT)
         val root = openRoot().load(fontBundle(withManifest = false)).show(TEXT, "Late Named")
         assertNotEquals(expected.plainPixels, pixels(root.plain))
-        thread { BakeNativeRootView.registerFont("Late Named", arabic) }.join()
+        thread { BakeNativeRootView.registerFont("Late Named", mono) }.join()
 
         assertEquals("texts that were drawn before", expected, root.look(TEXT, "Late Named"))
         val fresh = openRoot().load(fontBundle(withManifest = false)).show(TEXT, "Late Named")
