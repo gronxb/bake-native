@@ -24,8 +24,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
         assert.ok(markupIssues(parseAst(code), 'android', { renderer: 'react', code }).views.has('canvas'), code);
       }
     }
-    for (const code of ['jsx(CustomView, {customTypeId: 12})', 'jsx("div", {customTypeId: 6})',
-      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})']) {
+    for (const code of [
+      'jsx(CustomView, {customTypeId: 12})',
+      'jsx("div", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})',
+    ]) {
       assert.equal(markupIssues(parseAst(code), 'windows').views.has('canvas'), false, code);
     }
   });
@@ -46,7 +49,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       ]});
       use(p, []);`;
     const result = markupIssues(parseAst(code), 'windows', { postcss });
-    assert.deepEqual(result.issues.map((item) => item.id).sort(), ['css-inline-isolate', 'css-inline-percent-edge', 'svg-css']);
+    assert.deepEqual(result.issues.map((item) => item.id).sort(), [
+      'css-inline-isolate',
+      'css-inline-percent-edge',
+      'svg-css',
+    ]);
   });
 
   test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
@@ -62,12 +69,15 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', 'circle', {});
     `);
     const { issues, views } = markupIssues(program, 'ios');
-    assert.deepEqual(issues.map(i => [i.id, i.subject]), [
-      ['element-svg-context', 'circle'],
-      ['element-svg-context', 'path'],
-      ['element-div', 'div'],
-      ['element-canvas', 'canvas'],
-    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-svg-context', 'circle'],
+        ['element-svg-context', 'path'],
+        ['element-div', 'div'],
+        ['element-canvas', 'canvas'],
+      ],
+    );
     assert.deepEqual([...views], ['bake-view-video']);
   });
 
@@ -83,8 +93,36 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     );
     assert.equal(styleCss(expr('"color: red"')), 'x { color: red }');
     assert.equal(styleCss(expr('{}')), null);
-    // Dynamic, null, undefined, and empty-string custom property values are omitted (checked at runtime).
-    assert.equal(styleCss(expr('{ "--gap": spacing, "--a": null, "--b": undefined, "--c": "" }')), null);
+    // Null, undefined, and empty-string custom property values are omitted.
+    assert.equal(styleCss(expr('{ "--a": null, "--b": undefined, "--c": "" }')), null);
+    // A value only known at run time is passed on as unknown, each value it is known to have as it is.
+    for (const [value, expected] of [
+      ['spacing', ['var(--bake-computed)']],
+      ['String(n) + "px"', ['var(--bake-computed)']],
+      ['`${n}px`', ['var(--bake-computed)']],
+      ['-n', ['var(--bake-computed)']],
+      ['on ? "3px" : "0px"', ['3px', '0px']],
+      ['on ? "3px" : size', ['3px', 'var(--bake-computed)']],
+      ['on ? "3px" : undefined', ['3px']],
+      ['on && "3px"', ['3px']],
+      ['size ?? "0px"', ['var(--bake-computed)', '0px']],
+    ] as const) {
+      assert.equal(
+        styleCss(expr(`{ "--gap": ${value} }`)),
+        `x { ${expected.map((v) => `--gap: ${v}`).join('; ')} }`,
+        value,
+      );
+    }
+    // The linter refuses a filter it cannot judge (#574); other properties are checked by name.
+    assert.equal(
+      styleCss(expr('{ filter: value, width: size }')),
+      'x { filter: var(--bake-computed); width: initial }',
+    );
+    assert.equal(styleCss(expr('{ filter: "none" }')), 'x { filter: none }');
+    assert.equal(
+      styleCss(expr('{ filter: on ? "blur(3px)" : undefined }')),
+      'x { filter: blur(3px); filter: initial }',
+    );
     // Static custom property values with unsupported CSS functions or data URIs with `;` inside url() are emitted directly.
     assert.equal(styleCss(expr('{ "--bg": "oklch(0.6 0.2 250)" }')), 'x { --bg: oklch(0.6 0.2 250) }');
     assert.equal(
@@ -341,7 +379,10 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', Image, universalProps([['set', 'source', []]]));
       universalComponent('native', SafeAreaView, universalProps([['set', 'edges', ['bad']]]));
     `);
-    assert.deepEqual(markupIssues(program, 'ios').issues.map(i => i.id), ['image-prop-value', 'safe-area-edges']);
+    assert.deepEqual(
+      markupIssues(program, 'ios').issues.map((i) => i.id),
+      ['image-prop-value', 'safe-area-edges'],
+    );
   });
 
   test('validates Image source and SafeAreaView edges syntax', () => {

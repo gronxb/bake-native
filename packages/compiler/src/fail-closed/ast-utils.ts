@@ -257,7 +257,21 @@ function unwrapExpr(n: any): any {
   return n;
 }
 
-function staticCustomPropDecl(name: string, n: any): string | null {
+/** Stands for a value the build cannot know. No sheet declares the variable, so the linter treats the value as unknown. */
+const UNKNOWN_VALUE = 'var(--bake-computed)';
+
+/** The values an expression can have, as far as its own text shows: both sides of `on ? a : b`, `a ?? b`, `a || b`. */
+function valueBranches(node: any): any[] {
+  const n = unwrapExpr(node);
+  if (n?.type === 'ConditionalExpression') return [...valueBranches(n.consequent), ...valueBranches(n.alternate)];
+  if (n?.type === 'LogicalExpression') {
+    return n.operator === '&&' ? valueBranches(n.right) : [...valueBranches(n.left), ...valueBranches(n.right)];
+  }
+  return [n];
+}
+
+/** The declaration for one value of a custom property, or null when the value leaves it unset. */
+function customPropDecl(name: string, n: any): string | null {
   n = unwrapExpr(n);
   if (!n) return null;
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
@@ -274,7 +288,7 @@ function staticCustomPropDecl(name: string, n: any): string | null {
   if (n.type === 'Identifier') {
     if (n.name === 'undefined') return null;
     if (n.name === 'NaN' || n.name === 'Infinity') return `${name}: ${encodeInvalidInlineCssVar(n.name)}`;
-    return null;
+    return `${name}: ${UNKNOWN_VALUE}`;
   }
   if (n.type === 'UnaryExpression' && (n.operator === '-' || n.operator === '+')) {
     if (n.argument?.type === 'Identifier' && n.argument.name === 'Infinity') {
@@ -285,12 +299,12 @@ function staticCustomPropDecl(name: string, n: any): string | null {
       const v = n.operator === '-' ? -num : +num;
       return Number.isFinite(v) ? `${name}: ${v}` : `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
     }
-    return null;
+    return `${name}: ${UNKNOWN_VALUE}`;
   }
   if (n.type === 'ObjectExpression') return `${name}: ${encodeInvalidInlineCssVar('[object Object]')}`;
   if (n.type === 'ArrayExpression') return `${name}: ${encodeInvalidInlineCssVar('[array]')}`;
   if (FUNCTION_TYPES.has(n.type)) return `${name}: ${encodeInvalidInlineCssVar('[function]')}`;
-  return null;
+  return `${name}: ${UNKNOWN_VALUE}`;
 }
 
 const RN_NON_CSS_STYLE_KEYS = new Set([
@@ -346,9 +360,19 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
       const name = camelToKebab(rawKey);
       if (name.startsWith('--')) {
         const branches = resolve ? resolve(p.value) : [p.value];
-        for (const branch of branches) {
-          const decl = staticCustomPropDecl(name, branch);
+        for (const branch of branches.flatMap(valueBranches)) {
+          const decl = customPropDecl(name, branch);
           if (decl && !decls.includes(decl)) decls.push(decl);
+        }
+        continue;
+      }
+      if (name === 'filter') {
+        // Refused unless it provably draws nothing, so its value counts, not only its name (#574).
+        for (const branch of (resolve ? resolve(p.value) : [p.value]).flatMap(valueBranches)) {
+          const v = lit(branch);
+          const unset = v === null || v === '' || (branch?.type === 'Identifier' && branch.name === 'undefined');
+          const decl = `filter: ${typeof v === 'string' && v ? v : unset ? 'initial' : UNKNOWN_VALUE}`;
+          if (!decls.includes(decl)) decls.push(decl);
         }
         continue;
       }
@@ -423,7 +447,7 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
-/** CSS text for a style binding value (object, array, conditional, Pressable fn, or string literal), declarations whose value is not literal checked by name only. */
+/** CSS text for a style binding value (object, array, conditional, Pressable fn, or string literal), declarations whose value is not literal checked by name only; a custom property or `filter` the build cannot know is passed on as unknown. */
 export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
   const decls: string[] = [];
   collectStyleCssDecls(node, decls, resolve);
