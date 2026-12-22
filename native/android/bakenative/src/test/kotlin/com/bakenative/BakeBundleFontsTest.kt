@@ -93,23 +93,42 @@ class BakeBundleFontsTest {
         }
     }
 
+    /** Robolectric has no package path. In an app it is the same for all contexts. */
+    private fun assets(context: Context, prefix: String = "app", path: String = "/data/app/base.apk"): BakeFontSource {
+        val assets = BakeFontAssets(context.assets, path, prefix)
+        // The test APK has no bundle: only the manifest is given.
+        return object : BakeFontSource by assets {
+            override fun manifest(): String = this@BakeBundleFontsTest.manifest("aa", "fonts/a.ttf", "fonts/b.ttf")
+        }
+    }
+
+    private fun contextWithOtherAssets(app: Context): Context {
+        val other = app.createConfigurationContext(Configuration().apply { fontScale = 2f; densityDpi = 640 })
+        assertNotSame("setup", app.assets, other.assets)
+        return other
+    }
+
+    /** Nothing says that these files are the same ones, so each set reads its own. */
+    @Test
+    fun assetBundlesWithoutAPackagePathNeverShareASet() {
+        val app = RuntimeEnvironment.getApplication()
+        val other = contextWithOtherAssets(app)
+        val one = table.open(assets(app, path = ""))
+        val two = table.open(assets(other, path = ""))
+        assertNotSame(one, two)
+        assertSame(app.assets, one.rules.single().assets)
+        assertSame(other.assets, two.rules.single().assets)
+        assertEquals("the table keeps neither", 0, table.liveCount)
+    }
+
     /** Activities of one app can have different AssetManager objects for the same files. */
     @Test
     fun anAssetBundleHasOneSetForAllAssetManagersOfTheApp() {
         val app = RuntimeEnvironment.getApplication()
-        val other = app.createConfigurationContext(Configuration().apply { fontScale = 2f; densityDpi = 640 })
-        assertNotSame(app.assets, other.assets)
-        fun source(context: Context, prefix: String = "app"): BakeFontSource {
-            // Robolectric has no package path. In an app it is the same for all contexts.
-            val assets = BakeFontAssets(context.assets, "/data/app/base.apk", prefix)
-            // The test APK has no bundle: only the manifest is given.
-            return object : BakeFontSource by assets {
-                override fun manifest(): String = this@BakeBundleFontsTest.manifest("aa", "fonts/a.ttf", "fonts/b.ttf")
-            }
-        }
-        val fonts = table.open(source(app))
-        assertSame(fonts, table.open(source(other)))
-        assertNotSame("another prefix", fonts, table.open(source(app, "admin")))
+        val other = contextWithOtherAssets(app)
+        val fonts = table.open(assets(app))
+        assertSame(fonts, table.open(assets(other)))
+        assertNotSame("another prefix", fonts, table.open(assets(app, "admin")))
         val rule = fonts.rules.single()
         assertEquals("app/fonts/a.ttf", rule.assetPath)
         assertSame(app.assets, rule.assets)

@@ -6,8 +6,8 @@ import java.lang.ref.WeakReference
 
 /** Where a bundle's files are: it gives the manifest and turns a face of it into a rule with its file. */
 internal interface BakeFontSource {
-    /** The same for every root that opens these files. */
-    val location: String
+    /** The same for every root that opens these files. Null when the files cannot be told from others. */
+    val location: String?
 
     fun manifest(): String?
 
@@ -30,14 +30,15 @@ internal class BakeFontDirectory(private val dir: File, private val fallback: Ba
 
 /**
  * [packagePath] is the installed APK. It stands for the files, because activities of one app can have
- * different [AssetManager] objects for them.
+ * different [AssetManager] objects for them. Without a path, as in unit tests, nothing says whose files
+ * they are, so no other root gets this set.
  */
 internal class BakeFontAssets(
     private val assets: AssetManager,
     packagePath: String,
     private val prefix: String,
 ) : BakeFontSource {
-    override val location = "assets:$packagePath!$prefix"
+    override val location = if (packagePath.isEmpty()) null else "assets:$packagePath!$prefix"
 
     override fun manifest(): String? = runCatching {
         assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -90,12 +91,12 @@ internal class BakeBundleFontsTable {
         dropReleased()
         val manifest = source.manifest()
         if (manifest.isNullOrBlank()) return BakeBundleFonts(emptyList())
-        val key = Key(source.location, manifest)
+        val key = source.location?.let { Key(it, manifest) }
         sets[key]?.get()?.let { return it }
         val entries = parseManifestFontEntries(manifest)
         val fonts = BakeBundleFonts(entries.mapNotNull(source::rule))
         // A missing file can still arrive: look again the next time.
-        if (fonts.rules.size == entries.size) sets[key] = WeakReference(fonts)
+        if (key != null && fonts.rules.size == entries.size) sets[key] = WeakReference(fonts)
         return fonts
     }
 
