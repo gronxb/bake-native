@@ -433,7 +433,7 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     }
     place_frames(doc, &mut tree);
     // The host shows a sheet centred in the window, not where the page lays the dialog out.
-    if let Some(shown) = unsafe { crate::scene::find_open_sheet_node(doc) } {
+    if let Some(shown) = crate::scene::find_open_sheet_node(doc) {
         let viewport = Frame {
             x: 0.0,
             y: 0.0,

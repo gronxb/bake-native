@@ -18,6 +18,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
+    fn Java_com_bakenative_BakeNativeRootView_nativeClearSheetViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeCommit();
     fn Java_com_bakenative_BakeNativeRootView_nativeContentHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeCreate();
@@ -66,6 +67,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenGroup();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetSheetViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
@@ -87,6 +89,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
             (c"nativeCanvasArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeCanvasArgb),
             (c"nativeClearModalViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport),
+            (c"nativeClearSheetViewport", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeClearSheetViewport),
             (c"nativeCommit", c"(JFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeCommit),
             (c"nativeContentHeight", c"(J)F", Java_com_bakenative_BakeNativeRootView_nativeContentHeight),
             (c"nativeCreate", c"(Lcom/bakenative/BakeViewHost;)J", Java_com_bakenative_BakeNativeRootView_nativeCreate),
@@ -135,6 +138,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScreenGroup", c"(JLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenGroup),
             (c"nativeSetScreenParams", c"(JLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetScreenParams),
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
+            (c"nativeSetSheetViewport", c"(JFFFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetSheetViewport),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
             (c"nativeSetTouchActive", c"(JFFI)J", Java_com_bakenative_BakeNativeRootView_nativeSetTouchActive),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),

@@ -95,7 +95,7 @@ impl BakeDesktopHost {
     /// (still in the sheet, or on nothing), focus returns to what had it when the sheet opened.
     /// Focus the page moved elsewhere itself stays there. Returns whether focus moved.
     pub(super) fn return_focus_after_sheet(&mut self) -> bool {
-        let presented = unsafe { find_open_sheet_node(&self.doc) }.map(|n| n as usize);
+        let presented = find_open_sheet_node(&self.doc).map(|n| n as usize);
         let focused = self.doc.input.focused;
         let Some(closed) = self
             .sheet_focus

@@ -56,6 +56,42 @@ extension BakeNativeRootView {
     restoreHoistedSheetView(sheetView, originalParent: origParent, originalIndex: origIndex)
   }
 
+  func applySheetViewportAndCommit(size: CGSize, insets: UIEdgeInsets) {
+    guard let doc, size.width > 0, size.height > 0 else { return }
+    let changed = !sheetViewportActive
+      || BakeRootLayoutLogic.viewportSizeChanged(next: size, previous: lastSheetViewportSize, fitsContent: false)
+      || !edgeInsetsEqual(lastSheetSafeInsets, insets)
+    guard changed else { return }
+    sheetViewportActive = true
+    lastSheetViewportSize = size
+    lastSheetSafeInsets = insets
+    bake_native_doc_set_sheet_viewport(
+      doc,
+      Float(size.width),
+      Float(size.height),
+      Float(insets.top),
+      Float(insets.right),
+      Float(insets.bottom),
+      Float(insets.left)
+    )
+    var stats = bake_commit_stats()
+    bake_native_doc_commit_current(doc, &stats)
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
+    repaintAfterViewportCommit(doc: doc)
+  }
+
+  func clearSheetViewport() {
+    guard sheetViewportActive else { return }
+    sheetViewportActive = false
+    lastSheetViewportSize = .zero
+    lastSheetSafeInsets = .zero
+    if let doc {
+      bake_native_doc_clear_sheet_viewport(doc)
+    }
+  }
+
   func teardownOpenSheet(animated: Bool = UIView.areAnimationsEnabled) {
     guard let vc = presentedSheetVC else {
       if !animated, let pending = pendingSheetDismiss {
@@ -67,6 +103,7 @@ extension BakeNativeRootView {
         )
       }
       restoreHoistedSheet()
+      clearSheetViewport()
       return
     }
 
@@ -79,7 +116,7 @@ extension BakeNativeRootView {
     hoistedSheetView = nil
     hoistedSheetOriginalParent = nil
     hoistedSheetOriginalIndex = 0
-    clearModalViewportIfUnused()
+    clearSheetViewport()
 
     if animated && vc.presentingViewController != nil {
       if vc.freezeForDismiss() {
@@ -140,8 +177,8 @@ extension BakeNativeRootView {
     vc.onViewportChange = { [weak self, weak vc] size, insets in
       guard let self, let vc, self.presentedSheetVC === vc else { return }
       let targetH = self.window?.bounds.height ?? size.height
-      let targetInsets = self.window?.safeAreaInsets ?? insets
-      self.applyModalViewportAndCommit(size: CGSize(width: size.width, height: targetH), insets: targetInsets)
+      // Pass the sheet's own safe-area insets (never the window's status-bar inset).
+      self.applySheetViewportAndCommit(size: CGSize(width: size.width, height: targetH), insets: insets)
       if let sheetView = self.hoistedSheetView {
         let updatedFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)
           ? sheetView.bakeLayoutFrame
@@ -156,7 +193,7 @@ extension BakeNativeRootView {
       self.presentedSheetVC = nil
       vc.onViewportChange = nil
       self.restoreHoistedSheet()
-      self.clearModalViewportIfUnused()
+      self.clearSheetViewport()
       if let sheetView, let node = self.host.findNode(for: sheetView) {
         self.host.onDispatchEvent?(node, "dismiss", 0, nil)
       }
@@ -184,9 +221,19 @@ extension BakeNativeRootView {
     sheetVC.loadViewIfNeeded()
     if let win = window, win.bounds.width > 0, win.bounds.height > 0 {
       let sheetW = sheetVC.view.bounds.width > 0 ? sheetVC.view.bounds.width : win.bounds.width
-      applyModalViewportAndCommit(
+      let resolvedInsets = BakeRootLayoutLogic.sheetSafeAreaInsets(
+        isAttachedToWindow: sheetVC.view.window != nil,
+        sheetSafeInsets: sheetVC.view.safeAreaInsets.bakeRootInsets,
+        windowSafeInsets: win.safeAreaInsets.bakeRootInsets
+      )
+      applySheetViewportAndCommit(
         size: CGSize(width: sheetW, height: win.bounds.height),
-        insets: win.safeAreaInsets
+        insets: UIEdgeInsets(
+          top: resolvedInsets.top,
+          left: resolvedInsets.left,
+          bottom: resolvedInsets.bottom,
+          right: resolvedInsets.right
+        )
       )
     }
     let rawFrame = (sheetView.bakeLayoutFrame.width > 0 || sheetView.bakeLayoutFrame.height > 0)

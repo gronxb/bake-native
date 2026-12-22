@@ -47,7 +47,11 @@ internal class RootDevState {
     var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
+    var backdropSceneGeneration: Long = 0L
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
+    var windowPixelCopyFn: WindowPixelCopyFn = ::defaultWindowPixelCopy
+    var afterWindowFrameFn: AfterWindowFrameFn = ::defaultAfterWindowFrame
+    var onSheetViewportCommitForTest: ((Float, Float) -> Unit)? = null
     var tickMotionForTest: ((Double) -> Int)? = null
 }
 
@@ -67,6 +71,7 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
 
 internal fun BakeNativeRootView.invalidateBackdropBlurs() {
     if (host.backdropBlurViews.isNotEmpty()) {
+        devState.backdropSceneGeneration++
         backdropBlurDirty = true
         invalidate()
         modalState.container?.invalidate()
@@ -84,8 +89,9 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs(includeWindowOverlays
             else -> if (isDark) Color.BLACK else Color.WHITE
         }
         val snapshot = host.backdropBlurViews.toList()
-        val decor = hostActivity()?.window?.decorView as? android.view.ViewGroup
-        val hasDecor = decor != null && decor.width > 0 && decor.height > 0
+        val actWindow = hostActivity()?.window
+        val decor = actWindow?.decorView as? android.view.ViewGroup
+        val hasWindow = actWindow != null && decor != null && decor.width > 0 && decor.height > 0
         var deferredWindowOverlay = false
         for (bv in snapshot) {
             if (!bv.isAttachedToWindow) continue
@@ -93,22 +99,47 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs(includeWindowOverlays
             val sheetContainer = sheetState.container
             val inModal = modalContainer != null && isDescendantOf(bv, modalContainer)
             val inSheet = sheetContainer != null && isDescendantOf(bv, sheetContainer)
-            if ((inModal || inSheet) && !includeWindowOverlays) {
-                // Never call decorView.draw() re-entrantly while decorView is mid-dispatchDraw.
-                deferredWindowOverlay = true
+            if (inModal || inSheet) {
+                if (!includeWindowOverlays) {
+                    deferredWindowOverlay = true
+                    continue
+                }
+                val overlayContainer = if (inModal) modalContainer else sheetContainer
+                if (hasWindow) {
+                    val generation = devState.backdropSceneGeneration
+                    refreshWindowBackdropBlur(
+                        target = bv,
+                        window = actWindow!!,
+                        fallbackBgArgb = fallbackBg,
+                        density = density,
+                        sceneGeneration = generation,
+                        overlayContainer = overlayContainer,
+                        pixelCopyFn = devState.windowPixelCopyFn,
+                        afterWindowFrame = devState.afterWindowFrameFn,
+                        onCopyFinished = {
+                            // The page changed while the copy ran: capture what it shows now.
+                            if (devState.backdropSceneGeneration != generation) {
+                                post { refreshActiveBackdropBlurs(includeWindowOverlays = true) }
+                            }
+                        },
+                        blurFn = devState.backdropBlurFn,
+                    )
+                } else if (overlayContainer != null) {
+                    refreshBackdropBlur(
+                        target = bv,
+                        snapshotRoot = overlayContainer,
+                        fallbackBgArgb = fallbackBg,
+                        density = density,
+                        blurFn = devState.backdropBlurFn,
+                    )
+                }
                 continue
-            }
-            val (snapRoot, overlayContainer) = when {
-                inModal -> if (hasDecor) decor!! to modalContainer else modalContainer!! to null
-                inSheet -> if (hasDecor) decor!! to sheetContainer else sheetContainer!! to null
-                else -> pageScrollView to null
             }
             refreshBackdropBlur(
                 target = bv,
-                snapshotRoot = snapRoot,
+                snapshotRoot = pageScrollView,
                 fallbackBgArgb = fallbackBg,
                 density = density,
-                overlayContainer = overlayContainer,
                 blurFn = devState.backdropBlurFn,
             )
         }

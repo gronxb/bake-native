@@ -131,6 +131,7 @@ final class CatalogViewController: UITableViewController {
         case "order": return EmbeddedOrderViewController(entry: entry)
         case "home": return EmbeddedActivityViewController(entry: entry)
         case "offset-card": return EmbeddedOffsetCardViewController(entry: entry)
+        case "embedded-overlays": return EmbeddedOffsetCardViewController(entry: entry)
         default: break
         }
       }

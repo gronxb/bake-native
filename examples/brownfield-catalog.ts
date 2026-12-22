@@ -60,7 +60,7 @@ export const RENDERERS = Object.keys(RENDERER);
 /** The source file that makes an example a React or an Octane app (`bake build` picks the renderer by it). */
 export const ENTRY = { octane: 'App.tsrx', react: 'App.tsx' };
 /** The native screens of the embedded rows: a row's id names one. */
-export const EMBEDDED_SCREENS = ['order', 'home', 'offset-card'];
+export const EMBEDDED_SCREENS = ['order', 'home', 'offset-card', 'embedded-overlays'];
 
 export function load(file = FILE) {
   const def = JSON.parse(readFileSync(file, 'utf8'));

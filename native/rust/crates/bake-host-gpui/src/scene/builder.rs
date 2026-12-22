@@ -6,7 +6,6 @@ use crate::host::DesktopDoc as Doc;
 use bake_core::paint_order::lifted_parent_offset;
 use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
-use bake_core::tags::Tag;
 
 use crate::text_edit::TextEditState;
 
@@ -17,30 +16,9 @@ use super::{ PaintRecord, SceneFrame};
 mod paint;
 use paint::visit_node;
 
-/// Find the topmost/last connected non-modal `<dialog open>` sheet node in `doc`.
-pub unsafe fn find_open_sheet_node(doc: &Doc) -> Option<*mut Node> {
-    if doc.root.is_null() {
-        return None;
-    }
-    unsafe fn walk(doc: &Doc, n: *mut Node, out: &mut Option<*mut Node>) {
-        if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
-            return;
-        }
-        let node = &*n;
-        if node.kind == Tag::Modal
-            && node.get_attr("open").is_some()
-            && !node.element_state.contains(bake_css::ElementState::MODAL)
-            && !doc.overlays.is_open(n)
-        {
-            *out = Some(n);
-        }
-        for &c in &node.children {
-            walk(doc, c, out);
-        }
-    }
-    let mut found = None;
-    walk(doc, doc.root, &mut found);
-    found
+/// The non-modal `<dialog open>` sheet that `doc` presents.
+pub fn find_open_sheet_node(doc: &Doc) -> Option<*mut Node> {
+    Some(doc.open_sheet()).filter(|n| !n.is_null())
 }
 
 /// Compute the centered viewport rect for a non-modal `<dialog open>` sheet.

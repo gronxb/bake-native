@@ -1140,11 +1140,47 @@
       }
     },
     {
+      "id": "embedded-overlays",
+      "renderer": "react",
+      "category": "embedded",
+      "section": "embedded",
+      "order": 90,
+      "title": "Card overlays",
+      "description": "A card at an offset opens a fixed layer, a docked Overlay, a Modal, a sheet, an Overlay above a Modal and a blurred Modal",
+      "example": "tests/embedded-overlays/react",
+      "bundle": "embedded-overlays",
+      "toolkit": {
+        "ios": "UIKit",
+        "android": "Android Views"
+      },
+      "ios": {
+        "icon": "square.stack.3d.up"
+      }
+    },
+    {
+      "id": "embedded-overlays",
+      "renderer": "octane",
+      "category": "embedded",
+      "section": "embedded",
+      "order": 91,
+      "title": "Card overlays",
+      "description": "A card at an offset opens a fixed layer, a docked Overlay, a Modal, a sheet, an Overlay above a Modal and a blurred Modal",
+      "example": "tests/embedded-overlays",
+      "bundle": "embedded-overlays",
+      "toolkit": {
+        "ios": "UIKit",
+        "android": "Android Views"
+      },
+      "ios": {
+        "icon": "square.stack.3d.up"
+      }
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 90,
+      "order": 92,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
