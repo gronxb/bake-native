@@ -159,7 +159,15 @@ fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
             (set, after)
         };
         doc.host.calls.clear();
+        // The node stays connected: one insertion, no removal, and no call to the field at all, so
+        // the platform keeps its focus, selection and keyboard.
         doc.insert_node(list, rows[2], rows[0]);
+        assert_eq!(commit(&mut doc, list), (1, 0));
+        assert_eq!(doc.input.focused, field);
+        doc.insert_node(list, rows[2], null_mut());
+        doc.commit(320., 480.);
+        let touched = |c: &HostCall| format!("{c:?}").contains(&format!("{:?}", view(field)));
+        assert!(!doc.host.calls.iter().any(touched), "{:?}", doc.host.calls);
         assert_eq!(focus(&mut doc).0, [], "the same parent leaves the focus alone");
         doc.insert_node(other, rows[2], null_mut());
         assert_eq!(focus(&mut doc), (vec![(view(field), true)], true));
@@ -171,7 +179,7 @@ fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
 
 #[test]
 fn a_moved_row_continues_its_transition_and_its_animation() {
-    // The other row gets a new class at the same time. A restyle shows the value without the running
+    // The row that stays gets a new class at the same time. A restyle shows the value without the running
     // @keyframes until the next frame, with or without a move.
     const CSS: &str = "
         .restyled { color: red }
@@ -180,7 +188,8 @@ fn a_moved_row_continues_its_transition_and_its_animation() {
         .slow { transition: opacity 200ms linear; opacity: 1 }
         .dim { opacity: 0 }";
     unsafe {
-        for class in ["fade", "slow dim"] {
+        // Started at 0 ms, linear, 200 ms long. A restart by the move at 100 ms gives another value at 150.
+        for (class, at_150) in [("fade", 0.75), ("slow dim", 0.25)] {
             for same_parent in [true, false] {
                 let run = |moved: bool| {
                     let (mut doc, [list, other], rows) = page(CSS, 3);
@@ -203,9 +212,9 @@ fn a_moved_row_continues_its_transition_and_its_animation() {
                     }
                     seen
                 };
-                let still = run(false);
-                assert!(still[2] > 0.1 && still[2] < 0.9, "{class}: {still:?}");
-                assert_eq!(run(true), still, "{class}, same parent: {same_parent}");
+                let moved = run(true);
+                assert!((moved[2] - at_150).abs() < 1e-3, "{class}, same parent: {same_parent}: {moved:?}");
+                assert_eq!(moved, run(false), "{class}, same parent: {same_parent}");
             }
         }
     }
