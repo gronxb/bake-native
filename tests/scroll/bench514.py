@@ -128,14 +128,17 @@ def android_lost_word(message):
 
 SIDES = {"b": "B", "c": "C"}
 TIMED = {"b": "24701ec8897c1160b4ae5c125c983a682781e330",
-         "c": "b9d0d0342f2b11998c416e6abdaccde609877f96"}
+         "c": "81e399201ec50c96642e1d0e53ad24bd6896f2e9"}
 ALLOC = {"b": "5441c584bd6b47088dedbb463f380e226ca32610",
-         "c": "c9e2dc252f2075cd843677688ce47bab2b319ebc"}
+         "c": "11e6007fd378be306bd40d4a75b92783b99fc061"}
+# C without the larger surface for ink outside the box. It has the same Rust source as C, so its
+# library is not compared. Only iOS changed.
+BEFORE_INK = {"p": "c9e2dc252f2075cd843677688ce47bab2b319ebc"}
 
 
 def commits(out, expected):
     """Refuse builds of another commit, such as an earlier C."""
-    found = {side: (out / (side + ".sha")).read_text().strip() for side in SIDES}
+    found = {side: (out / (side + ".sha")).read_text().strip() for side in expected}
     if found != expected:
         raise RuntimeError(f"wrong builds: {found}, expected {expected}")
     return found
@@ -148,9 +151,14 @@ ALLOC_COLUMNS = ("steps", "edits", "measures", "art_bytes", "art_objects",
 
 def allocation_pass(platform, out):
     rust = rust_libraries(platform, out)
-    shas = commits(out, ALLOC)
+    variants, builds = dict(SIDES), dict(ALLOC)
+    if platform == "ios":
+        variants, builds = dict(SIDES, p="C before ink"), dict(ALLOC, **BEFORE_INK)
+        rust["p"] = rust_library(platform, "p", out)
+    shas = commits(out, builds)
+    means = {}
     with (out / "alloc.jsonl").open("x") as log:
-        for side, variant in SIDES.items():
+        for side, variant in variants.items():
             if platform == "android":
                 device("install", str(out / (side + ".apk")))
                 line = android_sample(side, 0, False, alloc=True)
@@ -187,6 +195,7 @@ def allocation_pass(platform, out):
                 unit = "text" if edits else "step"
                 mean = {key: value / (edits or 128) if value is not None else None
                         for key, value in totals.items() if key in ALLOC_COLUMNS[3:]}
+                means[side, name] = mean
                 result = dict(platform=platform, variant=variant, sha=shas[side], case=name,
                               rust=rust[side],
                               totals=totals, rust_self_test="16405 B / 3 calls",
@@ -197,6 +206,13 @@ def allocation_pass(platform, out):
                 print(json.dumps(result), file=log, flush=True)
                 print(json.dumps(result), flush=True)
             assert seen == {"control", "idle", "short", "five", "row"}
+        # What the ink fix adds for an ordinary label: nothing is expected.
+        for name in ("control", "idle", "short", "five", "row") if platform == "ios" else ():
+            before, after = means["p", name], means["c", name]
+            added = {key: round(after[key] - before[key], 2) for key in after
+                     if after[key] is not None and before[key] is not None}
+            print(json.dumps({"ink_adds": name, **added}), file=log, flush=True)
+            print(json.dumps({"ink_adds": name, **added}), flush=True)
 
 
 def parse(line, validate=False):
