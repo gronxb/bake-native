@@ -72,14 +72,30 @@ internal class BakePaintApplier {
             state.gradient.stopCount = 0
             state.slot = 0
             state.slotId = 0
+            state.plainCount = 0
             state.inlineBoxes.clear()
             state.inlineFragments.clear()
             var p = start
             while (p < content) {
-                item(bytes, p, content)
+                if (bytes.getInt(p) == 12 && bytes.getInt(p + 4) and (1 shl 18) != 0) {
+                    if (state.plainCount == 0) state.plainStart = p
+                    require(p == state.plainStart + 64 * state.plainCount)
+                    state.plainCount++
+                } else {
+                    item(bytes, p, content)
+                }
                 p += 64
             }
-            sink.applyPaint(view, state)
+            if (state.plainCount == 0) {
+                sink.applyPaint(view, state)
+            } else {
+                state.plainSource = bytes
+                try {
+                    sink.applyPaint(view, state)
+                } finally {
+                    state.plainSource = null
+                }
+            }
         }
         return content + size
     }

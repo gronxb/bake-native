@@ -32,6 +32,7 @@ import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
 import com.bakenative.applyInlinePaint
+import com.bakenative.setPlainRanges
 import com.bakenative.BakeViewHost
 import com.bakenative.BakeWebView
 import com.bakenative.VIEW_KIND_CONTROL
@@ -257,6 +258,7 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
                 }
                 is BakeText -> {
                     target.applyInlinePaint(visual.inlineBoxes, visual.inlineFragments)
+                    target.setPlainRanges(visual.plainSource, visual.plainStart, visual.plainCount)
                     target.box
                 }
                 is BakeImageView -> target.box

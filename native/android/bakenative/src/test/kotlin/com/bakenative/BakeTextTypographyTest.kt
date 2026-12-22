@@ -20,6 +20,21 @@ import org.robolectric.annotation.GraphicsMode
 class BakeTextTypographyTest {
 
     @Test
+    fun plainRangesMatchOriginalGlyphsAndClearOnReuse() {
+        checkPlainRanges514(RuntimeEnvironment.getApplication())
+    }
+
+    @Test
+    fun borrowedAdvancesOverwriteOnlyTheRequestedLength() {
+        val m = BakeTextMeasurer(2.625f)
+        val first = m.runAdvances("", "office AV", 16f, 400, false, false, 0, borrow = true)
+        val second = m.runAdvances("", "fi", 20f, 700, false, false, 0, borrow = true)
+        assertTrue(first === second)
+        val owned = m.runAdvances("", "fi", 20f, 700, false, false, 0)
+        assertTrue(owned.contentEquals(second.copyOf(2)))
+    }
+
+    @Test
     fun canvasFamilyFallbackUsesTheSameAdvancesAsChatLayout() {
         val measurer = BakeTextMeasurer(2.625f)
         val families = "Helvetica Neue,Helvetica,Arial," + BakeTypefaceCache.currentDefaultFamily()

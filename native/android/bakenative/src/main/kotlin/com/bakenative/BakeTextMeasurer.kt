@@ -137,13 +137,34 @@ internal class BakeTextMeasurer(
     fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
         lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
 
+    // The synchronous JNI reader copies exactly text.length floats before it
+    // returns. Bound retained scratch space even if the app passes a huge run.
+    private var runChars: CharArray? = null
+    private var runWidths: FloatArray? = null
+
     // Return logical advances indexed by UTF-16, including zero-width continuation units.
     fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
+        borrow: Boolean = false,
     ): FloatArray {
-        val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
-        val chars = text.toCharArray()
-        val widths = FloatArray(chars.size)
+        val resolved = if (families.isEmpty()) null else
+            BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
+        val length = text.length
+        val chars: CharArray
+        val widths: FloatArray
+        if (borrow && length <= 4096) {
+            if ((runChars?.size ?: -1) < length) {
+                val capacity = maxOf(length, 64)
+                runChars = CharArray(capacity)
+                runWidths = FloatArray(capacity)
+            }
+            chars = runChars!!
+            widths = runWidths!!
+            text.toCharArray(chars, 0, 0, length)
+        } else {
+            chars = text.toCharArray()
+            widths = FloatArray(length)
+        }
         paint.textSize = size * density
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
         fun shape(start: Int, end: Int, face: Typeface) {
@@ -153,14 +174,14 @@ internal class BakeTextMeasurer(
         try {
             val runs = resolved?.runs
             if (runs.isNullOrEmpty()) {
-                shape(0, chars.size, resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic))
+                shape(0, length, resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic))
             } else {
                 for (run in runs) shape(run.start, run.end, run.typeface)
             }
         } finally {
             paint.fontFeatureSettings = null
         }
-        for (i in widths.indices) widths[i] /= density
+        for (i in 0 until length) widths[i] /= density
         return widths
     }
 

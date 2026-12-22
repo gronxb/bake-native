@@ -19,6 +19,13 @@ import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
+        init {
+            Probe514.checkRanges = { label ->
+                check(label.plainCount > 0 && label.staticLayout == null)
+                checkPlainRanges514(label.context)
+            }
+        }
+
         // Solid paint lets Skia vary edge coverage with the foreground luminance.
         // A single texel supplies the color independently of the antialiased glyph mask.
         val textColors = object : LruCache<Int, BitmapShader>(64) {
@@ -103,6 +110,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
     internal var explicitA11yLabel: String? = null
     internal var inlineProvider: InlineTextProvider? = null
+    // -1 = direct, 0 = ordinary paint, positive = count in reusable storage.
+    internal var plainCount = 0
+    internal var plainRanges: IntArray? = null
     internal var inlineBoxes: List<BakeInlineBoxPaint> = emptyList()
     internal var inlineFragments: List<BakeInlineTextFragment> = emptyList()
     internal var inlineRuns: List<BakeInlineRun> = emptyList()
@@ -400,6 +410,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
         if (textChanged) {
             textValue = str
+            if (str.isEmpty()) plainCount = 0
             if (explicitA11yLabel.isNullOrEmpty() && !contentDescription.contentEquals(str)) {
                 contentDescription = str
             }
@@ -447,6 +458,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpLineCount(): Int {
         if (textValue.isEmpty()) return 0
+        if (plainCount < 0) return 1
+        if (plainCount > 0) return plainRanges!![0]
+        if (inlineFragments.isNotEmpty()) return inlineFragments.maxOf { it.line + 1 }
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())

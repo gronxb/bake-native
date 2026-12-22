@@ -191,7 +191,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 || (*node).applied.text_meta != Some(meta);
             if need_text {
                 if self.host.supports(|h| h.set_text.is_some()) {
-                    if let Some(p) = &(*node).paragraph {
+                    if let Some(text) = (*node).paragraph.as_ref().and_then(|p| p.plain_leaf(node)) {
+                        self.host.apply_text(view, text, "", meta);
+                    } else if let Some(p) = &(*node).paragraph {
                         let runs = p.resolved_runs(node as *const Node);
                         if runs.is_empty() {
                             self.host.apply_text(view, "", text_measure::family(&*node), meta);

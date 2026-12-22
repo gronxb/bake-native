@@ -5,8 +5,10 @@ impl ParagraphState {
     pub(super) fn position(&mut self) {
         self.positioned = true;
         let paragraph = self.shaped.as_ref().unwrap();
-        self.paint.clear();
-        self.paint.reserve(self.layout.fragments.len());
+        // Keep each fragment's owned string for public readers and ellipsis.
+        // Refill it in place on a new layout or when a List row changes text.
+        let mut written = 0;
+        self.paint.reserve(self.layout.fragments.len().saturating_sub(self.paint.len()));
         // (run, UTF-16, UTF-8) end of the last fragment. The next one mostly starts there.
         let mut at = (0, 0, 0);
 
@@ -26,10 +28,13 @@ impl ParagraphState {
                 }
                 let rest = &self.runs[run].text[at.2..];
                 let (start, end) = boxes::utf16_to_utf8_range(rest, utf16_start - at.1, utf16_end - at.1);
-                let text = rest[start..end].to_owned();
+                let mut text = self.paint.get_mut(written)
+                    .map(|old| std::mem::take(&mut old.text)).unwrap_or_default();
+                text.clear();
+                text.push_str(&rest[start..end]);
                 let (utf8_start, utf8_end) = (at.2 + start, at.2 + end);
                 at = (run, utf16_end, utf8_end);
-                self.paint.push(PaintFragment {
+                let fragment = PaintFragment {
                     run,
                     text,
                     baseline: f.baseline as f32,
@@ -48,9 +53,16 @@ impl ParagraphState {
                         w: f.width as f32,
                         h: (f.ascent + f.descent) as f32,
                     },
-                });
+                };
+                if written < self.paint.len() {
+                    self.paint[written] = fragment;
+                } else {
+                    self.paint.push(fragment);
+                }
+                written += 1;
             }
         }
+        self.paint.truncate(written);
         for (atom, &(x, y)) in self.atoms.iter().zip(&self.layout.atomics) {
             let line = self.layout.lines.partition_point(|l| l.end <= atom.offset);
             if line == self.layout.lines.len() {

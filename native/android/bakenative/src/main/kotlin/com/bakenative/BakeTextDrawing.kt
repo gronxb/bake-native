@@ -152,6 +152,14 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, density)
     }
+    if (plainCount > 0) {
+        val save = if (box.overflowClip) canvas.save() else -1
+        if (save >= 0) box.clipToPaddingBox(canvas, w, h)
+        drawPlainRanges(canvas)
+        if (save >= 0) canvas.restoreToCount(save)
+        if (!hasEffects) box.drawBorder(canvas, w, h)
+        return
+    }
     if (hasInlinePaint) {
         val save = if (box.overflowClip) canvas.save() else -1
         if (save >= 0) box.clipToPaddingBox(canvas, w, h)
@@ -169,6 +177,16 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
         refreshFontIfNeeded()
         val runs = resolvedRuns
         val hasMixedRuns = styledText != null || (runs != null && runs.size > 1)
+        if (plainCount < 0) {
+            // Only a complete, start-aligned, undecorated LTR line gets this flag.
+            // Its origin is independent of the advance. No second fit decision.
+            directLine = null
+            measuredDirectW = 0f
+            directMeasuredWidthPx = -1
+            drawDirectSingleLine(canvas, w, h, contentW, contentH)
+            if (!hasEffects) box.drawBorder(canvas, w, h)
+            return
+        }
         if (directMeasuredWidthPx != contentW) {
             directLine = null
             directMeasuredWidthPx = contentW

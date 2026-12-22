@@ -29,6 +29,9 @@ internal data class DecodedGradient(
 )
 
 internal data class DecodedPaint(
+    var plainSource: java.nio.ByteBuffer? = null,
+    var plainStart: Int = 0,
+    var plainCount: Int = 0,
     var bgArgb: Int = 0,
     val radius: FloatQuad = FloatQuad(),
     var borderCurve: Int = 0,

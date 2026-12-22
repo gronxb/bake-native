@@ -361,7 +361,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 if changes.paint {
                     self.update_paint(node, true);
                 }
-                let runs = (*node).paragraph.as_ref().unwrap().resolved_runs(node);
+                let p = (*node).paragraph.as_ref().unwrap();
+                if let Some(text) = p.plain_leaf(node) {
+                    self.host.apply_text((*node).view, text, "", meta);
+                    return;
+                }
+                let runs = p.resolved_runs(node);
                 if !runs.is_empty() {
                     self.host.apply_runs((*node).view, &runs, meta);
                     return;

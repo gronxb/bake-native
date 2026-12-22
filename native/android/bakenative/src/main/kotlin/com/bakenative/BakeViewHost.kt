@@ -388,7 +388,7 @@ class BakeViewHost(
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
-    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric)
+    ): FloatArray = measurer.runAdvances(families, text, size, weight, italic, rtl, numeric, borrow = true)
 
     private fun measureStyledText(
         fontFamilyCsv: String, text: String, fontSizeDp: Float, weight: Int, italic: Boolean, maxLines: Int,

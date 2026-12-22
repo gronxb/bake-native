@@ -99,7 +99,6 @@ impl ParagraphState {
     /// Takes over what the host has, and the storage, from the state this one replaces.
     pub(super) fn adopt(&mut self, mut old: ParagraphState) {
         old.hits.clear();
-        old.paint.clear();
         old.spans.clear();
         self.hits = old.hits;
         self.paint = old.paint;
@@ -169,9 +168,29 @@ impl ParagraphState {
             return had;
         }
         let id = u64::from((*ptr).layout_id);
+        // Private #514 flags on existing inline items. Ordinary runs, decorated
+        // text, custom families and generated ellipses keep the #441 path.
+        let mut flags = 0;
+        if let Some(text) = self.plain_leaf(ptr)
+            && (*ptr).computed.text_decoration == 0
+        {
+            flags = 1 << 18;
+            if let [f] = self.paint.as_slice()
+                && self.layout.lines.len() == 1
+                && !f.rtl && f.utf8_start == 0 && f.utf8_end as usize == text.len()
+                && (*ptr).computed.inherited.letter_spacing == 0.
+                && (*ptr).computed.inherited.direction == 0
+                && (*ptr).computed.inherited.text_align == 0
+                && !text.ends_with(char::is_whitespace)
+            {
+                flags |= 1 << 19;
+            }
+        }
         let mut out = Rewrite::new(&mut self.text_paint);
         for f in &self.paint {
-            out.push(text_item(f, [id as u32, (id >> 32) as u32], top, left));
+            let mut item = text_item(f, [id as u32, (id >> 32) as u32], top, left);
+            item.flags |= flags;
+            out.push(item);
         }
         changed |= out.finish();
         let split = self.box_paint.iter().filter(|b| b.has_split_borders()).count();

@@ -136,6 +136,17 @@ impl ParagraphState {
         (count > 0).then_some(u32::from(count))
     }
 
+    // The root already supplies the style. Borrow the transformed display string
+    // and publish a stack run through apply_text instead of allocating a run list.
+    pub(super) unsafe fn plain_leaf(&self, root: *mut Node) -> Option<&str> {
+        match self.runs.as_slice() {
+            [run] if run.node == root && !self.has_ellipsis
+                && (*root).children.is_empty()
+                && text_measure::node_font_families(&*root).is_empty() => Some(&run.text),
+            _ => None,
+        }
+    }
+
     pub(super) unsafe fn resolved_runs(&self, root: *const Node) -> Vec<ResolvedTextRun> {
         let mut out = Vec::with_capacity(self.runs.len() + usize::from(self.has_ellipsis));
         out.extend(self.runs.iter().enumerate().map(|(i, r)| {
