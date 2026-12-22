@@ -25,6 +25,8 @@ use std::time::Instant;
 
 const CHILDREN: usize = 512;
 const VIEWPORT: (f32, f32) = (390.0, 844.0);
+/// A sample is at least this many clock steps, so that one step is at most 1% of it.
+const MIN_STEPS: f64 = 100.0;
 
 /// Counts requested bytes, only while `COUNTING`: never inside a timed sample.
 struct Counter;
@@ -159,7 +161,21 @@ unsafe fn check(name: &str, doc: &mut Document, expect: Expect, mut op: impl FnM
     }
 }
 
-fn run(name: &str, plan: Plan, mut op: impl FnMut()) {
+/// The smallest clock step seen, in ns. Some clocks advance in steps of about 40 ns.
+fn clock_step() -> f64 {
+    let step = || {
+        let start = Instant::now();
+        loop {
+            let passed = start.elapsed().as_nanos();
+            if passed > 0 {
+                return passed;
+            }
+        }
+    };
+    (0..1000).map(|_| step()).min().unwrap() as f64
+}
+
+fn run(name: &str, plan: Plan, step: f64, mut op: impl FnMut()) {
     let mut times = Vec::with_capacity(plan.samples);
     for _ in 0..plan.warmup * plan.ops {
         op();
@@ -181,11 +197,23 @@ fn run(name: &str, plan: Plan, mut op: impl FnMut()) {
     COUNTING.store(false, Relaxed);
     let bytes = BYTES.load(Relaxed) as f64 / counted as f64;
     times.sort_unstable_by(f64::total_cmp);
+    let steps = median(&times) * plan.ops as f64 / step;
+    assert!(
+        steps >= MIN_STEPS,
+        "{name}: a sample of {} operations is only {steps:.0} clock steps",
+        plan.ops
+    );
     let p95 = times[(times.len() * 95).div_ceil(100) - 1];
     println!("{name}\t{:.1}\t{p95:.1}\t{bytes:.1}", median(&times));
+    eprintln!(
+        "# {name}: {} operations and {steps:.0} clock steps per sample",
+        plan.ops
+    );
 }
 
 unsafe fn measure() {
+    let step = clock_step();
+    eprintln!("# clock step: {step} ns");
     // 1. Every operation builds, commits and drops a new document.
     let mount = || {
         let (doc, nodes) = mounted();
@@ -202,6 +230,7 @@ unsafe fn measure() {
             warmup: 5,
             samples: 40,
         },
+        step,
         || drop(black_box(mount())),
     );
 
@@ -236,6 +265,7 @@ unsafe fn measure() {
             warmup: 40,
             samples: 400,
         },
+        step,
         || width(&mut doc),
     );
 
@@ -267,6 +297,7 @@ unsafe fn measure() {
             warmup: 40,
             samples: 400,
         },
+        step,
         || opacity(&mut doc),
     );
 
@@ -308,6 +339,7 @@ unsafe fn measure() {
             warmup: 40,
             samples: 400,
         },
+        step,
         || text(&mut doc),
     );
 
@@ -339,7 +371,43 @@ unsafe fn measure() {
             warmup: 10,
             samples: 400,
         },
+        step,
         || transform(&mut doc),
+    );
+
+    // 6. A scroll offset reported by the UI thread, with the node lookup of the JNI entry
+    //    (nativeSetScrollOffset), next to 512 other nodes.
+    let (mut doc, _) = mounted();
+    let scroll = append(&mut doc, Tag::ScrollView);
+    commit(&mut doc);
+    let id = u64::from((*scroll).layout_id);
+    let mut y = 0.0;
+    let mut offset = |doc: &mut Document| {
+        y = if y == 8.0 { 16.0 } else { 8.0 };
+        let node = doc.node_by_id(black_box(id));
+        assert!(!node.is_null());
+        doc.set_scroll_offset(node, 0.0, black_box(y));
+    };
+    check(
+        "scroll-offset",
+        &mut doc,
+        Expect {
+            flushes: 0,
+            direct_writes: 0,
+            layout: false,
+        },
+        &mut offset,
+    );
+    assert_eq!((*scroll).scroll_y, 16.0);
+    run(
+        "scroll-offset",
+        Plan {
+            ops: 400,
+            warmup: 10,
+            samples: 400,
+        },
+        step,
+        || offset(&mut doc),
     );
 }
 
