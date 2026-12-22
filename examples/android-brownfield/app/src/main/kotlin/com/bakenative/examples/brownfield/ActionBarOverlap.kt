@@ -58,3 +58,23 @@ internal fun expectedContainerTopPadding(
     if (sdkInt >= 35) return insetsTop
     return maxOf(insetsTop, expectedActionBarOverlap(showing = true, statusBarTop = statusBarTop, insetsTop = insetsTop))
 }
+
+/** The [top] padding a shown action bar needed, and the insets it was measured with. */
+internal data class MeasuredTopPadding(val statusBarTop: Int, val insetsTop: Int, val top: Int)
+
+/**
+ * Top padding for the layout pass that is about to run: what the last pass with the same insets
+ * measured, or the [expectedContainerTopPadding] when there was none (first layout, rotation).
+ */
+internal fun topPaddingBeforeLayout(
+    barTakesSpace: Boolean,
+    statusBarTop: Int,
+    insetsTop: Int,
+    sdkInt: Int,
+    measured: MeasuredTopPadding?,
+): Int =
+    if (barTakesSpace && measured != null && measured.statusBarTop == statusBarTop && measured.insetsTop == insetsTop) {
+        measured.top
+    } else {
+        expectedContainerTopPadding(barTakesSpace, statusBarTop, insetsTop, sdkInt)
+    }

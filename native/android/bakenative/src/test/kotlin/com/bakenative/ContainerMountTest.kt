@@ -6,6 +6,7 @@ import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.Toolbar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -163,5 +164,251 @@ class ContainerMountTest {
         root.mount(container) { _, _, _ -> error("Loaded after teardown") }
         root.destroy()
         layout(420, 260)
+    }
+
+    @Test
+    fun opaqueHeaderSubtractsBarHeightAndUpdatesViewportAcrossTransitions() {
+        val root = newRoot().apply { headerInHostBar = false }
+        container.addView(root, FrameLayout.LayoutParams(800, 1600))
+        layout(800, 1600)
+        assertEquals(400f to 800f, root.viewportDpForTest)
+
+        // Mount an opaque inline header (56dp = 112px at xhdpi 2x density) -> 800 - 56 = 744dp.
+        val hdr = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        root.pageScrollView.addView(hdr)
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Contacts","largeTitle":false,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(400f to 744f, root.viewportDpForTest)
+
+        // Transparent header lies over the page -> nothing subtracted (full 800dp).
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Contacts","largeTitle":false,"transparent":true,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(400f to 800f, root.viewportDpForTest)
+
+        // Opaque largeTitle header (64dp = 128px on Android Material) -> 800 - 64 = 736dp.
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Contacts","largeTitle":true,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(400f to 736f, root.viewportDpForTest)
+
+        // Hidden header restores full 800dp viewport.
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Contacts","largeTitle":true,"transparent":false,"hidden":true}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(400f to 800f, root.viewportDpForTest)
+        root.destroy()
+    }
+
+    @Test
+    fun offsetCardWithOpaqueHeaderSubtractsOnlyHeaderInsideRoot() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get()).apply { headerInHostBar = false }
+        root.mount(container) { _, _, _ -> }
+        val insets = WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96))
+            .build()
+        window.layout(0, 0, 800, 1800)
+        root.dispatchApplyWindowInsets(insets)
+        // Embedded 320x300dp (640x600px) card offset 160px below top -> no overlapping system bars.
+        layout(640, 600, top = 160)
+        assertEquals(320f to 300f, root.viewportDpForTest)
+
+        val hdr = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        root.pageScrollView.addView(hdr)
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Card","largeTitle":false,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(320f to 244f, root.viewportDpForTest)
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun offsetRootBelowHostNativeToolbarUsesHostToolbarWithoutDoubleSubtracting() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        val hostToolbar = Toolbar(activity.get()).apply { title = "Host App" }
+        // Simulate an Activity layout with a 112px (56dp) native host Toolbar above an offset,
+        // smaller-than-window BakeNativeRootView (360x500dp = 720x1000px at top = 160px).
+        val outer = FrameLayout(activity.get())
+        outer.addView(hostToolbar, FrameLayout.LayoutParams(800, 112))
+        outer.addView(container, FrameLayout.LayoutParams(720, 1000))
+        activity.get().setContentView(outer)
+        window.layout(0, 0, 800, 1800)
+        hostToolbar.layout(0, 0, 800, 112)
+
+        val root = newRoot(activity.get()).apply {
+            this.hostToolbar = hostToolbar
+            headerInHostBar = true
+            ignoresSafeArea = true
+        }
+        container.addView(root, FrameLayout.LayoutParams(720, 1000))
+        layout(720, 1000, top = 160)
+        assertEquals(360f to 500f, root.viewportDpForTest)
+
+        // Opaque BakeNative <Header> syncs into the host Toolbar instead of pinning a second bar
+        // inside the root, so the root keeps its full 500dp height below the host Toolbar.
+        val hdr = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        root.pageScrollView.addView(hdr)
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Details","largeTitle":false,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals("Details", hostToolbar.title)
+        assertEquals(360f to 500f, root.viewportDpForTest)
+
+        // Transparent header overlays the root without shrinking the 500dp viewport either.
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Hero","largeTitle":false,"transparent":true,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(360f to 500f, root.viewportDpForTest)
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun containerMountedOffsetCardUnderHostToolbarKeepsOwnHeaderAndLeavesHostToolbarUntouched() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        val hostToolbar = Toolbar(activity.get()).apply { title = "Host App" }
+        val outer = FrameLayout(activity.get())
+        outer.addView(hostToolbar, FrameLayout.LayoutParams(800, 112))
+        outer.addView(container, FrameLayout.LayoutParams(640, 600))
+        activity.get().setContentView(outer)
+        window.layout(0, 0, 800, 1800)
+        hostToolbar.layout(0, 0, 800, 112)
+
+        // Embedded via mount(container): must never mutate the host Toolbar; its own opaque
+        // <Header> (56dp) lives inside the 320x300dp card, yielding a 320x244dp page viewport.
+        val root = newRoot(activity.get()).apply {
+            this.hostToolbar = hostToolbar
+            headerInHostBar = true
+        }
+        root.mount(container) { _, _, _ -> }
+        layout(640, 600, top = 160)
+        assertEquals(320f to 300f, root.viewportDpForTest)
+
+        val hdr = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        root.pageScrollView.addView(hdr)
+        root.host.setCustomPayload(
+            hdr,
+            0,
+            """{"title":"Embedded","largeTitle":false,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals("Host App", hostToolbar.title)
+        assertEquals(320f to 244f, root.viewportDpForTest)
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    @Test
+    fun headerViewportUpdatesAcrossRemoveScreenMoveDisplayNonePayloadAndReload() {
+        val root = newRoot().apply { headerInHostBar = false }
+        container.addView(root, FrameLayout.LayoutParams(800, 1600))
+        layout(800, 1600)
+        assertEquals(400f to 800f, root.viewportDpForTest)
+
+        // Two screen wrappers inside pageScrollView.
+        val screenA = FrameLayout(container.context)
+        val screenB = FrameLayout(container.context).apply { visibility = View.GONE }
+        root.pageScrollView.addView(screenA)
+        root.pageScrollView.addView(screenB)
+
+        val hdrA = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        screenA.addView(hdrA)
+        root.host.setCustomPayload(
+            hdrA,
+            0,
+            """{"title":"Screen A","largeTitle":false,"transparent":false,"hidden":false}""",
+        )
+        root.syncHeaderChrome()
+        assertEquals(400f to 744f, root.viewportDpForTest)
+
+        // 1. display: none (View.GONE on ancestor wrapper) restores full 800dp viewport;
+        //    restoring View.VISIBLE re-applies 56dp header subtraction.
+        screenA.visibility = View.GONE
+        root.syncHeaderChrome()
+        assertEquals(400f to 800f, root.viewportDpForTest)
+        screenA.visibility = View.VISIBLE
+        root.syncHeaderChrome()
+        assertEquals(400f to 744f, root.viewportDpForTest)
+
+        // 2. Screen switch + moving header to another screen container.
+        val hdrB = root.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        screenB.addView(hdrB)
+        root.host.setCustomPayload(
+            hdrB,
+            0,
+            """{"title":"Screen B","largeTitle":true,"transparent":false,"hidden":false}""",
+        )
+        screenA.visibility = View.GONE
+        screenB.visibility = View.VISIBLE
+        root.showScreenHeader(screenB)
+        assertEquals(400f to 736f, root.viewportDpForTest)
+        screenB.visibility = View.GONE
+        screenA.visibility = View.VISIBLE
+        root.showScreenHeader(screenA)
+        assertEquals(400f to 744f, root.viewportDpForTest)
+
+        // Move hdrA into hidden screenB and switch back to pageScrollView root scan -> 800dp.
+        screenA.removeView(hdrA)
+        screenB.addView(hdrA)
+        root.showScreenHeader(null)
+        assertEquals(400f to 800f, root.viewportDpForTest)
+
+        // Move hdrA back to visible screenA -> 744dp.
+        screenB.removeView(hdrA)
+        screenA.addView(hdrA)
+        root.syncHeaderChrome()
+        assertEquals(400f to 744f, root.viewportDpForTest)
+
+        // 3. Removing header directly restores full 800dp viewport.
+        screenA.removeView(hdrA)
+        root.syncHeaderChrome()
+        assertEquals(400f to 800f, root.viewportDpForTest)
+
+        // 4. App reload / fresh root in the same container starts clean with no stale header inset.
+        container.removeView(root)
+        root.destroy()
+        val freshRoot = newRoot().apply { headerInHostBar = false }
+        container.addView(freshRoot, FrameLayout.LayoutParams(800, 1600))
+        layout(800, 1600)
+        assertEquals(400f to 800f, freshRoot.viewportDpForTest)
+
+        val freshHdr = freshRoot.host.createView(VIEW_KIND_HEADER) as BakeHeaderView
+        freshRoot.pageScrollView.addView(freshHdr)
+        freshRoot.host.setCustomPayload(
+            freshHdr,
+            0,
+            """{"title":"Fresh","largeTitle":true,"transparent":false,"hidden":false}""",
+        )
+        freshRoot.syncHeaderChrome()
+        assertEquals(400f to 736f, freshRoot.viewportDpForTest)
+        freshRoot.destroy()
     }
 }

@@ -7,6 +7,8 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 #![allow(non_snake_case)]
 
+#[cfg(feature = "hermes")]
+mod collections;
 pub(crate) mod encode;
 mod instance;
 mod jni_events;

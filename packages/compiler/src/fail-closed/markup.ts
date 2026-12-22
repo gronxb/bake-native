@@ -15,6 +15,7 @@ import {
 import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
+import { inlineStyleIssues } from './inline-styles.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
@@ -25,9 +26,12 @@ function emittedName(node: any): string | undefined {
 }
 
 function canvasId(node: any): boolean {
-  return Number(lit(node)) === CUSTOM_TYPE.Canvas ||
-    (node?.type === 'MemberExpression' && node.property?.name === 'Canvas' &&
-      /^CUSTOM_TYPE(?:\$\d+)?$/.test(emittedName(node.object) ?? ''));
+  return (
+    Number(lit(node)) === CUSTOM_TYPE.Canvas ||
+    (node?.type === 'MemberExpression' &&
+      node.property?.name === 'Canvas' &&
+      /^CUSTOM_TYPE(?:\$\d+)?$/.test(emittedName(node.object) ?? ''))
+  );
 }
 
 // React JSX and Octane component calls carry the same prop in different forms.
@@ -39,11 +43,14 @@ function canvasCall(node: any): boolean {
   if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return false;
   const props = args[offset + 1];
   if (isPropsCall(props)) {
-    return props.arguments[0].elements.some(({ elements: [, key, val] }: any) =>
-      lit(key) === 'customTypeId' && canvasId(val));
+    return props.arguments[0].elements.some(
+      ({ elements: [, key, val] }: any) => lit(key) === 'customTypeId' && canvasId(val),
+    );
   }
-  return props?.type === 'ObjectExpression' && props.properties.some((p: any) =>
-    (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value));
+  return (
+    props?.type === 'ObjectExpression' &&
+    props.properties.some((p: any) => (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value))
+  );
 }
 
 /**
@@ -287,9 +294,14 @@ export function markupIssues(
     const out: any[] = [];
     const hasCustom = !code || code.includes('customTypeId');
     const dead = hasScrollWrite || hasCustom ? deadBranches(program) : new Set<any>();
-    if (hasCustom) walkLive(program, (n) => {
-      if (canvasCall(n)) views.add('canvas');
-    }, dead);
+    if (hasCustom)
+      walkLive(
+        program,
+        (n) => {
+          if (canvasCall(n)) views.add('canvas');
+        },
+        dead,
+      );
     if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
     if (hasBakeList) out.push(...listIssues(program));
     return { issues: out, styles: [], events: new Set<string>(), views };
@@ -311,6 +323,14 @@ export function markupIssues(
     for (const val of rowMembers.get(slot) ?? [slot]) {
       const css = styleCss(val);
       if (css) styles.push({ css, start: val.start });
+    }
+  };
+  const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
+    if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
+    for (const val of rowMembers.get(slot) ?? [slot]) {
+      for (const finding of inlineStyleIssues(val)) {
+        out.push({ ...finding, tag, nth });
+      }
     }
   };
   const inits = new Map<string, any>();
@@ -457,7 +477,12 @@ export function markupIssues(
           if (custom && k === 'customTypeId' && vals.some(canvasId)) viewPlans.push([name, 'canvas']);
           const same = vals.length && vals.every((v) => typeof lit(v) === 'string' && lit(v) === lit(vals[0]));
           props.push([k, same ? lit(vals[0]) : null]);
-          if (k === 'style') vals.forEach(addStyle);
+          if (k === 'style') {
+            vals.forEach((slot) => {
+              addStyle(slot);
+              checkInlineStyle(slot, h.type, nth, inSvg);
+            });
+          }
         }
         if (typeof h.propsSlot === 'number') {
           for (const v of values) {
@@ -486,6 +511,10 @@ export function markupIssues(
                   if (p.type !== 'Property' || p.computed) continue;
                   const name = p.key.name ?? lit(p.key);
                   props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
+                  if (name === 'style') {
+                    addStyle(p.value);
+                    checkInlineStyle(p.value, h.type, nth, inSvg);
+                  }
                 }
                 continue;
               }
@@ -499,7 +528,10 @@ export function markupIssues(
                 if (key === 'ref') record(v, { name: key, value: val });
                 props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               }
-              if (key === 'style') addStyle(val);
+              if (key === 'style') {
+                addStyle(val);
+                checkInlineStyle(val, h.type, nth, inSvg);
+              }
             }
           }
         }
@@ -525,6 +557,9 @@ export function markupIssues(
         if (h.props?.style) {
           const css = typeof h.props.style === 'string' ? `x { ${h.props.style} }` : null;
           if (css) styles.push({ css, start: at });
+          if (typeof h.props.style === 'string') {
+            checkInlineStyle({ type: 'Literal', value: h.props.style, start: at }, h.type, nth, inSvg);
+          }
         }
         if (inSvg) {
           for (const { css, start } of styles.slice(hostStyles)) {
@@ -560,7 +595,7 @@ export function markupIssues(
     ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, addStyle),
+    ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
   return { issues: out, styles, events, views };
 }

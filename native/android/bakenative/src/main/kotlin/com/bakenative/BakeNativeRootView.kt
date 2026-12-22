@@ -133,6 +133,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val failedConstants = HashMap<String, List<String>>()
 
     internal val devState = RootDevState()
+    internal val viewportRequests = BakeViewportRequests()
     internal val imeState = RootImeState(tapTouchSlopPx)
     internal val activePress = BakeActivePress(tapTouchSlopPx, commit = {
         val h = nativeHandle

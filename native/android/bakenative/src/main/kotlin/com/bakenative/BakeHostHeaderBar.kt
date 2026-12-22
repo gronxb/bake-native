@@ -125,7 +125,8 @@ internal class BakeHostHeaderBar private constructor(
     private val hostTitle = bar.title
     private val hostSubtitle = bar.subtitle
     private var lastApplied = false
-    private var hid = false
+    var hid = false
+        private set
     private var lastTitle: String? = null
     private var lastSubtitle: String? = null
     private var lastItemsKey: String? = null

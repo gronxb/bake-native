@@ -158,7 +158,11 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 // measureText rounds up to a whole pixel, shifting aligned text.
                 val end = textValue.length
                 val shaped = measuredLines?.line(textValue, paint)
-                val tw = shaped?.getWidth(0, end) ?: paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
+                    BakeShapedLine.width(shaped, end)
+                } else {
+                    paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
+                }
                 val tolPx = (3f * density).roundToInt().coerceAtLeast(2)
                 measuredDirectW = tw
                 canUseDirectSingleLine = tw <= contentW + tolPx || (maxLines == 1 && textOverflow == 0)
@@ -198,8 +202,8 @@ private fun BakeText.drawDirectSingleLine(
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
-        if (line != null) {
-            c.drawTextRun(line, 0, end, 0, end, drawX + ox, baselineY + oy, false, p)
+        if (Build.VERSION.SDK_INT >= 29 && line != null) {
+            BakeShapedLine.draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }

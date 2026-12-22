@@ -7,13 +7,14 @@ name: CI
 #     PRs never queue a Mac runner for `hermes`
 #   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
 #     react, swift-api, e2e-helpers, licenses
-#   - android (ubuntu-latest): android-host, kotlin-api
+#   - android (ubuntu-latest): android-host, android-api, kotlin-api
 #   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
 #   - hermes (xcode-27): builds the static Apple Hermes VM on cold cache misses only
 #   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
 #     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
 #   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
 #     and iOS Simulator xcodebuild test
+#   - ci-gate (ubuntu-latest): one result for all of the above
 on:
   push:
     branches: [main]
@@ -61,8 +62,8 @@ jobs:
           save-if: ${{ env.SAVE_CACHES == 'true' }}
       - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
         run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
-      - name: Verify CI macOS parity job planner
-        run: pnpm exec vitest run tools/ci-parity-plan.test.ts
+      - name: Verify the CI job planner and the CI gate
+        run: pnpm exec vitest run tools/ci-parity-plan.test.ts tools/ci-gate.test.ts
 
   android:
     name: Android Host & Kotlin API (Linux)
@@ -93,8 +94,8 @@ jobs:
           key: android-gradle-robolectric-${{ runner.os }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
-      - name: pnpm check (android-host, kotlin-api)
-        run: pnpm check --only android-host,kotlin-api --no-cache
+      - name: pnpm check (android-host, android-api, kotlin-api)
+        run: pnpm check --only android-host,android-api,kotlin-api --no-cache
 
   web-and-docs:
     name: Web Virtual & Docs (Linux)
@@ -356,3 +357,28 @@ jobs:
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+
+  # One result for the whole workflow (`tools/ci-gate.ts`): fails when a job failed or was cancelled,
+  # and accepts a skipped job only when `plan` said this change does not need it.
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - js-and-rules
+      - android
+      - web-and-docs
+      - plan
+      - hermes
+      - signal-engine-and-rust
+      - apple-host
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check every job result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: node tools/ci-gate.ts

@@ -34,6 +34,21 @@ internal fun computeViewportSizePx(
     return w to h
 }
 
+/**
+ * Computes the logical page viewport size (px) inside the root view after excluding safe-area
+ * insets, an opaque pinned/inline navigation header, and a pinned bottom tab bar. A transparent
+ * header overlays the page and contributes 0 top inset.
+ */
+internal fun computePageViewportSizePx(
+    layout: RootChildrenLayoutResult,
+    inlineHeaderInsetTopPx: Int = 0,
+): Pair<Int, Int> {
+    val effTopPx = max(layout.scrollTopPx, inlineHeaderInsetTopPx.coerceAtLeast(0))
+    val w = (layout.scrollRightPx - layout.scrollLeftPx).coerceAtLeast(0)
+    val h = (layout.scrollBottomPx - effTopPx).coerceAtLeast(0)
+    return w to h
+}
+
 internal fun computeAutoSafeAreaDp(
     fitsContent: Boolean,
     hasExplicitSafeAreaInsets: Boolean,
@@ -69,6 +84,17 @@ internal fun computeContainerInsetBounds(
     max(0, posY),
     max(0, rootWidth - posX - viewWidth),
     max(0, rootHeight - posY - viewHeight),
+)
+
+/**
+ * The part of [safePx] (top, right, bottom, left) that reaches past [bounds] (left, top, right, bottom),
+ * the space between the window's edges and the root. The same as `WindowInsets.inset` from Android 10.
+ */
+internal fun insetSafeAreaPx(safePx: IntArray, bounds: IntArray): IntArray = intArrayOf(
+    max(0, safePx[0] - bounds[1]),
+    max(0, safePx[1] - bounds[2]),
+    max(0, safePx[2] - bounds[3]),
+    max(0, safePx[3] - bounds[0]),
 )
 
 internal fun computeFitsContentMeasuredHeightPx(
