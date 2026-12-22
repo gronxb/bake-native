@@ -77,7 +77,10 @@ test('resolves Tailwind utility tokens for display, direction, sizing, spacing a
   expect(resolveTailwindToken('flex')).toMatchObject({ display: 'flex', isTailwind: true });
   expect(resolveTailwindToken('inline-flex')).toMatchObject({ display: 'inline-flex', isTailwind: true });
   expect(resolveTailwindToken('flex-col')).toMatchObject({ authored: ['flexDirection'], isTailwind: true });
-  expect(resolveTailwindToken('lg:flex')).toMatchObject({ responsiveDisplay: 'flex', isTailwind: true });
+  expect(resolveTailwindToken('lg:flex')).toMatchObject({ responsiveFlexVariant: 'flex', isTailwind: true });
+  expect(resolveTailwindToken('[display:flex]').uncertainReason).toMatch(/arbitrary CSS property/);
+  expect(resolveTailwindToken('group-hover:flex').uncertainReason).toMatch(/conditional flex/);
+  expect(resolveTailwindToken('tw:flex', 'tw').uncertainReason).toMatch(/prefixed Tailwind/);
   expect(resolveTailwindToken('w-fit')).toMatchObject({ authored: ['width'], isTailwind: true });
   expect(resolveTailwindToken('self-start')).toMatchObject({ authored: ['alignSelf'], isTailwind: true });
   expect(resolveTailwindToken('items-center')).toMatchObject({
@@ -143,7 +146,15 @@ test('flags dynamic classes, style spreads, dynamic style values, and contextual
     analyzeElementStyles(firstElement('<div className="row" />'), 'div', 'view', contextualCss, 'unknown'),
   ).toMatchObject({
     uncertain: true,
-    reason: expect.stringContaining('contextual CSS'),
+    reason: expect.stringContaining('complex CSS selector'),
+  });
+
+  const twCss = parseCssContext('@import "tailwindcss";');
+  expect(
+    analyzeElementStyles(firstElement('<div className="mystery-row" />'), 'div', 'view', twCss, 'unknown'),
+  ).toMatchObject({
+    uncertain: true,
+    reason: expect.stringContaining('unknown class'),
   });
 });
 

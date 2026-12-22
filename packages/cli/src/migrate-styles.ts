@@ -1,4 +1,12 @@
-import { type CssContext, camelCaseProperty, parseCssContext, resolveTailwindToken } from './migrate-css-context.ts';
+import {
+  ALL_RELEVANT_KEYS,
+  type CssContext,
+  type CssSheetInput,
+  type UncertainCssRule,
+  camelCaseProperty,
+  parseCssContext,
+  resolveTailwindToken,
+} from './migrate-css-context.ts';
 import {
   type Declarations,
   type MigrationContext,
@@ -8,8 +16,8 @@ import {
   migrationSources,
 } from './migrate-defaults.ts';
 
-export { parseCssContext, resolveTailwindToken, type CssContext };
-export type ParentLayout = 'unknown' | 'flex-row' | 'stretch-column' | 'nonstretch-column';
+export { parseCssContext, resolveTailwindToken, type CssContext, type CssSheetInput };
+export type ParentLayout = 'unknown' | 'already-flex' | 'stretch-column' | 'nonstretch-column' | 'inline-block-flow';
 export type Edit = { start: number; end: number; text: string };
 
 export interface ClassLiteralSpan {
@@ -58,50 +66,54 @@ const TAILWIND_DEFAULTS = new Map<string, string>([
   ['alignContent:flex-start', 'content-start'],
 ]);
 
-const RELEVANT_STYLE_KEYS = new Set([
+const BLOCK_FLEX_RELEVANT_KEYS = new Set(['display', 'flexDirection', 'flexFlow']);
+const INLINE_FLEX_RELEVANT_KEYS = new Set(['display', 'flexDirection', 'flexFlow', 'width', 'alignSelf']);
+const RN_VIEW_RELEVANT_KEYS = new Set([
   'display',
   'flex',
-  'flexDirection',
-  'flexFlow',
   'flexShrink',
-  'alignItems',
-  'justifyContent',
-  'alignContent',
-  'alignSelf',
-  'width',
   'minWidth',
   'minHeight',
   'position',
-  'textAlign',
+  'alignContent',
+]);
+const INPUT_RELEVANT_KEYS = new Set(['display', 'boxSizing']);
+
+const HEADING_RELEVANT_KEYS = new Set([
+  'display',
+  'flexDirection',
+  'flexFlow',
   'font',
   'fontSize',
   'fontWeight',
-  'padding',
-  'paddingVertical',
-  'paddingHorizontal',
-  'paddingBlock',
-  'paddingInline',
-  'paddingTop',
-  'paddingBottom',
-  'paddingLeft',
-  'paddingRight',
   'margin',
   'marginVertical',
-  'marginHorizontal',
   'marginBlock',
-  'marginInline',
   'marginTop',
   'marginBottom',
-  'marginLeft',
-  'marginRight',
-  'border',
-  'borderWidth',
-  'borderColor',
-  'borderRadius',
-  'background',
-  'backgroundColor',
-  'boxSizing',
 ]);
+
+const PARAGRAPH_RELEVANT_KEYS = new Set([
+  'display',
+  'flexDirection',
+  'flexFlow',
+  'font',
+  'fontSize',
+  'margin',
+  'marginVertical',
+  'marginBlock',
+  'marginTop',
+  'marginBottom',
+]);
+
+function relevantKeysFor(sourceKey: string, isInlineFlex = false): Set<string> {
+  if (sourceKey === 'button') return ALL_RELEVANT_KEYS;
+  if (sourceKey === 'react-native:View') return RN_VIEW_RELEVANT_KEYS;
+  if (sourceKey === 'input' || sourceKey === 'textarea') return INPUT_RELEVANT_KEYS;
+  if (/^h[1-6]$/.test(sourceKey)) return HEADING_RELEVANT_KEYS;
+  if (sourceKey === 'p') return PARAGRAPH_RELEVANT_KEYS;
+  return isInlineFlex ? INLINE_FLEX_RELEVANT_KEYS : BLOCK_FLEX_RELEVANT_KEYS;
+}
 
 function splitTokens(text: string): string[] {
   return text.trim() ? text.trim().split(/\s+/) : [];
@@ -219,7 +231,7 @@ function parseInlineStyle(attr: any): ParsedInlineStyle {
     const value = staticPrimitive(prop.value);
     if (value === null) continue;
     if (value === undefined) {
-      if (RELEVANT_STYLE_KEYS.has(key)) {
+      if (ALL_RELEVANT_KEYS.has(key)) {
         return {
           uncertain: 'has a dynamic ' + rawKey + ' style whose defaults cannot be determined statically',
           authored,
@@ -243,46 +255,69 @@ function sameDeclarations(a: Declarations, b: Declarations): boolean {
 function childLayoutOf(
   target: Primitive,
   display: string | undefined,
+  hasResponsiveFlex: boolean,
   flexDirection: string | undefined,
   alignItems: string | undefined,
 ): ParentLayout {
-  const isFlex =
-    display === 'flex' ||
-    display === 'inline-flex' ||
-    target === 'view' ||
-    target === 'pressable' ||
-    target === 'scroll-view';
-  if (!isFlex) return 'unknown';
-  const dir = flexDirection ?? (display === 'flex' || display === 'inline-flex' ? 'row' : 'column');
-  if (dir === 'row' || dir === 'row-reverse') return 'flex-row';
-  return alignItems && alignItems !== 'stretch' && alignItems !== 'normal' ? 'nonstretch-column' : 'stretch-column';
+  if (display === 'flex' || display === 'inline-flex' || hasResponsiveFlex) {
+    return 'already-flex';
+  }
+  if (target === 'view' || target === 'pressable' || target === 'scroll-view') {
+    const dir = flexDirection ?? 'column';
+    if (dir === 'row' || dir === 'row-reverse') return 'already-flex';
+    return alignItems && alignItems !== 'stretch' && alignItems !== 'normal' ? 'nonstretch-column' : 'stretch-column';
+  }
+  return 'unknown';
 }
 
-export function parentLayoutForPrimitive(node: any, tag: string, css: CssContext): ParentLayout {
-  if (!['view', 'View', 'pressable', 'Pressable', 'scroll-view', 'ScrollView'].includes(tag)) return 'unknown';
-  const attrs = new Map<string, any>();
-  for (const attr of node.openingElement.attributes) if (attr.name) attrs.set(attr.name.name, attr);
-  const branches = extractStaticClassBranches(attrs.get('class') ?? attrs.get('className'));
-  const style = parseInlineStyle(attrs.get('style'));
-  let flexDirection: string | undefined;
-  let alignItems = style.alignItems;
-  if (branches?.length === 1) {
-    const classSet = new Set(branches[0].tokens.map((t) => '.' + t));
-    for (const rule of css.rules) {
-      if (!rule.selectors.some((s) => classSet.has(s))) continue;
-      if (rule.declarations.has('flexDirection')) flexDirection = rule.declarations.get('flexDirection');
-      if (rule.declarations.has('alignItems')) alignItems = rule.declarations.get('alignItems');
+function ruleMatchesElement(
+  rule: UncertainCssRule,
+  tagName: string,
+  tokens: Set<string>,
+  attrNames: Set<string>,
+  idValue: string | null,
+  relevant: Set<string>,
+  hasUnconditionalFlexDir: boolean,
+  needsFlexDirDefault: boolean,
+): boolean {
+  if (rule.isWritableAppearancePReset) return false;
+  if (!rule.hasApply && ![...rule.props].some((p) => relevant.has(p))) return false;
+
+  // Match selector subject against element tag, classes, attributes, and id.
+  let selectorMatches = rule.universal;
+  if (!selectorMatches) {
+    const classOk = rule.classes.size === 0 || [...rule.classes].some((c) => tokens.has(c));
+    const idOk = rule.ids.size === 0 || (idValue !== null && (idValue === '*dynamic*' || rule.ids.has(idValue)));
+    const attrOk = rule.attrs.size === 0 || [...rule.attrs].some((a) => attrNames.has(a));
+    const tagOk = rule.tags.size === 0 || (tagName !== '' && rule.tags.has(tagName));
+    selectorMatches = classOk && idOk && attrOk && tagOk;
+  }
+  if (!selectorMatches) return false;
+
+  // Responsive Tailwind classes like `.lg:flex`, `.lg:flex-row`, or `.lg:hidden` are safe ONLY when:
+  // - display is `none` (hidden), OR
+  // - the element already sets an unconditional flex direction (e.g. `flex-col`) and we emit no direction default.
+  if (rule.isSimpleMediaClass && rule.mediaClassName && tokens.has(rule.mediaClassName)) {
+    const props = [...rule.props];
+    if (props.length === 1 && props[0] === 'display' && rule.mediaDisplay === 'none') {
+      return false;
     }
-    for (const token of branches[0].tokens) {
-      const eff = resolveTailwindToken(token);
-      if (eff.alignItems && !style.alignItems) alignItems = eff.alignItems;
-      const flex = flexUtility(token);
-      if (flex?.flexDirection) flexDirection = flex.flexDirection;
+    if (
+      hasUnconditionalFlexDir &&
+      !needsFlexDirDefault &&
+      rule.mediaDisplay !== 'inline-flex' &&
+      props.every((p) => p === 'display' || p === 'flexDirection')
+    ) {
+      return false;
     }
   }
-  const dir = flexDirection ?? 'column';
-  if (dir === 'row' || dir === 'row-reverse') return 'flex-row';
-  return alignItems && alignItems !== 'stretch' && alignItems !== 'normal' ? 'nonstretch-column' : 'stretch-column';
+  return true;
+}
+
+export function parentLayoutForPrimitive(_node: any, tag: string, _css: CssContext): ParentLayout {
+  return ['view', 'View', 'pressable', 'Pressable', 'scroll-view', 'ScrollView'].includes(tag)
+    ? 'already-flex'
+    : 'unknown';
 }
 
 export function analyzeElementStyles(
@@ -304,8 +339,29 @@ export function analyzeElementStyles(
       childLayout: 'unknown',
     };
   }
+  if (css.parseError) {
+    return {
+      uncertain: true,
+      reason: 'cannot determine layout defaults because CSS failed to parse: ' + css.parseError,
+      childLayout: 'unknown',
+    };
+  }
+
   const attrs = new Map<string, any>();
-  for (const attr of node.openingElement.attributes) if (attr.name) attrs.set(attr.name.name, attr);
+  const attrNames = new Set<string>();
+  let idValue: string | null = null;
+  for (const attr of node.openingElement.attributes) {
+    if (!attr.name) continue;
+    const rawName = attr.name.name;
+    attrs.set(rawName, attr);
+    attrNames.add(rawName.toLowerCase());
+    if (rawName === 'className') attrNames.add('class');
+    if (rawName === 'id') {
+      const v = staticPrimitive(attr.value?.expression ?? attr.value);
+      idValue = typeof v === 'string' ? v : '*dynamic*';
+    }
+  }
+
   const classBranches = extractStaticClassBranches(attrs.get('class') ?? attrs.get('className'));
   if (!classBranches) {
     return {
@@ -325,14 +381,16 @@ export function analyzeElementStyles(
 
   for (const branch of classBranches) {
     const authored = new Set<string>();
+    const tokenSet = new Set(branch.tokens);
+    const responsiveVariants: ('flex' | 'direction')[] = [];
     let display: string | undefined;
-    let responsiveDisplay: string | undefined;
     let flexDirection: string | undefined;
     let alignItems: string | undefined;
+    let readOnlyClassSetsRelevant = false;
 
     if (tagName) {
       for (const rule of css.rules) {
-        if (!rule.selectors.some((s) => s === '*' || s === tagName)) continue;
+        if (rule.selectorType !== 'universal' && !(rule.selectorType === 'tag' && rule.value === tagName)) continue;
         for (const [k, v] of rule.declarations) {
           authored.add(k);
           if (k === 'display') display = v;
@@ -342,31 +400,35 @@ export function analyzeElementStyles(
       }
     }
 
-    const classSelectors = new Set(branch.tokens.map((t) => '.' + t));
     for (const token of branch.tokens) {
-      if (css.uncertainFlexClasses.has(token) && !inline.display) {
+      const eff = resolveTailwindToken(token, css.tailwindPrefix);
+      if (eff.uncertainReason) {
+        return { uncertain: true, reason: eff.uncertainReason, childLayout: 'unknown' };
+      }
+      if (css.hasTailwind && !eff.isTailwind && !css.knownClasses.has(token)) {
         return {
           uncertain: true,
-          reason: 'has class "' + token + '" whose flex display depends on a contextual CSS selector',
+          reason: 'has unknown class "' + token + '" whose layout defaults cannot be determined statically',
           childLayout: 'unknown',
         };
       }
-      const eff = resolveTailwindToken(token);
       if (eff.isTailwind) usesTailwind = true;
       if (eff.display) display = eff.display;
-      if (eff.responsiveDisplay) responsiveDisplay = eff.responsiveDisplay;
+      if (eff.responsiveFlexVariant) responsiveVariants.push(eff.responsiveFlexVariant);
       if (eff.alignItems) alignItems = eff.alignItems;
       for (const k of eff.authored) authored.add(k);
       const flex = flexUtility(token);
       if (flex?.flexDirection) flexDirection = flex.flexDirection;
     }
+
     for (const rule of css.rules) {
-      if (!rule.selectors.some((s) => classSelectors.has(s))) continue;
+      if (rule.selectorType !== 'class' || !tokenSet.has(rule.value)) continue;
       for (const [k, v] of rule.declarations) {
         authored.add(k);
         if (k === 'display') display = v;
         if (k === 'flexDirection') flexDirection = v;
         if (k === 'alignItems') alignItems = v;
+        if (!rule.fromWritable && ALL_RELEVANT_KEYS.has(k)) readOnlyClassSetsRelevant = true;
       }
     }
 
@@ -374,7 +436,25 @@ export function analyzeElementStyles(
     if (inline.display) display = inline.display;
     if (inline.alignItems) alignItems = inline.alignItems;
 
-    const effectiveDisplay = display === 'flex' || display === 'inline-flex' ? display : (responsiveDisplay ?? display);
+    const relevant = relevantKeysFor(sourceKey, display === 'inline-flex');
+
+    const hasUnconditionalFlexDir = authored.has('flexDirection') || authored.has('flexFlow');
+    if (responsiveVariants.length && !hasUnconditionalFlexDir) {
+      return {
+        uncertain: true,
+        reason: 'has a responsive flex class without an unconditional flex direction',
+        childLayout: 'unknown',
+      };
+    }
+
+    if (sourceKey === 'button' && (!display || display === 'inline-block') && parentLayout === 'inline-block-flow') {
+      return {
+        uncertain: true,
+        reason: 'sits beside inline siblings in a block container; wrap siblings in a flex-row View before converting',
+        childLayout: 'unknown',
+      };
+    }
+
     const tagPreflight =
       css.preflight ||
       extraReset ||
@@ -386,18 +466,57 @@ export function analyzeElementStyles(
 
     const defaults = migrationDefaults(sourceKey, {
       preflight: tagPreflight,
-      display: effectiveDisplay,
+      display,
       inputType,
       losesInlineSizing,
       authored,
       target,
     });
-    resolvedBranches.push({ literal: branch.literal, tokens: branch.tokens, defaults, display: effectiveDisplay });
+
+    // Fail-closed: report if ANY conditional, nested, complex, !important, or @apply rule could affect this element.
+    for (const uRule of css.uncertainRules) {
+      if (
+        ruleMatchesElement(
+          uRule,
+          tagName,
+          tokenSet,
+          attrNames,
+          idValue,
+          relevant,
+          hasUnconditionalFlexDir,
+          defaults.flexDirection !== undefined,
+        )
+      ) {
+        return {
+          uncertain: true,
+          reason: 'matches ' + uRule.reason + ' whose defaults cannot be determined statically',
+          childLayout: 'unknown',
+        };
+      }
+    }
+
+    // Never emit an inline style that would beat an existing read-only CSS class rule.
+    if (readOnlyClassSetsRelevant && Object.keys(defaults).length > 0) {
+      const canEmitAllViaTailwind =
+        usesTailwind &&
+        branch.literal !== null &&
+        Object.entries(defaults).every(([k, v]) => TAILWIND_DEFAULTS.has(k + ':' + v));
+      if (!canEmitAllViaTailwind) {
+        return {
+          uncertain: true,
+          reason: 'uses a read-only CSS class whose missing defaults cannot be added without inline style overrides',
+          childLayout: 'unknown',
+        };
+      }
+    }
+
+    resolvedBranches.push({ literal: branch.literal, tokens: branch.tokens, defaults, display });
     if (resolvedBranches.length === 1) {
-      firstDisplay = effectiveDisplay;
+      firstDisplay = display;
       firstChildLayout = childLayoutOf(
         target,
-        effectiveDisplay,
+        display,
+        responsiveVariants.includes('flex'),
         flexDirection ?? (typeof defaults.flexDirection === 'string' ? defaults.flexDirection : undefined),
         alignItems,
       );
@@ -430,6 +549,95 @@ export function analyzeElementStyles(
     uniformDefaults: allSame ? firstDefaults : null,
     childLayout: firstChildLayout,
   };
+}
+
+export function isInlineChildElement(child: any, css: CssContext): boolean {
+  const childTag = child.openingElement?.name?.name;
+  if (typeof childTag !== 'string') return false;
+  const childAttrs = new Map<string, any>();
+  for (const a of child.openingElement.attributes ?? []) if (a.name) childAttrs.set(a.name.name, a);
+  if (childAttrs.has('popover')) return false;
+  const childInline = parseInlineStyle(childAttrs.get('style'));
+  const childClass = extractStaticClassBranches(childAttrs.get('class') ?? childAttrs.get('className'));
+  let childDisplay = childInline.display;
+  if (!childDisplay && childClass?.length === 1) {
+    for (const tok of childClass[0].tokens) {
+      const eff = resolveTailwindToken(tok, css.tailwindPrefix);
+      if (eff.display) childDisplay = eff.display;
+    }
+  }
+  return (
+    childDisplay === 'inline-flex' ||
+    childDisplay === 'inline-block' ||
+    childDisplay === 'inline' ||
+    (childTag === 'button' && (!childDisplay || childDisplay === 'inline-block' || childDisplay === 'inline-flex'))
+  );
+}
+
+/** Check whether an unconverted element still establishes a known flex or inline-block-flow layout for children. */
+export function layoutForUnconvertedParent(node: any, css: CssContext): ParentLayout {
+  const attrs = new Map<string, any>();
+  for (const a of node.openingElement?.attributes ?? []) if (a.name) attrs.set(a.name.name, a);
+  const inline = parseInlineStyle(attrs.get('style'));
+  if (inline.display === 'flex' || inline.display === 'inline-flex') return 'already-flex';
+  const cls = extractStaticClassBranches(attrs.get('class') ?? attrs.get('className'));
+  if (cls?.length === 1) {
+    for (const tok of cls[0].tokens) {
+      const eff = resolveTailwindToken(tok, css.tailwindPrefix);
+      if (eff.display === 'flex' || eff.display === 'inline-flex') return 'already-flex';
+    }
+  }
+  return hasMultipleInlineChildren(node, css) ? 'inline-block-flow' : 'unknown';
+}
+
+/** Check whether an unconverted block container has 2+ inline-flow direct children. */
+export function hasMultipleInlineChildren(node: any, css: CssContext): boolean {
+  const elements = (node.children ?? []).filter((c: any) => c.type === 'JSXElement');
+  let inlineChildren = 0;
+  for (const child of elements) {
+    if (isInlineChildElement(child, css)) inlineChildren++;
+  }
+  return inlineChildren >= 2;
+}
+
+function hasCollapsingMarginDescendant(node: any, css: CssContext): boolean {
+  for (const child of node.children ?? []) {
+    if (child.type !== 'JSXElement') continue;
+    const childTag = child.openingElement?.name?.name;
+    if (typeof childTag !== 'string') continue;
+    const isHeading = /^h[1-6]$/.test(childTag);
+    const isPara = childTag === 'p';
+    if ((isHeading && !css.preflight && !css.headingReset) || (isPara && !css.preflight && !css.paragraphReset)) {
+      return true;
+    }
+    if (['div', 'section', 'header', 'footer', 'main', 'nav', 'article', 'aside'].includes(childTag)) {
+      if (layoutForUnconvertedParent(child, css) !== 'already-flex' && hasCollapsingMarginDescendant(child, css)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Check whether converting a non-flex block container to a flex-column `<view>` would alter inline flow or margin collapsing. */
+export function blockToFlexColumnHazard(
+  node: any,
+  analysis: Extract<ElementStyleAnalysis, { uncertain: false }>,
+  css: CssContext,
+  hasWritableBlockRule: boolean,
+): string | null {
+  if (hasWritableBlockRule) return null;
+  if (analysis.display && analysis.display !== 'block') return null;
+  const elements = (node.children ?? []).filter((c: any) => c.type === 'JSXElement');
+  if (!elements.length) return null;
+
+  if (hasMultipleInlineChildren(node, css)) {
+    return 'lays out multiple inline children horizontally in block flow; wrap them in a flex-row View';
+  }
+  if (hasCollapsingMarginDescendant(node, css)) {
+    return 'contains heading or paragraph children whose vertical margins collapse in block flow but not in a flex View';
+  }
+  return null;
 }
 
 function formatStyleValue(value: string | number): string {

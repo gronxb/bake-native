@@ -147,12 +147,12 @@ Because `<view>` and `<pressable>` default to a column, it adds only missing dif
 | `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
 | `<input type="text">`, `textarea` | `<input>`, `<input multiline>` | `box-content` or `boxSizing: 'content-box'` without a reset (bare `<input>` stays untouched). |
 
-It resolves inline `style` objects, Tailwind utilities, `<style>` blocks and stylesheets first.
-With Tailwind Preflight or a base reset active, reset heading and button styles stay omitted.
-Tags with an explicit axis (such as `flex-col`) keep your declaration untouched.
+It resolves inline styles, Tailwind utilities, `<style>` blocks and stylesheets first.
+With Tailwind Preflight or a base reset, reset heading and button styles stay omitted.
+Tags with an explicit axis (`flex-col`) stay untouched.
 
-The command never guesses on dynamic classes, style spreads, dynamic layout styles or contextual flex rules.
-Those elements, along with links and submit buttons, stay unchanged in the `file:line` report.
+The command converts only when every matching rule is statically understood, never beating CSS with inline styles.
+Dynamic props, conditional or complex CSS (`@media`, `@supports`, `!important`, `@apply`), unknown Tailwind tokens, links and submit buttons stay reported.
 It also preserves generic lists (`<List<Item>>`), value imports and `.web.*` files.
 
 ## Build bundles [#options]

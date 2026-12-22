@@ -8,6 +8,9 @@ import {
   type ElementStyleAnalysis,
   type ParentLayout,
   analyzeElementStyles,
+  blockToFlexColumnHazard,
+  isInlineChildElement,
+  layoutForUnconvertedParent,
   parentLayoutForPrimitive,
   parseCssContext,
   planDefaultStyleEdits,
@@ -218,9 +221,12 @@ function migrateElements(file: string, source: string, css?: string, options?: M
   const rnViews = rnViewImports(program);
   const rnRewritten = new Set<string>();
   const sheet = new Appearance(css ? externalRules(css) : []);
-  const baseCssText = [options?.contextCss, css].filter(Boolean).join('\n');
   const makeCssContext = (localCss?: string): CssContext => {
-    const ctx = parseCssContext(baseCssText, localCss);
+    const ctx = parseCssContext(
+      options?.contextCss ? { css: options.contextCss, writable: false } : undefined,
+      css ? { css, writable: true } : undefined,
+      localCss ? { css: localCss, writable: true } : undefined,
+    );
     return options?.preflight ? { ...ctx, preflight: true } : ctx;
   };
   let currentCss = makeCssContext();
@@ -481,6 +487,17 @@ function migrateElements(file: string, source: string, css?: string, options?: M
         typeof literalType === 'string' ? literalType : undefined,
       );
       if (styleAnalysis.uncertain) return manual(styleAnalysis.reason);
+      if (primitive === 'view' && block) {
+        const hasWritableBlockRule = scope.rules.length > 0 || sheet.rules.length > 0;
+        const hazard = blockToFlexColumnHazard(node, styleAnalysis, currentCss, hasWritableBlockRule);
+        if (hazard) {
+          manual(hazard);
+          return {
+            inText: hazard.includes('inline children') ? null : false,
+            childLayout: 'unknown',
+          };
+        }
+      }
     }
 
     if (labels.has(node)) extra += ' accessibilityLabel="' + labels.get(node) + '"';
@@ -565,6 +582,11 @@ function migrateElements(file: string, source: string, css?: string, options?: M
       const isRnView = rnViews.names.has(name);
       let text: boolean | null = false;
       let childLayout: ParentLayout = 'unknown';
+      const beforeEditCount = edits.length;
+      const beforePendingCount = pendingDefaults.length;
+      const beforeConverted = converted;
+      const beforeFlagCount = flags.length;
+      let nonFlexBlockConverted = false;
       if (inText === null || (name === 'Svg' && !tag)) {
         if (tag) retained.add(name);
         if (isRnView) rnViews.retained.add(name);
@@ -611,9 +633,46 @@ function migrateElements(file: string, source: string, css?: string, options?: M
         const res = rewrite(node, inText, parentLayout);
         text = res.inText;
         childLayout = res.childLayout;
+        if (landmarks.has(name)) {
+          if (converted > beforeConverted && childLayout === 'stretch-column') {
+            const lastPending = pendingDefaults[pendingDefaults.length - 1];
+            if (
+              lastPending?.node === node &&
+              (!lastPending.analysis.display || lastPending.analysis.display === 'block')
+            ) {
+              nonFlexBlockConverted = true;
+            }
+          } else if (converted === beforeConverted) {
+            childLayout = layoutForUnconvertedParent(node, currentCss);
+          }
+        }
       }
       visit(opening.attributes, false, svg, parentLayout);
+      const childStartEdits = edits.length;
+      const childStartPending = pendingDefaults.length;
+      const childStartConverted = converted;
       if (!pickers.has(node)) visit(node.children, text, svg || tag === 'svg' || name === 'svg', childLayout);
+      // If a non-flex block container converted to a stretching column <view> but a direct inline child
+      // stayed unconverted (flagged), revert the container so the <view> does not stretch that child.
+      if (nonFlexBlockConverted && flags.length > beforeFlagCount) {
+        const hasUnconvertedDirectInline = node.children.some((c: any) => {
+          if (c.type !== 'JSXElement' || !isInlineChildElement(c, currentCss)) return false;
+          const wasConverted = edits
+            .slice(childStartEdits)
+            .some((e) => e.start === c.openingElement.name.start && e.end === c.openingElement.name.end);
+          return !wasConverted;
+        });
+        if (hasUnconvertedDirectInline) {
+          edits.splice(beforeEditCount, childStartEdits - beforeEditCount);
+          pendingDefaults.splice(beforePendingCount, childStartPending - beforePendingCount);
+          converted = beforeConverted + (converted - childStartConverted);
+          const entry = SUPPORT.elements.unsupported[name];
+          flag(
+            node.start,
+            '<' + name + '> contains an unconverted child that a flex-column View would stretch. Use ' + entry.instead,
+          );
+        }
+      }
       return;
     }
     for (const child of Object.values(node)) visit(child, inText, svg, parentLayout);

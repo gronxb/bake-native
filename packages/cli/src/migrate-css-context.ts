@@ -1,15 +1,39 @@
+import { vitePostcss } from '@bake-native/bundler-vite';
+import { selectorParser } from '@bake-native/compiler';
 import { flexUtility } from './migrate-defaults.ts';
 
-export interface CssRuleInfo {
-  selectors: string[];
+export interface SimpleCssRule {
+  selectorType: 'universal' | 'tag' | 'class';
+  value: string;
   declarations: Map<string, string>;
+  fromWritable: boolean;
+}
+
+export interface UncertainCssRule {
+  tags: Set<string>;
+  classes: Set<string>;
+  attrs: Set<string>;
+  ids: Set<string>;
+  universal: boolean;
+  props: Set<string>;
+  hasApply: boolean;
+  isConditional: boolean;
+  isSimpleMediaClass: boolean;
+  mediaClassName?: string;
+  mediaDisplay?: string;
+  isWritableAppearancePReset: boolean;
+  reason: string;
 }
 
 export interface CssContext {
+  parseError?: string;
   preflight: boolean;
   hasTailwind: boolean;
-  rules: CssRuleInfo[];
-  uncertainFlexClasses: Set<string>;
+  tailwindPrefix?: string;
+  hasAnyRules: boolean;
+  rules: SimpleCssRule[];
+  uncertainRules: UncertainCssRule[];
+  knownClasses: Set<string>;
   buttonChromeReset: boolean;
   headingReset: boolean;
   paragraphReset: boolean;
@@ -17,15 +41,63 @@ export interface CssContext {
 
 export interface TailwindTokenEffect {
   display?: string;
-  responsiveDisplay?: string;
+  responsiveFlexVariant?: 'flex' | 'direction';
   authored: string[];
   alignItems?: string;
   isTailwind: boolean;
+  uncertainReason?: string;
 }
 
-const PREFLIGHT_IMPORT = /@import\s+(?:url\(\s*)?['"]tailwindcss(?:\/preflight(?:\.css)?)?['"]|@tailwind\s+base\b/;
-const TAILWIND_MARKER =
-  /@import\s+(?:url\(\s*)?['"]tailwindcss\b|@tailwind\b|--tw-border-style\s*:|\.flex\s*\{\s*display\s*:\s*flex\b/;
+export const LAYOUT_RELEVANT_KEYS = new Set([
+  'display',
+  'flex',
+  'flexDirection',
+  'flexFlow',
+  'flexShrink',
+  'alignItems',
+  'justifyContent',
+  'alignContent',
+  'alignSelf',
+  'width',
+  'minWidth',
+  'minHeight',
+  'position',
+  'boxSizing',
+]);
+
+export const ALL_RELEVANT_KEYS = new Set([
+  ...LAYOUT_RELEVANT_KEYS,
+  'textAlign',
+  'font',
+  'fontSize',
+  'fontWeight',
+  'padding',
+  'paddingVertical',
+  'paddingHorizontal',
+  'paddingBlock',
+  'paddingInline',
+  'paddingTop',
+  'paddingBottom',
+  'paddingLeft',
+  'paddingRight',
+  'margin',
+  'marginVertical',
+  'marginHorizontal',
+  'marginBlock',
+  'marginInline',
+  'marginTop',
+  'marginBottom',
+  'marginLeft',
+  'marginRight',
+  'border',
+  'borderWidth',
+  'borderColor',
+  'borderRadius',
+  'background',
+  'backgroundColor',
+  'appearance',
+  'webkitAppearance',
+]);
 
 const NON_COLOR_BG =
   /^bg-(?:clip-|origin-|repeat|no-repeat|cover|contain|auto|center|top|bottom|left|right|fixed|local|scroll|blend-)/;
@@ -45,8 +117,23 @@ const DISPLAY_TOKENS = new Map<string, string>([
   ['flow-root', 'flow-root'],
 ]);
 const COMMON_TAILWIND =
-  /^(?:gap-|h-|max-w-|max-h-|overflow-|truncate|whitespace-|select-|transition|outline-|shadow|opacity-|z-|inset-|top-|bottom-|left-|right-|col-span-|grid-cols-|leading-|tracking-|cursor-|pointer-events-|text-|font-|space-|divide-|ring|aspect-|object-|grow|basis-|order-)/;
-const RESPONSIVE_PREFIX = /^(?:sm|md|lg|xl|2xl):/;
+  /^(?:gap-|h-|max-w-|max-h-|overflow-|truncate|whitespace-|select-|transition|outline-|shadow|opacity-|z-|inset-|top-|bottom-|left-|right-|col-span-|grid-cols-|leading-|tracking-|cursor-|pointer-events-|text-|font-|space-|divide-|ring|aspect-|object-|grow|basis-|order-|flex-wrap|flex-nowrap|flex-wrap-reverse|relative|static|fixed|absolute|sticky)/;
+const RESPONSIVE_VARIANTS = new Set(['sm', 'md', 'lg', 'xl', '2xl']);
+const SAFE_STATE_VARIANTS = new Set([
+  'hover',
+  'focus',
+  'focus-visible',
+  'focus-within',
+  'active',
+  'disabled',
+  'dark',
+  'checked',
+  'open',
+  'placeholder',
+  'first',
+  'last',
+]);
+const SKIPPED_ATRULES = new Set(['keyframes', '-webkit-keyframes', 'font-face', 'property', 'theme']);
 
 const TOKEN_RULES: readonly [RegExp, string[]][] = [
   [/^flex-(?:1|auto|initial|none|\[.+\])$/, ['flex']],
@@ -91,135 +178,363 @@ export function camelCaseProperty(property: string): string {
     : trimmed;
 }
 
-function splitTopLevel(input: string, separator: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let quote = '';
-  let start = 0;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
-    if (quote) {
-      if (ch === '\\') i++;
-      else if (ch === quote) quote = '';
-      continue;
-    }
-    if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '(' || ch === '[') depth++;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
-    else if (ch === separator && depth === 0) {
-      parts.push(input.slice(start, i));
-      start = i + 1;
-    }
-  }
-  parts.push(input.slice(start));
-  return parts;
-}
-
-function parseDeclarations(block: string): Map<string, string> {
-  const decls = new Map<string, string>();
-  for (const raw of splitTopLevel(block, ';')) {
-    const colon = raw.indexOf(':');
-    if (colon === -1) continue;
-    const key = raw.slice(0, colon).trim();
-    if (!key || key.startsWith('--')) continue;
-    const value = raw
-      .slice(colon + 1)
-      .replace(/!important\s*$/i, '')
-      .trim();
-    if (value) decls.set(camelCaseProperty(key), value);
-  }
-  return decls;
-}
-
-function extractCssRules(css: string, rules: CssRuleInfo[]) {
-  let i = 0;
-  const len = css.length;
-  while (i < len) {
-    while (i < len && /\s/.test(css[i])) i++;
-    if (i >= len) break;
-    const start = i;
-    let quote = '';
-    while (i < len) {
-      const ch = css[i];
-      if (quote) {
-        if (ch === '\\') i++;
-        else if (ch === quote) quote = '';
-      } else if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === '{' || ch === ';') break;
-      i++;
-    }
-    if (i >= len) break;
-    const header = css.slice(start, i).trim();
-    if (css[i] === ';') {
-      i++;
-      continue;
-    }
-    const bodyStart = i + 1;
-    let depth = 1;
-    i++;
-    quote = '';
-    while (i < len && depth > 0) {
-      const ch = css[i];
-      if (quote) {
-        if (ch === '\\') i++;
-        else if (ch === quote) quote = '';
-      } else if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === '{') depth++;
-      else if (ch === '}') depth--;
-      i++;
-    }
-    const body = css.slice(bodyStart, i - 1);
-    if (header.startsWith('@')) {
-      if (/^@layer\b/i.test(header)) extractCssRules(body, rules);
-      continue;
-    }
-    if (!header) continue;
-    const selectors = splitTopLevel(header, ',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const declarations = parseDeclarations(body);
-    if (selectors.length && declarations.size) rules.push({ selectors, declarations });
-  }
-}
-
 function isZeroValue(value: string | undefined): boolean {
   return !!value && /^(?:0(?:px|rem|em|%)?(?:\s+0(?:px|rem|em|%)?)*|0\s+solid(?:\s+.*)?|none)$/i.test(value.trim());
 }
 
-function mergeMatchingDeclarations(rules: CssRuleInfo[], matcher: (selector: string) => boolean): Map<string, string> {
+function mergeSimpleDeclarations(
+  rules: SimpleCssRule[],
+  type: SimpleCssRule['selectorType'],
+  value: string,
+): Map<string, string> {
   const merged = new Map<string, string>();
   for (const rule of rules) {
-    if (rule.selectors.some(matcher)) {
+    if (rule.selectorType === type && rule.value === value) {
       for (const [k, v] of rule.declarations) merged.set(k, v);
     }
   }
   return merged;
 }
 
-/** Parse CSS stylesheets into reset flags, unconditional rules, and contextual flex classes. */
-export function parseCssContext(...sheets: (string | undefined)[]): CssContext {
-  const combined = sheets.filter(Boolean).join('\n');
-  if (!combined.trim()) {
+function isPseudoElement(node: any): boolean {
+  return (
+    node.type === 'pseudo' &&
+    (node.value.startsWith('::') ||
+      [':before', ':after', ':first-line', ':first-letter'].includes(node.value.toLowerCase()))
+  );
+}
+
+function analyzeSelector(selectorNode: any): {
+  skipPseudoElement: boolean;
+  simple?: { selectorType: SimpleCssRule['selectorType']; value: string };
+  tags: Set<string>;
+  classes: Set<string>;
+  attrs: Set<string>;
+  ids: Set<string>;
+  universal: boolean;
+} {
+  const nodes: any[] = selectorNode.nodes.filter((n: any) => n.type !== 'comment');
+  if (!nodes.length) {
     return {
-      preflight: false,
-      hasTailwind: false,
-      rules: [],
-      uncertainFlexClasses: new Set(),
-      buttonChromeReset: false,
-      headingReset: false,
-      paragraphReset: false,
+      skipPseudoElement: true,
+      tags: new Set(),
+      classes: new Set(),
+      attrs: new Set(),
+      ids: new Set(),
+      universal: false,
     };
   }
-  const stripped = combined.replace(/\/\*[\s\S]*?\*\//g, ' ');
-  const rules: CssRuleInfo[] = [];
-  extractCssRules(stripped, rules);
+  // A selector targeting a pseudo-element (e.g. `.item::before`, `::after`) styles the pseudo-element, not the box itself.
+  if (isPseudoElement(nodes[nodes.length - 1])) {
+    return {
+      skipPseudoElement: true,
+      tags: new Set(),
+      classes: new Set(),
+      attrs: new Set(),
+      ids: new Set(),
+      universal: false,
+    };
+  }
 
-  const universal = mergeMatchingDeclarations(rules, (s) => s === '*');
-  const button = new Map([...universal, ...mergeMatchingDeclarations(rules, (s) => s === 'button')]);
-  const paragraph = new Map([...universal, ...mergeMatchingDeclarations(rules, (s) => s === 'p')]);
+  let simple: { selectorType: SimpleCssRule['selectorType']; value: string } | undefined;
+  if (nodes.length === 1) {
+    const only = nodes[0];
+    if (only.type === 'universal') simple = { selectorType: 'universal', value: '*' };
+    else if (only.type === 'tag') simple = { selectorType: 'tag', value: only.value.toLowerCase() };
+    else if (only.type === 'class') simple = { selectorType: 'class', value: only.value };
+  }
+
+  // Extract the rightmost compound selector (subject) for matching complex/conditional rules.
+  let lastCombinator = -1;
+  for (let i = 0; i < nodes.length; i++) {
+    if (nodes[i].type === 'combinator') lastCombinator = i;
+  }
+  const subjectNodes = nodes.slice(lastCombinator + 1);
+  const tags = new Set<string>();
+  const classes = new Set<string>();
+  const attrs = new Set<string>();
+  const ids = new Set<string>();
+  let universal = false;
+
+  function collectSubject(part: any) {
+    if (!part) return;
+    if (part.type === 'tag') tags.add(part.value.toLowerCase());
+    else if (part.type === 'class') classes.add(part.value);
+    else if (part.type === 'attribute') attrs.add(part.attribute.toLowerCase());
+    else if (part.type === 'id') ids.add(part.value);
+    else if (part.type === 'pseudo' && Array.isArray(part.nodes)) {
+      if (part.value === ':not') return;
+      for (const inner of part.nodes) {
+        if (!inner.nodes) continue;
+        let innerComb = -1;
+        for (let i = 0; i < inner.nodes.length; i++) {
+          if (inner.nodes[i].type === 'combinator') innerComb = i;
+        }
+        for (const child of inner.nodes.slice(innerComb + 1)) collectSubject(child);
+      }
+    }
+  }
+  for (const part of subjectNodes) collectSubject(part);
+  if (!tags.size && !classes.size && !attrs.size && !ids.size) universal = true;
+
+  return { skipPseudoElement: false, simple, tags, classes, attrs, ids, universal };
+}
+
+function collectAncestorConstraints(
+  rule: any,
+  tags: Set<string>,
+  classes: Set<string>,
+  attrs: Set<string>,
+  ids: Set<string>,
+) {
+  let parent = rule.parent;
+  while (parent && parent.type === 'rule') {
+    try {
+      selectorParser((root) => {
+        root.each((sel) => {
+          const info = analyzeSelector(sel);
+          for (const t of info.tags) tags.add(t);
+          for (const c of info.classes) classes.add(c);
+          for (const a of info.attrs) attrs.add(a);
+          for (const id of info.ids) ids.add(id);
+        });
+      }).processSync(parent.selector);
+    } catch {
+      // Unparseable parent selector keeps conservative universal match.
+    }
+    parent = parent.parent;
+  }
+}
+
+function parseRuleSelectors(selector: string): any[] | null {
+  try {
+    let nodes: any[] = [];
+    selectorParser((selRoot) => {
+      nodes = [...selRoot.nodes];
+    }).processSync(selector);
+    return nodes;
+  } catch {
+    return null;
+  }
+}
+
+export interface CssSheetInput {
+  css: string;
+  writable?: boolean;
+}
+
+/** Parse CSS stylesheets with PostCSS + postcss-selector-parser into simple rules and uncertain rules. */
+export function parseCssContext(...sheets: (string | CssSheetInput | undefined)[]): CssContext {
+  const inputs: CssSheetInput[] = sheets
+    .filter((s): s is string | CssSheetInput => !!s)
+    .map((s) => (typeof s === 'string' ? { css: s, writable: false } : s))
+    .filter((s) => s.css.trim().length > 0);
+
+  const empty: CssContext = {
+    preflight: false,
+    hasTailwind: false,
+    hasAnyRules: false,
+    rules: [],
+    uncertainRules: [],
+    knownClasses: new Set(),
+    buttonChromeReset: false,
+    headingReset: false,
+    paragraphReset: false,
+  };
+  if (!inputs.length) return empty;
+
+  const postcss = vitePostcss();
+  const rules: SimpleCssRule[] = [];
+  const uncertainRules: UncertainCssRule[] = [];
+  const knownClasses = new Set<string>();
+  let hasPreflightImport = false;
+  let hasTailwind = false;
+  let tailwindPrefix: string | undefined;
+  let hasAnyRules = false;
+
+  for (const { css, writable = false } of inputs) {
+    let root: any;
+    try {
+      root = postcss.parse(css);
+    } catch (err: any) {
+      return { ...empty, parseError: err?.message ?? 'CSS syntax error' };
+    }
+
+    root.walkAtRules((atRule: any) => {
+      const name = atRule.name.toLowerCase();
+      if (name === 'import') {
+        const params = atRule.params ?? '';
+        if (/['"]tailwindcss(?:\/preflight(?:\.css)?)?['"]/.test(params)) {
+          hasPreflightImport = true;
+          hasTailwind = true;
+        } else if (/['"]tailwindcss\b/.test(params)) {
+          hasTailwind = true;
+        }
+        const prefixMatch = /\bprefix\(\s*([A-Za-z_-][\w-]*)\s*\)/.exec(params);
+        if (prefixMatch) tailwindPrefix = prefixMatch[1];
+      } else if (name === 'tailwind') {
+        hasTailwind = true;
+        if (/^\s*base\b/.test(atRule.params ?? '')) hasPreflightImport = true;
+      }
+    });
+
+    root.walkRules((rule: any) => {
+      let isNested = false;
+      let conditionalAtRule: string | null = null;
+      let skipped = false;
+      let parent = rule.parent;
+      while (parent && parent.type !== 'root') {
+        if (parent.type === 'rule') isNested = true;
+        else if (parent.type === 'atrule') {
+          const atName = parent.name.toLowerCase();
+          if (SKIPPED_ATRULES.has(atName)) {
+            skipped = true;
+            break;
+          }
+          if (atName !== 'layer') conditionalAtRule = '@' + atName;
+        }
+        parent = parent.parent;
+      }
+      if (skipped) return;
+
+      const declarations = new Map<string, string>();
+      const importantRelevant = new Set<string>();
+      const relevantProps = new Set<string>();
+      let hasApply = false;
+
+      for (const child of rule.nodes ?? []) {
+        if (child.type === 'atrule' && child.name.toLowerCase() === 'apply') {
+          hasApply = true;
+        } else if (child.type === 'decl') {
+          if (child.prop.startsWith('--')) {
+            if (child.prop === '--tw-border-style') hasTailwind = true;
+            continue;
+          }
+          const key = camelCaseProperty(child.prop);
+          const value = child.value.trim();
+          if (!value) continue;
+          declarations.set(key, value);
+          if (ALL_RELEVANT_KEYS.has(key)) {
+            relevantProps.add(key);
+            if (child.important) importantRelevant.add(key);
+          }
+        }
+      }
+
+      if (!hasApply && !declarations.size) return;
+      hasAnyRules = true;
+
+      const parsedSelectors = parseRuleSelectors(rule.selector);
+
+      if (!parsedSelectors) {
+        if (hasApply || relevantProps.size) {
+          uncertainRules.push({
+            tags: new Set(),
+            classes: new Set(),
+            attrs: new Set(),
+            ids: new Set(),
+            universal: true,
+            props: relevantProps,
+            hasApply,
+            isConditional: !!conditionalAtRule,
+            isSimpleMediaClass: false,
+            isWritableAppearancePReset: false,
+            reason: 'unparseable CSS selector "' + rule.selector + '"',
+          });
+        }
+        return;
+      }
+
+      for (const selNode of parsedSelectors) {
+        const info = analyzeSelector(selNode);
+        if (info.skipPseudoElement) continue;
+        if (info.simple?.selectorType === 'class') knownClasses.add(info.simple.value);
+        for (const cls of info.classes) knownClasses.add(cls);
+
+        const isFullyUnderstood =
+          !isNested && !conditionalAtRule && !hasApply && !importantRelevant.size && !!info.simple;
+
+        if (isFullyUnderstood && info.simple) {
+          rules.push({
+            selectorType: info.simple.selectorType,
+            value: info.simple.value,
+            declarations,
+            fromWritable: writable,
+          });
+          if (
+            info.simple.selectorType === 'class' &&
+            info.simple.value === 'flex' &&
+            declarations.get('display') === 'flex'
+          ) {
+            hasTailwind = true;
+          }
+          continue;
+        }
+
+        if (!hasApply && !relevantProps.size) continue;
+
+        const tags = new Set(info.tags);
+        const classes = new Set(info.classes);
+        const attrs = new Set(info.attrs);
+        const ids = new Set(info.ids);
+        let universal = info.universal;
+        if (isNested && selNode.toString().includes('&')) {
+          collectAncestorConstraints(rule, tags, classes, attrs, ids);
+          if (tags.size || classes.size || attrs.size || ids.size) universal = false;
+        }
+
+        const reason = hasApply
+          ? '@apply directive in "' + rule.selector + '"'
+          : importantRelevant.size
+            ? '!important declaration in "' + rule.selector + '"'
+            : isNested
+              ? 'nested CSS rule "' + rule.selector + '"'
+              : conditionalAtRule
+                ? conditionalAtRule + ' rule "' + rule.selector + '"'
+                : 'complex CSS selector "' + selNode.toString().trim() + '"';
+
+        const isSimpleMediaClass =
+          !isNested &&
+          !hasApply &&
+          !importantRelevant.size &&
+          conditionalAtRule === '@media' &&
+          info.simple?.selectorType === 'class';
+
+        const selText = selNode.toString().trim();
+        const isWritableAppearancePReset =
+          writable &&
+          !isNested &&
+          !conditionalAtRule &&
+          !hasApply &&
+          !importantRelevant.size &&
+          /^\.[A-Za-z_-][\w-]*\s+p$/.test(selText) &&
+          [...relevantProps].every((p) => p.startsWith('margin'));
+
+        uncertainRules.push({
+          tags,
+          classes,
+          attrs,
+          ids,
+          universal,
+          props: relevantProps,
+          hasApply,
+          isConditional: !!conditionalAtRule,
+          isSimpleMediaClass,
+          mediaClassName: isSimpleMediaClass ? info.simple!.value : undefined,
+          mediaDisplay: isSimpleMediaClass ? declarations.get('display') : undefined,
+          isWritableAppearancePReset,
+          reason,
+        });
+      }
+    });
+  }
+
+  const universal = mergeSimpleDeclarations(rules, 'universal', '*');
+  const button = new Map([...universal, ...mergeSimpleDeclarations(rules, 'tag', 'button')]);
+  const paragraph = new Map([...universal, ...mergeSimpleDeclarations(rules, 'tag', 'p')]);
 
   const headingReset = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].every((tag) => {
-    const decls = new Map([...universal, ...mergeMatchingDeclarations(rules, (s) => s === tag)]);
+    const decls = new Map([...universal, ...mergeSimpleDeclarations(rules, 'tag', tag)]);
     const fontReset =
       decls.get('font') === 'inherit' || (decls.get('fontSize') === 'inherit' && decls.get('fontWeight') === 'inherit');
     const marginReset =
@@ -246,52 +561,48 @@ export function parseCssContext(...sheets: (string | undefined)[]): CssContext {
     isZeroValue(universal.get('padding')) &&
     (isZeroValue(universal.get('border')) || isZeroValue(universal.get('borderWidth')));
 
-  const preflight = PREFLIGHT_IMPORT.test(stripped) || (universalBoxReset && headingReset && buttonChromeReset);
-  const hasTailwind = preflight || TAILWIND_MARKER.test(stripped);
-
-  const directClasses = new Set<string>();
-  const contextualFlex = new Set<string>();
-  for (const rule of rules) {
-    const display = rule.declarations.get('display');
-    for (const sel of rule.selectors) {
-      if (/^\.[A-Za-z_-][\w-]*$/.test(sel)) {
-        if (display) directClasses.add(sel.slice(1));
-      } else if (display === 'flex' || display === 'inline-flex') {
-        const tail = sel.match(/\.([A-Za-z_-][\w-]*)$/)?.[1];
-        if (tail && !sel.includes(':')) contextualFlex.add(tail);
-      }
-    }
-  }
-  const uncertainFlexClasses = new Set([...contextualFlex].filter((cls) => !directClasses.has(cls)));
+  const preflight = hasPreflightImport || (universalBoxReset && headingReset && buttonChromeReset);
 
   return {
     preflight,
-    hasTailwind,
+    hasTailwind: preflight || hasTailwind,
+    tailwindPrefix,
+    hasAnyRules,
     rules,
-    uncertainFlexClasses,
+    uncertainRules,
+    knownClasses,
     buttonChromeReset,
     headingReset,
     paragraphReset,
   };
 }
 
-/** Resolve one Tailwind utility token into display/authored CSS properties. */
-export function resolveTailwindToken(raw: string): TailwindTokenEffect {
-  const token = raw.replace(/!$/, '');
-  if (!token) return { authored: [], isTailwind: false };
-
-  if (token.includes(':')) {
-    if (RESPONSIVE_PREFIX.test(token)) {
-      const suffix = token.replace(RESPONSIVE_PREFIX, '');
-      if (!suffix.includes(':')) {
-        const flex = flexUtility(suffix);
-        if (flex?.display) return { responsiveDisplay: flex.display, authored: [], isTailwind: true };
-      }
+function splitVariants(token: string): { variants: string[]; base: string } {
+  const variants: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < token.length; i++) {
+    const ch = token[i];
+    if (ch === '[') depth++;
+    else if (ch === ']') depth = Math.max(0, depth - 1);
+    else if (ch === ':' && depth === 0) {
+      variants.push(token.slice(start, i));
+      start = i + 1;
     }
-    return { authored: [], isTailwind: true };
   }
+  return { variants, base: token.slice(start) };
+}
 
-  const flex = flexUtility(token);
+function resolveBaseTailwindToken(base: string): TailwindTokenEffect {
+  if (/^\[.*:.*\]$/.test(base)) {
+    return {
+      authored: [],
+      isTailwind: true,
+      uncertainReason:
+        'has arbitrary CSS property class "' + base + '" whose layout defaults cannot be determined statically',
+    };
+  }
+  const flex = flexUtility(base);
   if (flex) {
     return {
       display: flex.display,
@@ -299,28 +610,93 @@ export function resolveTailwindToken(raw: string): TailwindTokenEffect {
       isTailwind: true,
     };
   }
-
-  if (DISPLAY_TOKENS.has(token)) {
-    return { display: DISPLAY_TOKENS.get(token), authored: [], isTailwind: true };
+  if (DISPLAY_TOKENS.has(base)) {
+    return { display: DISPLAY_TOKENS.get(base), authored: [], isTailwind: true };
   }
-
-  if (/^items-(start|end|center|baseline|stretch)$/.test(token)) {
-    return { authored: ['alignItems'], alignItems: token.slice(6), isTailwind: true };
+  if (/^items-(start|end|center|baseline|stretch)$/.test(base)) {
+    return { authored: ['alignItems'], alignItems: base.slice(6), isTailwind: true };
   }
-
   for (const [pattern, authored] of TOKEN_RULES) {
-    if (pattern.test(token)) return { authored, isTailwind: true };
+    if (pattern.test(base)) return { authored, isTailwind: true };
   }
-
-  if (token.startsWith('border-') && !NON_COLOR_BORDER.test(token)) {
+  if (base.startsWith('border-') && !NON_COLOR_BORDER.test(base)) {
     return { authored: ['borderColor'], isTailwind: true };
   }
-  if (token.startsWith('bg-') && !NON_COLOR_BG.test(token)) {
+  if (base.startsWith('bg-') && !NON_COLOR_BG.test(base)) {
     return { authored: ['backgroundColor'], isTailwind: true };
   }
-  if (COMMON_TAILWIND.test(token)) {
+  if (COMMON_TAILWIND.test(base)) {
+    return { authored: [], isTailwind: true };
+  }
+  return { authored: [], isTailwind: false };
+}
+
+/** Resolve one Tailwind utility token strictly: reject arbitrary/prefixed/unknown/conditional-flex tokens. */
+export function resolveTailwindToken(raw: string, tailwindPrefix?: string): TailwindTokenEffect {
+  const token = raw.replace(/!$/, '');
+  if (!token) return { authored: [], isTailwind: false };
+
+  const { variants, base } = splitVariants(token);
+  if (!variants.length) return resolveBaseTailwindToken(base);
+
+  if (tailwindPrefix && variants[0] === tailwindPrefix) {
+    return {
+      authored: [],
+      isTailwind: true,
+      uncertainReason:
+        'has prefixed Tailwind class "' + raw + '" whose layout defaults cannot be determined statically',
+    };
+  }
+
+  const baseEff = resolveBaseTailwindToken(base);
+  if (baseEff.uncertainReason) {
+    return {
+      ...baseEff,
+      uncertainReason: 'has class "' + raw + '" whose layout defaults cannot be determined statically',
+    };
+  }
+
+  const isResponsiveOnly = variants.every((v) => RESPONSIVE_VARIANTS.has(v));
+  const isSafeState = variants.every((v) => RESPONSIVE_VARIANTS.has(v) || SAFE_STATE_VARIANTS.has(v));
+
+  // Any variant setting `inline-flex` or non-responsive `flex` (e.g. `group-hover:flex`, `tw:flex`) is uncertain.
+  if (baseEff.display === 'inline-flex') {
+    return {
+      authored: [],
+      isTailwind: true,
+      uncertainReason: 'has conditional inline-flex class "' + raw + '" whose defaults cannot be determined statically',
+    };
+  }
+  if (baseEff.display === 'flex') {
+    if (isResponsiveOnly) {
+      return { responsiveFlexVariant: 'flex', authored: [], isTailwind: true };
+    }
+    return {
+      authored: [],
+      isTailwind: true,
+      uncertainReason: 'has conditional flex class "' + raw + '" whose defaults cannot be determined statically',
+    };
+  }
+  if (baseEff.authored.includes('flexDirection')) {
+    if (isResponsiveOnly) {
+      return { responsiveFlexVariant: 'direction', authored: [], isTailwind: true };
+    }
+    return {
+      authored: [],
+      isTailwind: true,
+      uncertainReason:
+        'has conditional flex-direction class "' + raw + '" whose defaults cannot be determined statically',
+    };
+  }
+
+  // Known non-flex utility under a standard responsive/state variant (e.g. `hover:text-foreground`, `sm:max-w-3xl`, `lg:hidden`).
+  if (baseEff.isTailwind && isSafeState) {
     return { authored: [], isTailwind: true };
   }
 
-  return { authored: [], isTailwind: false };
+  return {
+    authored: [],
+    isTailwind: true,
+    uncertainReason: 'has variant class "' + raw + '" whose layout defaults cannot be determined statically',
+  };
 }

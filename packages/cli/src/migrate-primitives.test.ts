@@ -366,3 +366,114 @@ test('pre-#235 shadcn search box and breadcrumb keep horizontal rows and skip dy
     "class={item.last ? 'text-center items-center justify-center border border-transparent font-normal' : 'text-center items-center justify-center border border-transparent'}",
   );
 });
+
+test.each([
+  [
+    '@media flex display',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '@media (min-width: 600px) { .row { display: flex; } }',
+    '<div className="row">',
+  ],
+  [
+    '@media flex-direction override on .row',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '.row { display: flex; } @media (max-width: 600px) { .row { flex-direction: column; } }',
+    '<div className="row">',
+  ],
+  [
+    '@supports flex display',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '@supports (display: flex) { .row { display: flex; } }',
+    '<div className="row">',
+  ],
+  [
+    ':is(.row) complex pseudo selector',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    ':is(.row) { display: flex; }',
+    '<div className="row">',
+  ],
+  [
+    '[data-row] attribute selector',
+    '<div data-row><p>A</p><p>B</p></div>',
+    '[data-row] { display: flex; }',
+    '<div data-row>',
+  ],
+  [
+    '.wrap > div combinator selector',
+    '<div className="wrap"><div><p>A</p><p>B</p></div></div>',
+    '.wrap > div { display: flex; }',
+    '<div><text',
+  ],
+  [
+    'nested CSS rule .x { .y { display: flex } }',
+    '<div className="x"><div className="y"><p>A</p><p>B</p></div></div>',
+    '.x { .y { display: flex; } }',
+    '<div className="y">',
+  ],
+  [
+    '!important display override',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '.row { display: flex !important; } .row { display: block; }',
+    '<div className="row">',
+  ],
+  [
+    '@apply flex directive in class rule',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '.row { @apply flex; }',
+    '<div className="row">',
+  ],
+  [
+    'Tailwind arbitrary property [display:flex]',
+    '<div className="[display:flex]"><p>A</p><p>B</p></div>',
+    '@import "tailwindcss";',
+    '<div className="[display:flex]">',
+  ],
+  [
+    'Tailwind variant group-hover:flex',
+    '<div className="group-hover:flex"><p>A</p><p>B</p></div>',
+    '@import "tailwindcss";',
+    '<div className="group-hover:flex">',
+  ],
+  [
+    'Tailwind prefix(tw) tw:flex',
+    '<div className="tw:flex"><p>A</p><p>B</p></div>',
+    '@import "tailwindcss" prefix(tw);',
+    '<div className="tw:flex">',
+  ],
+  [
+    'read-only CSS class .row { display: flex } never emits inline flexDirection',
+    '<div className="row"><p>A</p><p>B</p></div>',
+    '.row { display: flex; }',
+    '<div className="row">',
+  ],
+])('reports and leaves unchanged for %s', (_label, source, contextCss, mustKeep) => {
+  const result = migratePrimitives('Case.tsx', source, undefined, { contextCss });
+  expect(result.flags.length, 'must report uncertain element').toBeGreaterThan(0);
+  expect(result.code).toContain(mustKeep);
+  expect(result.code).not.toContain("flexDirection: 'row'");
+});
+
+test('preserves full-width children in already-flex columns and reports block-flow inline/margin hazards', () => {
+  const tw = { contextCss: '@import "tailwindcss";' };
+  // Inside an already-flex column, <button> already stretched; do not add self-start.
+  const flexColBtn =
+    '<div className="flex flex-col gap-2"><button type="button" className="px-3 py-1" onClick={go}>Save</button></div>';
+  const flexColRes = migratePrimitives('Col.tsx', flexColBtn, undefined, tw);
+  expect(flexColRes.flags).toEqual([]);
+  expect(flexColRes.code).not.toContain('self-start');
+  expect(flexColRes.code).not.toContain('w-fit');
+
+  // Multiple inline siblings in a non-flex block container would stack vertically in <view>: report & keep intact.
+  const inlinePair =
+    '<div><button type="button" onClick={go}>A</button><button type="button" onClick={go}>B</button></div>';
+  const inlineRes = migratePrimitives('Inline.tsx', inlinePair, undefined, tw);
+  expect(inlineRes.converted).toBe(0);
+  expect(inlineRes.flags.length).toBeGreaterThan(0);
+  expect(inlineRes.code).toBe(inlinePair);
+
+  // Heading/paragraph siblings in a non-flex block container without margin reset would stop collapsing margins: report parent.
+  const headings = '<div><h2>A</h2><h2>B</h2></div>';
+  const headingsRes = migratePrimitives('Headings.tsx', headings);
+  expect(headingsRes.flags.length).toBeGreaterThan(0);
+  expect(headingsRes.code).toContain('<div>');
+});
