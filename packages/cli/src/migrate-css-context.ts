@@ -1,6 +1,14 @@
+import { createRequire } from 'node:module';
 import { vitePostcss } from '@bake-native/bundler-vite';
-import { selectorParser } from '@bake-native/compiler';
 import { flexUtility } from './migrate-defaults.ts';
+
+let cachedSelectorParser: ((processor: (root: any) => void) => { processSync(selector: string): string }) | undefined;
+function selectorParser(processor: (root: any) => void) {
+  cachedSelectorParser ??= createRequire(import.meta.resolve('@bake-native/compiler/package.json'))(
+    'postcss-selector-parser',
+  );
+  return cachedSelectorParser!(processor);
+}
 
 export interface SimpleCssRule {
   selectorType: 'universal' | 'tag' | 'class';
@@ -313,7 +321,7 @@ function collectAncestorConstraints(
   while (parent && parent.type === 'rule') {
     try {
       selectorParser((root) => {
-        root.each((sel) => {
+        root.each((sel: any) => {
           const info = analyzeSelector(sel);
           for (const t of info.tags) tags.add(t);
           for (const c of info.classes) classes.add(c);
