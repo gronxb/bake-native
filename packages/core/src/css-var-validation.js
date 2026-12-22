@@ -314,9 +314,8 @@ function checkFunctions(slice, allowUrl) {
 // URL, whitespace is only allowed at the ends or as part of a CSS escape.
 function badUrl(args) {
   const body = args.replace(/^[ \t\f]+/, '');
-  if (body.startsWith('"') || body.startsWith("'")) return false;
   const unescaped = body.replace(/\\(?:[\da-fA-F]{1,6}[ \t\f]?|.)/g, 'x');
-  return /["'(\x01-\x08\x0b\x0e-\x1f\x7f]|[ \t\f][^ \t\f]/.test(unescaped);
+  return !/^["']/.test(body) && /["'(\x01-\x08\x0b\x0e-\x1f\x7f]|[ \t\f][^ \t\f]/.test(unescaped);
 }
 
 function checkOneFunction(fn, args, allowUrl) {
@@ -394,9 +393,10 @@ function stripCommentsAndCheckEscapes(s) {
     }
     // A comment-like sequence inside an unquoted URL is literal URL data.
     // Inspect it before replacing comments with whitespace for subset validation.
-    if (c === 40 && i >= 3 && s.slice(i - 3, i).toLowerCase() === 'url' && !isIdentChar(s.charCodeAt(i - 4))) {
+    if (c === 40 && s.slice(i - 3, i).toLowerCase() === 'url') {
       const close = findMatchingParen(s, i);
-      if (close >= 0 && badUrl(s.slice(i + 1, close))) return { error: 'contains a bad URL token' };
+      if (close === -1) return { error: 'contains an unclosed `(`' };
+      if (badUrl(s.slice(i + 1, close))) return { error: 'contains a bad URL token' };
     }
     if (c === 47 && s.charCodeAt(i + 1) === 42) {
       const end = s.indexOf('*/', i + 2);
@@ -452,16 +452,20 @@ export function validateInlineCssVarValue(name, value, options = {}) {
 }
 
 // CSSOM strips outer whitespace and comments but retains them between tokens.
+// Scan forward: comments do not nest, and a string, escape or unquoted URL
+// consumes its own comment-like characters. The value is already validated.
 function serializedValue(value) {
-  if (typeof value === 'number') return String(value);
-  let text = value.trim();
-  while (text.startsWith('/*')) text = text.slice(text.indexOf('*/', 2) + 2).trimStart();
-  while (text.endsWith('*/')) {
-    const comment = text.lastIndexOf('/*');
-    if (comment < 0) break;
-    text = text.slice(0, comment).trimEnd();
+  const text = String(value).trim();
+  if (!text.includes('/*')) return text;
+  const tokens = /\/\*.*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|url\((?:\\.|[^)\\'"])*\)|\\.|[^ \t\f]/gi;
+  let start;
+  let end;
+  for (const token of text.matchAll(tokens)) {
+    if (token[0].startsWith('/*')) continue;
+    start ??= token.index;
+    end = token.index + token[0].length;
   }
-  return text;
+  return text.slice(start, end);
 }
 
 // Primitive styles are snapshots. Clearing or rejecting the winning declaration

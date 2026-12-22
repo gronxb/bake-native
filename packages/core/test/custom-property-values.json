@@ -1,4 +1,10 @@
 [
+  ["blue /* a /* b */", "blue", true],
+  ["/* a /* b */ blue", "blue", true],
+  ["blue /* a /* b */ red", "blue /* a /* b */ red", true],
+  ["\"/* x */\"", "\"/* x */\"", true],
+  ["url(a/*x*/b) /* x */", "url(a/*x*/b)", true],
+  ["blue /*x*/ /*y*/", "blue", true],
   ["!",null,false],
   ["a ! b",null,false],
   ["!important",null,false],
