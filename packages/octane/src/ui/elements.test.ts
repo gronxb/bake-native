@@ -152,3 +152,75 @@ test('Octane Slider forwards style and class/className across Web, Windows, and 
   assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
   assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
 });
+
+test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
+  for (const target of ['windows', 'web'] as const) {
+    const { Slider: TargetSlider } = await loadSlider(target);
+    const { root, commands } = createTestRoot();
+    const values: number[] = [];
+    const renderAt = (value: number) =>
+      root.render(TargetSlider, {
+        value,
+        min: 0,
+        max: 100,
+        step: 5,
+        style: { width: '100%' },
+        onValueChange: (next: number) => values.push(next),
+      });
+    const listenerId = (type: string) => {
+      const ev = [...commands].reverse().find((c) => c.op === 'event' && c.type === type);
+      assert.ok(ev, `${target} registers ${type}`);
+      return ev.listener.id;
+    };
+    try {
+      renderAt(50);
+
+      // 1) Initial wide box (x=16, width=288) via onLayout (native) or getBoundingClientRect (web)
+      let currentRect = { left: 16, width: 288 };
+      const pointerDown = (x: number, withRect = target === 'web') => {
+        root.dispatchEvent(listenerId('onPointerDown'), {
+          pointerId: 1,
+          pageX: x,
+          clientX: x,
+          currentTarget: withRect ? { getBoundingClientRect: () => currentRect } : {},
+        });
+      };
+
+      if (target === 'windows') {
+        root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 288, height: 28 });
+      }
+      pointerDown(16 + 288 * 0.25);
+      assert.equal(values.at(-1), 25);
+      renderAt(25);
+      pointerDown(16 + 288 * 0.75);
+      assert.equal(values.at(-1), 75);
+      renderAt(75);
+
+      // 2) Container narrows (x=16, width=168): onLayout updates cached native box
+      currentRect = { left: 16, width: 168 };
+      if (target === 'windows') {
+        root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 168, height: 28 });
+      }
+      pointerDown(16 + 168 * 0.25);
+      assert.equal(values.at(-1), 25);
+      renderAt(25);
+      pointerDown(16 + 168 * 0.75);
+      assert.equal(values.at(-1), 75);
+      renderAt(75);
+
+      // 3) Live getBoundingClientRect on native handles resize + scroll offset even before onLayout fires
+      if (target === 'windows') {
+        currentRect = { left: 10, width: 240 };
+        root.dispatchEvent(listenerId('onPointerDown'), {
+          pointerId: 1,
+          pageX: 50 + 10 + 240 * 0.25,
+          clientX: 10 + 240 * 0.25,
+          currentTarget: { getBoundingClientRect: () => currentRect },
+        });
+        assert.equal(values.at(-1), 25);
+      }
+    } finally {
+      root.unmount();
+    }
+  }
+});

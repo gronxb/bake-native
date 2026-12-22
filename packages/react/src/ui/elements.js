@@ -169,6 +169,13 @@ function CssSlider(p) {
   const value = clamp(p.value ?? min, min, max);
   const fraction = max > min ? (value - min) / (max - min) : 0;
   const box = useRef();
+  function measure(event) {
+    const rect = event.currentTarget?.getBoundingClientRect?.();
+    if (rect && rect.width > 0) {
+      const scrollX = typeof event.clientX === 'number' ? event.pageX - event.clientX : 0;
+      box.current = { x: rect.left + scrollX, width: rect.width };
+    }
+  }
   function move(event) {
     const bounds = box.current;
     if (!bounds || bounds.width <= 0) return;
@@ -199,15 +206,15 @@ function CssSlider(p) {
       onLayout: web
         ? undefined
         : (e) => {
-            box.current = { x: e.x, width: e.width };
+            const layout = e?.nativeEvent?.layout ?? e;
+            if (layout && typeof layout.width === 'number') {
+              box.current = { x: layout.x, width: layout.width };
+            }
           },
       onPointerDown: (e) => {
         if (p.disabled) return;
-        if (web) {
-          const rect = e.currentTarget.getBoundingClientRect();
-          box.current = { x: rect.left + e.pageX - e.clientX, width: rect.width };
-        }
-        e.currentTarget.setPointerCapture?.(e.pointerId);
+        measure(e);
+        e.currentTarget?.setPointerCapture?.(e.pointerId);
         move(e);
       },
       onPointerMove: (e) => {

@@ -1,4 +1,4 @@
-import { KeyboardAvoidingView, KeyboardAwareScrollView, Text as CoreText, View } from '@bake-native/octane';
+import { KeyboardAvoidingView, KeyboardAwareScrollView, Slider as CoreSlider, Text as CoreText, View } from '@bake-native/octane';
 import { useState } from 'octane';
 import { Host, BottomSheet, Column, Row, Spacer, Text, Button, Switch, Checkbox, Slider, Picker, TextInput, Header, TabBar } from '@bake-native/octane/ui';
 import {
@@ -40,6 +40,9 @@ export function App() @{
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
+  const [showSliderDemo, setShowSliderDemo] = useState(false);
+  const [sliderWide, setSliderWide] = useState(true);
+  const [widthSlider, setWidthSlider] = useState(50);
 
   <KeyboardAwareScrollView style={{ height: '100dvh' }} bottomOffset={16}>
     <Header title={tab === 'controls' ? 'Controls' : 'About'} />
@@ -109,6 +112,44 @@ export function App() @{
             </Column>
           </Column>
         </Host>
+        <View style={{ paddingLeft: '16px', paddingRight: '16px', paddingBottom: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
+          <Button
+            testID="open-slider-width-demo"
+            label={showSliderDemo ? 'Hide slider width test' : 'Slider width test'}
+            onPress={() => setShowSliderDemo(!showSliderDemo)}
+          />
+          @if (showSliderDemo) {
+            <>
+              <View
+                testID="slider-padded-row"
+                style={{
+                  width: sliderWide ? '320px' : '200px',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                }}
+              >
+                <CoreSlider
+                  testID="width-slider"
+                  accessibilityLabel="Width slider"
+                  value={widthSlider}
+                  min={0}
+                  max={100}
+                  step={5}
+                  style={{ width: '100%' }}
+                  onValueChange={setWidthSlider}
+                />
+              </View>
+              <CoreText testID="width-slider-value">{'Slider value: ' + Math.round(widthSlider) + '%'}</CoreText>
+              <Button
+                testID="toggle-slider-width"
+                label={sliderWide ? 'Narrow row' : 'Wide row'}
+                onPress={() => setSliderWide(!sliderWide)}
+              />
+            </>
+          }
+        </View>
         @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'web') {
           <SwiftHost matchContents={{ vertical: true }}>
             <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
