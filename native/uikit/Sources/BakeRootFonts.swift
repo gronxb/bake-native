@@ -19,7 +19,7 @@ package final class BakeRootFonts {
   }
 
   /// What the root measures and draws with, also before a bundle is open and after it is closed.
-  var current: BakeBundleFonts { bundle ?? .withoutBundle }
+  var current: BakeBundleFonts { bundle ?? BakeBundleFonts.withoutBundle }
 
   @discardableResult
   func open(_ directory: URL) -> BakeBundleFonts {
