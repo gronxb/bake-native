@@ -5,17 +5,21 @@ import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);
   const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, type: 'text' }));
-  const { slots } = pool.update(items);
+  let view = pool.update(items);
+  const { slots } = view;
   const writes = [];
   const mounted = [];
   function render(slot) {
+    const key = view.renderKey(slot.index);
+    const type = items[slot.index].type;
     const prev = mounted[slot.id];
-    const same = prev?.key === slot.key && prev.type === slot.type;
-    if (!same) mounted[slot.id] = { key: slot.key, type: slot.type };
-    writes.push([slot.id, slot.key, same]);
+    const same = prev?.key === key && prev.type === type;
+    if (!same) mounted[slot.id] = { key, type };
+    writes.push([slot.id, key, same]);
   }
   function update() {
-    for (const slot of pool.update(items).slots) render(slot);
+    view = pool.update(items);
+    for (const slot of view.slots) render(slot);
   }
   for (const slot of slots) slot.subscribe(() => render(slot));
   update();
@@ -28,8 +32,6 @@ test('plain JS mounts, scrolls and edits a keyed window without replacing physic
   assert.deepEqual(writes, []);
   pool.scroll(40, 0, 40, 40, 0);
   assert.deepEqual(writes.splice(0), [[0, 'd', false]]);
-  assert.equal(pool.slotForKey('a'), undefined);
-  assert.equal(pool.slotForKey('d'), slots[0]);
   pool.scroll(0, 0, 40, 40, 0);
   assert.deepEqual(writes.splice(0), [[0, 'a', false]]);
 
@@ -41,15 +43,18 @@ test('plain JS mounts, scrolls and edits a keyed window without replacing physic
     [1, 'c', false],
     [2, 'b', false],
   ]);
-  assert.equal(pool.slotForKey('b'), slots[2]);
   items.splice(1, 0, { id: 'new', type: 'image' });
   update();
-  assert.equal(pool.slotForKey('new'), slots[1]);
-  assert.equal(pool.slotForKey('b'), undefined);
+  assert.deepEqual(
+    view.slots.map((slot) => view.renderKey(slot.index)),
+    ['a', 'new', 'c'],
+  );
   items.splice(2);
   update();
-  assert.equal(slots[2].key, undefined);
-  assert.equal(pool.slotForKey('c'), undefined);
+  assert.deepEqual(
+    view.slots.map((slot) => view.renderKey(slot.index)),
+    ['a', 'new'],
+  );
   const old = mounted.slice();
   items[1].type = 'text';
   update();
@@ -59,7 +64,6 @@ test('plain JS mounts, scrolls and edits a keyed window without replacing physic
   writes.length = 0;
   pool.dispose();
   pool.bind(0, 1);
-  assert.equal(pool.slotForKey('a'), undefined);
   assert.deepEqual(writes, []);
   assert.deepEqual(
     pool.update(items).slots.map((slot) => slot.index),
@@ -67,7 +71,7 @@ test('plain JS mounts, scrolls and edits a keyed window without replacing physic
   );
 });
 
-test('native binds catch up on mount, recycle compatible types and release old content', () => {
+test('native binds catch up on mount and reset after the list empties', () => {
   const pool = createListSlotPool(2);
   const data = Array.from({ length: 100 }, (_, id) => ({ id, type: 'text' }));
   const plan = pool.update(data, 2, defaultListKey, true);
@@ -77,21 +81,13 @@ test('native binds catch up on mount, recycle compatible types and release old c
   const detach = slot.subscribe((index) => seen.push(index));
   assert.deepEqual(seen, [48]);
   assert.equal(plan.renderKey(48), null);
-  assert.equal(slot.type, 'text');
   slot.subscribe((index) => seen.push(index), slot.index);
   detach();
   pool.bind(0, 52);
-  assert.equal(pool.slotForKey('48'), undefined);
   assert.equal(plan.renderKey(52), null);
-  assert.equal(slot.type, 'text');
   pool.bind(0, 52);
   assert.deepEqual(seen, [48, 52]);
-  data[52].type = 'image';
-  pool.update(data, 2, defaultListKey, true);
-  assert.equal(slot.type, 'image');
-  pool.release(0);
-  assert.equal(slot.type, undefined);
-  assert.equal(pool.slotForKey('52'), undefined);
+  assert.equal(slot.index, 52);
   assert.equal(pool.update(data.slice(0, 2)).slots[0].index, 0);
   assert.deepEqual(pool.update([]).slots, []);
   pool.bind(0, 90);
@@ -111,27 +107,18 @@ test('preparing overlapping windows leaves committed rows, identities and listen
   const next = pool.prepare(rows.slice(0, 6));
   assert.equal(next.row(slot), 1);
   assert.equal(next.renderKey(1), '1');
-  assert.equal(next.type(1), 'text');
   const other = pool.prepare([{ id: 'unused', type: 'image' }], 1);
   assert.equal(other.renderKey(0), 'unused');
-  assert.equal(other.type(0), 'image');
   pool.prepare([]);
   assert.equal(pool.capacity, 3);
-  assert.equal(pool.slotForKey('8'), slot);
-  assert.equal(slot.type, 'text');
+  assert.equal(slot.index, 8);
+  assert.equal(live.renderKey(slot.index), '8');
   pool.bind(1, 4);
   pool.commit(next);
   pool.commit(next);
   assert.equal(slot.index, 4);
-  assert.equal(pool.slotForKey('4'), slot);
-  assert.equal(pool.slotForKey('unused'), undefined);
   assert.deepEqual(seen, [8, 4]);
-  const pending = pool.prepare(rows);
-  pool.release(1);
-  pool.commit(pending);
-  assert.equal(slot.key, undefined);
-  pool.bind(1, 4);
-  assert.equal(slot.key, '4');
+  assert.equal(next.renderKey(slot.index), '4');
 });
 
 test('scrolling between preparation and commit wins over a stale page and reuses the live window', () => {

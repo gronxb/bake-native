@@ -212,8 +212,6 @@ export declare function validateListProps(
 export interface ListSlot {
   readonly id: number;
   readonly index: number;
-  readonly key: string | undefined;
-  readonly type: unknown;
   subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
 }
 export interface ListWindow<T = unknown> {
@@ -225,7 +223,6 @@ export interface ListWindow<T = unknown> {
   row(slot: ListSlot): number;
   key(index: number): string;
   renderKey(index: number): string | null;
-  type(index: number): unknown;
 }
 export declare function defaultListKey(item: unknown, index: number): string;
 export declare function listRowKey<T>(
@@ -248,8 +245,6 @@ export declare function createListSlotPool(capacity: number): {
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   bind(slot: number, index: number): void;
   onBind(event: { slot: number; position: number }): void;
-  release(slot: number): void;
-  slotForKey(key: string): ListSlot | undefined;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

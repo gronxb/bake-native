@@ -185,7 +185,7 @@ export function createOctaneSignalAdapter(bnOverride) {
       {
         style: [{ flex: 1 }, style, { listItemCount: count, listItemHeight: itemHeight }],
         onBind: pool.bind,
-        onUnbind: pool.release,
+        onUnbind() {},
       },
       () => {
         const slots = [];

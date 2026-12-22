@@ -103,6 +103,11 @@ test('Octane list binds recycled slots directly via signals', () => {
   // Native recycler binds slot 2 -> row 420
   assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 420), true);
   assert.equal(slot2Text.text, 'Coin 420');
+  assert.equal(adapter.dispatch(bn.key(listNode), 'unbind', 2), true);
+  assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 420), true);
+  assert.equal(slot2Text.text, 'Coin 420');
+  assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 421), true);
+  assert.equal(slot2Text.text, 'Coin 421');
 });
 
 test('Octane keeps the adopted parent when a new sibling precedes a retained button and a stale tail disappears', () => {

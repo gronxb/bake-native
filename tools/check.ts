@@ -433,8 +433,7 @@ const STEPS = {
     // Exercise Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
-          // One run: the files build their apps in parallel, and each file's tests drive their
-          // hosts concurrently (the hosts mostly wait on real-time script steps).
+          // Build apps in parallel and drive hosts concurrently while their scripts wait.
           step(
             'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
@@ -508,6 +507,7 @@ const STEPS = {
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
+    // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [

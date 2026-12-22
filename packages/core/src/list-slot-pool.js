@@ -17,19 +17,10 @@ export function listRowKey(keyExtractor, item, index, recycleItems) {
 class ListSlot {
   constructor(id) {
     this.id = this.index = id;
-    this.listener = this.window = undefined;
-    this.released = false;
+    this.listener = undefined;
   }
 
-  get key() {
-    return this.released ? undefined : this.window?.key(this.index);
-  }
-
-  get type() {
-    return this.released ? undefined : this.window?.type(this.index);
-  }
-
-  subscribe(listener, shown = this.id, view = this.window) {
+  subscribe(listener, shown = this.id, view) {
     this.listener = listener;
     // A host can bind between rendering and attaching the listener. Child
     // effects can run before the parent publishes a shorter window.
@@ -73,10 +64,6 @@ class ListWindow {
   renderKey(index) {
     return this.recycleItems ? null : this.key(index);
   }
-
-  type(index) {
-    return this.data[index]?.type;
-  }
 }
 
 const empty = [];
@@ -111,7 +98,7 @@ export function createListSlotPool(initialCapacity) {
   function commit(view) {
     if (state.current === view) return;
     for (let i = view.slots.length; i < slots.length; i++) {
-      slots[i].listener = slots[i].window = undefined;
+      slots[i].listener = undefined;
     }
     const retained = slots.length;
     slots = view.slots;
@@ -119,7 +106,6 @@ export function createListSlotPool(initialCapacity) {
     state.first = view.first;
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i];
-      slot.window = view;
       slot.index = view.row(slot);
     }
     state.current = view;
@@ -143,8 +129,7 @@ export function createListSlotPool(initialCapacity) {
       }
       return;
     }
-    if (slot.index === index && !slot.released) return;
-    slot.released = false;
+    if (slot.index === index) return;
     slot.index = index;
     slot.listener?.(index);
   }
@@ -179,13 +164,6 @@ export function createListSlotPool(initialCapacity) {
     bind,
     onBind(event) {
       bind(event.slot, event.position);
-    },
-    release(id) {
-      if (slots[id]) slots[id].released = true;
-      else if (id >= 0 && id < capacity) early[2 * id] = 0;
-    },
-    slotForKey(key) {
-      for (const slot of slots) if (slot.key === key) return slot;
     },
     dispose() {
       update(empty);
