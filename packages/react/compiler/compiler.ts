@@ -14,13 +14,22 @@ import {
   elementRefIssues,
   lineStartsOf,
   parseSync,
-  styleCss,
   SUPPORT,
   UI_COMPONENTS,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
-import { nameOf, propName, loc, bindings, isReactModule, reference, alternatives, rootParams } from './source-bindings.ts';
+import {
+  nameOf,
+  propName,
+  loc,
+  bindings,
+  isReactModule,
+  reference,
+  alternatives,
+  rootParams,
+} from './source-bindings.ts';
+import { checkReactStyle, literal } from './style-check.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
@@ -96,21 +105,6 @@ function walk(node, visit) {
   }
 }
 
-function literal(node) {
-  if (node?.type === 'Literal') return node.value;
-  if (node?.type === 'UnaryExpression' && node.operator === '-' && typeof literal(node.argument) === 'number')
-    return -literal(node.argument);
-  if (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') return () => {};
-  if (node?.type === 'ObjectExpression') {
-    const result = {};
-    for (const p of node.properties) {
-      if (p.type !== 'Property' || propName(p) === undefined || literal(p.value) === undefined) return;
-      result[propName(p)] = literal(p.value);
-    }
-    return result;
-  }
-}
-
 const viewBoxProps = new Set([
   'ref',
   'className',
@@ -151,68 +145,23 @@ function checkSource(
   // Only app sources shared with native have a portable intrinsic host contract.
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
-  function checkStyle(node, component, at) {
-    for (const val of alternatives(node, scope)) {
-      if (val?.type === 'Literal' && !val.value) continue;
-      if (val?.type === 'Identifier' && val.name === 'undefined') continue;
-      if (
-        component !== null &&
-        ((val?.type === 'Identifier' && scope.at(val).params.has(val.name)) ||
-          (val?.type === 'MemberExpression' &&
-            !val.computed &&
-            val.object?.type === 'Identifier' &&
-            scope.at(val).params.has(val.object.name) &&
-            nameOf(val.property) === 'style'))
-      )
-        continue;
-      if (val?.type === 'MemberExpression') {
-        const ref = reference(val, scope);
-        if (
-          isReactModule(ref?.module) &&
-          (ref.name === 'StyleSheet.absoluteFill' || ref.name === 'StyleSheet.absoluteFillObject')
-        )
-          continue;
-      }
-      if (
-        component === 'Pressable' &&
-        (val?.type === 'ArrowFunctionExpression' || val?.type === 'FunctionExpression')
-      ) {
-        if (val.body && val.body.type !== 'BlockStatement') checkStyle(val.body, component, at);
-        continue;
-      }
-      if (val?.type !== 'ObjectExpression') {
-        report(
-          at,
-          'react-style',
-          'Use an inline style object with explicit keys or a local StyleSheet.create entry so the build can check each native property.',
-        );
-        continue;
-      }
-      for (const p of val.properties) {
-        if (p.type === 'SpreadElement') {
-          checkStyle(p.argument, component, p);
-          continue;
-        }
-        if (p.type !== 'Property' || typeof propName(p) !== 'string') {
-          report(p, 'react-style', 'Write explicit style properties so the build can check every native style.');
-          continue;
-        }
-        if (component !== null) {
-          for (const branch of alternatives(p.value, scope)) {
-            try {
-              contract.validateStyleProperty(propName(p), literal(branch), component);
-            } catch (e) {
-              report(p, 'react-style', e.message, propName(p));
-            }
-          }
-        }
-      }
-      if (component === null) {
-        const css = styleCss(val, (expr) => alternatives(expr, scope, new Set(), false));
-        if (css) result.styles.push({ ...loc(file, source, val.start), css });
-      }
-    }
-  }
+  const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
+    checkReactStyle(
+      {
+        scope,
+        native,
+        file,
+        source,
+        loc,
+        report,
+        validateStyleProperty: contract.validateStyleProperty,
+        styles: result.styles,
+      },
+      node,
+      component,
+      at,
+      inSvg,
+    );
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
@@ -395,14 +344,17 @@ function checkSource(
           if (event) result.events.add(event);
         }
       }
-      if (key === 'style' && (primitive || intrinsic)) checkStyle(value, primitive ? name : null, at);
+      if (key === 'style' && (primitive || intrinsic)) {
+        checkStyle(value, primitive ? name : null, at, !primitive && Boolean(SUPPORT.elements.supported[name]?.svg));
+      }
     }
+    if ((primitive || intrinsic) && attributes.some((a) => !a.name || a.name === 'ref' || /^on[A-Z]/.test(a.name)))
+      hostProps.push({
+        primitive: primitive ? name : undefined,
+        attrs: attributes,
+        expand: (value) => alternatives(value, index, new Set(), false, true),
+      });
     if (intrinsic) {
-      if (handlers.length || attributes.some((a) => !a.name || a.name === 'ref'))
-        hostProps.push({
-          attrs: attributes,
-          expand: (value) => alternatives(value, index, new Set(), false, true),
-        });
       if (VIEW_ELEMENTS.has(name)) result.views.add(name);
       for (const i of checkElement(name, props, handlers, target)) {
         const at = attributes.find((a) => a.name === i.subject)?.node ?? tagNode;
@@ -511,8 +463,7 @@ function checkSource(
     }
     const clone = binding?.module === 'react' && binding.name === 'cloneElement';
     const factory =
-      (binding?.module === 'react' && binding.name === 'createElement') ||
-      jsxRuntime(binding?.module, binding?.name);
+      (binding?.module === 'react' && binding.name === 'createElement') || jsxRuntime(binding?.module, binding?.name);
     if (!factory && !clone) return;
     const [tag, props] = n.arguments;
     if (!tag) return;
@@ -537,7 +488,7 @@ function checkSource(
     } else checkTag(tag, attrs, n);
   });
   if (native && hostProps.length) {
-    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps))
+    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target))
       if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
   }
 }
@@ -731,7 +682,9 @@ export function reactChecks(root, target, catalog = []) {
             const relFile = relative(root, path).replaceAll('\\', '/');
             const viewImportsMap = imports.get(normalized);
             const checkKey = createHash('sha256')
-              .update(`${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${viewImportsMap?.cacheKey ?? ''}`)
+              .update(
+                `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${viewImportsMap?.cacheKey ?? ''}`,
+              )
               .digest('hex');
             let cached = reactCheckSourceCache.get(checkKey);
             if (!cached) {

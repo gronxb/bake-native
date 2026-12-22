@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-header-viewport-react",
+  "private": true,
+  "type": "module",
+  "description": "A 100vh page with a fixed bottom footer under a toggleable native Header (opaque large, opaque inline, transparent, hidden) reporting useWindowDimensions().height, 100vh layout height, and scroll offset (tests/e2e/scenarios/navigation/header-viewport.e2e.ts).",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

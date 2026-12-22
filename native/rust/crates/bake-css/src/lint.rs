@@ -107,6 +107,24 @@ pub fn lint_with_min_sdk(css: &str, target: Option<&str>, vars: &Vars, android_m
     lint_with_refs(css, target, vars, &var_refs, android_min_sdk)
 }
 
+/// Validate a raw CSS inline `style` declaration list (e.g. `"box-shadow: banana;"`) using the
+/// exact same `bake-css` parser and support rules as stylesheets. Returns the first rejected
+/// declaration diagnostic, or `None` when every declaration is supported and parseable.
+pub fn lint_inline_declarations(style_attr: &str, target: Option<&str>, vars: &Vars) -> Option<CssDiagnostic> {
+    let trimmed = text::trim(style_attr);
+    if trimmed.is_empty() {
+        return None;
+    }
+    let wrapped = format!("x {{ {trimmed} }}");
+    let mut merged = vars.clone();
+    collect_vars(&wrapped, &mut merged);
+    // `css-line-clamp-overflow` inspects sibling `overflow`, which may be encoded directly via
+    // `STYLE_KEY.overflow` or an author stylesheet class outside the inline CSS text block.
+    lint_with(&wrapped, target, &merged)
+        .into_iter()
+        .find(|d| d.id != "css-line-clamp-overflow")
+}
+
 fn lint_with_refs(
     css: &str,
     target: Option<&str>,
