@@ -346,6 +346,6 @@ export function BottomSheet(props) {
       'aria-label': props.accessibilityLabel,
       onClose: () => props.onIsPresentedChange(false),
     },
-    props.children,
+    h('bake-scroll', { className: 'bake-ui-sheet-body' }, props.children),
   );
 }

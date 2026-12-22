@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'e2e';
+import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { measureSingleRowInk } from '../../support/row-pixels.ts';
+import { VIEWPORT } from '../../support/viewport.ts';
 
 function expectLeftOfSameRow(
   left: { x: number; y: number; width: number; height: number },
@@ -16,14 +20,21 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'shadcn');
 
-    const icon = await atRest(screen.getByTestId('command-search-icon').first());
-    const label = await atRest(screen.getByText('Search settings…', { exact: true }).first());
-    const shortcut = await atRest(screen.getByText('⌘K', { exact: true }).first());
-    expectLeftOfSameRow(icon, label);
-    expectLeftOfSameRow(label, shortcut);
-
+    // Breadcrumb: Acme sits strictly left of Settings on the same vertical band.
     const acme = await atRest(screen.getByText('Acme', { exact: true }).first());
     const settings = await atRest(screen.getByText('Settings', { exact: true }).first());
     expectLeftOfSameRow(acme, settings);
+
+    // Search trigger keeps accessibilityRole="button" (which collapses child text on Apple AX),
+    // so assert its single-row layout from the rendered button box and screenshot pixels:
+    // foreground ink on both the left and right ends of its middle band, and zero overflow below.
+    const search = await atRest(screen.getByRole('button', 'Search settings, open command palette').first());
+    const viewportWidth = device ? (await device.viewport()).width : VIEWPORT.width;
+    const png = PNG.sync.read(readFileSync(await app.screenshot('shadcn-search-row')));
+    const ink = measureSingleRowInk(png, search, viewportWidth);
+
+    expect(ink.leftInk, 'search button must render icon/label ink on its left side').toBeGreaterThan(0);
+    expect(ink.rightInk, 'search button must render shortcut ink on its right side').toBeGreaterThan(0);
+    expect(ink.belowOverflowInk, 'search button content must not overflow below its box').toBe(0);
   },
 );
