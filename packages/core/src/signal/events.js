@@ -133,6 +133,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let boundRoot = null;
   let boundElementFn = null;
   let activeElementId = null;
+  // The node whose `:focus` the core shows. A press moves activeElementId alone: a touch host keeps
+  // `:focus` where it was, and a desktop host reports the focus it moves.
+  let shownFocusId = null;
   // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
   let reportedFocusedId = null;
   // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
@@ -158,7 +161,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
-    if (focusKey != null) committedFocus = byKey.get(focusKey);
+    if (focusKey != null) {
+      committedFocus = byKey.get(focusKey);
+      shownFocusId = committedFocus?.id;
+    }
     if (postBatchFlushPending) return;
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
@@ -184,9 +190,23 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
-    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
+    if (!committed) {
+      if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
+      // The core only marks the `:focus` styles. The next commit shows them.
+      if (shownFocusId !== id) scheduleDirectCommit();
+      shownFocusId = id;
+    }
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
     if (moved) focusChangeListener?.(id);
+  }
+
+  function blurNode(id) {
+    const rec = nodes.get(id);
+    if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+    if (activeElementId === id) activeElementId = null;
+    if (shownFocusId !== id) return;
+    shownFocusId = null;
+    scheduleDirectCommit();
   }
 
   function emitMobileFocus(id) {
@@ -695,10 +715,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (type === 'focus') {
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
-      // A tap can focus a native field without going through element.focus(). Keep
-      // the style engine's :focus in sync without replaying programmatic focus.
-      if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
-      else activeElementId = targetRec.id;
+      // A tap can focus a native field without going through element.focus(). Keep the style
+      // engine's :focus in sync without replaying programmatic focus. Desktop reports the core's own.
+      const replay = isTextFieldRec(targetRec) && shownFocusId !== targetRec.id;
+      if (!isMobileHost()) shownFocusId = targetRec.id;
+      if (replay) focusNode(targetRec.id);
+      else activeElementId = shownFocusId = targetRec.id;
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
@@ -709,8 +731,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (type === 'blur') {
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
-      if (activeElementId === targetRec.id) activeElementId = null;
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
+      if (!isMobileHost() && shownFocusId === targetRec.id) shownFocusId = null;
+      if (isTextFieldRec(targetRec)) blurNode(targetRec.id);
+      else if (activeElementId === targetRec.id) activeElementId = null;
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
@@ -1209,9 +1232,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         return out;
       },
       blur(id) {
-        const rec = nodes.get(id);
-        if (activeElementId === id) activeElementId = null;
-        if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+        blurNode(id);
         if (!isMobileHost() || !boundRoot || !boundElementFn) return;
         if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileBlur(id));
         else emitMobileBlur(id);

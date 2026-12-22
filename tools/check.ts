@@ -498,6 +498,7 @@ const STEPS = {
       'packages/router-core/src/state.test.ts',
       'packages/router-core/src/tabs.test.ts',
       'packages/react/src/primitives.',
+      'focus-commit.test.ts',
       'packages/octane/src/native-attributes.test.ts',
       'packages/octane/src/pressable-button.test.ts',
       'packages/react/src/host-calls.test.ts',
@@ -508,8 +509,7 @@ const STEPS = {
       'tests/parity/fail-closed-regression.test.ts',
     ]),
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
-    // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
-    step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
+    step('React Holo Cards packs (react/src/packs.ts)', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
     step(
