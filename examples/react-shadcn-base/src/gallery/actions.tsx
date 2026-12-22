@@ -26,7 +26,7 @@ function Counter() {
         </Button>
         <Button onClick={() => set(n + 1)}>Add seat</Button>
       </ButtonGroup>
-      <Text>Seats: {n}</Text>
+      <Text className="text-base">Seats: {n}</Text>
     </>
   );
 }
@@ -37,7 +37,7 @@ function Favorite() {
       <Toggle aria-label="Favorite" onPressedChange={save}>
         <Star size={18} />
       </Toggle>
-      <Text>{saved ? 'In favorites' : 'Not saved'}</Text>
+      <Text className="text-base">{saved ? 'In favorites' : 'Not saved'}</Text>
     </>
   );
 }
@@ -58,7 +58,7 @@ function Alignment() {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <Text>Aligned {value[0].toLowerCase()}</Text>
+      <Text className="text-base">Aligned {value[0].toLowerCase()}</Text>
     </>
   );
 }
@@ -106,7 +106,7 @@ function Action() {
       <Button disabled variant="outline">
         Locked
       </Button>
-      <Text>{done ? 'Design approved' : 'Awaiting review'}</Text>
+      <Text className="text-base">{done ? 'Design approved' : 'Awaiting review'}</Text>
     </>
   );
 }

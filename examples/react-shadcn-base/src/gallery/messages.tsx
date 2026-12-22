@@ -27,7 +27,7 @@ function Vote() {
   const [choice, set] = useState('');
   return choice ? (
     <>
-      <Text>You chose {choice}</Text>
+      <Text className="text-base">You chose {choice}</Text>
       <Button onClick={() => set('')}>Vote again</Button>
     </>
   ) : (

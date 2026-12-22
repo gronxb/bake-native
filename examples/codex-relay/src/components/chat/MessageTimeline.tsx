@@ -195,6 +195,7 @@ const styles = StyleSheet.create({
   empty: {
     alignItems: "center",
     flex: 1,
+    minHeight: 0,
     gap: Spacing.two,
     justifyContent: "center",
     padding: Spacing.four,
