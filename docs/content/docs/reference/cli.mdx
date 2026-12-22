@@ -138,14 +138,14 @@ Because `<view>` and `<pressable>` default to a column, it adds only missing dif
 
 | Source | Target | Defaults added when missing |
 | --- | --- | --- |
-| `div`, `section`, `header`, `nav` with `flex` | `<view>` | Row direction (`flex-row` or `flexDirection: 'row'`). |
-| Any tag with `inline-flex` | `<view>` | Row direction plus content-fit width (`w-fit` or `self-start`). |
-| `button` | `<pressable>` | Centered content, content-fit width, and padding, border and background without a reset. |
-| `h1`–`h6`, `p` | `<text>` | Browser font size, bold weight and margins without a reset. |
+| `div`, `section`, `main`, `header`, `footer`, `nav`, `aside`, `article` | `<view>` | Row direction (`flex-row` or `flexDirection: 'row'`) when `flex` is set; none otherwise. |
+| Block tags and standalone `span` with `inline-flex` | `<view>` | Row direction plus content-fit width (`w-fit` / `self-start`, or inline `width: 'fit-content'` / `alignSelf: 'flex-start'`) when the parent would stretch or blockify it. |
+| `button` | `<pressable>` | Centered content (or row direction when flex), content-fit width when needed, and padding, border and background without a reset. |
+| `h1`–`h6`, `p` | `<text>` | `h1`–`h6`: browser font size, bold weight and vertical margins; `p`: vertical margins (without a reset). |
 | `View` from `react-native` | `<view>` | `flexShrink: 0`, `minWidth: 0`, `minHeight: 0`, `position: 'relative'`, `alignContent: 'flex-start'`. |
-| `View` from `@bake-native/react` or `octane` | `<view>` | None; both share `<view>` defaults. |
+| `View` from `@bake-native/react` or `@bake-native/octane` | `<view>` | None; both share `<view>` defaults. |
 | `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
-| Text `input`, `textarea` | `<input>`, `<input multiline>` | `boxSizing: 'content-box'` without a reset. |
+| `<input type="text">`, `textarea` | `<input>`, `<input multiline>` | `box-content` or `boxSizing: 'content-box'` without a reset (bare `<input>` stays untouched). |
 
 It resolves inline `style` objects, Tailwind utilities, `<style>` blocks and stylesheets first.
 With Tailwind Preflight or a base reset active, reset heading and button styles stay omitted.
