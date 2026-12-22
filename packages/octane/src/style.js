@@ -113,7 +113,7 @@ export function octaneStyle(style, defaults) {
     const v = flat[k];
     if (k.startsWith('--')) {
       // Native resolves bindings before checkRuntimeCssVar validates each host write.
-      if (!WEB && isSignalHandle(v)) {
+      if (import.meta.env?.BAKE_TARGET !== 'web' && isSignalHandle(v)) {
         result[k] = v;
         continue;
       }
