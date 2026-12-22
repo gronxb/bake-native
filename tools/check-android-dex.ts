@@ -1,0 +1,178 @@
+#!/usr/bin/env node
+// Which classes of a minified app name an Android API above MIN_SDK. Lint checks the source, but the app
+// that uses the AAR runs R8 over it, and R8 moves code: a cast it had moved in front of a version check
+// crashed every text on Android 9.
+//   node tools/check-android-dex.ts            package the AAR, build tools/android-api/consumer, check it
+//     --agp <version> --gradle <gradle> --compile-sdk <level>   with other build tools
+//   node tools/check-android-dex.ts --apk <apk> --mapping <mapping.txt>   check an app that is built
+//     --verbose   also print what is allowed, and why
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import {
+  allowedBecause,
+  hasKeepRule,
+  KEEP_RULE,
+  newerApis,
+  parseApiLevels,
+  parseMapping,
+  type NewerApi,
+} from './android-api/dex.ts';
+import { zipEntries } from './release/stage-toolchain.ts';
+
+/** Android 9, as in check-android-api.ts. */
+const MIN_SDK = 28;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const work = join(root, '.bake-check/android-dex');
+const consumer = join(root, 'tools/android-api/consumer');
+const version = '0.0.0-dex-check';
+
+const { values: options } = parseArgs({
+  options: {
+    apk: { type: 'string' },
+    mapping: { type: 'string' },
+    agp: { type: 'string' },
+    gradle: { type: 'string' },
+    'compile-sdk': { type: 'string' },
+    verbose: { type: 'boolean' },
+  },
+});
+
+const sdk =
+  process.env.ANDROID_HOME ??
+  process.env.ANDROID_SDK_ROOT ??
+  (process.platform === 'win32'
+    ? join(process.env.LOCALAPPDATA ?? '', 'Android/Sdk')
+    : join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk'));
+
+function sdkFile(...path: string[]): string {
+  const file = join(sdk, ...path);
+  if (!existsSync(file)) throw new Error(`${file} is missing: install it with the Android SDK manager`);
+  return file;
+}
+
+function run(command: string, args: string[]): void {
+  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+const problems: string[] = [];
+
+function buildConsumer(): { apk: string; mapping: string } {
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(work, { recursive: true });
+  const maven = join(work, 'maven');
+  const published = [`-Pbakenative.maven=${maven}`, `-Pbakenative.version=${version}`];
+  // The AAR as we ship it, without its native library.
+  run('sh', [
+    'native/android/gradlew',
+    '--project-dir',
+    'native/android',
+    '-Pbakenative.runtimeAar=true',
+    ...published,
+    ':bakenative:publishReleasePublicationToBakenativeRepository',
+  ]);
+  const aar = join(maven, 'com/bakenative/bakenative', version, `bakenative-${version}.aar`);
+  const rules = zipEntries(readFileSync(aar)).get('proguard.txt');
+  if (!rules || !hasKeepRule(rules().toString())) {
+    problems.push(`The AAR's proguard.txt lacks ${KEEP_RULE}`);
+  }
+  run('sh', [
+    options.gradle ?? 'native/android/gradlew',
+    '--project-dir',
+    consumer,
+    '--project-cache-dir',
+    join(work, 'gradle'),
+    ...published,
+    `-Pout=${join(work, 'consumer')}`,
+    ...(options.agp ? [`-Pagp=${options.agp}`] : []),
+    ...(options['compile-sdk'] ? [`-PcompileSdk=${options['compile-sdk']}`] : []),
+    'assembleRelease',
+  ]);
+  const outputs = join(work, 'consumer/outputs');
+  const apk = readdirSync(join(outputs, 'apk/release')).find((file) => file.endsWith('.apk'));
+  if (!apk) throw new Error('The consumer app has no APK');
+  return { apk: join(outputs, 'apk/release', apk), mapping: join(outputs, 'mapping/release/mapping.txt') };
+}
+
+if (!options.apk !== !options.mapping) throw new Error('--apk and --mapping go together');
+const app = options.apk ? { apk: resolve(options.apk), mapping: resolve(options.mapping!) } : buildConsumer();
+
+// Unpacked first: dexdump cannot read an APK on Windows.
+const dexDir = join(work, 'dex');
+rmSync(dexDir, { recursive: true, force: true });
+mkdirSync(dexDir, { recursive: true });
+const dexFiles = [...zipEntries(readFileSync(app.apk))]
+  .filter(([name]) => /^classes\d*\.dex$/.test(name))
+  .map(([name, data]) => {
+    writeFileSync(join(dexDir, name), data());
+    return join(dexDir, name);
+  });
+const dump = spawnSync(
+  sdkFile('build-tools/37.0.0', process.platform === 'win32' ? 'dexdump.exe' : 'dexdump'),
+  ['-d', ...dexFiles],
+  { encoding: 'latin1', maxBuffer: 2 ** 30 },
+);
+if (dump.error) throw dump.error;
+if (dump.status !== 0) throw new Error(`dexdump: ${dump.stderr}`);
+const mappingLines = readFileSync(app.mapping, 'utf8').split(/\r?\n/);
+const names = parseMapping(mappingLines);
+const report = newerApis(
+  dump.stdout.split(/\r?\n/),
+  parseApiLevels(readFileSync(sdkFile('platforms/android-37.0/data/api-versions.xml'), 'utf8')),
+  names,
+  MIN_SDK,
+);
+
+if (!options.apk) {
+  // A class that is not in the app was not checked.
+  const guarded = join(root, 'native/android/bakenative/src/main/kotlin/com/bakenative/newer');
+  if (!existsSync(guarded)) problems.push(`${guarded} is missing: the guarded package`);
+  for (const file of existsSync(guarded) ? readdirSync(guarded) : []) {
+    const name = `com.bakenative.newer.${file.replace(/\.kt$/, '')}`;
+    if (!names.classes.has(name)) problems.push(`${name} is not in the consumer app, so nothing checked its use`);
+  }
+}
+
+const hidden = new Set(
+  Object.keys(
+    (
+      JSON.parse(readFileSync(join(root, 'tools/android-api/android-9-hidden.json'), 'utf8')) as {
+        methods: Record<string, string>;
+      }
+    ).methods,
+  ),
+);
+const line = (use: NewerApi) =>
+  `${use.owner}${use.method ? ` (${use.method})` : ''}: ${use.use} ${use.api}, API ${use.since}`;
+const allowed = new Map<string, NewerApi[]>();
+let libraries = 0;
+for (const use of report.found) {
+  if (!report.isOurs(use.owner)) {
+    libraries++;
+    continue;
+  }
+  const why = allowedBecause(use, report.shapes.get(use.owner), hidden);
+  if (!why) problems.push(line(use));
+  else (allowed.get(why) ?? allowed.set(why, []).get(why)!).push(use);
+}
+
+console.log(mappingLines.slice(0, 3).join(', '));
+for (const [why, uses] of allowed) {
+  console.log(`allowed, ${why}: ${uses.length} uses in ${new Set(uses.map((use) => use.owner)).size} classes`);
+  if (options.verbose) for (const use of uses) console.log(`  ${line(use)}`);
+}
+console.log(`not checked: ${libraries} uses in other libraries`);
+if (problems.length) {
+  for (const problem of problems) console.error(problem);
+  console.error(
+    `\n${problems.length} problems. Android ${MIN_SDK} runs these classes and does not have these APIs. Move the call into a class of ` +
+      'com.bakenative.newer, named with its API level, and pass values of newer types as Any.',
+  );
+  process.exit(1);
+}
+console.log(`Android dex: only guarded classes name an API above ${MIN_SDK}`);

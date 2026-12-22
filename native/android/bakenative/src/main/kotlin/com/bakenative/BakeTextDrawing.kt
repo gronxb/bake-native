@@ -7,6 +7,7 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.newer.Text29
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -159,7 +160,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 val end = textValue.length
                 val shaped = measuredLines?.line(textValue, paint)
                 val tw = if (Build.VERSION.SDK_INT >= 29 && shaped != null) {
-                    BakeShapedLine.width(shaped, end)
+                    Text29.width(shaped, end)
                 } else {
                     paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
                 }
@@ -203,7 +204,7 @@ private fun BakeText.drawDirectSingleLine(
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
         if (Build.VERSION.SDK_INT >= 29 && line != null) {
-            BakeShapedLine.draw(c, line, end, drawX + ox, baselineY + oy, p)
+            Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
             c.drawText(textValue, drawX + ox, baselineY + oy, p)
         }
@@ -384,10 +385,8 @@ private fun BakeText.drawTextDecorations(
         val metrics = BakeTextLayoutMath.computeDecorationMetrics(
             baselineY = baselineY,
             textSizePx = paint.textSize,
-            underlinePosPx = if (Build.VERSION.SDK_INT >= 29) paint.underlinePosition else 0f,
-            underlineThickPx = if (Build.VERSION.SDK_INT >= 29) paint.underlineThickness else 0f,
-            strikePosPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruPosition else 0f,
-            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruThickness else 0f,
+            strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
+            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
         )
         canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
     }

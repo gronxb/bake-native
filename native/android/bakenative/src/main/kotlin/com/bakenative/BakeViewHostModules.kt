@@ -10,9 +10,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import android.provider.Settings
 import com.bakenative.modules.PromiseHandle
+import com.bakenative.newer.Vibrator31
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun BakeViewHost.writeStorageScalar(key: String, value: String) {
@@ -295,7 +295,7 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
 internal fun BakeViewHost.triggerHaptic(method: String) {
     try {
         val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            Vibrator31.of(context)
         } else {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
