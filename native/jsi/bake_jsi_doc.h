@@ -50,6 +50,7 @@ void bake_jsi_core_measure_font_text(void *, const uint8_t *, size_t, uint8_t, c
 uint8_t bake_jsi_core_set_style(void *, bake_node *, uint16_t, double, uint8_t);
 uint8_t bake_jsi_core_set_custom_floats(JsiDocHandle, bake_node *, const float *, size_t);
 void bake_jsi_core_set_attr(void *, bake_node *, const uint8_t *, size_t, const uint8_t *, size_t, uint8_t);
+size_t bake_jsi_core_lint_inline_style(void *, const uint8_t *, size_t, uint8_t *, size_t);
 void bake_jsi_core_set_handlers(void *, bake_node *, uint32_t);
 void bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *);
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);

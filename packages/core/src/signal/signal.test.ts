@@ -3285,10 +3285,19 @@ test('encodePropsStyles encodes inline currentColor (case-insensitive) across al
   assert.equal(encodePropsStyles({ style: importantStyle }).has(STYLE_KEY.backgroundColor), false);
   assert.equal(encodeExtraInlineCss(importantStyle), 'background-color:currentColor !important;');
 
-  // Invalid values fail closed (not encoded as currentColor)
-  const invalid = encodePropsStyles({ style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color' } });
+  // Invalid values fail closed: throw in dev (`checked: true`), ignore only the invalid declaration in prod (`checked: false`)
+  assert.throws(
+    () => encodePropsStyles({ style: { backgroundColor: 'currentColor2' } }, { checked: true }),
+    /backgroundColor/,
+  );
+  assert.throws(() => encodePropsStyles({ style: { borderColor: 'not-a-color' } }, { checked: true }), /borderColor/);
+  const invalid = encodePropsStyles(
+    { style: { backgroundColor: 'currentColor2', borderColor: 'not-a-color', opacity: 0.5 } },
+    { checked: false },
+  );
   assert.equal(invalid.has(STYLE_KEY.backgroundColor), false);
   assert.equal(invalid.has(STYLE_KEY.borderColor), false);
+  assert.deepEqual(invalid.get(STYLE_KEY.opacity), { value: 0.5, unit: UNIT_POINT });
 });
 
 test('signal-driver updates inline backgroundColor between concrete color and currentColor', () => {
@@ -3360,7 +3369,11 @@ test('encodePropsStyles encodes unitless inline lineHeight as UNIT_FR, normal as
   }
 
   for (const bad of [-1, '-1.5', '-10px', 'auto', '12pt']) {
-    assert.equal(encodePropsStyles({ style: { lineHeight: bad } }).has(STYLE_KEY.lineHeight), false);
+    assert.throws(() => encodePropsStyles({ style: { lineHeight: bad } }, { checked: true }), /lineHeight/);
+    assert.equal(
+      encodePropsStyles({ style: { lineHeight: bad } }, { checked: false }).has(STYLE_KEY.lineHeight),
+      false,
+    );
   }
 });
 

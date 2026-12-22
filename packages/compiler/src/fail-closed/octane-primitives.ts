@@ -131,32 +131,84 @@ export function checkSafeAreaEdgesSyntax(node: any, isEdge = false): void {
   }
 }
 
-export function octanePrimitiveIssues(program: any, dead: Set<any>, addStyle: (slot: any) => void): any[] {
+const OCTANE_STYLE_PRIMITIVES = new Set([
+  'Pressable',
+  'TouchableOpacity',
+  'TouchableHighlight',
+  'ScrollView',
+  'TextInput',
+  'Switch',
+  'Slider',
+  'ActivityIndicator',
+  'Modal',
+  'Overlay',
+  'List',
+  'SectionList',
+  'ImageBackground',
+  'Chart',
+  'CustomView',
+  'WebView',
+  'KeyboardAvoidingView',
+  'KeyboardStickyView',
+  'KeyboardAwareScrollView',
+  'KeyboardToolbar',
+  'ForwardedView',
+  'NativeBox',
+]);
+
+const STYLE_PROP_NAMES = new Set(['style', 'contentContainerStyle', 'imageStyle']);
+
+export function octanePrimitiveIssues(
+  program: any,
+  dead: Set<any>,
+  addStyle: (slot: any) => void,
+  addInlineStyle?: (slot: any, tag: string) => void,
+): any[] {
   const components = new Map<string, string>();
+  const styleOnlyComponents = new Map<string, string>();
   walkAst(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init?.type === 'Identifier') {
       const tag = components.get(node.init.name);
       if (tag) components.set(node.id.name, tag);
+      const styleTag = styleOnlyComponents.get(node.init.name);
+      if (styleTag) styleOnlyComponents.set(node.id.name, styleTag);
       return;
     }
     if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || node.init?.type !== 'CallExpression')
       return;
     const [target, component] = node.init.arguments;
     if (lit(target) !== 'native' || component?.type !== 'FunctionExpression') return;
-    const name = component.id?.name.replace(/(?:Native|Impl)$/, '');
+    const rawName = component.id?.name ?? '';
+    const baseName = rawName.replace(/\$\d+$/, '');
+    const name = baseName.replace(/(?:Native|Impl)$/, '');
     if (name === 'BakeNativeContainer') components.set(node.id.name, 'View');
-    if (name === 'BakeNativeSafeAreaView') components.set(node.id.name, 'SafeAreaView');
-    if (name === 'BakeNativeText') components.set(node.id.name, 'Text');
-    if (name === 'BakeNativeImage') components.set(node.id.name, 'Image');
+    else if (name === 'BakeNativeSafeAreaView') components.set(node.id.name, 'SafeAreaView');
+    else if (name === 'BakeNativeText') components.set(node.id.name, 'Text');
+    else if (name === 'BakeNativeImage') components.set(node.id.name, 'Image');
+    else if (OCTANE_STYLE_PRIMITIVES.has(baseName)) styleOnlyComponents.set(node.id.name, baseName);
+    else if (OCTANE_STYLE_PRIMITIVES.has(name)) styleOnlyComponents.set(node.id.name, name);
   });
   const out: any[] = [];
-  if (components.size === 0) return out;
+  if (components.size === 0 && styleOnlyComponents.size === 0) return out;
   walkLive(
     program,
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
       if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      const styleOnlyTag = styleOnlyComponents.get(component.name);
+      if (styleOnlyTag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) === 'spread') continue;
+          const name = lit(key);
+          if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
+            addStyle(value);
+            addInlineStyle?.(value, styleOnlyTag);
+          }
+        }
+        return;
+      }
       const tag = components.get(component.name);
       if (!tag) return;
       const allowed =
@@ -206,8 +258,9 @@ export function octanePrimitiveIssues(program: any, dead: Set<any>, addStyle: (s
           } catch (e: any) {
             out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
           }
-        } else if (tag === 'SafeAreaView' && name === 'style') {
+        } else if (name === 'style') {
           addStyle(value);
+          addInlineStyle?.(value, tag);
         } else if (tag === 'Image') {
           try {
             const v = lit(value);

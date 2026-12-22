@@ -5,6 +5,7 @@
  */
 
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
+import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
 import {
   isDelegatedByLogicalMask,
   isLogicalStyleKey,
@@ -15,12 +16,14 @@ import {
 export const CSS_FN_RE =
   /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
 
-export const EXTRA_CSS_KEYS = new Set([
+export const EXTRA_CSS_KEYS = /* @__PURE__ */ new Set([
   'accentColor',
   'backgroundImage',
   'backgroundSize',
   'backgroundPosition',
   'backgroundRepeat',
+  'boxShadow',
+  'isolation',
   'mask',
   'maskImage',
   'maskSize',
@@ -80,11 +83,24 @@ export function toCssPropName(k) {
   return hyphenated.startsWith('webkit-') ? '-' + hyphenated : hyphenated;
 }
 
-function isExtraDisplayValue(v) {
+export function isExtraDisplayValue(v) {
   if (typeof v !== 'string') return false;
   const lower = v.trim().toLowerCase();
   return lower === '-webkit-box' || lower === '-webkit-inline-box';
 }
+
+const RN_AXIS_SHORTHANDS = /* @__PURE__ */ new Set([
+  'paddingHorizontal',
+  'paddingVertical',
+  'marginHorizontal',
+  'marginVertical',
+]);
+
+export function isCssFunctionTarget(k) {
+  return RN_AXIS_SHORTHANDS.has(k) || EXTRA_CSS_KEYS.has(k) || BAKE_CSS_SUPPORTED_PROPS.has(toCssPropName(k));
+}
+
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 export function hasExtraInlineCssProp(k, v) {
   if (v === undefined || v === null || v === '') return false;
@@ -92,7 +108,7 @@ export function hasExtraInlineCssProp(k, v) {
   if (k === 'display') return isExtraDisplayValue(v);
   if (k === 'transform') return true;
   if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k) || isLogicalStyleKey(k)) return true;
-  return typeof v === 'string' && CSS_FN_RE.test(v);
+  return typeof v === 'string' && CSS_FN_RE.test(v) && (IS_DEV ? isCssFunctionTarget(k) : true);
 }
 
 const frozenExtraCssCache = new WeakMap();
@@ -180,7 +196,7 @@ export function encodeExtraInlineCssWithDeps(style, deps) {
       }
       continue;
     }
-    if (typeof v === 'string' && CSS_FN_RE.test(v)) {
+    if (typeof v === 'string' && CSS_FN_RE.test(v) && (IS_DEV ? isCssFunctionTarget(k) : true)) {
       if (k === 'paddingHorizontal') {
         extraCss += `padding-left:${v};padding-right:${v};`;
       } else if (k === 'paddingVertical') {

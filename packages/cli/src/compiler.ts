@@ -7,6 +7,7 @@ export {
   constNumber,
   decodeMappings,
   elementRefIssues,
+  inlineStyleIssues,
   lineStartsOf,
   parseSync,
   patternNames,

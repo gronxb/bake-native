@@ -275,6 +275,26 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
+  bind("lintInlineStyle", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count < 1 || !args[0].isString()) {
+          return jsi::Value::null();
+        }
+        std::string css = args[0].getString(rt).utf8(rt);
+        uint8_t stack_buf[512];
+        size_t need =
+            bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), stack_buf, sizeof(stack_buf));
+        if (need == 0) {
+          return jsi::Value::null();
+        }
+        if (need < sizeof(stack_buf)) {
+          return jsi::String::createFromUtf8(rt, stack_buf, need);
+        }
+        std::vector<uint8_t> big(need + 1);
+        bake_jsi_core_lint_inline_style(doc.ctx, utf8Bytes(css), css.size(), big.data(), big.size());
+        return jsi::String::createFromUtf8(rt, big.data(), need);
+      });
+
   bind("stylesheet", 2,
       // stylesheet(css): add css unless it is loaded. stylesheet(css, key): the stylesheet
       // named key is css, replaced where it stands in the cascade (empty css removes it).
