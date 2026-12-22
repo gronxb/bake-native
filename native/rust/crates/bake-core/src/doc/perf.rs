@@ -5,6 +5,8 @@ use std::hint::black_box;
 use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
+mod commit_rows;
+
 fn median(label: &str, mut run: impl FnMut() -> Duration) {
     run(); // warm up
     let mut samples: [_; 7] = std::array::from_fn(|_| run());
