@@ -1,4 +1,5 @@
 // Hydration child-pointer linking, layout listener flushing, and microtask commit coalescing.
+import { createLayoutEvent } from '@bake-native/core/host';
 
 export function linkHydrationChildren(state, bn, nodes, parentHandle) {
   if (!nodes || nodes.length === 0) return null;
@@ -23,7 +24,13 @@ export function linkHydrationChildren(state, bn, nodes, parentHandle) {
 
 export function collectChangedLayouts(state, bn) {
   const pending = [];
+  const hasLocalRect = typeof bn.localRect === 'function';
+  const readLocal = hasLocalRect ? bn.localRect : typeof bn.rect === 'function' ? bn.rect : null;
   const hasLayoutFrame = typeof bn.layoutFrame === 'function';
+  if (!readLocal && !hasLayoutFrame) return pending;
+  let originX = 0;
+  let originY = 0;
+  let originRead = false;
   for (const handle of [...state.layoutEntries]) {
     const meta = state.metaByHandle.get(handle);
     const hasLayout = meta && typeof meta.onLayout === 'function';
@@ -32,20 +39,39 @@ export function collectChangedLayouts(state, bn) {
       state.layoutEntries.delete(handle);
       continue;
     }
-    const r = bn.rect(handle);
-    if (!r) continue;
-    const x = Number(r.x) || 0;
-    const y = Number(r.y) || 0;
-    const width = Number(r.width) || 0;
-    const height = Number(r.height) || 0;
+    let x = 0;
+    let y = 0;
+    let width = 0;
+    let height = 0;
+    if (hasLayout || !hasLayoutFrame) {
+      if (!readLocal) continue;
+      const r = readLocal(handle);
+      if (!r) continue;
+      x = Number(r.x) || 0;
+      y = Number(r.y) || 0;
+      width = Number(r.width) || 0;
+      height = Number(r.height) || 0;
+    }
     if (hasLayout && (width > 0 || height > 0)) {
       const prev = meta.lastLayout;
       if (!prev || prev.x !== x || prev.y !== y || prev.width !== width || prev.height !== height) {
         meta.lastLayout = { x, y, width, height };
-        const layout = { x, y, width, height };
+        const inModal = hasLocalRect && typeof bn.isInModal === 'function' && Boolean(bn.isInModal(handle));
+        let wx = x;
+        let wy = y;
+        if (hasLocalRect && !inModal) {
+          if (!originRead) {
+            const o = typeof bn.rootWindowOrigin === 'function' ? bn.rootWindowOrigin() : null;
+            originX = Number(o?.x) || 0;
+            originY = Number(o?.y) || 0;
+            originRead = true;
+          }
+          wx += originX;
+          wy += originY;
+        }
         pending.push({
           fn: meta.onLayout,
-          ev: { x, y, width, height, nativeEvent: { layout } },
+          ev: createLayoutEvent(wx, wy, width, height, wy - y),
         });
       }
     }
@@ -62,7 +88,7 @@ export function collectChangedLayouts(state, bn) {
         relH = Number(frame.height) || 0;
       } else {
         const parentHandle = state.parentOf.get(handle);
-        const pr = parentHandle ? bn.rect(parentHandle) : null;
+        const pr = parentHandle && readLocal ? readLocal(parentHandle) : null;
         relX = pr ? x - (Number(pr.x) || 0) : x;
         relY = pr ? y - (Number(pr.y) || 0) : y;
         relW = width;
