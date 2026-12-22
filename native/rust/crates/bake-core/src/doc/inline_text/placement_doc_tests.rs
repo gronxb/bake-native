@@ -30,6 +30,9 @@ const CSS: &str = r#"
 .nowrap { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .narrow { width: 60px; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
+.solo { font-family: Three; }
+.pair { font-family: Three, Four; }
+.other { font-family: Three, Five; }
 "#;
 
 struct Mixed {
@@ -155,6 +158,62 @@ fn placing_a_paragraph_again_allocates_only_its_fragment_texts() {
                 assert_eq!(allocations, want, "{class} {span_class}, positioned: {positioned}");
                 assert_eq!(changes, Default::default(), "{class} {span_class}: nothing is new for the host");
             }
+        }
+    }
+}
+
+#[test]
+fn a_view_created_again_gets_the_runs_and_items_of_an_unchanged_paragraph() {
+    unsafe {
+        for (class, span_class) in
+            [("p", ""), ("p", "pill"), ("p nowrap narrow", ""), ("p nowrap narrow", "pill")]
+        {
+            let mut m = mixed(class, span_class);
+            let old = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = m.doc.host.views[&old].text_runs.clone();
+            let items = m.doc.host.paint[&old].clone();
+            let (layouts, inline_items) = (m.doc.layout_runs, (*m.p).inline_items);
+            assert_eq!(runs.as_ref().unwrap().runs[1].text, "one");
+
+            // Another custom type needs another host view. Nothing in the paragraph changes.
+            m.doc.set_custom_type(m.p, 501);
+            assert_eq!(m.commit(), (1, 1), "{class} {span_class}: the new view gets both once");
+            let new = MockHostConfig::view_from_raw((*m.p).view);
+            assert_ne!(new, old, "{class} {span_class}: the view is created again");
+            assert!(m.doc.host.views[&old].released);
+            assert_eq!(m.doc.layout_runs, layouts, "no layout that could hide a missing update");
+            assert_eq!((*m.p).inline_items, inline_items);
+            assert_eq!(m.doc.host.views[&new].text_runs, runs, "{class} {span_class}: runs");
+            assert_eq!(m.doc.host.paint[&new], items, "{class} {span_class}: paint items");
+        }
+    }
+}
+
+#[test]
+fn a_run_uses_its_live_font_list_after_it_shrinks_and_grows_back() {
+    unsafe {
+        let mut m = mixed("p", "pair");
+        let families = |m: &Mixed| {
+            let id = MockHostConfig::view_from_raw((*m.p).view);
+            let runs = &m.doc.host.views[&id].text_runs.as_ref().unwrap().runs;
+            runs.iter().map(|r| r.font_family.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(families(&m), ["One, Two", "Three, Four", "One, Two"]);
+        for (list, want) in [("pair", "Three, Four"), ("other", "Three, Five"), ("pair", "Three, Four")] {
+            let kept = (*m.p).paragraph.as_ref().unwrap().run_families[1].clone();
+            m.doc.set_class_list(m.span, "solo");
+            assert_eq!(m.commit().1, 1);
+            // The old list is still stored. The host must not get it, in this or a later update.
+            assert_eq!((*m.p).paragraph.as_ref().unwrap().run_families[1], kept);
+            assert_eq!(families(&m), ["One, Two", "Three", "One, Two"]);
+            for argb in [0xff11_2233, 0xff44_5566] {
+                m.color(argb);
+                assert_eq!(m.commit().1, 1);
+                assert_eq!(families(&m), ["One, Two", "Three", "One, Two"]);
+            }
+            m.doc.set_class_list(m.span, list);
+            assert_eq!(m.commit().1, 1);
+            assert_eq!(families(&m), ["One, Two", want, "One, Two"]);
         }
     }
 }
