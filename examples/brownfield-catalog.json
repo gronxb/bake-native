@@ -1151,25 +1151,11 @@
       "bundle": "header-viewport"
     },
     {
-      "id": "padded",
-      "renderer": "octane",
-      "category": "apps",
-      "section": "screen",
-      "order": 91,
-      "title": "Padded showcase (10 MB app.hbc)",
-      "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
-      "example": "examples/showcase",
-      "bundle": "padded",
-      "e2e": {
-        "padStatements": 132000
-      }
-    },
-    {
       "id": "probe-477",
       "renderer": "octane",
       "category": "a11y",
       "section": "screen",
-      "order": 92,
+      "order": 91,
       "title": "Probe 477",
       "description": "Focus ring probe, never merge",
       "example": "tests/a11y-overlays/probe-octane",
@@ -1180,7 +1166,7 @@
       "renderer": "react",
       "category": "a11y",
       "section": "screen",
-      "order": 93,
+      "order": 92,
       "title": "Probe 477",
       "description": "Focus ring probe, never merge",
       "example": "tests/a11y-overlays/react/probe-react",
@@ -1191,7 +1177,7 @@
       "renderer": "octane",
       "category": "a11y",
       "section": "screen",
-      "order": 94,
+      "order": 93,
       "title": "Probe 477 View",
       "description": "Script focus probe, never merge",
       "example": "tests/a11y-overlays/probe-view-octane",
@@ -1202,11 +1188,25 @@
       "renderer": "react",
       "category": "a11y",
       "section": "screen",
-      "order": 95,
+      "order": 94,
       "title": "Probe 477 View",
       "description": "Script focus probe, never merge",
       "example": "tests/a11y-overlays/react/probe-view-react",
       "bundle": "probe-477-view"
+    },
+    {
+      "id": "padded",
+      "renderer": "octane",
+      "category": "apps",
+      "section": "screen",
+      "order": 95,
+      "title": "Padded showcase (10 MB app.hbc)",
+      "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
+      "example": "examples/showcase",
+      "bundle": "padded",
+      "e2e": {
+        "padStatements": 132000
+      }
     }
   ]
 }
