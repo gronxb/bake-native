@@ -49,6 +49,63 @@
     font-size: 0.875em;
     margin: 0;
   }
+  /* Switch (`<Switch>` / `<switch>`): render as the same 51x31 toggle box as native hosts,
+     at zero specificity so author styles always win. Opt into the browser checkbox with `.native`. */
+  :where(input[type='checkbox'][role='switch']:not(.native)) {
+    appearance: none;
+    -webkit-appearance: none;
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 51px;
+    height: 31px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 9999px;
+    background-color: rgba(120, 120, 128, 0.32);
+    vertical-align: middle;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  :where(input[type='checkbox'][role='switch']:not(.native))::before {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    height: calc(100% - 4px);
+    aspect-ratio: 1;
+    border-radius: 9999px;
+    background-color: #ffffff;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.18),
+      0 0 1px rgba(0, 0, 0, 0.08);
+    transition:
+      left 0.15s ease,
+      transform 0.15s ease;
+  }
+  :where(input[type='checkbox'][role='switch']:not(.native):checked) {
+    background-color: #34c759;
+  }
+  :where(input[type='checkbox'][role='switch']:not(.native):checked)::before {
+    left: calc(100% - 2px);
+    transform: translateX(-100%);
+  }
+  :where(input[type='checkbox'][role='switch']:not(.native):disabled) {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  :where(input[type='checkbox'][role='switch']:not(.native):focus-visible) {
+    outline: 2px solid #007aff;
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :where(input[type='checkbox'][role='switch']:not(.native)),
+    :where(input[type='checkbox'][role='switch']:not(.native))::before {
+      transition: none;
+    }
+  }
 
   swiftui-host {
     display: block;

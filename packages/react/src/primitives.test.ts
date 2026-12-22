@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Modal,
   ScrollView,
+  Switch,
   TextInput,
   TouchableHighlight,
   TouchableOpacity,
@@ -489,4 +490,25 @@ test('the renderer root exposes the slider, inline SVG and URL-based WebView', (
   const frame = renderToStaticMarkup(h(WebView, { uri: 'https://example.com', javaScriptEnabled: false }));
   assert.match(frame, /<iframe .*src="https:\/\/example\.com"/);
   assert.match(frame, /sandbox=""/);
+});
+
+test('web Switch renders an accessible input[type="checkbox"][role="switch"] and forwards author overrides', () => {
+  const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
+  assert.match(off, /^<input /);
+  assert.match(off, /type="checkbox"/);
+  assert.match(off, /role="switch"/);
+  assert.match(off, /aria-label="Notifications"/);
+  assert.doesNotMatch(off, /checked/);
+  assert.doesNotMatch(off, /disabled/);
+
+  const onDisabled = renderToStaticMarkup(
+    h(Switch, { value: true, disabled: true, className: 'author-switch', style: { width: 44, height: 24 } }),
+  );
+  assert.match(onDisabled, /type="checkbox"/);
+  assert.match(onDisabled, /role="switch"/);
+  assert.match(onDisabled, /checked=""/);
+  assert.match(onDisabled, /disabled=""/);
+  assert.match(onDisabled, /class="author-switch"/);
+  assert.match(onDisabled, /width:44px/);
+  assert.match(onDisabled, /height:24px/);
 });
