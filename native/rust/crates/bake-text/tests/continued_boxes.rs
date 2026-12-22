@@ -1,6 +1,7 @@
 //! A box that continues from the line above starts at the edge of its line, also when that line
 //! begins with the edge of a nested box (`box-decoration-break: slice`). The expected values are
-//! what Chromium 159.0.8154.6 gives for a font with 5 px letters.
+//! what Chromium 159.0.8154.6 gives for a font with 5 px letters, except the left edges in
+//! right-to-left text.
 
 use std::sync::Arc;
 
@@ -110,6 +111,8 @@ fn the_end_edge_of_a_nested_box_stays_on_the_line_above() {
 }
 
 /// The continued edge is on the right.
+/// Only the right edges are measured in Chromium. The left edges are calculated with 5 px letters,
+/// because Chromium took the Hebrew letters from another font.
 #[test]
 fn a_continued_box_in_a_right_to_left_paragraph_starts_at_the_right_edge() {
     let (items, boxes) = nested("שלום ", "אבגד", 0.0);
