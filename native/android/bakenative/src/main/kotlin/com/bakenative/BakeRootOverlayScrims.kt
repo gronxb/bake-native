@@ -233,7 +233,26 @@ internal fun BakeNativeRootView.syncDecorOuterScrim(motionActive: Boolean? = nul
     val rt = rootLoc[1] - decorLoc[1]
     val rr = rl + width
     val rb = rt + height
-    if (!shouldPaintOuterScrim(rl, rt, rr, rb, decor.width, decor.height)) {
+    val sysInsets = decor.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
+        ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
+    var allowedTop = sysInsets[0]
+    var allowedRight = sysInsets[1]
+    var allowedBottom = sysInsets[2]
+    var allowedLeft = sysInsets[3]
+    val content = hostActivity()?.findViewById<View>(android.R.id.content)
+    if (content != null && content.width > 0 && content.height > 0) {
+        val contentLoc = IntArray(2)
+        content.getLocationInWindow(contentLoc)
+        val cl = (contentLoc[0] - decorLoc[0]).coerceAtLeast(0)
+        val ct = (contentLoc[1] - decorLoc[1]).coerceAtLeast(0)
+        val cr = (decor.width - (cl + content.width)).coerceAtLeast(0)
+        val cb = (decor.height - (ct + content.height)).coerceAtLeast(0)
+        allowedLeft = maxOf(allowedLeft, cl)
+        allowedTop = maxOf(allowedTop, ct)
+        allowedRight = maxOf(allowedRight, cr)
+        allowedBottom = maxOf(allowedBottom, cb)
+    }
+    if (!shouldPaintOuterScrim(rl, rt, rr, rb, decor.width, decor.height, allowedLeft, allowedTop, allowedRight, allowedBottom)) {
         removeDecorOuterScrim()
         return
     }

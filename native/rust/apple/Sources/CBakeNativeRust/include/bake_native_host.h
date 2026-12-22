@@ -380,7 +380,7 @@ typedef struct {
   uint8_t  is_modal;
   uint8_t  explicit_layer;
   uint8_t  trap_focus;
-  uint8_t  _pad;
+  uint8_t  in_window;
 } bake_overlay_entry;
 
 uint32_t bake_native_doc_overlay_count(const BakeNativeDoc *doc);

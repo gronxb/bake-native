@@ -122,7 +122,7 @@ internal object BackdropCaptureSuppression {
     }
 }
 
-private fun isDescendantOf(view: View, ancestor: ViewGroup): Boolean {
+internal fun isDescendantOf(view: View, ancestor: ViewGroup): Boolean {
     var cur: View? = view
     while (cur != null) {
         if (cur === ancestor) return true
@@ -205,6 +205,7 @@ internal fun refreshBackdropBlur(
     snapshotRoot: ViewGroup,
     fallbackBgArgb: Int,
     density: Float,
+    overlayContainer: ViewGroup? = null,
     blurFn: (ByteBuffer, Int, Int, Float) -> Unit,
 ) {
     val state = target.backdropBlur ?: return
@@ -236,11 +237,28 @@ internal fun refreshBackdropBlur(
     }
     bmp.eraseColor(if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt())
 
+    val canvas = Canvas(bmp)
     val hidden = collectForegroundViewsForBackdrop(target, snapshotRoot)
     BackdropCaptureSuppression.withHidden(hidden) {
-        val canvas = Canvas(bmp)
+        val save = canvas.save()
         canvas.translate(-cap.left.toFloat(), -cap.top.toFloat())
         snapshotRoot.draw(canvas)
+        canvas.restoreToCount(save)
+    }
+    if (overlayContainer != null && overlayContainer !== snapshotRoot) {
+        val hiddenOverlay = collectForegroundViewsForBackdrop(target, overlayContainer)
+        val oLoc = IntArray(2)
+        val rLoc = IntArray(2)
+        overlayContainer.getLocationOnScreen(oLoc)
+        snapshotRoot.getLocationOnScreen(rLoc)
+        val ox = (oLoc[0] - rLoc[0]).toFloat()
+        val oy = (oLoc[1] - rLoc[1]).toFloat()
+        BackdropCaptureSuppression.withHidden(hiddenOverlay) {
+            val save = canvas.save()
+            canvas.translate(ox - cap.left.toFloat(), oy - cap.top.toFloat())
+            overlayContainer.draw(canvas)
+            canvas.restoreToCount(save)
+        }
     }
 
     val buf = ByteBuffer.allocateDirect(cw * ch * 4)

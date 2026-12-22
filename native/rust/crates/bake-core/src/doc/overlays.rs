@@ -12,7 +12,9 @@ pub struct HostOverlayEntry {
     pub is_modal: u8,
     pub explicit_layer: u8,
     pub trap_focus: u8,
-    pub _pad: u8,
+    /// `1` when core lays out and hosts this entry in the OS modal window (`modal_viewport`),
+    /// `0` when it stays scoped to the root's page area.
+    pub in_window: u8,
 }
 
 impl DocCore {
@@ -75,21 +77,72 @@ impl DocCore {
     }
 
     unsafe fn mark_modal_overlays_dirty(&mut self) {
-        let modals: Vec<*mut Node> = self
+        let mut targets: Vec<*mut Node> = self
             .overlays
             .entries
             .iter()
-            .filter(|e| e.is_modal && !e.node.is_null() && !(*e.node).removed)
+            .filter(|e| !e.node.is_null() && !(*e.node).removed && self.overlays.is_window_layer(e.node))
             .map(|e| e.node)
             .collect();
-        for node in modals {
+        let sheet = self.open_native_sheet_node();
+        if !sheet.is_null() && !targets.contains(&sheet) {
+            targets.push(sheet);
+        }
+        for node in targets {
             self.mark_subtree_dirty_for_modal(node);
         }
     }
 
+    /// True when `node` is an open native OS-presented `<BottomSheet>` (`<dialog open>` without
+    /// `showModal()`, `data-bake-level`, or `position: fixed`).
+    pub(super) unsafe fn is_open_native_sheet(&self, node: *const Node) -> bool {
+        if node.is_null() || (*node).removed || (*node).computed.is_hidden() {
+            return false;
+        }
+        let n = &*node;
+        n.kind == Tag::Modal
+            && n.get_attr("open").is_some()
+            && n.get_attr("data-bake-level").is_none()
+            && !n.element_state.contains(bake_css::ElementState::MODAL)
+            && n.computed.position != POSITION_FIXED
+    }
+
+    pub(super) unsafe fn open_native_sheet_node(&self) -> *mut Node {
+        if self.root.is_null() {
+            return std::ptr::null_mut();
+        }
+        unsafe fn walk(n: *mut Node, out: &mut *mut Node) {
+            if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
+                return;
+            }
+            let node = &*n;
+            if node.kind == Tag::Modal
+                && node.get_attr("open").is_some()
+                && node.get_attr("data-bake-level").is_none()
+                && !node.element_state.contains(bake_css::ElementState::MODAL)
+                && node.computed.position != POSITION_FIXED
+            {
+                *out = n;
+            }
+            for &c in &node.children {
+                walk(c, out);
+            }
+        }
+        let mut found = std::ptr::null_mut();
+        walk(self.root, &mut found);
+        found
+    }
+
+    /// True when `node` itself is laid out against `modal_viewport` (OS window size + insets):
+    /// either a `<Modal>`, an `<Overlay>` stacked above an open `<Modal>`, or an open native sheet.
+    pub(super) unsafe fn is_window_overlay_node(&self, node: *const Node) -> bool {
+        self.overlays.is_window_layer(node)
+            || (!self.overlays.has_modal() && self.is_open_native_sheet(node))
+    }
+
     pub(super) unsafe fn is_in_modal_subtree(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
-            if self.overlays.is_modal(node) {
+            if self.is_window_overlay_node(node) {
                 return true;
             }
             node = (*node).parent;
@@ -97,7 +150,38 @@ impl DocCore {
         false
     }
 
+    pub(super) unsafe fn dirty_window_scope_changes(&mut self, prev_window_nodes: &[*mut Node]) {
+        let mut to_dirty: Vec<*mut Node> = Vec::new();
+        for &node in prev_window_nodes {
+            if !node.is_null() && !(*node).removed && !self.overlays.is_window_layer(node) {
+                to_dirty.push(node);
+            }
+        }
+        for e in &self.overlays.entries {
+            if !e.node.is_null()
+                && !(*e.node).removed
+                && self.overlays.is_window_layer(e.node)
+                && !prev_window_nodes.contains(&e.node)
+            {
+                to_dirty.push(e.node);
+            }
+        }
+        for node in to_dirty {
+            self.mark_subtree_dirty_for_modal(node);
+        }
+    }
+
+    pub(super) fn snapshot_window_layer_nodes(&self) -> Vec<*mut Node> {
+        self.overlays
+            .entries
+            .iter()
+            .filter(|e| !e.node.is_null() && self.overlays.is_window_layer(e.node))
+            .map(|e| e.node)
+            .collect()
+    }
+
     pub(super) unsafe fn configure_overlay(&mut self, node: *mut Node, before: Option<*mut Node>) {
+        let prev_window = self.snapshot_window_layer_nodes();
         if (*node).get_attr("data-bake-level").is_some() {
             let Some(entry) = self.overlays.entries.iter_mut().find(|e| e.node == node) else { return };
             entry.explicit = true;
@@ -109,6 +193,7 @@ impl DocCore {
                 .then(a.sequence.cmp(&b.sequence)));
             self.dirty_ranks();
         }
+        self.dirty_window_scope_changes(&prev_window);
         self.update_focus_scope(before);
     }
 
@@ -166,7 +251,8 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() {
             return;
         }
-        let was_modal = self.overlays.is_modal(node);
+        let prev_window = self.snapshot_window_layer_nodes();
+        let was_window = self.overlays.is_window_layer(node);
         let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
         let restore = self.overlays.focus_scope() == Some(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
@@ -177,12 +263,13 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.restore_modal_focus(prev_focus);
             }
         }
+        self.dirty_window_scope_changes(&prev_window);
         self.layout_state.invalidate();
         if !(*node).removed {
             (*node).element_state = (*node)
                 .element_state
                 .without(bake_css::ElementState::MODAL);
-            if was_modal {
+            if was_window {
                 self.mark_subtree_dirty_for_modal(node);
             } else {
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -191,15 +278,17 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub unsafe fn request_close(&mut self) -> CloseAction {
-        let was_modal = self.overlays.entries.last().is_some_and(|e| e.is_modal);
+        let prev_window = self.snapshot_window_layer_nodes();
+        let was_window = self.overlays.entries.last().is_some_and(|e| self.overlays.is_window_layer(e.node));
         let action = self.overlays.request_close();
         if let CloseAction::DismissNode { node, restore_focus } = action {
+            self.dirty_window_scope_changes(&prev_window);
             self.layout_state.invalidate();
             if !node.is_null() && !(*node).removed {
                 (*node).element_state = (*node)
                     .element_state
                         .without(bake_css::ElementState::MODAL);
-                if was_modal {
+                if was_window {
                     self.mark_subtree_dirty_for_modal(node);
                 } else {
                     mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -263,8 +352,13 @@ impl DocCore {
         let Some(blocker) = self.overlays.top_blocker() else {
             return std::ptr::null_mut();
         };
-        if blocker.explicit {
-            // Explicit layers fill the same window. A higher pass-through layer
+        let has_above_blocker = self
+            .overlays
+            .entries
+            .last()
+            .is_some_and(|e| e.node != blocker.node);
+        if blocker.explicit || has_above_blocker {
+            // Window-scoped layers fill the same OS window. A higher pass-through layer
             // may still own the point, even if it does not own the focus scope.
             hit_test(std::ptr::null_mut(), &self.overlays, x, y)
         } else {
@@ -273,11 +367,9 @@ impl DocCore {
     }
 
     /// Host view pointer of the topmost open modal overlay, or NULL if none.
+    /// Remains non-null when a pass-through `<Overlay>` sits above a `<Modal>` so hosts keep
+    /// the modal and any higher overlays in the OS modal window in core stack order.
     pub fn top_modal_view(&self) -> *mut c_void {
-        // A window for a lower blocker would cover the pass-through layer above it.
-        if self.overlays.entries.last().is_some_and(|e| e.explicit && !e.is_modal) {
-            return std::ptr::null_mut();
-        }
         let Some(node) = self.overlays.top_modal() else {
             return std::ptr::null_mut();
         };
@@ -379,6 +471,7 @@ impl DocCore {
                     let n = &*entry.node;
                     let sf = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
                     let (x, y) = n.applied.snapped_origin;
+                    let in_window = self.overlays.is_window_layer(entry.node);
                     return Some(HostOverlayEntry {
                         view: n.view,
                         x,
@@ -388,7 +481,7 @@ impl DocCore {
                         is_modal: u8::from(entry.is_modal),
                         explicit_layer: u8::from(entry.explicit),
                         trap_focus: u8::from(entry.trap),
-                        _pad: 0,
+                        in_window: u8::from(in_window),
                     });
                 }
                 live_idx += 1;

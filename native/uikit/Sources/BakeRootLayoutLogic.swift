@@ -193,15 +193,49 @@ enum BakeRootLayoutLogic {
     return CGPoint(x: xOffset, y: yOffset)
   }
 
+  /// Whether `rootFrameInHost` occupies the host screen (optionally inset only by OS
+  /// safe-area / navigation-bar / tab-bar chrome), as opposed to an embedded brownfield card.
+  static func isFullScreenHostRoot(
+    rootFrameInHost: CGRect,
+    hostBounds: CGSize,
+    allowedChromeInsets: BakeRootInsets,
+    fitsContent: Bool
+  ) -> Bool {
+    guard !fitsContent,
+          hostBounds.width > 0,
+          hostBounds.height > 0,
+          rootFrameInHost.width > 0,
+          rootFrameInHost.height > 0
+    else { return false }
+    let leftGap = rootFrameInHost.minX
+    let rightGap = hostBounds.width - rootFrameInHost.maxX
+    let topGap = rootFrameInHost.minY
+    let bottomGap = hostBounds.height - rootFrameInHost.maxY
+    return leftGap >= -0.5 && leftGap <= allowedChromeInsets.left + 0.5
+      && rightGap >= -0.5 && rightGap <= allowedChromeInsets.right + 0.5
+      && topGap >= -0.5 && topGap <= allowedChromeInsets.top + 0.5
+      && bottomGap >= -0.5 && bottomGap <= allowedChromeInsets.bottom + 0.5
+  }
+
   static func needsFixedScrimHoist(
     rootOrigin: CGPoint,
     viewportBounds: CGSize,
     rootBounds: CGSize,
     hostBounds: CGSize,
     usesPageScrollView: Bool,
-    pageScrollFrameMatchesRootBounds: Bool
+    pageScrollFrameMatchesRootBounds: Bool,
+    rootFrameInHost: CGRect? = nil,
+    allowedChromeInsets: BakeRootInsets = .zero,
+    fitsContent: Bool = false
   ) -> Bool {
-    rootOrigin.y > 0.5
+    let resolvedRootFrame = rootFrameInHost ?? CGRect(origin: rootOrigin, size: rootBounds)
+    guard isFullScreenHostRoot(
+      rootFrameInHost: resolvedRootFrame,
+      hostBounds: hostBounds,
+      allowedChromeInsets: allowedChromeInsets,
+      fitsContent: fitsContent
+    ) else { return false }
+    return rootOrigin.y > 0.5
       || rootOrigin.x > 0.5
       || viewportBounds.width < hostBounds.width - 0.5
       || viewportBounds.height < hostBounds.height - 0.5

@@ -14,6 +14,7 @@ impl DocCore {
 
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
+            let sheet = self.open_native_sheet_node();
             {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
@@ -26,7 +27,7 @@ impl DocCore {
                     let clamps = Self::prepare_layout_limits(
                         layout, self.root, &self.overlays, w, h, &mut measure, pass == 0,
                     );
-                    Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
+                    Self::layout_pass(layout, self.root, &self.overlays, sheet, w, h, &mut measure);
                     clamps
                 };
                 let mut changed = false;
@@ -40,7 +41,7 @@ impl DocCore {
                     let mut measure = text_measure::measurer(
                         &mut metrics, self.styled_measure, self.styled_font_metrics, &text_items,
                     );
-                    Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
+                    Self::layout_pass(layout, self.root, &self.overlays, sheet, w, h, &mut measure);
                 }
             }
             let containers_changed = self.resolve_container_queries(w, h);
@@ -75,6 +76,7 @@ impl DocCore {
         layout: &mut TaffyLayout,
         root: *mut Node,
         overlays: &OverlayStack,
+        open_sheet: *mut Node,
         w: f32,
         h: f32,
         measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
@@ -85,23 +87,32 @@ impl DocCore {
             return;
         };
 
-        let mut modals = Vec::new();
+        let mut window_layers = Vec::new();
         let mut parents = Vec::new();
-        for entry in &overlays.entries {
-            let node = entry.node;
-            if !entry.is_modal || node.is_null() || (*node).removed {
-                continue;
+        if let Some(first_modal) = overlays.first_modal_index() {
+            for entry in &overlays.entries[first_modal..] {
+                let node = entry.node;
+                if node.is_null() || (*node).removed {
+                    continue;
+                }
+                window_layers.push(node);
+                let parent = (*node).parent;
+                if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
+                    parents.push(parent);
+                }
+                layout.detach_from_parent((*node).layout_id);
             }
-            modals.push(node);
-            let parent = (*node).parent;
-            if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
+        } else if !open_sheet.is_null() && !(*open_sheet).removed {
+            window_layers.push(open_sheet);
+            let parent = (*open_sheet).parent;
+            if !parent.is_null() && !(*parent).removed {
                 parents.push(parent);
             }
-            layout.detach_from_parent((*node).layout_id);
+            layout.detach_from_parent((*open_sheet).layout_id);
         }
         layout.compute(root_id, w, h, &mut *measure);
         let (mw, mh) = viewport.size;
-        for node in modals {
+        for node in window_layers {
             layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
         }
         for parent in parents {

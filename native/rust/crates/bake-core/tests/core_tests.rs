@@ -1918,7 +1918,8 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         assert_eq!(doc.hit_test(btn_rect.x + 10.0, btn_rect.y + 10.0), modal_btn);
         assert_eq!(doc.hit_test(20.0, 20.0), modal_hdr); // page_btn is at (10,10..90,50), covered by modal_hdr inside modal
 
-        // A pass-through layer must remain above the blocking layer.
+        // A pass-through layer above a blocking modal stays in the same OS modal window
+        // (top_modal_view remains non-null so hosts keep modal_viewport active).
         let pop = doc.create_node(Tag::View);
         doc.insert_node(doc.root, pop, std::ptr::null_mut());
         doc.set_attr(pop, "data-bake-level", Some("0"));
@@ -1926,7 +1927,7 @@ fn issue_235_modal_pseudo_viewport_safe_area_sheets_and_inert_hit_test() {
         doc.show_modal(pop);
         doc.commit(390.0, 700.0);
         assert!(doc.has_modal());
-        assert!(doc.top_modal_view().is_null());
+        assert_eq!(doc.top_modal_view(), (*sheet_dlg).view);
         assert!(!doc.top_overlay_is_modal());
         doc.hide_overlay(pop);
 

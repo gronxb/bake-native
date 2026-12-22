@@ -123,10 +123,10 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
     let dom_parent = n.parent;
     // A pass-through overlay belongs to the top layer, even in a clipping or transformed stacking context.
     // A native modal owns a separate window and its contents.
-    if overlays.is_open(node) && !overlays.is_modal(node) {
+    if overlays.is_open(node) && !overlays.is_window_layer(node) {
         let mut p = dom_parent;
         while !p.is_null() && !(*p).is_root {
-            if (*p).removed || (*p).computed.is_hidden() || overlays.is_modal(p) {
+            if (*p).removed || (*p).computed.is_hidden() || overlays.is_window_layer(p) {
                 return None;
             }
             p = (*p).parent;
@@ -141,7 +141,7 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         if (*p).is_root {
             return (p != dom_parent).then_some(p);
         }
-        if (*p).removed || (*p).computed.is_hidden() || (fixed && overlays.is_modal(p)) {
+        if (*p).removed || (*p).computed.is_hidden() || (fixed && overlays.is_window_layer(p)) {
             return None;
         }
         if is_stacking_barrier(p, overlays, fixed) || (zero_level && is_zero_level_stop(&*p)) {

@@ -323,6 +323,8 @@ impl DocCore {
                 && !(*c).removed
                 && !(*c).computed.is_hidden()
                 && (*c).computed.position != POSITION_FIXED
+                && !self.overlays.is_open(c)
+                && !self.is_open_native_sheet(c)
             {
                 let f = (*c)
                     .applied
