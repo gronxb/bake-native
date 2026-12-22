@@ -115,6 +115,25 @@ class BakeImeBelow30Test {
         assertEquals(0, imeBottomBelow30(48, 48, 800, 0))
     }
 
+    /** What an Android 9 emulator said: a window of 2400 px, a bar of 126 px, first a text and then a number keyboard. */
+    @Test
+    fun adjustResizeOnAndroid9GivesTheHeightAboveTheBar() {
+        val closed = imeBottomBelow30(126, 126, 2400, 2274)
+        val text = imeBottomBelow30(867, 126, 2400, 1533)
+        val number = imeBottomBelow30(751, 126, 2400, 1649)
+        assertEquals(listOf(0, 867, 751), listOf(closed, text, number))
+        // adjustPan and the extra window know it from the visible frame alone.
+        assertEquals(867, imeBottomBelow30(126, 126, 2400, 1533))
+
+        fun overlap(rootHeight: Int, keyboard: Int, safeBottom: Int) = computeImeOverlapWindowPx(
+            targetHeightPx = rootHeight, effBottomInsetPx = safeBottom, imeBottomInsetPx = keyboard,
+            rootWindowHeightPx = 2400, targetWindowTopPx = 0,
+        )
+        // Edge-to-edge the root keeps its height. Otherwise it ends at the keyboard, which is open and covers nothing.
+        assertEquals(listOf(741, 625), listOf(overlap(2400, text, 126), overlap(2400, number, 126)))
+        assertEquals(listOf(0, 0), listOf(overlap(1533, text, 0), overlap(1649, number, 0)))
+    }
+
     @Test
     fun adjustPanReportsOpenAnotherHeightAndClosedOnceEach() {
         val root = root()
