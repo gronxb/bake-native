@@ -19,6 +19,10 @@ internal class BakeViewportRequests {
     var arrangingChrome = false
     /** New insets or a host bar change asked for a layout that has not run yet. */
     var awaitingLayout = false
+    /** The root is being laid out: a hold that starts now is not answered by this layout. */
+    var layingOut = false
+    var heldWhileLayingOut = false
+    var holdRelease: OneShotPreDrawListener? = null
     var size = false
     /** The document has new insets that no commit has applied. */
     var insets = false
@@ -61,12 +65,33 @@ internal fun BakeNativeRootView.publishRequestedViewport() {
  * (the root is `GONE`, or a layout pass dropped the request), the next frame releases it before it
  * is drawn. A root outside a window gets neither, so it holds nothing, and detaching ends a hold
  * ([destroyImpl]) together with its frame callback.
+ *
+ * A hold that starts while the root is laid out outlives that layout. Android drops a request made
+ * inside a layout, so it is made again after it, and the hold ends in the next frame.
  */
 internal fun BakeNativeRootView.holdViewportUntilLayout() {
     requestLayout()
-    if (!isAttachedToWindow || viewportRequests.awaitingLayout) return
-    viewportRequests.awaitingLayout = true
-    OneShotPreDrawListener.add(this) {
+    if (!isAttachedToWindow) return
+    val requests = viewportRequests
+    if (requests.layingOut) {
+        if (requests.heldWhileLayingOut) return
+        requests.heldWhileLayingOut = true
+        requests.awaitingLayout = true
+        requests.holdRelease?.removeListener()
+        post {
+            if (!requests.awaitingLayout || !isAttachedToWindow) return@post
+            requestLayout()
+            releaseHoldBeforeDraw()
+        }
+    } else if (!requests.awaitingLayout) {
+        requests.awaitingLayout = true
+        releaseHoldBeforeDraw()
+    }
+}
+
+private fun BakeNativeRootView.releaseHoldBeforeDraw() {
+    viewportRequests.holdRelease?.removeListener()
+    viewportRequests.holdRelease = OneShotPreDrawListener.add(this) {
         if (!viewportRequests.awaitingLayout) return@add
         viewportRequests.awaitingLayout = false
         publishRequestedViewport()

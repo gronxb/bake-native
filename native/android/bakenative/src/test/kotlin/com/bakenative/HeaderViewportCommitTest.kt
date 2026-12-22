@@ -26,12 +26,15 @@ internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
     var js: (() -> Unit)? = null
+    /** Runs inside the next native commit, as what it flushes does. */
+    var inNextCommit: (() -> Unit)? = null
     private var depth = 0
 
     fun reset() {
         log.clear()
         sizeInJs = 0f to 0f
         js = null
+        inNextCommit = null
         depth = 0
     }
 
@@ -55,7 +58,9 @@ class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
-        NativeCalls.enter("commit $wDp x $hDp")
+        NativeCalls.enter("commit $wDp x $hDp") {
+            NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
+        }
         return null
     }
 

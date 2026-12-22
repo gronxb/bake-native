@@ -308,12 +308,18 @@ internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
     )
 }
 
-internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
+/** A mounted root learns only from its new place in the window how much of it the bars cover. */
+private fun BakeNativeRootView.updateMountedSafeArea() {
     if (mountedInsets?.let { updateWindowSafeArea(windowSafeAreaPx(it)) } == true) {
         screenStack?.syncPageHeaders()
     }
+}
+
+internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
+    viewportRequests.layingOut = true
+    updateMountedSafeArea()
     layoutRootChildren(w, h)
-    viewportRequests.awaitingLayout = false
+    if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
     if (w > 0 && h > 0) {
         syncViewportForSize(w, h)
         publishRequestedViewport()
@@ -327,14 +333,21 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             }
         }
     }
+    viewportRequests.layingOut = false
+    viewportRequests.heldWhileLayingOut = false
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }
 }
 
+/** The first step of a layout: [onLayoutImpl] always follows. */
 internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
-    syncViewportForSize(w, h)
+    viewportRequests.layingOut = true
+    arrangeChrome {
+        updateMountedSafeArea()
+        syncViewportForSize(w, h)
+    }
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }

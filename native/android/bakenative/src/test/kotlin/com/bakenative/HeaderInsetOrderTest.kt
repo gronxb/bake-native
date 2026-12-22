@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
@@ -31,6 +32,15 @@ internal class ActionBarActivity : Activity() {
         window.setDecorFitsSystemWindows(false)
         // Creates the action bar before onPostResume(), which turns its animations on.
         setContentView(View(this))
+    }
+}
+
+/** A window without an action bar, laid out behind the system bars: its content fills it. */
+internal class PlainActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
+        super.onCreate(savedInstanceState)
+        window.setDecorFitsSystemWindows(false)
     }
 }
 
@@ -51,6 +61,8 @@ class HeaderInsetOrderTest {
     private val activity = controller.get()
     private val roots = mutableListOf<BakeNativeRootView>()
     private lateinit var root: BakeNativeRootView
+    private lateinit var card: LinearLayout
+    private var plainController: ActivityController<PlainActivity>? = null
 
     private fun createRoot() {
         NativeCalls.reset()
@@ -107,6 +119,7 @@ class HeaderInsetOrderTest {
             view.nativeHandle = 0L
             view.destroy()
         }
+        plainController?.pause()?.stop()?.destroy()
         controller.pause().stop().destroy()
         NativeCalls.reset()
     }
@@ -259,6 +272,179 @@ class HeaderInsetOrderTest {
         assertEquals(published, root.viewportDpForTest)
         assertEquals(emptyList<String>(), NativeCalls.take())
     }
+
+    /**
+     * A 320x540dp card at (40, 100)dp in a 400x700dp window, with a 56dp Toolbar above its root.
+     * The navigation bar covers the card's lowest part.
+     */
+    private fun card(addRoot: (LinearLayout, LinearLayout.LayoutParams) -> Unit): Pair<Toolbar, (WindowInsets) -> Unit> {
+        val toolbar = Toolbar(activity)
+        card = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        card.addView(toolbar, LinearLayout.LayoutParams(640, 112))
+        addRoot(card, LinearLayout.LayoutParams(640, 0, 1f))
+        val window = FrameLayout(activity).apply {
+            addView(card, FrameLayout.LayoutParams(640, 1080).apply { setMargins(80, 200, 0, 0) })
+        }
+        val plain = Robolectric.buildActivity(PlainActivity::class.java).setup().also { plainController = it }.get()
+        plain.setContentView(window)
+        val decor = plain.window.decorView
+        var current = insets(top = 0)
+        window.setOnApplyWindowInsetsListener { _, _ -> current }
+        return toolbar to { bars ->
+            if (bars != current) {
+                current = bars
+                window.dispatchApplyWindowInsets(bars)
+            }
+            decor.measure(
+                View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.EXACTLY),
+            )
+            decor.layout(0, 0, 800, 1400)
+            shadowOf(activity.mainLooper).idle()
+        }
+    }
+
+    private fun once(size: String) = listOf("commit $size", "resize $size", "safeArea $size")
+
+    @Test
+    @Config(qualifiers = "w400dp-h700dp-xhdpi")
+    fun anOffsetSmallerRootPublishesOncePerSizeItReallyGets() {
+        createRoot()
+        val (toolbar, nextFrame) = card { card, params -> card.addView(root, params) }
+        root.hostToolbar = toolbar
+        nextFrame(insets(top = 0))
+        mountHeader()
+        repeat(2) { nextFrame(insets(top = 0)) }
+        assertEquals(320f to 484f, root.viewportDpForTest)
+        NativeCalls.take()
+
+        // The Toolbar's 56dp and a 20dp inset in the same frame.
+        updateHeader("hidden")
+        repeat(3) { nextFrame(insets(top = 0, bottom = 40)) }
+        assertEquals(listOf("js") + once("320.0 x 520.0"), NativeCalls.take())
+        // Only the inset, then only the Toolbar.
+        repeat(2) { nextFrame(insets(top = 0, bottom = 80)) }
+        assertEquals(once("320.0 x 500.0"), NativeCalls.take())
+        updateHeader("large")
+        repeat(3) { nextFrame(insets(top = 0, bottom = 80)) }
+        assertEquals(listOf("js", "commit 320.0 x 444.0", "resize 320.0 x 444.0"), NativeCalls.take())
+        // Neither changes.
+        updateHeader("inline")
+        repeat(3) { nextFrame(insets(top = 0, bottom = 80)) }
+        assertEquals(listOf("js"), NativeCalls.take())
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h700dp-xhdpi")
+    fun aMountedCardPublishesOnlyWhatChangesInsideIt() {
+        createRoot()
+        val (toolbar, nextFrame) = card { card, params ->
+            val slot = FrameLayout(activity)
+            card.addView(slot, params)
+            root.mount(slot) { _, _, _ -> }
+        }
+        // The card ends 60dp above the window's bottom, so an 80dp bar covers 20dp of it.
+        repeat(2) { nextFrame(insets(top = 48, bottom = 160)) }
+        assertEquals(320f to 464f, root.viewportDpForTest)
+        NativeCalls.take()
+
+        // Bars that change without reaching the card, and a Toolbar that comes and goes.
+        repeat(2) { nextFrame(insets(top = 96, bottom = 160)) }
+        assertEquals(emptyList<String>(), NativeCalls.take())
+        toolbar.visibility = View.GONE
+        repeat(3) { nextFrame(insets(top = 48, bottom = 160)) }
+        assertEquals(listOf("commit 320.0 x 520.0", "resize 320.0 x 520.0"), NativeCalls.take())
+        toolbar.visibility = View.VISIBLE
+        repeat(3) { nextFrame(insets(top = 48, bottom = 200)) }
+        assertEquals(once("320.0 x 444.0"), NativeCalls.take())
+        // The card grows 20dp under the bar: the root's size changes, its page does not.
+        card.layoutParams = card.layoutParams.apply { height += 40 }
+        repeat(2) { nextFrame(insets(top = 48, bottom = 200)) }
+        assertEquals(emptyList<String>(), NativeCalls.take())
+        card.layoutParams = card.layoutParams.apply { height -= 40 }
+        repeat(2) { nextFrame(insets(top = 48, bottom = 200)) }
+        assertEquals(emptyList<String>(), NativeCalls.take())
+        repeat(2) { nextFrame(insets(top = 48, bottom = 100)) }
+        assertEquals(once("320.0 x 484.0"), NativeCalls.take())
+        repeat(2) { nextFrame(insets(top = 48, bottom = 0)) }
+        assertEquals(emptyList<String>(), NativeCalls.take())
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h700dp-xhdpi")
+    fun aHoldThatStartsInsideALayoutPublishesNoSizeOfThatLayout() {
+        createRoot()
+        root.ignoresSafeArea = true
+        // Its header found the Toolbar before the root was mounted.
+        val toolbar = Toolbar(activity)
+        root.hostToolbar = toolbar
+        mountHeader()
+        val (unused, nextFrame) = card { card, params ->
+            card.addView(toolbar, LinearLayout.LayoutParams(640, 112))
+            val slot = FrameLayout(activity)
+            card.addView(slot, params)
+            root.mount(slot) { _, _, _ -> }
+        }
+        unused.visibility = View.GONE
+        val bars = insets(top = 0, bottom = 160)
+        repeat(3) { nextFrame(bars) }
+        assertEquals(320f to 484f, root.viewportDpForTest)
+        NativeCalls.take()
+
+        // The card moves down 20dp and grows 10dp: only its layout notices that more of it is covered.
+        // What the commit for that flushes hides the header, and with it the Toolbar.
+        val inLayout = hideHeaderInNextCommit()
+        card.layoutParams = (card.layoutParams as FrameLayout.LayoutParams).apply {
+            topMargin += 40
+            height += 20
+        }
+        windowFrames()
+        assertEquals(listOf(true), inLayout)
+        assertEquals(View.GONE, toolbar.visibility)
+        assertEquals(
+            listOf("commit 320.0 x 494.0", "commit 320.0 x 550.0", "resize 320.0 x 550.0"),
+            NativeCalls.take(),
+        )
+        assertEquals(550f, root.height / 2f)
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h700dp-xhdpi")
+    fun aHeaderHiddenByTheRootsOwnResizePublishesOnlyTheSizeWithoutTheBar() {
+        createRoot()
+        val (toolbar, nextFrame) = card { card, params -> card.addView(root, params) }
+        root.hostToolbar = toolbar
+        nextFrame(insets(top = 0))
+        mountHeader()
+        repeat(2) { nextFrame(insets(top = 0)) }
+        assertEquals(320f to 484f, root.viewportDpForTest)
+        NativeCalls.take()
+
+        val inLayout = hideHeaderInNextCommit()
+        card.layoutParams = card.layoutParams.apply { height += 20 }
+        windowFrames()
+        assertEquals(listOf(true), inLayout)
+        assertEquals(View.GONE, toolbar.visibility)
+        assertEquals(
+            listOf("commit 320.0 x 494.0", "commit 320.0 x 550.0", "resize 320.0 x 550.0"),
+            NativeCalls.take(),
+        )
+        assertEquals(550f, root.height / 2f)
+        assertFalse(root.viewportRequests.awaitingLayout)
+    }
+
+    /** Returns whether that commit ran inside a layout of the window. */
+    private fun hideHeaderInNextCommit(): List<Boolean> {
+        val inLayout = mutableListOf<Boolean>()
+        NativeCalls.inNextCommit = {
+            inLayout.add(root.isInLayout)
+            root.host.batchRegistry.commit { setHeader("hidden") }
+        }
+        return inLayout
+    }
+
+    /** Frames that ViewRootImpl runs itself, with its own rules for a layout requested in a layout. */
+    private fun windowFrames() = repeat(5) { shadowOf(activity.mainLooper).idleFor(Duration.ofMillis(16)) }
 
     private companion object {
         const val WIDTH = 720
