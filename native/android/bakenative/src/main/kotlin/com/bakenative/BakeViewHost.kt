@@ -133,7 +133,9 @@ class BakeViewHost(
     internal fun flushCommitBatch(
         buffer: ByteBuffer, ops: Int, ints: Int, floats: Int, ids: Int, base: Int, additions: Array<String>?,
     ) {
+        val started = if (BakeBench.mode != 0) System.nanoTime() else 0L
         batchApplier.flushCommitBatch(buffer, ops, ints, floats, ids, base, additions)
+        if (BakeBench.mode != 0) BakeBench.batch += System.nanoTime() - started
     }
 
     @JvmName("setTransformDirect")

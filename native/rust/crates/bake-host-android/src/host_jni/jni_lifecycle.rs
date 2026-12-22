@@ -99,6 +99,12 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     if handle == 0 {
         return std::ptr::null_mut();
     }
+    if w_dp < 0. {
+        let ns = parts_bench(&mut *(handle as usize as *mut AndroidDirectInstance), h_dp as i32, dpr);
+        let array = env.new_long_array(1).unwrap();
+        env.set_long_array_region(&array, 0, &[ns]).unwrap();
+        return array.into_raw();
+    }
     let stats = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
         let _fonts = inst.services.enter();
@@ -492,4 +498,63 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayou
     env.new_string(json)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+/// Scratch bench: the list, the spans that change, and which text they have.
+type PartsScene = (*mut bake_core::node::Node, Vec<*mut bake_core::node::Node>, bool);
+thread_local! {
+    static PARTS: std::cell::RefCell<PartsScene> =
+        const { std::cell::RefCell::new((std::ptr::null_mut(), Vec::new(), false)) };
+}
+
+/// Scratch bench, see `BakeNativeRootView.benchStep`.
+unsafe fn parts_bench(inst: &mut AndroidDirectInstance, command: i32, dpr: f32) -> i64 {
+    use bake_core::{node::Node, tags::Tag};
+    unsafe fn add(inst: &mut AndroidDirectInstance, parent: *mut Node, tag: Tag, class: &str, text: &str) -> *mut Node {
+        let node = inst.doc.create_node(tag);
+        if !class.is_empty() { inst.doc.set_class_list(node, class) }
+        if !text.is_empty() { inst.doc.set_text(node, text) }
+        inst.doc.insert_node(parent, node, std::ptr::null_mut());
+        node
+    }
+    unsafe fn commit(inst: &mut AndroidDirectInstance) {
+        inst.commit(390., 844.);
+        crate::css_extras::sync_android_css_extras(inst);
+    }
+    let _fonts = inst.services.enter();
+    inst.doc.viewport_w = 390.;
+    inst.doc.viewport_h = 844.;
+    inst.doc.dpr = dpr;
+    let root = inst.doc.root;
+    PARTS.with_borrow_mut(|(list, spans, flip)| match command {
+        0 => {
+            inst.doc.remove_node(root, *list);
+            spans.clear();
+            commit(inst);
+            0
+        }
+        1 => {
+            let laid_out = inst.doc.layout_runs;
+            let started = std::time::Instant::now();
+            *flip = !*flip;
+            for span in spans.iter() { inst.doc.set_text(*span, if *flip { "longer" } else { "one" }) }
+            commit(inst);
+            let ns = started.elapsed().as_nanos() as i64;
+            assert!(inst.doc.layout_runs > laid_out, "the commit did not lay out");
+            ns
+        }
+        _ => {
+            if command == 10 { inst.doc.load_stylesheet(".list { width: 390px } .q { width: 240px; font-size: 16px; line-height: 24px } .pill { padding: 2px 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff }"); }
+            *list = add(inst, root, Tag::View, "list", "");
+            *flip = false;
+            for _ in 0..40 {
+                let p = add(inst, *list, Tag::Text, "q", "");
+                add(inst, p, Tag::Text, "", "Hi ");
+                spans.push(add(inst, p, Tag::Text, if command == 11 { "pill" } else { "" }, "one"));
+                add(inst, p, Tag::Text, "", " and the end");
+            }
+            commit(inst);
+            0
+        }
+    })
 }
