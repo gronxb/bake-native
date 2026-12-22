@@ -22,16 +22,21 @@ export function declarationEntry(decl: any, allow: string[]): string | undefined
 
 // Pseudo-classes whose argument is a selector list: an entry may sit inside one, as Tailwind's
 // `group-has-*` and `has-*` variants write it (`:is(:where(.group):has(> svg) *)`,
-// `:not(:has(~ x))`). One left with an empty argument goes too.
+// `:not(:has(~ x))`). Only :is() and :where() can keep a subset of their arguments.
 const SELECTOR_ARGUMENT = /^:(?:is|where|not|matches|-webkit-any)$/i;
+const FORGIVING = /^:(?:is|where)$/i;
 
 /** `selector` without the pseudo-classes and pseudo-elements `allow` names, and the entries used. */
-export function withoutPseudos(selector: string, allow: string[]): { text: string; used: string[] } {
-  const { text, used } = strip(selector, allow);
-  return { text: !text || /^[>+~]/.test(text) ? `*${text}` : text, used };
+export function withoutPseudos(selector: string, allow: string[]) {
+  const { text, used, emitted } = strip(selector, allow);
+  return { text: !text || /^[>+~]/.test(text) ? `*${text}` : text, used, emitted };
 }
 
-function strip(selector: string, allow: string[]): { text: string; used: string[] } {
+// The probe removes just the named tokens so unrelated errors remain visible. The output
+// discards their entire branch, up to the nearest forgiving list or the top-level selector.
+function strip(selector: string, allow: string[]): { text: string; used: string[]; emitted: string | null } {
+  let emitted: string | null = '';
+  let from = 0;
   let text = '',
     brackets = 0;
   const used: string[] = [];
@@ -51,20 +56,33 @@ function strip(selector: string, allow: string[]): { text: string; used: string[
     }
     const end = selector[i + name.length] === '(' ? closing(selector, i + name.length) : i + name.length;
     const entry = end > 0 ? allow.find((e) => e.startsWith(':') && matchesEntry(e, name)) : null;
-    if (entry) used.push(entry);
-    else if (end > i + name.length && SELECTOR_ARGUMENT.test(name)) {
+    if (entry) {
+      used.push(entry);
+      emitted = null;
+    } else if (end > i + name.length && SELECTOR_ARGUMENT.test(name)) {
       const args = splitTop(selector.slice(i + name.length + 1, end - 1), ',');
       const keep: string[] = [];
+      const surviving: string[] = [];
+      const before = used.length;
       for (const arg of args) {
         const inner = strip(arg, allow);
         used.push(...inner.used);
         if (inner.text) keep.push(inner.text);
+        if (inner.emitted?.trim()) surviving.push(inner.emitted);
       }
       if (keep.length) text += `${name}(${keep.join(', ')})`;
+      if (emitted !== null && used.length !== before) {
+        // Even a nested reduction under :not() could admit previously excluded elements.
+        if (!FORGIVING.test(name) || !surviving.length) emitted = null;
+        else {
+          emitted += selector.slice(from, i) + `${name}(${surviving.join(',').trim()})`;
+          from = end;
+        }
+      }
     } else text += selector.slice(i, end > 0 ? end : i + name.length);
     i = (end > 0 ? end : i + name.length) - 1;
   }
-  return { text: text.trim(), used };
+  return { text: text.trim(), used, emitted: emitted === null ? null : emitted + selector.slice(from) };
 }
 
 /** Leaves out the selectors the check rejects only for what `allow` names. A rule with no
@@ -80,21 +98,24 @@ export function dropSelectors(
   const accepted = probe(all.map((s) => `${s.trim()}{}`));
   const stripped = all.map((s, i) => (accepted[i] ? null : withoutPseudos(s, allow)));
   const candidates = stripped.flatMap((x, i) => (x?.used.length ? [i] : []));
-  // Stripping an exclusion from :not() can broaden the match. Probe only, then drop the whole selector.
   const clean = probe(candidates.map((i) => `${stripped[i]!.text}{}`));
-  const drop = new Set(candidates.filter((_, k) => clean[k]));
+  const filter = new Set(candidates.filter((_, k) => clean[k]));
   let at = 0,
     changed = false;
   rules.forEach((rule, r) => {
     const keep: string[] = [];
     for (const selector of lists[r]) {
-      if (drop.has(at)) for (const entry of new Set(stripped[at]!.used)) dropped.push({ entry, text: selector.trim() });
-      else keep.push(selector);
+      if (filter.has(at)) {
+        const { emitted, used } = stripped[at]!;
+        if (emitted !== null) keep.push(emitted);
+        for (const entry of new Set(used)) dropped.push({ entry, text: selector.trim() });
+      } else keep.push(selector);
       at++;
     }
-    if (keep.length === lists[r].length) return;
+    const next = keep.join(',');
+    if (next === rule.selector) return;
     changed = true;
-    if (keep.length) rule.selector = keep.join(',');
+    if (keep.length) rule.selector = next;
     else rule.remove();
   });
   return changed;

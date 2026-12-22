@@ -24,10 +24,17 @@ describe('css.webOnly', () => {
     ['.box:is(:invalid, .bad)', '.box:is(.bad)'],
     ['.box:is(:not(:invalid), .bad)', '.box:is(.bad)'],
     ['.box:where(.bad, :invalid)', '.box:where(.bad)'],
-    ['.box:not(:invalid, .bad)', '.box:not(.bad)'],
+    ['.box:not(:invalid, .bad)', '.box:not(.bad)', null],
+    ['.box:not(:is(:invalid, .bad))', '.box:not(:is(.bad))', null],
+    ['.box:is(:invalid)', '.box', null],
+    ['.box:invalid', '.box', null],
+    ['.box:is(#id:invalid, .bad)', '.box:is(#id, .bad)', '.box:is(.bad)'],
+    ['.box:where(:invalid, .bad)', '.box:where(.bad)'],
+    ['.box:is(:where(:invalid, .bad), .ok)', '.box:is(:where(.bad), .ok)'],
+    ['.box:is(:invalid, .bad):invalid', '.box:is(.bad)', null],
     ['.box:is(:invalid, [title="a,b"], [data-x=one\\,two])', '.box:is([title="a,b"], [data-x=one\\,two])'],
-    ['.box:where(:invalid, :invalid)', '.box'],
-  ])('probes %s but never emits a relaxed selector', (selector, expected) => {
+    ['.box:where(:invalid, :invalid)', '.box', null],
+  ])('filters %s without widening matches', (selector, expected, emitted = expected) => {
     const probes: string[] = [];
     const result = lowerCss(postcss, `@layer a;\n${selector}, .keep { color: red; }`, {
       webOnly: [':invalid'],
@@ -38,9 +45,15 @@ describe('css.webOnly', () => {
       },
     });
     assert.equal(probes.at(-1), `${expected}{}`);
-    // Selectors 4 §4.3: .box:not(.bad) would also match invalid inputs.
-    assert.equal(result.css, '@layer a;\n .keep { color: red; }');
+    assert.equal(result.css, `@layer a;\n${emitted ? emitted + ',' : ''} .keep { color: red; }`);
     assert.deepEqual(result.dropped, [{ entry: ':invalid', text: selector }]);
+    assert.deepEqual(result.findings, []);
+  });
+
+  test('rewrites multiple lists without changing sibling selectors or quoted commas', () => {
+    const css = '.first,  .box:is(:invalid, .bad):where([title="x,y"], :invalid),.last { color: red; }';
+    const result = lowerCss(postcss, css, { lint, webOnly: [':invalid'] });
+    assert.equal(result.css, '.first,  .box:is(.bad):where([title="x,y"]),.last { color: red; }');
     assert.deepEqual(result.findings, []);
   });
 

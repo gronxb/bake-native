@@ -116,6 +116,20 @@ npx bake build
 
 When Android skips a match, look for `web-only CSS left out` in the build report. The web build keeps those rules.
 
+With `webOnly: [':invalid']`, a native target that rejects `:invalid` keeps `.box:is(.bad)` from `.box:is(:invalid, .bad)`. The same applies to `:where()`.
+
+If no argument survives, the selector drops out. If filtering affects `:not()`, BakeNative drops the branch containing it to avoid matching more elements.
+For example, `.box:not(:is(:invalid, .bad))` drops out entirely.
+
+Removing the most specific argument from `:is()` can change which rule wins.
+
+```css title="src/styles.css"
+:is(#id:invalid, .bad) { color: red; }
+.bad { color: blue; }
+```
+
+On the web, the ID gives the first rule higher specificity, so `.bad` is red. On native, `:is(.bad)` ties with `.bad`, so the later rule wins and the text is blue.
+
 For CSS you write yourself, wrap browser-only styles directly in your stylesheet.
 
 ```css title="src/styles.css"
