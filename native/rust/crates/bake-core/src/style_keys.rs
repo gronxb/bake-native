@@ -43,6 +43,9 @@ pub const HANDLER_WHEEL: u32 = 1 << 17;
 pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 /// The scroll box itself is transparent to touches (pointer-events: none or box-none).
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
+/// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
+/// hosts never see it.
+pub const HANDLER_BUTTON: u32 = 1 << 20;
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;

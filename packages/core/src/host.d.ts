@@ -386,6 +386,7 @@ export declare const HANDLER_TOUCH_ACTION_PAN_X: number;
 export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
+export declare const HANDLER_BUTTON: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
 export declare function resolveSignalTag(
   type: string,

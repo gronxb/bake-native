@@ -3,6 +3,7 @@
 import {
   HANDLER_ANIMATION,
   HANDLER_BLUR,
+  HANDLER_BUTTON,
   HANDLER_CHANGE,
   HANDLER_DISMISS,
   HANDLER_FOCUS,
@@ -30,7 +31,7 @@ export function computeRefListenerMask(meta) {
 }
 
 export function computeHandlerMask(props) {
-  let mask = 0;
+  let mask = props.type === 'button' ? HANDLER_BUTTON : 0;
   if (typeof props.onPress === 'function' || typeof props.onClick === 'function') mask |= HANDLER_PRESS;
   if (
     typeof props.onScroll === 'function' ||

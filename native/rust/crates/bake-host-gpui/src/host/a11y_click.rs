@@ -187,7 +187,7 @@ mod tests {
 #[cfg(test)]
 mod host_tests {
     use bake_core::node::Node;
-    use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+    use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_POINTER, HANDLER_PRESS};
     use bake_core::tags::Tag;
 
     use crate::host::BakeDesktopHost;
@@ -236,7 +236,7 @@ mod host_tests {
             "#,
             button = Tag::View as u32,
             div = Tag::View as u32,
-            mask = HANDLER_POINTER | HANDLER_PRESS,
+            mask = HANDLER_POINTER | HANDLER_PRESS | HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_triggers.js")
             .expect("eval");
@@ -304,7 +304,7 @@ mod host_tests {
             add({input}, "field", 0);
             add({div}, "text", 0);
             add({div}, "trigger", {pointer} | {press});
-            __bn.attr(add({button}, "hidden", {press}), "role", "button");
+            __bn.attr(add({button}, "hidden", {press} | {stands_for_button}), "role", "button");
             add({div}, "cover", 0, "cover");
             add({div}, "spacer", 0, "spacer");
             add({div}, "fixed", {pointer} | {press}, "fixed");
@@ -321,6 +321,7 @@ mod host_tests {
             button = Tag::View as u32,
             pointer = HANDLER_POINTER,
             press = HANDLER_PRESS,
+            stands_for_button = HANDLER_BUTTON,
         );
         host.boot_hermes_and_eval(js.as_bytes(), "a11y_click_page.js")
             .expect("eval");

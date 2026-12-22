@@ -5,6 +5,7 @@
 
 import {
   createAdoptionSession,
+  HANDLER_BUTTON,
   HANDLER_INPUT,
   HANDLER_PRESS,
   HANDLER_SCROLL,
@@ -183,7 +184,7 @@ export function createOctaneSignalAdapter(bnOverride) {
       }
     }
 
-    let mask = 0;
+    let mask = props.type === 'button' ? HANDLER_BUTTON : 0;
     if (typeof props.onPress === 'function' || typeof props.onClick === 'function') mask |= HANDLER_PRESS;
     if (
       typeof props.onScroll === 'function' ||

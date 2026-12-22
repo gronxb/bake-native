@@ -2,7 +2,10 @@
 //! were read from `matches(':focus-visible')` in Chromium, not from this engine.
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
-use bake_core::{node::Node, tags::Tag};
+use bake_core::baked::{encode_baked_from_doc, load_baked};
+use bake_core::focus_visible::press_focus_target;
+use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_PRESS};
+use bake_core::{doc::Doc, node::Node, tags::Tag};
 use bake_css::ElementState;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -227,5 +230,161 @@ fn a_release_asks_for_a_commit_only_when_a_ring_goes() {
         page.doc.commit(320., 400.);
         let (x, y) = page.touch_down(Other);
         assert!(!page.doc.release_touch(x, y).0);
+    }
+}
+
+/// The element decides what a press gives focus to, not its role: a Pressable stands for
+/// `<button>`, any other view for `<div>`. Each is the first press in the app, and then a dialog
+/// opens. Chromium's values are the same for the mouse and for a tap.
+#[test]
+fn the_pressed_element_decides_whether_the_dialog_it_opens_shows_focus() {
+    let button = HANDLER_BUTTON | HANDLER_PRESS;
+    // (what is pressed, role, handlers, disabled, the parent takes focus) -> (focus, ring)
+    let rows = [
+        ("Pressable", "button", button, false, false, true, false),
+        ("Pressable tab", "tab", button, false, false, true, false),
+        ("Pressable checkbox", "checkbox", button, false, false, true, false),
+        ("Pressable without onPress", "button", HANDLER_BUTTON, false, false, true, false),
+        ("disabled Pressable", "button", HANDLER_BUTTON, true, false, false, true),
+        ("disabled Pressable in a control", "button", HANDLER_BUTTON, true, true, false, false),
+        ("View with onPress", "", HANDLER_PRESS, false, false, false, true),
+        ("View button with onPress", "button", HANDLER_PRESS, false, false, false, true),
+        ("View link with onPress", "link", HANDLER_PRESS, false, false, false, true),
+        ("View with a role", "button", 0, false, false, false, true),
+    ];
+    for (name, role, handlers, disabled, in_control, takes_focus, ring) in rows {
+        for tap in [false, true] {
+            unsafe {
+                let mut page = Page::new();
+                let parent = page.node(Blank);
+                if in_control {
+                    page.doc.set_attr(parent, "tabindex", Some("0"));
+                }
+                let node = page.doc.create_node(Tag::View);
+                page.doc.set_class_list(node, "box");
+                page.doc.set_handlers(node, handlers);
+                if !role.is_empty() {
+                    page.doc.set_attr(node, "role", Some(role));
+                }
+                if disabled {
+                    page.doc.set_attr(node, "aria-disabled", Some("true"));
+                }
+                page.doc.insert_node(parent, node, null_mut());
+                page.doc.commit(320., 400.);
+                let want = if takes_focus { node } else if in_control { parent } else { null_mut() };
+                assert_eq!(press_focus_target(node, &page.doc.overlays), want, "{name}: focus");
+                if tap {
+                    let frame = page.doc.node_rect(node);
+                    let (x, y) = (frame.x + 1., frame.y + 1.);
+                    page.doc.set_host_touch_active(x, y, 1);
+                    assert_eq!(page.doc.input.active, node, "{name}: hit");
+                    page.doc.release_touch(x, y);
+                } else {
+                    page.doc.note_press(node);
+                    page.doc.focus_node(want, false);
+                }
+                page.run(Open);
+                assert_eq!(page.doc.input.focused, page.node(Close), "{name}, tap {tap}");
+                assert_eq!(page.doc.input.focus_visible, ring, "{name}, tap {tap}");
+            }
+        }
+    }
+}
+
+/// Hosts bind real listeners only: the bit that marks a button stays in the core.
+#[test]
+fn hosts_never_see_the_button_bit() {
+    unsafe {
+        let mut page = Page::new();
+        let [with_press, without] = [HANDLER_BUTTON | HANDLER_PRESS, HANDLER_BUTTON].map(|mask| {
+            let node = page.doc.create_node(Tag::View);
+            page.doc.set_handlers(node, mask);
+            page.doc.insert_node(page.doc.root, node, null_mut());
+            node
+        });
+        page.doc.commit(320., 400.);
+        assert_eq!((*with_press).applied.handlers, Some(HANDLER_PRESS));
+        assert_eq!((*without).applied.handlers, Some(0));
+    }
+}
+
+/// The focused node is freed during the tap and a new one, which the allocator likes to put at the
+/// same address, gets focus. The tap was not on the old node, so the new one keeps its ring.
+#[test]
+fn a_node_that_reuses_a_freed_focused_nodes_memory_keeps_its_ring() {
+    unsafe {
+        let mut page = Page::new();
+        let old = page.doc.create_node(Tag::View);
+        page.doc.set_attr(old, "tabindex", Some("0"));
+        page.doc.insert_node(page.doc.root, old, null_mut());
+        page.doc.commit(320., 400.);
+        page.doc.focus_node_from_script(old);
+        let (x, y) = page.touch_down(Blank);
+
+        let address = old as usize;
+        page.doc.remove_node(page.doc.root, old);
+        Doc::release_node_async(old);
+        page.doc.commit(320., 400.);
+        page.doc.drain_release_queue();
+        let mut new = page.doc.create_node(Tag::View);
+        for _ in 0..256 {
+            if new as usize == address {
+                break;
+            }
+            new = page.doc.create_node(Tag::View);
+        }
+        page.doc.set_attr(new, "tabindex", Some("0"));
+        page.doc.insert_node(page.doc.root, new, null_mut());
+        page.doc.focus_node_from_script(new);
+        assert!(page.doc.input.focus_visible);
+        page.doc.release_touch(x, y);
+        assert_eq!(page.doc.input.focused, new);
+        assert!(page.doc.input.focus_visible);
+    }
+}
+
+/// A dialog open on load has its ring in the first frame, before any JavaScript, and showing it
+/// again as the app starts changes nothing.
+#[test]
+fn a_baked_open_dialog_has_its_ring_in_the_first_frame() {
+    let css = ".box { width: 40px; height: 20px; background-color: white }
+               .box:focus-visible { background-color: #42e58b }
+               bake-modal { position: fixed; inset: 0; margin: 0; padding: 0; border: 0 }";
+    unsafe {
+        let mut source = mock_doc();
+        source.load_stylesheet(css);
+        let modal = source.create_node(Tag::Modal);
+        for (name, value) in [("data-bake-level", "1"), ("aria-modal", "true"), ("open", "true")] {
+            source.set_attr(modal, name, Some(value));
+        }
+        let close = source.create_node(Tag::View);
+        source.set_class_list(close, "box");
+        source.set_attr(close, "role", Some("tab"));
+        source.set_handlers(close, HANDLER_BUTTON);
+        source.insert_node(modal, close, null_mut());
+        source.insert_node(source.root, modal, null_mut());
+        source.commit(320., 400.);
+        let bytes = encode_baked_from_doc(&source, css, 0, 0, 320., 400.);
+
+        let mut doc = mock_doc();
+        load_baked(&mut doc, &bytes, None).expect("load .baked");
+        doc.commit(320., 400.);
+        let modal = (&(*doc.root).children)[0];
+        let close = (&(*modal).children)[0];
+        let green = 0xff42e58b;
+        assert_eq!((doc.input.focused, doc.input.focus_visible), (close, true), "first frame");
+        let view = bake_host::MockViewId((*close).view as usize);
+        let painted = doc.host.calls.iter().rev().find_map(|call| match call {
+            bake_host::HostCall::SetVisual { view: v, visual } if *v == view => Some(visual.bg_argb),
+            _ => None,
+        });
+        assert_eq!(painted, Some(green), "painted in the first frame");
+
+        // What the renderer does when it adopts the snapshot.
+        doc.set_handlers(close, HANDLER_BUTTON | HANDLER_PRESS);
+        doc.show_modal(modal);
+        doc.commit(320., 400.);
+        assert_eq!((doc.input.focused, doc.input.focus_visible), (close, true), "after JavaScript starts");
+        assert_eq!((*close).computed.background_color, green);
     }
 }
