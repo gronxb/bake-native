@@ -1,0 +1,107 @@
+//! Copy this file unchanged to the base checkout for the same seeded trees and commit scenes.
+use bake_core::doc::{Doc, snap_edge};
+use bake_core::layout::LayoutEngine;
+use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::tags::Tag;
+use bake_host::MockHostConfig;
+use std::ptr::null_mut;
+use std::time::Instant;
+
+fn scene(scale: f32, mut seed: u32) -> (Box<Doc<MockHostConfig>>, Vec<*mut Node>) {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.set_environment(false, scale, false, "en");
+        doc.load_stylesheet(
+            "body { margin: 0 } .scroll { width: 320px; height: 240px; overflow-y: scroll }
+         .row { display: flex; flex-direction: row; flex-shrink: 0; gap: 2.25px }
+         .cell { height: 16px; flex-shrink: 0 }",
+        );
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            seed >> 16
+        };
+        let root = doc.root;
+        let scroll = doc.create_baked_node(Tag::ScrollView);
+        doc.set_class_list(scroll, "scroll");
+        doc.insert_node(root, scroll, null_mut());
+        let mut nodes = vec![root, scroll];
+        for _ in 0..24 {
+            let row = doc.create_baked_node(Tag::View);
+            doc.set_class_list(row, "row");
+            doc.set_style(row, StyleKey::PaddingLeft, (next() % 32) as f64 / 4.0, UNIT_POINT);
+            doc.insert_node(scroll, row, null_mut());
+            nodes.push(row);
+            for _ in 0..(1 + next() % 4) {
+                let cell = doc.create_baked_node(Tag::Text);
+                doc.set_class_list(cell, "cell");
+                doc.set_text(cell, "A");
+                doc.set_style(cell, StyleKey::Width, 24.0 + (next() % 128) as f64 / 4.0, UNIT_POINT);
+                doc.insert_node(row, cell, null_mut());
+                nodes.push(cell);
+            }
+        }
+        (doc, nodes)
+    }
+}
+
+#[test]
+fn seeded_fixed_length_trees_keep_every_frame_and_snapped_edge() {
+    // Quarter-pixel dimensions are exact at every tested scale. The text boxes
+    // have definite sizes, so no font metrics enter the reference geometry.
+    for seed in 0..16 {
+        let frames = |scale| unsafe {
+            let (mut doc, nodes) = scene(scale, seed);
+            doc.commit(390.0, 844.0);
+            nodes.into_iter().map(|n| doc.layout.frame((*n).layout_id)).collect::<Vec<_>>()
+        };
+        let base = frames(1.0);
+        for scale in [1.0, 1.5, 2.0, 2.625, 3.0, 4.0] {
+            let scaled = frames(scale);
+            for (i, (a, b)) in base.iter().zip(&scaled).enumerate() {
+                let edges = |f: &bake_core::style::Frame| {
+                    [f.x, f.y, f.x + f.w, f.y + f.h].map(|v| snap_edge(v, scale))
+                };
+                assert_eq!(edges(a), edges(b), "seed={seed} scale={scale} node={i}");
+                assert_eq!(a, b, "seed={seed} scale={scale} node={i}");
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "release commit timings, run serially on both revisions with --ignored --nocapture"]
+fn commit_scenes() {
+    unsafe {
+        for scale in [1.0, 2.625, 3.0] {
+            for case in ["first", "text", "padding", "scroll"] {
+                let (mut doc, mut nodes) = scene(scale, 493);
+                doc.commit(390.0, 844.0);
+                let mut ns = Vec::new();
+                for i in 0..1100 {
+                    let alt = i % 2 == 0;
+                    doc.host.calls.clear();
+                    match case {
+                        "first" => (doc, nodes) = scene(scale, 493),
+                        "text" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
+                        "padding" => doc.set_style(
+                            nodes[2],
+                            StyleKey::PaddingLeft,
+                            if alt { 5.3 } else { 6.7 },
+                            UNIT_POINT,
+                        ),
+                        _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
+                    }
+                    let start = Instant::now();
+                    std::hint::black_box(doc.commit(390.0, 844.0));
+                    let elapsed = start.elapsed().as_nanos();
+                    if i >= 100 {
+                        ns.push(elapsed);
+                    }
+                }
+                ns.sort_unstable();
+                println!("{scale}x {case} ns/commit p50={} p95={} p99={}", ns[500], ns[950], ns[990]);
+            }
+        }
+    }
+}

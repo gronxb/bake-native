@@ -38,16 +38,14 @@ unsafe fn committed(dpr: f32) -> (Box<TestDoc>, [*mut Node; 5]) {
 fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
     unsafe {
         let (mut doc, nodes) = committed(1.0);
+        let original = nodes.map(|n| (doc.layout.frame((*n).layout_id), (*n).applied.frame));
         let (fresh, reference) = committed(1.5);
         let [_, stack, _, _, _] = nodes;
         let old_padding = doc.layout.tree.style((*stack).layout_id).unwrap().padding;
 
         assert!(doc.set_device_scale(1.5));
         doc.commit(390.0, 844.0);
-        assert_ne!(
-            old_padding,
-            doc.layout.tree.style((*stack).layout_id).unwrap().padding
-        );
+        assert_ne!(old_padding, doc.layout.tree.style((*stack).layout_id).unwrap().padding);
         for (node, expected) in nodes.into_iter().zip(reference) {
             let id = (*node).layout_id;
             let other = (*expected).layout_id;
@@ -57,10 +55,7 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
             assert_eq!(a.margin, b.margin);
             assert_eq!(a.gap, b.gap);
             assert_eq!(a.inset, b.inset);
-            assert_eq!(
-                (*node).computed.inherited.line_height,
-                (*expected).computed.inherited.line_height
-            );
+            assert_eq!((*node).computed.inherited.line_height, (*expected).computed.inherited.line_height);
             assert_eq!(doc.layout.frame(id), fresh.layout.frame(other));
             assert_eq!((*node).applied.frame, (*expected).applied.frame);
         }
@@ -69,6 +64,9 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
         assert!(!doc.set_device_scale(1.5));
         assert_eq!(doc.commit(390.0, 844.0).nodes_visited, 0);
         assert_eq!(doc.layout_runs, runs);
+        assert!(doc.set_device_scale(1.0));
+        doc.commit(390.0, 844.0);
+        assert_eq!(nodes.map(|n| (doc.layout.frame((*n).layout_id), (*n).applied.frame)), original);
     }
 }
 
@@ -76,15 +74,13 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
 fn percentage_edges_follow_chromium_at_fractional_device_scales() {
     // Chromium 159, 101 CSS px parent. Taffy truncates the percentage result
     // to 1/64 of its input unit before the usual host edge snap.
-    for (scale, pct, device_units, old_edge, new_edge) in [
-        (1.5, 2.31, 223.0, 4.0, 3.0),
-        (2.625, 0.57, 96.0, 1.0, 2.0),
-        (3.0, 0.17, 32.0, 0.0, 1.0),
-    ] {
+    for (scale, pct, device_units, old_edge, new_edge) in
+        [(1.5, 2.31, 223.0, 4.0, 3.0), (2.625, 0.57, 96.0, 1.0, 2.0), (3.0, 0.17, 32.0, 0.0, 1.0)]
+    {
         let width = |dpr| unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.set_environment(false, dpr, false, "en");
-            doc.load_stylesheet(&format!(".box {{ width: {pct}%; height: 1px }}"));
+            doc.load_stylesheet(&format!("body {{ margin: 0 }} .box {{ width: {pct}%; height: 1px }}"));
             let node = doc.create_baked_node(Tag::View);
             doc.set_class_list(node, "box");
             let root = doc.root;
@@ -97,5 +93,111 @@ fn percentage_edges_follow_chromium_at_fractional_device_scales() {
         let actual = width(scale);
         assert_eq!(actual, device_units / 64.0 / scale);
         assert_eq!(snapped(actual), new_edge);
+    }
+}
+
+#[test]
+fn alternating_windows_resolve_math_grid_tracks_and_ratios_in_their_own_scale() {
+    unsafe {
+        let window = |dpr| {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.set_environment(false, dpr, false, "en");
+            doc.load_stylesheet(
+                "body { margin: 0 }
+                 .grid { display: grid; grid-template-columns: repeat(2, 24px) minmax(0, 1fr); gap: 4px }
+                 .cell { width: min(80px, 50%); aspect-ratio: 2; align-self: start }
+                 .mixed { width: calc(50% + 3px); height: 12px }",
+            );
+            let grid = doc.create_baked_node(Tag::View);
+            doc.set_class_list(grid, "grid");
+            let root = doc.root;
+            doc.insert_node(root, grid, null_mut());
+            let cells = ["cell", "mixed", "cell"].map(|class| {
+                let n = doc.create_baked_node(Tag::View);
+                doc.set_class_list(n, class);
+                doc.insert_node(grid, n, null_mut());
+                (*n).layout_id
+            });
+            (doc, cells)
+        };
+        let mut a = window(1.5);
+        let mut b = window(2.625);
+        for w in [256.0, 176.0, 256.0] {
+            for (doc, cells) in [&mut a, &mut b] {
+                doc.commit(w, 400.0);
+                let [first, middle, last] = (*cells).map(|id| doc.layout.frame(id));
+                assert_eq!((first.w, first.h), (12.0, 6.0));
+                assert_eq!((middle.x, middle.w), (28.0, 15.0));
+                let width = ((w - 56.0) / 2.0).min(80.0);
+                assert_eq!((last.x, last.w, last.h), (56.0, width, width / 2.0));
+            }
+        }
+    }
+}
+
+#[test]
+fn wrapping_constraints_are_logical_and_baselines_are_in_device_pixels() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let text = doc.create_baked_node(Tag::Text);
+        let root = doc.root;
+        doc.insert_node(root, text, null_mut());
+        doc.set_text(text, "wrap me");
+        let id = (*text).layout_id;
+        let mut env = super::LayoutEnv { dpr: 2.625, ..Default::default() };
+        env.styled_font_metrics = Some(|_, _, _, _, _| {
+            Some(crate::doc::HostFontMetrics { ascent: 12.0, descent: 4.0, normal_line_height: 16.0 })
+        });
+        doc.layout.set_env(env);
+        let mut style = (*text).computed;
+        style.width = crate::style::Dim::Point(88.0);
+        style.box_sizing = 1;
+        style.padding_left = crate::style::Dim::Point(8.0);
+        style.padding_top = crate::style::Dim::Point(4.0);
+        (*text).computed.inherited.line_height = 16.0;
+        doc.layout.set_style(id, &style, None, false, false, 200.0, 200.0);
+        let mut seen = Vec::new();
+        doc.layout.compute(id, 200.0, 200.0, |_, width| {
+            seen.push(width);
+            (80.0, 32.0)
+        });
+        assert!(seen.contains(&super::MeasureWidth::Definite(80.0)), "{seen:?}");
+        assert_eq!(doc.layout.frame(id).h, 36.0);
+        let mut out = taffy::LayoutOutput::DEFAULT;
+        out.size = doc.layout.tree.layout(id).unwrap().size;
+        super::apply_leaf_baselines(text, None, doc.layout.tree.style(id).unwrap(), env, &mut out);
+        assert_eq!(out.baselines.first, Some(16.0 * env.dpr));
+        assert_eq!(out.baselines.last, Some(32.0 * env.dpr));
+    }
+}
+
+#[test]
+fn rtl_overflow_and_scroll_ranges_stay_logical() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.set_environment(false, 2.625, false, "en");
+        doc.load_stylesheet(
+            "html { direction: rtl } body { margin: 0 }
+             .app { width: 100% } .wide { display: flex; width: 1000px; height: 40px }
+             .scroll { display: block; width: 240px; height: 100px; overflow-y: auto }
+             .tall { height: 300px }",
+        );
+        let root = doc.root;
+        let mut add = |parent, class: &str| {
+            let n = doc.create_baked_node(Tag::View);
+            doc.set_class_list(n, class);
+            doc.insert_node(parent, n, null_mut());
+            n
+        };
+        let app = add(root, "app");
+        add(app, "wide");
+        let scroll = add(app, "scroll");
+        add(scroll, "tall");
+        doc.commit(400.0, 800.0);
+        assert_eq!(doc.root_rtl_shift, 600.0);
+        let id = (*scroll).layout_id;
+        assert_eq!(doc.layout.scroll_metrics(id), ((240.0, 300.0), (0.0, 200.0)));
+        assert_eq!(doc.layout.scrollable_size(id), (240.0, 300.0));
+        assert_eq!(doc.layout.content_height(id), 300.0);
     }
 }

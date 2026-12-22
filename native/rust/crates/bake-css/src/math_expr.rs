@@ -440,6 +440,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scaled_math_changes_only_absolute_terms() {
+        use MathExpr::*;
+        let source = MathId::intern(Clamp(
+            Box::new(MathExpr::linear(2.0, 0.0)),
+            Box::new(Scale(0.5, Box::new(Add(
+                Box::new(MathExpr::linear(3.0, 12.5)),
+                Box::new(Max(vec![MathExpr::linear(5.0, 0.0), MathExpr::linear(0.0, 25.0)])),
+            )))),
+            Box::new(MathExpr::linear(50.0, 0.0)),
+        ));
+        for scale in [1.5, 2.625, 1.0, 1.5] {
+            let handle = source.for_layout_scale(scale);
+            let s = f64::from(scale);
+            for basis in [8.0, 160.0, 400.0] {
+                assert_eq!(handle.eval(basis * s), source.eval(basis) * s);
+            }
+        }
+    }
+
+    #[test]
     fn repeated_scale_changes_reuse_one_layout_expression() {
         let mut table = MathInterner::default();
         let source = table.push(MathExpr::Min(vec![

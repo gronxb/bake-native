@@ -94,10 +94,13 @@ fn css_track_to_max(t: &GridTrack, scale: LayoutScale) -> MaxTrackSizingFunction
 
 fn css_track_to_tsf(t: &GridTrack, scale: LayoutScale) -> Option<TrackSizingFunction> {
     match t {
-        GridTrack::Length(l) => Some(TrackSizingFunction {
-            min: css_len_to_min_track(scale.track(*l)),
-            max: css_len_to_max_track(scale.track(*l)),
-        }),
+        GridTrack::Length(l) => {
+            let length = scale.track(*l);
+            Some(TrackSizingFunction {
+                min: css_len_to_min_track(length),
+                max: css_len_to_max_track(length),
+            })
+        }
         GridTrack::Fr(f) => Some(TrackSizingFunction {
             min: MinTrackSizingFunction::auto(),
             max: MaxTrackSizingFunction::fr(*f as f32),

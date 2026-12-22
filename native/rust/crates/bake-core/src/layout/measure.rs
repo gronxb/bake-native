@@ -315,8 +315,8 @@ pub(super) fn apply_leaf_baselines(
         } else {
             0.0
         };
-        out.baselines.first = Some(top + scale.device(offset + b));
-        out.baselines.last = Some(top + scale.device(offset + b + (lines - 1.0) * line_h));
+        out.baselines.first = Some(top + scale.device(offset) + scale.device(b));
+        out.baselines.last = out.baselines.first.map(|first| first + scale.device((lines - 1.0) * line_h));
     }
 }
 

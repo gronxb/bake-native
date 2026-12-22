@@ -120,9 +120,9 @@ pub(super) fn to_taffy_style(
     root_h: f32,
     scale: LayoutScale,
 ) -> Style {
-    let dim = |v| to_dim(scale.dim(v));
-    let lp = |v| to_lp(scale.dim(v));
-    let lpa = |v| to_lpa(scale.dim(v));
+    let to_dim = |v| self::to_dim(scale.dim(v));
+    let to_lp = |v| self::to_lp(scale.dim(v));
+    let to_lpa = |v| self::to_lpa(scale.dim(v));
     let mut ts = Style::default();
 
     if is_root {
@@ -152,10 +152,10 @@ pub(super) fn to_taffy_style(
             };
         }
         ts.padding = Rect {
-            top: lp(s.padding_top),
-            right: lp(s.padding_right),
-            bottom: lp(s.padding_bottom),
-            left: lp(s.padding_left),
+            top: to_lp(s.padding_top),
+            right: to_lp(s.padding_right),
+            bottom: to_lp(s.padding_bottom),
+            left: to_lp(s.padding_left),
         };
         return ts;
     }
@@ -183,12 +183,12 @@ pub(super) fn to_taffy_style(
     let mut width_dim = if s.width == Dim::Auto {
         css_sizing_keyword_dim(css, "width").unwrap_or_else(Dimension::auto)
     } else {
-        dim(s.width)
+        to_dim(s.width)
     };
     let mut height_dim = if s.height == Dim::Auto {
         css_sizing_keyword_dim(css, "height").unwrap_or_else(Dimension::auto)
     } else {
-        dim(s.height)
+        to_dim(s.height)
     };
 
     // Out-of-flow boxes (especially top-layer `[popover]` / `<dialog>` whose UA style sets
@@ -215,12 +215,12 @@ pub(super) fn to_taffy_style(
         height: height_dim,
     };
     ts.min_size = Size {
-        width: lpa(s.min_width),
-        height: lpa(s.min_height),
+        width: to_lpa(s.min_width),
+        height: to_lpa(s.min_height),
     };
     ts.max_size = Size {
-        width: lpa(s.max_width),
-        height: lpa(s.max_height),
+        width: to_lpa(s.max_width),
+        height: to_lpa(s.max_height),
     };
     ts.aspect_ratio = s.aspect_ratio;
 
@@ -228,7 +228,7 @@ pub(super) fn to_taffy_style(
     ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
     ts.flex_basis = match s.flex_basis {
         Dim::Auto if s.flex.is_some_and(|f| f > 0.0) => Dimension::length(0.0),
-        other => dim(other),
+        other => to_dim(other),
     };
 
     ts.flex_direction = match s.flex_direction {
@@ -318,7 +318,7 @@ pub(super) fn to_taffy_style(
         if let Some(v) = explicit.or(s.gap) {
             LengthPercentage::length(scale.device(v))
         } else if let Some(l) = css_len {
-            lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
+            to_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
         } else {
             LengthPercentage::length(0.0)
         }
@@ -329,17 +329,17 @@ pub(super) fn to_taffy_style(
     };
 
     ts.padding = Rect {
-        top: lp(s.padding_top),
-        right: lp(s.padding_right),
-        bottom: lp(s.padding_bottom),
-        left: lp(s.padding_left),
+        top: to_lp(s.padding_top),
+        right: to_lp(s.padding_right),
+        bottom: to_lp(s.padding_bottom),
+        left: to_lp(s.padding_left),
     };
 
     ts.margin = Rect {
-        top: lpa(s.margin_top),
-        right: lpa(s.margin_right),
-        bottom: lpa(s.margin_bottom),
-        left: lpa(s.margin_left),
+        top: to_lpa(s.margin_top),
+        right: to_lpa(s.margin_right),
+        bottom: to_lpa(s.margin_bottom),
+        left: to_lpa(s.margin_left),
     };
 
     ts.border = if s.border_is_ring {
@@ -370,7 +370,7 @@ pub(super) fn to_taffy_style(
     // containing block's origin. Percentages still need the containing size.
     let inset = |d| match d {
         Dim::Point(px) => LengthPercentageAuto::length(scale.device((px * 64.0).trunc() / 64.0)),
-        _ => lpa(d),
+        _ => to_lpa(d),
     };
     ts.inset = Rect {
         top: inset(s.top),
