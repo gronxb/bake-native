@@ -1,10 +1,11 @@
-// By default web and Windows use a CSS track and thumb driven by pointer events
-// (slider-css.tsrx), so both draw the same pixels (the platform range control has a different
-// size on each). iOS, macOS and Android (no raw pointer input to the core yet): the platform's
+// By default web, Windows and macOS use a CSS track and thumb driven by pointer events
+// (slider-css.tsrx), so they draw the same pixels and share pointer/keyboard handling (GPUI has
+// no AppKit NSSlider). iOS and Android (no raw pointer input to the core yet): the platform's
 // Slider primitive. Web can opt into the browser control with appearance="native".
 import { CssSlider } from './slider-css.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+const DESKTOP = import.meta.env.BAKE_TARGET === 'windows' || import.meta.env.BAKE_TARGET === 'mac';
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 function RangeSlider(props) @{
@@ -42,4 +43,4 @@ function TrackSlider(props) @{
   }
 }
 
-export const Slider = WEB || import.meta.env.BAKE_TARGET === 'windows' ? TrackSlider : RangeSlider;
+export const Slider = WEB || DESKTOP ? TrackSlider : RangeSlider;

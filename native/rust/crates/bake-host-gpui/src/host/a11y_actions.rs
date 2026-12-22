@@ -6,7 +6,7 @@
 
 use bake_core::a11y::{AxRole, effective_role};
 use bake_core::controls::ControlKind;
-use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
+use bake_core::node::{DIRTY_A11Y, Node, mark_dirty};
 use bake_jsi::JsiValue;
 
 use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
@@ -79,33 +79,6 @@ impl BakeDesktopHost {
                     Some(ControlKind::Select) => {
                         let Some(value) = value else { return false };
                         self.commit_select_value(target, value)
-                    }
-                    Some(ControlKind::Slider) => {
-                        if let Ok(num) = text.trim().parse::<f64>() {
-                            unsafe {
-                                if let Some(ctrl) = &mut (*target).control {
-                                    let clamped = num.clamp(ctrl.min, ctrl.max);
-                                    ctrl.numeric_value = clamped;
-                                    let s = if clamped.fract() == 0.0 {
-                                        format!("{}", clamped as i64)
-                                    } else {
-                                        format!("{clamped}")
-                                    };
-                                    ctrl.value = s.clone();
-                                    mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                                    if let Some(rt) = &self.runtime {
-                                        let extra = JsiValue::String(s);
-                                        rt.dispatch_event(target, "input", clamped, Some(&extra));
-                                        if let Some(node) = self.live_node(id) {
-                                            rt.dispatch_event(node, "change", clamped, Some(&extra));
-                                        }
-                                    }
-                                    self.commit_current();
-                                    return true;
-                                }
-                            }
-                        }
-                        false
                     }
                     None if unsafe { effective_role(target) } == AxRole::Slider => {
                         match text.trim().parse::<f64>() {

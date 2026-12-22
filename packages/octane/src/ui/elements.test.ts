@@ -13,7 +13,7 @@ const source = readFileSync(new URL('./elements.tsrx', import.meta.url), 'utf8')
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
 
-async function loadSlider(target: 'web' | 'windows' | 'android') {
+async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
   const output = await viteBuild({
     logLevel: 'silent',
     define: { 'import.meta.env.BAKE_TARGET': JSON.stringify(target) },
@@ -79,7 +79,7 @@ test('Octane BottomSheet anchors native sheet to bottom via Modal and scrollable
   assert.match(nativeCss, /\.bake-ui-sheet-body\s*\{[\s\S]*env\(safe-area-inset-bottom\)/);
 });
 
-test('Octane Slider forwards style and class/className across Web, Windows, and Android without clobbering defaults', async () => {
+test('Octane Slider forwards style and class/className across Web, Windows, macOS, and Android without clobbering defaults', async () => {
   // Web (CssSlider + appearance="native" <input type="range">)
   const { Slider: WebSlider } = await loadSlider('web');
   for (const [props, expectedTag, expectedClass, expectedStyle] of [
@@ -115,12 +115,12 @@ test('Octane Slider forwards style and class/className across Web, Windows, and 
     }
   }
 
-  // Windows (CssSlider on native bake-container)
-  const { Slider: WinSlider } = await loadSlider('windows');
-  {
+  // Windows & macOS (CssSlider on native bake-container)
+  for (const target of ['windows', 'mac'] as const) {
+    const { Slider: DesktopSlider } = await loadSlider(target);
     const { root, commands } = createTestRoot();
     try {
-      root.render(WinSlider, { value: 0.25, class: 'custom', style: { width: '100%' } });
+      root.render(DesktopSlider, { value: 0.25, class: 'custom', style: { width: '100%' } });
       const creates = commands.filter((c) => c.op === 'create');
       assert.equal(creates[0].type, 'bake-container');
       assert.equal(creates[0].props.class, 'bake-ui-slider custom');
@@ -154,7 +154,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, and 
 });
 
 test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
-  for (const target of ['windows', 'web'] as const) {
+  for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadSlider(target);
     const { root, commands } = createTestRoot();
     const values: number[] = [];
@@ -172,6 +172,7 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       assert.ok(ev, `${target} registers ${type}`);
       return ev.listener.id;
     };
+    const isDesktop = target !== 'web';
     try {
       renderAt(50);
 
@@ -186,7 +187,7 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
         });
       };
 
-      if (target === 'windows') {
+      if (isDesktop) {
         root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 288, height: 28 });
       }
       pointerDown(16 + 288 * 0.25);
@@ -198,7 +199,7 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
 
       // 2) Container narrows (x=16, width=168): onLayout updates cached native box
       currentRect = { left: 16, width: 168 };
-      if (target === 'windows') {
+      if (isDesktop) {
         root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 168, height: 28 });
       }
       pointerDown(16 + 168 * 0.25);
@@ -209,7 +210,7 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       renderAt(75);
 
       // 3) Live getBoundingClientRect on native handles resize + scroll offset even before onLayout fires
-      if (target === 'windows') {
+      if (isDesktop) {
         currentRect = { left: 10, width: 240 };
         root.dispatchEvent(listenerId('onPointerDown'), {
           pointerId: 1,
@@ -223,4 +224,17 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       root.unmount();
     }
   }
+});
+
+test('Octane macOS Slider shares CssSlider outside and inside Host while iOS keeps SwiftSlider/RangeSlider', () => {
+  const sliderSrc = readFileSync(new URL('./slider.tsrx', import.meta.url), 'utf8');
+  const swiftHostSrc = readFileSync(new URL('./swift-host.tsrx', import.meta.url), 'utf8');
+  const swiftUiSrc = readFileSync(new URL('../swift-ui/index.tsrx', import.meta.url), 'utf8');
+  assert.match(sliderSrc, /BAKE_TARGET === 'windows' \|\| import\.meta\.env\.BAKE_TARGET === 'mac'/);
+  assert.match(sliderSrc, /export const Slider = WEB \|\| DESKTOP \? TrackSlider : RangeSlider;/);
+  assert.match(
+    swiftHostSrc,
+    /export function Slider\(props\) @\{\s*@if \(!MAC && useContext\(InHost\)\) \{\s*<SwiftSlider props=\{props\} \/>\s*\} @else \{\s*<E\.Slider \{\.\.\.props\} \/>\s*\}\s*\}/,
+  );
+  assert.match(swiftUiSrc, /@else if \(MAC\) \{\s*<CssSlider\b/);
 });

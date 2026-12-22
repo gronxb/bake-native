@@ -213,7 +213,7 @@ mod tests {
             None
         );
         assert_eq!(
-            plan_checkable_activation(ControlKind::Slider, false, false),
+            plan_checkable_activation(ControlKind::TextInput, false, false),
             None
         );
     }

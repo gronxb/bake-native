@@ -360,6 +360,62 @@ fn h2_only_a_tap_on_the_same_blockers_backdrop_fires_once() {
 }
 
 #[test]
+fn hit_test_a11y_keys_in_window_resolves_painted_tabbar_over_page_content() {
+    let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
+    host.load_stylesheet("body { margin: 0 } .page { width: 400px; height: 600px }");
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var page = __bn.create({view});
+        __bn.className(page, "page");
+        __bn.insert(root, page, null);
+        var tb = __bn.createCustom({tabbar});
+        __bn.customPayload(tb, JSON.stringify({{
+            tabs: [
+                {{ id: "controls", title: "Controls" }},
+                {{ id: "about", title: "About" }}
+            ],
+            selected: "controls"
+        }}));
+        __bn.insert(page, tb, null);
+        __bn.commit();
+        "#,
+        view = Tag::View as u32,
+        tabbar = bake_core::custom_view::CUSTOM_TYPE_TABBAR,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "chrome_hit_a11y.js")
+        .expect("eval");
+    host.build_scene(400.0, 600.0, 1.0);
+
+    let tree = host.a11y_tree().expect("a11y tree");
+    fn find_by_role<'a>(
+        node: &'a crate::a11y::DesktopA11yNode,
+        role: &str,
+        label: &str,
+    ) -> Option<&'a crate::a11y::DesktopA11yNode> {
+        if node.role == role && node.label == label {
+            return Some(node);
+        }
+        node.children
+            .iter()
+            .find_map(|c| find_by_role(c, role, label))
+    }
+    let tablist = find_by_role(&tree, "tablist", "").expect("tablist in a11y tree");
+    let about = find_by_role(tablist, "tab", "About").expect("About tab in a11y tree");
+    assert!(crate::a11y::is_chrome_part_key(about.node_key));
+    let bar_key = tablist.node_key;
+    let page_top = 28.0;
+    let cx = about.frame.x + about.frame.w * 0.5;
+    let cy = page_top + about.frame.y + about.frame.h * 0.5;
+    let keys = host.hit_test_a11y_keys_in_window(cx, cy, page_top);
+    assert_eq!(
+        keys.first().copied(),
+        Some(bar_key),
+        "painted tab bar item must hit its bar node key instead of page content behind it"
+    );
+}
+
+#[test]
 fn hit_test_a11y_keys_respects_stacking_order_and_overflow_hidden_clipping() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
     host.load_stylesheet(

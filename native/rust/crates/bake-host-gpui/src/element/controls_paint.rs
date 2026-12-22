@@ -1,4 +1,4 @@
-//! Native form control painting (Slider, Progress, Meter, Toggle, Checkbox, Radio,
+//! Native form control painting (Progress, Meter, Toggle, Checkbox, Radio,
 //! TextInput, TextArea) for `BakeGpuiRootElement`.
 
 use bake_core::controls::ControlKind;
@@ -72,7 +72,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
     let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
-        ControlKind::Slider | ControlKind::Progress | ControlKind::Meter => {
+        ControlKind::Progress | ControlKind::Meter => {
             crate::control_paint::paint_track(
                 window,
                 p.bounds,
@@ -213,6 +213,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
             }
         }
         ControlKind::Spinner => paint_spinner(p, window),
+        ControlKind::None | ControlKind::Slider => {}
         _ => paint_text_control(p, ctrl_opacity, window, cx),
     }
 
