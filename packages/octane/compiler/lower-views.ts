@@ -21,7 +21,7 @@
 // that become components carry the template's scope through their class prop. The edits
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
-import { authoringIssue, checkElement, parseSync, patternNames } from 'bake-native/compiler';
+import { authoringIssue, checkElement, parseSync, patternNames, UI_COMPONENTS } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
 import { primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
@@ -32,13 +32,12 @@ const rendererSource = fileURLToPath(new URL('../src/', import.meta.url)).replac
 type ViewComponent = 'View' | 'Text';
 
 const PACKAGES = new Set(['@bake-native/octane', 'react-native']);
-const SCOPED_PRIMITIVES = new Set([
+const OCTANE_SCOPED_PRIMITIVES = new Set([
   ...[...primitiveTags.keys()].filter((name) => name !== 'Svg'),
   'SafeAreaView',
   'TouchableOpacity',
   'TouchableHighlight',
   'ImageBackground',
-  'SectionList',
   'Overlay',
   'Chart',
   'KeyboardAvoidingView',
@@ -46,6 +45,35 @@ const SCOPED_PRIMITIVES = new Set([
   'KeyboardAwareScrollView',
   'KeyboardToolbar',
 ]);
+const RN_SCOPED_PRIMITIVES = new Set([
+  'View',
+  'Text',
+  'Image',
+  'ScrollView',
+  'SectionList',
+  'TextInput',
+  'Pressable',
+  'TouchableOpacity',
+  'TouchableHighlight',
+  'SafeAreaView',
+  'Switch',
+  'ActivityIndicator',
+  'Modal',
+  'KeyboardAvoidingView',
+  'ImageBackground',
+]);
+// Derived directly from @bake-native/compiler's UI_COMPONENTS table (currently Picker).
+const UI_SCOPED_COMPONENTS = new Set(
+  Object.entries(UI_COMPONENTS as Record<string, { props: string[] }>)
+    .filter(([, spec]) => spec.props.includes('class') || spec.props.includes('className'))
+    .map(([name]) => name),
+);
+export const SCOPED_COMPONENTS: Readonly<Record<string, ReadonlySet<string>>> = Object.freeze({
+  '@bake-native/octane': OCTANE_SCOPED_PRIMITIVES,
+  'react-native': RN_SCOPED_PRIMITIVES,
+  '@bake-native/octane/ui': UI_SCOPED_COMPONENTS,
+  '@bake-native/octane/ui/swift-ui': new Set(['Host', 'BakeView']),
+});
 const HOST: Record<ViewComponent, { native: string; web: string }> = {
   View: { native: 'bake-container', web: 'div' },
   Text: { native: 'bake-text', web: 'span' },
@@ -241,15 +269,20 @@ function analyzeViews(
   for (const s of program.body) {
     if (s.type !== 'ImportDeclaration') continue;
     for (const sp of s.specifiers) bindings.add(sp.local.name);
-    if (!PACKAGES.has(s.source.value) || s.importKind === 'type') continue;
+    if (s.importKind === 'type') continue;
+    const source = s.source.value;
+    const scopedSet = Object.hasOwn(SCOPED_COMPONENTS, source) ? SCOPED_COMPONENTS[source] : undefined;
+    const isHostPackage = PACKAGES.has(source);
+    if (!scopedSet && !isHostPackage) continue;
     for (const sp of s.specifiers) {
       if (sp.type !== 'ImportSpecifier' || sp.importKind === 'type') continue;
-      if (s.source.value === '@bake-native/octane') {
+      if (source === '@bake-native/octane') {
         const tag = primitiveTags.get(sp.imported.name);
         if (tag) importedTags.set(sp.local.name, tag);
       }
-      if (SCOPED_PRIMITIVES.has(sp.imported.name)) importedPrimitives.add(sp.local.name);
-      if (Object.hasOwn(HOST, sp.imported.name)) locals.set(sp.local.name, sp.imported.name as ViewComponent);
+      if (scopedSet?.has(sp.imported.name)) importedPrimitives.add(sp.local.name);
+      if (isHostPackage && Object.hasOwn(HOST, sp.imported.name))
+        locals.set(sp.local.name, sp.imported.name as ViewComponent);
     }
   }
   const uses: { element: any; inScope: boolean; importedPrimitive: boolean }[] = [];
