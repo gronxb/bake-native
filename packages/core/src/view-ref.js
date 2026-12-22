@@ -38,20 +38,75 @@ class WebView {
   setOpacity(o) {
     this.$$bakeView.style.opacity = String(unitOpacity(o));
   }
+  measureInWindow(callback) {
+    if (typeof callback !== 'function') return;
+    const el = this.$$bakeView;
+    // Matches React Native v0.89.1 ReactNativeElement.js: if the ref has no underlying DOM/native
+    // node at all (never attached), do not invoke callback.
+    if (!el || typeof el.getBoundingClientRect !== 'function') return;
+    // Matches React Native v0.89.1 DOM.cpp / NativeDOM.cpp: a previously mounted node that is no
+    // longer connected to the current tree invokes callback(0, 0, 0, 0).
+    if ('isConnected' in el && !el.isConnected) {
+      callback(0, 0, 0, 0);
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (!rect) {
+      callback(0, 0, 0, 0);
+      return;
+    }
+    callback(rect.x ?? rect.left ?? 0, rect.y ?? rect.top ?? 0, rect.width ?? 0, rect.height ?? 0);
+  }
 }
 
-// A native bundle without the writer: `bake build` found no `.setTransform` or `.setOpacity` in it.
+/** Fallback native ViewRef table when no Signal session is installed. */
+export function createFallbackViewRefs() {
+  return {
+    ref(el) {
+      return el == null
+        ? null
+        : {
+            $$bakeView: el,
+            setTransform(t, y) {
+              if (typeof t === 'number' && y !== undefined) t = transform().translate(t, y);
+              transformFunctions(t);
+              return false;
+            },
+            setOpacity(o) {
+              unitOpacity(o);
+              return false;
+            },
+            measureInWindow(callback) {
+              if (typeof callback !== 'function') return;
+              if (typeof el.id !== 'number') return;
+              if (typeof globalThis.__bakeElement === 'function') {
+                const g = globalThis.__bakeElement(0, el.id);
+                if (g) {
+                  callback(Number(g[0]) || 0, Number(g[1]) || 0, Number(g[2]) || 0, Number(g[3]) || 0);
+                  return;
+                }
+              }
+              callback(0, 0, 0, 0);
+            },
+          };
+    },
+  };
+}
+
+// A native bundle without the writer: `bake build` found no `.setTransform`, `.setOpacity`, or
+// `.measureInWindow` in it.
 function excluded() {
   throw new Error(
-    'View ref: this bundle was built without View refs, because bake build found no .setTransform( or .setOpacity( call in it. Call the method by its name on the ref (ref.current.setTransform(...)).',
+    'View ref: this bundle was built without View refs, because bake build found no .setTransform(, .setOpacity(, or .measureInWindow( call in it. Call the method by its name on the ref (ref.current.setTransform(...)).',
   );
 }
-const EXCLUDED = { setTransform: excluded, setOpacity: excluded };
+const EXCLUDED = { setTransform: excluded, setOpacity: excluded, measureInWindow: excluded };
 
 const webRefs = new WeakMap();
 
 /** The `ViewRef` of host element `el`: a DOM element, or a native element handle. */
 export function viewRef(el) {
+  if (el == null) return null;
   if (typeof __BAKE_TARGET__ === 'undefined' ? typeof el.id !== 'number' : __BAKE_TARGET__ === 'web') {
     let ref = webRefs.get(el);
     if (ref === undefined) webRefs.set(el, (ref = new WebView(el)));

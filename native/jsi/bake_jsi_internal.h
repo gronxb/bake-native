@@ -49,6 +49,7 @@ struct DomBindingsContext {
   JsiDocHandle doc{};
   void *env_ctx = nullptr;
   void (*on_commit)(void *, const bake_commit_stats &) = nullptr;
+  void (*root_window_origin)(void *, float *, float *) = nullptr;
 };
 
 struct HostBridgeContext {

@@ -2,11 +2,22 @@
 
 const ZERO_RECT = { x: 0, y: 0, width: 0, height: 0 };
 
-export function createGeometryReader({ bn, nodes, byKey }) {
+export function createGeometryReader({ bn, nodes, byKey, rootRec }) {
   function getRect(id) {
     const rec = nodes.get(id);
     if (!rec?.handle || typeof bn.rect !== 'function') return { ...ZERO_RECT };
     return bn.rect(rec.handle) || { ...ZERO_RECT };
+  }
+
+  function measureInWindow(id) {
+    const rec = nodes.get(id);
+    if (!rec || rec.destroyed || !rec.handle || (rec !== rootRec && rec.parent === null)) {
+      return { ...ZERO_RECT };
+    }
+    if (typeof bn.measureInWindow === 'function') {
+      return bn.measureInWindow(rec.handle) || { ...ZERO_RECT };
+    }
+    return getRect(id);
   }
 
   function getOffsetMetrics(id) {
@@ -86,5 +97,5 @@ export function createGeometryReader({ bn, nodes, byKey }) {
     ];
   }
 
-  return { getRect, getOffsetMetrics, getScrollSize, getScrollOffset, readElementGeometry };
+  return { getRect, measureInWindow, getOffsetMetrics, getScrollSize, getScrollOffset, readElementGeometry };
 }

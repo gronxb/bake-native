@@ -3067,3 +3067,182 @@ fn inline_only_opacity_and_transform_transitions_hold_frame_zero_and_advance_to_
         assert!(fh.motion_ends.contains(&(false, "transform".to_owned())));
     }
 }
+
+#[test]
+fn measure_in_window_aligns_page_scroll_transform_and_modal_window_coords() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet("body { margin: 0; }");
+        let scroller = doc.create_node(Tag::ScrollView);
+        doc.set_style(scroller, StyleKey::Width, 300.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Height, 200.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingTop, 20.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingLeft, 16.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Overflow, 2.0, UNIT_POINT); // scroll
+
+        let card = doc.create_node(Tag::View);
+        doc.set_style(card, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::Height, 44.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::TranslateX, 10.0, UNIT_POINT);
+        doc.set_style(card, StyleKey::TranslateY, 6.0, UNIT_POINT);
+
+        // Nested modal inside the offset/scrolled/transformed container.
+        // Place modal_child at the exact OS window coordinates of `card` inside a Brownfield offset
+        // card (320x260 embedded at window origin (24, 186) inside a 390x844 OS window):
+        // card page_rect = (22, 14, 120, 44) -> window_rect = (46, 200, 120, 44).
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT); // fixed/absolute fill
+        for k in [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left] {
+            doc.set_style(modal, k, 0.0, UNIT_POINT);
+        }
+        let modal_child = doc.create_node(Tag::View);
+        doc.set_style(modal_child, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Left, 46.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Top, 200.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(modal_child, StyleKey::Height, 44.0, UNIT_POINT);
+
+        doc.insert_node(modal, modal_child, std::ptr::null_mut());
+        doc.insert_node(card, modal, std::ptr::null_mut());
+        doc.insert_node(scroller, card, std::ptr::null_mut());
+        doc.insert_node(doc.root, scroller, std::ptr::null_mut());
+
+        doc.set_scroll_offset(scroller, 4.0, 12.0);
+        // Full OS window is 390x844 while the Brownfield embedded root card is only 320x260 at (24, 186).
+        doc.set_modal_viewport(390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
+        doc.show_modal(modal);
+        doc.commit(320.0, 260.0);
+
+        // Page node: padding (16, 20) - scroll (4, 12) + translate (10, 6) = (22, 14) in page root.
+        let page_rect = doc.node_rect(card);
+        assert!((page_rect.x - 22.0).abs() < 0.5 && (page_rect.y - 14.0).abs() < 0.5, "page_rect={page_rect:?}");
+        // With a Brownfield offset card origin at (24, 186), measure_in_window adds (24, 186) -> (46, 200).
+        let win_rect = doc.measure_in_window(card, 24.0, 186.0);
+        assert!((win_rect.x - 46.0).abs() < 0.5, "win_rect.x={}", win_rect.x);
+        assert!((win_rect.y - 200.0).abs() < 0.5, "win_rect.y={}", win_rect.y);
+        assert!((win_rect.w - 120.0).abs() < 0.5 && (win_rect.h - 44.0).abs() < 0.5);
+
+        // Modal cover placed at (win_rect.x, win_rect.y, win_rect.w, win_rect.h): node_rect,
+        // measure_in_window, and hit_test must all agree at (46, 200, 120, 44) within 0.5px
+        // without adding DOM ancestor offsets OR double-adding the Brownfield root origin.
+        let modal_rect = doc.node_rect(modal_child);
+        assert!((modal_rect.x - win_rect.x).abs() < 0.5 && (modal_rect.y - win_rect.y).abs() < 0.5, "modal_rect={modal_rect:?}");
+        let modal_win = doc.measure_in_window(modal_child, 24.0, 186.0);
+        assert!((modal_win.x - win_rect.x).abs() < 0.5 && (modal_win.y - win_rect.y).abs() < 0.5, "modal_win={modal_win:?}");
+        assert!((modal_win.w - win_rect.w).abs() < 0.5 && (modal_win.h - win_rect.h).abs() < 0.5);
+        assert_eq!(doc.hit_test(win_rect.x + 10.0, win_rect.y + 10.0), modal_child);
+
+        // Removed node returns zeros (0, 0, 0, 0).
+        doc.remove_node(scroller, card);
+        let removed_win = doc.measure_in_window(card, 24.0, 186.0);
+        assert_eq!((removed_win.x, removed_win.y, removed_win.w, removed_win.h), (0.0, 0.0, 0.0, 0.0));
+    }
+}
+
+#[test]
+fn measure_in_window_modal_and_nested_menu_skip_titlebar_origin_with_or_without_modal_viewport() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet("body { margin: 0; }");
+        let page = doc.create_node(Tag::View);
+        doc.set_style(page, StyleKey::PaddingLeft, 138.0, UNIT_POINT);
+        doc.set_style(page, StyleKey::PaddingTop, 445.0, UNIT_POINT);
+
+        let target = doc.create_node(Tag::View);
+        doc.set_style(target, StyleKey::Width, 112.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::Height, 32.0, UNIT_POINT);
+
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT); // POSITION_ABSOLUTE
+        for k in [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left] {
+            doc.set_style(modal, k, 0.0, UNIT_POINT);
+        }
+
+        // Cover box placed directly inside <Modal> at target's window coords (138, 479) when titlebar = 34.
+        let cover = doc.create_node(Tag::View);
+        doc.set_style(cover, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Left, 138.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Top, 479.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Width, 112.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Height, 32.0, UNIT_POINT);
+
+        // Nested menu inside <Modal>: menu container at (138, 515) with padding (12, 8) holding a menu item.
+        let menu = doc.create_node(Tag::View);
+        doc.set_style(menu, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::Left, 138.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::Top, 515.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::PaddingLeft, 12.0, UNIT_POINT);
+        doc.set_style(menu, StyleKey::PaddingTop, 8.0, UNIT_POINT);
+        let menu_item = doc.create_node(Tag::View);
+        doc.set_style(menu_item, StyleKey::Width, 100.0, UNIT_POINT);
+        doc.set_style(menu_item, StyleKey::Height, 28.0, UNIT_POINT);
+
+        doc.insert_node(menu, menu_item, std::ptr::null_mut());
+        doc.insert_node(modal, cover, std::ptr::null_mut());
+        doc.insert_node(modal, menu, std::ptr::null_mut());
+        doc.insert_node(page, target, std::ptr::null_mut());
+        doc.insert_node(page, modal, std::ptr::null_mut());
+        doc.insert_node(doc.root, page, std::ptr::null_mut());
+
+        // Case 1: Visible title bar (show_titlebar = true -> root_window_origin = (0, 34)),
+        // on the commit frame BEFORE GPUI's sync_modal_layer calls set_modal_viewport (modal_viewport == None).
+        doc.show_modal(modal);
+        doc.commit(800.0, 566.0);
+        assert!(doc.modal_viewport().is_none());
+
+        let page_win = doc.measure_in_window(target, 0.0, 34.0);
+        assert!((page_win.x - 138.0).abs() < 0.5 && (page_win.y - 479.0).abs() < 0.5, "page_win={page_win:?}");
+        // Modal cover and nested menu item must NOT double-add +34 (must be 479 / 523, NOT 513 / 557).
+        let cover_before_vp = doc.measure_in_window(cover, 0.0, 34.0);
+        assert!(
+            (cover_before_vp.x - 138.0).abs() < 0.5 && (cover_before_vp.y - 479.0).abs() < 0.5,
+            "cover_before_vp={cover_before_vp:?}"
+        );
+        let item_before_vp = doc.measure_in_window(menu_item, 0.0, 34.0);
+        assert!(
+            (item_before_vp.x - 150.0).abs() < 0.5
+                && (item_before_vp.y - 523.0).abs() < 0.5
+                && (item_before_vp.w - 100.0).abs() < 0.5
+                && (item_before_vp.h - 28.0).abs() < 0.5,
+            "item_before_vp={item_before_vp:?}"
+        );
+
+        // Case 2: Visible title bar AFTER GPUI sets modal_viewport(800, 600, 34, 0, 0, 0).
+        doc.set_modal_viewport(800.0, 600.0, 34.0, 0.0, 0.0, 0.0);
+        doc.commit(800.0, 566.0);
+        assert!(doc.modal_viewport().is_some());
+
+        let cover_after_vp = doc.measure_in_window(cover, 0.0, 34.0);
+        assert!(
+            (cover_after_vp.x - 138.0).abs() < 0.5 && (cover_after_vp.y - 479.0).abs() < 0.5,
+            "cover_after_vp={cover_after_vp:?}"
+        );
+        let item_after_vp = doc.measure_in_window(menu_item, 0.0, 34.0);
+        assert!(
+            (item_after_vp.x - 150.0).abs() < 0.5 && (item_after_vp.y - 523.0).abs() < 0.5,
+            "item_after_vp={item_after_vp:?}"
+        );
+
+        // Case 3: Hidden title bar (show_titlebar = false -> root_window_origin = (0, 0), modal_viewport == None).
+        doc.clear_modal_viewport();
+        doc.set_style(cover, StyleKey::Top, 445.0, UNIT_POINT);
+        doc.commit(800.0, 600.0);
+        assert!(doc.modal_viewport().is_none());
+
+        let page_hidden_tb = doc.measure_in_window(target, 0.0, 0.0);
+        assert!(
+            (page_hidden_tb.x - 138.0).abs() < 0.5 && (page_hidden_tb.y - 445.0).abs() < 0.5,
+            "page_hidden_tb={page_hidden_tb:?}"
+        );
+        let cover_hidden_tb = doc.measure_in_window(cover, 0.0, 0.0);
+        assert!(
+            (cover_hidden_tb.x - 138.0).abs() < 0.5 && (cover_hidden_tb.y - 445.0).abs() < 0.5,
+            "cover_hidden_tb={cover_hidden_tb:?}"
+        );
+        let item_hidden_tb = doc.measure_in_window(menu_item, 0.0, 0.0);
+        assert!(
+            (item_hidden_tb.x - 150.0).abs() < 0.5 && (item_hidden_tb.y - 523.0).abs() < 0.5,
+            "item_hidden_tb={item_hidden_tb:?}"
+        );
+    }
+}

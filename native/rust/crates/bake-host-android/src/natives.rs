@@ -38,6 +38,8 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb();
+    fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount();
+    fn Java_com_bakenative_BakeNativeRootView_nativeOverlayViewAt();
     fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput();
     fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys();
     fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage();
@@ -105,6 +107,8 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
+            (c"nativeOverlayCount", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayCount),
+            (c"nativeOverlayViewAt", c"(JI[F)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOverlayViewAt),
             (c"nativePreHermesInput", c"(Ljava/lang/String;IZZZ)I", Java_com_bakenative_BakeNativeRootView_nativePreHermesInput),
             (c"nativePrefetchInputKeys", c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys),
             (c"nativeRasterizeSvgImage", c"(Ljava/lang/String;IIFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage),

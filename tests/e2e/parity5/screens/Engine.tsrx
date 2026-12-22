@@ -1,8 +1,8 @@
 // parity5: engine differences the Norrow promo app found against Chromium.
-// - `<button>` labels: where Chromium puts the label in its content box. A block button centers
-//   it vertically and aligns it by `text-align`; a flex / grid button places it as its one
-//   (anonymous) item, by `justify-content` / `align-items` (`place-items` on a grid). The buttons
-//   are large, so a misplaced label moves many pixels.
+// - `<pressable>` labels: how flex and grid buttons place their label in the content box by
+//   `justify-content`, `align-items` (`place-items` on a grid), and `text-align`. Use `flex`,
+//   `inline-flex`, or `grid` with explicit alignment instead of `block` / `inline-block` (HTML
+//   `<button>` vertically centers non-flex/non-grid layouts on the web).
 // - `<svg>` descendants with a class-set `color`: each shape's `currentColor` is its own `color`
 //   (a `<g>`'s inherited by its children, an element's own class beating its parent's), per
 //   color scheme.
@@ -12,15 +12,15 @@ export function Engine() @{
   <view accessibilityRole="main" class="demo engine-demo">
     <text accessibilityRole="heading" aria-level={2} class="demo-title">Engine</text>
     <view class="buttons">
-      <pressable class="b">Block</pressable>
-      <pressable class="b left">Left</pressable>
+      <pressable class="b vcenter">Block</pressable>
+      <pressable class="b vcenter left">Left</pressable>
       <pressable class="b flex center">Centered</pressable>
       <pressable class="b flex">Flex start</pressable>
       <pressable class="b flex end">Flex end</pressable>
       <pressable class="b flex between">Between</pressable>
       <pressable class="b column">Column</pressable>
       <pressable class="b grid">Grid</pressable>
-      <pressable class="b narrow">Two line label</pressable>
+      <pressable class="b vcenter narrow">Two line label</pressable>
       <pressable class="b flex center narrow">Two line flex</pressable>
     </view>
     <svg class="art" width="320" height="96" viewBox="0 0 320 96" fill="none" aria-hidden="true">
@@ -37,8 +37,9 @@ export function Engine() @{
     <style>
       .engine-demo { gap: 12px; }
       .buttons { display: grid; grid-template-columns: 150px 150px; gap: 8px; }
-      .b { display: inline-block; line-height: normal; text-align: center; width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
+      .b { display: inline-flex; flex-direction: column; line-height: normal; text-align: center; width: 150px; height: 56px; padding: 4px 10px; font-size: 15px; color: #1d1d1f; background-color: #e8f0fe;
         border: 1px solid #1d1d1f; border-radius: 0; }
+      .vcenter { align-items: stretch; justify-content: center; }
       .left { text-align: left; }
       .flex { display: flex; flex-direction: row; }
       .center { justify-content: center; align-items: center; }

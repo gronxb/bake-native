@@ -126,6 +126,8 @@ interface StandardProps extends Pick<
 }
 
 export interface TextProps extends StandardProps {
+  /** The element's `ViewRef`: `setTransform`, `setOpacity`, and `measureInWindow`. */
+  ref?: Ref<ViewRef>;
   children?: JSX.IntrinsicElements['div']['children'];
   class?: string;
   className?: string;
@@ -176,7 +178,7 @@ export interface TextProps extends StandardProps {
 
 export interface ViewProps extends Omit<TextProps, 'style' | 'numberOfLines' | 'onPress'> {
   style?: OctaneStyle<ViewStyle>;
-  /** The view's `ViewRef`: `setTransform` and `setOpacity` from a frame loop, without a render. */
+  /** The view's `ViewRef`: `setTransform`, `setOpacity`, and `measureInWindow`. */
   ref?: Ref<ViewRef>;
   onLayout?: (event: LayoutChangeEvent) => void;
 }
@@ -189,7 +191,7 @@ export interface SafeAreaViewProps extends ViewProps {
 export function SafeAreaView(props: SafeAreaViewProps): JSX.Element;
 export function Text(props: TextProps): JSX.Element;
 
-export interface ImageProps extends Omit<TextProps, 'children' | 'style' | 'numberOfLines'> {
+export interface ImageProps extends Omit<TextProps, 'children' | 'style' | 'numberOfLines' | 'ref'> {
   style?: Exclude<OctaneStyle<ViewStyle>, string>;
   source?: string | { uri: string } | null;
   resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';

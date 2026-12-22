@@ -113,6 +113,7 @@ const BakeNativeSafeAreaView = WEB ? BakeNativeSafeAreaViewWeb : BakeNativeSafeA
 
 function BakeNativeTextNative(props) @{
   const cls = props.class ?? props.className;
+  const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
   const style = octaneStyle(props.style);
   const numberOfLines =
     typeof props.numberOfLines === 'number' && Number.isInteger(props.numberOfLines) && props.numberOfLines >= 0
@@ -120,6 +121,7 @@ function BakeNativeTextNative(props) @{
       : undefined;
   const host = textAttributes(props);
   <bake-text
+    ref={ref}
     class={cls}
     style={style}
     numberOfLines={numberOfLines}

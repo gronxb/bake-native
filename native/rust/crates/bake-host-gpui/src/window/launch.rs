@@ -147,6 +147,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     if let Some(dir) = bundle_dir.as_deref().filter(|_| config.fresh_state) {
         BakeDesktopHost::clear_persisted_state(dir);
     }
+    host.set_root_window_origin(0.0, if config.show_titlebar { TITLEBAR_HEIGHT } else { 0.0 });
     host.load_bundle(&BundleSource {
         bundle_bytes: std::mem::take(&mut config.bundle_bytes),
         source_url: config.source_url.clone(),

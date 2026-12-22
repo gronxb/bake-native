@@ -40,6 +40,8 @@ pub(crate) struct HostMethodIds {
     pub(super) load_chunk: JMethodID,
     #[cfg(feature = "hermes")]
     pub(super) wake_main: JMethodID,
+    #[cfg(feature = "hermes")]
+    pub(super) root_window_origin: JMethodID,
 }
 
 impl HostMethodIds {
@@ -84,6 +86,8 @@ impl HostMethodIds {
             load_chunk: env.get_method_id(cls, "loadChunk", "(Ljava/lang/String;)[B")?,
             #[cfg(feature = "hermes")]
             wake_main: env.get_method_id(cls, "wakeMain", "()V")?,
+            #[cfg(feature = "hermes")]
+            root_window_origin: env.get_method_id(cls, "rootWindowOrigin", "()[F")?,
         })
     }
 }

@@ -24,6 +24,23 @@ impl Drop for Socket {
     }
 }
 
+fn parse_outgoing_message(method: &str, args: &[JsiValue]) -> Result<Message, String> {
+    match (method, args) {
+        ("send", [_, JsiValue::String(s)]) => Ok(Message::text(s.clone())),
+        ("send", [_, JsiValue::Bytes(bytes)]) => Ok(Message::binary(bytes.clone())),
+        ("close", [_, JsiValue::Null | JsiValue::Undefined, ..]) | ("close", [_]) => {
+            Ok(Message::Close(None))
+        }
+        ("close", [_, JsiValue::Number(code), JsiValue::String(reason)]) => {
+            Ok(Message::Close(Some(CloseFrame {
+                code: (*code as u16).into(),
+                reason: reason.clone().into(),
+            })))
+        }
+        _ => Err("Invalid WebSocket call".into()),
+    }
+}
+
 pub(crate) fn invoke(
     sockets: &mut HashMap<u32, Socket>,
     method: &str,
@@ -59,17 +76,7 @@ pub(crate) fn invoke(
             let Some(socket) = sockets.get(&id) else {
                 return Ok(JsiValue::Bool(false));
             };
-            let msg = match (method, args) {
-                ("send", [_, JsiValue::String(s)]) => Message::text(s.clone()),
-                ("send", [_, JsiValue::Bytes(bytes)]) => Message::binary(bytes.clone()),
-                ("close", [_, JsiValue::Number(code), JsiValue::String(reason)]) => {
-                    Message::Close(Some(CloseFrame {
-                        code: (*code as u16).into(),
-                        reason: reason.clone().into(),
-                    }))
-                }
-                _ => return Err("Invalid WebSocket call".into()),
-            };
+            let msg = parse_outgoing_message(method, args)?;
             socket.tx.try_send(msg).is_ok()
         }
     };
@@ -192,5 +199,160 @@ mod tests {
         ] {
             assert!(handshake(Some(header)).await.is_empty());
         }
+    }
+
+    #[test]
+    fn parse_close_messages_supports_empty_and_explicit_codes() {
+        for empty_args in [
+            vec![JsiValue::Number(1.0), JsiValue::Null, JsiValue::String(String::new())],
+            vec![JsiValue::Number(1.0), JsiValue::Undefined, JsiValue::String(String::new())],
+            vec![JsiValue::Number(1.0)],
+        ] {
+            assert!(matches!(
+                parse_outgoing_message("close", &empty_args),
+                Ok(Message::Close(None))
+            ));
+        }
+
+        match parse_outgoing_message(
+            "close",
+            &[
+                JsiValue::Number(1.0),
+                JsiValue::Number(1000.0),
+                JsiValue::String(String::new()),
+            ],
+        ) {
+            Ok(Message::Close(Some(frame))) => {
+                assert_eq!(u16::from(frame.code), 1000);
+                assert_eq!(frame.reason.to_string(), "");
+            }
+            other => panic!("expected close(1000), got {other:?}"),
+        }
+
+        match parse_outgoing_message(
+            "close",
+            &[
+                JsiValue::Number(1.0),
+                JsiValue::Number(3000.0),
+                JsiValue::String("x".into()),
+            ],
+        ) {
+            Ok(Message::Close(Some(frame))) => {
+                assert_eq!(u16::from(frame.code), 3000);
+                assert_eq!(frame.reason.to_string(), "x");
+            }
+            other => panic!("expected close(3000, \"x\"), got {other:?}"),
+        }
+
+        assert!(parse_outgoing_message(
+            "close",
+            &[JsiValue::Number(1.0), JsiValue::Bool(true), JsiValue::String(String::new())],
+        )
+        .is_err());
+    }
+
+    async fn run_client_close(args: &[JsiValue]) -> (Option<(u16, String)>, Vec<(&'static str, JsiValue)>) {
+        let outgoing = parse_outgoing_message("close", args).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let server = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut peer = accept_hdr_async(stream, |_: &Request, response: Response| Ok(response))
+                .await
+                .unwrap();
+            let received = loop {
+                match peer.next().await {
+                    Some(Ok(Message::Close(frame))) => {
+                        let _ = peer.flush().await;
+                        break frame.map(|f| (u16::from(f.code), f.reason.to_string()));
+                    }
+                    Some(Ok(_)) => continue,
+                    other => panic!("expected peer Close frame, got {other:?}"),
+                }
+            };
+            (received, peer)
+        };
+        let (tx, rx) = mpsc::channel(4);
+        let pending_close = RefCell::new(Some(outgoing));
+        let events = RefCell::new(Vec::new());
+        let client = exchange(&url, "", rx, |kind, data| {
+            if kind == "open" {
+                if let Some(msg) = pending_close.borrow_mut().take() {
+                    tx.try_send(msg).unwrap();
+                }
+            }
+            events.borrow_mut().push((kind, data));
+        });
+        let (result, (received, _peer)) = tokio::join!(client, server);
+        assert!(result.is_ok(), "expected clean close handshake, got {result:?}");
+        (received, events.into_inner())
+    }
+
+    #[tokio::test]
+    async fn client_close_frames_roundtrip_without_error() {
+        let cases: Vec<(Vec<JsiValue>, Option<(u16, String)>, f64, &str)> = vec![
+            (
+                vec![JsiValue::Number(1.0), JsiValue::Null, JsiValue::String(String::new())],
+                None,
+                1005.0,
+                "",
+            ),
+            (
+                vec![JsiValue::Number(1.0), JsiValue::Number(1000.0), JsiValue::String(String::new())],
+                Some((1000, String::new())),
+                1000.0,
+                "",
+            ),
+            (
+                vec![JsiValue::Number(1.0), JsiValue::Number(3000.0), JsiValue::String("x".into())],
+                Some((3000, "x".into())),
+                3000.0,
+                "x",
+            ),
+        ];
+
+        for (args, expected_wire, expected_code, expected_reason) in cases {
+            let (wire, events) = run_client_close(&args).await;
+            assert_eq!(wire, expected_wire);
+            let kinds: Vec<&str> = events.iter().map(|(k, _)| *k).collect();
+            assert_eq!(kinds, ["open", "close"]);
+            assert_eq!(
+                events[1].1,
+                JsiValue::Object(vec![
+                    ("code".into(), JsiValue::Number(expected_code)),
+                    ("reason".into(), JsiValue::String(expected_reason.into())),
+                ])
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn client_close_errors_when_server_drops_tcp_without_reply() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/", listener.local_addr().unwrap());
+        let server = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut peer = accept_hdr_async(stream, |_: &Request, response: Response| Ok(response))
+                .await
+                .unwrap();
+            // Wait for client's empty Close frame, then drop TCP without flushing a Close reply.
+            let _ = peer.next().await;
+            drop(peer);
+        };
+        let (tx, rx) = mpsc::channel(4);
+        let pending_close = RefCell::new(Some(Message::Close(None)));
+        let events = RefCell::new(Vec::new());
+        let client = exchange(&url, "", rx, |kind, _| {
+            if kind == "open" {
+                if let Some(msg) = pending_close.borrow_mut().take() {
+                    tx.try_send(msg).unwrap();
+                }
+            }
+            events.borrow_mut().push(kind);
+        });
+        let (result, ()) = tokio::join!(client, server);
+        assert!(result.is_err(), "expected transport error when server drops TCP without Close reply");
+        // `invoke` emits "error" when `exchange` returns Err; `exchange` itself must not emit "close".
+        assert_eq!(events.into_inner(), ["open"]);
     }
 }

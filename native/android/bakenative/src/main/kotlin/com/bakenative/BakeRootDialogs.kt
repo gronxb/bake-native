@@ -29,9 +29,18 @@ internal class ModalOverlayState {
     var dialog: Dialog? = null
     var container: ViewGroup? = null
     var backdropView: View? = null
-    var hoistedView: View? = null
-    var hoistedOrigParent: ViewGroup? = null
-    var hoistedOrigIndex: Int = -1
+    val hoistedModals = ArrayList<HoistedOverlayRecord>(4)
+    val hoistedView: View? get() = if (hoistedModals.isEmpty()) null else hoistedModals[hoistedModals.size - 1].androidView
+    var inlineContainer: BakeInlineOverlayContainer? = null
+    val hoistedInlineOverlays = ArrayList<HoistedOverlayRecord>(4)
+    val activeScratch = ArrayList<ResolvedOverlaySlot>(4)
+    val retainedScratch = ArrayList<HoistedOverlayRecord>(4)
+    val singleModalScratch = ArrayList<ResolvedOverlaySlot>(1)
+    val metaScratch = FloatArray(7)
+    var lastBackdropArgb: Int = 0
+    var hasBackdropArgb: Boolean = false
+    var lastInlinePassThrough: Boolean = false
+    var hasInlinePassThrough: Boolean = false
     var lastVpW: Float = 0f
     var lastVpH: Float = 0f
     var lastInsetTop: Float = 0f
@@ -43,18 +52,43 @@ internal class ModalOverlayState {
 
 /**
  * Full-screen host container for modal `<dialog>` windows. Extends [BakeView] so children
- * overflowing outside the hoisted modal's frame receive touches before falling through to
+ * overflowing outside the hoisted modals' frames receive touches before falling through to
  * [backdrop], while measuring to the dialog window's `MATCH_PARENT` bounds.
  */
 internal class BakeModalDialogContainer(
     context: android.content.Context,
     private val backdrop: View,
-    private val hoistedViewProvider: () -> View?,
+    private val hoistedEntries: ArrayList<HoistedOverlayRecord>,
     private val activePress: BakeActivePress? = null,
+    private val singleViewFallback: (() -> View?)? = null,
 ) : BakeView(context) {
+    constructor(
+        context: android.content.Context,
+        backdrop: View,
+        hoistedViewProvider: () -> View?,
+        activePress: BakeActivePress? = null,
+    ) : this(
+        context = context,
+        backdrop = backdrop,
+        hoistedEntries = ArrayList(0),
+        activePress = activePress,
+        singleViewFallback = hoistedViewProvider,
+    )
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val press = activePress ?: return super.dispatchTouchEvent(ev)
-        val dialog = hoistedViewProvider() ?: return super.dispatchTouchEvent(ev)
+        var dialog: View? = null
+        for (i in hoistedEntries.size - 1 downTo 0) {
+            if (hoistedEntries[i].isModal) {
+                dialog = hoistedEntries[i].androidView
+                break
+            }
+        }
+        if (dialog == null && hoistedEntries.isNotEmpty()) {
+            dialog = hoistedEntries[hoistedEntries.size - 1].androidView
+        }
+        if (dialog == null) dialog = singleViewFallback?.invoke()
+        if (dialog == null) return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
         return press.dispatchPress(
             ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
@@ -72,7 +106,19 @@ internal class BakeModalDialogContainer(
         val w = r - l
         val h = b - t
         backdrop.layout(0, 0, w, h)
-        (hoistedViewProvider() as? BakeView)?.reapplyLastFrame()
+        if (hoistedEntries.isNotEmpty()) {
+            val density = resources.displayMetrics.density
+            for (i in 0 until hoistedEntries.size) {
+                val entry = hoistedEntries[i]
+                if (entry.isModal) {
+                    (entry.androidView as? BakeView)?.reapplyLastFrame()
+                } else {
+                    applyOverlayViewportFrame(entry.androidView, entry.xDp, entry.yDp, entry.wDp, entry.hDp, density)
+                }
+            }
+        } else {
+            (singleViewFallback?.invoke() as? BakeView)?.reapplyLastFrame()
+        }
     }
 }
 
@@ -87,6 +133,129 @@ internal class SheetOverlayState {
     var programmaticDismiss: Boolean = false
 }
 
+private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
+    val count = jniOverlayCount(h)
+    val scratch = modalState.activeScratch
+    if (count <= 0) {
+        clearTrailingOverlaySlots(scratch, 0)
+        return 0
+    }
+    val meta = modalState.metaScratch
+    var writeIdx = 0
+    for (i in 0 until count) {
+        val view = jniOverlayViewAt(h, i, meta) ?: continue
+        val slot = if (writeIdx < scratch.size) {
+            scratch[writeIdx]
+        } else {
+            ResolvedOverlaySlot().also { scratch.add(it) }
+        }
+        slot.set(
+            view = view,
+            xDp = meta[0],
+            yDp = meta[1],
+            wDp = meta[2],
+            hDp = meta[3],
+            isModal = meta[4] != 0f,
+            explicitLayer = meta[5] != 0f,
+            trapFocus = meta[6] != 0f,
+        )
+        writeIdx++
+    }
+    clearTrailingOverlaySlots(scratch, writeIdx)
+    return writeIdx
+}
+
+internal fun BakeNativeRootView.teardownInlineOverlays() {
+    modalState.hasInlinePassThrough = false
+    restoreHoistedOverlayList(modalState.hoistedInlineOverlays, modalState.inlineContainer)
+    if (modalState.hoistedModals.isEmpty()) {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+        modalState.retainedScratch.clear()
+    }
+    val c = modalState.inlineContainer ?: return
+    if (c.parent === this) removeView(c)
+}
+
+internal fun BakeNativeRootView.syncInlineOverlays(
+    entries: ArrayList<ResolvedOverlaySlot>,
+    start: Int,
+    end: Int,
+) {
+    if (start >= end) {
+        if (modalState.hoistedInlineOverlays.isNotEmpty() || modalState.inlineContainer?.parent === this) {
+            teardownInlineOverlays()
+        }
+        return
+    }
+    var allPassThrough = true
+    for (i in start until end) {
+        if (entries[i].isModal) {
+            allPassThrough = false
+            break
+        }
+    }
+    val targetL = pageScrollView.left
+    val targetT = pageScrollView.top
+    val targetR = pageScrollView.right
+    val targetB = pageScrollView.bottom
+    val existingContainer = modalState.inlineContainer
+    if (existingContainer != null &&
+        existingContainer.parent === this &&
+        childCount > 0 &&
+        getChildAt(childCount - 1) === existingContainer &&
+        existingContainer.left == targetL &&
+        existingContainer.top == targetT &&
+        existingContainer.right == targetR &&
+        existingContainer.bottom == targetB &&
+        modalState.hasInlinePassThrough &&
+        modalState.lastInlinePassThrough == allPassThrough &&
+        isOverlaySliceUnchanged(
+            entries,
+            start,
+            end,
+            existingContainer,
+            0,
+            modalState.hoistedInlineOverlays,
+            density,
+            AndroidOverlayHostOps,
+        )
+    ) {
+        return
+    }
+    val container = existingContainer ?: BakeInlineOverlayContainer(
+        context = context,
+        density = density,
+        entries = modalState.hoistedInlineOverlays,
+    ).also { modalState.inlineContainer = it }
+    if (!modalState.hasInlinePassThrough || modalState.lastInlinePassThrough != allPassThrough) {
+        BakePointerPassThrough.set(container, allPassThrough)
+        modalState.lastInlinePassThrough = allPassThrough
+        modalState.hasInlinePassThrough = true
+    }
+    if (container.parent !== this) {
+        (container.parent as? ViewGroup)?.removeView(container)
+        addView(container)
+    }
+    if (childCount == 0 || getChildAt(childCount - 1) !== container) {
+        container.bringToFront()
+    }
+    if (container.left != targetL || container.top != targetT || container.right != targetR || container.bottom != targetB) {
+        container.layout(targetL, targetT, targetR, targetB)
+    }
+    reconcileOverlaySlice(
+        entries = entries,
+        start = start,
+        end = end,
+        container = container,
+        baseChildIndex = 0,
+        records = modalState.hoistedInlineOverlays,
+        retainedScratch = modalState.retainedScratch,
+        density = density,
+        ops = AndroidOverlayHostOps,
+    )
+}
+
 internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
     if (modalState.syncing) return
     modalState.syncing = true
@@ -94,16 +263,21 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         val h = nativeHandle
         val locked = fitsContent || (h != 0L && jniRootScrollLocked(h))
         pageScrollView.scrollLocked = locked
-        val hasModal = h != 0L && jniHasModal(h)
-        val topModal = if (hasModal) jniTopModalView(h) else null
-        val backdropArgb = if (h != 0L) jniOverlayBackdropArgb(h) else 0
-        if (hasModal && topModal != null) {
-            dismissSheetDialog(notifyJs = false)
-            removeDecorOuterScrim()
-            presentOrUpdateModalDialog(topModal, backdropArgb)
+        val activeCount = if (h != 0L) collectActiveOverlaysIntoScratch(h) else 0
+        if (activeCount > 0) {
+            applyActiveOverlayStack(
+                entries = modalState.activeScratch,
+                activeCount = activeCount,
+                useModalDialog = jniHasModal(h) && jniTopModalView(h) != null,
+                backdropArgb = jniOverlayBackdropArgb(h),
+                openSheetView = jniOpenSheetView(h),
+            )
             return
         }
-        if (modalState.dialog != null || modalState.hoistedView != null) {
+        if (modalState.hoistedInlineOverlays.isNotEmpty() || modalState.inlineContainer?.parent === this) {
+            teardownInlineOverlays()
+        }
+        if (modalState.dialog != null || modalState.hoistedModals.isNotEmpty()) {
             dismissModalDialog(clearNativeViewport = h != 0L)
         }
         val openSheet = if (h != 0L) jniOpenSheetView(h) else null
@@ -117,6 +291,9 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
         }
         syncDecorOuterScrim()
     } finally {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+        modalState.retainedScratch.clear()
         modalState.syncing = false
     }
 }
@@ -169,34 +346,63 @@ private fun BakeNativeRootView.updateModalViewport(
     }
 }
 
-private fun BakeNativeRootView.restoreHoistedModalView() {
+private fun BakeNativeRootView.restoreHoistedModalViews() {
     if (activePress.owns(BakePressSurface.MODAL)) activePress.clear()
-    val modalView = modalState.hoistedView
-    val container = modalState.container
-    val origParent = modalState.hoistedOrigParent
-    val origIndex = modalState.hoistedOrigIndex
-    modalState.hoistedView = null
-    modalState.hoistedOrigParent = null
-    modalState.hoistedOrigIndex = -1
-    if (modalView != null && container != null && modalView.parent === container) {
-        container.removeView(modalView)
-        if (origParent != null && modalView.parent == null) {
-            val safeIdx = origIndex.coerceIn(0, origParent.childCount)
-            origParent.addView(modalView, safeIdx)
-            (modalView as? BakeView)?.reapplyLastFrame()
-        }
-    }
+    restoreHoistedOverlayList(modalState.hoistedModals, modalState.container)
 }
 
 internal fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdropArgb: Int) {
-    (topModal as? BakeModalView)?.lightDismissEnabled = false
+    val scratch = modalState.singleModalScratch
+    val slot = if (scratch.isEmpty()) ResolvedOverlaySlot().also { scratch.add(it) } else scratch[0]
+    slot.set(
+        view = topModal,
+        xDp = 0f,
+        yDp = 0f,
+        wDp = 0f,
+        hDp = 0f,
+        isModal = true,
+        explicitLayer = false,
+        trapFocus = true,
+    )
+    try {
+        presentOrUpdateModalDialog(scratch, 0, 1, backdropArgb)
+    } finally {
+        slot.clearView()
+    }
+}
+
+internal fun BakeNativeRootView.presentOrUpdateModalDialog(
+    entries: ArrayList<ResolvedOverlaySlot>,
+    start: Int,
+    end: Int,
+    backdropArgb: Int,
+) {
+    var dlg = modalState.dialog
+    var container = modalState.container
+    var backdrop = modalState.backdropView
+    if (dlg != null &&
+        dlg.isShowing &&
+        container != null &&
+        backdrop != null &&
+        modalState.hasBackdropArgb &&
+        modalState.lastBackdropArgb == backdropArgb &&
+        isOverlaySliceUnchanged(
+            entries,
+            start,
+            end,
+            container,
+            1,
+            modalState.hoistedModals,
+            density,
+            AndroidOverlayHostOps,
+        )
+    ) {
+        return
+    }
     val act = hostActivity()
     if (act == null || act.isFinishing || act.isDestroyed) {
         return
     }
-    var dlg = modalState.dialog
-    var container = modalState.container
-    var backdrop = modalState.backdropView
     if (dlg == null || !dlg.isShowing || container == null || backdrop == null) {
         val newBackdrop = View(act).apply {
             layoutParams = ViewGroup.LayoutParams(
@@ -207,7 +413,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backd
         val newContainer = BakeModalDialogContainer(
             context = act,
             backdrop = newBackdrop,
-            hoistedViewProvider = { modalState.hoistedView },
+            hoistedEntries = modalState.hoistedModals,
             activePress = activePress,
         ).apply {
             clipChildren = false
@@ -311,26 +517,36 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backd
         newDialog.show()
         newContainer.requestApplyInsets()
     }
-    backdrop.setBackgroundColor(backdropArgb)
-    if (modalState.hoistedView !== topModal) {
-        restoreHoistedModalView()
-        val prevParent = topModal.parent as? ViewGroup
-        val prevIdx = prevParent?.indexOfChild(topModal) ?: -1
-        prevParent?.removeView(topModal)
-        modalState.hoistedView = topModal
-        modalState.hoistedOrigParent = prevParent
-        modalState.hoistedOrigIndex = prevIdx
-        container.addView(topModal)
+    if (!modalState.hasBackdropArgb || modalState.lastBackdropArgb != backdropArgb) {
+        backdrop.setBackgroundColor(backdropArgb)
+        modalState.lastBackdropArgb = backdropArgb
+        modalState.hasBackdropArgb = true
     }
-    (topModal as? BakeView)?.reapplyLastFrame()
+    reconcileOverlaySlice(
+        entries = entries,
+        start = start,
+        end = end,
+        container = container,
+        baseChildIndex = 1,
+        records = modalState.hoistedModals,
+        retainedScratch = modalState.retainedScratch,
+        density = density,
+        ops = AndroidOverlayHostOps,
+    )
 }
 
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
-    restoreHoistedModalView()
+    restoreHoistedModalViews()
+    clearTrailingOverlaySlots(modalState.singleModalScratch, 0)
+    if (modalState.hoistedInlineOverlays.isEmpty()) {
+        clearTrailingOverlaySlots(modalState.activeScratch, 0)
+        modalState.retainedScratch.clear()
+    }
     val dlg = modalState.dialog
     modalState.dialog = null
     modalState.container = null
     modalState.backdropView = null
+    modalState.hasBackdropArgb = false
     modalState.lastVpW = 0f
     modalState.lastVpH = 0f
     modalState.lastInsetTop = 0f

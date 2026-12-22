@@ -245,3 +245,58 @@ internal fun buildListScrollEventPayloadJson(
     put("viewportHeight", viewportH.toDouble())
     put("isAtEnd", isAtEnd)
 }.toString()
+
+/**
+ * Screen-space snapshot of a candidate host window reference view (`Activity.window.decorView` or
+ * `rootView`) used to compute the BakeNative page viewport's top-left origin in OS window dp.
+ */
+internal data class WindowOriginCandidate(
+    val attached: Boolean,
+    val laidOut: Boolean,
+    val width: Int,
+    val height: Int,
+    val screenX: Int,
+    val screenY: Int,
+) {
+    val isReady: Boolean get() = attached && laidOut && width > 0 && height > 0
+}
+
+/**
+ * Computes the BakeNative page viewport's top-left origin in window dp relative to the stable host
+ * window (`Activity.window.decorView`, falling back to `rootView`) so both edge-to-edge and
+ * non-edge-to-edge modes count the status bar exactly once. Deliberately does NOT read the
+ * transient `<Modal>` Dialog container so Dialog enter/exit animations or pre-layout frames never
+ * perturb `measureInWindow` coordinates.
+ */
+internal fun computeRootWindowOriginDp(
+    pageScreenX: Int,
+    pageScreenY: Int,
+    refScreenX: Int,
+    refScreenY: Int,
+    density: Float,
+): FloatArray {
+    if (density <= 0f || !density.isFinite()) return floatArrayOf(0f, 0f)
+    return floatArrayOf(
+        (pageScreenX - refScreenX).toFloat() / density,
+        (pageScreenY - refScreenY).toFloat() / density,
+    )
+}
+
+internal fun resolveRootWindowOriginDp(
+    pageAttached: Boolean,
+    pageScreenX: Int,
+    pageScreenY: Int,
+    activityDecor: WindowOriginCandidate?,
+    fallbackRoot: WindowOriginCandidate?,
+    density: Float,
+): FloatArray {
+    if (!pageAttached) return floatArrayOf(0f, 0f)
+    val ref = when {
+        activityDecor?.isReady == true -> activityDecor
+        fallbackRoot?.isReady == true -> fallbackRoot
+        activityDecor?.attached == true -> activityDecor
+        fallbackRoot?.attached == true -> fallbackRoot
+        else -> return floatArrayOf(0f, 0f)
+    }
+    return computeRootWindowOriginDp(pageScreenX, pageScreenY, ref.screenX, ref.screenY, density)
+}

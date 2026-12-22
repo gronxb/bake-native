@@ -115,8 +115,9 @@ export function Checkbox(p) {
   return toggle(p, useContext(InHost), true);
 }
 
+// macOS GPUI draws no AppKit NSSlider; share CssSlider with Web and Windows.
 export function Slider(p) {
-  if (!useContext(InHost)) return h(E.Slider, p);
+  if (mac || !useContext(InHost)) return h(E.Slider, p);
   return h('swiftui-slider', {
     value: p.value ?? p.min ?? 0,
     min: p.min ?? 0,

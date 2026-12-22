@@ -474,13 +474,13 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
             {
                 node.actions.push("invoke");
             }
+            if node.role == "slider" {
+                node.range_step = range_input_step(n.get_attr("step"));
+            }
             if let Some(ctrl) = &n.control {
                 if ctrl.secure {
                     node.secure = true;
                     node.value = masked_value(&node.value);
-                }
-                if ctrl.kind == bake_core::controls::ControlKind::Slider {
-                    node.range_step = range_input_step(n.get_attr("step"));
                 }
                 if matches!(
                     ctrl.kind,

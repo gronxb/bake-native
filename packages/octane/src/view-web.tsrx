@@ -61,9 +61,11 @@ export function BakeNativeSafeAreaViewWeb(props) @{
 
 export function BakeNativeTextWeb(props) @{
   const cls = props.class ?? props.className;
+  const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
   const host = textAttributes(props);
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   <span
+    ref={ref}
     class={cls}
     style={webTextStyle(props)}
     {...host}

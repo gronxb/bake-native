@@ -6,7 +6,6 @@
 //   installed by the host before this runs: globalThis.__bn (JSI bridge + module allowlist/constants),
 //   __bakeInitialProps (root component props), __bakeEmit(name, payload) (JS -> host events),
 //   __bakeReportError({kind, message, stack, code}) (debug cores only: the red error overlay)
-import { transform } from './transform.js';
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createSignalSession } from './signal/signal-driver.js';
 import { installDOMException } from './dom-exception.js';
@@ -28,7 +27,7 @@ import { installElementApi } from './element-api.js';
 import { installCanvas } from './signal/canvas.js';
 import { installMediaElement } from './media-element.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
-import { transformFunctions, unitOpacity } from './view-ref.js';
+import { createFallbackViewRefs } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 import { syncDimensions } from './platform.js';
 
@@ -446,26 +445,7 @@ function timeEntries() {
 
 // Only views animated through their refs bind a native setter, on the first translation.
 if (__BAKE_VIEW_REF__) {
-  globalThis.__bakeViewRefs = signalSession
-    ? createSignalViewRefs(signalSession)
-    : {
-        ref(el) {
-          return el == null
-            ? null
-            : {
-                $$bakeView: el,
-                setTransform(t, y) {
-                  if (typeof t === 'number' && y !== undefined) t = transform().translate(t, y);
-                  transformFunctions(t);
-                  return false;
-                },
-                setOpacity(o) {
-                  unitOpacity(o);
-                  return false;
-                },
-              };
-        },
-      };
+  globalThis.__bakeViewRefs = signalSession ? createSignalViewRefs(signalSession) : createFallbackViewRefs();
 }
 let mountedRoot = null;
 

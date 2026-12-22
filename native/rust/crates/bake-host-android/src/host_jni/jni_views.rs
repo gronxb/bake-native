@@ -100,6 +100,49 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopMo
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) -> jint {
+    if handle == 0 {
+        return 0;
+    }
+    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    inst.doc.overlay_count() as jint
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverlayViewAt<'local>(
+    mut env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    index: jint,
+    out_meta: jni::objects::JFloatArray<'local>,
+) -> jobject {
+    if handle == 0 || index < 0 {
+        return std::ptr::null_mut();
+    }
+    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let Some(entry) = inst.doc.overlay_entry(index as usize) else {
+        return std::ptr::null_mut();
+    };
+    if !out_meta.is_null() {
+        let meta = [
+            entry.x,
+            entry.y,
+            entry.width,
+            entry.height,
+            f32::from(entry.is_modal),
+            f32::from(entry.explicit_layer),
+            f32::from(entry.trap_focus),
+        ];
+        let _ = env.set_float_array_region(&out_meta, 0, &meta);
+    }
+    inst.view(&mut env, entry.view).into_raw()
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView<'local>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,
