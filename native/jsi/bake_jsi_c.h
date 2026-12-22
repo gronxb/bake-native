@@ -91,7 +91,9 @@ typedef struct bake_jsi_env_c {
   void (*wake_main)(void *ctx);
   void *wake_ctx;
   // On-demand query for the BakeNative root viewport's top-left origin in OS window CSS px / dp
-  // (the coordinate space `<Modal>` uses). Called only by `measureInWindow`; zero per-commit cost.
+  // (the coordinate space `<Modal>` uses). Called on demand by `measureInWindow`,
+  // `getBoundingClientRect` (`__bn.rect`), and at most once per layout flush when a raw layout
+  // listener's box changed (0 calls when unchanged).
   void (*root_window_origin)(void *ctx, float *out_x, float *out_y);
 } bake_jsi_env_c;
 

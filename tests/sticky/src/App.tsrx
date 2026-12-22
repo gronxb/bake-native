@@ -68,10 +68,9 @@ export function App() @{
       <Pressable accessibilityRole="none" tabIndex={-1}
         class="level"
         testID="level"
-        onLayout={(e) => {
-          box.current = e.nativeEvent.layout;
-        }}
         onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          box.current = { x: r.left, width: r.width };
           drag.current = e.pointerId;
           e.currentTarget.setPointerCapture?.(e.pointerId);
           at(e);

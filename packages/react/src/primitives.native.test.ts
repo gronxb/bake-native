@@ -330,6 +330,28 @@ test('TextInput size reaches the native node of a single-line field, and no othe
   }
 });
 
+test('TextInput drops size when it becomes multiline and takes it back', () => {
+  const session = createSignalSession(createMockHost());
+  const { root, batches } = nativeRoot();
+  const Field = ({ multiline }) => h(TextInput, { size: 10, multiline });
+  try {
+    let id;
+    for (const [multiline, size] of [
+      [false, '10'],
+      [true, undefined],
+      [false, '10'],
+    ]) {
+      const from = batches.length;
+      root.render(Field, { multiline });
+      for (const batch of batches.slice(from)) session.applyBatch(batch, root, (id) => ({ id }));
+      id ??= batches[0].commands.find((c) => c.op === 'create').id;
+      assert.equal(session.getHandle(id).attrs.get('size'), size, `multiline ${multiline}`);
+    }
+  } finally {
+    root.dispose();
+  }
+});
+
 test('TextInput and Switch bind native DOM events (input, submit, change) and unwrap RN callbacks', () => {
   const { root, batches } = nativeRoot((name) =>
     /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,

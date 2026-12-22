@@ -500,8 +500,11 @@ test('size is an attribute of a TextInput only: set on mount, updated, and remov
   assert.equal(attrs.get('size'), '10');
   for (const id of [2, 3, 4]) assert.equal(session.getHandle(id).attrs.has('size'), false, `node ${id}`);
   assert.equal(session.getHandle(3).customPayload, '{"size":5}');
-  apply({ op: 'update', id: 1, props: { size: 20 } });
+  apply({ op: 'update', id: 1, props: { size: 20, placeholder: 'Name' } });
   assert.equal(attrs.get('size'), '20');
+  // Removing another attribute looks at every attribute again, and keeps this one.
+  apply({ op: 'update', id: 1, props: { size: 20 } });
+  assert.deepEqual([...attrs], [['size', '20']]);
   apply({ op: 'update', id: 1, props: {} });
   assert.equal(attrs.has('size'), false);
 });

@@ -195,3 +195,33 @@ test('Octane signal adapter delegates non-canonical and repeated transforms to s
   assert.equal(node.attrs.has('style'), false);
   assert.equal(node.styles.get(STYLE_KEY.width)?.value, 120);
 });
+
+test('Octane signal adapter forwards viewBox, data-*, and aria-* attributes (static and reactive)', () => {
+  const host = createMockHost();
+  const adapter = createOctaneSignalAdapter(host);
+  const count = adapter.createSignal('1');
+
+  adapter.hydrateRoot(() =>
+    adapter.element('View', { 'data-foo': 'bar', 'data-n': count, 'aria-label': 'Item' }, () => [
+      adapter.element('svg', { viewBox: '0 0 24 24', 'data-foo': 'bar', 'aria-label': 'Icon' }),
+      adapter.element('Text', { text: 'First', 'data-foo': 'bar', 'aria-label': 'Label' }),
+    ]),
+  );
+
+  const view = host.root().children[0];
+  const [svg, text] = view.children;
+
+  assert.equal(view.attrs.get('data-foo'), 'bar');
+  assert.equal(view.attrs.get('data-n'), '1');
+  assert.equal(view.attrs.get('aria-label'), 'Item');
+
+  assert.equal(svg.attrs.get('viewBox'), '0 0 24 24');
+  assert.equal(svg.attrs.get('data-foo'), 'bar');
+  assert.equal(svg.attrs.get('aria-label'), 'Icon');
+
+  assert.equal(text.attrs.get('data-foo'), 'bar');
+  assert.equal(text.attrs.get('aria-label'), 'Label');
+
+  count.set('2');
+  assert.equal(view.attrs.get('data-n'), '2');
+});

@@ -483,3 +483,91 @@ fn hit_test_a11y_keys_respects_stacking_order_and_overflow_hidden_clipping() {
     let back_ptr = unsafe { host.doc.hit_test(160.0, 220.0) };
     assert_eq!(back_keys.first().copied(), Some(crate::a11y::node_key_of(back_ptr as usize)));
 }
+
+#[test]
+fn titlebar_window_origin_aligns_pointer_client_rect_and_measure_in_window_across_page_and_modal() {
+    let titlebar = crate::window::TITLEBAR_HEIGHT;
+    let mut host = BakeDesktopHost::new(400.0, 500.0, 1.0);
+    host.set_root_window_origin(0.0, titlebar);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .target { position: absolute; left: 16px; top: 20px; width: 120px; height: 44px } \
+         .tall { width: 10px; height: 1200px } \
+         .modal-layer { position: fixed; inset: 0 } \
+         .modal-box { position: absolute; left: 16px; top: 54px; width: 120px; height: 44px }",
+    );
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var tall = __bn.create({div});
+        __bn.className(tall, "tall");
+        __bn.insert(root, tall, null);
+
+        var target = __bn.create({div});
+        __bn.className(target, "target");
+        __bn.handlers(target, {pointer});
+        __bn.insert(root, target, null);
+
+        var modalLayer = __bn.create({div});
+        __bn.className(modalLayer, "modal-layer");
+        var modalBox = __bn.create({div});
+        __bn.className(modalBox, "modal-box");
+        __bn.handlers(modalBox, {pointer});
+        __bn.insert(modalLayer, modalBox, null);
+
+        globalThis.__bnDispatch = function(key, type, _payload, extra) {{
+            if (type === "pointerdown") {{
+                var isModal = key === __bn.key(modalBox);
+                var targetNode = isModal ? modalBox : target;
+                var r = __bn.rect(targetNode);
+                var m = __bn.measureInWindow(targetNode);
+                console.log(
+                    "ptr=" + (isModal ? "modal" : "page")
+                    + ":" + extra.clientX + "," + extra.clientY
+                    + ":" + extra.pageX + "," + extra.pageY
+                    + ":" + r.x + "," + r.y
+                    + ":" + m.x + "," + m.y
+                );
+            }} else if (type === "pointerup" && key === __bn.key(target)) {{
+                __bn.insert(root, modalLayer, null);
+                __bn.showModal(modalLayer);
+                __bn.commit();
+            }}
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        div = Tag::View as u32,
+        pointer = HANDLER_POINTER,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "titlebar_coords.js").unwrap();
+    host.build_scene(400.0, 500.0, 1.0);
+
+    // 1. Page pointer hit at surface-local (16 + 15, 20 + 18) = (31, 38) below the 34px title bar:
+    //    clientX/Y = (31, 72), rect = measureInWindow = (16, 54) -> drag offset = (15, 18) with 0.0px error.
+    host.handle_pointer_down(31.0, 38.0);
+    host.handle_pointer_up(31.0, 38.0);
+
+    // 2. Scroll the page by 10px, sync the separate full-window modal layer (`origin = (0, 0)`),
+    //    and press the modal box at window (31, 72): clientX/Y = (31, 72), pageY = 82 (CSSOM View adds
+    //    viewport scroll to modal pageY), rect = measureInWindow = (16, 54).
+    unsafe { host.set_live_scroll(host.doc.root, 0.0, 10.0) };
+    assert!(host.sync_modal_layer(400.0, 500.0 + titlebar, true));
+    host.build_modal_scene(400.0, 500.0 + titlebar);
+    host.handle_pointer_down(31.0, 72.0);
+    host.handle_pointer_up(31.0, 72.0);
+
+    let ptrs: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("ptr="))
+        .collect();
+    assert_eq!(
+        ptrs,
+        [
+            "page:31,72:31,72:16,54:16,54",
+            "modal:31,72:31,82:16,54:16,54",
+        ],
+        "clientX/Y, getBoundingClientRect, and measureInWindow must match with 0.0px error across page and modal with titlebar",
+    );
+}

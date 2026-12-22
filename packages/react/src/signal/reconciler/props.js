@@ -108,22 +108,45 @@ export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
   }
 }
 
+const SVG_STRUCTURAL_ATTR_SET = new Set(['viewBox', 'preserveAspectRatio', 'width', 'height']);
+
+function isDataOrAriaAttr(k) {
+  const c0 = k.charCodeAt(0);
+  return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+}
+
+// Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
+function isInputSize(meta, k) {
+  return k === 'size' && meta.kind === TAG_ID.TextInput;
+}
+
 export function syncAttributes(bn, handle, meta, props) {
   const canAttr = typeof bn.attr === 'function';
-  const nextKeys = new Set();
+  const prevAttrs = meta.attrs.size > 0 ? meta.attrs : null;
+  let seenExisting = 0;
+  const isSvg = meta.kind === TAG_ID.Svg;
   const propKeys = Object.keys(props);
   for (let i = 0; i < propKeys.length; i++) {
     const k = propKeys[i];
-    // Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
-    const isInputSize = k === 'size' && meta.kind === TAG_ID.TextInput;
-    if (!isInputSize && !PASSTHROUGH_ATTR_SET.has(k) && !k.startsWith('data-') && !k.startsWith('aria-')) continue;
+    const dataOrAria = isDataOrAriaAttr(k);
+    if (isSvg) {
+      if (!SVG_STRUCTURAL_ATTR_SET.has(k) && !PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria) continue;
+    } else if (!PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria && !isInputSize(meta, k)) {
+      continue;
+    }
     const next = props[k];
-    if (next === undefined || next === null || next === false) continue;
-    nextKeys.add(k);
+    if (next === undefined || next === null || (!dataOrAria && next === false)) continue;
+    if (prevAttrs !== null && prevAttrs.has(k)) seenExisting++;
     const prev = meta.attrs.get(k);
     if (next !== prev) {
       const strVal =
-        k === 'open' && meta.kind === TAG_ID.Modal && next === true ? '' : next === true ? 'true' : String(next);
+        k === 'open' && meta.kind === TAG_ID.Modal && next === true
+          ? ''
+          : next === true
+            ? 'true'
+            : next === false
+              ? 'false'
+              : String(next);
       if (k === 'data-bake-ime' && bn.bindKeyboard) {
         const [kind, offset, closed] = Keyboard._parseBinding(strVal);
         bn.bindKeyboard(handle, kind, offset, closed);
@@ -131,12 +154,23 @@ export function syncAttributes(bn, handle, meta, props) {
       meta.attrs.set(k, next);
     }
   }
-  for (const k of [...meta.attrs.keys()]) {
-    if (k === '__switchChecked') continue;
-    if (!nextKeys.has(k)) {
-      if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(handle, 0, 0, 0);
-      else if (canAttr) bn.attr(handle, k, null);
-      meta.attrs.delete(k);
+  if (prevAttrs !== null) {
+    const expected = prevAttrs.has('__switchChecked') ? prevAttrs.size - 1 : prevAttrs.size;
+    if (seenExisting < expected) {
+      for (const k of [...prevAttrs.keys()]) {
+        if (k === '__switchChecked') continue;
+        const dataOrAria = isDataOrAriaAttr(k);
+        const eligible = isSvg
+          ? SVG_STRUCTURAL_ATTR_SET.has(k) || PASSTHROUGH_ATTR_SET.has(k) || dataOrAria
+          : PASSTHROUGH_ATTR_SET.has(k) || dataOrAria || isInputSize(meta, k);
+        const next = props[k];
+        const keep = eligible && next !== undefined && next !== null && (dataOrAria || next !== false);
+        if (!keep) {
+          if (k === 'data-bake-ime' && bn.bindKeyboard) bn.bindKeyboard(handle, 0, 0, 0);
+          else if (canAttr) bn.attr(handle, k, null);
+          meta.attrs.delete(k);
+        }
+      }
     }
   }
   // RN Switch `value` boolean maps to `checked`

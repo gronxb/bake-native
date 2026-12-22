@@ -694,8 +694,11 @@ test('size is an attribute of a TextInput only: set on mount, updated, and remov
   assert.equal(field.attrs.get('size'), '10');
   for (const node of [box, spinner, custom]) assert.equal(node.attrs.has('size'), false);
   assert.equal(custom.customPayload, '{"size":5}');
-  render({ size: 20 });
+  render({ size: 20, placeholder: 'Name' });
   assert.equal(field.attrs.get('size'), '20');
+  // Removing another attribute looks at every attribute again, and keeps this one.
+  render({ size: 20 });
+  assert.deepEqual([...field.attrs], [['size', '20']]);
   render({});
   assert.equal(field.attrs.has('size'), false);
 });

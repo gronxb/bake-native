@@ -4,10 +4,11 @@ import { join, resolve } from 'node:path';
 import React from 'react';
 import { test } from 'vitest';
 import { createMockHost, createSignalSession } from '@bake-native/core/host';
+import { reactRenderer } from '../../native-reconciler.js';
 import { createRenderer } from '../reconciler.js';
 
 const crates = resolve(import.meta.dirname, '../../../../../native/rust/crates');
-const READ = /(?:\bget_attr|\bname\.eq_ignore_ascii_case)\(\s*"([^"]+)"/g;
+const READ = /(?:\bget_attr(?:_exact)?|\bname\.eq_ignore_ascii_case)\(\s*"([^"]+)"/g;
 
 /** Every attribute name, lowercase, that the core or a host compares or reads by name. */
 function attributesReadInRust() {
@@ -34,7 +35,11 @@ const PROP_NAMES = Object.fromEntries(
     'testID',
   ].map((prop) => [prop.toLowerCase(), prop]),
 );
-const TYPES = ['container', 'text', 'textinput', 'image', 'modal', 'list', 'slider', 'switch', 'custom'];
+const TYPES = ['container', 'text', 'textinput', 'image', 'modal', 'list', 'slider', 'switch', 'custom'].map(
+  (type) => `bake-${type}`,
+);
+// An `<svg>` rejects an attribute SVG does not define, so only its own names are tried on one.
+const typesFor = (name: string) => (name === 'width' || name === 'height' ? [...TYPES, 'svg'] : TYPES);
 
 function nodeFromCore(type: string, props: object) {
   const session = createSignalSession(createMockHost());
@@ -46,29 +51,52 @@ function nodeFromCore(type: string, props: object) {
   return session.getHandle(1);
 }
 
+/** The path of a React app: its commands go through the same core session as Octane's. */
 function nodeFromReact(type: string, props: object) {
+  const session = createSignalSession(createMockHost());
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: () => null },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_container: unknown, id: number) => ({ id }),
+    prepareBatch: (_container: unknown, batch: any) => ({
+      apply: () => {
+        session.applyBatch(batch, root, (id: number) => ({ id }));
+        node ??= session.getHandle(batch.commands.find((c: any) => c.op === 'create').id);
+      },
+    }),
+  } as any);
+  let node: any;
+  root.render(() => React.createElement(type, props), {});
+  return node;
+}
+
+/** `@bake-native/react/signal`, which writes its nodes itself. */
+function nodeFromReactSignal(type: string, props: object) {
   const host = createMockHost();
-  createRenderer(host).createRoot().render(React.createElement(type, props));
-  return host.root().children[0];
+  const element = React.createElement('bake-container', null, React.createElement(type, props));
+  createRenderer(host).createRoot().render(element);
+  return host.root().children[0].children[0];
 }
 
 /** The names no node type receives as an attribute. */
 const missing = (names: string[], mount: typeof nodeFromCore) =>
   names.filter((name) =>
-    TYPES.every((type) => {
-      const { attrs } = mount(`bake-${type}`, { [PROP_NAMES[name] ?? name]: '1' });
+    typesFor(name).every((type) => {
+      const { attrs } = mount(type, { [PROP_NAMES[name] ?? name]: '1' });
       return ![...attrs.keys()].some((key: string) => key.toLowerCase() === name);
     }),
   );
 
 // Known gaps, exact in both directions: a new one fails, and so does one that is fixed but still listed.
-const IN_BOTH = ['required', 'selected', 'title'];
-const IN_REACT = ['alt', 'for', 'height', 'htmlfor', 'width'];
+const EVERYWHERE = ['required', 'selected', 'title'];
+const IN_REACT_SIGNAL = ['alt', 'for', 'htmlfor'];
 
 test('an attribute the core or a host reads reaches the node, except the known gaps', () => {
   const names = attributesReadInRust().filter((name) => !OWN_PATH.includes(name));
   // The scan itself: names from the core's setter, its readers and a host.
   for (const name of ['aria-label', 'placeholder', 'rows', 'size', 'step']) assert.ok(names.includes(name), name);
-  assert.deepEqual(missing(names, nodeFromCore), IN_BOTH);
-  assert.deepEqual(missing(names, nodeFromReact), [...IN_BOTH, ...IN_REACT].sort());
+  assert.deepEqual(missing(names, nodeFromCore), EVERYWHERE);
+  assert.deepEqual(missing(names, nodeFromReact), EVERYWHERE);
+  assert.deepEqual(missing(names, nodeFromReactSignal), [...EVERYWHERE, ...IN_REACT_SIGNAL].sort());
 });

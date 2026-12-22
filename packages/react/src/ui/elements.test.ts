@@ -145,26 +145,28 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         return ev.listener.id;
       };
 
+      let currentRect = { left: 16, top: 40, width: 288, height: 28 };
       try {
         renderAt(50);
         const sliderCreate = commands.find((c) => c.op === 'create');
         assert.equal(sliderCreate.type, isNative ? 'bake-container' : 'div');
         assert.equal(sliderCreate.props.className, 'bake-ui-slider');
+        assert.equal(
+          commands.some((c) => c.op === 'event' && c.type === 'layout'),
+          false,
+          `${mode} CssSlider must not mix onLayout with pointer coordinates`,
+        );
 
-        let currentRect = { left: 16, width: 288 };
-        const pointerDown = (x: number, withRect = !isNative, clientX = x) => {
+        const pointerDown = (clientX: number, scrollX = 0) => {
           root.dispatchEvent(listenerId('pointerdown'), {
             pointerId: 1,
-            pageX: x,
+            pageX: clientX + scrollX,
             clientX,
-            currentTarget: withRect ? { getBoundingClientRect: () => currentRect } : {},
+            currentTarget: { getBoundingClientRect: () => currentRect },
           });
         };
 
-        // 1) Initial wide track (x=16, width=288) via onLayout (native) or getBoundingClientRect (web)
-        if (isNative) {
-          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 288, height: 28 });
-        }
+        // 1) Initial wide track (window x=16, width=288)
         pointerDown(16 + 288 * 0.25);
         assert.equal(values.at(-1), 25);
         renderAt(25);
@@ -172,11 +174,8 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         assert.equal(values.at(-1), 75);
         renderAt(75);
 
-        // 2) Resized narrow track (x=16, width=168)
-        currentRect = { left: 16, width: 168 };
-        if (isNative) {
-          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 168, height: 28 });
-        }
+        // 2) Resized narrow track (window x=16, width=168)
+        currentRect = { left: 16, top: 40, width: 168, height: 28 };
         pointerDown(16 + 168 * 0.25);
         assert.equal(values.at(-1), 25);
         renderAt(25);
@@ -184,9 +183,9 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         assert.equal(values.at(-1), 75);
         renderAt(75);
 
-        // 3) Live getBoundingClientRect with horizontal scroll offset works even before onLayout fires
-        currentRect = { left: 10, width: 240 };
-        pointerDown(50 + 10 + 240 * 0.25, true, 10 + 240 * 0.25);
+        // 3) Offset root below opaque header (window origin (24, 186)) + horizontal scroll (50)
+        currentRect = { left: 34, top: 226, width: 240, height: 28 };
+        pointerDown(34 + 240 * 0.25, 50);
         assert.equal(values.at(-1), 25);
       } finally {
         root.dispose?.();
