@@ -1,6 +1,7 @@
 package com.bakenative.batch
 
 import com.sun.management.ThreadMXBean
+import java.lang.management.CompilationMXBean
 import java.lang.management.ManagementFactory
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -47,19 +48,89 @@ class BatchAllocationTest {
         override fun setA11y(view: Long, a11y: DecodedA11y) { total += a11y.label.length }
     }
 
+    private fun interface CommitOp {
+        fun run(index: Int)
+    }
+
     private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
-    private inline fun measure(commit: (Int) -> Unit): Long {
-        // Give HotSpot time to finish tiered compilation before counting the
-        // original 10,000 warmup and 1,000 measured commits in e5AllTags.
-        repeat(100_000) { commit(it) }
+    private val compilation: CompilationMXBean? = ManagementFactory.getCompilationMXBean()
+
+    private fun runCommits(count: Int, op: CommitOp) {
+        var i = 0
+        while (i < count) {
+            op.run(i)
+            i++
+        }
+    }
+
+    private fun drainCompilerQueue() {
+        val comp = compilation ?: return
+        if (!comp.isCompilationTimeMonitoringSupported) return
+        // Yield CPU briefly so background C1/C2 threads drain queued tasks (e.g.
+        // from prior Robolectric tests on 2-4 vCPU CI runners) and return
+        // HotSpot Tier4LoadFeedback scaling to 1x before measuring.
+        var prev = comp.totalCompilationTime
+        var polls = 0
+        while (polls < MAX_DRAIN_POLLS) {
+            Thread.sleep(DRAIN_SLEEP_MS)
+            val now = comp.totalCompilationTime
+            if (now == prev) return
+            prev = now
+            polls++
+        }
+    }
+
+    private fun settleJit(op: CommitOp) {
+        // Warm ThreadMXBean's native binding and Tier-4 profile before measuring.
+        var warmupReads = 0
+        while (warmupReads < 20_000) {
+            bean.currentThreadAllocatedBytes
+            warmupReads++
+        }
+        drainCompilerQueue()
+        val comp = compilation?.takeIf { it.isCompilationTimeMonitoringSupported }
+        var totalCommits = 0
+        var quietRounds = 0
+        var round = 0
+        while (round < MAX_WARMUP_ROUNDS) {
+            val compBefore = comp?.totalCompilationTime ?: 0L
+            runCommits(WARMUP_BATCH, op)
+            totalCommits += WARMUP_BATCH
+            round++
+            val compAfter = comp?.totalCompilationTime ?: 0L
+            if (comp != null && compAfter != compBefore) {
+                quietRounds = 0
+                drainCompilerQueue()
+            } else {
+                quietRounds++
+            }
+            if (totalCommits >= MIN_WARMUP_COMMITS && quietRounds >= MIN_QUIET_ROUNDS) break
+        }
+    }
+
+    // Non-inline so the measured 1,000-commit loop executes the exact same
+    // warmed, Tier-4-compiled loop body rather than a cold inlined loop site.
+    // Warmup observes only JIT compilation time (never allocation bytes), and
+    // the measured window runs exactly once with no retry.
+    private fun measure(op: CommitOp): Long {
+        settleJit(op)
         registry.links = 0
-        repeat(10000) { commit(it) }
+        runCommits(10_000, op)
         registry.total = 0f
         val start = bean.currentThreadAllocatedBytes
-        repeat(1000) { commit(it) }
+        runCommits(1_000, op)
         val bytes = bean.currentThreadAllocatedBytes - start
         assertEquals(504500f, registry.total, 0f)
         return bytes
+    }
+
+    private companion object {
+        const val WARMUP_BATCH = 25_000
+        const val MIN_WARMUP_COMMITS = 100_000
+        const val MIN_QUIET_ROUNDS = 2
+        const val MAX_WARMUP_ROUNDS = 24
+        const val DRAIN_SLEEP_MS = 5L
+        const val MAX_DRAIN_POLLS = 40
     }
 
     @Volatile private var allocationSink: Any? = null
@@ -91,7 +162,7 @@ class BatchAllocationTest {
             applier.flushCommitBatch(buffer, 40 + ops.size, ints.size, floats.size, strings.size, strings.size, null)
         }
         println("bytes per commit = ${bytes / 1000.0}")
-        assertEquals(0L, bytes)
+        assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
     }
 
     @Test
@@ -108,7 +179,7 @@ class BatchAllocationTest {
             applier.flushCommitBatch(buffer, tags.size, words.size, values.size, names.size, names.size, null)
         }
         assertEquals(30f, registry.textWidth, 0f)
-        assertEquals(0L, bytes)
+        assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
     }
 
     // E1. For every P1 native-endian span, unknown tags consume 64 bytes
@@ -192,6 +263,6 @@ class BatchAllocationTest {
         }
         assertEquals(33000, registry.links)
         println("all paint tags = ${bytes / 1000.0} B/commit")
-        org.junit.Assert.assertTrue(withinBudget(bytes))
+        org.junit.Assert.assertTrue("Expected 0 B allocated over 1,000 commits, got $bytes B", withinBudget(bytes))
     }
 }
