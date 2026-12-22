@@ -79,7 +79,9 @@ internal class BakePaintApplier {
                 item(bytes, p, content)
                 p += 64
             }
+            val started = if (com.bakenative.BakeBench.mode == 2) System.nanoTime() else 0L
             sink.applyPaint(view, state)
+            if (com.bakenative.BakeBench.mode == 2) com.bakenative.BakeBench.paint += System.nanoTime() - started
         }
         return content + size
     }
