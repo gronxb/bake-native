@@ -951,25 +951,27 @@ class BakeScreenStackTest {
 
     @Test
     fun nonEdgeToEdgePerFragmentHeaderInsetsPageBelowHeaderWithoutClippingTabBar() {
+        val edgeController = Robolectric.buildActivity(NoActionBarFragmentActivity::class.java).setup()
+        val edgeActivity = edgeController.get()
         BakeNativeRootView.skipNativeInitForTest = true
         val root = try {
-            BakeNativeRootView(activity)
+            BakeNativeRootView(edgeActivity)
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.headerInHostBar = false
         root.ignoresSafeArea = false
-        activity.setContentView(root)
+        edgeActivity.setContentView(root)
         root.layout(0, 0, 1080, 2400)
 
-        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val home = BakeScroll(edgeActivity).apply { applyFrame(0, 0, 1080, 2400) }
         root.host.setVisual(home, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
         val homeHeader = root.host.createView(10) as BakeHeaderView
         home.addView(homeHeader)
         root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
         root.pageScrollView.addView(home)
 
-        val about = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val about = BakeScroll(edgeActivity).apply { applyFrame(0, 0, 1080, 2400) }
         root.host.setVisual(about, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
         val aboutHeader = root.host.createView(10) as BakeHeaderView
         about.addView(aboutHeader)
@@ -977,7 +979,7 @@ class BakeScreenStackTest {
 
         val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
         val navStack = BakeScreenStack(
-            activity,
+            edgeActivity,
             root,
             viewsMap::get,
             {},
@@ -1025,19 +1027,22 @@ class BakeScreenStackTest {
 
         navStack.reset()
         root.destroy()
+        edgeController.pause().stop().destroy()
     }
 
     @Test
     fun firstPushWithoutPreShownHeaderAndWithWindowInsetsAvoidsDoubleHeaderAndDoubleInset() {
+        val edgeController = Robolectric.buildActivity(NoActionBarFragmentActivity::class.java).setup()
+        val edgeActivity = edgeController.get()
         BakeNativeRootView.skipNativeInitForTest = true
         val root = try {
-            BakeNativeRootView(activity)
+            BakeNativeRootView(edgeActivity)
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.headerInHostBar = false
         root.ignoresSafeArea = false
-        activity.setContentView(root)
+        edgeActivity.setContentView(root)
         root.layout(0, 0, 1080, 2400)
         root.onApplyWindowInsets(
             WindowInsets.Builder()
@@ -1045,13 +1050,13 @@ class BakeScreenStackTest {
                 .build(),
         )
 
-        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val home = BakeScroll(edgeActivity).apply { applyFrame(0, 0, 1080, 2400) }
         val homeHeader = root.host.createView(10) as BakeHeaderView
         home.addView(homeHeader)
         root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
         root.pageScrollView.addView(home)
 
-        val about = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val about = BakeScroll(edgeActivity).apply { applyFrame(0, 0, 1080, 2400) }
         val aboutHeader = root.host.createView(10) as BakeHeaderView
         about.addView(aboutHeader)
         root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
@@ -1059,7 +1064,7 @@ class BakeScreenStackTest {
         // Deliberately do NOT call root.showScreenHeader(home) before pushing (headerPage == null).
         val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
         val navStack = BakeScreenStack(
-            activity,
+            edgeActivity,
             root,
             viewsMap::get,
             {},
@@ -1095,6 +1100,7 @@ class BakeScreenStackTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         navStack.reset()
         root.destroy()
+        edgeController.pause().stop().destroy()
     }
 
     @Test
@@ -1638,5 +1644,12 @@ class BakeScreenStackTest {
 
     class NonTaskRootActivity : FragmentActivity() {
         override fun isTaskRoot(): Boolean = false
+    }
+
+    class NoActionBarFragmentActivity : FragmentActivity() {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+            super.onCreate(savedInstanceState)
+        }
     }
 }

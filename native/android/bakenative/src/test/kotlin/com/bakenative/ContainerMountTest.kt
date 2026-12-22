@@ -3,8 +3,10 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.graphics.Insets
+import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import java.util.concurrent.TimeUnit
@@ -171,7 +173,7 @@ class ContainerMountTest {
 
     @Test
     fun embeddedCardWithoutMountClipsSystemBarsAndUpdatesOnScrollAndExplicitOverride() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = Robolectric.buildActivity(NoActionBarActivity::class.java).setup()
         val window = activity.get().window.decorView
         activity.get().setContentView(container)
         val root = newRoot(activity.get())
@@ -188,8 +190,12 @@ class ContainerMountTest {
         assertEquals(96, root.pageScrollView.bottom)
         assertEquals(210f to 48f, root.viewportDpForTest)
 
-        // Parent scrolls card up so its top 28px overlaps the 48px status bar.
-        container.offsetTopAndBottom(-140)
+        // Parent scrolls card up so its top 28px overlaps the 48px status bar (window Y = 20px).
+        val pos = IntArray(2)
+        root.getLocationInWindow(pos)
+        container.offsetTopAndBottom(20 - pos[1])
+        root.getLocationInWindow(pos)
+        assertEquals(20, pos[1])
         root.onAncestorScrollChanged()
         assertEquals(28, root.pageScrollView.top)
         assertEquals(96, root.pageScrollView.bottom)
@@ -208,12 +214,20 @@ class ContainerMountTest {
     @Test
     fun zeroInitialSizeDefersLoadUntilFirstUsableLayout() {
         val root = newRoot()
-        container.addView(root, FrameLayout.LayoutParams(420, 260))
+        container.addView(
+            root,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
         root.loadBundle(null, ByteArray(0), 0f, 0f)
         assertTrue(root.pendingDeferredLoad != null)
 
         // Zero-height layout keeps the load deferred for non-fitsContent roots.
         layout(420, 0)
+        assertEquals(420, root.width)
+        assertEquals(0, root.height)
         assertTrue(root.pendingDeferredLoad != null)
 
         // First nonempty layout consumes the deferred load with the container's real size.
@@ -225,7 +239,7 @@ class ContainerMountTest {
 
     @Test
     fun reEntrantOnAncestorScrollChangedIsIgnored() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = Robolectric.buildActivity(NoActionBarActivity::class.java).setup()
         val window = activity.get().window.decorView
         activity.get().setContentView(container)
         val root = newRoot(activity.get())
@@ -239,7 +253,11 @@ class ContainerMountTest {
         assertEquals(0, root.pageScrollView.top)
 
         // Simulate a nested scroll callback firing while a scroll-triggered safe-area update is in flight.
-        container.offsetTopAndBottom(-140)
+        val pos = IntArray(2)
+        root.getLocationInWindow(pos)
+        container.offsetTopAndBottom(20 - pos[1])
+        root.getLocationInWindow(pos)
+        assertEquals(20, pos[1])
         root.updatingSafeAreaFromScroll = true
         root.onAncestorScrollChanged()
         assertEquals(0, root.pageScrollView.top)
@@ -338,5 +356,12 @@ class ContainerMountTest {
         assertNull(destroyedRoot.devState.deferredLoadWarningRunnable)
         mainLooper.idleFor(5_000, TimeUnit.MILLISECONDS)
         assertTrue(destroyWarnings.isEmpty())
+    }
+
+    class NoActionBarActivity : Activity() {
+        override fun onCreate(savedInstanceState: Bundle?) {
+            setTheme(android.R.style.Theme_Material_Light_NoActionBar)
+            super.onCreate(savedInstanceState)
+        }
     }
 }
