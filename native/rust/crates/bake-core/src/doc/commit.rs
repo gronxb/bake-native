@@ -17,6 +17,15 @@ impl DocCore {
             return false;
         }
 
+        // Styles and measurements must see the same scale throughout this commit.
+        let dpr = if self.dpr > 0.0 && self.dpr.is_finite() { self.dpr } else { 1.0 };
+        self.layout.set_env(crate::layout::LayoutEnv {
+            hooks: self.hooks,
+            styled_font_metrics: self.styled_font_metrics,
+            dpr,
+            external_header: self.external_header,
+            external_tabbar: self.external_tabbar,
+        });
         self.css.ensure_resolver();
         if let Some(vp) = self.overlays.modal_viewport() {
             if self.overlays.has_modal() {

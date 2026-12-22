@@ -23,14 +23,17 @@ impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
         (self.doc.viewport_w - w).abs() > 0.5
             || (self.doc.viewport_h - h).abs() > 0.5
-            || (self.doc.dpr - dpr).abs() > 0.01
+            || self.doc.dpr != dpr
     }
 
     pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
         let changed = self.viewport_changed(w, h, dpr);
         self.doc.viewport_w = w;
         self.doc.viewport_h = h;
-        self.doc.dpr = dpr;
+        // SAFETY: viewport updates run on the window thread before commit.
+        if unsafe { self.doc.set_device_scale(dpr) } {
+            bake_text::TextSystem::set_device_scale(f64::from(self.doc.dpr));
+        }
         if let Some(rt) = &self.runtime {
             rt.update_viewport(w, h, dpr);
         }

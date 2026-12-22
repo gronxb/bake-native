@@ -2,15 +2,8 @@
 use super::*;
 impl DocCore {
     pub(super) unsafe fn run_layout(&mut self, host: &mut impl NativeHostConfig, w: f32, h: f32) {
-        let dpr = if self.dpr > 0.0 && self.dpr.is_finite() { self.dpr } else { 1.0 };
+        let dpr = self.layout.scale().0;
         let text_items = std::cell::RefCell::new(Vec::new());
-        self.layout.set_env(crate::layout::LayoutEnv {
-            hooks: self.hooks,
-            styled_font_metrics: self.styled_font_metrics,
-            dpr: self.dpr,
-            external_header: self.external_header,
-            external_tabbar: self.external_tabbar,
-        });
 
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {

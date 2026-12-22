@@ -1,10 +1,14 @@
 //! Vendored Taffy 0.16.0 layout engine integration for BakeNative.
-//! Uses `tree.disable_rounding()` for exact logical coordinates plus all 13 local Blink parity patches.
+//! Uses `tree.disable_rounding()` for fractional device coordinates.
 
 mod flex_text;
 mod grid;
 mod measure;
+#[cfg(test)]
+mod scale_tests;
 mod style_map;
+mod units;
+use units::LayoutScale;
 
 use bake_css::ComputedStyle as CssComputed;
 use taffy::prelude::{
@@ -64,7 +68,7 @@ impl Default for TaffyLayout {
 impl TaffyLayout {
     pub fn new() -> Self {
         let mut tree = TaffyTree::new();
-        // Keep exact logical coordinates so platform hosts snap to physical pixels
+        // Keep fractional device coordinates so platform hosts snap to physical pixels
         // (prevents 0.5dp hairlines from rounding out of bounds).
         tree.disable_rounding();
         Self {
@@ -78,6 +82,10 @@ impl TaffyLayout {
         self.env = env;
     }
 
+    pub(crate) fn scale(&self) -> LayoutScale {
+        LayoutScale(self.env.dpr)
+    }
+
     /// Resolve a retained paint link using the layout tree's generational key.
     /// Synthetic layout wrappers have no document node.
     pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
@@ -87,7 +95,7 @@ impl TaffyLayout {
     pub fn content_height(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| l.scrollable_overflow_rect.bottom().max(0.0))
+            .map(|l| self.scale().logical(l.scrollable_overflow_rect.bottom().max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -105,7 +113,8 @@ impl TaffyLayout {
                     - l.scrollbar_size.height)
                     .max(0.0);
                 let (rx, ry) = (l.scroll_width(), l.scroll_height());
-                ((cw + rx, ch + ry), (rx, ry))
+                let scale = self.scale();
+                ((scale.logical(cw + rx), scale.logical(ch + ry)), (scale.logical(rx), scale.logical(ry)))
             })
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
     }
@@ -116,7 +125,7 @@ impl TaffyLayout {
     pub fn rtl_left_overflow(&self, id: LayoutNodeId) -> f32 {
         self.tree
             .layout(id)
-            .map(|l| (-l.scrollable_overflow_rect.left()).max(0.0))
+            .map(|l| self.scale().logical((-l.scrollable_overflow_rect.left()).max(0.0)))
             .unwrap_or(0.0)
     }
 
@@ -130,8 +139,8 @@ impl TaffyLayout {
                     0.0
                 };
                 (
-                    l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow,
-                    l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0),
+                    self.scale().logical(l.scrollable_overflow_rect.right().max(l.size.width).max(0.0) + left_overflow),
+                    self.scale().logical(l.scrollable_overflow_rect.bottom().max(l.size.height).max(0.0)),
                 )
             })
             .unwrap_or((0.0, 0.0))
@@ -142,10 +151,11 @@ impl TaffyLayout {
         F: FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     {
         let env = self.env;
+        let scale = self.scale();
         self.runs = self.runs.saturating_add(1);
         let _ = self.tree.compute_layout_with_measure(
             root,
-            avail,
+            avail.map(|v| v.map_definite_value(|px| scale.device(px))),
             |inputs, _node_id, node_ctx, style| {
                 let text_ptr = node_ctx.as_ref().map_or(std::ptr::null_mut(), |p| **p);
                 let parent_w = inputs.parent_size.width;
@@ -157,11 +167,11 @@ impl TaffyLayout {
                         measure_leaf_node(
                             node_ctx,
                             style,
-                            known_dims,
-                            avail_space,
+                            known_dims.map(|v| v.map(|px| scale.logical(px))),
+                            avail_space.map(|v| v.map_definite_value(|px| scale.logical(px))),
                             env,
                             &mut measure,
-                        )
+                        ).map(|px| scale.device(px))
                     },
                 );
                 // Export host font baselines to flex and grid alignment.
@@ -188,7 +198,7 @@ impl TaffyLayout {
         self.compute_in(id, Size { width: space, height: AvailableSpace::MaxContent }, measure);
         let w = self.tree.layout(id).map_or(0.0, |l| l.size.width);
         let _ = self.tree.set_style(id, own);
-        w
+        self.scale().logical(w)
     }
 
     pub fn detach_from_parent(&mut self, id: LayoutNodeId) {
@@ -207,8 +217,8 @@ impl TaffyLayout {
             display: Display::Block,
             position: Position::Relative,
             size: Size {
-                width: Dimension::length(w),
-                height: Dimension::length(h),
+                width: Dimension::length(self.scale().device(w)),
+                height: Dimension::length(self.scale().device(h)),
             },
             ..Style::default()
         };
@@ -230,7 +240,7 @@ impl TaffyLayout {
                 l.padding.right + l.border.right,
                 l.padding.bottom + l.border.bottom,
                 l.padding.left + l.border.left,
-            ],
+            ].map(|px| self.scale().logical(px)),
             Err(_) => [0.0; 4],
         }
     }
@@ -257,7 +267,7 @@ impl LayoutEngine for TaffyLayout {
         w: f32,
         h: f32,
     ) {
-        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h);
+        let mut ts = to_taffy_style(style, css, is_root, is_top_layer, w, h, self.scale());
         // Resolve physical alignment against the effective layout parent.
         if let Some(&node_ptr) = self.tree.get_node_context(id) {
             if !node_ptr.is_null() {
@@ -308,6 +318,7 @@ impl LayoutEngine for TaffyLayout {
                                     false,
                                     w,
                                     h,
+                                    self.scale(),
                                 );
                                 ts.display = Display::Flex;
                                 ts.flex_direction = parent_ts.flex_direction;
@@ -357,10 +368,10 @@ impl LayoutEngine for TaffyLayout {
     fn frame(&self, id: LayoutNodeId) -> Frame {
         match self.tree.layout(id) {
             Ok(l) => Frame {
-                x: l.location.x,
-                y: l.location.y,
-                w: l.size.width,
-                h: l.size.height,
+                x: self.scale().logical(l.location.x),
+                y: self.scale().logical(l.location.y),
+                w: self.scale().logical(l.size.width),
+                h: self.scale().logical(l.size.height),
             },
             Err(_) => Frame::default(),
         }

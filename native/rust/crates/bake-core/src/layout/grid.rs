@@ -8,6 +8,7 @@ use taffy::prelude::{
 };
 use taffy::style::{GridTemplateArea, GridTemplateAreas, GridTemplateRepetition};
 
+use super::LayoutScale;
 use crate::style::StyleComputed;
 use crate::tags::DISPLAY_GRID;
 
@@ -56,22 +57,22 @@ fn css_len_to_max_track(l: Length) -> MaxTrackSizingFunction {
     }
 }
 
-fn css_track_to_min(t: &GridTrack) -> MinTrackSizingFunction {
+fn css_track_to_min(t: &GridTrack, scale: LayoutScale) -> MinTrackSizingFunction {
     match *t {
-        GridTrack::Length(l) => css_len_to_min_track(l),
+        GridTrack::Length(l) => css_len_to_min_track(scale.track(l)),
         GridTrack::MinContent => MinTrackSizingFunction::min_content(),
         GridTrack::MaxContent => MinTrackSizingFunction::max_content(),
         _ => MinTrackSizingFunction::auto(),
     }
 }
 
-fn css_track_to_max(t: &GridTrack) -> MaxTrackSizingFunction {
+fn css_track_to_max(t: &GridTrack, scale: LayoutScale) -> MaxTrackSizingFunction {
     match *t {
-        GridTrack::Length(l) => css_len_to_max_track(l),
+        GridTrack::Length(l) => css_len_to_max_track(scale.track(l)),
         GridTrack::Fr(f) => MaxTrackSizingFunction::fr(f as f32),
         GridTrack::MinContent => MaxTrackSizingFunction::min_content(),
         GridTrack::MaxContent => MaxTrackSizingFunction::max_content(),
-        GridTrack::FitContent(l) => match l {
+        GridTrack::FitContent(l) => match scale.track(l) {
             Length::Px(v) => MaxTrackSizingFunction::fit_content_px(v as f32),
             Length::Percent(p) => MaxTrackSizingFunction::fit_content_percent((p / 100.0) as f32),
             Length::Calc { px, percent } => {
@@ -91,11 +92,11 @@ fn css_track_to_max(t: &GridTrack) -> MaxTrackSizingFunction {
     }
 }
 
-fn css_track_to_tsf(t: &GridTrack) -> Option<TrackSizingFunction> {
+fn css_track_to_tsf(t: &GridTrack, scale: LayoutScale) -> Option<TrackSizingFunction> {
     match t {
         GridTrack::Length(l) => Some(TrackSizingFunction {
-            min: css_len_to_min_track(*l),
-            max: css_len_to_max_track(*l),
+            min: css_len_to_min_track(scale.track(*l)),
+            max: css_len_to_max_track(scale.track(*l)),
         }),
         GridTrack::Fr(f) => Some(TrackSizingFunction {
             min: MinTrackSizingFunction::auto(),
@@ -105,12 +106,12 @@ fn css_track_to_tsf(t: &GridTrack) -> Option<TrackSizingFunction> {
         GridTrack::MinContent => Some(TrackSizingFunction::MIN_CONTENT),
         GridTrack::MaxContent => Some(TrackSizingFunction::MAX_CONTENT),
         GridTrack::Minmax(a, b) => Some(TrackSizingFunction {
-            min: css_track_to_min(a),
-            max: css_track_to_max(b),
+            min: css_track_to_min(a, scale),
+            max: css_track_to_max(b, scale),
         }),
         GridTrack::FitContent(_) => Some(TrackSizingFunction {
             min: MinTrackSizingFunction::auto(),
-            max: css_track_to_max(t),
+            max: css_track_to_max(t, scale),
         }),
         GridTrack::LineNames(_)
         | GridTrack::RepeatCount(_, _)
@@ -147,7 +148,7 @@ fn grid_line_names(tracks: &[GridTrack]) -> Vec<Vec<String>> {
     names
 }
 
-fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateComponent<String>> {
+fn css_tracks_to_template_components(tracks: &[GridTrack], scale: LayoutScale) -> Vec<GridTemplateComponent<String>> {
     let mut out = Vec::new();
     for t in tracks {
         match t {
@@ -155,7 +156,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             GridTrack::RepeatCount(n, inner) => {
                 let count = (*n).clamp(0, u16::MAX as i64) as u16;
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, scale)).collect();
                 if count > 0 && !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::Count(count),
@@ -166,7 +167,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             }
             GridTrack::RepeatAutoFill(inner) => {
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, scale)).collect();
                 if !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::AutoFill,
@@ -177,7 +178,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
             }
             GridTrack::RepeatAutoFit(inner) => {
                 let inner_tsf: Vec<TrackSizingFunction> =
-                    inner.iter().filter_map(css_track_to_tsf).collect();
+                    inner.iter().filter_map(|t| css_track_to_tsf(t, scale)).collect();
                 if !inner_tsf.is_empty() {
                     out.push(GridTemplateComponent::Repeat(GridTemplateRepetition {
                         count: RepetitionCount::AutoFit,
@@ -187,7 +188,7 @@ fn css_tracks_to_template_components(tracks: &[GridTrack]) -> Vec<GridTemplateCo
                 }
             }
             other => {
-                if let Some(tsf) = css_track_to_tsf(other) {
+                if let Some(tsf) = css_track_to_tsf(other, scale) {
                     out.push(GridTemplateComponent::Single(tsf));
                 }
             }
@@ -214,10 +215,10 @@ fn css_grid_line_to_taffy(line: &CssGridLine) -> GridPlacement<String> {
 }
 
 /// Applies CSS Grid container template/auto-track/flow and item placement fields onto `ts`.
-pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&CssComputed>) {
+pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&CssComputed>, scale: LayoutScale) {
     if s.display == DISPLAY_GRID {
         let css_cols = css
-            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_columns))
+            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_columns, scale))
             .unwrap_or_default();
         if !css_cols.is_empty() {
             ts.grid_template_columns = css_cols;
@@ -225,7 +226,7 @@ pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&C
             ts.grid_template_columns = (0..s.grid_columns).map(|_| fr_track(1.0)).collect();
         }
         let css_rows = css
-            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_rows))
+            .map(|c| css_tracks_to_template_components(&c.grid.grid_template_rows, scale))
             .unwrap_or_default();
         if !css_rows.is_empty() {
             ts.grid_template_rows = css_rows;
@@ -253,11 +254,11 @@ pub(super) fn apply_grid_style(ts: &mut Style, s: &StyleComputed, css: Option<&C
                 });
             if !c.grid.grid_auto_columns.is_empty() {
                 ts.grid_auto_columns =
-                    c.grid.grid_auto_columns.iter().filter_map(css_track_to_tsf).collect();
+                    c.grid.grid_auto_columns.iter().filter_map(|t| css_track_to_tsf(t, scale)).collect();
             }
             if !c.grid.grid_auto_rows.is_empty() {
                 ts.grid_auto_rows =
-                    c.grid.grid_auto_rows.iter().filter_map(css_track_to_tsf).collect();
+                    c.grid.grid_auto_rows.iter().filter_map(|t| css_track_to_tsf(t, scale)).collect();
             }
         }
         ts.grid_auto_flow = match s.grid_auto_flow {
@@ -344,7 +345,7 @@ mod tests {
             )]),
             GridTrack::RepeatAutoFit(vec![GridTrack::Auto]),
         ];
-        let comps = css_tracks_to_template_components(&tracks);
+        let comps = css_tracks_to_template_components(&tracks, LayoutScale(1.0));
         assert_eq!(comps.len(), 3);
         match &comps[0] {
             GridTemplateComponent::Repeat(r) => {

@@ -3,7 +3,7 @@
 use taffy::prelude::{AvailableSpace, LengthPercentage, LengthPercentageAuto, Size, Style};
 use taffy::LayoutOutput;
 
-use super::flex_text_offset;
+use super::{flex_text_offset, LayoutScale};
 use crate::doc::{DocHooks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{Tag, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
@@ -238,7 +238,11 @@ where
             known_dims,
             avail_space,
             style.aspect_ratio,
-            style.max_size.width,
+            if style.max_size.width.into_raw().tag() == taffy::CompactLength::LENGTH_TAG {
+                LengthPercentageAuto::length(LayoutScale(env.dpr).logical(style.max_size.width.into_raw().value()))
+            } else {
+                style.max_size.width
+            },
             is_replaced_media,
         );
     }
@@ -284,6 +288,7 @@ pub(super) fn apply_leaf_baselines(
     if node_ref.effective_view_kind() != VIEW_KIND_TEXT || node_ref.control.is_some() {
         return;
     }
+    let scale = LayoutScale(env.dpr);
     let lp = |v: LengthPercentage| {
         let raw = v.into_raw();
         match raw.tag() {
@@ -294,8 +299,8 @@ pub(super) fn apply_leaf_baselines(
     };
     let top = lp(style.padding.top) + lp(style.border.top);
     if let Some(p) = &node_ref.paragraph {
-        out.baselines.first = p.layout.first_baseline().map(|y| top + y as f32);
-        out.baselines.last = p.layout.last_baseline().map(|y| top + y as f32);
+        out.baselines.first = p.layout.first_baseline().map(|y| top + scale.device(y as f32));
+        out.baselines.last = p.layout.last_baseline().map(|y| top + scale.device(y as f32));
         return;
     }
     if let Some((metrics, line_h)) =
@@ -303,14 +308,15 @@ pub(super) fn apply_leaf_baselines(
     {
         let b = metrics.baseline_in(line_h, env.dpr);
         let bottom = lp(style.padding.bottom) + lp(style.border.bottom);
-        let lines = ((out.size.height - top - bottom) / line_h).round().max(1.0);
+        let content_h = scale.logical(out.size.height - top - bottom);
+        let lines = (content_h / line_h).round().max(1.0);
         let offset = if crate::doc::is_flex_text(node_ref) {
-            flex_text_offset(&node_ref.computed, 0.0, out.size.height - top - bottom - lines * line_h).1
+            flex_text_offset(&node_ref.computed, 0.0, content_h - lines * line_h).1
         } else {
             0.0
         };
-        out.baselines.first = Some(top + offset + b);
-        out.baselines.last = Some(top + offset + b + (lines - 1.0) * line_h);
+        out.baselines.first = Some(top + scale.device(offset + b));
+        out.baselines.last = Some(top + scale.device(offset + b + (lines - 1.0) * line_h));
     }
 }
 

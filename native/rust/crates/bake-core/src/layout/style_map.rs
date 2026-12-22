@@ -10,6 +10,7 @@ use taffy::prelude::{
 use taffy::{Direction, Overflow};
 
 use super::grid::apply_grid_style;
+use super::LayoutScale;
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
@@ -117,10 +118,15 @@ pub(super) fn to_taffy_style(
     is_top_layer: bool,
     root_w: f32,
     root_h: f32,
+    scale: LayoutScale,
 ) -> Style {
+    let dim = |v| to_dim(scale.dim(v));
+    let lp = |v| to_lp(scale.dim(v));
+    let lpa = |v| to_lpa(scale.dim(v));
     let mut ts = Style::default();
 
     if is_root {
+        let (root_w, root_h) = (scale.device(root_w), scale.device(root_h));
         ts.box_sizing = BoxSizing::BorderBox;
         ts.direction = if s.inherited.direction == 1 {
             Direction::Rtl
@@ -146,10 +152,10 @@ pub(super) fn to_taffy_style(
             };
         }
         ts.padding = Rect {
-            top: to_lp(s.padding_top),
-            right: to_lp(s.padding_right),
-            bottom: to_lp(s.padding_bottom),
-            left: to_lp(s.padding_left),
+            top: lp(s.padding_top),
+            right: lp(s.padding_right),
+            bottom: lp(s.padding_bottom),
+            left: lp(s.padding_left),
         };
         return ts;
     }
@@ -177,12 +183,12 @@ pub(super) fn to_taffy_style(
     let mut width_dim = if s.width == Dim::Auto {
         css_sizing_keyword_dim(css, "width").unwrap_or_else(Dimension::auto)
     } else {
-        to_dim(s.width)
+        dim(s.width)
     };
     let mut height_dim = if s.height == Dim::Auto {
         css_sizing_keyword_dim(css, "height").unwrap_or_else(Dimension::auto)
     } else {
-        to_dim(s.height)
+        dim(s.height)
     };
 
     // Out-of-flow boxes (especially top-layer `[popover]` / `<dialog>` whose UA style sets
@@ -209,12 +215,12 @@ pub(super) fn to_taffy_style(
         height: height_dim,
     };
     ts.min_size = Size {
-        width: to_lpa(s.min_width),
-        height: to_lpa(s.min_height),
+        width: lpa(s.min_width),
+        height: lpa(s.min_height),
     };
     ts.max_size = Size {
-        width: to_lpa(s.max_width),
-        height: to_lpa(s.max_height),
+        width: lpa(s.max_width),
+        height: lpa(s.max_height),
     };
     ts.aspect_ratio = s.aspect_ratio;
 
@@ -222,7 +228,7 @@ pub(super) fn to_taffy_style(
     ts.flex_shrink = s.flex_shrink.unwrap_or(1.0);
     ts.flex_basis = match s.flex_basis {
         Dim::Auto if s.flex.is_some_and(|f| f > 0.0) => Dimension::length(0.0),
-        other => to_dim(other),
+        other => dim(other),
     };
 
     ts.flex_direction = match s.flex_direction {
@@ -310,9 +316,9 @@ pub(super) fn to_taffy_style(
 
     let gap_lp = |explicit: Option<f32>, css_len: Option<bake_css::Length>| {
         if let Some(v) = explicit.or(s.gap) {
-            LengthPercentage::length(v)
+            LengthPercentage::length(scale.device(v))
         } else if let Some(l) = css_len {
-            to_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
+            lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
         } else {
             LengthPercentage::length(0.0)
         }
@@ -323,27 +329,27 @@ pub(super) fn to_taffy_style(
     };
 
     ts.padding = Rect {
-        top: to_lp(s.padding_top),
-        right: to_lp(s.padding_right),
-        bottom: to_lp(s.padding_bottom),
-        left: to_lp(s.padding_left),
+        top: lp(s.padding_top),
+        right: lp(s.padding_right),
+        bottom: lp(s.padding_bottom),
+        left: lp(s.padding_left),
     };
 
     ts.margin = Rect {
-        top: to_lpa(s.margin_top),
-        right: to_lpa(s.margin_right),
-        bottom: to_lpa(s.margin_bottom),
-        left: to_lpa(s.margin_left),
+        top: lpa(s.margin_top),
+        right: lpa(s.margin_right),
+        bottom: lpa(s.margin_bottom),
+        left: lpa(s.margin_left),
     };
 
     ts.border = if s.border_is_ring {
         Rect::zero()
     } else {
         Rect {
-            top: LengthPercentage::length(s.border_width_top),
-            right: LengthPercentage::length(s.border_width_right),
-            bottom: LengthPercentage::length(s.border_width_bottom),
-            left: LengthPercentage::length(s.border_width_left),
+            top: LengthPercentage::length(scale.device(s.border_width_top)),
+            right: LengthPercentage::length(scale.device(s.border_width_right)),
+            bottom: LengthPercentage::length(scale.device(s.border_width_bottom)),
+            left: LengthPercentage::length(scale.device(s.border_width_left)),
         }
     };
 
@@ -363,8 +369,8 @@ pub(super) fn to_taffy_style(
     // Blink stores fixed CSS offsets in 1/64px layout units before adding the
     // containing block's origin. Percentages still need the containing size.
     let inset = |d| match d {
-        Dim::Point(px) => LengthPercentageAuto::length((px * 64.0).trunc() / 64.0),
-        _ => to_lpa(d),
+        Dim::Point(px) => LengthPercentageAuto::length(scale.device((px * 64.0).trunc() / 64.0)),
+        _ => lpa(d),
     };
     ts.inset = Rect {
         top: inset(s.top),
@@ -388,7 +394,7 @@ pub(super) fn to_taffy_style(
         ts.contains_out_of_flow = true;
     }
 
-    apply_grid_style(&mut ts, s, css);
+    apply_grid_style(&mut ts, s, css, scale);
     ts
 }
 
@@ -433,7 +439,7 @@ mod tests {
         s.margin_bottom = Dim::Auto;
         s.margin_left = Dim::Auto;
         s.margin_right = Dim::Auto;
-        let ts = to_taffy_style(&s, None, false, true, 390.0, 844.0);
+        let ts = to_taffy_style(&s, None, false, true, 390.0, 844.0, LayoutScale(1.0));
         assert_eq!(ts.position, Position::Viewport);
         assert_eq!(ts.size.width, Dimension::fit_content());
         assert_eq!(ts.size.height, Dimension::fit_content());
@@ -443,7 +449,7 @@ mod tests {
         s.margin_bottom = Dim::Point(0.0);
         s.margin_left = Dim::Point(0.0);
         s.margin_right = Dim::Point(0.0);
-        let full = to_taffy_style(&s, None, false, true, 390.0, 844.0);
+        let full = to_taffy_style(&s, None, false, true, 390.0, 844.0, LayoutScale(1.0));
         assert_eq!(full.size.width, Dimension::auto());
         assert_eq!(full.size.height, Dimension::auto());
 
@@ -451,7 +457,7 @@ mod tests {
         let mut spec = StyleSpecified::default();
         spec.set(crate::style_keys::StyleKey::Flex, 2.0, crate::style_keys::UNIT_POINT);
         let flex_s = StyleComputed::resolve(Tag::View, &spec, InheritedStyle::default(), 390.0, 844.0, 16.0);
-        let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0);
+        let fts = to_taffy_style(&flex_s, None, false, false, 390.0, 844.0, LayoutScale(1.0));
         assert_eq!(fts.flex_grow, 2.0);
         assert_eq!(fts.flex_shrink, 1.0);
         assert_eq!(fts.flex_basis, Dimension::length(0.0));
@@ -460,7 +466,7 @@ mod tests {
         let mut ring_s = default_computed();
         ring_s.border_width_top = 2.0;
         ring_s.border_is_ring = true;
-        let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0);
+        let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0, LayoutScale(1.0));
         assert_eq!(rts.border, Rect::zero());
     }
 

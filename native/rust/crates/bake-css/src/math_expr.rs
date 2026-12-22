@@ -102,6 +102,27 @@ impl MathExpr {
         Self::Linear { px: norm(px), percent: norm(percent) }
     }
 
+    fn scale_lengths(&mut self, scale: f64) {
+        match self {
+            Self::Linear { px, .. } => *px *= scale,
+            Self::Add(a, b) => {
+                a.scale_lengths(scale);
+                b.scale_lengths(scale);
+            }
+            Self::Scale(_, x) => x.scale_lengths(scale),
+            Self::Min(args) | Self::Max(args) => {
+                for arg in args {
+                    arg.scale_lengths(scale);
+                }
+            }
+            Self::Clamp(a, b, c) => {
+                a.scale_lengths(scale);
+                b.scale_lengths(scale);
+                c.scale_lengths(scale);
+            }
+        }
+    }
+
     /// Evaluates the expression against a percentage `basis` in CSS pixels.
     pub fn eval(&self, basis: f64) -> f64 {
         match self {
@@ -298,6 +319,32 @@ pub struct MathId(NonZeroU32);
 struct MathInterner {
     entries: Vec<MathExpr>,
     index: HashMap<MathExpr, NonZeroU32>,
+    // Layout-only entries have a compact key instead of a second copy of the AST.
+    scaled: HashMap<(MathId, u32), MathId>,
+}
+
+impl MathInterner {
+    fn push(&mut self, expr: MathExpr) -> MathId {
+        let next = u32::try_from(self.entries.len() + 1).expect("MathId table overflow");
+        assert!(next <= MAX_MATH_ID, "MathId table exceeded 29-bit CalcHandle capacity");
+        self.entries.push(expr);
+        MathId(NonZeroU32::new(next).unwrap())
+    }
+
+    fn scaled_id(&mut self, source: MathId, scale: f32) -> MathId {
+        if scale == 1.0 {
+            return source;
+        }
+        let key = (source, scale.to_bits());
+        if let Some(&id) = self.scaled.get(&key) {
+            return id;
+        }
+        let mut expr = self.entries[(source.raw() - 1) as usize].clone();
+        expr.scale_lengths(f64::from(scale));
+        let id = self.push(expr);
+        self.scaled.insert(key, id);
+        id
+    }
 }
 
 static MATH_INTERNER: LazyLock<RwLock<MathInterner>> = LazyLock::new(|| RwLock::new(MathInterner::default()));
@@ -313,12 +360,21 @@ impl MathId {
         if let Some(&id) = table.index.get(&expr) {
             return Self(id);
         }
-        let next = u32::try_from(table.entries.len() + 1).expect("MathId table overflow");
-        assert!(next <= MAX_MATH_ID, "MathId table exceeded 29-bit CalcHandle capacity");
-        let id = NonZeroU32::new(next).unwrap();
-        table.entries.push(expr.clone());
-        table.index.insert(expr, id);
-        Self(id)
+        let id = table.push(expr.clone());
+        table.index.insert(expr, id.0);
+        id
+    }
+
+    /// Returns a layout-only handle with absolute terms in device pixels.
+    /// Always call on the original CSS expression. Percentage bases are already scaled.
+    pub fn for_layout_scale(self, scale: f32) -> Self {
+        if scale == 1.0 {
+            return self;
+        }
+        if let Some(&id) = MATH_INTERNER.read().unwrap().scaled.get(&(self, scale.to_bits())) {
+            return id;
+        }
+        MATH_INTERNER.write().unwrap().scaled_id(self, scale)
     }
 
     /// Restores a [`MathId`] from its raw non-zero `u32` handle (e.g. from Taffy `CalcHandle`).
@@ -382,6 +438,22 @@ impl MathId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_scale_changes_reuse_one_layout_expression() {
+        let mut table = MathInterner::default();
+        let source = table.push(MathExpr::Min(vec![
+            MathExpr::linear(12.0, 0.0),
+            MathExpr::linear(0.0, 50.0),
+        ]));
+        let first = table.scaled_id(source, 1.5);
+        for _ in 0..10 {
+            assert_eq!(table.scaled_id(source, 1.0), source);
+            assert_eq!(table.scaled_id(source, 1.5), first);
+            assert_eq!(table.scaled_id(source, 1.0), source);
+            assert_eq!((table.entries.len(), table.scaled.len()), (2, 1));
+        }
+    }
 
     #[test]
     fn simplifies_pure_px_and_pure_percent_expressions() {
