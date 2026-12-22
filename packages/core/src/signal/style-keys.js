@@ -114,8 +114,8 @@ export function encodeExtraInlineCss(style, options = null) {
     IS_DEV &&
     css &&
     css !== options.previousCss &&
-    options.svg !== true &&
-    typeof options.host.lintInlineStyle === 'function'
+    options.checked !== false &&
+    typeof options.host?.lintInlineStyle === 'function'
   ) {
     const lintErr = options.host.lintInlineStyle(css);
     if (lintErr) throw new Error(`Invalid inline style \`${css}\` on native targets: ${lintErr}`);
@@ -133,6 +133,7 @@ function getFrozenStyleMap(style, checked) {
   if (!cached) {
     cached = new Map();
     const flags = encodePlainStyleObject(style, cached, checked);
+    // An unchecked SVG base can carry CSS even when its numeric map cannot be cached.
     if ((flags & 1) !== 0) frozenMayHaveExtra.add(style);
     // A key without an entry of its own (padding, inset, background) writes the entries of others.
     else if (Object.keys(style).every((key) => STYLE_KEY[styleKey(key)] !== undefined)) frozenOneToOne.add(style);

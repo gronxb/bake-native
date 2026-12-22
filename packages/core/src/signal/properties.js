@@ -608,6 +608,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
                     previousCss: rec.lastExtraStyle,
                     host: bn,
                     svg: rec.kind === TAG_ID.Svg,
+                    checked: rec.kind !== TAG_ID.Svg,
                   })
                 : encodeExtraInlineCss(styleObj, rec.kind === TAG_ID.Svg ? { svg: true } : null)
               : '';

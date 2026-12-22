@@ -42,6 +42,7 @@ test.each(invalidStyles)('plain JS checks %s on mount and update', (key, value) 
 test('checked encoding requires a host or an explicit SVG exemption', () => {
   expect(() => encodeExtraInlineCss({ textAlign: 'center' })).toThrow(/host/);
   expect(() => encodeExtraInlineCss({}, {})).toThrow(/host/);
+  expect(() => encodeExtraInlineCss({}, { checked: false })).toThrow(/host/);
   expect(() => encodeExtraInlineCss({}, { svg: true })).not.toThrow();
 });
 test('a cached style is checked for every native encoding, even after SVG and mock hosts', () => {

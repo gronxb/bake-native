@@ -233,7 +233,7 @@ export function applyInitialOrHydratedProps(state, bn, handle, type, props) {
   }
 
   const extraCss = IS_DEV
-    ? encodeExtraInlineCss(props.style, { host: bn, svg: meta.kind === TAG_ID.Svg })
+    ? encodeExtraInlineCss(props.style, { host: bn, checked: meta.kind !== TAG_ID.Svg })
     : encodeExtraInlineCss(props.style);
   const styleMap = resolveStyleMapWithHtmlSizeAttrs(type, props, extraCss);
   for (const [keyId, entry] of styleMap.entries()) {
@@ -311,7 +311,11 @@ export function applyUpdatedProps(state, bn, handle, type, prevProps, nextProps)
   const prevMap =
     meta.styleMap || encodePropsStyles(prevProps, TAG_ID[type] === TAG_ID.Svg ? { checked: false } : undefined);
   const nextExtraCss = IS_DEV
-    ? encodeExtraInlineCss(nextProps.style, { host: bn, previousCss: meta.extraStyle, svg: meta.kind === TAG_ID.Svg })
+    ? encodeExtraInlineCss(nextProps.style, {
+        host: bn,
+        previousCss: meta.extraStyle,
+        checked: meta.kind !== TAG_ID.Svg,
+      })
     : encodeExtraInlineCss(nextProps.style);
   const nextMap = resolveStyleMapWithHtmlSizeAttrs(type, nextProps, nextExtraCss);
 
