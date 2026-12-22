@@ -55,11 +55,13 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
     syncSystemBarsToPageBackground()
-    if (host.headerViewCount > 0 || activeHeader != null) {
-        syncHeaderChrome()
-    }
-    if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
-        syncPinnedTabBar()
+    arrangeChrome {
+        if (host.headerViewCount > 0 || activeHeader != null) {
+            syncHeaderChrome()
+        }
+        if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
+            syncPinnedTabBar()
+        }
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()
@@ -527,4 +529,5 @@ internal fun BakeNativeRootView.destroyImpl() {
         nativeHandle = 0L
         jniDestroy(h)
     }
+    viewportRequests.awaitingLayout = false
 }
