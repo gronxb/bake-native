@@ -4,7 +4,10 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const PARTS = ['total', 'rust', 'kotlin', 'text', 'paint', 'decode', 'draw', 'bytes'];
+const PARTS = ['total', 'rust', 'kotlin', 'text', 'paint', 'decode', 'draw', 'redraw', 'frame', 'bytes'];
+// `draw` is the first draw after a commit, `redraw` a second one, `frame` a commit and its first draw together.
+const OWN_BASE = ['total', 'frame'];
+const NO_RATIO = ['draw', 'redraw', 'bytes'];
 export const KEYS = ['plain', 'boxes'].flatMap((s) => PARTS.map((p) => `${s}.${p}`));
 const PARAGRAPHS = 40;
 
@@ -62,12 +65,14 @@ export function report(matched, control) {
     const d = y.map((v, i) => v - x[i]);
     const [lo, hi] = range(d);
     const line = `${key.padEnd(13)} ${median(x).toFixed(0)} -> ${median(y).toFixed(0)}  difference ${sign(median(d), 0)} [${sign(lo, 0)}..${sign(hi, 0)}]`;
-    if (key.endsWith('.bytes') || key.endsWith('.draw')) return line;
-    const total = matched.map((p) => p[0][`${key.split('.')[0]}.total`] / PARAGRAPHS);
+    const [scene, part] = key.split('.');
+    if (NO_RATIO.includes(part)) return line;
+    const own = OWN_BASE.includes(part);
+    const total = own ? x : matched.map((p) => p[0][`${scene}.total`] / PARAGRAPHS);
     const zero = x.filter((v, i) => v === 0 || total[i] === 0).length;
     if (zero) return `${line}  BASE IS 0 in ${zero} of ${x.length} pairs, no ratio`;
     const pct = d.map((v, i) => (v / total[i]) * 100);
-    if (!key.endsWith('.total')) return `${line}  ${sign(median(pct), 1)}% of the commit`;
+    if (!own) return `${line}  ${sign(median(pct), 1)}% of the commit`;
     const [l, h] = range(pct);
     return `${line}  ${sign(median(pct), 1)}% [${sign(l, 1)}..${sign(h, 1)}], width ${(h - l).toFixed(1)}${control && h - l > 3 ? '  CONTROL TOO WIDE' : ''}`;
   });

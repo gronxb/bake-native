@@ -81,3 +81,9 @@ test('a control row wider than 3 points is marked', () => {
   assert.match(row(report(pairs, true), 'plain.total'), /CONTROL TOO WIDE$/);
   assert.doesNotMatch(row(report(pairs, false), 'plain.total'), /CONTROL/);
 });
+
+test('a commit and its first draw are compared as one sum with their own base', () => {
+  const lines = report([[values(1000, { 'boxes.frame': 4000 }), values(1000, { 'boxes.frame': 2000 })]], false);
+  assert.match(row(lines, 'boxes.frame'), /-50\.0% \[/);
+  assert.doesNotMatch(row(lines, 'boxes.redraw'), /%/);
+});
