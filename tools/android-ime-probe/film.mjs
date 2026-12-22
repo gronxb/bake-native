@@ -3,6 +3,7 @@
 //   measure <film> <title> <keyboard's bottom> <label before> <field before> <label after> <field after>
 //                    one line for each picture, then a line of JSON with the results
 //   table <label> <file>   the results of all runs
+//   follow <film> <left top right bottom>   where something was before it came to this place, picture by picture
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
@@ -145,6 +146,36 @@ function measure(film, title, bottomOfKeyboard, ...boxes) {
   console.log(JSON.stringify(result));
 }
 
+/** Backwards from the last picture, where the place is known: a page that starts has nothing to begin from. */
+function follow(film, ...box) {
+  const [left, top, right, bottom] = box.map(Number);
+  const width = Math.min(right - left, 200);
+  const { times, bytes, size } = pictures(film, left, width);
+  const row = STRIP + width;
+  const height = bottom - top;
+  const points = [];
+  for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) points.push((top + y) * row + STRIP + x);
+  const base = (times.length - 1) * size;
+  const mean = points.reduce((sum, at) => sum + bytes[base + at], 0) / points.length;
+  const contrast = points.reduce((sum, at) => sum + Math.abs(bytes[base + at] - mean), 0) / points.length;
+  if (contrast < 5) throw new Error(`${film}: nothing to follow at ${box.join(' ')}`);
+  const seen = times.map((time, picture) => {
+    let best = contrast / 2;
+    let found = null;
+    for (let y = Math.max(0, top - 200); y <= Math.min(size / row - height, top + 200); y++) {
+      let sum = 0;
+      for (const at of points) sum += Math.abs(bytes[picture * size + at + (y - top) * row] - bytes[base + at]);
+      if (sum / points.length < best) [best, found] = [sum / points.length, y];
+    }
+    return { time, y: found };
+  });
+  const first = seen.findIndex(({ y }) => y !== null);
+  const places = seen.slice(first).filter(({ y }, i, all) => i === 0 || y !== all[i - 1].y);
+  console.log(
+    `${film}: first seen ${Math.round(seen[first].time)} ms into the film. ${places.map(({ time, y }) => `${y === null ? 'not found' : `${y - top} px from its place`} at ${Math.round(time - seen[first].time)} ms`).join(', ')}`,
+  );
+}
+
 function table(label, file) {
   const runs = readFileSync(file, 'utf8')
     .split('\n')
@@ -176,4 +207,5 @@ function table(label, file) {
 
 if (mode === 'places') places(rest[0]);
 else if (mode === 'measure') measure(...rest);
+else if (mode === 'follow') follow(...rest);
 else table(...rest);
