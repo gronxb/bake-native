@@ -16,6 +16,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
   private var onScrollDidSettle: (@MainActor () -> Void)?
+  /// A finger is on the content, or it still coasts. Replaceable: a test cannot hold a real drag.
+  var scrollActivity: @MainActor (BakeScrollView) -> Bool = { $0.isTracking || $0.isDragging || $0.isDecelerating }
+  var isUserScrolling: Bool { scrollActivity(self) }
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
@@ -293,11 +296,35 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   }
 
   func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-    onScrollDidSettle?()
+    settleIfIdle()
   }
 
   func scrollViewDidScrollToTop(_ scrollView: UIScrollView) {
-    onScrollDidSettle?()
+    settleIfIdle()
+  }
+
+  /// A programmatic offset stops a coasting scroll view without `scrollViewDidEndDecelerating`.
+  override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+    let interruptsDeceleration = isDecelerating
+    super.setContentOffset(contentOffset, animated: animated)
+    if interruptsDeceleration { settleWhenIdle() }
+  }
+
+  /// Disabling scrolling (a modal locks the page) also ends a drag or a fling.
+  override var isScrollEnabled: Bool {
+    didSet {
+      if oldValue && !isScrollEnabled { settleWhenIdle() }
+    }
+  }
+
+  /// UIKit clears its scroll flags after the callback that ends the scroll.
+  private func settleWhenIdle() {
+    guard onScrollDidSettle != nil else { return }
+    DispatchQueue.main.async { [weak self] in self?.settleIfIdle() }
+  }
+
+  private func settleIfIdle() {
+    if !isUserScrolling { onScrollDidSettle?() }
   }
 }
 #endif

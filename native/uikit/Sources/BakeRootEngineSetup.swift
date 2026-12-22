@@ -13,20 +13,11 @@ extension BakeNativeRootView {
     pageScrollView.isScrollEnabled = false
     pageScrollView.setAdjustedContentInsetHandler { [weak self] in
       guard let self, !self.fitsContent else { return }
-      let sv = self.pageScrollView
-      if self.adjustedInsetCommitGate.onAdjustedContentInsetDidChange(
-        isTracking: sv.isTracking,
-        isDragging: sv.isDragging,
-        isDecelerating: sv.isDecelerating
-      ) {
-        self.commitViewportIfNeeded()
-      }
+      self.commitViewportIfNeeded()
     }
     pageScrollView.setScrollSettleHandler { [weak self] in
-      guard let self, !self.fitsContent else { return }
-      if self.adjustedInsetCommitGate.onScrollDidSettle() {
-        self.commitViewportIfNeeded()
-      }
+      guard let self, self.viewportCommitGate.isWaiting else { return }
+      self.commitViewportIfNeeded(scrollSettled: true)
     }
     pageScrollView.setScrollHandler { [weak self] _, vpSize in
       self?.host.afterPatch { [weak self] in
@@ -273,6 +264,7 @@ extension BakeNativeRootView {
     var cb = nativeHost.makeVTable()
     let rootPtr = Unmanaged.passUnretained(pageContentView).toOpaque()
     doc = bake_native_doc_new(&cb, rootPtr)
+    viewportCommitGate = BakeViewportCommitGate()
     bake_native_doc_set_canvas_presenter(doc) { _, view, width, height, rgba in
       guard let view, let rgba else { return }
       let address = UInt(bitPattern: view)

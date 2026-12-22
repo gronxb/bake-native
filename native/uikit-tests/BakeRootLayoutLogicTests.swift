@@ -928,66 +928,6 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual((nodes[2]["rect"] as? [Double]), [0, 0, 0, 0])
   }
 
-  func testLargeTitleScrollCollapseAndExpandCommitsOnSettleWithoutMidDragChurn() {
-    var gate = BakeAdjustedInsetCommitGate()
-
-    // 1. Before scroll (expanded large title: 59pt status + 96pt large nav bar = 155pt in 844pt root).
-    let beforeScrollH = BakeRootLayoutLogic.effectiveViewportHeight(
-      safeFrameHeight: 844,
-      fitsContent: false,
-      screenHeight: 844,
-      hasPinnedTabBarInRoot: false,
-      tabBarBottomInset: 0,
-      usesPageScrollView: true,
-      adjustedTopInset: 155
-    )
-    XCTAssertEqual(beforeScrollH, 689)
-
-    // 2. While dragging/decelerating as the large title collapses (155 -> 130 -> 103),
-    //    commits are deferred so layout never fights the scroll gesture.
-    XCTAssertFalse(gate.onAdjustedContentInsetDidChange(isTracking: true, isDragging: true, isDecelerating: false))
-    XCTAssertTrue(gate.pendingCommit)
-    XCTAssertFalse(gate.onAdjustedContentInsetDidChange(isTracking: false, isDragging: false, isDecelerating: true))
-    XCTAssertTrue(gate.pendingCommit)
-
-    // 3. When deceleration settles, exactly one commit runs with collapsed inline bar (59 + 44 = 103pt).
-    XCTAssertTrue(gate.onScrollDidSettle())
-    XCTAssertFalse(gate.pendingCommit)
-    XCTAssertFalse(gate.onScrollDidSettle())
-
-    let settledCollapsedH = BakeRootLayoutLogic.effectiveViewportHeight(
-      safeFrameHeight: 844,
-      fitsContent: false,
-      screenHeight: 844,
-      hasPinnedTabBarInRoot: false,
-      tabBarBottomInset: 0,
-      usesPageScrollView: true,
-      adjustedTopInset: 103
-    )
-    XCTAssertEqual(settledCollapsedH, 741)
-
-    // 4. Scrolling back to the top expands the large title during drag (103 -> 155), then settles
-    //    without deceleration -> commits once and restores 689pt.
-    XCTAssertFalse(gate.onAdjustedContentInsetDidChange(isTracking: true, isDragging: true, isDecelerating: false))
-    XCTAssertTrue(gate.onScrollDidSettle())
-    XCTAssertFalse(gate.pendingCommit)
-
-    let settledExpandedH = BakeRootLayoutLogic.effectiveViewportHeight(
-      safeFrameHeight: 844,
-      fitsContent: false,
-      screenHeight: 844,
-      hasPinnedTabBarInRoot: false,
-      tabBarBottomInset: 0,
-      usesPageScrollView: true,
-      adjustedTopInset: 155
-    )
-    XCTAssertEqual(settledExpandedH, 689)
-
-    // 5. Idle inset change (e.g. toggling headerShown or headerTransparent) commits immediately.
-    XCTAssertTrue(gate.onAdjustedContentInsetDidChange(isTracking: false, isDragging: false, isDecelerating: false))
-    XCTAssertFalse(gate.pendingCommit)
-  }
-
   func testBrownfieldOffsetSmallerRootViewportWithAndWithoutHostNavBarOverlap() {
     // Embedded 358x300 card positioned at y = 120 below a 91pt host UINavigationBar:
     // no safe-area overlap -> full 300pt page viewport (never uses 844pt screen height).

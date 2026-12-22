@@ -170,7 +170,7 @@ final class ContainerMountTests: XCTestCase {
     freshRoot.syncHeaderChrome()
     XCTAssertFalse(freshRoot.isHostingExternalHeader)
     XCTAssertEqual(freshRoot.pageScrollView.contentInsetAdjustmentBehavior, .never)
-    XCTAssertFalse(freshRoot.adjustedInsetCommitGate.pendingCommit)
+    XCTAssertFalse(freshRoot.viewportCommitGate.isWaiting)
     XCTAssertEqual(host.navigationItem.title, "Host")
   }
 

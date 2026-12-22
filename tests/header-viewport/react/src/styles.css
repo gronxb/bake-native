@@ -10,6 +10,8 @@ body {
   width: 100%;
   height: 100vh;
   padding: 16px;
+  /* A transparent header lies over the page and its bar buttons take the touches there. */
+  padding-top: 136px;
   gap: 10px;
   background-color: #f8fafc;
 }
