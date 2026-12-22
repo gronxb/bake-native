@@ -224,6 +224,44 @@ export declare function validateListProps(
   props: Record<string, unknown>,
   options?: { allowOctaneExtras?: boolean; hasRef?: boolean },
 ): void;
+export interface ListSlot {
+  readonly id: number;
+  readonly index: number;
+  subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
+}
+export interface ListWindow<T = unknown> {
+  readonly slots: readonly ListSlot[];
+  readonly data: readonly T[];
+  readonly count: number;
+  readonly capacity: number;
+  readonly first: number;
+  row(slot: ListSlot): number;
+  key(index: number): string;
+  renderKey(index: number): string | null;
+}
+export declare function defaultListKey(item: unknown, index: number): string;
+export declare function listRowKey<T>(
+  keyExtractor: (item: T, index: number) => string,
+  item: T,
+  index: number,
+  recycleItems?: boolean,
+): string;
+type PrepareListWindow = <T>(
+  data: readonly T[],
+  capacity?: number,
+  keyExtractor?: (item: T, index: number) => string,
+  recycleItems?: boolean,
+) => ListWindow<T>;
+export declare function createListSlotPool(capacity: number): {
+  readonly capacity: number;
+  prepare: PrepareListWindow;
+  commit(view: ListWindow): void;
+  update: PrepareListWindow;
+  scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
+  bind(slot: number, index: number): void;
+  onBind(event: { slot: number; position: number }): void;
+  dispose(): void;
+};
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function detectPrependDelta(

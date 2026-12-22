@@ -7,7 +7,7 @@ name: CI
 #     PRs never queue a Mac runner for `hermes`
 #   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
 #     react, swift-api, e2e-helpers, licenses
-#   - android (ubuntu-latest): android-host, kotlin-api
+#   - android (ubuntu-latest): android-host, android-api, kotlin-api
 #   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
 #   - hermes (xcode-27): builds the static Apple Hermes VM on cold cache misses only
 #   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
@@ -134,8 +134,8 @@ jobs:
           key: android-gradle-robolectric-${{ runner.os }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
-      - name: pnpm check (android-host, kotlin-api)
-        run: pnpm check --only android-host,kotlin-api --no-cache
+      - name: pnpm check (android-host, android-api, kotlin-api)
+        run: pnpm check --only android-host,android-api,kotlin-api --no-cache
 
   web-and-docs:
     name: Web Virtual & Docs (Linux)

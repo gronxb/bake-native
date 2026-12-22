@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
@@ -291,7 +292,10 @@ describe('react compiler fail-closed checks', () => {
   test('web checks each literal branch of a shared JSX tag', async () => {
     const source = "export function App({ c }) { const Tag = c ? 'pressable' : 'view'; return <Tag />; }";
     const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
-    assert.deepEqual(errors.map((e) => e.subject), ['pressable', 'view']);
+    assert.deepEqual(
+      errors.map((e) => e.subject),
+      ['pressable', 'view'],
+    );
   });
 
   test.each(['getTag(c)', "'press' + 'able'", "['pressable', 'view'][c]"])(
@@ -302,7 +306,10 @@ describe('react compiler fail-closed checks', () => {
         export function App({ c }) { const Tag = ${expression}; return <Tag />; }
       `;
       const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
-      assert.deepEqual(errors.map((e) => e.id), ['react-element']);
+      assert.deepEqual(
+        errors.map((e) => e.id),
+        ['react-element'],
+      );
       for (const file of ['src/App.web.tsx', 'node_modules/lib/App.tsx']) {
         assert.deepEqual((await checkJsx(source, file, 'web')).errors, []);
       }
@@ -875,11 +882,15 @@ export function callOptClone(getEl, props) {
 
   test('reports the manifest guidance for every rejected HTML element', async () => {
     const tags = Object.keys(SUPPORT.elements.unsupported).filter(
-      (tag) => !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-') && !SUPPORT.elements.authoring.includes(tag),
+      (tag) =>
+        !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-') && !SUPPORT.elements.authoring.includes(tag),
     );
     const source = 'export const example = <>' + tags.map((tag) => '<' + tag + ' />').join('') + '</>';
     const { errors } = await checkJsx(source);
-    assert.deepEqual(errors.map((error) => error.id), tags.map((tag) => 'element-' + tag));
+    assert.deepEqual(
+      errors.map((error) => error.id),
+      tags.map((tag) => 'element-' + tag),
+    );
     for (const error of errors) assert.ok(error.message.includes(SUPPORT.elements.unsupported[error.subject].instead));
   });
 
@@ -900,4 +911,39 @@ export function callOptClone(getEl, props) {
       ['element-p', 'element-s', 'element-strike', 'element-del'],
     );
   });
+});
+
+test.each(refCases)('checks <$tag> $expression', async ({ tag, expression, member }) => {
+  const result = await checkJsx(primitiveSource(tag, expression, false));
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    [['element-ref-member', member]],
+  );
+});
+test('keeps ViewRef writers, event handles, feature tests and web branches', async () => {
+  assert.deepEqual((await checkJsx(primitiveSource('view', valid, false))).errors, []);
+  assert.deepEqual(
+    (await checkJsx(primitiveSource('view', 'box.current.matches()', false), 'src/App.tsx', 'web')).errors,
+    [],
+  );
+});
+
+test('checks a callback on an imported View without treating a local component as a primitive', async () => {
+  const result = await checkJsx(`
+    import { View as Box } from '@bake-native/react';
+    function View() { return null; }
+    export const App = () => <><Box ref={el => el?.getBoundingClientRect()} /><View ref={el => el?.matches()} /></>;
+  `);
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    [['element-ref-member', 'getBoundingClientRect']],
+  );
+});
+
+test.each(guardCases)('ref guard $name on $target, live=$live', async ({ body, target, live }) => {
+  const result = await checkJsx(primitiveSource('view', body, false), 'src/App.tsx', target);
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    live ? [['element-ref-member', 'matches']] : [],
+  );
 });
