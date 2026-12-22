@@ -19,8 +19,15 @@ type Piece = (String, f32, f32, bool);
 
 /// `lead`, then a pill with `pill`, in a paragraph with `classes`. Pieces of line 0, left to right.
 unsafe fn pieces(classes: &str, lead: &str, pill: &str) -> Vec<Piece> {
+    pieces_measured(fixed_measure, None, classes, lead, pill)
+}
+
+unsafe fn pieces_measured(
+    styled: StyledMeasureFn, run_advances: Option<RunAdvancesFn>, classes: &str, lead: &str, pill: &str,
+) -> Vec<Piece> {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-    doc.styled_measure = Some(fixed_measure);
+    doc.styled_measure = Some(styled);
+    doc.run_advances = run_advances;
     doc.load_stylesheet(CSS);
     let p = doc.create_node(Tag::Text);
     doc.set_class_list(p, classes);
@@ -107,5 +114,83 @@ fn a_hebrew_line_cut_after_a_space_keeps_the_gap_before_the_ellipsis() {
         // 40px hold the ellipsis and four glyphs: the word at 16..40 and its space at 8..16.
         let got = pieces("p rtl w40 cut", "אבג דהו זח", "");
         assert_pieces(&got, &[("…", 0.0, 8.0, true), (" ", 8.0, 8.0, true), ("אבג", 16.0, 24.0, true)]);
+    }
+}
+
+thread_local! {
+    /// The text and the direction of each call of `directed_advances`.
+    static MEASURED: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn is_hebrew(c: char) -> bool {
+    ('\u{5d0}'..='\u{5ea}').contains(&c)
+}
+
+/// 8px for each character shaped in its own direction and 10px in the other one, as kerning can
+/// give another width there.
+fn directed_advances(_: &[String], text: &str, _: f32, _: u16, _: bool, rtl: bool, _: u8) -> Option<Vec<f32>> {
+    MEASURED.with_borrow_mut(|calls| calls.push((text.to_owned(), rtl)));
+    Some(text.chars().map(|c| if c == ' ' || is_hebrew(c) == rtl { 8. } else { 10. }).collect())
+}
+
+/// A host that is not told the direction: 10px for a Hebrew character.
+unsafe fn undirected_measure(
+    _: *mut std::ffi::c_void, _: &[String], text: &str, _: f32, _: u16, _: bool, _: u8, _: f32, _: u8, _: u8,
+) -> Option<(f32, f32)> {
+    Some((text.chars().map(|c| if is_hebrew(c) { 10. } else { 8. }).sum(), 20.))
+}
+
+#[test]
+fn every_part_is_measured_in_the_direction_it_is_drawn_in() {
+    unsafe {
+        for (classes, lead, pill, calls) in [
+            ("p", "ab שלום 12 ", "גד", &[("ab ", false), ("שלום ", true), ("12", false), (" ", true), ("גד", true)][..]),
+            ("p rtl", "אב 120 ", "גד RTL", &[("אב ", true), ("120", false), (" ", true), ("גד ", true), ("RTL", false)]),
+            ("p rtl", "ab ", "cd", &[("ab ", false), ("cd", false)]),
+            // In one direction a run is one call.
+            ("p", "ab 12 ", "cd", &[("ab 12 ", false), ("cd", false)]),
+        ] {
+            MEASURED.take();
+            let got = pieces_measured(fixed_measure, Some(directed_advances), classes, lead, pill);
+            let measured = MEASURED.take();
+            assert_eq!(measured.iter().map(|(t, r)| (t.as_str(), *r)).collect::<Vec<_>>(), calls, "{classes}");
+            for (text, _, width, _) in &got {
+                assert!((width - text.chars().count() as f32 * 8.).abs() <= 0.05, "{classes}: {text:?} is {width}px");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cut_hebrew_piece_is_measured_right_to_left() {
+    unsafe {
+        // As in the test above, 40px hold the ellipsis and four glyphs of 8px.
+        let got = pieces_measured(undirected_measure, Some(directed_advances), "p rtl w40 cut", "אבג דהו זח", "");
+        assert_pieces(&got, &[("…", 0.0, 8.0, true), (" ", 8.0, 8.0, true), ("אבג", 16.0, 24.0, true)]);
+    }
+}
+
+/// The orders are those of Chromium 159.0.8154.6. The first letter of the text has no say.
+#[test]
+fn the_order_follows_the_css_direction_of_the_paragraph() {
+    unsafe {
+        for (text, ltr, rtl) in [
+            ("שלום RTL 120", "שלום RTL 120", "RTL 120 שלום"),
+            ("120 items new", "120 items new", "items new 120"),
+            ("(new) items 120.", "(new) items 120.", ".items 120 (new)"),
+            ("- 120 items", "- 120 items", "items 120 -"),
+        ] {
+            for (classes, want) in [("p", ltr), ("p rtl", rtl)] {
+                for (lead, pill) in [(text, ""), ("", text)] {
+                    // A right-to-left piece is drawn with mirrored brackets.
+                    let mirror = |c| match c { '(' => ')', ')' => '(', c => c };
+                    let screen: String = pieces(classes, lead, pill)
+                        .iter()
+                        .map(|(t, _, _, r)| if *r { t.chars().map(mirror).collect() } else { t.clone() })
+                        .collect();
+                    assert_eq!(screen, want, "{classes}, in a pill: {}", lead.is_empty());
+                }
+            }
+        }
     }
 }
