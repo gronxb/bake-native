@@ -9,6 +9,7 @@
 
 mod backend;
 mod bake_css_backend;
+mod border;
 mod convert;
 mod diff;
 mod element;
@@ -28,6 +29,8 @@ use bake_css::ComputedStyle as CssComputed;
 
 pub use backend::{CssBackend, CssBackendResolver, CssSvgSession, DefaultCssBackend};
 pub use bake_css_backend::BakeCssBackend;
+pub use border::{BORDER_STYLE_DASHED, BORDER_STYLE_DOTTED, BORDER_STYLE_NONE, BORDER_STYLE_SOLID};
+pub(crate) use border::used_border_width;
 
 pub use convert::extract_background_image;
 pub(crate) use convert::{

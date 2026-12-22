@@ -348,8 +348,9 @@ impl StyleComputed {
             })
         };
         let base_r = radius_px(StyleKey::BorderRadius, font_size).unwrap_or(0.0);
-        let base_bw = num_px(StyleKey::BorderWidth, font_size).unwrap_or(0.0);
-        let base_bc = color_val(StyleKey::BorderColor, inherited.color, 0x00000000);
+        let border_style = u8_val(StyleKey::BorderStyle, crate::css_bridge::BORDER_STYLE_NONE);
+        let raw_bw = Self::raw_inline_border_widths(spec, font_size, viewport_w, viewport_h, root_font_size);
+        let base_bc = color_val(StyleKey::BorderColor, inherited.color, inherited.color);
 
         let default_ov = if tag.is_scroll_or_list() { 2 } else { 0 };
         let base_ov = u8_val(StyleKey::Overflow, default_ov);
@@ -465,15 +466,15 @@ impl StyleComputed {
             border_radius_br: radius_px(StyleKey::BorderBottomRightRadius, font_size).unwrap_or(base_r),
             border_radius_bl: radius_px(StyleKey::BorderBottomLeftRadius, font_size).unwrap_or(base_r),
             border_curve: u8_val(StyleKey::BorderCurve, 0),
-            border_width_top: num_px(StyleKey::BorderTopWidth, font_size).unwrap_or(base_bw),
-            border_width_right: num_px(StyleKey::BorderRightWidth, font_size).unwrap_or(base_bw),
-            border_width_bottom: num_px(StyleKey::BorderBottomWidth, font_size).unwrap_or(base_bw),
-            border_width_left: num_px(StyleKey::BorderLeftWidth, font_size).unwrap_or(base_bw),
+            border_width_top: crate::css_bridge::used_border_width(border_style, raw_bw[0]),
+            border_width_right: crate::css_bridge::used_border_width(border_style, raw_bw[1]),
+            border_width_bottom: crate::css_bridge::used_border_width(border_style, raw_bw[2]),
+            border_width_left: crate::css_bridge::used_border_width(border_style, raw_bw[3]),
             border_color_top: color_val(StyleKey::BorderTopColor, inherited.color, base_bc),
             border_color_right: color_val(StyleKey::BorderRightColor, inherited.color, base_bc),
             border_color_bottom: color_val(StyleKey::BorderBottomColor, inherited.color, base_bc),
             border_color_left: color_val(StyleKey::BorderLeftColor, inherited.color, base_bc),
-            border_style: u8_val(StyleKey::BorderStyle, 0),
+            border_style,
             border_is_ring: false,
             ring_width: 0.0,
             ring_color: 0,
@@ -514,6 +515,33 @@ impl StyleComputed {
                 .map(|v| v.max(0.0) as u32)
                 .unwrap_or(0),
         }
+    }
+
+    /// Raw inline border widths `[top, right, bottom, left]` before `border-style: none` zeroing.
+    pub(crate) fn raw_inline_border_widths(
+        spec: &StyleSpecified,
+        font_size: f32,
+        viewport_w: f32,
+        viewport_h: f32,
+        root_font_size: f32,
+    ) -> [f32; 4] {
+        let px = |k: StyleKey| -> Option<f32> {
+            spec.get(k).and_then(|e| match e.unit {
+                UNIT_POINT => Some(e.value as f32),
+                UNIT_EM => Some((e.value as f32) * font_size),
+                UNIT_REM => Some((e.value as f32) * root_font_size),
+                UNIT_VW => Some((e.value as f32) * viewport_w * 0.01),
+                UNIT_VH => Some((e.value as f32) * viewport_h * 0.01),
+                _ => None,
+            })
+        };
+        let base = px(StyleKey::BorderWidth).unwrap_or(0.0);
+        [
+            px(StyleKey::BorderTopWidth).unwrap_or(base),
+            px(StyleKey::BorderRightWidth).unwrap_or(base),
+            px(StyleKey::BorderBottomWidth).unwrap_or(base),
+            px(StyleKey::BorderLeftWidth).unwrap_or(base),
+        ]
     }
 
     pub fn uniform_border_radius(&self) -> f32 {

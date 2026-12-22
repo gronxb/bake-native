@@ -51,6 +51,7 @@ export declare const VIEW_COMPUTED_DEFAULTS: typeof VIEW_UA_DECLARATIONS &
     position: 'static';
     overflow: 'visible';
     zIndex: 'auto';
+    borderStyle: 'none';
   }>;
 export declare const RN_VIEW_COMPAT_DEFAULTS: Readonly<{
   flexShrink: 0;
@@ -58,6 +59,9 @@ export declare const RN_VIEW_COMPAT_DEFAULTS: Readonly<{
   minHeight: 0;
   position: 'relative';
   alignContent: 'flex-start';
+  borderWidth: 0;
+  borderStyle: 'solid';
+  borderColor: '#000000';
 }>;
 export declare const DISALLOWED_VIEW_DISPLAYS: ReadonlySet<string>;
 export declare function resolveViewStyle(authorStyle?: undefined): typeof VIEW_COMPUTED_DEFAULTS;
@@ -458,7 +462,9 @@ export interface WebViewProps {
   onError?: (error: { message: string }) => void;
   onMessage?: (data: string) => void;
 }
-export declare function webViewProps<T extends WebViewProps>(props: T): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
+export declare function webViewProps<T extends WebViewProps>(
+  props: T,
+): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
   sourceUrl?: string;
   onLoadEnd?: WebViewProps['onLoad'];
   onLoadError?: WebViewProps['onError'];

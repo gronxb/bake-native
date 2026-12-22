@@ -7,12 +7,12 @@ use bake_css::{
     CssTextTransform, CssTouchAction, CssVisibility, CssWordBreak,
 };
 
+use super::border::{resolve_css_borders, resolve_merged_border_widths, BORDER_STYLE_SOLID};
 use super::convert::{
-    align_to_u8, border_style_to_u8, count_grid_tracks, cursor_to_u8,
-    extract_box_shadow_and_ring, gradient_from_css, justify_self_to_u8, justify_to_u8, len_to_dim,
-    length_to_pct_px, object_fit_to_u8, overflow_to_u8, parse_blur_from_css_str,
-    resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
-    white_space_to_u8,
+    align_to_u8, count_grid_tracks, cursor_to_u8, extract_box_shadow_and_ring, gradient_from_css,
+    justify_self_to_u8, justify_to_u8, len_to_dim, length_to_pct_px, object_fit_to_u8,
+    overflow_to_u8, parse_blur_from_css_str, resolve_border_radius, resolve_line_height,
+    rgba_to_argb, transform_from_css_ops, white_space_to_u8,
 };
 use crate::line_height::{
     encode_factor_bits, inline_entry_to_css_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
@@ -224,25 +224,20 @@ pub fn merge_css_and_inline(
             .unwrap_or_default()
     };
 
-    let border_style = if css_declared("border-style")
-        || css_declared("border-top-style")
-        || css_declared("border-right-style")
-        || css_declared("border-bottom-style")
-        || css_declared("border-left-style")
-    {
-        let active_side = [
+    let (border_style, css_border_widths, css_side_styles) = resolve_css_borders(
+        [
             css.border_style.top.as_str(),
             css.border_style.right.as_str(),
             css.border_style.bottom.as_str(),
             css.border_style.left.as_str(),
-        ]
-        .into_iter()
-        .find(|s| !s.eq_ignore_ascii_case("none") && !s.eq_ignore_ascii_case("hidden"))
-        .unwrap_or(css.border_style.top.as_str());
-        border_style_to_u8(active_side)
-    } else {
-        0
-    };
+        ],
+        [
+            css.border_width.top as f32,
+            css.border_width.right as f32,
+            css.border_width.bottom as f32,
+            css.border_width.left as f32,
+        ],
+    );
 
     let filter_blur = css
         .fx
@@ -305,10 +300,7 @@ pub fn merge_css_and_inline(
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
 
-    let has_explicit_border = css.border_width.top > 0.0
-        || css.border_width.right > 0.0
-        || css.border_width.bottom > 0.0
-        || css.border_width.left > 0.0;
+    let has_explicit_border = css_border_widths.iter().any(|&w| w > 0.0);
     let (
         bw_top,
         bw_right,
@@ -321,13 +313,13 @@ pub fn merge_css_and_inline(
         effective_border_style,
     ) = if !has_explicit_border {
         if let Some((rw, rc)) = ring_border {
-            (rw, rw, rw, rw, rc, rc, rc, rc, 0u8)
+            (rw, rw, rw, rw, rc, rc, rc, rc, BORDER_STYLE_SOLID)
         } else {
             (
-                css.border_width.top as f32,
-                css.border_width.right as f32,
-                css.border_width.bottom as f32,
-                css.border_width.left as f32,
+                css_border_widths[0],
+                css_border_widths[1],
+                css_border_widths[2],
+                css_border_widths[3],
                 rgba_to_argb(css.border_color.top),
                 rgba_to_argb(css.border_color.right),
                 rgba_to_argb(css.border_color.bottom),
@@ -337,10 +329,10 @@ pub fn merge_css_and_inline(
         }
     } else {
         (
-            css.border_width.top as f32,
-            css.border_width.right as f32,
-            css.border_width.bottom as f32,
-            css.border_width.left as f32,
+            css_border_widths[0],
+            css_border_widths[1],
+            css_border_widths[2],
+            css_border_widths[3],
             rgba_to_argb(css.border_color.top),
             rgba_to_argb(css.border_color.right),
             rgba_to_argb(css.border_color.bottom),
@@ -490,6 +482,44 @@ pub fn merge_css_and_inline(
             dpr,
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
+        let inline_border_style = inline.get(StyleKey::BorderStyle).map(|e| e.value as u8);
+        let has_inline_bw = inline.get(StyleKey::BorderWidth).is_some()
+            || inline.get(StyleKey::BorderTopWidth).is_some()
+            || inline.get(StyleKey::BorderRightWidth).is_some()
+            || inline.get(StyleKey::BorderBottomWidth).is_some()
+            || inline.get(StyleKey::BorderLeftWidth).is_some();
+        if !out.border_is_ring && (has_inline_bw || inline_border_style.is_some()) {
+            let mut candidate_widths = css_border_widths;
+            if has_inline_bw {
+                let raw = StyleComputed::raw_inline_border_widths(
+                    inline,
+                    out.inherited.font_size,
+                    viewport_w,
+                    viewport_h,
+                    root_font_size,
+                );
+                let has_shorthand = inline.get(StyleKey::BorderWidth).is_some();
+                if has_shorthand || inline.get(StyleKey::BorderTopWidth).is_some() {
+                    candidate_widths[0] = raw[0];
+                }
+                if has_shorthand || inline.get(StyleKey::BorderRightWidth).is_some() {
+                    candidate_widths[1] = raw[1];
+                }
+                if has_shorthand || inline.get(StyleKey::BorderBottomWidth).is_some() {
+                    candidate_widths[2] = raw[2];
+                }
+                if has_shorthand || inline.get(StyleKey::BorderLeftWidth).is_some() {
+                    candidate_widths[3] = raw[3];
+                }
+            }
+            let (final_style, final_widths) =
+                resolve_merged_border_widths(css_side_styles, inline_border_style, candidate_widths);
+            out.border_style = final_style;
+            out.border_width_top = final_widths[0];
+            out.border_width_right = final_widths[1];
+            out.border_width_bottom = final_widths[2];
+            out.border_width_left = final_widths[3];
+        }
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }

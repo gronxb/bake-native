@@ -11,7 +11,7 @@ const { createElement: h, createRef, useState } = await import('react');
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
-const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, RN_VIEW_COMPAT_DEFAULTS } = await import('@bake-native/core/host');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
 function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', priority: 'discrete' }) {
@@ -625,4 +625,23 @@ test('React Modal reports core focus on entry and return without a native button
   assert.deepEqual(focused, ['dialog-first', 'open-dialog']);
   session.dispose();
   root.dispose();
+});
+
+test('plain native View omits borderStyle while RN compat View supplies solid black defaults', () => {
+  const plain = (View as any).$$bakeHost({ style: { borderWidth: 4, borderColor: '#ef4444' } }).style;
+  assert.equal(plain.borderWidth, 4);
+  assert.equal(plain.borderStyle, undefined);
+
+  const compat = (View as any).$$bakeHost({ style: [RN_VIEW_COMPAT_DEFAULTS, { borderWidth: 4 }] }).style;
+  assert.equal(compat.borderWidth, 4);
+  assert.equal(compat.borderStyle, 'solid');
+  assert.equal(compat.borderColor, '#000000');
+
+  const divider = (View as any).$$bakeHost({
+    style: [RN_VIEW_COMPAT_DEFAULTS, { borderBottomWidth: 1, borderBottomColor: '#cbd5e1' }],
+  }).style;
+  assert.equal(divider.borderWidth, 0);
+  assert.equal(divider.borderStyle, 'solid');
+  assert.equal(divider.borderBottomWidth, 1);
+  assert.equal(divider.borderBottomColor, '#cbd5e1');
 });

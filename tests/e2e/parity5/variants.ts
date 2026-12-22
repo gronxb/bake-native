@@ -447,6 +447,7 @@ export const VARIANTS = {
   'rn-parity-suite': {
     dir: 'tests/rn-parity-suite/app',
     app: 'src/App.tsx',
+    project: ['bake.config.ts'],
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
     patches: [],
     actionStates: [{ suffix: 'modal-open', actions: [{ tap: 'rn-modal-trigger' }] }],

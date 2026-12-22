@@ -52,6 +52,7 @@ test('the control baseline yields to authored axes and to Preflight', () => {
   });
   expect(migrationDefaults('button', { authored: ['padding', 'alignItems'] })).toMatchObject({
     borderWidth: 1,
+    borderStyle: 'solid',
     borderRadius: 6,
     fontSize: '0.875em',
     justifyContent: 'center',
@@ -91,10 +92,13 @@ test('React Native compatibility is explicit and respects author overrides', () 
     minHeight: 0,
     position: 'relative',
     alignContent: 'flex-start',
+    borderWidth: 0,
+    borderStyle: 'solid',
+    borderColor: '#000000',
   });
   expect(
     migrationDefaults('react-native:View', {
-      authored: ['flex', 'position', 'min-width'],
+      authored: ['flex', 'position', 'min-width', 'border'],
       targetDefaults: { minHeight: 0 },
     }),
   ).toEqual({ alignContent: 'flex-start' });

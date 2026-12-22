@@ -10,6 +10,7 @@ import {
   createMockHost,
   formatViewUaCss,
   NO_DIRECT,
+  RN_VIEW_COMPAT_DEFAULTS,
   TAG_ID,
   VIEW_COMPUTED_DEFAULTS,
   VIEW_UA_DECLARATIONS,
@@ -102,6 +103,13 @@ test('View UA CSS has only the shared three declarations and never overlays auth
   assert.deepEqual(Object.keys(VIEW_UA_DECLARATIONS), ['display', 'flexDirection', 'boxSizing']);
   assert.equal(VIEW_COMPUTED_DEFAULTS.flexShrink, 1);
   assert.equal(VIEW_COMPUTED_DEFAULTS.position, 'static');
+  assert.equal(VIEW_COMPUTED_DEFAULTS.borderStyle, 'none');
+  assert.equal(RN_VIEW_COMPAT_DEFAULTS.borderWidth, 0);
+  assert.equal(RN_VIEW_COMPAT_DEFAULTS.borderStyle, 'solid');
+  assert.equal(RN_VIEW_COMPAT_DEFAULTS.borderColor, '#000000');
+  const viewRule = /:where\(\[data-bn-view\]\)\s*\{([^}]*)\}/.exec(css);
+  assert.ok(viewRule);
+  assert.doesNotMatch(viewRule[1], /border-style/i);
   const { flexShrink, position } = VIEW_COMPUTED_DEFAULTS;
   assert.ok(css.includes(`:where(bake-container) { flex-shrink: ${flexShrink}; position: ${position}; }`));
   const style = Object.defineProperty({ opacity: { value: 0.25 } }, NO_DIRECT, { value: true });

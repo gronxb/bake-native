@@ -188,16 +188,6 @@ pub(super) fn gradient_from_css(grad: &LinearGradient, box_w: f32, box_h: f32) -
     spec
 }
 
-pub(super) fn border_style_to_u8(s: &str) -> u8 {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "solid" => 0,
-        "dashed" => 1,
-        "dotted" => 2,
-        "none" | "hidden" => 3,
-        _ => 0,
-    }
-}
-
 pub(super) fn object_fit_to_u8(o: CssObjectFit) -> u8 {
     match o {
         CssObjectFit::Cover => 0,
@@ -491,12 +481,10 @@ mod tests {
     }
 
     #[test]
-    fn white_space_and_border_style_mappings() {
+    fn white_space_mappings() {
         assert_eq!(white_space_to_u8(CssWhiteSpace::Normal, CssTextWrap::Nowrap), 1);
         assert_eq!(white_space_to_u8(CssWhiteSpace::Pre, CssTextWrap::Wrap), 3);
         assert_eq!(white_space_to_u8(CssWhiteSpace::PreLine, CssTextWrap::Auto), 4);
-        assert_eq!(border_style_to_u8("dashed"), 1);
-        assert_eq!(border_style_to_u8("hidden"), 3);
     }
 
     #[test]

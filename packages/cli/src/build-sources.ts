@@ -15,7 +15,14 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { annotateVendorFindings, isVendorPath, lowerCss, withoutSourceMarks } from '@bake-native/compiler';
+import {
+  annotateVendorFindings,
+  cssBorderStyleWarnings,
+  hasGlobalBorderStyleReset,
+  isVendorPath,
+  lowerCss,
+  withoutSourceMarks,
+} from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -113,7 +120,13 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const appCatalog = installed.filter((m) => m.kind !== 'view');
   const calls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
-  const sourceWarnings: string[] = [];
+  const borderOptions = {
+    reactNativeCompat: Boolean(opts.reactNativeCompat || opts.vite?.reactNativeCompat),
+    globalBorderStyleReset: hasGlobalBorderStyleReset(css),
+  };
+  const sourceWarnings: string[] = cssBorderStyleWarnings(styles.sources, borderOptions).map(
+    (w) => `${w.file}:${w.line}:${w.column}: warning: ${w.message}`,
+  );
   const moduleNames = appCatalog.map((m: any) => m.module);
   const extraDevOnlyPatterns: readonly RegExp[] = Array.isArray(opts.devOnlyModulePatterns)
     ? opts.devOnlyModulePatterns
@@ -179,6 +192,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       undefined,
       bundle.parsedPrograms?.get(chunk.fileName),
       postcss,
+      borderOptions,
     ),
   );
   linkNativeImports(prepared);

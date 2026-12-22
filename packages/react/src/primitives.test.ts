@@ -19,6 +19,7 @@ import {
   defineCustomView,
 } from './components.js';
 import { customViewTypeId } from '@bake-native/core';
+import { RN_VIEW_COMPAT_DEFAULTS } from '@bake-native/core/host';
 import { StyleSheet } from './style.js';
 
 test('a nested RN style array and Text subtree preserve spacing, inheritance and accessibility on web', () => {
@@ -446,6 +447,23 @@ test('Modal fills the viewport via position:fixed regardless of nesting', () => 
   assert.match(html, /bottom:0/);
   assert.match(html, /left:0/);
   assert.match(html, /right:0/);
+});
+
+test('plain View omits border-style while RN compat View draws a solid border on web', () => {
+  // Plain View with borderWidth alone: no border-style on web (W3C border-style: none -> 0px).
+  const plainWeb = renderToStaticMarkup(h(View, { style: { borderWidth: 4, borderColor: '#ef4444' } }));
+  assert.doesNotMatch(plainWeb, /border-style/i);
+
+  // RN compat View with borderWidth alone: borderWidth: 4, borderStyle: solid, borderColor: #000000.
+  const compatWeb = renderToStaticMarkup(h(View, { style: [RN_VIEW_COMPAT_DEFAULTS, { borderWidth: 4 }] }));
+  assert.match(compatWeb, /border-width:4px/i);
+  assert.match(compatWeb, /border-style:solid/i);
+  assert.match(compatWeb, /border-color:#000000/i);
+
+  // RN compat View without any borderWidth keeps borderWidth: 0 so web never gets 3px medium.
+  const compatBareWeb = renderToStaticMarkup(h(View, { style: RN_VIEW_COMPAT_DEFAULTS }));
+  assert.match(compatBareWeb, /border-width:0/i);
+  assert.match(compatBareWeb, /border-style:solid/i);
 });
 
 test('ActivityIndicator on the web is a ring in its color at its size, not an empty span', () => {

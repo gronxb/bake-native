@@ -18,15 +18,21 @@ export const VIEW_COMPUTED_DEFAULTS = Object.freeze({
   position: 'static',
   overflow: 'visible',
   zIndex: 'auto',
+  borderStyle: 'none',
 });
 
 // RN components opt in by supplying these as author styles.
+// borderWidth: 0 prevents Web's CSS initial `medium` (3px) when borderStyle is solid,
+// and borderColor: '#000000' matches React Native's opaque black default border color.
 export const RN_VIEW_COMPAT_DEFAULTS = Object.freeze({
   flexShrink: 0,
   minWidth: 0,
   minHeight: 0,
   position: 'relative',
   alignContent: 'flex-start',
+  borderWidth: 0,
+  borderStyle: 'solid',
+  borderColor: '#000000',
 });
 
 /** @type {ReadonlySet<string>} */

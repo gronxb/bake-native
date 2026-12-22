@@ -10,6 +10,7 @@ import {
   dialogWarnings,
   globalIssues,
   headerIconIssues,
+  jsBorderStyleWarnings,
   lineStartsOf,
   liveReferences,
   lookupFailClosedRule,
@@ -206,7 +207,11 @@ export function webOnlyReport(dropped: any[]): { entry: string; css: string[] }[
 export function lintCSS({ sources, target, androidMinSdk }: any): any[] {
   if (!sources?.length) return [];
   // No native platform on a web build. The linter's portable mode checks shared rules.
-  const input = { sources, target: target === 'web' ? undefined : target, ...(androidMinSdk !== undefined && { androidMinSdk }) };
+  const input = {
+    sources,
+    target: target === 'web' ? undefined : target,
+    ...(androidMinSdk !== undefined && { androidMinSdk }),
+  };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   return JSON.parse(out);
 }
@@ -416,6 +421,7 @@ export function prepareBundleCheck(
   nativeApiAt: (at: any) => any = nativeApiLookup(),
   preparsedProgram?: any,
   postcss?: () => any,
+  borderOptions?: { reactNativeCompat?: boolean; globalBorderStyleReset?: boolean },
 ): PreparedBundleCheck {
   // A bake dev module or split CJS chunk is checked as the factory it runs in: its parameters
   // (require, module, exports, …) are not globals. For split CJS chunks, reuse an already-parsed
@@ -442,6 +448,17 @@ export function prepareBundleCheck(
         return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
       })
     : [];
+  if (
+    !borderOptions?.reactNativeCompat &&
+    !borderOptions?.globalBorderStyleReset &&
+    /border(?:Top|Right|Bottom|Left|Start|End)?Width/.test(chunk.code)
+  ) {
+    for (const i of jsBorderStyleWarnings(program, borderOptions)) {
+      const w = where(i.start);
+      if (w.file.includes('node_modules') || w.file.startsWith('..')) continue;
+      warnings.push(`${w.file}:${w.line}:${w.column}: warning: ${i.message}`);
+    }
+  }
   if (chunk.code.includes('icon')) {
     for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
   }

@@ -184,10 +184,22 @@ test('only the react-native alias supplies author styles to components and nativ
   `,
     enabled,
   );
-  const defaults = { flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' };
+  const defaults = {
+    flexShrink: 0,
+    minWidth: 0,
+    minHeight: 0,
+    position: 'relative',
+    alignContent: 'flex-start',
+    borderWidth: 0,
+    borderStyle: 'solid',
+    borderColor: '#000000',
+  };
   assert.equal(app.StyleSheet, app.DirectSheet);
   assert.equal(app.Direct({}).props.style, undefined);
   assert.equal(app.Direct.$$bakeAsWritten({}).style, undefined);
+  // Plain non-compat View with borderWidth alone does NOT inject borderStyle: 'solid'.
+  assert.deepEqual(app.Direct({ style: { borderWidth: 4 } }).props.style, { borderWidth: 4 });
+  assert.equal(app.Direct.$$bakeHost({ style: { borderWidth: 4 } }).style.borderStyle, undefined);
   for (const Component of [app.View, app.Text, app.Image, app.SafeAreaView, app.Pressable]) {
     const props = Component === app.Image ? { source: { uri: 'image.png' } } : {};
     const element = Component(props);
@@ -195,7 +207,16 @@ test('only the react-native alias supplies author styles to components and nativ
     const host = Component.$$bakeHost(props);
     for (const [key, value] of Object.entries(defaults)) assert.equal(host.style[key], value);
     assert.equal(Component.$$bakeHost({ ...props, style: { flexShrink: 1 } }).style.flexShrink, 1);
+    const withBorder = Component.$$bakeHost({ ...props, style: { borderWidth: 4 } }).style;
+    assert.equal(withBorder.borderWidth, 4);
+    assert.equal(withBorder.borderStyle, 'solid');
+    assert.equal(withBorder.borderColor, '#000000');
   }
+  const divider = app.View.$$bakeHost({ style: { borderBottomWidth: 1, borderBottomColor: '#cbd5e1' } }).style;
+  assert.equal(divider.borderWidth, 0);
+  assert.equal(divider.borderStyle, 'solid');
+  assert.equal(divider.borderBottomWidth, 1);
+  assert.equal(divider.borderBottomColor, '#cbd5e1');
   const style = [{ flexShrink: 1 }, [false, { minWidth: 12 }]];
   const view = app.View({ style, children: 'hello' });
   assert.equal(view.type, app.Direct);

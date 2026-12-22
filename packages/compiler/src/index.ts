@@ -202,3 +202,11 @@ export {
   type UiComponentSpec,
 } from './ui-scope.ts';
 export { authoringIssue, checkPrimitiveSelectors } from './fail-closed/authoring.ts';
+export {
+  cssBorderStyleWarnings,
+  hasGlobalBorderStyleReset,
+  jsBorderStyleWarnings,
+  type BorderStyleWarning,
+  type BorderWarningOptions,
+  type JsBorderStyleWarning,
+} from './border-warnings.ts';
