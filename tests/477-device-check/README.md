@@ -260,6 +260,15 @@ C3 (base against base first, as above) and C4:
       --values "invalidate .active ~ .item across 128 children,invalidate .active ~ .item across 512 children,invalidate .item:has(~ .active) across 128 children,one width change in 512 children"
     (cd native/android && ./gradlew :bakenative:testDebugUnitTest --rerun --tests '*BatchAllocationTest*')      # in HEAD_WT; expected: passes, 0.0 B per commit
 
+**C3, second try for the three `invalidate` rows.** In the first try one call was one sample, and the rows could not answer. Now one sample
+is one call in each of many equal documents (256 with 128 children, 64 with 512 children), timed as one interval, and a run prints the
+median of 31 samples. `one width change` has its answer already and is not measured again. Base against base first, then once as written.
+Each line also prints the length of a sample. If it is under 100 µs, report that and do not use the row. This is the last try: if a row
+still cannot answer, the PR says so.
+
+    $P --pairs 40 --base "$(C $BASE_WT)" --head "$(C $HEAD_WT)" --out c3-again.json \
+      --values "invalidate .active ~ .item across 128 children,invalidate .active ~ .item across 512 children,invalidate .item:has(~ .active) across 128 children"
+
 S1 (base against base first, as above), once for each app (Octane `examples/showcase`, React `examples/react-coin-list`):
 
     H() { echo "$1/native/rust/target/release/bake_headless --bundle $1/$2/dist/ios/app.hbc --baked $1/$2/dist/ios/frame.baked"; }
