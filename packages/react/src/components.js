@@ -304,7 +304,7 @@ export function Modal(props) {
   if (!visible) return null;
   const tag = isNative ? 'bake-modal' : 'div';
   const hostProps = buildHostProps('Modal', modalKind, props, null, {
-    marker: !isNative && 'bake-view',
+    marker: !isNative && 'bake-view bake-modal',
     extraStyle: [{ backgroundColor: options.color }],
   });
   hostProps.style = {

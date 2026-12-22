@@ -424,7 +424,7 @@ function HoloCards({ cards, seen, onPack }: { cards: Creature[]; seen: ReadonlyS
           <Text className="serial">{serial(card)}</Text>
         </View>
         <View className="name-row">
-          <Text accessibilityRole="heading">{card.name}</Text>
+          <Text accessibilityRole="heading" className="pack-heading">{card.name}</Text>
           <Pressable className="turn" onPress={flip}>
             Flip ↻
           </Pressable>

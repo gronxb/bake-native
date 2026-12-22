@@ -138,6 +138,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     [...rules.keys()],
     [
       ':where(.bake-image)',
+      ':where(.bake-modal)',
       ':where(.bake-pressable)',
       ':where(.bake-view[data-bake-virtual])::after',
       ':where(bake-container, .bake-view, .bn-view)',
@@ -145,6 +146,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
       ':where(bake-textinput, .bake-textinput)',
     ],
   );
+  assert.deepEqual(rules.get(':where(.bake-modal)'), ['outline:none']);
   assert.deepEqual(rules.get(':where(.bake-pressable)'), [
     'appearance:none',
     'background-color:transparent',
@@ -566,4 +568,30 @@ test('web ScrollView and KeyboardAwareScrollView apply zero-specificity border-b
     ),
   );
   assert.equal(kasAuthor.match(/box-sizing:content-box/g)?.length, 2, kasAuthor);
+});
+
+test('web Modal suppresses default focus outline at zero specificity without overriding author border or outline', () => {
+  const plain = renderToStaticMarkup(h(Modal, { visible: true }, h(Text, null, 'Dialog')));
+  assert.match(plain, /^<div /);
+  assert.match(plain, /class="bake-view bake-modal"/);
+  assert.match(plain, /tabindex="-1"/);
+  assert.doesNotMatch(plain, /(?:^|[;"])outline(?:-|:)/);
+  assert.doesNotMatch(plain, /(?:^|[;"])border(?:-|:)/);
+
+  const styled = renderToStaticMarkup(
+    h(
+      Modal,
+      {
+        visible: true,
+        className: 'author-modal',
+        style: { borderWidth: 2, borderStyle: 'solid', borderColor: '#dc2626' },
+      },
+      h(Text, null, 'Styled'),
+    ),
+  );
+  assert.match(styled, /class="bake-view bake-modal author-modal"/);
+  assert.match(styled, /border-width:2px/);
+  assert.match(styled, /border-style:solid/);
+  assert.match(styled, /border-color:#dc2626/);
+  assert.doesNotMatch(styled, /outline/);
 });

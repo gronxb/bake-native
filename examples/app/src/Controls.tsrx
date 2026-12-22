@@ -214,7 +214,7 @@ export function Controls() @{
       </View>
 
       <Modal transparent visible={sheet} accessibilityLabel="Rate this demo" onRequestClose={() => setSheet(false)}>
-        <Pressable class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={() => setSheet(false)} />
+        <Pressable tabIndex={-1} class="sheet-backdrop" accessibilityLabel="Dismiss" onPress={() => setSheet(false)} />
         <View class="rating-sheet">
           <Text accessibilityRole="heading" class="sheet-title">Rate this demo</Text>
           <Text class="sheet-body">

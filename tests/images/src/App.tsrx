@@ -8,10 +8,10 @@ import photoPng from './images/photo.png';
 // (tests/e2e/parity5/screens/Images.tsrx) as an app, plus text over a background image and an
 // image below the first screen. tests/e2e/flicker checks that hydration changes no pixel.
 import tileUrl from './images/tile.png';
+import tileBackdropUrl from './images/tile-backdrop.png';
 
 const STRIP = [0, 1, 2, 3];
 const TILES = Array.from({ length: 12 }, (_, i) => i);
-const BACKDROP = Array.from({ length: 320 }, (_, i) => i);
 const DOT = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
 
 export function App() @{
@@ -62,9 +62,7 @@ export function App() @{
     </View>
     <View class="bg-text">
       <View aria-hidden="true" class="pattern">
-        @for (const i of BACKDROP; key i) {
-          <Image class="small-tile" source={tileUrl} alt="" />
-        }
+        <Image class="pattern-img" source={tileBackdropUrl} alt="" />
       </View>
       <Text class="caption">Text over a background image</Text>
     </View>

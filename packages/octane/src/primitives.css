@@ -11,6 +11,9 @@
   :where([data-bn-image]) {
     display: block; box-sizing: border-box; object-fit: cover;
   }
+  :where(.bake-modal) {
+    outline: none;
+  }
   :where(.bake-pressable) {
     appearance: none; background-color: transparent; border: 0 solid; border-radius: 0;
     font: inherit; color: inherit; margin: 0;

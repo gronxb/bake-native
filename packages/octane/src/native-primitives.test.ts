@@ -96,6 +96,19 @@ test('web Pressable inherits typography and resets button margins at zero specif
   for (const entry of ['font: inherit', 'color: inherit', 'margin: 0']) assert.ok(declarations.includes(entry), entry);
 });
 
+test('web Modal resets focus outline at zero specificity without overriding border', () => {
+  const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8');
+  const webBlock = /@supports not \(-bake-native: true\)\s*\{([\s\S]*)\}\s*$/.exec(css);
+  assert.ok(webBlock);
+  const rule = /:where\(\.bake-modal\)\s*\{([^}]*)\}/.exec(webBlock[1]);
+  assert.ok(rule);
+  const declarations = rule[1]
+    .split(';')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  assert.deepEqual(declarations, ['outline: none']);
+});
+
 test('View UA CSS has only the shared three declarations and never overlays author signals', () => {
   const css = readFileSync(new URL('./primitives.css', import.meta.url), 'utf8').replace(/\s+/g, ' ');
   assert.ok(css.includes(formatViewUaCss(':where([data-bn-view])')));

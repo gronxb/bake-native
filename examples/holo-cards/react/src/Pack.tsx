@@ -273,7 +273,7 @@ export function Pack({ onOpen }: { onOpen: () => void }) {
           <Text className="serial">5 CARDS</Text>
         </View>
         <View className="name-row">
-          <Text accessibilityRole="heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
+          <Text accessibilityRole="heading" className="pack-heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
           <Pressable className="turn" onPress={finish}>
             {phase === 'sealed' ? 'Tear seal' : 'Draw cards'}
           </Pressable>

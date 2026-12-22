@@ -149,7 +149,7 @@ export function Pack({ onOpen }) @{
     </View>
     <View class="details">
       <View class="caption"><Text class="series">PRISMATIC COLLECTION</Text><Text class="serial">5 CARDS</Text></View>
-      <View class="name-row"><Text accessibilityRole="heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
+      <View class="name-row"><Text accessibilityRole="heading" class="pack-heading">{phase === 'sealed' ? 'Holo pack' : 'Open pack'}</Text>
         <Pressable class="turn" onPress={finish}>{phase === 'sealed' ? 'Tear seal' : 'Draw cards'}</Pressable></View>
       <Text class="hint">{phase === 'sealed' ? 'Drag across the silver seal at the top, starting from either end.' : 'Hold the exposed card and pull it up out of the wrapper.'}</Text>
       <Credit />
