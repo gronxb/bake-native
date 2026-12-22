@@ -211,6 +211,7 @@ internal fun BakeNativeRootView.flushPendingHostEvents() {
 }
 
 internal fun BakeNativeRootView.onAttachedToWindowImpl() {
+    if (density != resources.displayMetrics.density) onConfigurationChangedImpl(resources.configuration)
     val act = hostActivity()
     val app = act?.application
     if (act != null && app != null && devState.activityLifecycleCallbacks == null) {
@@ -267,6 +268,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 override fun onDisplayChanged(displayId: Int) {
                     val currentDisplay = display ?: return
                     if (currentDisplay.displayId != displayId) return
+                    if (density != resources.displayMetrics.density) onConfigurationChangedImpl(resources.configuration)
                     val nextRotation = currentDisplay.rotation
                     if (nextRotation != devState.lastDisplayRotation) {
                         devState.lastDisplayRotation = nextRotation
@@ -482,8 +484,31 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
 }
 
 internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configuration) {
+    // Android may retain the same root bounds across a density change.
+    val nextDensity = resources.displayMetrics.density
+    val densityChanged = nextDensity != density
+    if (!densityChanged && newConfig == syncedConfiguration) return
+    if (host.deferListSync || host.batchRegistry.applying || isInLayout || isDispatchingDraw) {
+        if (!densityRefreshPosted) {
+            densityRefreshPosted = true
+            mainHandler.post {
+                densityRefreshPosted = false
+                onConfigurationChangedImpl(resources.configuration)
+            }
+        }
+        return
+    }
     val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
+    if (densityChanged) {
+        val restore = host.batchRegistry.changeDensity(nextDensity, pageScrollView)
+        syncEnvironmentFromContext(newConfig)
+        requestLayout()
+        syncViewportForSize(width, height, densityChanged = true)
+        // Clamp the old logical offsets against the new content and viewport sizes.
+        for (scroll in restore) scroll()
+        return
+    }
     syncEnvironmentFromContext(newConfig)
     val h = nativeHandle
     if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {

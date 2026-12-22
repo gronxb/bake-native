@@ -26,7 +26,17 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) =
         boxBackground.applyBorderWidths(top, right, bottom, left)
 
-    private val density: Float = context.resources.displayMetrics.density
+    private var density: Float = context.resources.displayMetrics.density
+
+    internal fun changeDensity(next: Float): () -> Unit {
+        val offset = liveOffset()
+        val pinned = metrics.pinned
+        density = next
+        return {
+            val target = if (pinned) metrics.maxScrollDp() else offset
+            scrollToDp(target, target)
+        }
+    }
 
     private var frameL = 0
     private var frameT = 0

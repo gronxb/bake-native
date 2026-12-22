@@ -141,6 +141,11 @@ extension BakeNativeRootView {
     }
   }
 
+  var viewportDisplayScale: Float {
+    let scale = window?.traitCollection.displayScale ?? 0
+    return Float(scale > 0 ? scale : (window?.screen.scale ?? UIScreen.main.scale))
+  }
+
   func commitViewportIfNeeded(forceCommit: Bool = false, notifySafeAreaChange: Bool = false) {
     let safeFrame = effectiveSafeFrame()
     guard safeFrame.width > 0, let doc else { return }
@@ -163,7 +168,9 @@ extension BakeNativeRootView {
       previous: viewportSize,
       fitsContent: fitsContent
     )
-    guard sizeChanged || forceCommit else {
+    let scale = viewportDisplayScale
+    let scaleChanged = lastViewportScale != scale
+    guard sizeChanged || scaleChanged || forceCommit else {
       layoutPinnedTabBarIfNeeded()
       syncOverlayBackdrop()
       syncSystemBarsToPageBackground()
@@ -171,7 +178,8 @@ extension BakeNativeRootView {
     }
 
     viewportSize = nextViewport
-    let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
+    lastViewportScale = scale
+    if lastEnvScale != scale { syncEnvironment() }
     host.textScale = CGFloat(scale)
     if let rt = runtime {
       bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(jsViewportHeight(for: nextViewport.height)), scale)
@@ -181,7 +189,7 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
-    if sizeChanged || notifySafeAreaChange {
+    if sizeChanged || scaleChanged || notifySafeAreaChange {
       notifyJsViewportChange()
     }
   }
@@ -372,7 +380,7 @@ extension BakeNativeRootView {
   func syncEnvironment() {
     guard let doc else { return }
     let dark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
-    let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
+    let scale = viewportDisplayScale
     host.textScale = CGFloat(scale)
     let rtl: UInt8 = effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 : 0
     let fontScale = environmentFontScale()

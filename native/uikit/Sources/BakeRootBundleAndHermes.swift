@@ -318,7 +318,7 @@ extension BakeNativeRootView {
     let liveNodes = Int(bake_native_doc_live_node_count(doc))
     metrics.adoptedNodes = max(0, liveNodes - 1)
 
-    let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
+    let scale = viewportDisplayScale
     host.textScale = CGFloat(scale)
     var jsiEnv = host.makeJsiEnv()
 

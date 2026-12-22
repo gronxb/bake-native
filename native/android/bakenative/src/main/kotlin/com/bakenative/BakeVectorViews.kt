@@ -35,7 +35,7 @@ class BakeChart(context: Context) : View(context), BakeFramedView {
         strokeJoin = Paint.Join.ROUND
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val density = context.resources.displayMetrics.density
+    private val density get() = resources.displayMetrics.density
     private var hasPoints = false
     private var endX = 0f
     private var endY = 0f

@@ -86,7 +86,14 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastTextDecoration: Int = -1
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
-    internal val density: Float = context.resources.displayMetrics.density
+    internal var density: Float = context.resources.displayMetrics.density
+        set(value) {
+            field = value
+            textShadows = parseBakeTextShadows(textShadowSpec, value)
+            directMeasuredWidthPx = -1
+            layoutDirty = true
+            invalidate()
+        }
     internal var staticLayout: StaticLayout? = null
     internal var styledText: CharSequence? = null
     internal var layoutWidthPx: Int = -1

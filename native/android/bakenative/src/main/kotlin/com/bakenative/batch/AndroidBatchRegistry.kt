@@ -27,6 +27,7 @@ import com.bakenative.BakeChart
 import com.bakenative.BakeSvgView
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeScroll
 import com.bakenative.BakeStickyConstraint
 import com.bakenative.BakeStickyHelper
 import com.bakenative.BakeText
@@ -53,6 +54,21 @@ import com.bakenative.setTransformMatrix
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
     private val views = LongSparseArray<View>()
     private val ids = java.util.IdentityHashMap<View, Long>()
+
+    // Only called between commits, when density actually changes. Capture logical
+    // offsets before new frames and list configuration are applied to retained views.
+    fun changeDensity(next: Float, page: BakeScroll): List<() -> Unit> {
+        val restore = mutableListOf(page.changeDensity(next))
+        for (i in 0 until views.size()) {
+            when (val view = views.valueAt(i)) {
+                is BakeText -> view.density = next
+                is BakeScroll -> restore.add(view.changeDensity(next))
+                is BakeRecyclerList -> restore.add(view.changeDensity(next))
+            }
+        }
+        host.measurer.density = next
+        return restore
+    }
 
     fun idOf(view: View): Long? = ids[view]
 

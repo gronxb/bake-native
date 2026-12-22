@@ -292,6 +292,7 @@ public final class BakeNativeRootView: UIView {
   var systemBarSyncedWithVC: Bool = false
   var lastEnvDark: UInt8?
   var lastEnvScale: Float = 0
+  var lastViewportScale: Float = 0
   var lastEnvRtl: UInt8 = 255
   var lastEnvFontScale: Float = 0
   static let cachedLocaleIdentifier: String = Locale.current.identifier
@@ -406,6 +407,11 @@ public final class BakeNativeRootView: UIView {
     // whenever the page paints its own background).
     backgroundColor = .white
     setupEngine()
+    if #available(iOS 17.0, *) {
+      registerForTraitChanges([UITraitDisplayScale.self]) { (root: BakeNativeRootView, _: UITraitCollection) in
+        root.setNeedsLayout()
+      }
+    }
   }
 
   @available(*, unavailable)
@@ -435,6 +441,7 @@ public final class BakeNativeRootView: UIView {
       {
         chromeSyncSuspended = false
       }
+      if lastViewportScale != viewportDisplayScale { setNeedsLayout() }
       BakeReadyQueue.shared.drain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
@@ -455,6 +462,7 @@ public final class BakeNativeRootView: UIView {
   public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     if let previousTraitCollection {
+      if previousTraitCollection.displayScale != traitCollection.displayScale { setNeedsLayout() }
       if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
         handleEnvironmentColorAppearanceChange()
       }

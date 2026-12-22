@@ -25,7 +25,14 @@ class BakeScroll(context: Context) : BakeView(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
-    private val density = context.resources.displayMetrics.density
+    private var density = context.resources.displayMetrics.density
+
+    internal fun changeDensity(next: Float): () -> Unit {
+        val x = scrollX / density
+        val y = scrollY / density
+        density = next
+        return { scrollToDp(x, y, animated = false) }
+    }
 
     private var velocityTracker: VelocityTracker? = null
     private var isDragging = false

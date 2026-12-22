@@ -4,6 +4,31 @@ import UIKit
 import XCTest
 
 final class ContainerMountTests: XCTestCase {
+  @available(iOS 17.0, *)
+  @MainActor
+  func testScaleOnlyChangeAndMoveBetweenWindowsKeepTheEmbeddedViewport() {
+    let first = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+    let second = UIWindow(frame: first.frame)
+    first.traitOverrides.displayScale = 2
+    second.traitOverrides.displayScale = 2
+    let root = BakeNativeRootView(frame: CGRect(x: 24, y: 80, width: 210, height: 130))
+    defer { root.destroy() }
+    first.addSubview(root)
+    root.commitViewportIfNeeded()
+    let size = root.viewportSize
+    XCTAssertEqual(root.lastEnvScale, 2)
+    first.traitOverrides.displayScale = 3
+    root.commitViewportIfNeeded()
+    XCTAssertEqual(root.lastEnvScale, 3)
+    XCTAssertEqual(root.host.textScale, 3)
+    XCTAssertEqual(root.viewportSize, size)
+    second.addSubview(root)
+    root.layoutIfNeeded()
+    XCTAssertEqual(root.lastEnvScale, 2)
+    XCTAssertEqual(root.lastViewportScale, 2)
+    XCTAssertEqual(root.viewportSize, size)
+  }
+
   @MainActor
   func testMountKeepsHostViewsAndLoadsOnlyAtFirstUsableSize() {
     let host = UIViewController()

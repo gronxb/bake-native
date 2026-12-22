@@ -15,7 +15,7 @@ import org.json.JSONObject
 
 /** A Material navigation item. Reuse its views so badge and selection changes keep focus. */
 internal class BakeTabItem(context: Context) : FrameLayout(context) {
-    private val density = resources.displayMetrics.density
+    private val density get() = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).toInt()
     private val icon = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER }
     private val label = TextView(context).apply {

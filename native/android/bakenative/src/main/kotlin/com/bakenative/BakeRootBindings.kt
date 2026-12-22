@@ -256,6 +256,7 @@ internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = nativeLayo
 internal fun BakeNativeRootView.jniViewForNode(h: Long, nodePtr: Long): View? = nativeViewForNode(h, nodePtr)
 
 internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
+    syncedConfiguration = Configuration(cfg)
     val h = nativeHandle
     if (h == 0L) return false
     val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES

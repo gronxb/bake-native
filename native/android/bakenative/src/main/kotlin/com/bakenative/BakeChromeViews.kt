@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
  * Renders `title` (with optional `largeTitle` & `subtitle`) and left/right action items with badges.
  */
 class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
-    private val density = context.resources.displayMetrics.density
+    private val density get() = resources.displayMetrics.density
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0
@@ -331,7 +331,7 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
  * Overlay modal/dialog container (`VIEW_KIND_MODAL`) with backdrop scrim tap dismiss.
  */
 class BakeModalView(context: Context) : BakeView(context) {
-    private val density = context.resources.displayMetrics.density
+    private val density get() = resources.displayMetrics.density
     private var onDismissListener: (() -> Unit)? = null
     internal var lightDismissEnabled: Boolean = false
 

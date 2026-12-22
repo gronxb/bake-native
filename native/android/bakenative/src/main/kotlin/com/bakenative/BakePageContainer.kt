@@ -20,7 +20,7 @@ internal class BakePageContainer(
     context: Context,
     val page: View,
 ) : FrameLayout(context) {
-    private val density = context.resources.displayMetrics.density
+    private val density get() = resources.displayMetrics.density
 
     internal var headerView: BakeHeaderView? = null
         private set

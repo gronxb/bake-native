@@ -93,7 +93,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    internal val density: Float = context.resources.displayMetrics.density
+    internal val density: Float get() = host.density
     internal var nativeHandle: Long = 0L
 
     fun interface MountLoader {
@@ -151,6 +151,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal val sheetState = SheetOverlayState()
     internal var decorOuterScrimView: BakeDecorOuterScrimView? = null
     internal var decorOuterScrimSyncPosted: Boolean = false
+    internal var densityRefreshPosted = false
+    internal var syncedConfiguration: Configuration? = null
     internal var isDispatchingDraw: Boolean = false
     internal var backdropBlurDirty = false
     internal var capturingBackdropBlur = false

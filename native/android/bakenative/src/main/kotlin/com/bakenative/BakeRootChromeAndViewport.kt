@@ -320,11 +320,11 @@ internal fun BakeNativeRootView.notifyJsViewportChange() {
     onAfterNativeMutation()
 }
 
-internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int) {
+internal fun BakeNativeRootView.syncViewportForSize(w: Int, h: Int, densityChanged: Boolean = false) {
     if (w <= 0 || h <= 0) return
     val (effW, effH) = computeViewportSizePx(w, h, effectiveSafeInsetsPx())
     val (wDp, hDp) = computeViewportDp(effW, effH, density, fitsContent, measuredContentHeightDp)
-    if (wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
+    if (densityChanged || wDp != viewportWDp || (!fitsContent && hDp != viewportHDp)) {
         viewportWDp = wDp
         if (!fitsContent) viewportHDp = hDp
         val handle = nativeHandle

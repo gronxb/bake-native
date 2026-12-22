@@ -13,7 +13,7 @@ import kotlin.math.round
 import kotlin.math.roundToInt
 
 internal class BakeTextMeasurer(
-    private val density: Float,
+    var density: Float,
     textLocale: Locale? = null,
 ) {
     val lines = BakeTextLines()
