@@ -416,6 +416,7 @@ export const VARIANTS = {
     styles: 'src/style.css',
     nodeModules: true,
     hydratedOnly: true,
+    webReadyText: 'FIRE TO ENGAGE',
     patches: [{ file: 'src/frames.ts', find: 'const running = active(p);', replace: 'const running = false;' }],
     actionStates: [{ suffix: 'first-hit', actions: [{ tap: 'fire' }] }],
   },

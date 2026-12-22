@@ -121,6 +121,7 @@ for (const c of selected) {
             json: join(dir, `chromium-${k}.json`),
             png: join(dir, `chromium-${k}.png`),
             injectCSS: WEB_PLATFORM_CSS[v.platformUI],
+            readyText: v.webReadyText,
             browser,
             innerScroll: c.innerScroll,
             actions: c.actions,
