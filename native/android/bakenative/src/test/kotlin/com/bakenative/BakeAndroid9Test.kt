@@ -4,10 +4,15 @@ import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Insets
+import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.text.TextPaint
+import android.view.DisplayCutout
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -19,6 +24,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 import kotlin.math.ceil
 
 /** Text and touch on Android 9, which has neither MeasuredText nor View.getAnimationMatrix. */
@@ -124,5 +131,50 @@ class BakeAndroid9Test {
         assertTrue(!BakeA11yPrune.isInert(box))
         box.accessibilityDelegate = null
         assertTrue(BakeA11yPrune.isInert(box))
+    }
+
+    /** A card with space on every side. The bars and the cutout reach into it by what is left of them. */
+    @Test
+    @Config(sdk = [28, 29])
+    fun anOffsetRootGetsTheRestOfTheBarsAndOfTheCutout() {
+        val cutout = DisplayCutout(Rect(90, 0, 0, 0), listOf(Rect(0, 100, 90, 200)))
+        val bars = Rect(0, 48, 0, 96)
+        val insets = if (Build.VERSION.SDK_INT >= 29) {
+            @Suppress("DEPRECATION")
+            WindowInsets.Builder().setSystemWindowInsets(Insets.of(bars)).setDisplayCutout(cutout).build()
+        } else {
+            // Android 9 has no builder.
+            ReflectionHelpers.callConstructor(
+                WindowInsets::class.java,
+                ClassParameter.from(Rect::class.java, bars),
+                ClassParameter.from(Rect::class.java, null),
+                ClassParameter.from(Rect::class.java, bars),
+                ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+                ClassParameter.from(Boolean::class.javaPrimitiveType, false),
+                ClassParameter.from(DisplayCutout::class.java, cutout),
+            )
+        }
+        val window = FrameLayout(activity)
+        val card = FrameLayout(activity)
+        window.addView(card)
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.mount(card) { _, _, _ -> }
+        fun place(left: Int, top: Int, right: Int, bottom: Int): List<Int> {
+            window.layout(0, 0, 400, 800)
+            card.layout(left, top, right, bottom)
+            root.layout(0, 0, right - left, bottom - top)
+            root.dispatchApplyWindowInsets(insets)
+            return listOf(root.windowSafeTopPx, root.windowSafeRightPx, root.windowSafeBottomPx, root.windowSafeLeftPx)
+        }
+        assertEquals(listOf(48, 0, 96, 90), place(0, 0, 400, 800))
+        assertEquals(listOf(18, 0, 56, 70), place(20, 30, 390, 760))
+        // Clear of everything: never below zero.
+        assertEquals(listOf(0, 0, 0, 0), place(100, 100, 300, 600))
+        root.destroy()
     }
 }
