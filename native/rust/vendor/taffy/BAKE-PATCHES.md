@@ -448,18 +448,3 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
-
-## 21. Reuse final child layouts after fractional padding changes
-
-In `src/tree/cache.rs`, a final content-size lookup first compares the exact keys. When
-the parent height changes, allow up to four f32 steps of error in the parent and known
-child heights, capped at 1/1024 CSS px. At 4× a LayoutUnit is still four times that cap.
-Widths, axis flags, definiteness, measurement keys and layout arithmetic stay exact.
-
-With 28px of content at 3×, changing top padding from 5.3px to 6.7px makes subtraction
-recover 28.000002px. This affects the parent height key and, for a stretched item, the
-child height key too. A miss repeats the child's layout even though only its offset moved.
-
-When updating Taffy, run `bake-core`'s `layout::cache_tests` and the padding commit benchmark
-for [#381](https://github.com/gronxb/bake-native/issues/381). Drop this patch when upstream
-reuses the unchanged layout while still missing on a one-LayoutUnit change.

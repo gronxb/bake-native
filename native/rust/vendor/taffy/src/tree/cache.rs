@@ -90,29 +90,6 @@ struct CacheKey {
 }
 
 impl CacheKey {
-    /// Bake patch 21. A flex item's parent height, and its own height if
-    /// stretched, can pick up roundoff from (content + padding) - padding.
-    /// Only retry a final-layout miss when the parent height changed. Keep
-    /// width (including text wrapping), requested axes and definiteness exact.
-    fn matches_after_padding_roundoff(&self, other: &Self) -> bool {
-        fn same_height(a: u64, b: u64) -> bool {
-            // The high word is width. The low sign bit tags the axis or
-            // distinguishes available space from a known dimension.
-            if (a ^ b) & (X_AXIS_VALUE_MASK | SIGN_BIT_2) != 0 {
-                return false;
-            }
-            let (a, b) = (a as u32, b as u32);
-            // Bound the error both in f32 steps and in CSS pixels. At large
-            // sizes even one step can span a whole LayoutUnit (1/256px at 4x).
-            a.abs_diff(b) <= 4 && (f32::from_bits(a) - f32::from_bits(b)).abs() <= 1.0 / 1024.0
-        }
-
-        self.parent_size != other.parent_size
-            && self.known_dimensions_are_definite == other.known_dimensions_are_definite
-            && same_height(self.parent_size, other.parent_size)
-            && same_height(self.kd_available_space, other.kd_available_space)
-    }
-
     #[inline(always)]
     #[allow(dead_code)]
     /// Return the parent size with the extra bits that encode the requested axis masked out
@@ -299,12 +276,7 @@ impl Cache {
         let key = CacheKey::from(input);
         match input.run_mode {
             RunMode::PerformLayout => {
-                self.final_layout_entry.as_ref().filter(|entry| {
-                    entry.key == key
-                        || (input.sizing_mode == SizingMode::ContentSize
-                            && input.known_dimensions.height.is_some()
-                            && entry.key.matches_after_padding_roundoff(&key))
-                }).map(|e| e.content.clone())
+                self.final_layout_entry.as_ref().filter(|entry| entry.key == key).map(|e| e.content.clone())
             }
             RunMode::ComputeSize => {
                 for (index, entry) in self.measure_entries.iter().enumerate() {
