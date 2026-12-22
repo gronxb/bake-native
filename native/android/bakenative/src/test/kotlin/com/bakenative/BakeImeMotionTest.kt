@@ -99,6 +99,19 @@ class BakeImeMotionTest {
     }
 
     @Test
+    fun noFrameCrossesHalfOfTheWay() {
+        val root = root()
+        for (visible in listOf(500, 800)) {
+            events.clear()
+            tell(visible)
+            pass(400)
+            val steps = events.map { it.second }.zipWithNext { from, to -> kotlin.math.abs(to - from) }
+            assertTrue("steps: $steps", steps.max() <= 150)
+        }
+        root.destroy()
+    }
+
+    @Test
     fun aChangeOnTheWayStartsFromThere() {
         val root = root()
         tell(500)

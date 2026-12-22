@@ -42,15 +42,15 @@ internal class ImeGlide {
 
 /**
  * The keyboard's movement below API 30, where the system tells only the final height. It has the time and the
- * curves of WindowInsetsAnimationCompat in AndroidX, and reports the same phases as [com.bakenative.newer.ImeAnimation30].
+ * curve that InsetsController in Android 11 uses in both directions when a page follows the keyboard, and the same
+ * phases as [com.bakenative.newer.ImeAnimation30].
  * It does not follow the keyboard's own frames.
- * Unlike AndroidX, a change on the way cancels the running movement and starts from where that one is. AndroidX
- * starts from the last final height and lets the first animator run on, so its values can jump.
+ * A change on the way cancels the running movement and starts from where that one is.
  */
 internal class BakeImeMotion(private val root: BakeNativeRootView) :
     AnimatorListenerAdapter(), ValueAnimator.AnimatorUpdateListener {
     private val glide = ImeGlide()
-    private val animator = ValueAnimator.ofFloat(0f, 1f).setDuration(DURATION_MS)
+    private val animator = ValueAnimator.ofFloat(0f, 1f).setDuration(DURATION_MS).apply { interpolator = CURVE }
     private var open = false
 
     var isRunning = false
@@ -67,7 +67,6 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         glide.aim(targetPx, open)
         report(if (open) "willShow" else "willHide", DURATION_MS)
         isRunning = true
-        animator.interpolator = if (open) SHOW else HIDE
         animator.start()
     }
 
@@ -105,8 +104,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         root.emitKeyboardEvent(state, glide.overlapPx, glide.targetPx, glide.progress, durationMs)
 
     private companion object {
-        const val DURATION_MS = 160L
-        val SHOW = PathInterpolator(0f, 1.1f, 0f, 1f)
-        val HIDE = PathInterpolator(0.4f, 0f, 1f, 1f)
+        const val DURATION_MS = 285L
+        val CURVE = PathInterpolator(0.2f, 0f, 0f, 1f)
     }
 }
