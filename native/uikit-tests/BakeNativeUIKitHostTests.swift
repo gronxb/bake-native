@@ -15,7 +15,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(MemoryLayout<BakeStickyConstraint>.stride, 52)
     XCTAssertEqual(MemoryLayout<BakeResolvedVisual>.stride, 156)
     XCTAssertEqual(MemoryLayout<BakeResolvedTextRun>.stride, 56)
-    XCTAssertEqual(MemoryLayout<BakeResolvedTextRuns>.stride, 40)
+    XCTAssertEqual(MemoryLayout<BakeResolvedTextRuns>.stride, 48)
     XCTAssertEqual(MemoryLayout<BakeResolvedImage>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeControlPatch>.stride, 88)
     XCTAssertEqual(MemoryLayout<BakeCustomPayload>.stride, 48)

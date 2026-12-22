@@ -76,9 +76,10 @@ class Prepared514Test {
         assertEquals("after the width", listOf("wraps", phrase), lines(view))
     }
 
+    /** A wide spacing could give the last word room and hide the fault. It belongs to #611. */
     @Test
     fun spacedTextKeepsItsLastWord() {
-        val (view, width) = snapped("wraps\n$phrase", spacing = 0.5f)
+        val (view, width) = snapped("wraps\n$phrase", spacing = 0.02f)
         view.preparedWidth = width
         assertNull(BakePreparedText(view.density).accept(view, width))
         assertEquals(listOf("wraps", phrase), lines(view))

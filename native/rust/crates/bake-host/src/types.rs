@@ -270,6 +270,23 @@ pub struct ResolvedTextRuns {
     pub content_width: f32,
 }
 
+// `bake_native_host.h` asserts the same layout for 32-bit and 64-bit pointers.
+const _: () = {
+    use std::mem::offset_of;
+    const P: usize = size_of::<usize>();
+    assert!(align_of::<ResolvedTextRuns>() == P);
+    assert!(size_of::<ResolvedTextRuns>() == (2 * P + 28).next_multiple_of(P));
+    assert!(offset_of!(ResolvedTextRuns, runs_ptr) == 0);
+    assert!(offset_of!(ResolvedTextRuns, runs_len) == P);
+    assert!(offset_of!(ResolvedTextRuns, max_lines) == 2 * P);
+    assert!(offset_of!(ResolvedTextRuns, text_align) == 2 * P + 1);
+    assert!(offset_of!(ResolvedTextRuns, text_overflow) == 2 * P + 2);
+    assert!(offset_of!(ResolvedTextRuns, direction) == 2 * P + 3);
+    assert!(offset_of!(ResolvedTextRuns, text_transform) == 2 * P + 4);
+    assert!(offset_of!(ResolvedTextRuns, insets) == 2 * P + 8);
+    assert!(offset_of!(ResolvedTextRuns, content_width) == 2 * P + 24);
+};
+
 impl Default for ResolvedTextRuns {
     fn default() -> Self {
         Self {

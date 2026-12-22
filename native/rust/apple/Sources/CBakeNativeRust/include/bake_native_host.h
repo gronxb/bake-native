@@ -5,6 +5,7 @@
 #include "paint.h"
 #include "bake_jsi_c.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -79,6 +80,27 @@ typedef struct BakeResolvedTextRuns {
   float insets[4];
   float content_width;
 } BakeResolvedTextRuns;
+
+/* The Rust test `text_runs_layout_is_the_same_in_rust_and_in_the_c_header` compares these lines
+ * with `ResolvedTextRuns`, so neither side can change alone. */
+#ifndef __cplusplus
+#define BAKE_PTR sizeof(void *)
+#define BAKE_TEXT_RUNS_AT(field, offset) \
+  _Static_assert(offsetof(BakeResolvedTextRuns, field) == (offset), #field " differs from Rust")
+_Static_assert(sizeof(BakeResolvedTextRuns) == (BAKE_PTR == 8 ? 48 : 36), "size differs from Rust");
+BAKE_TEXT_RUNS_AT(runs_ptr, 0 * BAKE_PTR + 0);
+BAKE_TEXT_RUNS_AT(runs_len, 1 * BAKE_PTR + 0);
+BAKE_TEXT_RUNS_AT(max_lines, 2 * BAKE_PTR + 0);
+BAKE_TEXT_RUNS_AT(text_align, 2 * BAKE_PTR + 1);
+BAKE_TEXT_RUNS_AT(text_overflow, 2 * BAKE_PTR + 2);
+BAKE_TEXT_RUNS_AT(direction, 2 * BAKE_PTR + 3);
+BAKE_TEXT_RUNS_AT(text_transform, 2 * BAKE_PTR + 4);
+BAKE_TEXT_RUNS_AT(insets, 2 * BAKE_PTR + 8);
+BAKE_TEXT_RUNS_AT(content_width, 2 * BAKE_PTR + 24);
+_Static_assert(sizeof(((BakeResolvedTextRuns *)0)->content_width) == 4, "content_width is a float");
+#undef BAKE_TEXT_RUNS_AT
+#undef BAKE_PTR
+#endif
 
 typedef struct BakeResolvedImage {
   const uint8_t *src_ptr;

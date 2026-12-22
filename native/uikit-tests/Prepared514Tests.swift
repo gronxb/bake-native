@@ -189,9 +189,10 @@ final class Prepared514Tests: XCTestCase {
     XCTAssertTrue(try drawsTheLastWord(label), "after the lines")
   }
 
-  /// Letter spacing never has measured lines, only the width.
+  /// Letter spacing never has measured lines, only the width. The space after the last letter gives
+  /// the word room, so a wide spacing would hide the fault. Wider spacing belongs to #611.
   @MainActor func testSpacedTextKeepsItsLastWord() throws {
-    let (label, width) = try snappedLabel("wraps\n" + Self.phrase, tracking: 0.5)
+    let (label, width) = try snappedLabel("wraps\n" + Self.phrase, tracking: 0.02)
     label.acceptPreparedText(width: width)
     XCTAssertNil(label.preparedLines)
     XCTAssertTrue(try drawsTheLastWord(label))

@@ -18,7 +18,7 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<StickyConstraint>(), 52);
     assert_eq!(size_of::<ResolvedVisual>(), 156);
     assert_eq!(size_of::<ResolvedTextRun>(), 56);
-    assert_eq!(size_of::<ResolvedTextRuns>(), 40);
+    assert_eq!(size_of::<ResolvedTextRuns>(), 48);
     assert_eq!(size_of::<ResolvedImage>(), 56);
     assert_eq!(size_of::<ControlPatch>(), 88);
     assert_eq!(size_of::<CustomPayload>(), 48);
@@ -31,6 +31,30 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<Request>(), 120);
     assert_eq!(size_of::<Head>(), 48);
     assert_eq!(size_of::<Callbacks>(), 48);
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn text_runs_layout_is_the_same_in_rust_and_in_the_c_header() {
+    use bake_host::ResolvedTextRuns;
+    use std::mem::offset_of;
+    let header = include_str!("../../../apple/Sources/CBakeNativeRust/include/bake_native_host.h");
+    let mut fields = 0;
+    macro_rules! same {
+        ($($field:ident $pointers:literal,)*) => {$(
+            let rest = offset_of!(ResolvedTextRuns, $field) - $pointers * size_of::<usize>();
+            let line = format!("BAKE_TEXT_RUNS_AT({}, {} * BAKE_PTR + {rest});", stringify!($field), $pointers);
+            assert!(header.contains(&line), "the header has no `{line}`");
+            fields += 1;
+        )*};
+    }
+    same! {
+        runs_ptr 0, runs_len 1, max_lines 2, text_align 2, text_overflow 2, direction 2,
+        text_transform 2, insets 2, content_width 2,
+    }
+    assert_eq!(header.matches("\nBAKE_TEXT_RUNS_AT(").count(), fields);
+    let size = format!("BAKE_PTR == 8 ? {} : 36", size_of::<ResolvedTextRuns>());
+    assert!(header.contains(&size), "the header has no `{size}`");
 }
 
 unsafe fn append(doc: *mut NativeDoc, tag: Tag) -> *mut Node {
