@@ -7,7 +7,8 @@ use crate::doc::{DocHooks, StyledFontMetricsFn, StyledMeasureFn};
 use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
-use bake_text::inline::BoxFragment;
+use bake_text::cluster_boundary;
+use bake_text::inline::{BoxFragment, InlineLine};
 
 /// Computes atomic inline ancestry for boxes & fragments on `p`, measures the block's `"…"` and
 /// font metrics, and runs `apply_inline_ellipsis` in place.
@@ -73,7 +74,6 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             let fs = (*ptr).computed.inherited.font_size;
             (fs * 0.8, fs * 0.25)
         });
-    let line_baseline = line_box.baseline as f32;
     let block_run = p.runs.len();
     let run_nodes: Vec<*mut Node> = p.runs.iter().map(|r| r.node).collect();
     apply_inline_ellipsis(
@@ -82,7 +82,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
         &box_atomic_root,
         &frag_atomic_root,
         last_line,
-        line_baseline,
+        &line_box,
         block_ascent,
         block_descent,
         width,
@@ -139,13 +139,18 @@ impl LineItem {
     }
 }
 
-/// Trims the final visible line of a paragraph per CSS Overflow 4 §4.1:
+/// Ends the final visible line in an ellipsis per CSS Overflow 4 §4.1, measured against Chromium:
 /// - Triggers when `clamped || (text_overflow_ellipsis && line_overflows)`.
-/// - Keeps at least the first character or first atomic inline on the line (clipped, never hidden).
-/// - Hides subsequent atomic inlines whole if they do not fit before the ellipsis.
-/// - Cuts non-atomic inline pills cleanly at the overflow edge with inline-end border suppressed.
+/// - The room is counted from the line's own start, so `text-align` never costs characters. A
+///   clamped line with room keeps everything and the ellipsis follows the whole line, inline-box
+///   edges included. The line is not aligned again: an end-aligned one overflows by the ellipsis.
+/// - Otherwise items are kept in order up to the first one that does not fit: text is cut at a
+///   grapheme boundary, an atomic inline is hidden whole. Nothing after it is shown.
+/// - Keeps at least the first grapheme or first atomic inline on the line (clipped, never hidden).
+/// - Non-atomic inline boxes keep their size; `text-overflow` only clips them where the block
+///   clips its overflow (`boxes::clip_to_overflow_edge`).
 /// - Appends ONE core-positioned `is_ellipsis` fragment using `block_run` (the block's style)
-///   and `line_baseline` (the line's baseline).
+///   and the line's baseline.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_inline_ellipsis(
     fragments: &mut Vec<PaintFragment>,
@@ -153,7 +158,7 @@ pub(super) fn apply_inline_ellipsis(
     box_atomic_root: &[Option<usize>],
     frag_atomic_root: &[Option<usize>],
     last_line: usize,
-    line_baseline: f32,
+    line: &InlineLine,
     block_ascent: f32,
     block_descent: f32,
     content_width: f32,
@@ -165,153 +170,82 @@ pub(super) fn apply_inline_ellipsis(
     mut measure_prefix: impl FnMut(usize, &str) -> f32,
 ) -> bool {
     let last_u32 = last_line as u32;
-    let mut max_end = f32::NEG_INFINITY;
-    let mut any_on_last = false;
-    for f in fragments.iter().filter(|f| f.line == last_u32) {
-        any_on_last = true;
-        let (_, e) = to_inline(f.frame.x, f.frame.w, content_width, rtl);
-        max_end = max_end.max(e);
-    }
-    for b in boxes.iter().filter(|b| b.line == last_line) {
-        any_on_last = true;
-        let (_, e) = to_inline(b.x as f32, b.width as f32, content_width, rtl);
-        max_end = max_end.max(e);
-    }
-    if !any_on_last {
+    if !fragments.iter().any(|f| f.line == last_u32) && !boxes.iter().any(|b| b.line == last_line) {
         return false;
     }
-
-    let line_overflows = max_end > content_width + 0.5;
+    let line_width = line.width as f32;
+    let line_overflows = line_width > content_width + 0.5;
     if !clamped && !(text_overflow_ellipsis && line_overflows) {
         return false;
     }
 
     let ell_w = ellipsis_w.max(0.0);
-    let cut = (content_width - ell_w).max(0.0);
-
-    // Group last-line fragments into ordered inline items (atomic inline units vs splittable text).
-    let mut items: Vec<LineItem> = Vec::new();
-    let mut atomic_slots: Vec<(usize, usize)> = Vec::new(); // (root_box, items_idx)
-    for b in boxes.iter().filter(|b| b.line == last_line) {
-        if box_atomic_root.get(b.inline_box).copied().flatten() == Some(b.inline_box) {
-            let (start, end) = to_inline(b.x as f32, b.width as f32, content_width, rtl);
-            let idx = items.len();
-            items.push(LineItem::Atomic {
-                root_box: b.inline_box,
-                start,
-                end,
-                frags: Vec::new(),
-            });
-            atomic_slots.push((b.inline_box, idx));
-        }
-    }
-    for (idx, f) in fragments.iter().enumerate() {
-        if f.line != last_u32 {
-            continue;
-        }
-        if let Some(root_box) = frag_atomic_root.get(idx).copied().flatten()
-            && let Some(&(_, slot)) = atomic_slots.iter().find(|&&(rb, _)| rb == root_box)
-        {
-            if let LineItem::Atomic { frags, .. } = &mut items[slot] {
-                frags.push(idx);
-            }
-            continue;
-        }
-        let (start, end) = to_inline(f.frame.x, f.frame.w, content_width, rtl);
-        items.push(LineItem::Text { frag: idx, start, end });
-    }
-    items.sort_by(|a, b| a.start().partial_cmp(&b.start()).unwrap_or(std::cmp::Ordering::Equal));
-
-    let mut kept: Vec<PaintFragment> = Vec::with_capacity(fragments.len() + 1);
-    for f in fragments.iter() {
-        if f.line != last_u32 {
-            kept.push(f.clone());
-        }
-    }
-    let mut kept_atomics: Vec<usize> = Vec::new();
-    let mut kept_any = false;
-    let mut ell_start = 0.0f32;
-
-    for item in items {
-        match item {
-            LineItem::Atomic { root_box, start, end, frags } => {
-                // Keep whole if it fits before `cut`, OR if it is the very first element on the line
-                // (CSS Overflow 4 §4.1: first atomic inline is clipped rather than ellipsed away).
-                if end <= cut + 0.25 || !kept_any {
+    let (line_start, line_end) = to_inline(line.x as f32, line_width, content_width, rtl);
+    let cut = line_start + (content_width - ell_w).max(0.0);
+    let ell_start = if line_end <= cut + 0.25 {
+        line_end
+    } else {
+        let items = line_items(fragments, boxes, box_atomic_root, frag_atomic_root, last_line, content_width, rtl);
+        let mut keep: Vec<bool> = fragments.iter().map(|f| f.line != last_u32).collect();
+        let mut kept_atomics: Vec<usize> = Vec::new();
+        let mut kept_any = false;
+        let mut kept_end = line_start;
+        for item in items {
+            match item {
+                LineItem::Atomic { root_box, end, frags, .. } => {
+                    let fits = end <= cut + 0.25;
+                    if !fits && kept_any {
+                        break;
+                    }
                     kept_atomics.push(root_box);
                     for fi in frags {
-                        kept.push(fragments[fi].clone());
+                        keep[fi] = true;
                     }
-                    ell_start = ell_start.max(end);
+                    kept_end = kept_end.max(end);
                     kept_any = true;
+                    if !fits {
+                        break;
+                    }
                 }
-                let _ = start;
-            }
-            LineItem::Text { frag, start, end } => {
-                if end <= cut + 0.25 {
-                    kept.push(fragments[frag].clone());
-                    ell_start = ell_start.max(end);
-                    kept_any = true;
-                } else if start < cut || !kept_any {
-                    let mut f = fragments[frag].clone();
-                    let avail = (cut - start).max(0.0);
-                    let fit = fit_prefix_bytes(&f.text, avail, |s| measure_prefix(f.run, s))
-                        .or_else(|| {
-                            // CSS Overflow 4 §4.1: first character on the line is clipped rather
-                            // than ellipsed away when the container is narrower than char + `…`.
-                            if !kept_any {
-                                let first_len = f.text.chars().next().map_or(0, char::len_utf8);
-                                if first_len > 0 {
-                                    let w = measure_prefix(f.run, &f.text[..first_len]);
-                                    return Some((first_len, w));
-                                }
-                            }
-                            None
-                        });
-                    if let Some((prefix_bytes, prefix_w)) = fit {
-                        let prefix = &f.text[..prefix_bytes];
-                        let u16_len = prefix.encode_utf16().count() as u32;
-                        f.utf8_end = f.utf8_start + prefix_bytes as u32;
-                        f.utf16_end = f.utf16_start + u16_len;
-                        f.text.truncate(prefix_bytes);
-                        let (px, pw) = to_physical(start, start + prefix_w, content_width, rtl);
-                        f.frame.x = px;
-                        f.frame.w = pw;
-                        ell_start = ell_start.max(start + prefix_w);
+                LineItem::Text { frag, start, end } => {
+                    if end <= cut + 0.25 {
+                        keep[frag] = true;
+                        kept_end = kept_end.max(end);
                         kept_any = true;
-                        kept.push(f);
+                        continue;
                     }
+                    let f = &mut fragments[frag];
+                    let run = f.run;
+                    if let Some((bytes, w)) =
+                        fit_prefix_bytes(&f.text, cut - start, !kept_any, |s| measure_prefix(run, s))
+                    {
+                        f.text.truncate(bytes);
+                        f.utf8_end = f.utf8_start + bytes as u32;
+                        f.utf16_end = f.utf16_start + f.text.encode_utf16().count() as u32;
+                        (f.frame.x, f.frame.w) = to_physical(start, start + w, content_width, rtl);
+                        keep[frag] = true;
+                        kept_end = kept_end.max(start + w);
+                    }
+                    break;
                 }
             }
         }
-    }
+        let mut keep = keep.into_iter();
+        fragments.retain(|_| keep.next().unwrap_or(true));
+        boxes.retain(|b| {
+            b.line != last_line
+                || box_atomic_root
+                    .get(b.inline_box)
+                    .copied()
+                    .flatten()
+                    .is_none_or(|root_box| kept_atomics.contains(&root_box))
+        });
+        kept_end
+    };
 
-    // Update last-line boxes: drop hidden atomics whole; clip non-atomic pills at the cut edge
-    // with their inline-end border/corners suppressed (`last = false`), matching Chromium.
-    let pill_limit = (ell_start + ell_w).min(content_width.max(ell_start));
-    boxes.retain_mut(|b| {
-        if b.line != last_line {
-            return true;
-        }
-        if let Some(root_box) = box_atomic_root.get(b.inline_box).copied().flatten() {
-            return kept_atomics.contains(&root_box);
-        }
-        let (bs, be) = to_inline(b.x as f32, b.width as f32, content_width, rtl);
-        if bs >= ell_start {
-            return false;
-        }
-        if be > ell_start {
-            let trimmed_end = be.min(pill_limit);
-            let (px, pw) = to_physical(bs, trimmed_end, content_width, rtl);
-            b.x = f64::from(px);
-            b.width = f64::from(pw);
-            b.last = false;
-        }
-        b.width > 0.0
-    });
-
+    let line_baseline = line.baseline as f32;
     let (ell_x, _) = to_physical(ell_start, ell_start + ell_w, content_width, rtl);
-    kept.push(PaintFragment {
+    fragments.push(PaintFragment {
         run: block_run,
         text: "…".to_owned(),
         frame: Frame {
@@ -331,37 +265,79 @@ pub(super) fn apply_inline_ellipsis(
         rtl,
         is_ellipsis: true,
     });
-    *fragments = kept;
     true
 }
 
-/// Binary-search the longest non-empty UTF-8 char-boundary prefix of `text` whose measured width
-/// is `<= avail`. Returns `Some((byte_len, width))` or `None` if even the first char overflows.
-fn fit_prefix_bytes(text: &str, avail: f32, mut measure: impl FnMut(&str) -> f32) -> Option<(usize, f32)> {
-    if avail <= 0.0 || text.is_empty() {
+/// The last line's items (atomic inlines, and text outside them) from inline start to end.
+fn line_items(
+    fragments: &[PaintFragment],
+    boxes: &[BoxFragment],
+    box_atomic_root: &[Option<usize>],
+    frag_atomic_root: &[Option<usize>],
+    last_line: usize,
+    content_width: f32,
+    rtl: bool,
+) -> Vec<LineItem> {
+    let mut items: Vec<LineItem> = Vec::new();
+    let mut atomic_slots: Vec<(usize, usize)> = Vec::new(); // (root_box, items_idx)
+    for b in boxes.iter().filter(|b| b.line == last_line) {
+        if box_atomic_root.get(b.inline_box).copied().flatten() == Some(b.inline_box) {
+            let (start, end) = to_inline(b.x as f32, b.width as f32, content_width, rtl);
+            atomic_slots.push((b.inline_box, items.len()));
+            items.push(LineItem::Atomic { root_box: b.inline_box, start, end, frags: Vec::new() });
+        }
+    }
+    for (idx, f) in fragments.iter().enumerate().filter(|(_, f)| f.line == last_line as u32) {
+        if let Some(root_box) = frag_atomic_root.get(idx).copied().flatten()
+            && let Some(&(_, slot)) = atomic_slots.iter().find(|&&(rb, _)| rb == root_box)
+        {
+            if let LineItem::Atomic { frags, .. } = &mut items[slot] {
+                frags.push(idx);
+            }
+            continue;
+        }
+        let (start, end) = to_inline(f.frame.x, f.frame.w, content_width, rtl);
+        items.push(LineItem::Text { frag: idx, start, end });
+    }
+    items.sort_by(|a, b| a.start().total_cmp(&b.start()));
+    items
+}
+
+/// The longest prefix of `text`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the
+/// rule line breaking uses), no wider than `avail`: `(byte_len, width)`. When not even the first
+/// grapheme fits, that grapheme if `keep_first`, else `None`.
+fn fit_prefix_bytes(
+    text: &str,
+    avail: f32,
+    keep_first: bool,
+    mut measure: impl FnMut(&str) -> f32,
+) -> Option<(usize, f32)> {
+    if text.is_empty() || (avail <= 0.0 && !keep_first) {
         return None;
     }
-    let boundaries: Vec<usize> = text
-        .char_indices()
-        .skip(1)
-        .map(|(i, _)| i)
-        .chain(std::iter::once(text.len()))
-        .collect();
-    let mut lo = 0usize;
-    let mut hi = boundaries.len();
-    let mut best: Option<(usize, f32)> = None;
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut at = 0;
+    let mut bounds: Vec<usize> = Vec::new();
+    for (byte, c) in text.char_indices() {
+        if cluster_boundary(&units, &[], at) {
+            bounds.push(byte);
+        }
+        at += c.len_utf16();
+    }
+    bounds.push(text.len());
+    let (mut lo, mut hi) = (0, bounds.len());
+    let mut best = None;
     while lo < hi {
         let mid = (lo + hi) / 2;
-        let bytes = boundaries[mid];
-        let w = measure(&text[..bytes]);
+        let w = measure(&text[..bounds[mid]]);
         if w <= avail + 0.05 {
-            best = Some((bytes, w));
+            best = Some((bounds[mid], w));
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
-    best
+    best.or_else(|| keep_first.then(|| (bounds[0], measure(&text[..bounds[0]]))))
 }
 
 #[cfg(test)]
@@ -386,8 +362,124 @@ mod tests {
         }
     }
 
+    fn line(x: f64, width: f64, baseline: f64) -> InlineLine {
+        InlineLine { start: 0, end: 0, top: 0.0, height: 20.0, baseline, x, width }
+    }
+
+    fn pill(x: f64, width: f64) -> BoxFragment {
+        BoxFragment { inline_box: 0, line: 0, first: true, last: true, x, y: 0.0, width, height: 22.0 }
+    }
+
+    /// 10px per code point, a 10px ellipsis, no atomic inlines.
+    fn run(
+        frags: &mut Vec<PaintFragment>,
+        boxes: &mut Vec<BoxFragment>,
+        l: InlineLine,
+        content_width: f32,
+        rtl: bool,
+        clamped: bool,
+    ) -> bool {
+        let (no_boxes, no_frags) = (vec![None; boxes.len()], vec![None; frags.len()]);
+        apply_inline_ellipsis(
+            frags, boxes, &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
+            content_width, rtl, clamped, true, 10.0, 9, |_, s| s.chars().count() as f32 * 10.0,
+        )
+    }
+
     #[test]
-    fn ltr_and_rtl_unified_pass_trims_text_and_pill_and_uses_block_run_and_line_baseline() {
+    fn a_cut_never_splits_a_grapheme() {
+        const FAMILY: &str = "👨‍👩‍👧‍👦"; // seven code points
+        // 45px of room holds two whole "e" + combining acute, 35px one and a half.
+        let mut frags = vec![frag(0.0, 80.0, "e\u{301}e\u{301}e\u{301}e\u{301}", 0, false)];
+        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 80.0, 16.0), 45.0 + 10.0, false, false));
+        assert_eq!(frags[0].text, "e\u{301}e\u{301}");
+        let mut frags = vec![frag(0.0, 80.0, "e\u{301}e\u{301}e\u{301}e\u{301}", 0, false)];
+        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 80.0, 16.0), 35.0 + 10.0, false, false));
+        assert_eq!(frags[0].text, "e\u{301}", "the third code point must not lose its accent");
+        assert_eq!((frags[0].utf8_end, frags[0].utf16_end, frags[0].frame.w), (3, 2, 20.0));
+
+        // Joined emoji: 100px of room holds one family and three code points of the next.
+        let two = FAMILY.repeat(2);
+        let mut frags = vec![frag(0.0, 140.0, &two, 0, false)];
+        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 140.0, 16.0), 110.0, false, false));
+        assert_eq!(frags[0].text, FAMILY);
+        assert_eq!(frags[1].frame.x, 70.0);
+
+        // The kept first character is a whole grapheme too.
+        for text in [two.as_str(), "e\u{301}e\u{301}e\u{301}"] {
+            let w = text.chars().count() as f32 * 10.0;
+            let mut frags = vec![frag(0.0, w, text, 0, false)];
+            assert!(run(&mut frags, &mut Vec::new(), line(0.0, f64::from(w), 16.0), 15.0, false, false));
+            let first = if text == two { FAMILY } else { "e\u{301}" };
+            assert_eq!(frags[0].text, first);
+        }
+    }
+
+    #[test]
+    fn aligned_clamped_line_counts_room_from_its_own_start() {
+        // (rtl, physical x of a 50px line in a 150px box, ellipsis x). Chromium leaves the line
+        // where `text-align` put it and draws the ellipsis after it, past the edge if need be.
+        for (rtl, x, ell_x) in [
+            (false, 0.0, 50.0),
+            (false, 50.0, 100.0),
+            (false, 100.0, 150.0),
+            (true, 100.0, 90.0),
+            (true, 50.0, 40.0),
+            (true, 0.0, -10.0),
+        ] {
+            let mut frags = vec![frag(x, 50.0, "Short", 0, rtl)];
+            assert!(run(&mut frags, &mut Vec::new(), line(x.into(), 50.0, 16.0), 150.0, rtl, true));
+            assert_eq!(frags[0].text, "Short", "rtl {rtl} x {x}");
+            assert_eq!((frags[0].frame.x, frags[1].frame.x), (x, ell_x), "rtl {rtl} x {x}");
+        }
+        // Only 5px left on the line: one character goes, and the rest stays where it was.
+        for (rtl, x, kept_x, ell_x) in [(false, 5.0, 5.0, 135.0), (true, 0.0, 10.0, 0.0)] {
+            let mut frags = vec![frag(x, 140.0, "0123456789abcd", 0, rtl)];
+            assert!(run(&mut frags, &mut Vec::new(), line(x.into(), 140.0, 16.0), 145.0, rtl, true));
+            assert_eq!(frags[0].text, "0123456789abc");
+            assert_eq!((frags[0].frame.x, frags[1].frame.x), (kept_x, ell_x), "rtl {rtl}");
+        }
+    }
+
+    #[test]
+    fn clamped_line_with_room_puts_the_ellipsis_after_the_closing_pill_edge() {
+        for (rtl, text_x, pill_x, ell_x) in [(false, 7.0, 0.0, 54.0), (true, 103.0, 96.0, 86.0)] {
+            let mut frags = vec![frag(text_x, 40.0, "Pill", 0, rtl)];
+            let mut boxes = vec![pill(pill_x, 54.0)];
+            assert!(run(&mut frags, &mut boxes, line(pill_x, 54.0, 16.0), 150.0, rtl, true));
+            assert_eq!(boxes, [pill(pill_x, 54.0)]);
+            assert_eq!(frags[1].frame.x, ell_x, "rtl {rtl}");
+        }
+    }
+
+    #[test]
+    fn nothing_after_the_first_item_that_does_not_fit_is_shown() {
+        // 0..200 text, then "x" pulled back over it to 50..60 and 20px of text at 60..80: both
+        // would fit before the cut at 90 if the pass went on after the wide text.
+        for (rtl, wide_x, x_x, tail_x) in [(false, 0.0, 50.0, 60.0), (true, -100.0, 40.0, 20.0)] {
+            let mut frags = vec![
+                frag(wide_x, 200.0, "0123456789abcdefghij", 0, rtl),
+                frag(x_x, 10.0, "x", 0, rtl),
+                frag(tail_x, 20.0, "yz", 0, rtl),
+            ];
+            assert!(run(&mut frags, &mut Vec::new(), line(wide_x.into(), 200.0, 16.0), 100.0, rtl, false));
+            let shown: Vec<&str> = frags.iter().map(|f| f.text.as_str()).collect();
+            assert_eq!(shown, ["012345678", "…"], "rtl {rtl}");
+        }
+        // The same with an atomic inline that does not fit before a pulled-back one that does.
+        let mut frags = vec![frag(0.0, 40.0, "Hey ", 0, false)];
+        let chip = |inline_box, x, width| BoxFragment { inline_box, ..pill(x, width) };
+        let mut boxes = vec![chip(0, 40.0, 130.0), chip(1, 60.0, 20.0)];
+        assert!(apply_inline_ellipsis(
+            &mut frags, &mut boxes, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
+            100.0, false, false, true, 10.0, 9, |_, s| s.chars().count() as f32 * 10.0,
+        ));
+        assert!(boxes.is_empty());
+        assert_eq!(frags[1].frame.x, 40.0);
+    }
+
+    #[test]
+    fn ltr_and_rtl_unified_pass_trims_text_keeps_pill_and_uses_block_run_and_line_baseline() {
         // LTR cut inside pill
         let mut frags = vec![frag(0.0, 100.0, "0123456789", 0, false)];
         let mut boxes = vec![BoxFragment {
@@ -395,7 +487,7 @@ mod tests {
             x: 0.0, y: 0.0, width: 108.0, height: 22.0,
         }];
         let ok = apply_inline_ellipsis(
-            &mut frags, &mut boxes, &[None], &[None], 0, 18.0, 13.0, 4.0,
+            &mut frags, &mut boxes, &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
             70.0, false, false, true, 10.0, 99, |_, s| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
@@ -405,8 +497,8 @@ mod tests {
         assert_eq!(frags[1].run, 99, "ellipsis must use block run index");
         assert_eq!(frags[1].baseline, 18.0, "ellipsis must use line baseline");
         assert_eq!(frags[1].frame.x, 60.0);
-        assert!(!boxes[0].last);
-        assert!(boxes[0].x + boxes[0].width <= 70.0 + 0.01);
+        // Chromium leaves the pill's box alone; the block's overflow clip cuts it.
+        assert_eq!((boxes[0].x, boxes[0].width, boxes[0].last), (0.0, 108.0, true));
 
         // RTL cut inside pill (exact mirror)
         let mut rfrags = vec![frag(-20.0, 100.0, "0123456789", 0, true)];
@@ -415,7 +507,7 @@ mod tests {
             x: -24.0, y: 0.0, width: 104.0, height: 22.0,
         }];
         let rok = apply_inline_ellipsis(
-            &mut rfrags, &mut rboxes, &[None], &[None], 0, 18.0, 13.0, 4.0,
+            &mut rfrags, &mut rboxes, &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
             80.0, true, false, true, 10.0, 99, |_, s| s.chars().count() as f32 * 10.0,
         );
         assert!(rok);
@@ -423,8 +515,7 @@ mod tests {
         assert_eq!(rfrags[0].frame.x, 10.0);
         assert!(rfrags[1].is_ellipsis);
         assert_eq!(rfrags[1].frame.x, 0.0);
-        assert!(!rboxes[0].last);
-        assert!(rboxes[0].x >= 0.0);
+        assert_eq!((rboxes[0].x, rboxes[0].width, rboxes[0].last), (-24.0, 104.0, true));
     }
 
     #[test]
@@ -436,7 +527,7 @@ mod tests {
             x: 30.0, y: 0.0, width: 72.0, height: 22.0,
         }];
         let ok = apply_inline_ellipsis(
-            &mut frags, &mut boxes, &[Some(0)], &[None, Some(0)], 0, 16.0, 14.0, 4.0,
+            &mut frags, &mut boxes, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
             70.0, false, false, true, 10.0, 2, |_, s| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
@@ -450,7 +541,7 @@ mod tests {
         let mut nfrags = vec![frag(0.0, 40.0, "WXYZ", 0, false)];
         let mut nboxes = Vec::new();
         let nok = apply_inline_ellipsis(
-            &mut nfrags, &mut nboxes, &[], &[None], 0, 16.0, 14.0, 4.0,
+            &mut nfrags, &mut nboxes, &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
             15.0, false, false, true, 10.0, 1, |_, s| s.chars().count() as f32 * 10.0,
         );
         assert!(nok);
@@ -466,7 +557,7 @@ mod tests {
             x: 0.0, y: 0.0, width: 50.0, height: 22.0,
         }];
         let aok = apply_inline_ellipsis(
-            &mut afrags, &mut aboxes, &[Some(0)], &[Some(0)], 0, 16.0, 14.0, 4.0,
+            &mut afrags, &mut aboxes, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
             20.0, false, false, true, 10.0, 1, |_, s| s.chars().count() as f32 * 10.0,
         );
         assert!(aok);

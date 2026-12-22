@@ -1,0 +1,144 @@
+//! The ellipsis through `Doc`: what the host is given for a clamped or overflowing paragraph.
+//! Every glyph is half its font size wide (`fixed_measure`), so 8px at 16px, the ellipsis too.
+use super::tests::{decoded_paint, fixed_measure};
+use super::*;
+use crate::paint_effects::display::BoxPaint;
+use bake_host::{MockHostConfig, NativeHostConfig};
+
+const CSS: &str = r#"
+.p { width: 100px; font-size: 16px; line-height: 20px; overflow: hidden; }
+.nowrap { white-space: nowrap; text-overflow: ellipsis; }
+.framed { box-sizing: border-box; width: 124px; padding: 0 10px; border: 2px solid #000000; }
+.clamp1 { -webkit-line-clamp: 1; }
+.clamp2 { -webkit-line-clamp: 2; white-space: pre-line; }
+.rtl { direction: rtl; }
+.center { text-align: center; }
+.right { text-align: right; }
+.left { text-align: left; }
+.pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
+.fixed { height: 20px; }
+.own { font-size: 24px; font-weight: 700; font-family: Span; }
+.size { font-size: 20px; }
+.weight { font-weight: 600; }
+.family { font-family: Block, Fallback; }
+"#;
+
+unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Doc<MockHostConfig>, *mut Node) {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    doc.styled_measure = Some(fixed_measure);
+    doc.load_stylesheet(CSS);
+    let p = doc.create_node(Tag::Text);
+    doc.set_class_list(p, classes);
+    doc.insert_node(doc.root, p, std::ptr::null_mut());
+    let span = doc.create_node(Tag::Text);
+    doc.set_class_list(span, span_class);
+    doc.set_text(span, text);
+    doc.insert_node(p, span, std::ptr::null_mut());
+    doc.commit(300., 200.);
+    (doc, p)
+}
+
+fn ellipsis_x(paint: &BoxPaint) -> f32 {
+    paint.inline_texts.iter().find(|t| t.is_ellipsis).expect("ellipsis").xywh[0]
+}
+
+#[test]
+fn text_overflow_pill_runs_under_the_ellipsis_to_the_padding_edge() {
+    unsafe {
+        // Content box 12..112, padding box 2..122. Chromium does not shorten the pill: it is
+        // painted up to where `overflow: hidden` clips, past the ellipsis and the content box.
+        for (rtl, text, x, end_side) in [
+            ("", "a long pill that keeps going past the edge", 12.0, 1),
+            ("rtl", "טקסט ארוך מאוד בתוך תג עגול שממשיך", 2.0, 3),
+        ] {
+            let (doc, p) = paragraph(&format!("p nowrap framed {rtl}"), "pill", text);
+            let paint = decoded_paint(&doc, p);
+            assert_eq!(paint.inline_boxes.len(), 1);
+            let pill = &paint.inline_boxes[0];
+            assert!((pill.xywh[0] - x).abs() <= 0.05, "{rtl} left {}", pill.xywh[0]);
+            assert!((pill.xywh[2] - 110.0).abs() <= 0.05, "{rtl} width {}", pill.xywh[2]);
+            assert_eq!(pill.border_widths[end_side], 0.0, "the end border is past the clip");
+            assert_eq!(pill.border_widths[4 - end_side], 1.0, "the start border stays");
+            // Ten glyphs after the 7px start edge, then the ellipsis.
+            let ell = if rtl.is_empty() { 12.0 + 87.0 } else { 112.0 - 87.0 - 8.0 };
+            assert!((ellipsis_x(&paint) - ell).abs() <= 0.05, "{rtl} ellipsis {}", ellipsis_x(&paint));
+        }
+    }
+}
+
+#[test]
+fn line_clamp_pill_ends_with_its_own_line_before_the_ellipsis() {
+    unsafe {
+        // The first line holds seven glyphs of the pill: 7 + 56 = 63px. The ellipsis follows it.
+        for (rtl, text, x, ell) in
+            [("", "one two three four", 0.0, 63.0), ("rtl", "אבג דהו זחטיכ למנס", 37.0, 29.0)]
+        {
+            let (doc, p) = paragraph(&format!("p clamp1 {rtl}"), "pill", text);
+            let paint = decoded_paint(&doc, p);
+            let pill = &paint.inline_boxes[0];
+            assert!((pill.xywh[0] - x).abs() <= 0.05, "{rtl} left {}", pill.xywh[0]);
+            assert!((pill.xywh[2] - 63.0).abs() <= 0.05, "{rtl} width {}", pill.xywh[2]);
+            assert!((ellipsis_x(&paint) - ell).abs() <= 0.05, "{rtl} ellipsis {}", ellipsis_x(&paint));
+        }
+    }
+}
+
+#[test]
+fn aligned_last_line_keeps_its_text_and_place_under_a_line_clamp() {
+    unsafe {
+        // "Short" is 40px in a 100px box. Chromium keeps all of it where `text-align` put it,
+        // and the ellipsis follows, outside the box for end-aligned text.
+        for (align, text, x, ell) in [
+            ("", "first\nShort\nthird", 0.0, 40.0),
+            ("center", "first\nShort\nthird", 30.0, 70.0),
+            ("right", "first\nShort\nthird", 60.0, 100.0),
+            ("rtl", "ראשון\nקצרים\nשלוש", 60.0, 52.0),
+            ("rtl center", "ראשון\nקצרים\nשלוש", 30.0, 22.0),
+            ("rtl left", "ראשון\nקצרים\nשלוש", 0.0, -8.0),
+        ] {
+            let (doc, p) = paragraph(&format!("p clamp2 {align}"), "", text);
+            let paint = decoded_paint(&doc, p);
+            let kept = paint.inline_texts.iter().find(|t| t.line == 1 && !t.is_ellipsis).expect("last line");
+            assert!((kept.xywh[2] - 40.0).abs() <= 0.05, "{align}: no character is lost");
+            assert!((kept.xywh[0] - x).abs() <= 0.05, "{align} text {}", kept.xywh[0]);
+            assert!((ellipsis_x(&paint) - ell).abs() <= 0.05, "{align} ellipsis {}", ellipsis_x(&paint));
+        }
+    }
+}
+
+#[test]
+fn ellipsis_run_follows_a_block_font_change_the_span_does_not_see() {
+    unsafe {
+        // With a fixed height too: that box is not laid out again for a font change alone.
+        for base in ["p clamp1", "p clamp1 fixed"] {
+            let (mut doc, p) = paragraph(base, "own", "several words that wrap past line one");
+            let ellipsis_run = |doc: &Doc<MockHostConfig>| {
+                let view = MockHostConfig::view_from_raw((*p).view);
+                let index = decoded_paint(doc, p).inline_texts.iter().find(|t| t.is_ellipsis).unwrap().run;
+                let run = &doc.host.views[&view].text_runs.as_ref().unwrap().runs[index];
+                (run.font_size, run.weight, run.font_family.clone())
+            };
+            assert_eq!(ellipsis_run(&doc), (16.0, 400, String::new()));
+            for (class, want) in [
+                ("size", (20.0, 400, "")),
+                ("weight", (16.0, 600, "")),
+                ("family", (16.0, 400, "Block, Fallback")),
+                ("", (16.0, 400, "")),
+            ] {
+                doc.set_class_list(p, &format!("{base} {class}"));
+                doc.commit(300., 200.);
+                assert_eq!(ellipsis_run(&doc), (want.0, want.1, want.2.to_owned()), "{base} {class}");
+            }
+        }
+    }
+}
+
+#[test]
+fn block_family_list_is_built_only_for_an_ellipsis() {
+    unsafe {
+        let (_doc, p) = paragraph("p family", "", "fits");
+        assert!((*p).paragraph.as_ref().unwrap().block_font_family.is_empty());
+        let (_doc, p) = paragraph("p family clamp1", "", "wraps past the first line");
+        assert_eq!((*p).paragraph.as_ref().unwrap().block_font_family, "Block, Fallback");
+    }
+}

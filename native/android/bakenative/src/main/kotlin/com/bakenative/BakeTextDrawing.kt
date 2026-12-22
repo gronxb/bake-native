@@ -147,7 +147,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     }
     if (hasInlinePaint) {
         val save = if (box.overflowClip) canvas.save() else -1
-        if (save >= 0) canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
+        if (save >= 0) box.clipToPaddingBox(canvas, w, h)
         drawInlineBoxes(canvas)
         val drewFragments = drawInlineFragments(canvas)
         if (save >= 0) canvas.restoreToCount(save)

@@ -8,6 +8,8 @@ use measurement::Measurement;
 
 mod boxes;
 mod ellipsis;
+#[cfg(test)]
+mod ellipsis_doc_tests;
 mod fragments;
 mod geometry;
 mod shaping;
@@ -206,6 +208,15 @@ unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     None
 }
 
+/// The node's font families as one CSS list.
+fn font_family_list(n: &Node) -> String {
+    match text_measure::node_font_families(n) {
+        [] => String::new(),
+        [single] => single.clone(),
+        many => many.join(", "),
+    }
+}
+
 unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
     let i = &n.computed.inherited;
     let mut s = inherited_css(n).map(BlockStyle::from).unwrap_or_default();
@@ -271,12 +282,7 @@ impl Builder {
     // font of the run that supplied it, even across empty spans.
     unsafe fn push(&mut self, node: *mut Node, raw: &str, ws: WhiteSpace) {
         let index = self.state.runs.len();
-        let families = text_measure::node_font_families(&*node);
-        let font_family = match families {
-            [] => String::new(),
-            [single] => single.clone(),
-            many => many.join(", "),
-        };
+        let font_family = font_family_list(&*node);
         self.state.runs.push(Run {
             node,
             text: String::new(),
@@ -571,12 +577,11 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             return (false, runs_changed);
         }
-        let [top, right, _bottom, left] = self.text_insets(ptr);
-        let width = (frame.w - left - right).max(0.);
+        let [top, _right, _bottom, left] = self.text_insets(ptr);
         let p = (*ptr).paragraph.as_mut().unwrap();
         let mut next_boxes = Vec::with_capacity(p.box_paint.len());
         let has_box_layout =
-            boxes::collect_inline_box_paint_into(p, ptr as *const Node, width, top, left, &mut next_boxes);
+            boxes::collect_inline_box_paint_into(p, ptr as *const Node, frame.w, top, left, &mut next_boxes);
         p.has_box_layout = has_box_layout;
         let paint_boxes_changed = p.box_paint != next_boxes;
         if paint_boxes_changed {
@@ -619,12 +624,6 @@ impl<H: NativeHostConfig> Doc<H> {
             font,
         );
         let p = (*ptr).paragraph.as_mut().unwrap();
-        let families = text_measure::node_font_families(&*ptr);
-        p.block_font_family = match families {
-            [] => String::new(),
-            [single] => single.clone(),
-            many => many.join(", "),
-        };
         if !p.positioned {
             p.position();
             // Relative positioning moves the fragment and its descendants
@@ -657,6 +656,10 @@ impl<H: NativeHostConfig> Doc<H> {
             p.has_ellipsis =
                 ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font);
         }
+        // Only the ellipsis run reads it: a paragraph without one pays nothing.
+        if p.has_ellipsis {
+            p.block_font_family = font_family_list(&*ptr);
+        }
         p.hits.clear();
         p.insets = [top, right, bottom, left];
         let mut bounds = vec![None; p.boxes.len()];
@@ -668,7 +671,7 @@ impl<H: NativeHostConfig> Doc<H> {
             .sort_by_key(|&idx| (p.layout.boxes[idx].inline_box, p.layout.boxes[idx].line));
         let mut next_boxes = std::mem::take(&mut p.box_paint);
         p.has_box_layout =
-            boxes::collect_inline_box_paint_into(p, ptr as *const Node, width, top, left, &mut next_boxes);
+            boxes::collect_inline_box_paint_into(p, ptr as *const Node, frame.w, top, left, &mut next_boxes);
         p.box_paint = next_boxes;
         for &idx in &p.ordered_boxes {
             let f = p.layout.boxes[idx];
