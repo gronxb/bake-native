@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { chromiumArgs, chromiumSnap } from './web.ts';
 import {
+  OS_HEADER_PLATFORMS,
   PIXEL_TOLERANCES,
   TEXT_AA,
   compareFlicker,
@@ -72,9 +73,18 @@ function dumpFontScale(platform: string, dump: { fontScale?: unknown }) {
   return fontScale;
 }
 
+export function webPlatformCSS(platform: string, platformUI?: string) {
+  if (!platformUI) return null;
+  // Hide web header/tab-bar stand-ins only where the OS draws the bar (iOS and Android).
+  // Desktop GPUI (macOS and Windows) draws <Header> itself in chrome.rs, so Chromium must keep
+  // the web header visible for pixel and structural comparison.
+  if (!OS_HEADER_PLATFORMS.has(String(platform).toLowerCase())) return null;
+  return WEB_PLATFORM_CSS[platformUI] ?? null;
+}
+
 export function referenceCSS(platform: string, dump: { fontScale?: unknown }, platformUI?: string) {
   const fontScale = dumpFontScale(platform, dump);
-  return [platformUI && WEB_PLATFORM_CSS[platformUI], REFERENCE_CSS[platform], rootFontCSS(fontScale)]
+  return [webPlatformCSS(platform, platformUI), REFERENCE_CSS[platform], rootFontCSS(fontScale)]
     .filter(Boolean)
     .join('\n');
 }
