@@ -99,6 +99,20 @@ class BakeImeMotionTest {
     }
 
     @Test
+    fun openingAndClosingTakeTheTimeOfAndroid11() {
+        val root = root()
+        for (visible in listOf(500, 800)) {
+            events.clear()
+            tell(visible)
+            pass(256)
+            assertFalse("not at the end after 256 ms: $events", events.any { it.first.startsWith("did") })
+            pass(100)
+            assertEquals(1, events.count { it.first.startsWith("did") })
+        }
+        root.destroy()
+    }
+
+    @Test
     fun noFrameCrossesHalfOfTheWay() {
         val root = root()
         for (visible in listOf(500, 800)) {

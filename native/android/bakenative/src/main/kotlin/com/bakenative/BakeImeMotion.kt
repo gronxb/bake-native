@@ -41,9 +41,10 @@ internal class ImeGlide {
 }
 
 /**
- * The keyboard's movement below API 30, where the system tells only the final height. It has the time and the
- * curve that InsetsController in Android 11 uses in both directions when a page follows the keyboard, and the same
- * phases as [com.bakenative.newer.ImeAnimation30].
+ * The keyboard's movement below API 30, where the system tells only the final height. It has the same phases as
+ * [com.bakenative.newer.ImeAnimation30], and for opening and closing the time and the curve that Android 11 uses when a
+ * page follows the keyboard: ANIMATION_DURATION_SYNC_IME_MS and SYNC_IME_INTERPOLATOR in InsetsController.java,
+ * lines 181 and 188 of android-11.0.0_r48. Lines 370 and 412 choose them before they look at the direction.
  * It does not follow the keyboard's own frames.
  * A change on the way cancels the running movement and starts from where that one is.
  */
