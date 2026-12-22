@@ -45,7 +45,7 @@ export function Overlay(props) @{
   <Modal visible={!!props.open} backdropColor={props.anchor ? 'transparent' : 'rgba(0, 0, 0, 0.4)'} onRequestClose={dismiss}>
     <View class="relative flex flex-1 flex-col" onLayout={measure}>
       <Pressable
-        class="absolute inset-0"
+        class="absolute inset-0 outline-none"
         accessibilityLabel="Dismiss"
         onPress={dismiss}
       />

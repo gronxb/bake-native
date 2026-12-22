@@ -334,6 +334,8 @@ export function Modal(props) {
     hostProps.ref = ref;
     hostProps.style.pointerEvents = options.passThrough ? 'none' : 'auto';
     hostProps.style.overscrollBehavior = 'contain';
+    hostProps.style.outline = 'none';
+    hostProps.style.border = 'none';
   } else {
     hostProps['data-bake-level'] = String(options.level);
     hostProps['data-bake-listen'] = onRequestClose ? 'true' : undefined;

@@ -1,8 +1,9 @@
 .page { display: flex; flex-direction: column; padding: 16px; }
 .img-demo { gap: 8px; }
+.demo-title { font-size: 1.5em; font-weight: 700; margin: 0.83em 0; }
 .bg-text { position: relative; overflow: hidden; background-color: #263238; }
 .caption { position: relative; padding: 8px; color: #fff; font-weight: 700; }
-.pattern { position: absolute; inset: 0; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
+.pattern { position: absolute; top: 0; left: 0; right: -8px; bottom: -8px; flex-direction: row; flex-wrap: wrap; align-content: flex-start; }
 .small-tile { width: 8px; height: 8px; flex-shrink: 0; }
 .spacer { height: 1600px; background-color: #eceff1; }
 .img-row { display: flex; flex-direction: row; gap: 6px; align-items: flex-start; flex-wrap: wrap; }

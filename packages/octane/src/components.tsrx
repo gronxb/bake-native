@@ -477,7 +477,9 @@ export function Modal(props) @{
     margin: 0,
     padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
-    ...(WEB ? { pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior:'contain' } : {}),
+    ...(WEB
+      ? { pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain', outline: 'none', border: 'none' }
+      : {}),
   };
   const cls = props.class ?? props.className;
   @if (visible) {
