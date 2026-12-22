@@ -8,6 +8,7 @@ import {
   createWebListViewportObserver,
   detectPrependDelta,
   encodeListFlags,
+  listPageTop,
   usesTimelineScrollport,
   validateListProps,
   virtualFirst,
@@ -612,7 +613,7 @@ export function BakeList(props) @{
       style={scrollInside ? scrollAreaStyle(style) : { position: 'relative', height: n * h + 'px' }}
       data-bake-virtual={h + ' ' + n + ' ' + poolSize + ' ' + overscan}
       onLayout={(e) => {
-        top.current = e.y + view.current.y;
+        top.current = listPageTop(e, view.current.y);
         update();
       }}
     >

@@ -457,6 +457,7 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             let f = doc.node_layout_frame(node);
             [f.x, f.y, f.w, f.h]
         }
+        3 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);

@@ -66,6 +66,7 @@ internal class BakeModalDialogContainer(
     private val hoistedEntries: ArrayList<HoistedOverlayRecord>,
     private val activePress: BakeActivePress? = null,
     private val singleViewFallback: (() -> View?)? = null,
+    private val onHoverEvent: ((ViewGroup, MotionEvent) -> Unit)? = null,
 ) : BakeView(context) {
     constructor(
         context: android.content.Context,
@@ -79,6 +80,12 @@ internal class BakeModalDialogContainer(
         activePress = activePress,
         singleViewFallback = hoistedViewProvider,
     )
+
+    override fun dispatchHoverEvent(ev: MotionEvent): Boolean {
+        val handled = super.dispatchHoverEvent(ev)
+        onHoverEvent?.invoke(this, ev)
+        return handled
+    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val press = activePress ?: return super.dispatchTouchEvent(ev)
@@ -420,6 +427,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             backdrop = newBackdrop,
             hoistedEntries = modalState.hoistedModals,
             activePress = activePress,
+            onHoverEvent = { modalView, ev -> host.routeHover(ev, modalView.width, modalView.height, modalView) },
         ).apply {
             clipChildren = false
             clipToPadding = false

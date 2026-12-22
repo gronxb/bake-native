@@ -177,9 +177,10 @@ class BakeUnitTest {
         assertEquals(expectedBrY, pts[5], 0.01f)
 
         // Touch coordinate mapping must include animationMatrix.
-        val (mappedX, mappedY) = mapViewTouchToRootPx(v, root, 0f, 0f)
-        assertEquals(expectedTlX, mappedX, 0.01f)
-        assertEquals(expectedTlY, mappedY, 0.01f)
+        val mapped = FloatArray(2)
+        assertTrue(mapViewPointToAncestorPxInto(v, root, 0f, 0f, mapped))
+        assertEquals(expectedTlX, mapped[0], 0.01f)
+        assertEquals(expectedTlY, mapped[1], 0.01f)
 
         // Resizing the view must recompute the animationMatrix around the new center pivot.
         host.setFrame(v, 0f, 0f, 200f, 300f)

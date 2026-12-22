@@ -9,6 +9,8 @@ Embed the same React or Octane screen you use on desktop and web in an existing 
 
 The host owns navigation, the app icon and the splash screen. Each `BakeNativeRootView` loads a bundle and has its own event handlers and modules.
 
+Viewport sizes (`100vw`, `100vh`, `useWindowDimensions()`) measure the embedded root. Pointer `clientX`/`clientY`, `getBoundingClientRect()`, `ref.measureInWindow()`, and `<Modal>` all use OS window coordinates.
+
 <Callout title="Sharing a project with a standalone app?">
   Keep [`app`](/docs/reference/config#app) in `bake.config.ts` for standalone builds. An embedded screen leaves the host's branding unchanged.
   Check the [feature ID](/docs/guides/binary-distribution#feature-identity) before exporting a package.

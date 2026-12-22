@@ -40,7 +40,6 @@ export function Bubbles() @{
 
   const page = useRect((r) => setRoom(r.width));
   const slider = useRect((r) => {
-    track.current.x = r.x;
     track.current.w = Math.max(1, r.width);
     setTrackW(r.width);
   });
@@ -78,6 +77,11 @@ export function Bubbles() @{
         class="slider"
         onLayout={slider.onLayout}
         onPointerDown={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          if (r.width > 0) {
+            track.current.x = r.left;
+            track.current.w = r.width;
+          }
           e.currentTarget.setPointerCapture(e.pointerId);
           track.current.drag = e.pointerId;
           setFromPointer(e);

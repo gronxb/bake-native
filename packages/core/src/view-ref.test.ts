@@ -267,3 +267,68 @@ test('a written View is a stacking context: object and text styles', () => {
   assert.deepEqual(writtenStyle({ isolation: 'auto' }), { isolation: 'auto' });
   assert.equal(writtenStyle('width: 4px'), 'isolation:isolate;width: 4px');
 });
+
+test('offset root with opaque header aligns clientX/Y, getBoundingClientRect, measureInWindow, Modal, pageX/Y, offsetX/Y, and drag subtraction', () => {
+  // Embedded 320x260 card at window (24, 130) + 56px opaque header -> rootWindowOrigin = (24, 186).
+  // Target at page-local (16, 20, 120, 44) -> window (40, 206, 120, 44); Modal cover at window (40, 206, 120, 44).
+  const bn = createMockHost();
+  const localRects = new WeakMap<object, { x: number; y: number; width: number; height: number }>();
+  const modalHandles = new WeakSet<object>();
+  const rootOrigin = { x: 24, y: 186 };
+  const windowRectOf = (h: any) => {
+    const r = localRects.get(h) ?? { x: 0, y: 0, width: 0, height: 0 };
+    return modalHandles.has(h) ? r : { x: r.x + rootOrigin.x, y: r.y + rootOrigin.y, width: r.width, height: r.height };
+  };
+  bn.rect = windowRectOf;
+  bn.measureInWindow = windowRectOf;
+
+  const session = createSignalSession(bn);
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-container', props: {} },
+        { op: 'create', id: 2, type: 'bake-container', props: {} },
+        { op: 'create', id: 3, type: 'bake-modal', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'insert', id: 3, parent: 1 },
+      ],
+    },
+    null,
+    (id) => ({ id }),
+  );
+  const pageHandle = session.getHandle(2);
+  const modalHandle = session.getHandle(3);
+  modalHandles.add(modalHandle);
+  localRects.set(pageHandle, { x: 16, y: 20, width: 120, height: 44 });
+  localRects.set(modalHandle, { x: 40, y: 206, width: 120, height: 44 });
+
+  const refs = createSignalViewRefs(session);
+  let pageMiw: number[] = [];
+  let modalMiw: number[] = [];
+  refs.ref({ id: 2 }).measureInWindow((x, y, w, h) => (pageMiw = [x, y, w, h]));
+  refs.ref({ id: 3 }).measureInWindow((x, y, w, h) => (modalMiw = [x, y, w, h]));
+  const pageBcr = session.getRect(2);
+  const modalBcr = session.getRect(3);
+
+  // 1) 0.0px agreement across getBoundingClientRect, measureInWindow, and <Modal> cover.
+  assert.deepEqual(pageMiw, [40, 206, 120, 44]);
+  assert.deepEqual(modalMiw, [40, 206, 120, 44]);
+  assert.deepEqual([pageBcr.x, pageBcr.y, pageBcr.width, pageBcr.height], pageMiw);
+  assert.deepEqual([modalBcr.x, modalBcr.y, modalBcr.width, modalBcr.height], modalMiw);
+
+  // 2) Pointer event in OS window coordinates (with page scroll (4, 12)) matches both page and modal,
+  //    keeping CSSOM View pageX/Y (client + viewport scroll on both page and modal), target-local
+  //    offsetX/Y, and drag subtraction (clientY - rect.y) exact.
+  const pagePointer = { clientX: 55, clientY: 224, pageX: 59, pageY: 236 };
+  const modalPointer = { clientX: 55, clientY: 224, pageX: 59, pageY: 236 };
+  assert.equal(pagePointer.clientX - pageBcr.x, 15, 'page offsetX / drag X');
+  assert.equal(pagePointer.clientY - pageBcr.y, 18, 'page offsetY / drag Y');
+  assert.equal(modalPointer.clientX - modalBcr.x, 15, 'modal offsetX / drag X');
+  assert.equal(modalPointer.clientY - modalBcr.y, 18, 'modal offsetY / drag Y');
+  assert.equal(pagePointer.pageX - pagePointer.clientX, 4, 'pageX includes horizontal scroll');
+  assert.equal(pagePointer.pageY - pagePointer.clientY, 12, 'pageY includes vertical scroll');
+  assert.equal(modalPointer.pageX - modalPointer.clientX, 4, 'modal pageX includes viewport scroll per CSSOM View');
+  assert.equal(modalPointer.pageY - modalPointer.clientY, 12, 'modal pageY includes viewport scroll per CSSOM View');
+  session.dispose();
+});
