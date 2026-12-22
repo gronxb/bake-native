@@ -88,5 +88,69 @@ final class CoalescedPointerTests: XCTestCase {
     XCTAssertEqual(types, ["pointerdown", "pointermove", "pointermove", "pointermove", "pointermove", "pointerup"])
     XCTAssertEqual(times, [0, 10, 20, 30, 40, 50])
   }
+
+  private final class WindowPointTouch: UITouch {
+    let hit: UIView
+    let windowPoint: CGPoint
+    let ts: TimeInterval
+    init(_ hit: UIView, windowPoint: CGPoint, ts: TimeInterval = 1.0) {
+      self.hit = hit
+      self.windowPoint = windowPoint
+      self.ts = ts
+    }
+    override var view: UIView? { hit }
+    override var type: UITouch.TouchType { .direct }
+    override var timestamp: TimeInterval { ts }
+    override func location(in view: UIView?) -> CGPoint {
+      guard let target = view, let win = hit.window else { return windowPoint }
+      return target.convert(windowPoint, from: win)
+    }
+  }
+
+  private final class SimpleEvent: UIEvent {
+    let ts: TimeInterval
+    init(_ ts: TimeInterval) { self.ts = ts }
+    override var timestamp: TimeInterval { ts }
+    override func coalescedTouches(for touch: UITouch) -> [UITouch]? { [touch] }
+  }
+
+  func testPointerRecognizerReportsWindowCoordinatesOnOffsetRootAndModal() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    // Offset smaller-than-window root below an opaque header (window origin (24, 186)).
+    let root = BakeNativeRootView(frame: CGRect(x: 24, y: 186, width: 320, height: 260))
+    window.addSubview(root)
+    let pageTarget = UIView(frame: CGRect(x: 16, y: 20, width: 120, height: 44))
+    root.addSubview(pageTarget)
+
+    // Hoisted modal cover sitting directly in UIWindow at the exact same window rect (40, 206).
+    let modalHost = UIView(frame: window.bounds)
+    window.addSubview(modalHost)
+    let modalTarget = UIView(frame: CGRect(x: 40, y: 206, width: 120, height: 44))
+    modalHost.addSubview(modalTarget)
+
+    var pagePayloads: [[String: Any]] = []
+    var modalPayloads: [[String: Any]] = []
+    let pageRec = BakePointerRecognizer { _, p in pagePayloads.append(p) }
+    let modalRec = BakePointerRecognizer { _, p in modalPayloads.append(p) }
+    pageTarget.addGestureRecognizer(pageRec)
+    modalTarget.addGestureRecognizer(modalRec)
+
+    let ptInWindow = CGPoint(x: 55, y: 224)
+    let pageTouch = WindowPointTouch(pageTarget, windowPoint: ptInWindow)
+    pageRec.touchesBegan([pageTouch], with: SimpleEvent(1.0))
+    let modalTouch = WindowPointTouch(modalTarget, windowPoint: ptInWindow)
+    modalRec.touchesBegan([modalTouch], with: SimpleEvent(1.0))
+
+    let pageDown = try XCTUnwrap(pagePayloads.first)
+    let modalDown = try XCTUnwrap(modalPayloads.first)
+    XCTAssertEqual(try XCTUnwrap(pageDown["clientX"] as? Double), 55.0, accuracy: 0.001)
+    XCTAssertEqual(try XCTUnwrap(pageDown["clientY"] as? Double), 224.0, accuracy: 0.001)
+    XCTAssertEqual(try XCTUnwrap(modalDown["clientX"] as? Double), 55.0, accuracy: 0.001)
+    XCTAssertEqual(try XCTUnwrap(modalDown["clientY"] as? Double), 224.0, accuracy: 0.001)
+    // Drag subtraction against target's window rect (40, 206) equals local offset (15, 18) on both.
+    let pageRectInWin = pageTarget.convert(pageTarget.bounds, to: window)
+    XCTAssertEqual((pageDown["clientX"] as! Double) - Double(pageRectInWin.minX), 15.0, accuracy: 0.001)
+    XCTAssertEqual((pageDown["clientY"] as! Double) - Double(pageRectInWin.minY), 18.0, accuracy: 0.001)
+  }
 }
 #endif

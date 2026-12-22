@@ -785,4 +785,63 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(nodes[2]["onScreen"] as? Bool, false)
     XCTAssertEqual((nodes[2]["rect"] as? [Double]), [0, 0, 0, 0])
   }
+
+  func testWindowCoordinateAlignmentOnOffsetRootWithOpaqueHeaderAndModal() {
+    // Embedded Brownfield card (320x260) at window (24, 130) below an opaque 56pt header
+    // -> page viewport origin in UIWindow = (24, 186). Target at (16, 20) inside page -> window (40, 206).
+    let targetWindowOrigin = CGPoint(x: 40, y: 206)
+    let touchInWindow = CGPoint(x: targetWindowOrigin.x + 15, y: targetWindowOrigin.y + 18)
+    let scroll = CGPoint(x: 4, y: 12)
+
+    // 1. Page touch/hover attached to UIWindow: clientX/Y == UIWindow coords; pageX/Y adds scroll.
+    let pageCoords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: touchInWindow,
+      hasWindow: true,
+      pageViewportOrigin: CGPoint(x: 0, y: 56),
+      scrollOffset: scroll,
+      inModal: false
+    )
+    XCTAssertEqual(pageCoords.client.x, 55, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.client.y, 224, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.page.x, 59, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.page.y, 236, accuracy: 0.001)
+
+    // 2. Hoisted <Modal> touch at the same window point: identical clientX/Y, zero page scroll added.
+    let modalCoords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: touchInWindow,
+      hasWindow: true,
+      pageViewportOrigin: .zero,
+      scrollOffset: scroll,
+      inModal: true
+    )
+    XCTAssertEqual(modalCoords.client.x, pageCoords.client.x, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.y, pageCoords.client.y, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.page.x, modalCoords.client.x, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.page.y, modalCoords.client.y, accuracy: 0.001)
+
+    // 3. Drag subtraction (clientX - rect.x, clientY - rect.y) yields exact local offset (15, 18).
+    XCTAssertEqual(pageCoords.client.x - targetWindowOrigin.x, 15, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.client.y - targetWindowOrigin.y, 18, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.x - targetWindowOrigin.x, 15, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.y - targetWindowOrigin.y, 18, accuracy: 0.001)
+
+    // 4. Top-band scrim tap emits OS window coordinates (live gesture location or rootWindowOrigin fallback).
+    let liveTap = BakeRootLayoutLogic.resolveTopBandScrimTapCoords(
+      gestureLocationInWindow: CGPoint(x: 120, y: 40),
+      rootWindowOrigin: CGPoint(x: 24, y: 186),
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(liveTap.client.x, 120, accuracy: 0.001)
+    XCTAssertEqual(liveTap.client.y, 40, accuracy: 0.001)
+    XCTAssertEqual(liveTap.page.x, 124, accuracy: 0.001)
+    XCTAssertEqual(liveTap.page.y, 52, accuracy: 0.001)
+
+    let fallbackTap = BakeRootLayoutLogic.resolveTopBandScrimTapCoords(
+      gestureLocationInWindow: nil,
+      rootWindowOrigin: CGPoint(x: 24, y: 186),
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(fallbackTap.client.x, 24, accuracy: 0.001)
+    XCTAssertEqual(fallbackTap.client.y, 186, accuracy: 0.001)
+  }
 }

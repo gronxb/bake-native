@@ -211,6 +211,7 @@ impl DocCore {
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
     /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
     /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    /// Shared by both `getBoundingClientRect()` (`__bn.rect`) and `ref.measureInWindow()`.
     pub unsafe fn measure_in_window(
         &self,
         node: *const Node,
@@ -224,12 +225,24 @@ impl DocCore {
         {
             return Frame::default();
         }
-        let mut rect = self.node_rect(node);
-        if !self.is_in_modal_overlay(node) {
-            rect.x += root_origin_x;
-            rect.y += root_origin_y;
-        }
-        rect
+        crate::events::bounding_client_rect_in_window(
+            node,
+            self.is_in_modal_overlay(node),
+            root_origin_x,
+            root_origin_y,
+        )
+    }
+
+    /// Bounding box of `node` in OS window coordinates (`getBoundingClientRect()`). Identical to
+    /// [`Self::measure_in_window`] so `getBoundingClientRect()`, `measureInWindow()`, pointer
+    /// `clientX`/`clientY`, and `<Modal>` share one coordinate space across page and modal.
+    pub unsafe fn bounding_client_rect(
+        &self,
+        node: *const Node,
+        root_origin_x: f32,
+        root_origin_y: f32,
+    ) -> Frame {
+        self.measure_in_window(node, root_origin_x, root_origin_y)
     }
 
     /// Last committed border box relative to the immediate parent, before paint transforms.

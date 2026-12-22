@@ -22,6 +22,7 @@ export function App() @{
   const [level, setLevel] = useState(0);
   const [edgeMoves, setEdgeMoves] = useState(0);
   const [pops, setPops] = useState(0);
+  const levelRef = useRef(null);
   const box = useRef({ x: 0, width: 0 });
   const drag = useRef(-1);
   const at = (e) => {
@@ -66,12 +67,13 @@ export function App() @{
     <View accessibilityRole="contentinfo" class="footer" testID="footer">
       Fixed footer
       <Pressable accessibilityRole="none" tabIndex={-1}
+        ref={levelRef}
         class="level"
         testID="level"
-        onLayout={(e) => {
-          box.current = e.nativeEvent.layout;
-        }}
         onPointerDown={(e) => {
+          levelRef.current?.measureInWindow((x, _y, width) => {
+            box.current = { x, width };
+          });
           drag.current = e.pointerId;
           e.currentTarget.setPointerCapture?.(e.pointerId);
           at(e);

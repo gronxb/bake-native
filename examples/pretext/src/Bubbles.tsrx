@@ -16,6 +16,7 @@ export function Bubbles() @{
   const [mismatch, setMismatch] = useState(0);
   const [trackW, setTrackW] = useState(0);
   const [error, setError] = useState('');
+  const sliderRef = useRef(null);
   const track = useRef({ x: 0, w: 1, drag: null });
   const seen = useRef(new Map());
 
@@ -40,7 +41,6 @@ export function Bubbles() @{
 
   const page = useRect((r) => setRoom(r.width));
   const slider = useRect((r) => {
-    track.current.x = r.x;
     track.current.w = Math.max(1, r.width);
     setTrackW(r.width);
   });
@@ -75,9 +75,16 @@ export function Bubbles() @{
         <Text class="value">{chatWidth + ' px'}</Text>
       </View>
       <View
+        ref={sliderRef}
         class="slider"
         onLayout={slider.onLayout}
         onPointerDown={(e) => {
+          sliderRef.current?.measureInWindow((x, _y, width) => {
+            if (width > 0) {
+              track.current.x = x;
+              track.current.w = width;
+            }
+          });
           e.currentTarget.setPointerCapture(e.pointerId);
           track.current.drag = e.pointerId;
           setFromPointer(e);

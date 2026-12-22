@@ -87,6 +87,7 @@ export function TabList(p) @{
 export function SliderTrack(p) @{
   @if (WEB) {
     <div
+      ref={p.trackRef}
       class={p.class}
       style={p.style}
       role={p.role}
@@ -98,12 +99,12 @@ export function SliderTrack(p) @{
       tabindex={p.tabindex}
       data-testid={p['data-testid']}
       onKeyDown={p.onKeyDown}
-      onLayout={p.onLayout}
       onPointerDown={p.onPointerDown}
       onPointerMove={p.onPointerMove}
     >{p.children}</div>
   } @else {
     <bake-container
+      ref={p.trackRef}
       class={p.class}
       style={p.style}
       role={p.role}
@@ -115,7 +116,6 @@ export function SliderTrack(p) @{
       tabindex={p.tabindex}
       data-testid={p['data-testid']}
       onKeyDown={p.onKeyDown}
-      onLayout={p.onLayout}
       onPointerDown={p.onPointerDown}
       onPointerMove={p.onPointerMove}
     >{p.children}</bake-container>

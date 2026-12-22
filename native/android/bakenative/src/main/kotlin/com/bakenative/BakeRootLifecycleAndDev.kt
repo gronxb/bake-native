@@ -243,7 +243,8 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
     }
     if (Build.VERSION.SDK_INT >= 30) {
         setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
-    } else if (devState.globalLayoutListener == null) {
+    }
+    host.refreshCachedRootWindowOrigin() else if (devState.globalLayoutListener == null) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val overlap = computeImeOverlapPx()
             emitKeyboardEvent(

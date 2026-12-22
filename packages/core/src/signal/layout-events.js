@@ -24,20 +24,28 @@ export function readParentLayoutBox(bn, rec, painted) {
 }
 
 export function flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed }) {
-  if (layoutListeners.size === 0 || !root || typeof bn.rect !== 'function') return;
+  if (layoutListeners.size === 0 || !root) return;
+  const hasRect = typeof bn.rect === 'function';
+  const hasLayoutFrame = typeof bn.layoutFrame === 'function';
+  if (!hasRect && !hasLayoutFrame) return;
   for (const rec of [...layoutListeners]) {
     if (rec.destroyed || !rec.handle) continue;
     const set = rec.listeners?.get('layout');
     const parentSet = rec.listeners?.get('parentlayout');
-    const r = bn.rect(rec.handle);
-    if (!r) continue;
-    const painted = {
-      x: Number(r.x) || 0,
-      y: Number(r.y) || 0,
-      width: Number(r.width) || 0,
-      height: Number(r.height) || 0,
-    };
-    if (set && (painted.width > 0 || painted.height > 0) && !sameLayoutBox(rec.lastLayout, painted)) {
+    if (!set && !parentSet) continue;
+    let painted = null;
+    if (set || !hasLayoutFrame) {
+      if (!hasRect) continue;
+      const r = bn.rect(rec.handle);
+      if (!r) continue;
+      painted = {
+        x: Number(r.x) || 0,
+        y: Number(r.y) || 0,
+        width: Number(r.width) || 0,
+        height: Number(r.height) || 0,
+      };
+    }
+    if (set && painted && (painted.width > 0 || painted.height > 0) && !sameLayoutBox(rec.lastLayout, painted)) {
       let allDelivered = true;
       const ev = { ...painted, nativeEvent: { layout: painted } };
       for (const lid of [...set]) {

@@ -617,10 +617,12 @@ export function App() @{
 
 function DeployRow(props) @{
   const d = props.deploy;
+  const triggerRef = useRef(null);
   const anchor = useRef(null);
-  const measure = (e) => {
-    const rect = e.currentTarget?.getBoundingClientRect?.();
-    if (rect) anchor.current = rect;
+  const measure = () => {
+    triggerRef.current?.measureInWindow((x, y, width, height) => {
+      if (width > 0 || height > 0) anchor.current = { x, y, width, height };
+    });
   };
   <View class="row">
     <View class="avatar">{d.author.slice(0, 1)}</View>
@@ -629,8 +631,8 @@ function DeployRow(props) @{
       <View class="row-sub">{d.author + ' · ' + d.when}</View>
     </View>
     <View class={d.status === 'rolled back' ? 'pill pill-bad' : d.status === 'live' ? 'pill' : 'pill pill-busy'}>{d.status}</View>
-    <Pressable class="icon-button" onLayout={(e) => { anchor.current = e.nativeEvent.layout; }}
-      onPointerDown={measure} onFocus={measure} onPress={props.onMenu} accessibilityRole="button" accessibilityLabel={'Actions for ' + d.service + ' deploy'} aria-haspopup="menu" accessibilityState={{ expanded: props.expanded === "true" }}>
+    <Pressable ref={triggerRef} class="icon-button"
+      onPointerDown={measure} onFocus={measure} onPress={() => { measure(); props.onMenu?.(); }} accessibilityRole="button" accessibilityLabel={'Actions for ' + d.service + ' deploy'} aria-haspopup="menu" accessibilityState={{ expanded: props.expanded === "true" }}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="5" cy="12" r="1.75" />
           <circle cx="12" cy="12" r="1.75" />
@@ -690,23 +692,21 @@ function IncidentItem(props) @{
 }
 
 // The canary share: the `range` primitive's value and ARIA on a pointer-driven track. The track's
-// box comes from onLayout on native and getBoundingClientRect on the web; Arrow keys step it.
+// window box comes from ref.measureInWindow on press (matching event.clientX); Arrow keys step it.
 function RangeSlider(props) @{
   const st = (props.instance as any).get();
   const pct = ((st.value - st.min) / (st.max - st.min)) * 100;
+  const trackRef = useRef(null);
   const box = useRef({ x: 0, width: 0 });
   // The pointer that pressed the track, until it lifts or is canceled: moves are followed by
   // pointer id, not by `buttons`.
   const drag = useRef(-1);
   const at = (e) => {
-    if (WEB) {
-      const r = e.currentTarget.getBoundingClientRect();
-      box.current = { x: r.left + window.scrollX, width: r.width };
-    }
     const { x, width } = box.current;
-    if (width > 0) (props.instance as any).api.set(st.min + ((e.pageX - x) / width) * (st.max - st.min));
+    if (width > 0) (props.instance as any).api.set(st.min + ((e.clientX - x) / width) * (st.max - st.min));
   };
   <View
+    ref={trackRef}
     class="slider"
     accessibilityRole="slider"
     aria-labelledby={props.labelledby}
@@ -714,10 +714,10 @@ function RangeSlider(props) @{
     aria-valuemax={Number(props.aria['aria-valuemax'])}
     aria-valuenow={Number(props.aria['aria-valuenow'])}
     aria-valuetext={props.aria['aria-valuetext']}
-    onLayout={({ nativeEvent: { layout: e } }) => {
-      box.current = { x: e.x, width: e.width };
-    }}
     onPointerDown={(e) => {
+      trackRef.current?.measureInWindow((x, _y, width) => {
+        box.current = { x, width };
+      });
       drag.current = e.pointerId;
       e.currentTarget.setPointerCapture?.(e.pointerId);
       at(e);

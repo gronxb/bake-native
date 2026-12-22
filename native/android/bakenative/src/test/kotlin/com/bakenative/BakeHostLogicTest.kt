@@ -275,4 +275,64 @@ class BakeHostLogicTest {
         assertEquals(0f, detached[0], 0.001f)
         assertEquals(0f, detached[1], 0.001f)
     }
+
+    @Test
+    fun offsetRootWithOpaqueHeaderAlignsTouchHoverWheelModalAndDragSubtraction() {
+        val density = 2.5f
+        // Offset smaller-than-window root card at window (24dp, 130dp) with an opaque 56dp header
+        // inside BakeNativeRootView -> pageScrollView sits at (0, 56dp=140px) inside container and
+        // at window (24dp=60px, 186dp=465px) relative to Activity decorView at (0, 0).
+        val origin = FloatArray(2)
+        val stableDecor = WindowOriginCandidate(true, true, 975, 2110, 0, 0)
+        resolveRootWindowOriginDpInto(
+            pageAttached = true,
+            pageScreenX = 60,
+            pageScreenY = 465,
+            activityDecor = stableDecor,
+            fallbackRoot = null,
+            density = density,
+            out = origin,
+        )
+        assertEquals(24f, origin[0], 0.001f)
+        assertEquals(186f, origin[1], 0.001f)
+
+        // Target sits at (16dp, 20dp) inside pageScrollView -> OS window rect origin = (40dp, 206dp).
+        // Pointer lands at local offset (+15dp, +18dp) inside target -> page-local (31dp=77.5px, 38dp=95px).
+        val touchOut = FloatArray(2)
+        computePagePointerClientDpInto(77.5f, 95f, origin[0], origin[1], density, touchOut)
+        assertEquals(55f, touchOut[0], 0.001f)
+        assertEquals(224f, touchOut[1], 0.001f)
+
+        // Hover arrives in BakeNativeRootView coords (shifted by opaque header pageTopPx = 140px).
+        val hoverOut = FloatArray(2)
+        computeContainerPointerClientDpInto(77.5f, 95f + 140f, 0, 140, origin[0], origin[1], density, hoverOut)
+        assertEquals(touchOut[0], hoverOut[0], 0.001f)
+        assertEquals(touchOut[1], hoverOut[1], 0.001f)
+
+        // Hoisted <Modal> Dialog at full OS window (0, 0): pointer at window (55dp=137.5px, 224dp=560px).
+        val modalOut = FloatArray(2)
+        computeModalPointerClientDpInto(137.5f, 560f, density, modalOut)
+        assertEquals(touchOut[0], modalOut[0], 0.001f)
+        assertEquals(touchOut[1], modalOut[1], 0.001f)
+
+        // Page payload adds page scroll (4dp=10px, 12dp=30px) to pageX/pageY; modal does not.
+        val pagePayload = buildPointerEventPayload(1, touchOut[0], touchOut[1], 10, 30, density, 1, "touch", 10L)
+        assertEquals(55.0, pagePayload["clientX"] as Double, 0.001)
+        assertEquals(224.0, pagePayload["clientY"] as Double, 0.001)
+        assertEquals(59.0, pagePayload["pageX"] as Double, 0.001)
+        assertEquals(236.0, pagePayload["pageY"] as Double, 0.001)
+
+        val modalPayload = buildPointerEventPayload(1, modalOut[0], modalOut[1], 0, 0, density, 1, "touch", 10L)
+        assertEquals(55.0, modalPayload["clientX"] as Double, 0.001)
+        assertEquals(224.0, modalPayload["clientY"] as Double, 0.001)
+        assertEquals(55.0, modalPayload["pageX"] as Double, 0.001)
+        assertEquals(224.0, modalPayload["pageY"] as Double, 0.001)
+
+        // Drag subtraction (clientY - rect.top) stays exact (18dp) even if a toolbar collapses mid-drag
+        // (originY moves 186dp -> 130dp while finger stays at window 224dp -> localInPageY grows +56dp).
+        val collapsedOut = FloatArray(2)
+        computePagePointerClientDpInto(77.5f, 95f + 56f * density, 24f, 130f, density, collapsedOut)
+        assertEquals(224f, collapsedOut[1], 0.001f)
+        assertEquals(18f, collapsedOut[1] - 206f, 0.001f)
+    }
 }

@@ -356,6 +356,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }
+    host.refreshCachedRootWindowOrigin()
 }
 
 internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
@@ -364,6 +365,7 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }
+    host.refreshCachedRootWindowOrigin()
 }
 
 internal fun BakeNativeRootView.chromeInsetsPxImpl(): IntArray = intArrayOf(

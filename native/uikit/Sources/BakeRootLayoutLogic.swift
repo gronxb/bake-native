@@ -270,6 +270,42 @@ enum BakeRootLayoutLogic {
       && frameInVC.minY <= vcSafeAreaTop + 0.5
   }
 
+  /// Resolves OS window `clientX/Y` and `pageX/Y` from a UIKit pointer location.
+  /// When attached to a `UIWindow`, `pointInCoordView` is already in `UIWindow` coordinates on
+  /// both the page and inside a hoisted `<Modal>` (matching `measureInWindow` and
+  /// `getBoundingClientRect`); when detached (unit tests without a window), falls back to
+  /// subtracting `pageViewportOrigin`. Page scroll is added only on the page (`!inModal`).
+  static func resolvePointerCoords(
+    pointInCoordView: CGPoint,
+    hasWindow: Bool,
+    pageViewportOrigin: CGPoint,
+    scrollOffset: CGPoint,
+    inModal: Bool
+  ) -> (client: CGPoint, page: CGPoint) {
+    let origin = hasWindow ? CGPoint.zero : pageViewportOrigin
+    let client = CGPoint(x: pointInCoordView.x - origin.x, y: pointInCoordView.y - origin.y)
+    let scroll = inModal ? CGPoint.zero : scrollOffset
+    let page = CGPoint(x: client.x + scroll.x, y: client.y + scroll.y)
+    return (client, page)
+  }
+
+  /// Resolves OS window `clientX/Y` and `pageX/Y` for a tap on the hoisted top-band scrim backdrop
+  /// (falling back to `rootWindowOrigin` when invoked synthetically without a valid gesture point).
+  static func resolveTopBandScrimTapCoords(
+    gestureLocationInWindow: CGPoint?,
+    rootWindowOrigin: CGPoint,
+    scrollOffset: CGPoint
+  ) -> (client: CGPoint, page: CGPoint) {
+    let client: CGPoint
+    if let loc = gestureLocationInWindow, loc.x.isFinite, loc.y.isFinite {
+      client = loc
+    } else {
+      client = rootWindowOrigin
+    }
+    let page = CGPoint(x: client.x + scrollOffset.x, y: client.y + scrollOffset.y)
+    return (client, page)
+  }
+
   /// Post-commit actions for `BakeNativeRootView` after a native document commit completes.
   /// Motion link sync must still run when `hostCalls == 0 && layoutMs == 0` if motion is active
   /// (e.g., an inline-only `opacity`/`transform` transition that holds Frame 0 at the previous

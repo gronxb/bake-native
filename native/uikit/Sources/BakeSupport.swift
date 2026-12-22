@@ -373,20 +373,25 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     if type == "pointerup" || type == "pointercancel" {
       BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch, cancelled: type == "pointercancel")
     }
-    let coordView: UIView? = root ?? view?.window ?? view
+    let win = view?.window
+    let coordView: UIView? = win ?? root ?? view
     let pt = touch.location(in: coordView)
     let vpOrigin = root?.pageViewportOrigin ?? .zero
     let scrollOffset = root?.pageScrollOffset ?? .zero
-    let cx = Double(pt.x - vpOrigin.x)
-    let cy = Double(pt.y - vpOrigin.y)
-    let px = cx + Double(scrollOffset.x)
-    let py = cy + Double(scrollOffset.y)
+    let coords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: pt,
+      hasWindow: win != nil,
+      pageViewportOrigin: vpOrigin,
+      scrollOffset: scrollOffset,
+      inModal: root == nil
+    )
+    let originOffset = win != nil ? CGPoint.zero : vpOrigin
     var payload: [String: Any] = [
       "pointerId": pointerId,
-      "clientX": cx,
-      "clientY": cy,
-      "pageX": px,
-      "pageY": py,
+      "clientX": Double(coords.client.x),
+      "clientY": Double(coords.client.y),
+      "pageX": Double(coords.page.x),
+      "pageY": Double(coords.page.y),
       "buttons": buttons,
       "pointerType": Self.pointerType(of: touch),
       "timeStamp": tsMs,
@@ -398,8 +403,8 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
         let values = bytes.bindMemory(to: Double.self)
         for (i, sample) in history.enumerated() {
           let point = sample.location(in: coordView)
-          values[3 * i] = Double(point.x - vpOrigin.x)
-          values[3 * i + 1] = Double(point.y - vpOrigin.y)
+          values[3 * i] = Double(point.x - originOffset.x)
+          values[3 * i + 1] = Double(point.y - originOffset.y)
           values[3 * i + 2] = sample.timestamp * 1000
         }
       }

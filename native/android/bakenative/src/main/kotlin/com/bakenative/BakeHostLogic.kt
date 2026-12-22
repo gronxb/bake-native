@@ -193,9 +193,9 @@ internal fun buildWheelEventPayload(
     scrollYPx: Int,
     density: Float,
     eventTimeMs: Long,
+    clientXDp: Float = xPx / density,
+    clientYDp: Float = yPx / density,
 ): LinkedHashMap<String, Any?> {
-    val cx = xPx / density
-    val cy = yPx / density
     val dx = axisHScroll * scrollFactorX / density
     val dy = -axisVScroll * scrollFactorY / density
     return linkedMapOf(
@@ -203,10 +203,10 @@ internal fun buildWheelEventPayload(
         "deltaY" to (dy + 0f).toDouble(),
         "deltaZ" to 0.0,
         "deltaMode" to 0.0,
-        "clientX" to cx.toDouble(),
-        "clientY" to cy.toDouble(),
-        "pageX" to (cx + scrollXPx / density).toDouble(),
-        "pageY" to (cy + scrollYPx / density).toDouble(),
+        "clientX" to clientXDp.toDouble(),
+        "clientY" to clientYDp.toDouble(),
+        "pageX" to (clientXDp + scrollXPx / density).toDouble(),
+        "pageY" to (clientYDp + scrollYPx / density).toDouble(),
         "buttons" to 0.0,
         "cancelable" to true,
         "timeStamp" to eventTimeMs.toDouble(),
@@ -282,6 +282,35 @@ internal fun computeRootWindowOriginDp(
     )
 }
 
+internal fun resolveRootWindowOriginDpInto(
+    pageAttached: Boolean,
+    pageScreenX: Int,
+    pageScreenY: Int,
+    activityDecor: WindowOriginCandidate?,
+    fallbackRoot: WindowOriginCandidate?,
+    density: Float,
+    out: FloatArray,
+) {
+    if (!pageAttached || density <= 0f || !density.isFinite()) {
+        out[0] = 0f
+        out[1] = 0f
+        return
+    }
+    val ref = when {
+        activityDecor?.isReady == true -> activityDecor
+        fallbackRoot?.isReady == true -> fallbackRoot
+        activityDecor?.attached == true -> activityDecor
+        fallbackRoot?.attached == true -> fallbackRoot
+        else -> {
+            out[0] = 0f
+            out[1] = 0f
+            return
+        }
+    }
+    out[0] = (pageScreenX - ref.screenX).toFloat() / density
+    out[1] = (pageScreenY - ref.screenY).toFloat() / density
+}
+
 internal fun resolveRootWindowOriginDp(
     pageAttached: Boolean,
     pageScreenX: Int,
@@ -290,13 +319,79 @@ internal fun resolveRootWindowOriginDp(
     fallbackRoot: WindowOriginCandidate?,
     density: Float,
 ): FloatArray {
-    if (!pageAttached) return floatArrayOf(0f, 0f)
-    val ref = when {
-        activityDecor?.isReady == true -> activityDecor
-        fallbackRoot?.isReady == true -> fallbackRoot
-        activityDecor?.attached == true -> activityDecor
-        fallbackRoot?.attached == true -> fallbackRoot
-        else -> return floatArrayOf(0f, 0f)
+    val out = FloatArray(2)
+    resolveRootWindowOriginDpInto(
+        pageAttached = pageAttached,
+        pageScreenX = pageScreenX,
+        pageScreenY = pageScreenY,
+        activityDecor = activityDecor,
+        fallbackRoot = fallbackRoot,
+        density = density,
+        out = out,
+    )
+    return out
+}
+
+/**
+ * Converts a page-viewport-local pixel point into OS window dp (matching `getBoundingClientRect`,
+ * `measureInWindow`, and `<Modal>`), writing into [out] with zero heap allocations.
+ */
+internal fun computePagePointerClientDpInto(
+    localInPageXPx: Float,
+    localInPageYPx: Float,
+    rootOriginXDp: Float,
+    rootOriginYDp: Float,
+    density: Float,
+    out: FloatArray,
+) {
+    if (density <= 0f || !density.isFinite()) {
+        out[0] = rootOriginXDp
+        out[1] = rootOriginYDp
+        return
     }
-    return computeRootWindowOriginDp(pageScreenX, pageScreenY, ref.screenX, ref.screenY, density)
+    out[0] = localInPageXPx / density + rootOriginXDp
+    out[1] = localInPageYPx / density + rootOriginYDp
+}
+
+/**
+ * Converts a `BakeNativeRootView`-local hover/wheel pixel point into OS window dp, subtracting
+ * `pageScrollView`'s `(left, top)` offset inside `BakeNativeRootView` (e.g. pinned header/inset)
+ * before adding the root's OS window origin. Guarantees exact agreement between touch and hover.
+ */
+internal fun computeContainerPointerClientDpInto(
+    evXPx: Float,
+    evYPx: Float,
+    pageLeftPx: Int,
+    pageTopPx: Int,
+    rootOriginXDp: Float,
+    rootOriginYDp: Float,
+    density: Float,
+    out: FloatArray,
+) {
+    computePagePointerClientDpInto(
+        localInPageXPx = evXPx - pageLeftPx.toFloat(),
+        localInPageYPx = evYPx - pageTopPx.toFloat(),
+        rootOriginXDp = rootOriginXDp,
+        rootOriginYDp = rootOriginYDp,
+        density = density,
+        out = out,
+    )
+}
+
+/**
+ * Converts a hoisted `<Modal>` Dialog window pixel point into OS window dp (no root origin added).
+ */
+internal fun computeModalPointerClientDpInto(
+    localInModalXPx: Float,
+    localInModalYPx: Float,
+    density: Float,
+    out: FloatArray,
+) {
+    if (density <= 0f || !density.isFinite()) {
+        out[0] = 0f
+        out[1] = 0f
+        return
+    }
+    out[0] = localInModalXPx / density
+    out[1] = localInModalYPx / density
 }

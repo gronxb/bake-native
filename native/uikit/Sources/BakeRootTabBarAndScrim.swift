@@ -122,26 +122,37 @@ extension BakeNativeRootView {
     backdrop.alpha = wrapper.alpha
   }
 
-  private func handleTopBandScrimTap() {
+  private func handleTopBandScrimTap(_ gesture: UIGestureRecognizer? = nil) {
     endEditing(true)
     if let scrim = activeFixedScrimView, let node = host.findNode(for: scrim) {
       let tsMs = ProcessInfo.processInfo.systemUptime * 1000.0
+      let rootOrigin = window.map { convert(pageViewportOrigin, to: $0) } ?? .zero
+      let gestureLoc = window.flatMap { win in gesture.map { $0.location(in: win) } }
+      let coords = BakeRootLayoutLogic.resolveTopBandScrimTapCoords(
+        gestureLocationInWindow: gestureLoc,
+        rootWindowOrigin: rootOrigin,
+        scrollOffset: pageScrollOffset
+      )
+      let cx = Double(coords.client.x)
+      let cy = Double(coords.client.y)
+      let px = Double(coords.page.x)
+      let py = Double(coords.page.y)
       let downPayload: [String: Any] = [
         "pointerId": 1,
-        "clientX": 0.0,
-        "clientY": 0.0,
-        "pageX": 0.0,
-        "pageY": 0.0,
+        "clientX": cx,
+        "clientY": cy,
+        "pageX": px,
+        "pageY": py,
         "buttons": 1,
         "pointerType": "touch",
         "timeStamp": tsMs,
       ]
       let upPayload: [String: Any] = [
         "pointerId": 1,
-        "clientX": 0.0,
-        "clientY": 0.0,
-        "pageX": 0.0,
-        "pageY": 0.0,
+        "clientX": cx,
+        "clientY": cy,
+        "pageX": px,
+        "pageY": py,
         "buttons": 0,
         "pointerType": "touch",
         "timeStamp": tsMs,
@@ -429,8 +440,8 @@ extension BakeNativeRootView {
       v.isUserInteractionEnabled = true
       v.isAccessibilityElement = false
       v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-      let tap = BakeNativeTapGesture { [weak self] _ in
-        self?.handleTopBandScrimTap()
+      let tap = BakeNativeTapGesture { [weak self] gesture in
+        self?.handleTopBandScrimTap(gesture)
       }
       v.addGestureRecognizer(tap)
       fixedWrapperBackdropView = v

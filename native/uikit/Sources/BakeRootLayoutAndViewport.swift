@@ -406,16 +406,20 @@ extension BakeNativeRootView {
        let v = BakePointerRecognizer.pointerView(over: hitTest(pt, with: nil), root: self) {
       over = host.findNode(for: v)
     }
-    let origin = pageViewportOrigin
-    let scroll = pageScrollOffset
-    let cx = Double(pt.x - origin.x)
-    let cy = Double(pt.y - origin.y)
+    let coordPt = window != nil ? g.location(in: window) : pt
+    let coords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: coordPt,
+      hasWindow: window != nil,
+      pageViewportOrigin: pageViewportOrigin,
+      scrollOffset: pageScrollOffset,
+      inModal: false
+    )
     let payload: [String: Any] = [
       "pointerId": 1,
-      "clientX": cx,
-      "clientY": cy,
-      "pageX": cx + Double(scroll.x),
-      "pageY": cy + Double(scroll.y),
+      "clientX": Double(coords.client.x),
+      "clientY": Double(coords.client.y),
+      "pageX": Double(coords.page.x),
+      "pageY": Double(coords.page.y),
       "buttons": 0,
       "pointerType": "mouse",
       "timeStamp": ProcessInfo.processInfo.systemUptime * 1000.0,

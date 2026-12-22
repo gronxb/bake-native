@@ -16,30 +16,51 @@ import java.lang.ref.WeakReference
  * rotated drags). Falls back to screen-space raw coordinates when [v] is not a descendant of
  * [rootView] (e.g., hoisted modal/sheet dialogs).
  */
+/**
+ * Maps a touch point `(localX, localY)` in [v]'s local coordinate space into [ancestor]'s
+ * unrotated coordinate space (in pixels), writing `(x, y)` into [outPts] with zero allocations.
+ * Returns `false` if [v] is not a descendant of [ancestor].
+ */
+internal fun mapViewPointToAncestorPxInto(
+    v: View,
+    ancestor: View,
+    localX: Float,
+    localY: Float,
+    outPts: FloatArray,
+): Boolean {
+    outPts[0] = localX
+    outPts[1] = localY
+    var cur: View = v
+    while (cur !== ancestor) {
+        val anim = BakeStickyHelper.activeAnimationMatrix(cur) ?: cur.animationMatrix
+        if (anim != null && !anim.isIdentity) {
+            anim.mapPoints(outPts)
+        }
+        if (!cur.matrix.isIdentity) {
+            cur.matrix.mapPoints(outPts)
+        }
+        outPts[0] += cur.left.toFloat()
+        outPts[1] += cur.top.toFloat()
+        val p = cur.parent as? View ?: return false
+        outPts[0] -= p.scrollX.toFloat()
+        outPts[1] -= p.scrollY.toFloat()
+        cur = p
+    }
+    return true
+}
+
 internal fun mapViewPointToAncestorPx(
     v: View,
     ancestor: View,
     localX: Float,
     localY: Float,
 ): Pair<Float, Float>? {
-    val pts = floatArrayOf(localX, localY)
-    var cur: View = v
-    while (cur !== ancestor) {
-        val anim = BakeStickyHelper.activeAnimationMatrix(cur) ?: cur.animationMatrix
-        if (anim != null && !anim.isIdentity) {
-            anim.mapPoints(pts)
-        }
-        if (!cur.matrix.isIdentity) {
-            cur.matrix.mapPoints(pts)
-        }
-        pts[0] += cur.left.toFloat()
-        pts[1] += cur.top.toFloat()
-        val p = cur.parent as? View ?: return null
-        pts[0] -= p.scrollX.toFloat()
-        pts[1] -= p.scrollY.toFloat()
-        cur = p
+    val pts = FloatArray(2)
+    return if (mapViewPointToAncestorPxInto(v, ancestor, localX, localY, pts)) {
+        pts[0] to pts[1]
+    } else {
+        null
     }
-    return pts[0] to pts[1]
 }
 
 internal fun mapViewTouchToRootPx(
@@ -80,12 +101,10 @@ internal fun BakeViewHost.dispatchPointerDown(node: Long, pointerId: Int, extra:
 }
 
 /**
- * A hovering mouse or stylus over the root view (`ev` in its coordinates, which are the page
- * container's): reports the nearest node with pointer handlers under it as `pointerover`
- * when that changes (0: over none), then a `pointermove` to it, as the desktop host does. The
- * renderer sends the boundary events from it. A touch has no hover: the renderer enters and
- * leaves around its press. An exit inside the root view (a button press turns the hover into a
- * touch stream) is not a leave.
+ * A hovering mouse or stylus over the root view (`ev` in `BakeNativeRootView` coordinates):
+ * hit-tests in container space, then converts `clientX`/`clientY` into OS window dp (subtracting
+ * `pageScrollView`'s offset inside `BakeNativeRootView` and adding the root's OS window origin) so
+ * hover agrees 1:1 with touch, `getBoundingClientRect()`, and `measureInWindow()`.
  */
 internal fun BakeViewHost.routeHover(ev: MotionEvent, rootWidth: Int, rootHeight: Int) {
     val page = rootViewProvider?.invoke() ?: return
@@ -93,7 +112,12 @@ internal fun BakeViewHost.routeHover(ev: MotionEvent, rootWidth: Int, rootHeight
     val x = ev.x
     val y = ev.y
     val node = when (ev.actionMasked) {
-        MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+        MotionEvent.ACTION_HOVER_ENTER -> {
+            refreshCachedRootWindowOrigin()
+            val view = pointerViewAt(container, x, y)
+            view?.let { viewNodePtrs[it] } ?: 0L
+        }
+        MotionEvent.ACTION_HOVER_MOVE -> {
             val view = pointerViewAt(container, x, y)
             view?.let { viewNodePtrs[it] } ?: 0L
         }
@@ -104,12 +128,60 @@ internal fun BakeViewHost.routeHover(ev: MotionEvent, rootWidth: Int, rootHeight
         else -> return
     }
     val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
+    computeContainerPointerClientDpInto(
+        evXPx = x,
+        evYPx = y,
+        pageLeftPx = page.left,
+        pageTopPx = page.top,
+        rootOriginXDp = cachedRootOriginXDp,
+        rootOriginYDp = cachedRootOriginYDp,
+        density = density,
+        out = pointerClientDpScratch,
+    )
     val extra = buildPointerEventPayload(
         pointerId = 1,
-        clientXDp = x / density,
-        clientYDp = y / density,
+        clientXDp = pointerClientDpScratch[0],
+        clientYDp = pointerClientDpScratch[1],
         scrollXPx = sxPx,
         scrollYPx = syPx,
+        density = density,
+        buttons = 0,
+        pointerType = "mouse",
+        eventTimeMs = ev.eventTime,
+    )
+    if (node != hoverPointerNode) {
+        hoverPointerNode = node
+        onDispatchEvent(node, "pointerover", 1.0, extra)
+    }
+    if (node != 0L) onDispatchEvent(node, "pointermove", 1.0, extra)
+}
+
+/**
+ * A hovering mouse or stylus inside a hoisted `<Modal>` Dialog container (full OS window from
+ * `(0, 0)`): hit-tests in the modal container and reports OS window dp without page scroll or
+ * page root origin.
+ */
+internal fun BakeViewHost.routeModalHover(modalContainer: ViewGroup, ev: MotionEvent) {
+    val x = ev.x
+    val y = ev.y
+    val node = when (ev.actionMasked) {
+        MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
+            val view = pointerViewAt(modalContainer, x, y)
+            view?.let { viewNodePtrs[it] } ?: 0L
+        }
+        MotionEvent.ACTION_HOVER_EXIT -> {
+            if (x >= 0f && y >= 0f && x < modalContainer.width && y < modalContainer.height) return
+            0L
+        }
+        else -> return
+    }
+    computeModalPointerClientDpInto(x, y, density, pointerClientDpScratch)
+    val extra = buildPointerEventPayload(
+        pointerId = 1,
+        clientXDp = pointerClientDpScratch[0],
+        clientYDp = pointerClientDpScratch[1],
+        scrollXPx = 0,
+        scrollYPx = 0,
         density = density,
         buttons = 0,
         pointerType = "mouse",
@@ -134,6 +206,17 @@ internal fun BakeViewHost.routeWheel(ev: MotionEvent, scrollFactorX: Float, scro
     val container = page.parent as? ViewGroup ?: return false
     val view = wheelViewAt(container, ev.x, ev.y) ?: return false
     val node = viewNodePtrs[view] ?: return false
+    refreshCachedRootWindowOrigin()
+    computeContainerPointerClientDpInto(
+        evXPx = ev.x,
+        evYPx = ev.y,
+        pageLeftPx = page.left,
+        pageTopPx = page.top,
+        rootOriginXDp = cachedRootOriginXDp,
+        rootOriginYDp = cachedRootOriginYDp,
+        density = density,
+        out = pointerClientDpScratch,
+    )
     val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
     val extra = buildWheelEventPayload(
         xPx = ev.x,
@@ -146,6 +229,8 @@ internal fun BakeViewHost.routeWheel(ev: MotionEvent, scrollFactorX: Float, scro
         scrollYPx = syPx,
         density = density,
         eventTimeMs = ev.eventTime,
+        clientXDp = pointerClientDpScratch[0],
+        clientYDp = pointerClientDpScratch[1],
     )
     return isPreventDefaultFlagged(dispatchEventFlags(node, "wheel", 0.0, extra))
 }
@@ -301,7 +386,11 @@ private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nod
         MotionEvent.ACTION_CANCEL -> "pointercancel"
         else -> return
     }
+    if (evType == "pointerdown") {
+        refreshCachedRootWindowOrigin()
+    }
     val rootView = rootViewProvider?.invoke()
+    val modalContainer = modalContainerProvider?.invoke()
     val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
     val buttons = if (evType == "pointerup" || evType == "pointercancel") 0 else 1
     val allPointers = ev.actionMasked == MotionEvent.ACTION_MOVE ||
@@ -312,29 +401,66 @@ private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nod
         // The one mouse is pointer 1 and a "mouse", as on the web.
         val isMouse = ev.getToolType(i) == MotionEvent.TOOL_TYPE_MOUSE
         val pointerId = if (isMouse) 1 else ev.getPointerId(i)
-        val rawX = if (Build.VERSION.SDK_INT >= 29) {
-            ev.getRawX(i)
-        } else if (i == 0) {
-            ev.rawX
+        val localX = ev.getX(i)
+        val localY = ev.getY(i)
+        val inPage = rootView != null && mapViewPointToAncestorPxInto(v, rootView, localX, localY, pointerPointScratch)
+        val scrollX: Int
+        val scrollY: Int
+        if (inPage) {
+            computePagePointerClientDpInto(
+                localInPageXPx = pointerPointScratch[0],
+                localInPageYPx = pointerPointScratch[1],
+                rootOriginXDp = cachedRootOriginXDp,
+                rootOriginYDp = cachedRootOriginYDp,
+                density = density,
+                out = pointerClientDpScratch,
+            )
+            scrollX = sxPx
+            scrollY = syPx
+        } else if (modalContainer != null && mapViewPointToAncestorPxInto(v, modalContainer, localX, localY, pointerPointScratch)) {
+            computeModalPointerClientDpInto(pointerPointScratch[0], pointerPointScratch[1], density, pointerClientDpScratch)
+            scrollX = 0
+            scrollY = 0
+        } else if (v.rootView != null && mapViewPointToAncestorPxInto(v, v.rootView, localX, localY, pointerPointScratch)) {
+            computeModalPointerClientDpInto(pointerPointScratch[0], pointerPointScratch[1], density, pointerClientDpScratch)
+            scrollX = 0
+            scrollY = 0
         } else {
-            null
+            val rawX = if (Build.VERSION.SDK_INT >= 29) ev.getRawX(i) else if (i == 0) ev.rawX else null
+            val rawY = if (Build.VERSION.SDK_INT >= 29) ev.getRawY(i) else if (i == 0) ev.rawY else null
+            val winRoot = v.rootView
+            if (rawX != null && rawY != null) {
+                if (winRoot != null && winRoot.isAttachedToWindow) {
+                    winRoot.getLocationOnScreen(refScreenLocScratch)
+                    computeModalPointerClientDpInto(
+                        rawX - refScreenLocScratch[0].toFloat(),
+                        rawY - refScreenLocScratch[1].toFloat(),
+                        density,
+                        pointerClientDpScratch,
+                    )
+                } else {
+                    computeModalPointerClientDpInto(rawX, rawY, density, pointerClientDpScratch)
+                }
+            } else {
+                v.getLocationInWindow(pageScreenLocScratch)
+                computeModalPointerClientDpInto(
+                    pageScreenLocScratch[0].toFloat() + localX,
+                    pageScreenLocScratch[1].toFloat() + localY,
+                    density,
+                    pointerClientDpScratch,
+                )
+            }
+            scrollX = 0
+            scrollY = 0
         }
-        val rawY = if (Build.VERSION.SDK_INT >= 29) {
-            ev.getRawY(i)
-        } else if (i == 0) {
-            ev.rawY
-        } else {
-            null
-        }
-        val (rxPx, ryPx) = mapViewTouchToRootPx(v, rootView, ev.getX(i), ev.getY(i), rawX, rawY)
-        val cx = rxPx / density
-        val cy = ryPx / density
+        val cx = pointerClientDpScratch[0]
+        val cy = pointerClientDpScratch[1]
         val extra = buildPointerEventPayload(
             pointerId = pointerId,
             clientXDp = cx,
             clientYDp = cy,
-            scrollXPx = sxPx,
-            scrollYPx = syPx,
+            scrollXPx = scrollX,
+            scrollYPx = scrollY,
             density = density,
             buttons = buttons,
             pointerType = if (isMouse) "mouse" else "touch",

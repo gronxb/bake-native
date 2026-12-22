@@ -557,9 +557,7 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   assert.equal(screen.tree(), fresh.tree().replaceAll(',"data-bake-recycle":"off"', ''));
   assert.equal(
     screen.commands.filter(
-      (c) =>
-        c.op === 'create' &&
-        ['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type),
+      (c) => c.op === 'create' && ['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type),
     ).length,
     3,
   );
@@ -887,4 +885,42 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   // scrollToIndex emits data-bake-scroll-index="1:2:1".
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+});
+
+test('VirtualDivList onLayout subtracts root window top so offset roots do not shift visible rows', (t) => {
+  const { root, commands, scroll } = mountList(t);
+  const prevBn = (globalThis as any).__bn;
+  const rootHandle = { id: 0 };
+  (globalThis as any).__bn = {
+    root: () => rootHandle,
+    rect: (h: unknown) =>
+      h === rootHandle ? { x: 24, y: 186, width: 320, height: 260 } : { x: 0, y: 0, width: 0, height: 0 },
+  };
+  try {
+    const seen = new Set<number>();
+    root.render(List, {
+      data: rows,
+      itemHeight: 40,
+      initialCount: 4,
+      overscan: 0,
+      renderItem: ({ index }) => {
+        seen.add(index);
+        return h('span', null, String(index));
+      },
+    });
+    const layoutEvent = commands.find((c) => c.op === 'event' && c.type === 'layout');
+    assert.ok(layoutEvent, 'VirtualDivList registers native layout listener');
+    // List starts at y = 200 in page document -> OS window y = 186 + 200 = 386 at scroll y = 0.
+    root.dispatchEvent(layoutEvent.listener.id, { x: 24, y: 386, width: 320, height: 4000 });
+    seen.clear();
+    // Scroll page down to y = 400 (200px into the list -> first row = 5; without subtracting
+    // rootTop=186, 400 - 386 = 14px would stay at row 0 and never render rows 5..7).
+    scroll({ y: 400, height: 120 });
+    assert.ok(
+      seen.has(5) && seen.has(6) && seen.has(7),
+      `expected rows 5..7 visible after subtracting rootTop, saw ${[...seen]}`,
+    );
+  } finally {
+    (globalThis as any).__bn = prevBn;
+  }
 });

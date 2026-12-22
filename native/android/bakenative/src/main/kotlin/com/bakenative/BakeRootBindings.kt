@@ -102,6 +102,7 @@ internal fun BakeNativeRootView.bindViewHost() {
     val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     host.rootViewProvider = { pageScrollView }
+    host.modalContainerProvider = { modalState.container }
     // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
     // mode (after key input) Android gives a new window's focus to its first focusable view, a
     // text field, which would open the keyboard: the root takes that default focus instead.
@@ -112,33 +113,43 @@ internal fun BakeNativeRootView.bindViewHost() {
         defaultFocusHighlightEnabled = false
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
-    host.rootWindowOriginProvider = {
-        fun snapshot(v: View?): WindowOriginCandidate? {
-            if (v == null) return null
-            val loc = IntArray(2)
-            if (v.isAttachedToWindow) v.getLocationOnScreen(loc)
-            return WindowOriginCandidate(
-                attached = v.isAttachedToWindow,
-                laidOut = v.isLaidOut,
-                width = v.width,
-                height = v.height,
-                screenX = loc[0],
-                screenY = loc[1],
-            )
+    host.refreshRootOriginInto = { out ->
+        val pageAttached = pageScrollView.isAttachedToWindow
+        if (!pageAttached || density <= 0f || !density.isFinite()) {
+            out[0] = 0f
+            out[1] = 0f
+        } else {
+            val pageLoc = host.pageScreenLocScratch
+            pageScrollView.getLocationOnScreen(pageLoc)
+            // Always reference the stable Activity decorView (falling back to rootView) rather than
+            // modalState.container so measuring during Android <Modal> Dialog enter/exit animations
+            // or before the Dialog's first layout traversal never shifts or jumps.
+            val decor = hostActivity()?.window?.decorView
+            val fallback = rootView
+            val ref = when {
+                decor != null && decor.isAttachedToWindow && decor.isLaidOut && decor.width > 0 && decor.height > 0 -> decor
+                fallback != null && fallback.isAttachedToWindow && fallback.isLaidOut && fallback.width > 0 && fallback.height > 0 -> fallback
+                decor != null && decor.isAttachedToWindow -> decor
+                fallback != null && fallback.isAttachedToWindow -> fallback
+                else -> null
+            }
+            if (ref == null) {
+                out[0] = 0f
+                out[1] = 0f
+            } else {
+                val refLoc = host.refScreenLocScratch
+                ref.getLocationOnScreen(refLoc)
+                out[0] = (pageLoc[0] - refLoc[0]).toFloat() / density
+                out[1] = (pageLoc[1] - refLoc[1]).toFloat() / density
+            }
         }
-        val pageLoc = IntArray(2)
-        if (pageScrollView.isAttachedToWindow) pageScrollView.getLocationOnScreen(pageLoc)
-        // Always reference the stable Activity decorView (falling back to rootView) rather than
-        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations or
-        // before the Dialog's first layout traversal never shifts or jumps.
-        resolveRootWindowOriginDp(
-            pageAttached = pageScrollView.isAttachedToWindow,
-            pageScreenX = pageLoc[0],
-            pageScreenY = pageLoc[1],
-            activityDecor = snapshot(hostActivity()?.window?.decorView),
-            fallbackRoot = snapshot(rootView),
-            density = density,
-        )
+    }
+    host.rootWindowOriginProvider = {
+        host.refreshCachedRootWindowOrigin()
+        host.rootOriginScratch
+    }
+    pageScrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        host.refreshCachedRootWindowOrigin()
     }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)

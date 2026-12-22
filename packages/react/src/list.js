@@ -633,9 +633,13 @@ function VirtualDivList({
   }, [update, port, count, itemHeight]);
   const onLayout = useCallback(
     (e) => {
-      // The core's layout event is the List's box in the viewport (getBoundingClientRect); its
-      // top in the page adds the page scroll, as the web path adds window.scrollY.
-      top.current = e.y + viewport.current.y;
+      // The core's layout event is the List's box in OS window coordinates (getBoundingClientRect);
+      // subtract the root's window top so `top` stays in page-document coordinates alongside
+      // `viewport.current.y` (the page root's scroll offset).
+      const bn = globalThis.__bn;
+      const rootTop =
+        typeof bn?.root === 'function' && typeof bn?.rect === 'function' ? Number(bn.rect(bn.root())?.y) || 0 : 0;
+      top.current = e.y - rootTop + viewport.current.y;
       update();
     },
     [update],

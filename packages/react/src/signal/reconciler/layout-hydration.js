@@ -23,7 +23,9 @@ export function linkHydrationChildren(state, bn, nodes, parentHandle) {
 
 export function collectChangedLayouts(state, bn) {
   const pending = [];
+  const hasRect = typeof bn.rect === 'function';
   const hasLayoutFrame = typeof bn.layoutFrame === 'function';
+  if (!hasRect && !hasLayoutFrame) return pending;
   for (const handle of [...state.layoutEntries]) {
     const meta = state.metaByHandle.get(handle);
     const hasLayout = meta && typeof meta.onLayout === 'function';
@@ -32,12 +34,19 @@ export function collectChangedLayouts(state, bn) {
       state.layoutEntries.delete(handle);
       continue;
     }
-    const r = bn.rect(handle);
-    if (!r) continue;
-    const x = Number(r.x) || 0;
-    const y = Number(r.y) || 0;
-    const width = Number(r.width) || 0;
-    const height = Number(r.height) || 0;
+    let x = 0;
+    let y = 0;
+    let width = 0;
+    let height = 0;
+    if (hasLayout || !hasLayoutFrame) {
+      if (!hasRect) continue;
+      const r = bn.rect(handle);
+      if (!r) continue;
+      x = Number(r.x) || 0;
+      y = Number(r.y) || 0;
+      width = Number(r.width) || 0;
+      height = Number(r.height) || 0;
+    }
     if (hasLayout && (width > 0 || height > 0)) {
       const prev = meta.lastLayout;
       if (!prev || prev.x !== x || prev.y !== y || prev.width !== width || prev.height !== height) {

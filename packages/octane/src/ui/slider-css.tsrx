@@ -1,4 +1,5 @@
 import { Box, SliderTrack } from './bindings.tsrx';
+import { viewRefCallback } from '@bake-native/core/host';
 import { useRef } from 'octane';
 import { sliderKeyValue, snap } from './slider-values.js';
 
@@ -15,25 +16,35 @@ export function CssSlider(props) @{
   const max = props.max ?? 1;
   const value = clamp(props.value ?? min, min, max);
   const frac = max > min ? (value - min) / (max - min) : 0;
-  // The track's document-space box: updated by onLayout on native and measured live on pointer input
-  // whenever getBoundingClientRect is available (web and native element handles) so container resizes
-  // or horizontal scroll offsets never leave tap/drag mapping stale.
+  // Window-space track bounds measured via ref.measureInWindow on press (same coordinate space as
+  // event.clientX across page, offset roots, scroll offsets, and hoisted modals).
+  const trackRef = useRef(null);
+  const trackRefCb = useRef(null);
+  if (!trackRefCb.current) trackRefCb.current = viewRefCallback(trackRef);
   const box = useRef({ x: 0, width: 0 });
   const measure = (e) => {
-    const r = e.currentTarget?.getBoundingClientRect?.();
-    if (r && r.width > 0) {
-      const scrollX = typeof e.clientX === 'number' ? e.pageX - e.clientX : 0;
-      box.current = { x: r.left + scrollX, width: r.width };
+    let measured = false;
+    trackRef.current?.measureInWindow((x, _y, width) => {
+      if (width > 0) {
+        box.current = { x, width };
+        measured = true;
+      }
+    });
+    if (!measured) {
+      const r = e.currentTarget?.getBoundingClientRect?.();
+      if (r && r.width > 0) box.current = { x: r.left, width: r.width };
     }
   };
-  const at = (e) => {
-    measure(e);
+  const at = (e, refresh) => {
+    if (refresh || !(box.current.width > 0)) measure(e);
     const { x, width } = box.current;
     if (!(width > 0)) return;
-    const next = snap(min + ((e.pageX - x) / width) * (max - min), min, max, props.step);
+    const pointerX = typeof e.clientX === 'number' ? e.clientX : e.pageX;
+    const next = snap(min + ((pointerX - x) / width) * (max - min), min, max, props.step);
     if (next !== value) props.onValueChange?.(next);
   };
   <SliderTrack
+    trackRef={trackRefCb.current}
     class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '', props.class, props.className)}
     style={props.style}
     role="slider"
@@ -51,19 +62,13 @@ export function CssSlider(props) @{
       e.preventDefault();
       if (next !== value) props.onValueChange?.(next);
     }}
-    onLayout={(e) => {
-      const layout = e?.nativeEvent?.layout ?? e;
-      if (layout && typeof layout.width === 'number') {
-        box.current = { x: layout.x, width: layout.width };
-      }
-    }}
     onPointerDown={(e) => {
       if (props.disabled) return;
       e.currentTarget?.setPointerCapture?.(e.pointerId);
-      at(e);
+      at(e, true);
     }}
     onPointerMove={(e) => {
-      if (!props.disabled && e.buttons) at(e);
+      if (!props.disabled && e.buttons) at(e, false);
     }}
   >
     <Box class="bake-ui-slider-track"></Box>

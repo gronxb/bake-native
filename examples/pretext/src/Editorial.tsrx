@@ -21,6 +21,7 @@ export function Editorial(props) @{
   const [view, setView] = useState(null);
   const [stats, setStats] = useState(null);
   const [error, setError] = useState('');
+  const stageRef = useRef(null);
   const st = useRef(null);
   if (!st.current) {
     st.current = {
@@ -94,8 +95,6 @@ export function Editorial(props) @{
 
   const stage = useRect((r) => {
     const s = st.current;
-    s.x = r.x;
-    s.y = r.y;
     s.w = r.width;
     s.h = r.height;
   });
@@ -107,6 +106,10 @@ export function Editorial(props) @{
   const down = (e) => {
     const s = st.current;
     if (!s.orbs) return;
+    stageRef.current?.measureInWindow((x, y) => {
+      s.x = x;
+      s.y = y;
+    });
     const p = local(e);
     const index = hitOrb(s.orbs, p.x, p.y, s.w < 760);
     if (index < 0) return;
@@ -135,6 +138,7 @@ export function Editorial(props) @{
     <Notice message={error} />
   } @else {
   <View
+    ref={stageRef}
     class="ed-stage"
     onLayout={stage.onLayout}
     onPointerDown={down}

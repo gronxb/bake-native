@@ -103,8 +103,17 @@ class BakeViewHost(
     internal var initialUrl: String? = null
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
+    internal var modalContainerProvider: (() -> ViewGroup?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null
+    internal var refreshRootOriginInto: ((FloatArray) -> Unit)? = null
+    internal var cachedRootOriginXDp: Float = 0f
+    internal var cachedRootOriginYDp: Float = 0f
+    internal val pointerPointScratch = FloatArray(2)
+    internal val pointerClientDpScratch = FloatArray(2)
+    internal val rootOriginScratch = FloatArray(2)
+    internal val pageScreenLocScratch = IntArray(2)
+    internal val refScreenLocScratch = IntArray(2)
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null
     internal var onSetIntrinsicSize: ((nodePtr: Long, view: View, wDp: Float, hDp: Float) -> Unit)? = null
     internal var onSettlePromise: ((promiseId: Long, ok: Boolean, value: Any?) -> Unit)? = null
@@ -476,8 +485,35 @@ class BakeViewHost(
         mainHandler.post { onDrainWorkerEvents?.invoke() }
     }
 
+    internal fun refreshCachedRootWindowOrigin() {
+        val refresh = refreshRootOriginInto
+        if (refresh != null) {
+            refresh(rootOriginScratch)
+            cachedRootOriginXDp = rootOriginScratch[0]
+            cachedRootOriginYDp = rootOriginScratch[1]
+        } else {
+            val origin = rootWindowOriginProvider?.invoke()
+            if (origin != null && origin.size >= 2) {
+                cachedRootOriginXDp = origin[0]
+                cachedRootOriginYDp = origin[1]
+            }
+        }
+    }
+
     @Suppress("unused")
-    private fun rootWindowOrigin(): FloatArray = rootWindowOriginProvider?.invoke() ?: floatArrayOf(0f, 0f)
+    private fun rootWindowOrigin(): FloatArray {
+        val refresh = refreshRootOriginInto
+        if (refresh != null) {
+            refresh(rootOriginScratch)
+            cachedRootOriginXDp = rootOriginScratch[0]
+            cachedRootOriginYDp = rootOriginScratch[1]
+            return rootOriginScratch
+        }
+        return rootWindowOriginProvider?.invoke() ?: rootOriginScratch.also {
+            it[0] = cachedRootOriginXDp
+            it[1] = cachedRootOriginYDp
+        }
+    }
 
     fun cancelAllTimers() {
         cancelAllTimersImpl()

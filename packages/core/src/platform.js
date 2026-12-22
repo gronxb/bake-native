@@ -7,7 +7,10 @@ import { detectOs, readDimensions } from './dimensions.js';
 export { Dimensions, PixelRatio, pixelScale, syncDimensions } from './dimensions.js';
 export { BackHandler } from './back-handler.js';
 import { NativeModuleRegistry } from './native.js';
-const nativeFn = (mod, fn) => { const m = NativeModuleRegistry.get(mod); return m && fn in m && typeof m[fn] === 'function' ? m[fn] : null; };
+const nativeFn = (mod, fn) => {
+  const m = NativeModuleRegistry.get(mod);
+  return m && fn in m && typeof m[fn] === 'function' ? m[fn] : null;
+};
 
 export const Platform = {
   get OS() {
@@ -125,7 +128,10 @@ export const Keyboard = {
   dismiss() {
     try {
       const dismissFn = nativeFn('Keyboard', 'dismiss');
-      if (dismissFn) { dismissFn(); return; }
+      if (dismissFn) {
+        dismissFn();
+        return;
+      }
     } catch {
       // Ignore host dismissal errors.
     }
@@ -333,13 +339,18 @@ export function settledKeyboardHeight(state) {
  */
 export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset = 0) {
   if (!scroller || !field || !scroller.contains(field)) return 0;
+  const isWeb = detectOs() === 'web';
   const viewport =
-    detectOs() === 'web' && globalThis.window?.innerHeight
-      ? globalThis.window.innerHeight
-      : readDimensions().window.height;
+    isWeb && globalThis.window?.innerHeight ? globalThis.window.innerHeight : readDimensions().window.height;
+  // On native, `getBoundingClientRect()` is in OS window coordinates while `viewport` and
+  // `keyboardHeight` (root-view overlap) are measured against the BakeNative root. Shift the
+  // keyboard's top edge by the root's OS window top so all arguments share window coordinates.
+  const bn = isWeb ? null : globalThis.__bn;
+  const rootTop =
+    bn && typeof bn.root === 'function' && typeof bn.rect === 'function' ? Number(bn.rect(bn.root())?.y) || 0 : 0;
   const box = scroller.getBoundingClientRect();
   const f = field.getBoundingClientRect();
-  return revealDelta(f.top, f.bottom, box.top, box.bottom, viewport - keyboardHeight, bottomOffset);
+  return revealDelta(f.top, f.bottom, box.top, box.bottom, rootTop + viewport - keyboardHeight, bottomOffset);
 }
 
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's
@@ -378,8 +389,7 @@ function syncKeyboardScroll(session, el, field, kb, bottomOffset, disableRestore
   // viewport itself shrinks, so follow the measured geometry even at zero overlap.
   const delta = revealFieldDelta(el, field, settledKeyboardHeight(kb), bottomOffset);
   if (delta === 0) {
-    if (planScroll && kb.state === 'willShow' && field && el.contains(field))
-      planScroll(el, bottomOffset, 0);
+    if (planScroll && kb.state === 'willShow' && field && el.contains(field)) planScroll(el, bottomOffset, 0);
     return;
   }
   const top = el.scrollTop;
