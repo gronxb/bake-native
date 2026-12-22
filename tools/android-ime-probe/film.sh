@@ -4,6 +4,7 @@
 # OURS=285 when that app's movement takes 285 ms instead of 160.
 # What does a user see of BakeNative's own keyboard movement? For react/keyboard, field Company, RUNS=5 each for opening and closing: for how
 # many ms does the keyboard cover any part of the field, and how far does the field move at most in one picture of a 60 Hz screen?
+# Closing, for how many ms is there empty space after the keyboard is gone, because the page is not down yet (2 px or more)? That is its own table.
 # The emulator records too few pictures for 160 ms, so each run is filmed at normal speed and ten times slower. The keyboard follows
 # window_animation_scale and our movement animator_duration_scale. What does not get slower is the delay between their starts and the time
 # to draw. Both come from Android's own trace at normal speed (ValueAnimator marks each start and end), and the table puts them back in.

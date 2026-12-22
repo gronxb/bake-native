@@ -271,6 +271,29 @@ function table(label, file) {
   console.log(
     '\nThe covered time is exact to about the distance between two pictures plus 3 ms. The step is that of the least lucky 60 Hz picture. While opening it depends on the moment the label goes behind the keyboard, so take it from the curve and not from here.',
   );
+  console.log('\nClosing, how long there is empty space of 2 px or more after the keyboard is gone:\n');
+  console.log(
+    '| Movement | Run | Empty space, median delay | Empty space, worst delay | At most empty |\n| --- | --- | --- | --- | --- |',
+  );
+  const lags = (scale) => pick('trace', 'close', scale).map((r) => ({ run: r.run, ms: r.delay + r.draw }));
+  const normal = lags(1).map((r) => r.ms);
+  const gaps = pick('film', 'close', 10).map((film) => {
+    const own = lags(10).find((r) => r.run === film.run).ms / 10;
+    const usual = atNormalSpeed(film, 10, middle(normal) - own);
+    const late = atNormalSpeed(film, 10, Math.max(...normal) - own);
+    console.log(
+      `| ${label}, close | ${film.run} | ${usual.empty} ms | ${late.empty} ms | ${Math.round(usual.emptyPx)} of ${film.travel} px |`,
+    );
+    return [usual.empty, late.empty];
+  });
+  const [usual, late] = [0, 1].map((i) =>
+    range(
+      gaps.map((g) => g[i]),
+      'ms',
+    ),
+  );
+  console.log(`| **${label}, close** | median (all) | ${usual} | ${late} | |`);
+  console.log('\nFor the choice: opening counts the covered time, closing counts the empty space.');
   for (const failure of failures) console.log(`FAIL: ${failure}. The table proves nothing.`);
   if (failures.length) process.exitCode = 1;
 }

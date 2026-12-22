@@ -130,6 +130,18 @@ export function atNormalSpeed({ samples: film, belowLabel }, scale, later) {
     if (hidden > 1) covered++;
     worst = Math.max(worst, hidden);
   }
+  // Closing: the keyboard is gone, but the page is not down yet, so there is empty space where the keyboard was.
+  const gone = samples.findLastIndex((s) => s.keyboard !== null) + 1;
+  const rest = samples.findLast((s) => s.field !== null).field;
+  let empty = 0;
+  let emptyPx = 0;
+  if (gone > 0 && gone < samples.length) {
+    for (let ms = samples[gone].time / scale; ms <= last + Math.abs(later); ms++) {
+      const away = rest - fieldAt(ms);
+      if (away > 1) empty++;
+      emptyPx = Math.max(emptyPx, away);
+    }
+  }
   // A step is only what a user can see: the label is above the keyboard before and after it.
   const seenAt = (ms) => {
     const top = keyboard(ms * scale);
@@ -153,5 +165,5 @@ export function atNormalSpeed({ samples: film, belowLabel }, scale, later) {
     moves++;
     gap = Math.max(gap, (now.time - before.time) / scale);
   });
-  return { covered, worst, step, moves, gap };
+  return { covered, worst, empty, emptyPx, step, moves, gap };
 }
