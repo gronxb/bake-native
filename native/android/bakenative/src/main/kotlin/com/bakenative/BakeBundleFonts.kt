@@ -92,7 +92,7 @@ internal class BakeBundleFontsTable {
         val manifest = source.manifest()
         if (manifest.isNullOrBlank()) return BakeBundleFonts(emptyList())
         val key = source.location?.let { Key(it, manifest) }
-        sets[key]?.get()?.let { return it }
+        key?.let { sets[it]?.get() }?.let { return it }
         val entries = parseManifestFontEntries(manifest)
         val fonts = BakeBundleFonts(entries.mapNotNull(source::rule))
         // A missing file can still arrive: look again the next time.
