@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import androidx.transition.Transition
@@ -10,6 +11,7 @@ import androidx.transition.TransitionListenerAdapter
 import androidx.transition.TransitionManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +52,10 @@ class ScreenUnderlayReleaseTest {
         val screens = ArrayList<View>()
         var running: Transition? = null
 
+        /** When the last transition started and ended, on the clock of the frames. */
+        var startedAt = -1L
+        var endedAt = -1L
+
         init {
             BakeNativeRootView.skipNativeInitForTest = true
             root = try {
@@ -72,14 +78,19 @@ class ScreenUnderlayReleaseTest {
         }
 
         fun leave(screen: View, onEnd: () -> Unit = {}) {
-            val transition = BakeScreenTimelineTransition(ScreenTimeline.static(200), ScreenZOrder.UNDER)
+            val transition = BakeScreenTimelineTransition(ScreenTimeline.static(DURATION), ScreenZOrder.UNDER)
             // Added first, so it runs before the listener that releases the underlay.
             transition.addListener(object : TransitionListenerAdapter() {
                 override fun onTransitionStart(transition: Transition) {
                     running = transition
+                    startedAt = SystemClock.uptimeMillis()
+                    endedAt = -1L
                 }
 
-                override fun onTransitionEnd(transition: Transition) = onEnd()
+                override fun onTransitionEnd(transition: Transition) {
+                    endedAt = SystemClock.uptimeMillis()
+                    onEnd()
+                }
             })
             TransitionManager.beginDelayedTransition(root, transition)
             root.removeView(screen)
@@ -118,12 +129,31 @@ class ScreenUnderlayReleaseTest {
     }
 
     private fun Stage.untilTheMiddle() {
-        frames(100)
-        assertEquals("setup: the transition is over already", 1, underlays().size)
+        frames(DURATION / 2)
+        assertTrue("setup: the transition did not start", startedAt >= 0)
+        assertEquals("setup: the transition is over already", -1L, endedAt)
+        assertEquals("setup: the underlay is gone already", 1, underlays().size)
     }
 
     private fun Stage.cancel() {
         Transition::class.java.getDeclaredMethod("cancel").apply { isAccessible = true }.invoke(running!!)
+    }
+
+    /** The other tests stand on this: a transition takes its full time, and its end comes with the frames. */
+    @Test
+    fun theFramesRunATransitionToItsEnd() {
+        val stage = Stage()
+        stage.addScreen()
+        frames(LAYOUT)
+        val before = SystemClock.uptimeMillis()
+        stage.leaveAndCheckUnderlay()
+        stage.untilTheMiddle()
+        frames(1_000)
+        assertTrue("the end was not reported", stage.endedAt >= 0)
+        val took = stage.endedAt - stage.startedAt
+        assertTrue("it took $took ms", took in DURATION..DURATION + 3 * FRAME.toMillis())
+        val passed = SystemClock.uptimeMillis() - before
+        assertTrue("the clock moved $passed ms", passed >= DURATION / 2 + 1_000 - 2 * FRAME.toMillis())
     }
 
     @Test
@@ -205,6 +235,7 @@ class ScreenUnderlayReleaseTest {
 
     private companion object {
         val FRAME: Duration = Duration.ofMillis(16)
+        const val DURATION = 200L
 
         /** Enough for a layout. A transition only starts in a root that was laid out. */
         const val LAYOUT = 48L
