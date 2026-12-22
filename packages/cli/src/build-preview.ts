@@ -8,6 +8,7 @@ import { devOnlyRead, sourceLookups } from './build-hmr.ts';
 import type { NativeSources } from './build-sources.ts';
 import { createContext, runInContext } from 'node:vm';
 import { createMockHost } from '@bake-native/core/host';
+import type { BakeFirstScreen } from './config.ts';
 import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintCSS } from './build-checks.ts';
 import { bakePreludeSource } from './build-hermes.ts';
 
@@ -205,7 +206,7 @@ interface PreviewOptions {
   screens?: {
     names: string[];
     defaultScreen: string;
-    entries: { name: string; entry?: string; default: boolean; bake?: boolean; firstScreen?: 'empty' }[];
+    entries: { name: string; entry?: string; default: boolean; bake?: boolean; firstScreen?: BakeFirstScreen }[];
     allHaveEntries: boolean;
   };
 }

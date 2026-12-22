@@ -82,7 +82,7 @@ describe('validateScreens (in-memory ConfigFs)', () => {
     ]);
     assert.throws(
       () => validateScreens({ a: { firstScreen: true } }, ROOT, '', fail, fs),
-      /screens\.a\.firstScreen must be 'empty' or left out, not true/,
+      /screens\.a\.firstScreen must be 'empty', .* not true/,
     );
   });
 

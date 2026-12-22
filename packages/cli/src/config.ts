@@ -251,6 +251,12 @@ export type BakeTargetEntry = BakeTarget | BakeIosTarget | BakeAndroidTarget | B
 
 export const bundledFonts = ['geist', 'geist-italic', 'geist-mono', 'geist-mono-italic'] as const;
 
+/**
+ * `'empty'`: the first screen shows nothing, on purpose. `{ android: 'empty' }`: only on the
+ * platforms named.
+ */
+export type BakeFirstScreen = 'empty' | { [target in Exclude<BakeTarget, 'web'>]?: 'empty' };
+
 /** Configuration for one launch screen in `bake.config.ts`. */
 export interface BakeScreenConfig {
   /** Relative path to the screen's first-screen component (e.g. `'./src/screens/Login.tsx'`). */
@@ -263,7 +269,7 @@ export interface BakeScreenConfig {
    * `'empty'`: this screen shows nothing on its first screen, on purpose. `bake build` then accepts the
    * empty first screen, and fails when the screen does show something.
    */
-  firstScreen?: 'empty';
+  firstScreen?: BakeFirstScreen;
 }
 
 /**
@@ -355,7 +361,7 @@ export interface BakeConfig {
    * the host app. `bake build` then accepts the empty first screen instead of failing. For an app with
    * one screen; with `screens`, set `firstScreen` on the screen itself.
    */
-  firstScreen?: 'empty';
+  firstScreen?: BakeFirstScreen;
   /**
    * When a baked native app evaluates `chunks/app-main-<hash>.hbc` behind its small `app.hbc` shell.
    * `true` (the default): right after the baked frame, so mount effects and animations start without

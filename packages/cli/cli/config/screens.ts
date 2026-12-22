@@ -1,3 +1,4 @@
+import { parseFirstScreen } from './first-screen.ts';
 import { relative } from 'node:path';
 import { type ConfigFs, defaultConfigFs } from './fs.ts';
 import { locate, resolveContainedRelativePath } from './source.ts';
@@ -89,12 +90,12 @@ export function validateScreens(
     if (obj.bake !== undefined && typeof obj.bake !== 'boolean') {
       fail(locate(text, 'bake') || where, `screens.${name}.bake must be a boolean`);
     }
-    if (obj.firstScreen !== undefined && obj.firstScreen !== 'empty') {
-      fail(
-        locate(text, 'firstScreen') || where,
-        `screens.${name}.firstScreen must be 'empty' or left out, not ${JSON.stringify(obj.firstScreen)}`,
-      );
-    }
+    const firstScreen = parseFirstScreen(
+      obj.firstScreen,
+      `screens.${name}.firstScreen`,
+      locate(text, 'firstScreen') || where,
+      fail,
+    );
     if (obj.default === true) {
       if (explicitDefault !== undefined) {
         fail(
@@ -128,7 +129,7 @@ export function validateScreens(
       ...(entry ? { entry, entryAbs } : {}),
       default: obj.default === true,
       ...(obj.bake === false ? { bake: false } : {}),
-      ...(obj.firstScreen === 'empty' ? { firstScreen: 'empty' as const } : {}),
+      ...(firstScreen ? { firstScreen } : {}),
     });
   }
 

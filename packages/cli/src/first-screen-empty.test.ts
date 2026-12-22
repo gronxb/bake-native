@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
-import { type FirstScreen, type Later, firstScreenFindings, oldToolMessage, parseShown } from './first-screen-empty.ts';
+import {
+  type FirstScreen,
+  type Later,
+  emptyOn,
+  firstScreenFindings,
+  oldToolMessage,
+  parseShown,
+} from './first-screen-empty.ts';
 
 const screen = (over: Partial<FirstScreen> = {}): FirstScreen => ({
   name: 'profile',
@@ -76,10 +83,22 @@ describe('firstScreenFindings', () => {
   });
 });
 
+test('a setting for one platform holds only there', () => {
+  assert.deepEqual(
+    ['ios', 'android'].map((target) =>
+      [undefined, 'empty' as const, { android: 'empty' as const }].map((s) => emptyOn(s, target)),
+    ),
+    [
+      [false, true, false],
+      [false, true, true],
+    ],
+  );
+});
+
 test('a tool from another release is named, with the way to the right one', () => {
   assert.match(
     oldToolMessage('/x/bake-css-lint'),
-    /^\/x\/bake-css-lint is from another release .* Install bake-native again/,
+    /^\/x\/bake-css-lint is from another release .* Install bake-native again.* source checkout, build the tool again/,
   );
   assert.match(oldToolMessage('/x/bake-css-lint', '/x/bake-css-lint'), /unset the variable/);
 });

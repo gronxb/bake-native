@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodeBaked } from '@bake-native/core/host';
 import type { BuildFinding } from './build-checks.ts';
+import type { BakeFirstScreen } from './config.ts';
 import { frameCss } from './build-frames.ts';
 import type { NativePreviews } from './build-preview.ts';
 import type { SourceLocation } from './first-screen-report.ts';
@@ -23,6 +24,10 @@ export interface FirstScreen {
   /** `firstScreen: 'empty'`: it shows nothing on purpose. */
   empty: boolean;
 }
+
+/** Whether `setting` says that the first screen on `target` is empty. */
+export const emptyOn = (setting: BakeFirstScreen | undefined, target: string): boolean =>
+  setting === 'empty' || setting?.[target as keyof typeof setting] === 'empty';
 
 /** What the tool can find on a screen that a device shows only after the first frame, or never. */
 const LATER = {
@@ -100,7 +105,7 @@ export const oldToolMessage = (tool: string, override?: string): string =>
   `${tool} is from another release than this bake-native and cannot check the first screen, so the build stops. ` +
   (override
     ? 'BAKE_CSS_LINT names it: unset the variable to use the tool that comes with bake-native, or build the tool again from the same release.'
-    : 'Install bake-native again, so that its toolchain package has the same version.');
+    : 'Install bake-native again, so that its @bake-native/toolchain-* package has the same version. In a source checkout, build the tool again: cargo build -p bake-css-lint in native/rust.');
 
 /** The findings for `screens`: an empty one, and one marked empty that shows something. */
 export function firstScreenFindings(
@@ -140,7 +145,7 @@ export function firstScreenFindings(
 }
 
 /** `firstScreen` settings that cannot apply. `appSetting`: the one at the top level of bake.config.ts. */
-function misplacedSettings({ declaredScreens, preview, places }: NativePreviews, appSetting: boolean): BuildFinding[] {
+function misplacedSettings({ declaredScreens, preview, places }: NativePreviews, appSetting: boolean, target: string): BuildFinding[] {
   const out: BuildFinding[] = [];
   if (appSetting && declaredScreens)
     out.push({
@@ -151,7 +156,7 @@ function misplacedSettings({ declaredScreens, preview, places }: NativePreviews,
       message: `firstScreen: 'empty' in ${CONFIG} is for an app with one screen, and this app has ${declaredScreens.names.length} (${declaredScreens.names.join(', ')}). Set it on the screen that is empty.`,
     });
   for (const { name, bake, firstScreen } of declaredScreens?.entries ?? []) {
-    if (bake === false && firstScreen)
+    if (bake === false && emptyOn(firstScreen, target))
       out.push({
         ...(places.get(name) ?? { file: preview.file, line: 1, column: 1 }),
         id: 'first-screen-empty',
@@ -164,14 +169,15 @@ function misplacedSettings({ declaredScreens, preview, places }: NativePreviews,
 /** Checks every baked screen of a build with one run of the tool. */
 export function checkFirstScreens(
   previews: NativePreviews,
-  { css, guide, appSetting }: { css: string; guide?: string; appSetting: boolean },
+  { css, guide, target, ...options }: { css: string; guide?: string; target: string; appSetting?: BakeFirstScreen },
 ): BuildFinding[] {
   const { preview, declaredScreens, screenPreviews, notFoundPreview, places, vp } = previews;
-  const misplaced = misplacedSettings(previews, appSetting);
+  const appSetting = emptyOn(options.appSetting, target);
+  const misplaced = misplacedSettings(previews, appSetting, target);
   const baked: { name: string; preview: typeof preview; empty: boolean }[] = declaredScreens
     ? declaredScreens.entries
         .filter((s) => s.bake !== false)
-        .map((s) => ({ name: s.name, preview: screenPreviews.get(s.name)!, empty: s.firstScreen === 'empty' }))
+        .map((s) => ({ name: s.name, preview: screenPreviews.get(s.name)!, empty: emptyOn(s.firstScreen, target) }))
     : [{ name: '', preview, empty: appSetting }];
   if (notFoundPreview) baked.push({ name: '__notFound', preview: notFoundPreview, empty: false });
   if (!baked.length) return misplaced;

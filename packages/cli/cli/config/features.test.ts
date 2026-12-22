@@ -22,7 +22,8 @@ describe('validateFirstScreen', () => {
   test("the app's one screen may be empty on purpose", () => {
     check({})();
     check({ firstScreen: 'empty' })();
-    assert.throws(check({ firstScreen: false }), /firstScreen must be 'empty' or left out, not false/);
+    check({ firstScreen: { android: 'empty' } })();
+    assert.throws(check({ firstScreen: false }), /firstScreen must be 'empty', .* not false/);
     assert.throws(check({ firstScreen: 'empty', screens: ['a'] }), /set it on the screen that is empty/);
     assert.throws(check({ firstScreen: 'empty', bake: false }), /has no effect with bake: false/);
   });

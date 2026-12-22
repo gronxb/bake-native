@@ -395,7 +395,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       checkFirstScreens(previews, {
         css,
         guide: (tools.react ?? tools.compiler)?.firstFramePolicy?.emptyFrameGuide,
-        appSetting: opts.firstScreen === 'empty',
+        appSetting: opts.firstScreen,
+        target,
       }),
       target,
     );

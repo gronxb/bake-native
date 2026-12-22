@@ -1,5 +1,6 @@
 import type {
   BakeConfig,
+  BakeFirstScreen,
   BakeIosInfoPlistValue,
   BakePrefetchTokenRefreshConfig,
   BakeRegistry,
@@ -122,8 +123,8 @@ export interface ResolvedScreen {
   default: boolean;
   /** False when opted out of frame-0 baking (`bake: false`). Defaults to `true`. */
   bake?: boolean;
-  /** `'empty'`: the screen shows nothing on its first screen, on purpose. */
-  firstScreen?: 'empty';
+  /** The screen shows nothing on its first screen, on purpose: everywhere, or on the platforms named. */
+  firstScreen?: BakeFirstScreen;
 }
 
 export interface ResolvedScreens {

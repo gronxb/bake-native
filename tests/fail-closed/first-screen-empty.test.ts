@@ -249,5 +249,9 @@ export function App() @{ const [name] = useState(''); <Text>{name}</Text> }`;
     });
     assert.deepEqual(await check(renderer, { app }, 'ios'), []);
     assert.match((await check(renderer, { app }, 'android'))[0].message, /^.*no visible first frame/);
+
+    const config = { firstScreen: { android: 'empty' } };
+    assert.deepEqual(await check(renderer, { app, config }, 'ios'), []);
+    assert.deepEqual(await check(renderer, { app, config }, 'android'), []);
   });
 });

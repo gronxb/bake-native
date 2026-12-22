@@ -1,3 +1,4 @@
+import { parseFirstScreen } from './first-screen.ts';
 import { isRtl } from '@bake-native/core/host';
 import type { ResumableWake } from '../../src/native-chunks.ts';
 import { locate } from './source.ts';
@@ -150,7 +151,7 @@ export function validateBake(bake: unknown, text: string, fail: FailFn): void {
   );
 }
 
-/** `firstScreen: 'empty'` at the top level: the one screen of the app shows nothing at first, on purpose. */
+/** `firstScreen` at the top level: the one screen of the app shows nothing at first, on purpose. */
 export function validateFirstScreen(
   config: { firstScreen?: unknown; screens?: unknown; bake?: unknown },
   text: string,
@@ -158,8 +159,7 @@ export function validateFirstScreen(
 ): void {
   if (config.firstScreen === undefined) return;
   const at = locate(text, 'firstScreen');
-  if (config.firstScreen !== 'empty')
-    fail(at, `firstScreen must be 'empty' or left out, not ${JSON.stringify(config.firstScreen)}`);
+  parseFirstScreen(config.firstScreen, 'firstScreen', at, fail);
   if (config.screens !== undefined)
     fail(
       at,
@@ -168,7 +168,7 @@ export function validateFirstScreen(
   if (config.bake === false)
     fail(
       at,
-      "firstScreen: 'empty' has no effect with bake: false, which leaves the app without a first screen; remove one of them",
+      'firstScreen has no effect with bake: false, which leaves the app without a first screen; remove one of them',
     );
 }
 
