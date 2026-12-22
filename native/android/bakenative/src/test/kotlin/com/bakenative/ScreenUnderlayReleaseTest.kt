@@ -55,6 +55,11 @@ class ScreenUnderlayReleaseTest {
         /** When the last transition started and ended, on the clock of the frames. */
         var startedAt = -1L
         var endedAt = -1L
+        var starts = 0
+        var ends = 0
+
+        /** The root was closed or the transition cancelled before its end, so it may end early. */
+        private var interrupted = false
 
         init {
             BakeNativeRootView.skipNativeInitForTest = true
@@ -85,10 +90,12 @@ class ScreenUnderlayReleaseTest {
                     running = transition
                     startedAt = SystemClock.uptimeMillis()
                     endedAt = -1L
+                    starts++
                 }
 
                 override fun onTransitionEnd(transition: Transition) {
                     endedAt = SystemClock.uptimeMillis()
+                    ends++
                     onEnd()
                 }
             })
@@ -97,24 +104,45 @@ class ScreenUnderlayReleaseTest {
             root.viewTreeObserver.dispatchOnPreDraw()
         }
 
-        fun closeRoot() = window.removeView(root)
+        fun interrupt() {
+            if (endedAt < 0) interrupted = true
+        }
+
+        fun closeRoot() {
+            interrupt()
+            window.removeView(root)
+        }
+
+        /** Without this a transition that never ran, or never ended, would look like a leak or like none. */
+        fun assertEnded(transitions: Int) {
+            assertEquals("setup: transitions that started", transitions, starts)
+            assertEquals("setup: transitions that ended", transitions, ends)
+            val took = endedAt - startedAt
+            assertTrue("setup: the transition took $took ms", took <= DURATION + 3 * FRAME.toMillis())
+            if (!interrupted) assertTrue("setup: the transition took only $took ms", took >= DURATION)
+        }
 
         fun references() = mapOf("root" to WeakReference<Any>(root), "activity" to WeakReference<Any>(activity))
     }
 
     /** What is left after [scenario]. It runs in a frame of its own, so no local keeps the root or the activity. */
-    private fun afterClosing(scenario: (Stage) -> Unit): List<String> {
+    private fun afterClosing(transitions: Int = 1, scenario: (Stage) -> Unit): List<String> {
         val left = ArrayList<String>()
-        val references = runAndClose(left, scenario)
+        val references = runAndClose(left, transitions, scenario)
         return left + stillHeld(references)
     }
 
-    private fun runAndClose(left: MutableList<String>, scenario: (Stage) -> Unit): Map<String, WeakReference<Any>> {
+    private fun runAndClose(
+        left: MutableList<String>,
+        transitions: Int,
+        scenario: (Stage) -> Unit,
+    ): Map<String, WeakReference<Any>> {
         val stage = Stage()
         stage.addScreen()
         frames(LAYOUT)
         scenario(stage)
         frames(1_000)
+        stage.assertEnded(transitions)
         repeat(stage.underlays().size) { left.add("underlay") }
         stage.closeRoot()
         stage.controller.pause().stop().destroy()
@@ -136,6 +164,7 @@ class ScreenUnderlayReleaseTest {
     }
 
     private fun Stage.cancel() {
+        interrupt()
         Transition::class.java.getDeclaredMethod("cancel").apply { isAccessible = true }.invoke(running!!)
     }
 
@@ -149,9 +178,7 @@ class ScreenUnderlayReleaseTest {
         stage.leaveAndCheckUnderlay()
         stage.untilTheMiddle()
         frames(1_000)
-        assertTrue("the end was not reported", stage.endedAt >= 0)
-        val took = stage.endedAt - stage.startedAt
-        assertTrue("it took $took ms", took in DURATION..DURATION + 3 * FRAME.toMillis())
+        stage.assertEnded(1)
         val passed = SystemClock.uptimeMillis() - before
         assertTrue("the clock moved $passed ms", passed >= DURATION / 2 + 1_000 - 2 * FRAME.toMillis())
     }
@@ -220,7 +247,7 @@ class ScreenUnderlayReleaseTest {
     @Test
     fun twoTransitionsDirectlyAfterEachOtherShareTheUnderlay() = assertEquals(
         emptyList<String>(),
-        afterClosing { stage ->
+        afterClosing(transitions = 2) { stage ->
             val next = stage.addScreen()
             frames(LAYOUT)
             stage.leave(stage.screens.first()) {
