@@ -130,9 +130,9 @@ def android_lost_word(message):
 
 SIDES = {"b": "B", "c": "C"}
 TIMED = {"b": "7f262fc128dcdf5b80bcf6f006fa248c5f986e4e",
-         "c": "7b3c720d115656244244d89a2be41b2bbfc7163c"}
+         "c": "9a0243bb7166add52c3e18b98904418a1594cfac"}
 ALLOC = {"b": "5441c584bd6b47088dedbb463f380e226ca32610",
-         "c": "a6105f091e4042533159eaefd37090acc3cb6fb2"}
+         "c": "fef9411e5354613c23290331981294827afe33d7"}
 # C without the larger surface for ink outside the box. It has the same Rust source as C, so its
 # library is not compared. Only iOS changed.
 BEFORE_INK = {"p": "c9e2dc252f2075cd843677688ce47bab2b319ebc"}
