@@ -55,7 +55,7 @@ export function SelectTrigger({
       aria-label={label}
       role={role}
       aria-expanded={open}
-      className={cn('h-9 rounded-lg border px-3 text-left', className)}
+      className={cn('h-9 justify-center rounded-lg border px-3 text-left', className)}
       onPress={() => toggle(!open)}
     >
       {children}
@@ -74,7 +74,7 @@ export function SelectItem({ children, value }: { children: ReactNode; value: st
     <Pressable
       role="option"
       aria-selected={selected === value}
-      className={cn('h-9 rounded-md px-2 text-left', selected === value && 'bg-secondary')}
+      className={cn('h-9 justify-center rounded-md px-2 text-left', selected === value && 'bg-secondary')}
       onPress={() => choose(value)}
     >
       {children}
@@ -108,7 +108,7 @@ export function ComboboxInput({
           toggle(true);
         }}
       />
-      <Pressable className="h-9 rounded-lg bg-secondary px-3" onPress={() => toggle(!open)}>
+      <Pressable className="h-9 items-center justify-center rounded-lg bg-secondary px-3" onPress={() => toggle(!open)}>
         {open ? 'Close' : 'Choose'}
       </Pressable>
     </View>

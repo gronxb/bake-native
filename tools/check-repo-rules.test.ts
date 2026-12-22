@@ -89,6 +89,21 @@ test('explicit-flex-direction: check primitive classes on every static branch', 
   assert.equal(findViolations('examples/a.tsrx', source)[0].line, 2);
 });
 
+test('explicit-flex-direction: respect authored styles and only check column targets', () => {
+  const path = 'examples/layout.tsx';
+  assert.deepEqual(rules(path, '<View className="flex" style={{flexDirection: "row"}} />'), []);
+  assert.deepEqual(rules(path, '<View className="flex" style={{flexDirection: undefined}} />'), [
+    'explicit-flex-direction',
+  ]);
+  assert.deepEqual(rules(path, '<Slot render={<View className="flex" />} />'), ['explicit-flex-direction']);
+  assert.deepEqual(rules(path, '<Pressable style={[base, {flexDirection: "column"}]} className="inline-flex" />'), []);
+  assert.deepEqual(rules(path, '<View className="flex" style={wide ? {flexDirection: "row"} : {}} />'), [
+    'explicit-flex-direction',
+  ]);
+  assert.deepEqual(rules(path, '<Text className="inline-flex" />'), []);
+  assert.deepEqual(rules(path, '<ScrollView className="flex" style={{flexShrink: 0}} />'), ['explicit-flex-direction']);
+});
+
 test('every rule has an id, the files it reads, a pattern and a fix', () => {
   for (const r of RULES) {
     assert.match(r.id, /^[a-z-]+$/);
