@@ -5,6 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { missingLinter } from './missing-linter.ts';
 import { execTool } from './tool-run.js';
 import { readCoreJson } from './package-root.ts';
 
@@ -169,13 +170,15 @@ export function packagedTool(name: string): string | null {
 export const packagedHermesc = () => packagedTool('hermesc');
 
 /** Why this host's toolchain package does not supply a tool, and what to do instead. */
-export function missingToolReason(name: string): string {
+export function missingToolReason(name: string, platform = hostKey()): string {
   const v = COMPAT['@bake-native/core'];
-  const entry = toolchainFor();
+  const entry = toolchainFor(COMPAT, platform);
   const env = toolEnv(name);
   const instead = `set ${env} to the path of ${executable(name)} built from the same BakeNative release`;
+  const supported = Object.keys(COMPAT.toolchain);
+  if (!entry && name === 'bake-css-lint') return missingLinter(platform, supported, v);
   if (!entry)
-    return `bake-native ${v} has no toolchain package for ${hostKey()} (only ${Object.keys(COMPAT.toolchain).join(', ')}): ${instead}.`;
+    return `bake-native ${v} has no toolchain package for ${platform} (only ${supported.join(', ')}): ${instead}.`;
   if (!entry.tools.includes(name)) {
     const hosts = Object.entries(COMPAT.toolchain)
       .filter(([, t]) => t.tools.includes(name))

@@ -13,6 +13,16 @@ The starter includes the `bake` command and Vite 8. You can skip a global CLI in
 node --version
 ```
 
+Build on one of these computers, also for the web:
+
+| Computer | Supported for building |
+| --- | --- |
+| Mac | Apple silicon and Intel |
+| Linux | x64 with glibc, such as Ubuntu or Debian |
+| Windows | x64 |
+
+Linux on ARM and Windows on ARM have no ready-made build tools. With Docker on an Apple silicon Mac, use `--platform linux/amd64`, or [compile the CSS checker yourself](#native-tools).
+
 For a phone or desktop app, [set up native build tools](#native-tools) before [creating the project](/docs/quick-start).
 If you already have a native app, start with [embedding a screen](/docs/guides/brownfield).
 
@@ -35,7 +45,6 @@ See [Run on macOS or Windows](/docs/guides/desktop) for custom desktop host trig
 Native bundles use the Hermes compiler (`hermesc`) and the CSS checker (`bake-css-lint`).
 Published `bake-native` installs bring both binaries—and the prebuilt desktop host (`bakenative-app`) on macOS Apple silicon and Windows x64—through the matching `@bake-native/toolchain-*` optional package.
 
-Prebuilt CLI toolchains (`hermesc` and `bake-css-lint`) are available for macOS (Apple silicon and Intel), Linux x64 (glibc) and Windows x64.
 Keep optional dependencies enabled when you install packages.
 
 <Accordions type="single">
@@ -47,15 +56,17 @@ You can also pass `--hermesc` to `bake build`.
 In a [source checkout](#build-from-source), the CLI compiles `bake-css-lint` automatically with [Rust and Cargo](https://rustup.rs/).
 For `hermesc` in a source checkout or on an unsupported host, follow the local build instructions below.
 
-To compile `bake-css-lint` manually (for example, on an unsupported host), run Cargo from a matching BakeNative checkout:
+To compile `bake-css-lint` manually (for example, on an unsupported host), use the source of the release you installed:
 
 ```sh
-cd native/rust
-cargo build --release -p bake-css-lint
+git clone --depth 1 --branch v<version> https://github.com/gronxb/bake-native.git
+cd bake-native
+cargo build --release --locked --manifest-path native/rust/Cargo.toml -p bake-css-lint
 ```
 
-Cargo writes `bake-css-lint` (or `bake-css-lint.exe` on Windows) to `native/rust/target/release/`.
-Set `BAKE_CSS_LINT` to that absolute path, then return to your app directory before running the CLI.
+On an unsupported computer, `npx bake build` prints these commands with your version.
+
+Set `BAKE_CSS_LINT` to the absolute path of the file in `native/rust/target/release/`, then return to your app directory.
 
 </Accordion>
 </Accordions>

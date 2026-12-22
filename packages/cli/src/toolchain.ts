@@ -105,8 +105,8 @@ export function nativeTools(names: string[]): string[] {
   if (build.length) {
     if (!checkout())
       throw new Error(
-        `${build[0]} is not available: ${missingToolReason(build[0])} ` +
-          `(Inside an BakeNative source checkout, bake builds it with cargo instead.)`,
+        `${build[0]} is not available: ${missingToolReason(build[0])}\n` +
+          `(Inside a BakeNative source checkout, bake builds it with cargo instead.)`,
       );
     // One cargo run per feature set. Features unify across the packages of one run, so building
     // bake-css-lint together with bake-frame would link Hermes (the `host-hermes` feature) into the
