@@ -18,6 +18,8 @@ export default {
       'list-style-type',
       'font-variant-numeric',
       'text-underline-offset',
+      // shadcn's drawer dims itself under a nested one. Native targets draw no `filter`.
+      '--tw-brightness',
     ],
   },
 };

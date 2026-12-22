@@ -32,6 +32,7 @@ interface Finding {
   id: string;
   file: string;
   line: number;
+  message: string;
 }
 
 function check(root: string, targets: string[]): Promise<Record<string, { ok: boolean; errors?: Finding[] }>> {
@@ -82,19 +83,30 @@ const passes = async (root: string) => {
   }
 };
 
+/** The catalog as an app of its own, with one edit. Gives the edited file's text back. */
+function changedCatalog(name: string, file: string, from: string, to: string): { root: string; changed: string } {
+  const root = temporary(name);
+  symlinkSync(join(catalog, 'node_modules'), join(root, 'node_modules'), 'junction');
+  cpSync(catalog, root, { recursive: true, filter: (path) => !path.includes('node_modules') });
+  const source = readFileSync(join(root, file), 'utf8');
+  const changed = source.replace(from, to);
+  assert.notEqual(changed, source);
+  writeFileSync(join(root, file), changed);
+  return { root, changed };
+}
+
 test('the shadcn catalog with tw-animate-css builds for every native target', () => passes(catalog), TIMEOUT);
 
 test(
   '`blur-in` on a catalog dialog is an error at the class',
   async () => {
-    const root = temporary('blur-in');
-    symlinkSync(join(catalog, 'node_modules'), join(root, 'node_modules'), 'junction');
-    cpSync(catalog, root, { recursive: true, filter: (path) => !path.includes('node_modules') });
     const file = 'src/components/ui/dialog.tsx';
-    const source = readFileSync(join(root, file), 'utf8');
-    const changed = source.replace('data-open:animate-in', 'data-open:blur-in data-open:animate-in');
-    assert.notEqual(changed, source);
-    writeFileSync(join(root, file), changed);
+    const { root, changed } = changedCatalog(
+      'blur-in',
+      file,
+      'data-open:animate-in',
+      'data-open:blur-in data-open:animate-in',
+    );
     const line = changed.slice(0, changed.indexOf('data-open:blur-in')).split('\n').length;
     for (const [target, result] of Object.entries(await check(root, NATIVE))) {
       assert.deepEqual(
@@ -102,6 +114,29 @@ test(
         [`css-filter-function ${file}:${line}`],
         target,
       );
+    }
+  },
+  TIMEOUT,
+);
+
+// shadcn's own Base UI drawer dims itself under a nested one with `brightness-95`.
+test(
+  "shadcn's own drawer is an error that names its class and the way out",
+  async () => {
+    const { root } = changedCatalog('drawer', 'bake.config.ts', "      '--tw-brightness',\n", '');
+    const name = 'data-nested-drawer-open:brightness-95';
+    const file = 'src/components/ui/drawer.tsx';
+    const source = readFileSync(join(root, file), 'utf8');
+    const line = source.slice(0, source.indexOf(name)).split('\n').length;
+    for (const [target, result] of Object.entries(await check(root, NATIVE))) {
+      assert.deepEqual(
+        result.errors?.map((e) => `${e.id} ${e.file}:${e.line}`),
+        [`css-filter-function ${file}:${line}`],
+        target,
+      );
+      const { message } = result.errors![0]!;
+      // The entry that works is the variable: `filter` itself comes from a rule every filter class shares.
+      for (const part of [name, 'css.webOnly', '--tw-brightness']) assert.ok(message.includes(part), message);
     }
   },
   TIMEOUT,
