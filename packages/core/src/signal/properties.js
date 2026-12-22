@@ -172,6 +172,7 @@ function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
   const bag = props['data-bake-attrs'];
   const hasBag = bag !== null && bag !== undefined && typeof bag === 'object';
   for (const k of prevAttrs.keys()) {
+    if (k === 'checked' && rec.kind === TAG_ID.Switch && props.value != null) continue;
     let keep = false;
     const dataOrAria = isDataOrAriaAttr(k);
     if (Object.hasOwn(props, k)) {
@@ -661,6 +662,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         }
       }
       const prevAttrs = !isInitial && rec.attrs && rec.attrs.size > 0 ? rec.attrs : null;
+      // Switch value owns checked, including an explicit false that overrides aria-checked.
+      const switchValue = rec.kind === TAG_ID.Switch ? props.value : undefined;
       let seenExisting = 0;
       for (const k in props) {
         const v = props[k];
@@ -670,6 +673,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           k === 'children' ||
           k === 'className' ||
           k === 'class' ||
+          (k === 'checked' && switchValue != null) ||
           k === 'points' ||
           k === 'lineColor' ||
           k === 'viewBox'
@@ -700,6 +704,9 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
             continue;
         }
         seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, k, v);
+      }
+      if (switchValue != null) {
+        seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, 'checked', Boolean(switchValue));
       }
       if (prevAttrs !== null && seenExisting < prevAttrs.size) {
         removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot);

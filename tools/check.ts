@@ -456,8 +456,8 @@ const STEPS = {
       : []),
     step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
       'run',
-      'packages/core/src/signal/signal.test.ts',
-      'packages/react/src/signal/reconciler.test.ts',
+      ...['signal', 'baked-headless', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
+      'packages/react/src/native-host.test.ts',
       'packages/octane/src/signal/adapter.test.ts',
       'packages/octane/src/renderer.test.ts',
       'packages/octane/src/primitives.test.ts',

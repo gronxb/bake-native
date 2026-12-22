@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, onTestFinished } from 'vitest';
+import { checkElement } from '../markup-support.js';
+import { transform } from '../index.js';
 import { decodeBaked } from './baked-decode.js';
 import { encodeBaked } from './baked-format.js';
 import { createMockHost } from './mock-host.js';
-import { createPropertyWriter } from './properties.js';
+import { createPropertyWriter, resolveImageUrl } from './properties.js';
 import { createSignalSession } from './signal-driver.js';
 import { TAG_ID } from './tags.js';
+import { STYLE_KEY, UNIT_POINT, UNIT_DEG, encodePropsStyles } from './style-keys.js';
 
 test('Picker.Item keeps data-value separate from the displayed text', () => {
   let payload;
@@ -108,4 +111,92 @@ test('signal session forwards SVG viewBox/data-*/aria-* and unpacks data-bake-at
   assert.equal(viewNode.attrs.get('data-n'), '9');
   assert.equal(viewNode.attrs.get('data-foo'), undefined);
   session.dispose();
+});
+
+function mount(type, props) {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  onTestFinished(() => session.dispose());
+  const apply = (...commands) => session.applyBatch({ commands }, {}, () => {});
+  apply({ op: 'create', id: 1, type, props }, { op: 'insert', id: 1, parent: null });
+  return { node: bn.root().children[0], update: (props) => apply({ op: 'update', id: 1, props }) };
+}
+
+test('Switch value controls checked even when false, then releases it on removal', () => {
+  const { node, update } = mount('bake-switch', { value: true });
+  assert.equal(node.attrs.get('value'), 'true');
+  assert.equal(node.attrs.get('checked'), 'true');
+  update({ value: false, 'aria-checked': true });
+  assert.equal(node.attrs.has('value'), false);
+  assert.equal(node.attrs.get('checked'), 'false');
+  assert.equal(node.attrs.get('aria-checked'), 'true');
+  update({ checked: false, value: false });
+  assert.equal(node.attrs.has('aria-checked'), false);
+  assert.equal(node.attrs.get('checked'), 'false');
+  update({ 'aria-checked': true });
+  assert.equal(node.attrs.has('checked'), false);
+  assert.equal(node.attrs.get('aria-checked'), 'true');
+});
+
+test('resolveImageUrl resolves src, string source, and { uri } source in priority order', () => {
+  assert.equal(resolveImageUrl({ src: 'https://a.test/1.png', source: 'ignored' }), 'https://a.test/1.png');
+  assert.equal(resolveImageUrl({ source: 'https://a.test/2.png' }), 'https://a.test/2.png');
+  assert.equal(resolveImageUrl({ source: { uri: 'https://a.test/3.png' } }), 'https://a.test/3.png');
+  assert.equal(resolveImageUrl({ source: { uri: 123 } }), null);
+  assert.equal(resolveImageUrl({}), null);
+});
+
+test('direction changes and image dimensions respect logical styles and shared frozen maps', () => {
+  const style = { paddingInlineStart: 24 };
+  const { node, update } = mount('bake-container', { dir: 'rtl', style });
+  assert.equal(node.attrs.get('dir'), 'rtl');
+  assert.equal(node.attrs.get('style'), 'padding-inline-start:24px;');
+  update({ dir: 'ltr', style });
+  assert.equal(node.attrs.get('dir'), 'ltr');
+  update({ style });
+  assert.equal(node.attrs.has('dir'), false);
+  // The native markup contract accepts image dimensions in style only.
+  assert.deepEqual(
+    checkElement(
+      'bake-image',
+      [
+        ['width', 24],
+        ['height', 24],
+      ],
+      [],
+      'ios',
+    ).map((i) => i.id),
+    ['attribute-unknown', 'attribute-unknown'],
+  );
+  const image = mount('bake-image', { style: { height: 24, inlineSize: 48 } });
+  assert.equal(image.node.styles.has(STYLE_KEY.width), false);
+  assert.equal(image.node.attrs.get('style'), 'height:24px;inline-size:48px;');
+  const frozen = Object.freeze({ opacity: 0.75 });
+  const cached = encodePropsStyles({ style: frozen });
+  image.update({ style: [frozen, { width: 32 }] });
+  assert.equal(image.node.styles.get(STYLE_KEY.width).value, 32);
+  assert.equal(cached.has(STYLE_KEY.width), false);
+  assert.equal(encodePropsStyles({ style: frozen }).has(STYLE_KEY.width), false);
+});
+
+test('named colors and transform builders switch from direct slots to ordered CSS on repetition', () => {
+  const colors = { backgroundColor: 'maroon', borderColor: 'aqua' };
+  const { node, update } = mount('bake-container', {
+    style: { ...colors, transform: transform().translate(10, 20).rotate(45).scale(2) },
+  });
+  for (const [name, value, unit] of [
+    ['backgroundColor', 0xff800000, UNIT_POINT],
+    ['borderColor', 0xff00ffff, UNIT_POINT],
+    ['translateX', 10, UNIT_POINT],
+    ['translateY', 20, UNIT_POINT],
+    ['rotate', 45, UNIT_DEG],
+    ['scaleX', 2, UNIT_POINT],
+    ['scaleY', 2, UNIT_POINT],
+  ])
+    assert.deepEqual(node.styles.get(STYLE_KEY[name]), { value, unit });
+  assert.equal(node.attrs.has('style'), false);
+  update({ style: { ...colors, transform: transform().translate(10, 0).rotate(45).translate(10, 0) } });
+  for (const key of ['translateX', 'translateY', 'rotate', 'scaleX', 'scaleY'])
+    assert.equal(node.styles.has(STYLE_KEY[key]), false);
+  assert.equal(node.attrs.get('style'), 'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);');
 });
