@@ -453,11 +453,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         bn.customPayload(h, JSON.stringify(payload));
       } else if (rec.customTypeId === CUSTOM_TYPE.Select) {
         dirtySelects.add(rec);
-      } else if (
-        (rec.customTypeId === CUSTOM_TYPE.Chart || rec.customTypeId >= 100) &&
-        props.points != null &&
-        typeof bn.chart === 'function'
-      ) {
+      } else if (rec.customTypeId === CUSTOM_TYPE.Chart && props.points != null && typeof bn.chart === 'function') {
         if (props.points !== rec.lastChartPts) {
           const pts =
             props.points instanceof Float32Array

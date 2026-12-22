@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import React, { useEffect, useRef } from 'react';
 import { test } from 'vitest';
 import { checkElement } from '../../packages/core/src/markup-support.js';
-import { encodeExtraInlineCss } from '../../packages/core/src/signal/style-keys.js';
+import { encodeExtraInlineCss, HANDLER_KEY, HANDLER_PRESS } from '../../packages/core/src/signal/style-keys.js';
 import { createStyleEngine, validateStyleProperty } from '../../packages/core/src/style.js';
 import { host, clone } from '../../packages/react/src/checked-host.js';
 import { validatePrimitiveProp } from '../../packages/react/src/primitives.contract.js';
@@ -409,14 +409,14 @@ test('B1.2: ref.addEventListener registers click without JSX onClick and fails c
   const renderer = nativeHost(bn);
   const clicks: string[] = [];
   let divRef: any = null;
+  const click = (ev: any) => clicks.push(`${ev.type}:${ev.eventPhase}`);
 
   function App() {
     const ref = useRef<any>(null);
     useEffect(() => {
       divRef = ref.current;
-      const fn = (ev: any) => clicks.push(`${ev.type}:${ev.eventPhase}`);
-      divRef.addEventListener('click', fn);
-      return () => divRef.removeEventListener('click', fn);
+      divRef.addEventListener('click', click);
+      return () => divRef.removeEventListener('click', click);
     }, []);
     // Deliberately NO JSX onClick prop
     return React.createElement('bake-container', { ref }, 'tap me');
@@ -429,6 +429,14 @@ test('B1.2: ref.addEventListener registers click without JSX onClick and fails c
 
   renderer.dispatch(bn.key(divNode), 'press', 0, '');
   assert.deepEqual(clicks, ['click:2']);
+
+  const key = () => {};
+  divRef.addEventListener('keydown', key, true);
+  assert.equal(divNode.handlers, HANDLER_PRESS | HANDLER_KEY);
+  divRef.removeEventListener('click', click);
+  assert.equal(divNode.handlers, HANDLER_KEY);
+  divRef.removeEventListener('keydown', key, true);
+  assert.equal(divNode.handlers, 0);
 
   // Unsupported event MUST fail closed with E_UNSUPPORTED
   assert.throws(

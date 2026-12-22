@@ -2,7 +2,19 @@ import { test, onTestFinished } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import assert from 'node:assert/strict';
 import React, { createElement as h, useLayoutEffect, useState } from 'react';
-import { createMockHost, HANDLER_CHANGE, HANDLER_INPUT, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import {
+  createMockHost,
+  HANDLER_BLUR,
+  HANDLER_CHANGE,
+  HANDLER_DISMISS,
+  HANDLER_FOCUS,
+  HANDLER_KEY,
+  HANDLER_PRESS,
+  HANDLER_SUBMIT,
+  HANDLER_INPUT,
+  STYLE_KEY,
+  TAG_ID,
+} from '@bake-native/core/host';
 import { nativeHost } from '../test/native-host.ts';
 import {
   ActivityIndicator,
@@ -654,4 +666,78 @@ test('React heals structural mismatches and reports the baked and live text', ()
   assert.equal(bn.root().children[0].kind, TAG_ID.ScrollView);
   assert.equal(bn.root().children[0].children[0].text, 'New structure');
   assert.ok(bn._stats.nodesCreated > before);
+});
+
+test('React forwards native key, focus, submit, input and checkbox change masks', () => {
+  const bn = createMockHost();
+  const host = nativeHost(bn);
+  const listen = () => {};
+  host.render(
+    h(
+      'bake-container',
+      { onFocus: listen, onKeyDown: listen, onSubmit: listen },
+      h('bake-textinput', { onInput: listen, onSubmit: listen }),
+      h('bake-custom', { customTypeId: 10, onChange: listen }),
+    ),
+  );
+  const form = bn.root().children[0];
+  assert.equal(form.handlers, HANDLER_FOCUS | HANDLER_KEY | HANDLER_SUBMIT);
+  assert.equal(form.children[0].handlers, HANDLER_FOCUS | HANDLER_BLUR | HANDLER_INPUT | HANDLER_SUBMIT);
+  assert.equal(form.children[1].handlers, HANDLER_PRESS | HANDLER_CHANGE);
+});
+
+test('React onKeyDownCapture precedes the target key handler', () => {
+  const bn = createMockHost();
+  const host = nativeHost(bn);
+  const order = [];
+  host.render(
+    h(
+      'bake-container',
+      { onKeyDownCapture: () => order.push('capture') },
+      h('bake-textinput', { onKeyDown: () => order.push('target') }),
+    ),
+  );
+  host.dispatch(bn.key(bn.root().children[0].children[0]), 'keydown', 65, 'A');
+  assert.deepEqual(order, ['capture', 'target']);
+});
+
+test('React Modal stays open across native requests when onRequestClose is the only handler', () => {
+  const bn = createMockHost();
+  const host = nativeHost(bn);
+  const seen = [];
+  host.render(h(Modal, { visible: true, onRequestClose: (event) => seen.push(event.type) }));
+  const modal = bn.root().children[0];
+  assert.equal(modal.handlers, HANDLER_DISMISS);
+  for (const [key, type] of [
+    [0, 'closerequest'],
+    [bn.key(bn.root()), 'closerequest'],
+    [0, 'dismiss'],
+    [bn.key(modal), 'dismiss'],
+  ]) {
+    assert.equal(host.dispatch(key, type), 1);
+    assert.equal(modal.modalOpen, true);
+  }
+  assert.deepEqual(seen, ['requestclose', 'requestclose', 'requestclose', 'dismiss']);
+  assert.equal(bn._stats.hideOverlayCalls, 0);
+});
+
+test.each([
+  ['Hello', ''],
+  ['', 'Hello'],
+])('React hydrates baked "%s" as "%s" and warns', (before, after) => {
+  const baker = createMockHost();
+  nativeHost(baker).render(h(Text, null, before));
+  const node = baker.root().children[0];
+  assert.equal(node.text, before);
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = (message) => warnings.push(message);
+  onTestFinished(() => {
+    console.warn = warn;
+  });
+  const live = createMockHost({ initialTree: baker.root() });
+  nativeHost(live).render(h(Text, null, after));
+  assert.equal(node.text, after);
+  assert.equal(warnings.length, 1);
+  assert.ok(warnings[0].includes('text mismatch: baked "' + before + '" vs client "' + after + '"'));
 });

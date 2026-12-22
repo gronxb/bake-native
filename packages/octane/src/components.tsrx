@@ -529,7 +529,7 @@ export function Modal(props) @{
         open={true}
         visible={true}
         onKeyDown={props.onKeyDown}
-        onClose={props.onRequestClose}
+        onRequestClose={props.onRequestClose}
         onPressOutside={props.onPressOutside ? () => props.onPressOutside() : undefined}
       >
         {props.children}

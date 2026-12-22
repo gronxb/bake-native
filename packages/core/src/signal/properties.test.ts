@@ -119,7 +119,7 @@ function mount(type, props) {
   onTestFinished(() => session.dispose());
   const apply = (...commands) => session.applyBatch({ commands }, {}, () => {});
   apply({ op: 'create', id: 1, type, props }, { op: 'insert', id: 1, parent: null });
-  return { node: bn.root().children[0], update: (props) => apply({ op: 'update', id: 1, props }) };
+  return { bn, node: bn.root().children[0], update: (props) => apply({ op: 'update', id: 1, props }) };
 }
 
 test('Switch value controls checked even when false, then releases it on removal', () => {
@@ -199,4 +199,31 @@ test('named colors and transform builders switch from direct slots to ordered CS
   for (const key of ['translateX', 'translateY', 'rotate', 'scaleX', 'scaleY'])
     assert.equal(node.styles.has(STYLE_KEY[key]), false);
   assert.equal(node.attrs.get('style'), 'transform:translate(10px, 0px) rotate(45deg) translate(10px, 0px);');
+});
+
+test('updates replace image sources and clear a removed class', () => {
+  const { node, update } = mount('bake-image', { src: 'a.png', className: 'photo' });
+  assert.equal(node.imageSrc, 'a.png');
+  assert.equal(node.className, 'photo');
+  update({ src: 'b.png' });
+  assert.equal(node.imageSrc, 'b.png');
+  assert.equal(node.className, '');
+});
+
+test('hiding a visible Modal calls hideOverlay once', () => {
+  const { bn, node, update } = mount('bake-modal', { visible: true });
+  assert.equal(node.modalOpen, true);
+  update({ visible: false });
+  assert.equal(bn._stats.hideOverlayCalls, 1);
+  assert.equal(node.modalOpen, false);
+});
+
+test('only the built-in Chart forwards top-level points to the chart host', () => {
+  const points = [1, 2, 3, 4];
+  const custom = mount('bake-custom', { customTypeId: 100, points, customPayload: { points } });
+  assert.equal(custom.node.floats, null);
+  assert.deepEqual(JSON.parse(custom.node.customPayload), { points });
+  const chart = mount('bake-chart', { points });
+  assert.equal(chart.node.customTypeId, 1);
+  assert.deepEqual(chart.node.floats, new Float32Array(points));
 });
