@@ -65,17 +65,16 @@ export function createMockHost(options = {}) {
     _stats: stats,
     platform: options.platform,
     // Web prefetch mounts browser primitives in the recording host, without a DOM.
-    webProbeTags:
-      options.platform === 'web'
-        ? new Map([
-            ['div', 'View'],
-            ['span', 'Text'],
-            ['img', 'Image'],
-            ['button', 'View'],
-            ['input', 'TextInput'],
-            ['textarea', 'TextInput'],
-          ])
-        : undefined,
+    webProbeTags: options.platform === 'web'
+      ? new Map([
+          ['div', 'View'],
+          ['span', 'Text'],
+          ['img', 'Image'],
+          ['button', 'View'],
+          ['input', 'TextInput'],
+          ['textarea', 'TextInput'],
+        ])
+      : undefined,
 
     evalChunk(chunkId) {
       if (
