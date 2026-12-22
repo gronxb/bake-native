@@ -1,162 +1,118 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
-import { Header } from '@bake-native/react/ui';
+// test/550-device-plain only, never for main: plain JavaScript on @bake-native/core, without React.
+// Rows with a text field and a sideways scroller move in their box, or to the other box, by one
+// `move` command. React and Octane remount a row that changes its parent, so they never send that.
+type Command = Record<string, unknown> & { op: string };
+type Listener = (event: { target?: { value?: string } }) => void;
 
-type Rect = { x: number; y: number; width: number; height: number };
+const WAIT = 5000;
+const INPUT = 100; // id offset of the field in a row
+const listeners = new Map<number, Listener>();
+const boxes: Record<number, number[]> = { 10: [1000, 2000], 20: [3000] };
+const names: Record<number, string> = { 1000: 'A', 2000: 'B', 3000: 'C' };
+const events: string[] = [];
+let send: (commands: Command[]) => void = () => {};
+let focused = 1000;
+let note = 'ready';
 
-const fmtRect = (r: Rect | null) =>
-  r ? `${r.x.toFixed(2)},${r.y.toFixed(2)},${r.width.toFixed(2)},${r.height.toFixed(2)}` : 'Pending';
+const node = (id: number, type: string, props: object, parent: number | null): Command[] => [
+  { op: 'create', id, type, props },
+  { op: 'insert', id, parent },
+];
+const text = (id: number, value: string, style: object, parent: number, extra: object = {}) => [
+  ...node(id, 'Text', { style, ...extra }, parent),
+  ...node(id + 1, '#text', { value }, id),
+];
+const on = (id: number, type: string, listener: Listener): Command => {
+  const key = listeners.size + 1;
+  listeners.set(key, listener);
+  return { op: 'event', id, type, listener: { id: key } };
+};
+const order = () =>
+  Object.values(boxes)
+    .map((rows) => rows.map((row) => names[row]).join(''))
+    .join(' | ');
+const status = () => `${order()} · ${note} · ${events.join(' ') || 'no events'}`;
+const update = (commands: Command[] = []) => send([...commands, { op: 'update', id: 4, props: { value: status() } }]);
 
-export default function App() {
-  const targetRef = useRef<ViewRef>(null);
-  const [cardText, setCardText] = useState('');
-  const [modalText, setModalText] = useState('');
-  const [measured, setMeasured] = useState<Rect | null>(null);
-  const [cover, setCover] = useState<Rect | null>(null);
-  const [overlayOpen, setOverlayOpen] = useState(false);
-
-  useLayoutEffect(() => {
-    targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
-  }, []);
-
-  return (
-    <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
-      <Header title="Card header" />
-      <TextInput
-        testID="offset-card-input"
-        placeholder="Card input"
-        value={cardText}
-        onChangeText={setCardText}
-        style={{
-          height: 32,
-          paddingHorizontal: 8,
-          borderWidth: 1,
-          borderColor: '#cbd5e1',
-          borderRadius: 6,
-        }}
-      />
-      <Pressable
-        ref={targetRef}
-        testID="offset-card-target"
-        accessibilityLabel="Measure card target"
-        style={{
-          width: 160,
-          height: 36,
-          paddingHorizontal: 10,
-          justifyContent: 'center',
-          backgroundColor: '#e2e8f0',
-          borderRadius: 6,
-        }}
-        onPress={() => {
-          targetRef.current?.measureInWindow((x, y, width, height) => {
-            const rect = { x, y, width, height };
-            setMeasured(rect);
-            setCover(rect);
-          });
-        }}
-      >
-        <Text>Measure card target</Text>
-      </Pressable>
-      <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
-        CardMeasure {fmtRect(measured)}
-      </Text>
-      <Pressable
-        testID="offset-card-overlay-btn"
-        accessibilityLabel="Toggle overlay"
-        style={{
-          width: 140,
-          height: 30,
-          paddingHorizontal: 8,
-          justifyContent: 'center',
-          backgroundColor: '#f1f5f9',
-          borderRadius: 6,
-        }}
-        onPress={() => setOverlayOpen((v) => !v)}
-      >
-        <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
-      </Pressable>
-      <ScrollView
-        testID="offset-card-scroll"
-        style={{
-          height: 84,
-          borderWidth: 1,
-          borderColor: '#e2e8f0',
-          borderRadius: 6,
-          padding: 6,
-        }}
-      >
-        <Text style={{ height: 32 }}>Card row 1</Text>
-        <Text style={{ height: 32 }}>Card row 2</Text>
-        <Text style={{ height: 32 }}>Card row 3</Text>
-        <Text style={{ height: 32 }}>Card row 4</Text>
-        <Text style={{ height: 32 }}>Card row 5</Text>
-      </ScrollView>
-
-      <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
-        <View
-          testID="offset-card-overlay"
-          style={{
-            position: 'absolute',
-            left: 24,
-            bottom: 48,
-            padding: 10,
-            backgroundColor: '#0f172a',
-            borderRadius: 8,
-            gap: 6,
-          }}
-        >
-          <Text style={{ color: '#ffffff' }}>Floating overlay</Text>
-          <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayOpen(false)}>
-            <Text style={{ color: '#93c5fd' }}>Close overlay</Text>
-          </Pressable>
-        </View>
-      </Overlay>
-
-      <Modal visible={cover !== null} transparent onRequestClose={() => setCover(null)}>
-        <View style={{ flex: 1 }}>
-          {cover ? (
-            <View
-              testID="offset-card-cover"
-              style={{
-                position: 'absolute',
-                left: cover.x,
-                top: cover.y,
-                width: cover.width,
-                height: cover.height,
-                overflow: 'hidden',
-                justifyContent: 'center',
-                paddingHorizontal: 8,
-                backgroundColor: 'rgba(22, 163, 74, 0.35)',
-              }}
-            >
-              <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
-                <Text>Close modal</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <View
-            style={{
-              position: 'absolute',
-              left: 16,
-              bottom: 32,
-              width: 200,
-              padding: 8,
-              backgroundColor: '#ffffff',
-              borderWidth: 1,
-              borderColor: '#cbd5e1',
-              borderRadius: 8,
-            }}
-          >
-            <TextInput
-              testID="offset-card-modal-input"
-              placeholder="Modal input"
-              value={modalText}
-              onChangeText={setModalText}
-              style={{ height: 30, paddingHorizontal: 6 }}
-            />
-          </View>
-        </View>
-      </Modal>
-    </View>
-  );
+/** The row of the field focused last goes to the other end of its box, or to the end of the other box. */
+function moveFocused(other: boolean) {
+  const row = focused;
+  const from = boxes[10].includes(row) ? 10 : 20;
+  const to = other ? 30 - from : from;
+  const first = !other && boxes[from][0] !== row;
+  boxes[from] = boxes[from].filter((r) => r !== row);
+  const before = first ? (boxes[to][0] ?? null) : null;
+  if (first) boxes[to].unshift(row);
+  else boxes[to].push(row);
+  note = 'moved ' + names[row];
+  update([{ op: 'move', id: row, parent: to, before }]);
 }
+function later(other: boolean) {
+  events.length = 0;
+  note = 'moving in 5 s';
+  update();
+  setTimeout(() => moveFocused(other), WAIT);
+}
+
+const field = { flex: 1, height: 34, paddingHorizontal: 6, borderWidth: 1, borderColor: '#9ca3af', borderRadius: 6 };
+const button = { padding: 8, borderRadius: 6, backgroundColor: '#dbeafe' };
+
+function row(id: number, box: number): Command[] {
+  const name = names[id];
+  const input = id + INPUT;
+  return [
+    ...node(id, 'View', { style: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40 } }, box),
+    ...text(id + 10, 'Row ' + name, { width: 48, fontSize: 14 }, id),
+    ...node(input, 'TextInput', { style: field, defaultValue: 'typed ' + name, 'aria-label': 'Note ' + name }, id),
+    on(input, 'focus', () => {
+      focused = id;
+      events.push('focus' + name);
+      update();
+    }),
+    on(input, 'blur', () => {
+      events.push('blur' + name);
+      update();
+    }),
+    ...node(id + 200, 'ScrollView', { horizontal: true, style: { width: 70, height: 34 } }, id),
+    ...text(id + 210, '1 2 3 4 5 6 7 8 9 10 11 12', { width: 260, fontSize: 14 }, id + 200),
+  ];
+}
+function press(id: number, label: string, parent: number, action: () => void): Command[] {
+  return [
+    ...node(id, 'View', { style: button, role: 'button', 'aria-label': label }, parent),
+    ...text(id + 1, label, { fontSize: 13 }, id),
+    on(id, 'click', action),
+  ];
+}
+const box = (id: number, color: string) => [
+  ...node(id, 'View', { style: { gap: 4, padding: 6, minHeight: 52, borderRadius: 6, backgroundColor: color } }, 1),
+  ...boxes[id].flatMap((r) => row(r, id)),
+];
+const first = (): Command[] => [
+  ...node(1, 'View', { style: { gap: 6, padding: 8, backgroundColor: '#ffffff' } }, null),
+  ...node(2, 'View', { style: { flexDirection: 'row', gap: 6 } }, 1),
+  ...press(40, 'Reorder in 5 s', 2, () => later(false)),
+  ...press(50, 'Other box in 5 s', 2, () => later(true)),
+  ...node(3, 'Text', { style: { fontSize: 12, height: 32 } }, 1),
+  ...node(4, '#text', { value: status() }, 3),
+  ...box(10, '#f3f4f6'),
+  ...box(20, '#fef3c7'),
+];
+
+export default function App() {}
+
+App.adapter = {
+  createRoot(driver: { prepareBatch(container: null, batch: object): { apply(): void } }) {
+    let mounted = false;
+    send = (commands) => driver.prepareBatch(null, { commands }).apply();
+    return {
+      prepare: () => ({ status: 'prepared', batch: { commands: first() } }),
+      render() {
+        if (!mounted) send(first());
+        mounted = true;
+      },
+      dispatchEvent: (listener: number, event: Parameters<Listener>[0]) => listeners.get(listener)?.(event),
+      eventScope: (_: string, run: () => void) => run(),
+    };
+  },
+};
