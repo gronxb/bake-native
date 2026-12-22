@@ -43,7 +43,7 @@ npx bake package android --standalone --aab
 ```
 
 If the build reports a missing native library, check that your [runtime AAR](/docs/guides/binary-distribution#android-aar) contains every requested architecture.
-Set `BAKE_ANDROID_ABIS` to the comma-separated list you intend to ship.
+Set `BAKE_ANDROID_ABIS` to a comma-separated list of the [architectures](/docs/guides/binary-distribution#choose-the-architectures) you intend to ship.
 
 </Tab>
 <Tab value="Desktop">

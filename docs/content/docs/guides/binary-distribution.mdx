@@ -135,7 +135,50 @@ $env:BAKE_ANDROID_MAVEN = "C:\bakenative\build\maven"
 
 The generated project uses its BakeNative version by default. Set `BAKE_ANDROID_VERSION` to override it.
 
-Ensure the runtime includes the device architecture, typically `arm64-v8a`. Some older phones need `armeabi-v7a`, and x86 emulators need `x86_64`.
+### Choose the architectures
+
+The runtime AAR contains a native library for each of these architectures:
+
+| Architecture | Devices | In a CLI build by default |
+| --- | --- | --- |
+| `arm64-v8a` | Current phones, and emulators on Apple silicon | Yes |
+| `x86_64` | Emulators on Intel or AMD computers | Yes |
+| `armeabi-v7a` | Phones that run 32-bit apps only | No |
+
+For an app that the CLI builds, set the list before you build:
+
+<Tabs items={['macOS / Linux', 'PowerShell']}>
+<Tab value="macOS / Linux">
+
+```sh
+export BAKE_ANDROID_ABIS=arm64-v8a,armeabi-v7a
+```
+
+</Tab>
+<Tab value="PowerShell">
+
+```powershell
+$env:BAKE_ANDROID_ABIS = "arm64-v8a,armeabi-v7a"
+```
+
+</Tab>
+</Tabs>
+
+An existing host app chooses them in its own Gradle file. Add `x86_64` if you also run on an Intel or AMD emulator.
+
+```kotlin title="app/build.gradle.kts"
+android {
+    defaultConfig {
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+}
+```
+
+<Callout type="warn" title="Limits of armeabi-v7a">
+  It has not been tested on a 32-bit phone yet. The runtime needs Android 10 (API 29) or newer on every architecture.
+
+  An app that sets `locales` and uses one of these APIs cannot build for it yet: `Intl.PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Segmenter`, `Locale`, `DurationFormat` or `supportedValuesOf`. The library that adds them has no 32-bit version.
+</Callout>
 
 ## Share one runtime across features
 
