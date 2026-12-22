@@ -44,6 +44,8 @@ internal class ImeGlide {
  * The keyboard's movement below API 30, where the system tells only the final height. It has the time and the
  * curves of WindowInsetsAnimationCompat in AndroidX, and reports the same phases as [com.bakenative.newer.ImeAnimation30].
  * It does not follow the keyboard's own frames.
+ * Unlike AndroidX, a change on the way cancels the running movement and starts from where that one is. AndroidX
+ * starts from the last final height and lets the first animator run on, so its values can jump.
  */
 internal class BakeImeMotion(private val root: BakeNativeRootView) :
     AnimatorListenerAdapter(), ValueAnimator.AnimatorUpdateListener {
