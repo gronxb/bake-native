@@ -255,7 +255,7 @@ export function supportMarkdown(css) {
   if (s.globals.members) {
     out.push('### Partial global member allow-lists', '');
     out.push(
-      'The build checks dot access, literal keys, destructuring and const aliases. Guard optional members with a positive `typeof` check.',
+      "The build checks dot access, literal keys, destructuring and const aliases. Guard optional members with a positive `typeof` check. `document.documentElement`, `document.body`, and dynamic `document[key]` ignore runtime `typeof` / optional-chaining guards and must be isolated with `import.meta.env.BAKE_TARGET === 'web'` or `*.web.*` platform files.",
       '',
     );
     out.push(

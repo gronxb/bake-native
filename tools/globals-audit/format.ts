@@ -493,7 +493,7 @@ export function formatDesignDocMarkdown(
   const s = report.summary;
   const date = opts?.date ?? report.bakeMeta.capturedAt.slice(0, 10);
   const seen = opts?.seen ?? {};
-  const testCount = opts?.testCount ?? 10;
+  const testCount = opts?.testCount ?? 12;
   const jsonObj = buildSupportListJsonObject(report);
 
   const rnVer = report.rnMeta?.rnVersion ?? '0.88';
@@ -646,7 +646,7 @@ export function formatDesignDocMarkdown(
         ],
         [
           'E3',
-          'Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `implementations`',
+          'Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `bakeNative.implementations`',
           '`node tools/globals-audit.ts --no-probe --stdout`',
           `valid JSON with rn.webStandard (${s.rnWebStandard}), bakeNative.webStandard (${bakeWebOfficialCount}), and ${Object.keys(jsonObj.bakeNative.implementations).length} implementation entries`,
           seen.E3 ?? '⏳',
