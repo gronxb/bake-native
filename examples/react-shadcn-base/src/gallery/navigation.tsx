@@ -145,7 +145,7 @@ export const navigation = {
   'scroll-area': (
     <ScrollArea className="h-48 rounded-lg border">
       {Array.from({ length: 20 }, (_, i) => (
-        <Text className="border-b p-3" key={i}>
+        <Text className="border-b p-3 text-base" key={i}>
           Revision {i + 1}
         </Text>
       ))}

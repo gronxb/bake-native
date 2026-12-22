@@ -3,7 +3,7 @@ import { Swatch } from '../native/views/generated/Swatch.tsrx';
 
 const buttonStyle = {
   backgroundColor: 'rgba(127, 127, 127, 0.16)', borderWidth: 1, borderColor: 'rgba(127, 127, 127, 0.32)', borderRadius: 6,
-  paddingHorizontal: 12, height: 28, alignItems: 'center', justifyContent: 'center',
+  paddingHorizontal: 12, paddingVertical: 4, alignItems: 'center', justifyContent: 'center',
 };
 
 // A native view the app declares itself (native/views/Swatch.view.json): the web custom element

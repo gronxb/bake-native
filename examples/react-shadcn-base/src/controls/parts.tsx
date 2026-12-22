@@ -21,7 +21,7 @@ export type TriggerProps = {
 export function Trigger({ children, render, className, onClick }: TriggerProps) {
   if (render) return cloneElement(render, { onClick, className: cn(render.props.className, className) }, children);
   return (
-    <Pressable className={cn('h-9 rounded-lg px-3 text-sm font-medium', className)} onPress={onClick}>
+    <Pressable className={cn('h-9 items-center justify-center rounded-lg px-3 text-sm font-medium', className)} onPress={onClick}>
       {children}
     </Pressable>
   );

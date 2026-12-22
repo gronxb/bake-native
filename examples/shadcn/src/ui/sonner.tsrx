@@ -29,7 +29,7 @@ function Toast(props) @{
     </View>
     <Pressable
       style={{ pointerEvents: 'auto' }}
-      class={t.action ? 'h-7 shrink-0 rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground' : 'hidden'}
+      class={t.action ? 'h-7 shrink-0 items-center justify-center rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground' : 'hidden'}
       onPress={() => { t.action?.onClick(); props.onDismiss(t.id); }}
     >
       {t.action?.label ?? ''}

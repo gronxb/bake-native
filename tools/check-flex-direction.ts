@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { columnPrimitive, flexUtility, migrationDefaults } from '../packages/cli/src/migrate-defaults.ts';
 
 const { parseSync } = createRequire(new URL('../packages/compiler/package.json', import.meta.url))('@tsrx/oxc/parser');
 
@@ -8,8 +9,9 @@ export const FLEX_FIX =
 
 const DISPLAY = 1;
 const DIRECTION = 2;
+const INLINE = 4;
 
-// Track the four possible combinations separately so a direction on one branch
+// Track the possible combinations separately so a direction on one branch
 // cannot hide a missing direction on another. Combine arguments to cn together.
 function classes(node: any): number[] {
   if (!node) return [0];
@@ -20,10 +22,13 @@ function classes(node: any): number[] {
     case 'Literal': {
       const value = node.value?.cooked ?? node.value;
       if (typeof value !== 'string') return [0];
-      const tokens = value.split(/\s+/);
-      const display = tokens.some((t) => /^(inline-)?flex$/.test(t));
-      const direction = tokens.some((t) => /^flex-(row|col)(-reverse)?$/.test(t));
-      return [(display ? DISPLAY : 0) | (direction ? DIRECTION : 0)];
+      let state = 0;
+      for (const token of value.split(/\s+/)) {
+        const utility = flexUtility(token);
+        if (utility?.display) state |= utility.display === 'inline-flex' ? INLINE : DISPLAY;
+        if (utility?.flexDirection) state |= DIRECTION;
+      }
+      return [state];
     }
     case 'ConditionalExpression':
       return [...new Set([...classes(node.consequent), ...classes(node.alternate)])];
@@ -45,19 +50,49 @@ function classes(node: any): number[] {
   }
 }
 
+function setsDirection(style: any): boolean {
+  switch (style?.type) {
+    case 'ObjectExpression':
+      return style.properties.some((p: any) => {
+        const key = p.key?.name ?? p.key?.value;
+        if (key !== 'flexDirection' && key !== 'flex-direction') return false;
+        return p.value?.name !== 'undefined' && p.value?.value !== null;
+      });
+    case 'ArrayExpression':
+      return style.elements.some(setsDirection);
+    case 'ConditionalExpression':
+      return setsDirection(style.consequent) && setsDirection(style.alternate);
+    default:
+      return false;
+  }
+}
+
 export function findFlexViolations(path: string, source: string) {
   const findings: { rule: string; line: number; column: number; match: string }[] = [];
   if (!/^(examples|packages\/create-bake-app|registry)\/.*\.(jsx?|tsx?|tsrx)$/.test(path)) return findings;
-  if (!source.includes('flex') || !/<(View|view|Pressable|pressable|ScrollView|scroll-view)\b/.test(source))
-    return findings;
+  if (!source.includes('flex') || !source.includes('<')) return findings;
   function visit(node: any) {
     if (!node || typeof node !== 'object') return;
-    if (
-      node.type === 'JSXOpeningElement' &&
-      /^(View|view|Pressable|pressable|ScrollView|scroll-view)$/.test(node.name.name)
-    ) {
+    const tag = node.type === 'JSXOpeningElement' && node.name.name;
+    const target = typeof tag === 'string' && columnPrimitive(tag);
+    if (target) {
+      const style = node.attributes.find((a: any) => a.name?.name === 'style');
+      const explicit = setsDirection(style?.value?.expression);
       for (const attr of node.attributes) {
-        if (!/^class(Name)?$/.test(attr.name?.name) || !classes(attr.value).includes(DISPLAY)) continue;
+        if (!/^class(Name)?$/.test(attr.name?.name)) continue;
+        // A migrated tag no longer identifies its source. Check only the
+        // default shared by HTML flex containers, never guess a control type.
+        const missing = classes(attr.value).some((state) => {
+          if (!(state & (DISPLAY | INLINE))) return false;
+          return (
+            migrationDefaults('div', {
+              target,
+              display: state & INLINE ? 'inline-flex' : 'flex',
+              authored: explicit || state & DIRECTION ? ['flexDirection'] : [],
+            }).flexDirection !== undefined
+          );
+        });
+        if (!missing) continue;
         const prefix = source.slice(0, attr.start);
         findings.push({
           rule: FLEX_RULE,

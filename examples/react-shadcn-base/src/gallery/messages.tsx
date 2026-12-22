@@ -44,7 +44,7 @@ function Thread() {
             <MessageScrollerContent>
               {Array.from({ length: count }, (_, i) => (
                 <MessageScrollerItem key={i}>
-                  <Text className="rounded-lg bg-secondary p-3">Reply {i + 1}</Text>
+                  <Text className="rounded-lg bg-secondary p-3 text-base">Reply {i + 1}</Text>
                 </MessageScrollerItem>
               ))}
             </MessageScrollerContent>
