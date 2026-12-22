@@ -17,7 +17,7 @@ report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds i
 
 The screen is pushed without the slide (`-BakeE2ENoTransitions 1`), so a frame shows one screen
 whole. Each test runs `FIRST_FRAME_REPEAT` (10) fresh launches; `cold` empties the frame cache
-first (`-BakeE2EClearFrames 1`: the bundle's baked `app.baked`), `cached` opens the screen once so
+first (`-BakeE2EClearFrames 1`: the bundle's baked `frame.baked`), `cached` opens the screen once so
 the device cache has its frame. The hosts start Hermes after the baked frame commits.
 The gate A/B measurements below describe the earlier worker-thread runtime.
 
@@ -30,7 +30,7 @@ no transition). The recording is bakeMac's (`@bake-native/testing` `mac-capture.
 `tools/bake-mac` `bake-mac-capture`): ScreenCaptureKit, the window server's pixels of that window.
 It needs screen recording permission for the process the run starts from; without it the
 recorder exits with the reason and the test fails. The macOS host keeps no frame cache, so every
-open is `cold` (the bundle's own `app.baked`). The list is mid gray so that a light screen and a
+open is `cold` (the bundle's own `frame.baked`). The list is mid gray so that a light screen and a
 white blank frame both read as a change; the window's title bar is outside the content area.
 
 ```sh
@@ -178,9 +178,9 @@ tiles on the first frame and adds the rest during the fly-in.
 
 ## A snapshot of another build (`stale-snapshot.e2e.ts`)
 
-An update that replaced app.hbc and not app.baked (`build.ts` `stale`: build B's app.hbc opens on
-Stats, build A's app.baked shows Starter). The first screen compares app.hbc's identity (56 bytes)
-with the `hbcHash` in app.baked's header before it shows anything, keeps the result for adoption,
+An update that replaced app.hbc and not frame.baked (`build.ts` `stale`: build B's app.hbc opens on
+Stats, build A's frame.baked shows Starter). The first screen compares app.hbc's identity (56 bytes)
+with the `hbcHash` in frame.baked's header before it shows anything, keeps the result for adoption,
 and refuses a snapshot of another app.hbc; the prewarm does the same in its file step. Then the
 root mounts from JS. iOS simulator, no frame cache, 4 runs each (`FIRST_FRAME_PAIRING=off`: the
 pair checked at adoption only, the order before):
@@ -190,23 +190,22 @@ pair checked at adoption only, the order before):
 | pairing checked at adoption (before) | 1 or 2 in 4/4 runs | 0 |
 | pairing checked before the first screen | 0/4 | 1 or 2 (JS mounting) |
 
-The check itself, from brownfield OpenTrace (`first screen: app.hbc / app.baked pairing checked in
-… us`): 60 to 80 µs the first time after an install, 21 to 28 µs after.
+The check itself, measured from brownfield OpenTrace: 60 to 80 µs the first time after an install, 21 to 28 µs after.
 
 The frame cache, after a refused snapshot (the same fixtures for every target: `stale-fixture.ts`;
-`stale-hbc` is build A's folder with only app.hbc replaced, so its cache key, from manifest.json,
-is A's). A cached frame is checked like app.baked (every first screen goes through the same pair
+`stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced, so its cache key,
+from manifest.json, is A's). A cached frame is checked like frame.baked (every first screen goes through the same pair
 check). iOS simulator (iPhone Duo), 4 runs each:
 
 | | frames of A's screen before B's | blank frames | tap -> content |
 | --- | --- | --- | --- |
 | `stale`, first open (refused, B mounts and stores its frame) | 0 | 3 | 83 ms |
 | `stale`, the opens after (B's cached frame, touched by each hit) | 0/4 | 0/4 | 67 to 83 ms |
-| `stale-hbc`, first open (A's app.baked refused under A's key) | 0 | 2 | 83 ms |
+| `stale-hbc`, first open (A's frame.baked refused under A's key) | 0 | 2 | 83 ms |
 | `stale-hbc`, the opens after (B's frame cached under A's key) | 0/4 | 0/4 | 0 to 83 ms |
 
 Before it ships, `bake release check <bundle folder> --against <package>` refuses both folders (a
-file whose SHA-256 is not the one manifest.json records, an app.baked baked from another app.hbc).
+file whose SHA-256 is not the one manifest.json records, a frame.baked baked from another app.hbc).
 
 The judgment counts `jumpFrames` (frames from the content on that differ from the last one): the
 Stats screen is static. The content area starts at 20 % of the height, below a large-title

@@ -15,7 +15,7 @@ import { guardFocus } from '../android/focus.ts';
 // Heavy screens on purpose: the bug shows with a big bundle and a heavy first screen
 // (showcase, norrow, shadcn, pretext, and a showcase whose app.hbc is padded to 10 MB).
 // Three states, FIRST_FRAME_REPEAT (10) launches each:
-//   cold       the device frame cache emptied at launch: the bundle's baked app.baked
+//   cold       the device frame cache emptied at launch: the bundle's baked frame.baked
 //   cached     the screen opened once before, so the frame cache has its frame
 //   installed  the app installed again before each launch (FIRST_FRAME_APP: the .app / .apk):
 //              its first Octane screen after an install, when the OS caches hold none of it

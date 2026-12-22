@@ -10,20 +10,20 @@ import { STALE_ROWS } from './stale-fixture.ts';
 
 // An update that replaced app.hbc and not the rest (stale-fixture.ts, built by each target's
 // build: first-frame/build.ts on iOS):
-//   `stale`      build B's app.hbc (opens on Stats) and manifest.json, build A's app.baked (Starter)
-//   `stale-hbc`  build A's bundle (manifest.json, app.css, app.baked) with only app.hbc replaced by
-//                B's: its frame cache key (manifest.json's app.hbc sha) is A's, the one `app` uses
-// The first screen checks the pair before it shows a snapshot, whether app.baked or a cached
+//   `stale`      build B's app.hbc (opens on Stats) and manifest.json, build A's frame.baked (Starter)
+//   `stale-hbc`  build A's bundle (manifest.json, app.css, frame.baked) with only its code
+//                (app.hbc and chunks/) replaced by B's: its frame cache key (manifest.json's app.hbc sha) is A's, the one `app` uses
+// The first screen checks the pair before it shows a snapshot, whether frame.baked or a cached
 // frame: A's screen must never appear. From the tap, the device's recording must show only B's
 // screen once anything shows (no frame of another screen before it).
-//   1. no frame cache (-BakeE2EClearFrames 1): the bundle's stale app.baked is the only snapshot
+//   1. no frame cache (-BakeE2EClearFrames 1): the bundle's stale frame.baked is the only snapshot
 //   2. the opens after: the frame cache stored after B mounted draws the first screen at once
 //      (a cached frame of B's app.hbc, touched by each hit: BakeNativeFrameCache.frame; no blank
 //      frame, where the mount had some)
-//   3. `stale-hbc`: its frame cache key is A's (A's manifest.json); A's app.baked is refused, B
+//   3. `stale-hbc`: its frame cache key is A's (A's manifest.json); A's frame.baked is refused, B
 //      mounts and stores its frame under that key, which the next opens draw at once
-// A cached frame goes through the same pair check as app.baked (core_document.rs `first_screen`:
-// every snapshot, wherever it comes from); `app` never stores one here (its app.baked is good).
+// A cached frame goes through the same pair check as frame.baked (core_document.rs `first_screen`:
+// every snapshot, wherever it comes from); `app` never stores one here (its frame.baked is good).
 
 const REPEAT = Number(process.env.FIRST_FRAME_REPEAT ?? 5);
 /** FIRST_FRAME_PAIRING=off: the pair checked at adoption only (before numbers): only records. */
@@ -132,13 +132,13 @@ test(
 );
 
 test(
-  'after a stale app.baked, the frame cache of the new app.hbc draws the first screen',
+  'after a stale frame.baked, the frame cache of the new app.hbc draws the first screen',
   { platforms: ['ios', 'android'] },
   async ({ app, screen, device, platform }) => {
     const ctx: Ctx = { app, screen, device, platform };
     if (PAIRING_OFF) return;
     const dir = outDir(ctx.platform, 'stale-then-cached');
-    // The first open: the stale app.baked refused, B mounts from JS and stores its first commit.
+    // The first open: the stale frame.baked refused, B mounts from JS and stores its first commit.
     const first = await recordOpen(ctx, ROWS.stale, dir, 'mount', true);
     const stored = cachedFrames(ctx.platform);
     const runs = [];
@@ -159,7 +159,7 @@ test(
       ),
     );
     console.log(
-      `${ctx.platform} stale app.baked, then cached: blank frames [${runs.map((r) => r.blankFrames).join(' ')}], tap -> content ms [${runs.map((r) => r.tapToContentMs).join(' ')}]`,
+      `${ctx.platform} stale frame.baked, then cached: blank frames [${runs.map((r) => r.blankFrames).join(' ')}], tap -> content ms [${runs.map((r) => r.tapToContentMs).join(' ')}]`,
     );
     assertOnlyB([first, ...runs]);
     for (const r of runs)

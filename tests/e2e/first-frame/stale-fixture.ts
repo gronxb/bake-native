@@ -3,24 +3,25 @@
 //   staleSource(out)                   build B's sources: examples/app opening on Stats
 //   assembleStale(bundles, { app, stale, staleHbc })  after both are built into `bundles`
 //                                      (<bundles>/<name>/app.hbc ...): `stale` gets build A's
-//                                      app.baked, `staleHbc` is A's folder with B's app.hbc
+//                                      frame.baked, `staleHbc` is A's folder with B's app.hbc and chunks
 // Catalog rows (name | title), the titles the test taps:
-//   stale      Stale snapshot (app.baked of another build)
+//   stale      Stale snapshot (frame.baked of another build)
 //   stale-hbc  Stale app.hbc (another build's manifest)   (built from examples/app, then patched)
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundleFrame } from '../support/bundle-frame.ts';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 
 export const STALE_ROWS = {
   stale: {
-    title: 'Stale snapshot (app.baked of another build)',
-    subtitle: "app.hbc opens on Stats, app.baked is the Starter screen's",
+    title: 'Stale snapshot (frame.baked of another build)',
+    subtitle: "app.hbc opens on Stats, frame.baked is the Starter screen's",
   },
   'stale-hbc': {
     title: "Stale app.hbc (another build's manifest)",
-    subtitle: "app.hbc opens on Stats; manifest, app.css and app.baked are the Starter build's",
+    subtitle: "app.hbc opens on Stats; manifest, app.css and frame.baked are the Starter build's",
   },
 };
 
@@ -40,11 +41,18 @@ export function staleSource(out) {
 }
 
 /**
- * The updates that replaced app.hbc only, in a folder of built bundles (`<bundles>/<name>/`):
- * `stale` (build B, from `staleSource`) gets build A's app.baked (`app`, examples/app); `staleHbc`
- * (a build of examples/app, build A) gets build B's app.hbc.
+ * The updates that replaced one part only, in a folder of built bundles (`<bundles>/<name>/`):
+ * `stale` (build B, from `staleSource`) gets build A's snapshot (`app`, examples/app); `staleHbc`
+ * (a build of examples/app, build A) gets build B's app.hbc and the chunks that it loads by hash.
  */
-export function assembleStale(bundles, { app = 'app', stale = 'stale', staleHbc = 'stale-hbc' } = {}) {
-  copyFileSync(join(bundles, app, 'app.baked'), join(bundles, stale, 'app.baked'));
-  copyFileSync(join(bundles, stale, 'app.hbc'), join(bundles, staleHbc, 'app.hbc'));
+export function assembleStale(bundles: string, { app = 'app', stale = 'stale', staleHbc = 'stale-hbc' } = {}) {
+  const [a, b, mixed] = [app, stale, staleHbc].map((name) => join(bundles, name));
+  const snapshot = (bundle: string) => {
+    const file = bundleFrame(bundle);
+    if (!file) throw new Error(`${bundle}: manifest.json names no first-screen snapshot`);
+    return join(bundle, file);
+  };
+  copyFileSync(snapshot(a), snapshot(b));
+  copyFileSync(join(b, 'app.hbc'), join(mixed, 'app.hbc'));
+  if (existsSync(join(b, 'chunks'))) cpSync(join(b, 'chunks'), join(mixed, 'chunks'), { recursive: true });
 }
