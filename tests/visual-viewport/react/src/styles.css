@@ -1,5 +1,8 @@
-.page { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+body { margin: 0; }
+.page { position: relative; background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; }
+.viewport-box { position: absolute; top: 0; left: 0; width: 100%; height: 100vh; pointer-events: none; }
+.page-size { position: absolute; top: 20px; right: 16px; margin: 0; font-size: 15px; line-height: 20px; }
 .metric { margin: 0; font-size: 15px; line-height: 20px; }
 .field {
   height: 44px;
