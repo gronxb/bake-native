@@ -9,7 +9,7 @@ import { build as viteBuild, parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
-import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import { createMockHost, createSignalSession, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
 import { createTestRoot } from '../test/host-commands.js';
 import { octaneRenderer } from './octane-renderer.js';
@@ -1090,4 +1090,87 @@ test('Octane View, Text, and Pressable refs expose measureInWindow on web and na
     if (prevTarget === undefined) delete (globalThis as any).__BAKE_TARGET__;
     else (globalThis as any).__BAKE_TARGET__ = prevTarget;
   }
+});
+
+test('native Octane View, Text, and Svg forward arbitrary data-* (data-n, data-foo), viewBox, and aria-label to signal host attrs', async () => {
+  const { View, Text, Svg } = await loadPrimitives('android', 'view');
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const { octaneRenderer } = await import('./octane-renderer.js');
+
+  const mountWithSignal = (Component: any, initialProps: Record<string, any>) => {
+    const root = octaneRenderer.createRoot(
+      {
+        id: 'native',
+        events: { classify: (type: string) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+        updates: { classify: () => 'update' },
+        getPublicInstance: () => null,
+        prepareBatch: (r: any, batch: any) => ({
+          apply: () => session.applyBatch(batch, r, () => null),
+          abort() {},
+        }),
+      },
+      { scheduleMicrotask: queueMicrotask },
+    );
+    root.render(Component, initialProps);
+    return root;
+  };
+
+  // Issue #382: CssC1 `<view role="listitem" class="c1-item" data-n="1">First</view>` (via View)
+  const viewRoot = mountWithSignal(View, {
+    role: 'listitem',
+    class: 'c1-item',
+    'data-n': '1',
+    'data-foo': 'bar',
+    'aria-label': 'Close',
+    children: 'First',
+  });
+  const viewNode = bn.root().children[0];
+  assert.equal(viewNode.attrs.get('data-n'), '1', 'View must forward arbitrary data-n attribute to native host');
+  assert.equal(viewNode.attrs.get('data-foo'), 'bar', 'View must forward arbitrary data-foo attribute');
+  assert.equal(viewNode.attrs.get('aria-label'), 'Close');
+  assert.equal(viewNode.attrs.has('data-bake-attrs'), false);
+
+  // Dynamic update of data-n on View
+  viewRoot.render(View, {
+    role: 'listitem',
+    class: 'c1-item',
+    'data-n': '2',
+    'aria-label': 'Close',
+    children: 'First',
+  });
+  assert.equal(viewNode.attrs.get('data-n'), '2', 'View must update arbitrary data-n attribute dynamically');
+  assert.equal(viewNode.attrs.get('data-foo'), undefined, 'View must clear removed data-foo attribute');
+  viewRoot.unmount();
+
+  // Text with arbitrary data-* and aria-label
+  const textRoot = mountWithSignal(Text, {
+    'data-n': '7',
+    'data-foo': 'bar',
+    'aria-label': 'Notice',
+    children: 'Hello',
+  });
+  const textNode = bn.root().children[0];
+  assert.equal(textNode.attrs.get('data-n'), '7', 'Text must forward arbitrary data-n attribute');
+  assert.equal(textNode.attrs.get('data-foo'), 'bar', 'Text must forward arbitrary data-foo attribute');
+  assert.equal(textNode.attrs.get('aria-label'), 'Notice');
+  textRoot.unmount();
+
+  // Issue #434: Svg with viewBox, arbitrary data-*, and aria-label (including false values!)
+  const svgRoot = mountWithSignal(Svg, {
+    viewBox: '0 0 24 24',
+    'data-foo': 'bar',
+    'data-open': false,
+    'aria-expanded': false,
+    'aria-label': 'Alert icon',
+  });
+  const svgNode = bn.root().children[0];
+  assert.equal(svgNode.attrs.get('viewBox'), '0 0 24 24', 'Svg must forward exact-case viewBox to native host');
+  assert.equal(svgNode.attrs.get('data-foo'), 'bar', 'Svg must forward arbitrary data-foo attribute');
+  assert.equal(svgNode.attrs.get('data-open'), 'false', 'Svg must preserve false on data-*');
+  assert.equal(svgNode.attrs.get('aria-expanded'), 'false', 'Svg must preserve false on aria-*');
+  assert.equal(svgNode.attrs.get('aria-label'), 'Alert icon');
+  assert.equal(svgNode.customPayload.includes('data-bake-attrs'), false, 'Svg XML must not contain data-bake-attrs');
+  svgRoot.unmount();
+  session.dispose();
 });
