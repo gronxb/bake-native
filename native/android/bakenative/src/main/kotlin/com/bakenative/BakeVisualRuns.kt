@@ -90,6 +90,8 @@ internal fun mayNeedBidi(text: CharSequence, start: Int = 0, end: Int = text.len
     for (i in start until end) {
         val c = text[i]
         if (c < '\u0590') continue
+        // Indic to Thai and most punctuation, then Chinese, Japanese and Korean: nothing here has a direction.
+        if (c in '\u0900'..'\u200e' || c in '\u2070'..'\ud801') continue
         if (c <= '\u08ff' || c == '\u200f' || c in '\u202a'..'\u202e' || c in '\u2066'..'\u2069' ||
             c in '\ufb1d'..'\ufdff' || c in '\ufe70'..'\ufeff' ||
             // The high surrogates of U+10800..10FFF and U+1E800..1EFFF. Emoji are not in these blocks.

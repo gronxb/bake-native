@@ -129,6 +129,32 @@ class BakeVisualRunsTest {
         for (text in listOf(SHALOM, SALAM, "\u202e", "\ufb2a", "\ud83a\udd00")) assertTrue(text, mayNeedBidi(text))
     }
 
+    /** The first and the last character of each range, and their neighbours outside it. */
+    @Test
+    fun theRangesOfRightToLeftTextEndWhereTheyShould() {
+        val ranges = listOf(
+            0x0590..0x08ff, 0x200f..0x200f, 0x202a..0x202e, 0x2066..0x2069, 0xd802..0xd803, 0xd83a..0xd83b,
+            0xfb1d..0xfdff, 0xfe70..0xfeff,
+        )
+        // The ranges that are left early.
+        val without = listOf(0x0900..0x200e, 0x2070..0xd801)
+        for (range in ranges + without) {
+            for (code in listOf(range.first - 1, range.first, range.last, range.last + 1)) {
+                val expected = ranges.any { code in it }
+                assertEquals("U+%04X".format(code), expected, mayNeedBidi("a" + code.toChar() + "b"))
+            }
+        }
+    }
+
+    @Test
+    fun onlyTheAskedPartIsRead() {
+        val text = "ab$SHALOM" + "cd"
+        assertFalse(mayNeedBidi(text, 0, 2))
+        assertTrue(mayNeedBidi(text, 0, 3))
+        assertTrue(mayNeedBidi(text, 5, 6))
+        assertFalse(mayNeedBidi(text, 6, 8))
+    }
+
     /** Writes the images for the comparison with Chromium: -Dbake.images=<folder>, or the module's build folder. */
     @Test
     fun threeFontsInOneLine() {
