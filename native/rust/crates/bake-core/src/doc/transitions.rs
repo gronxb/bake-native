@@ -70,7 +70,7 @@ impl DocCore {
         } else {
             self.sync_transform_transition(node, css_ref, prev_css, old_computed, new_computed);
         }
-        if !self.motion.properties.is_empty() {
+        if !self.motion.properties.is_empty() || !css_ref.fx.box_shadow.is_empty() {
             self.motion.hold_properties(node, new_computed);
         }
     }

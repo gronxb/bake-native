@@ -226,8 +226,8 @@ pub(crate) fn apply_inline_current_color(
         (StyleKey::BorderBottomColor, &mut computed.border_color_bottom),
         (StyleKey::BorderLeftColor, &mut computed.border_color_left),
     ] {
-        if is_inline_current_color_entry(inline, side_key)
-            || (border_all_cc && inline.get(side_key).is_none())
+        if !computed.border_is_ring && (is_inline_current_color_entry(inline, side_key)
+            || (border_all_cc && inline.get(side_key).is_none()))
         {
             *dst = current_color;
         }
@@ -288,7 +288,9 @@ pub(crate) fn re_resolve_css_current_color(
         }
     }
     if inline.get(StyleKey::OutlineColor).is_none() {
-        if let Some(raw) = css.declared.get("outline-color") {
+        if css.fx.outline_color.is_none() {
+            out.outline_color = current_argb;
+        } else if let Some(raw) = css.declared.get("outline-color") {
             if contains_currentcolor(raw) && !raw.trim().eq_ignore_ascii_case("currentcolor") {
                 if let Some(rgba) =
                     bake_css::parse_color_with_current(raw, current_rgba, css.color_scheme)

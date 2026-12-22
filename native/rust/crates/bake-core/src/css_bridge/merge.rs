@@ -436,7 +436,7 @@ pub fn merge_css_and_inline(
         ring_color: if has_explicit_border { ring_border.map_or(0, |(_, c)| c) } else { 0 },
         clip_path_empty: css.c1.clip_path_empty,
         outline_width: css.fx.outline_width as f32,
-        outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
+        outline_color: rgba_to_argb(css.fx.outline_color.unwrap_or(css.color)),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
         filter_blur,
@@ -490,6 +490,13 @@ pub fn merge_css_and_inline(
             dpr,
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
+        if out.border_is_ring && let Some((_, color)) = ring_border {
+            // Inline border colors belong underneath the shadow's temporary paint slots.
+            out.border_color_top = color;
+            out.border_color_right = color;
+            out.border_color_bottom = color;
+            out.border_color_left = color;
+        }
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }

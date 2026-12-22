@@ -62,7 +62,7 @@ pub fn extract_background_image(css: &CssComputed) -> Option<(String, AppliedBgI
     ))
 }
 
-pub(super) fn argb_to_rgba(c: u32) -> Rgba {
+pub(crate) fn argb_to_rgba(c: u32) -> Rgba {
     let ch = |shift: u32| f64::from((c >> shift) & 0xff) / 255.0;
     Rgba { r: ch(16), g: ch(8), b: ch(0), a: ch(24) }
 }

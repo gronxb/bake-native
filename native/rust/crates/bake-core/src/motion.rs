@@ -1,8 +1,10 @@
 //! CSS transitions, keyframe animations, and clock-driven motion sampling for BakeNative.
 
 mod animations;
+mod completion;
 mod effects;
 mod keyframes;
+mod paint;
 mod properties;
 mod reversal;
 use bake_css::{AnimationSpec, KeyframeValues, TransformOp};
@@ -58,11 +60,12 @@ impl ActiveTransition {
 }
 
 #[derive(Debug, Clone)]
-pub struct RunningTransition<T, V> {
+pub struct RunningTransition<T, V, ShadowLayers = ()> {
+    shadow_layers: ShadowLayers,
     pub(crate) value: T,
     reversal: Reversal<V>,
 }
-impl<T, V> std::ops::Deref for RunningTransition<T, V> {
+impl<T, V, ShadowLayers> std::ops::Deref for RunningTransition<T, V, ShadowLayers> {
     type Target = T;
     fn deref(&self) -> &T {
         &self.value
@@ -130,7 +133,7 @@ struct CompletedAnimation {
 
 #[derive(Debug, Default)]
 pub struct MotionEngine {
-    pub active: Vec<RunningTransition<ActiveTransition, (f32, u32)>>,
+    pub active: Vec<RunningTransition<ActiveTransition, (f32, u32), Vec<usize>>>,
     pub(crate) properties: Vec<PropertyTransition>,
     pub active_transforms: Vec<RunningTransition<ActiveTransformTransition, Transform2D>>,
     pub active_heights: Vec<RunningTransition<ActiveDimTransition, Dim>>,
@@ -160,7 +163,11 @@ impl MotionEngine {
         self.active.retain(|existing| {
             !(existing.node == tr.node && existing.prop == tr.prop && !existing.is_animation)
         });
-        self.active.push(RunningTransition { value: tr, reversal });
+        self.active.push(RunningTransition {
+            value: tr,
+            reversal,
+            shadow_layers: Default::default(),
+        });
     }
 
     pub fn start_transform_transition(&mut self, mut tr: ActiveTransformTransition) {
@@ -178,8 +185,11 @@ impl MotionEngine {
             .unwrap_or_else(|| Reversal::new(tr.from));
         reversal.shorten(&mut tr.duration_ms, &mut tr.delay_ms);
         self.active_transforms.retain(|existing| existing.node != tr.node);
-        self.active_transforms
-            .push(RunningTransition { value: tr, reversal });
+        self.active_transforms.push(RunningTransition {
+            value: tr,
+            reversal,
+            shadow_layers: Default::default(),
+        });
     }
 
     pub fn cancel_transform_transition(&mut self, node: *mut Node) {
@@ -206,8 +216,11 @@ impl MotionEngine {
             .unwrap_or_else(|| Reversal::new(tr.from));
         reversal.shorten(&mut tr.duration_ms, &mut tr.delay_ms);
         self.active_heights.retain(|existing| existing.node != tr.node);
-        self.active_heights
-            .push(RunningTransition { value: tr, reversal });
+        self.active_heights.push(RunningTransition {
+            value: tr,
+            reversal,
+            shadow_layers: Default::default(),
+        });
     }
 
     pub fn cancel_height_transition(&mut self, node: *mut Node) {
@@ -408,6 +421,15 @@ impl MotionEngine {
                     let next = lerp_argb(tr.from_color, tr.to_color, eased);
                     if next != node.computed.inherited.color {
                         node.computed.inherited.color = next;
+                        if !running.shadow_layers.is_empty() {
+                            paint::follow_color(
+                                &mut node.computed,
+                                &mut node.css_computed,
+                                &running.shadow_layers,
+                            );
+                            node.applied.visual = None;
+                            node.dirty |= crate::node::DIRTY_VISUAL;
+                        }
                         node.dirty |= crate::node::DIRTY_TEXT
                             | crate::css_bridge::sync_current_color_on_color_change(node);
                         if !node.children.is_empty() {
@@ -519,6 +541,9 @@ impl MotionEngine {
             self.tick_properties(now_ms, &mut completions);
         }
 
+        if completions.len() > 1 {
+            completion::sort(&mut completions);
+        }
         completions
     }
 }

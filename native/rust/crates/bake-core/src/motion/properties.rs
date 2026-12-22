@@ -1,10 +1,10 @@
 //! Independently timed CSS longhands. Compose transform channels once per touched node.
 use super::{
-    Easing, MotionCompletion, MotionEngine, effects,
+    Easing, MotionCompletion, MotionEngine, MotionProp, effects, paint,
     reversal::{Reversal, progress},
 };
 use crate::{
-    css_bridge::{extract_box_shadow_and_ring, rgba_to_argb, transform_from_css_ops},
+    css_bridge::{argb_to_rgba, rgba_to_argb, transform_from_css_ops},
     motion_interp::{interpolate_transform_ops, lerp_argb},
     motion_policy::find_transition,
     node::{DIRTY_TRANSFORM, DIRTY_VISUAL, Node},
@@ -14,7 +14,7 @@ use bake_css::{ComputedStyle, CssFilterOp, CssShadow, TransformOp, TransitionSpe
 use std::sync::Arc;
 
 pub(super) const TRANSFORMS: [&str; 4] = ["translate", "rotate", "scale", "transform"];
-const COLORS: [&str; 5] = [
+pub(super) const COLORS: [&str; 5] = [
     "border-top-color",
     "border-right-color",
     "border-bottom-color",
@@ -113,42 +113,6 @@ impl PropertyTransition {
     }
 }
 
-fn current_color(css: &ComputedStyle, name: &str) -> bool {
-    css.declared.get(name).is_none_or(|v| {
-        ["currentcolor", "initial", "unset"]
-            .iter()
-            .any(|kw| v.trim().eq_ignore_ascii_case(kw))
-    })
-}
-
-// A spread-only shadow borrows the compact visual's border slots on borderless
-// boxes. The CSS colors still belong to the element underneath that ring.
-fn border_colors(style: &StyleComputed, css: Option<&ComputedStyle>) -> [u32; 4] {
-    if style.border_is_ring
-        && let Some(css) = css
-    {
-        let b = &css.border_color;
-        return [b.top, b.right, b.bottom, b.left].map(rgba_to_argb);
-    }
-    [
-        style.border_color_top,
-        style.border_color_right,
-        style.border_color_bottom,
-        style.border_color_left,
-    ]
-}
-
-fn color<'a>(c: &'a mut StyleComputed, name: &str) -> &'a mut u32 {
-    match name {
-        "border-top-color" => &mut c.border_color_top,
-        "border-right-color" => &mut c.border_color_right,
-        "border-bottom-color" => &mut c.border_color_bottom,
-        "border-left-color" => &mut c.border_color_left,
-        "outline-color" => &mut c.outline_color,
-        _ => unreachable!(),
-    }
-}
-
 impl MotionEngine {
     fn sync_property(
         &mut self,
@@ -231,8 +195,8 @@ impl MotionEngine {
             return false;
         }
         let frame = (*node).applied.frame.unwrap_or_default();
-        let before = border_colors(old, prev);
-        let after = border_colors(new, Some(css));
+        let before = paint::border_colors(old, prev, &(*node).style);
+        let after = paint::border_colors(new, Some(css), &(*node).style);
         if before != after || old.outline_color != new.outline_color || !self.properties.is_empty() {
             for (i, name) in COLORS.into_iter().enumerate() {
                 let (a, b) = if i == 4 {
@@ -245,13 +209,12 @@ impl MotionEngine {
                 }
                 // currentColor remains the same computed keyword when only color changes.
                 // Its used value follows the color sample, without its own transition.
-                let dependent = i < 4
-                    && prev.is_some_and(|old_css| {
-                        current_color(old_css, name)
-                            && current_color(css, name)
-                            && a == old.inherited.color
-                            && b == rgba_to_argb(css.color)
-                    });
+                let dependent = prev.is_some_and(|old_css| {
+                    paint::current_color(old_css, name)
+                        && paint::current_color(css, name)
+                        && a == old.inherited.color
+                        && b == rgba_to_argb(css.color)
+                });
                 self.sync_property(
                     node,
                     name,
@@ -265,7 +228,24 @@ impl MotionEngine {
         let prev_fx = prev.map(|p| &*p.fx);
         let shadows = prev_fx.map_or(&[][..], |fx| fx.box_shadow.as_slice());
         let filters = prev_fx.map_or(&[][..], |fx| fx.filter.as_slice());
-        if (shadows != css.fx.box_shadow && find_transition(specs, "box-shadow").is_some())
+        let follows = prev.is_some_and(|before| paint::shadow_color_only(before, css, old.inherited.color));
+        if let Some(color) = self
+            .active
+            .iter_mut()
+            .find(|t| t.node == node && t.prop == MotionProp::Color)
+        {
+            color.shadow_layers.clear();
+            if follows {
+                color.shadow_layers.extend(
+                    shadows
+                        .iter()
+                        .zip(&css.fx.box_shadow)
+                        .enumerate()
+                        .filter_map(|(i, (a, b))| (a.color != b.color).then_some(i)),
+                );
+            }
+        }
+        if (shadows != css.fx.box_shadow && !follows && find_transition(specs, "box-shadow").is_some())
             || self
                 .properties
                 .iter()
@@ -343,6 +323,13 @@ impl MotionEngine {
     }
 
     pub(crate) unsafe fn hold_properties(&self, node: *mut Node, c: &mut StyleComputed) {
+        if let Some(color) = self
+            .active
+            .iter()
+            .find(|t| t.node == node && t.prop == MotionProp::Color && !t.shadow_layers.is_empty())
+        {
+            paint::follow_color(c, &mut (*node).css_computed, &color.shadow_layers);
+        }
         let first = self.properties.partition_point(|p| p.node < node);
         let rest = &self.properties[first..];
         let count = rest.partition_point(|p| p.node == node);
@@ -375,45 +362,7 @@ impl MotionEngine {
                     } else {
                         p.copy_endpoint(list, a, b, now)
                     };
-                    let (shadow, ring) = extract_box_shadow_and_ring(list);
-                    c.shadow = shadow;
-                    let (w, col) = ring.unwrap_or_default();
-                    if c.border_is_ring
-                        || (ring.is_some()
-                            && [
-                                c.border_width_top,
-                                c.border_width_right,
-                                c.border_width_bottom,
-                                c.border_width_left,
-                            ]
-                            .iter()
-                            .all(|w| *w == 0.))
-                    {
-                        if ring.is_none() {
-                            let base = border_colors(c, Some(css));
-                            for (i, name) in COLORS[..4].iter().enumerate() {
-                                *color(c, name) = if current_color(css, name) {
-                                    c.inherited.color
-                                } else {
-                                    base[i]
-                                };
-                            }
-                        }
-                        c.border_is_ring = ring.is_some();
-                        c.border_width_top = w;
-                        c.border_width_bottom = w;
-                        c.border_width_left = w;
-                        c.border_width_right = w;
-                        if ring.is_some() {
-                            c.border_color_top = col;
-                            c.border_color_bottom = col;
-                            c.border_color_right = col;
-                            c.border_color_left = col;
-                        }
-                    } else {
-                        c.ring_width = w;
-                        c.ring_color = col;
-                    }
+                    paint::apply_shadows(c, css, &(*node).style);
                     if changed {
                         (*node).applied.visual = None;
                     }
@@ -445,7 +394,20 @@ impl MotionEngine {
                         continue;
                     }
                     match v {
-                        Value::Color(x) if p.name == "outline-color" => c.outline_color = x,
+                        Value::Color(x) if p.name == "outline-color" => {
+                            c.outline_color = x;
+                            let css = Arc::make_mut((*node).css_computed.as_mut().unwrap());
+                            let target_current = paint::current_color(css, "outline-color");
+                            let value = if target_current && now >= p.start + p.delay + p.duration {
+                                None
+                            } else {
+                                Some(argb_to_rgba(x))
+                            };
+                            if css.fx.outline_color != value {
+                                css.fx.write().outline_color = value;
+                                (*node).applied.visual = None;
+                            }
+                        }
                         Value::Color(x) => {
                             border_samples[COLORS.iter().position(|name| *name == p.name).unwrap()] = Some(x)
                         }
@@ -458,7 +420,7 @@ impl MotionEngine {
         if !c.border_is_ring {
             for (name, sample) in COLORS.iter().zip(border_samples) {
                 if let Some(value) = sample {
-                    *color(c, name) = value;
+                    *paint::color(c, name) = value;
                 }
             }
         }
