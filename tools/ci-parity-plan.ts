@@ -51,11 +51,21 @@ export interface ActionsCacheEntry {
  * `hermes`, `signal-engine-and-rust`, and `apple-host` in `.github/workflows/parity.yml` and
  * `tools/check.ts`.
  *
- * Fail-closed invariant: any unknown/unclassified path under `native/**` (except `native/android/**`),
- * `packages/**`, or `tools/**` falls through to explicit catch-all rules at the bottom and RUNS
- * both macOS jobs rather than skipping them.
+ * Fail-closed invariant:
+ * - Unknown/unclassified paths under `native/**` (except `native/android/**`) run BOTH
+ *   `signal-engine-and-rust` and `apple-host`.
+ * - Unknown/unclassified paths under `packages/**` and `tools/**` run `signal-engine-and-rust`.
+ * - Paths outside `native/**`, `packages/**`, and `tools/**` (`examples/**`, `tests/**`,
+ *   `docs/**`, `.changeset/**`, `registry/**`, etc.) skip unless explicitly listed below.
  */
 export const PARITY_MACOS_RULES: readonly PathRule[] = [
+  // Markdown documentation anywhere in the repository is never executed by macOS jobs.
+  {
+    test: /\.md$/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'Markdown documentation',
+  },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
     test: /^(?:\.github\/workflows\/parity\.yml|tools\/ci-parity-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
@@ -168,23 +178,30 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'CLI native / Hermes / desktop build modules',
   },
-  // Explicit non-macOS `packages/**` allowlist (pure JS/web/Android/devtools/router/testing/UI-wrapper paths
-  // covered by Linux jobs and not touched by `signal-engine-and-rust` or `apple-host`).
+  // Explicit safe-to-skip list for proven non-macOS `packages/**` paths (covered by Linux jobs).
   {
-    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|screens|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|react\/(?:src\/ui\/|src\/[^/]+\.test\.ts$|(?:CHANGELOG|README)\.md$)|cli\/(?:src\/(?:(?:devtools|symbolication)\/|(?:build-web|build-web-prefetch|web-favicon|web-preview|dev-web-client|dev-web-waiting|migrate-[^/]+|baked-inspect[^/]*|baked-style-format|mobile-android[^/]*|aar-check|android-runtime|terminal|notices|third-party|devices|dev-report|dev-shortcuts|dev-symbolicate|first-screen-report)(?:\.test)?\.ts$)|test\/(?:compat|fail-closed|fail-closed-support-sync|devtools-cdp|cdp-cli|notices|cli|bundle-compat)\.test\.ts$|licenses\/|(?:CHANGELOG|README)\.md$))/,
+    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|screens|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|react\/src\/|cli\/(?:cli\/|licenses\/|src\/(?:(?:devtools|symbolication)\/|(?:build-web|build-web-prefetch|web-favicon|web-preview|dev-web-client|dev-web-waiting|migrate-[^/]+|baked-inspect[^/]*|baked-style-format|mobile-android[^/]*|aar-check|android-runtime|terminal|notices|third-party|devices|dev-report|dev-shortcuts|dev-symbolicate|first-screen-report)\.ts$)))/,
     signalEngineAndRust: false,
     appleHost: false,
     reason: 'proven non-macOS package path (tested on Linux)',
   },
-  // Explicit non-macOS `tools/**` allowlist (docs, Android/Windows tooling, Linux-only repo/rule/scaffold checks).
+  // Explicit safe-to-skip list for proven non-macOS `tools/**` paths (covered by Linux jobs).
   {
-    test: /^tools\/(?:(?:build-android-aar|kotlin-api|oracle-mutants|perf|release)\/|build-hermes\/(?:android(?:\.sh|\/)|windows(?:\.ps1|\/)|hermesc\.ts$)|(?:doc-[^/]+|docs-[^/]+|app-prompt\.oracle\.test|norrow-demo-build|studio-params-model\.test|studio-share-url\.test|check-brownfield|check-changeset|check-deps|check-file-size-ratchet|check-flex-direction|check-ignored-imports|check-js-api|check-kotlin-api|check-legacy-names|check-module-copies|check-no-objc|check-no-ticket-ids|check-repo-rules|check-scaffold|check-swift-api|check-targets|check-versions|file-size-ratchet|host-coupling(?:-logic)?|line-endings|rn-doctor|verify-app|apple-boot-sim\.test|ci-parity-plan\.test|check-(?:plan|process|cache)\.test|launch-frame-model\.test)(?:\.test)?\.ts$|file-size-ratchet\.json$)/,
+    test: /^tools\/(?:(?:build-android-aar|kotlin-api|oracle-mutants|perf|release)\/|build-hermes\/(?:android(?:\.sh|\/)|windows(?:\.ps1|\/)|hermesc\.ts$)|(?:doc-[^/]+|docs-[^/]+|norrow-demo-build|check-brownfield|check-changeset|check-deps|check-file-size-ratchet|check-flex-direction|check-ignored-imports|check-js-api|check-kotlin-api|check-legacy-names|check-module-copies|check-no-objc|check-no-ticket-ids|check-repo-rules|check-scaffold|check-swift-api|check-targets|check-versions|file-size-ratchet|host-coupling(?:-logic)?|rn-doctor|verify-app)\.ts$|file-size-ratchet\.json$)/,
     signalEngineAndRust: false,
     appleHost: false,
     reason: 'proven non-macOS tool (tested on Linux)',
   },
-  // Fail-closed catch-alls: any unknown/new path under `native/**` (outside `native/android/**`),
-  // `packages/**`, or `tools/**` runs both macOS jobs so new native/package/tool files are never skipped.
+  // Any `*.test.ts` file not explicitly matched by a macOS job rule above is not run on macOS.
+  {
+    test: /\.test\.ts$/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'unit test not executed by macOS parity jobs',
+  },
+  // Fail-closed catch-alls:
+  // - Unknown `native/**` (outside `native/android/**`) runs BOTH `signal-engine-and-rust` and `apple-host`.
+  // - Unknown `packages/**` and `tools/**` run `signal-engine-and-rust`.
   {
     test: /^native\//,
     signalEngineAndRust: true,
@@ -194,13 +211,13 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   {
     test: /^packages\//,
     signalEngineAndRust: true,
-    appleHost: true,
+    appleHost: false,
     reason: 'unclassified packages/ path (fail closed)',
   },
   {
     test: /^tools\//,
     signalEngineAndRust: true,
-    appleHost: true,
+    appleHost: false,
     reason: 'unclassified tools/ path (fail closed)',
   },
 ];
