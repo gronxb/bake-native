@@ -1,6 +1,8 @@
 //! Vendored Taffy 0.16.0 layout engine integration for BakeNative.
 //! Uses `tree.disable_rounding()` for exact logical coordinates plus all 13 local Blink parity patches.
 
+#[cfg(test)]
+mod cache_tests;
 mod flex_text;
 mod grid;
 mod measure;
