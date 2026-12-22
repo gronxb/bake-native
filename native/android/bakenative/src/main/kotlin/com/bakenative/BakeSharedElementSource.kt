@@ -14,11 +14,15 @@ import androidx.transition.Transition
  * it out at its own size while it is still hidden, which Android does not invalidate. The renderer
  * would keep drawing the enlarged recording until something else repaints the view, so repaint it on
  * the next frame, once the transition has shown it again.
+ *
+ * The caller adds this before the transition starts, while the source still has its own opacity.
  */
 internal fun Transition.restoresSourceWhenDone(source: View): Transition = addListener(
     object : Transition.TransitionListener {
+        private val ownAlpha = source.alpha
+
         private fun restore() {
-            BakeAndroid9Calls.setTransitionAlpha(source, 1f)
+            BakeAndroid9Calls.showAfterTransition(source, ownAlpha)
             source.postInvalidateOnAnimation()
         }
 

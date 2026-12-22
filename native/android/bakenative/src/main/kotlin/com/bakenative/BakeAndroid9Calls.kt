@@ -62,10 +62,15 @@ internal object BakeAndroid9Calls {
     fun transitionAlpha(view: View): Float =
         if (Build.VERSION.SDK_INT >= 29) view.transitionAlpha else getTransitionAlpha.callOr({ 1f }) { view.transitionAlpha }
 
-    /** Without the method AndroidX transitions change the view's own alpha, so that is what comes back. */
-    fun setTransitionAlpha(view: View, alpha: Float) {
-        if (Build.VERSION.SDK_INT >= 29) view.transitionAlpha = alpha else {
-            setTransitionAlpha.callOr({ view.alpha = alpha }) { view.transitionAlpha = alpha }
+    /**
+     * Ends the hiding of a view by a transition. Without the method AndroidX transitions write the view's
+     * own alpha, so [ownAlpha], the opacity from before the transition, comes back.
+     */
+    fun showAfterTransition(view: View, ownAlpha: Float) {
+        if (Build.VERSION.SDK_INT >= 29) view.transitionAlpha = 1f else {
+            setTransitionAlpha.callOr({}) { view.transitionAlpha = 1f }
+            // BakeView's override may be the one that found the method missing, so ask again.
+            if (setTransitionAlpha.missing) view.alpha = ownAlpha
         }
     }
 
