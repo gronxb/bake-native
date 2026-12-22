@@ -173,11 +173,17 @@ export default function App() {
           className="full-modal"
           onLayout={({ nativeEvent }) => {
             full.current = nativeEvent.layout;
+            console.log(`MODAL full ${frame(nativeEvent.layout)}`);
             measureFull();
           }}
         >
           <View className="full-inner">
-            <View onLayout={({ nativeEvent }) => setFullSafeTop(Math.round(nativeEvent.layout.y))}>
+            <View
+              onLayout={({ nativeEvent }) => {
+                console.log(`MODAL safe top ${Math.round(nativeEvent.layout.y)}`);
+                setFullSafeTop(Math.round(nativeEvent.layout.y));
+              }}
+            >
               <Text className="modal-title">Full modal open</Text>
             </View>
             <Text className="modal-info" testID="full-rect">
