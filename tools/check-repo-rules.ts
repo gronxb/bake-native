@@ -6,6 +6,7 @@
 // tools/check-repo-rules.test.ts (one fixture that breaks it, one look-alike that does not).
 // The run over the whole repository also fails on an entry of a closed list (the E2E config, the
 // legacy configs, the pipelines, generated files, and the file-size ratchet) that names no tracked file.
+import { FLEX_FIX, FLEX_RULE, findFlexViolations } from './check-flex-direction.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -286,6 +287,7 @@ export const RULES = [
 
 export const RULE_FIXES = new Map<string, string>([
   ...RULES.map((r): [string, string] => [r.id, r.fix]),
+  [FLEX_RULE, FLEX_FIX],
   [FILE_SIZE_RULE_ID, FILE_SIZE_FIX],
 ]);
 
@@ -306,6 +308,7 @@ export function findViolations(file, text, rules = RULES, fileSizeOptions?) {
       }
     }
   }
+  if (rules === RULES) out.push(...findFlexViolations(path, text));
   if (rules === RULES || fileSizeOptions) {
     const ratchet = fileSizeOptions?.ratchet ?? FILE_SIZE_RATCHET;
     out.push(...findFileSizeViolations(path, text, { ...fileSizeOptions, ratchet }));
