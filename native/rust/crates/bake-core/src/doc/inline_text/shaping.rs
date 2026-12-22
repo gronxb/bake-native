@@ -53,36 +53,25 @@ impl Advances {
         ));
     }
 
+    /// `levels`: the paragraph's embedding levels (`InlineParagraph::levels`).
     pub(super) unsafe fn append(
         &mut self,
         n: &Node,
         text: &str,
+        levels: Option<&[u8]>,
         m: &mut Measurement<impl NativeHostConfig>,
         styled: Option<StyledMeasureFn>,
     ) {
-        let i = &n.computed.inherited;
-        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         if text.is_empty() {
             return;
         }
-        if let Some(widths) = m.run_advances.and_then(|shape| {
-            shape(
-                text_measure::node_font_families(n),
-                text,
-                i.font_size,
-                i.font_weight,
-                i.font_style != 0,
-                i.direction == 1,
-                numeric,
-            )
-        }) {
-            self.widths.extend(
-                widths
-                    .into_iter()
-                    .map(|w| if w == 0. { 0. } else { (w + i.letter_spacing) as f64 }),
-            );
+        let first = self.widths.len();
+        if m.run_advances.is_some_and(|shape| self.append_shaped(n, text, levels.map(|l| &l[first..]), shape)) {
             return;
         }
+        self.widths.truncate(first);
+        let i = &n.computed.inherited;
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
         // Prefix differences preserve kerning and ligatures within each shaped run.
         // Limit each measurement to a short prefix, including for unbroken text.
         let mut start = 0;
@@ -105,6 +94,48 @@ impl Advances {
             }
         }
     }
+
+    /// Measures each part of `text` in the direction it is drawn in. False when the host declines.
+    unsafe fn append_shaped(&mut self, n: &Node, text: &str, levels: Option<&[u8]>, shape: RunAdvancesFn) -> bool {
+        let spacing = n.computed.inherited.letter_spacing;
+        for (part, rtl) in parts(text, levels) {
+            let Some(widths) = shape_part(n, part, rtl, shape) else { return false };
+            self.widths
+                .extend(widths.into_iter().map(|w| if w == 0. { 0. } else { (w + spacing) as f64 }));
+        }
+        true
+    }
+}
+
+/// The advance of each UTF-16 unit of `text`, in the font of `n`, without letter spacing.
+pub(super) unsafe fn shape_part(n: &Node, text: &str, rtl: bool, shape: RunAdvancesFn) -> Option<Vec<f32>> {
+    let i = &n.computed.inherited;
+    let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+    shape(text_measure::node_font_families(n), text, i.font_size, i.font_weight, i.font_style != 0, rtl, numeric)
+}
+
+/// `text` cut where its embedding level changes, in reading order, and whether each part is right
+/// to left. `levels` has one for each UTF-16 unit; without them all of the text is left to right.
+fn parts<'a>(text: &'a str, levels: Option<&'a [u8]>) -> impl Iterator<Item = (&'a str, bool)> {
+    let (mut rest, mut at) = (text, 0);
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let Some(levels) = levels else { return Some((std::mem::take(&mut rest), false)) };
+        let level = levels[at];
+        let mut end = rest.len();
+        for (byte, c) in rest.char_indices() {
+            if levels[at] != level {
+                end = byte;
+                break;
+            }
+            at += c.len_utf16();
+        }
+        let (part, tail) = rest.split_at(end);
+        rest = tail;
+        Some((part, level % 2 == 1))
+    })
 }
 
 impl TextBackend for Advances {
@@ -125,4 +156,19 @@ impl TextBackend for Advances {
         FixedBackend.line_breaks(text)
     }
     fn draw(&self, _: &Paragraph, _: &[LineBox], _: (f64, f64), _: PaintTarget) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parts;
+
+    #[test]
+    fn a_run_is_cut_where_its_level_changes() {
+        let cut = |text, levels: Option<&[u8]>| parts(text, levels).map(|(t, r)| (t.to_owned(), r)).collect::<Vec<_>>();
+        let own = |parts: &[(&str, bool)]| parts.iter().map(|&(t, r)| (t.to_owned(), r)).collect::<Vec<_>>();
+        assert_eq!(cut("a א", None), own(&[("a א", false)]));
+        assert_eq!(cut("", Some(&[])), own(&[]));
+        // The emoji is two UTF-16 units. More levels follow for the runs after this one.
+        assert_eq!(cut("a😀אב1", Some(&[0, 0, 0, 1, 1, 2, 1])), own(&[("a😀", false), ("אב", true), ("1", false)]));
+    }
 }

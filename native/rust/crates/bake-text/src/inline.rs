@@ -33,7 +33,7 @@ use crate::layout::{LAYOUT_UNIT, TextLayout, ceil_px, hangs};
 use crate::style::{BlockStyle, LineHeight, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
-use bidi::{levels, split_runs, visual_order};
+use bidi::{split_runs, visual_order};
 
 /// `vertical-align` of an inline box or atomic inline.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -282,7 +282,8 @@ pub struct InlineParagraph {
 const NEWLINE: u16 = 0x0A;
 
 impl InlineParagraph {
-    pub fn new(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle) -> InlineParagraph {
+    /// `levels`: what [`InlineParagraph::levels`] gives for `items`.
+    pub fn with_levels(backend: Arc<dyn TextBackend>, items: Vec<InlineItem>, boxes: Vec<InlineBox>, block: BlockStyle, levels: Option<Vec<u8>>) -> InlineParagraph {
         let style_of = |parent: Option<usize>| parent.map_or(&block.text, |b| &boxes[b].style).clone();
         let mut runs: Vec<TextRun> = Vec::new();
         let mut out = Vec::with_capacity(items.len());
@@ -340,10 +341,8 @@ impl InlineParagraph {
         }
         let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
         let base_level = u8::from(block.rtl);
-        let (out, bidi) = match levels(text.string(), block.rtl) {
-            Some(levels) => (split_runs(out, &levels), true),
-            None => (out, false),
-        };
+        let bidi = levels.is_some();
+        let out = levels.map_or(out, |levels| split_runs(out, &levels));
         InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
     }
 

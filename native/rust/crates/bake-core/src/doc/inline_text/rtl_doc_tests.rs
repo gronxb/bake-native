@@ -145,10 +145,10 @@ fn every_part_is_measured_in_the_direction_it_is_drawn_in() {
     unsafe {
         for (classes, lead, pill, calls) in [
             ("p", "ab שלום 12 ", "גד", &[("ab ", false), ("שלום ", true), ("12", false), (" ", true), ("גד", true)][..]),
-            ("p rtl", "אב 120 ", "גד RTL", &[("אב ", true), ("120", false), (" ", true), ("גד ", true), ("RTL", false)]),
-            ("p rtl", "ab ", "cd", &[("ab ", false), ("cd", false)]),
+            ("p rtl", "אב 120 ", "גד RTL", &[("אב ", true), ("120", false), (" ", true), ("גד ", true), ("RTL", false)][..]),
+            ("p rtl", "ab ", "cd", &[("ab ", false), ("cd", false)][..]),
             // In one direction a run is one call.
-            ("p", "ab 12 ", "cd", &[("ab 12 ", false), ("cd", false)]),
+            ("p", "ab 12 ", "cd", &[("ab 12 ", false), ("cd", false)][..]),
         ] {
             MEASURED.take();
             let got = pieces_measured(fixed_measure, Some(directed_advances), classes, lead, pill);
@@ -183,7 +183,7 @@ fn the_order_follows_the_css_direction_of_the_paragraph() {
             for (classes, want) in [("p", ltr), ("p rtl", rtl)] {
                 for (lead, pill) in [(text, ""), ("", text)] {
                     // A right-to-left piece is drawn with mirrored brackets.
-                    let mirror = |c| match c { '(' => ')', ')' => '(', c => c };
+                    let mirror = |c: char| match c { '(' => ')', ')' => '(', c => c };
                     let screen: String = pieces(classes, lead, pill)
                         .iter()
                         .map(|(t, _, _, r)| if *r { t.chars().map(mirror).collect() } else { t.clone() })
