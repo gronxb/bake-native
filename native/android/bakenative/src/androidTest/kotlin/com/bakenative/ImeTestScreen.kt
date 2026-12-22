@@ -1,12 +1,15 @@
 package com.bakenative
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Rect
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
 import android.view.WindowManager.LayoutParams
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -99,6 +102,23 @@ internal class ImeTestScreen(softInputMode: Int) {
             activity.getSystemService(InputMethodManager::class.java).showSoftInput(target, 0)
         }
         waitForKeyboard(true)
+    }
+
+    /** Where the keyboard starts on the screen, from the list of windows that accessibility services get. */
+    fun keyboardTop(): Int {
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo = automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        val end = SystemClock.uptimeMillis() + 5000
+        val bounds = Rect()
+        while (SystemClock.uptimeMillis() < end) {
+            val keyboard = automation.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            if (keyboard != null) {
+                keyboard.getBoundsInScreen(bounds)
+                if (bounds.top > 0) return bounds.top
+            }
+            SystemClock.sleep(100)
+        }
+        throw AssertionError("the system lists no keyboard window with a position: $bounds")
     }
 
     fun back() {
