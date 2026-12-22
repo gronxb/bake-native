@@ -7,6 +7,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.newer.Text29
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -54,7 +55,7 @@ internal class BakeTextMeasurer(
         fun advance(start: Int, end: Int): Float {
             val line = if (start == 0 && end == text.length && runs == null) lines.line(text, paint) else null
             val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
-                BakeShapedLine.width(line, end)
+                Text29.width(line, end)
             } else {
                 paint.getRunAdvance(text, start, end, start, end, false, end)
             }
