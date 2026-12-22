@@ -99,6 +99,20 @@ body { margin: 0; }
 .po-abs-overlay { position: absolute; top: 0; left: 0; width: 220px; height: 48px; padding: 0; border: 0; background-color: #2563eb; }
 .po-abs-under { height: 48px; }
 
+.ta-grid { display: flex; flex-direction: column; gap: 6px; padding-bottom: 48px; }
+.ta-row { display: flex; flex-direction: row; gap: 12px; }
+.ta-cell { box-sizing: border-box; width: 160px; height: 22px; margin: 0; padding: 0 4px; border: 0; font-size: 15px; line-height: 22px; color: #111827; background-color: #cfe8ff; }
+.ta-wrap { height: 66px; }
+.ta-dot { display: inline-block; width: 10px; height: 10px; background-color: #dc2626; }
+.ta-ltr { direction: ltr; }
+.ta-rtl { direction: rtl; }
+.ta-start { text-align: start; }
+.ta-end { text-align: end; }
+.ta-left { text-align: left; }
+.ta-right { text-align: right; }
+.ta-center { text-align: center; }
+.ta-match-parent { text-align: match-parent; }
+
 .swatch { width: 48px; height: 48px; }
 .fill { background-color: currentColor; }
 .blue { color: #2563eb; }
@@ -111,6 +125,8 @@ body { margin: 0; }
 /* The browser reference paints the mask and tiles with CSS. Native uses
    rounded views and child stripes at the same positions. */
 @supports not (-bake-native: true) {
+  /* Chromium 159 has the keyword only with its prefix. */
+  .ta-match-parent { text-align: -webkit-match-parent; }
   .mask-icon {
     border-radius: 0;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3C/svg%3E") center / contain no-repeat;

@@ -1,0 +1,1129 @@
+{
+ "chromium": "159.0.8154.6",
+ "groups": {
+  "line": {
+   "latin start | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "latin start | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin end | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin end | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "latin left | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "latin left | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "latin right | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin right | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin center | ltr": [
+    {
+     "left": 34,
+     "right": 34.5,
+     "longWord": "left"
+    }
+   ],
+   "latin center | rtl": [
+    {
+     "left": 34.5,
+     "right": 34,
+     "longWord": "right"
+    }
+   ],
+   "hebrew start | ltr": [
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew start | rtl": [
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew end | ltr": [
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew end | rtl": [
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew left | ltr": [
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew left | rtl": [
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew right | ltr": [
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew right | rtl": [
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew center | ltr": [
+    {
+     "left": 41,
+     "right": 41,
+     "longWord": "left"
+    }
+   ],
+   "hebrew center | rtl": [
+    {
+     "left": 41,
+     "right": 41,
+     "longWord": "right"
+    }
+   ]
+  },
+  "wrap": {
+   "latin start | ltr": [
+    {
+     "left": 4,
+     "right": 13,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 66.5,
+     "longWord": "left"
+    }
+   ],
+   "latin start | rtl": [
+    {
+     "left": 13,
+     "right": 4,
+     "longWord": "left"
+    },
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin end | ltr": [
+    {
+     "left": 13,
+     "right": 4,
+     "longWord": "left"
+    },
+    {
+     "left": 66.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin end | rtl": [
+    {
+     "left": 4,
+     "right": 13,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 66,
+     "longWord": "right"
+    }
+   ],
+   "latin left | ltr": [
+    {
+     "left": 4,
+     "right": 13,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 66.5,
+     "longWord": "left"
+    }
+   ],
+   "latin left | rtl": [
+    {
+     "left": 4,
+     "right": 13,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 66,
+     "longWord": "right"
+    }
+   ],
+   "latin right | ltr": [
+    {
+     "left": 13,
+     "right": 4,
+     "longWord": "left"
+    },
+    {
+     "left": 66.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin right | rtl": [
+    {
+     "left": 13,
+     "right": 4,
+     "longWord": "left"
+    },
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin center | ltr": [
+    {
+     "left": 8.5,
+     "right": 8.5,
+     "longWord": "left"
+    },
+    {
+     "left": 35.5,
+     "right": 35.5,
+     "longWord": "left"
+    }
+   ],
+   "latin center | rtl": [
+    {
+     "left": 8.5,
+     "right": 8.5,
+     "longWord": "left"
+    },
+    {
+     "left": 35.5,
+     "right": 35,
+     "longWord": "right"
+    }
+   ],
+   "hebrew start | ltr": [
+    {
+     "left": 4.5,
+     "right": 37.5,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew start | rtl": [
+    {
+     "left": 37.5,
+     "right": 4.5,
+     "longWord": "left"
+    },
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew end | ltr": [
+    {
+     "left": 37.5,
+     "right": 4.5,
+     "longWord": "left"
+    },
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew end | rtl": [
+    {
+     "left": 4.5,
+     "right": 37.5,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew left | ltr": [
+    {
+     "left": 4.5,
+     "right": 37.5,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew left | rtl": [
+    {
+     "left": 4.5,
+     "right": 37.5,
+     "longWord": "left"
+    },
+    {
+     "left": 4.5,
+     "right": 77.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew right | ltr": [
+    {
+     "left": 37.5,
+     "right": 4.5,
+     "longWord": "left"
+    },
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew right | rtl": [
+    {
+     "left": 37.5,
+     "right": 4.5,
+     "longWord": "left"
+    },
+    {
+     "left": 77.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew center | ltr": [
+    {
+     "left": 21,
+     "right": 21,
+     "longWord": "left"
+    },
+    {
+     "left": 41,
+     "right": 41,
+     "longWord": "left"
+    }
+   ],
+   "hebrew center | rtl": [
+    {
+     "left": 21,
+     "right": 21,
+     "longWord": "left"
+    },
+    {
+     "left": 41,
+     "right": 41,
+     "longWord": "right"
+    }
+   ]
+  },
+  "box": {
+   "latin start | ltr": [
+    {
+     "left": 4,
+     "right": 49,
+     "longWord": "left"
+    }
+   ],
+   "latin start | rtl": [
+    {
+     "left": 49.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin end | ltr": [
+    {
+     "left": 49,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin end | rtl": [
+    {
+     "left": 4.5,
+     "right": 49,
+     "longWord": "right"
+    }
+   ],
+   "latin left | ltr": [
+    {
+     "left": 4,
+     "right": 49,
+     "longWord": "left"
+    }
+   ],
+   "latin left | rtl": [
+    {
+     "left": 4.5,
+     "right": 49,
+     "longWord": "right"
+    }
+   ],
+   "latin right | ltr": [
+    {
+     "left": 49,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin right | rtl": [
+    {
+     "left": 49.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin center | ltr": [
+    {
+     "left": 26.5,
+     "right": 27,
+     "longWord": "left"
+    }
+   ],
+   "latin center | rtl": [
+    {
+     "left": 27,
+     "right": 26.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew start | ltr": [
+    {
+     "left": 4.5,
+     "right": 62.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew start | rtl": [
+    {
+     "left": 62.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew end | ltr": [
+    {
+     "left": 62,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew end | rtl": [
+    {
+     "left": 4.5,
+     "right": 62.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew left | ltr": [
+    {
+     "left": 4.5,
+     "right": 62.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew left | rtl": [
+    {
+     "left": 4.5,
+     "right": 62.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew right | ltr": [
+    {
+     "left": 62,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew right | rtl": [
+    {
+     "left": 62.5,
+     "right": 4.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew center | ltr": [
+    {
+     "left": 33.5,
+     "right": 33.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew center | rtl": [
+    {
+     "left": 33.5,
+     "right": 33.5,
+     "longWord": "right"
+    }
+   ]
+  },
+  "value": {
+   "latin start | ltr": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "latin start | rtl": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin end | ltr": [
+    {
+     "left": 65.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin end | rtl": [
+    {
+     "left": 5,
+     "right": 65.5,
+     "longWord": "right"
+    }
+   ],
+   "latin left | ltr": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "latin left | rtl": [
+    {
+     "left": 5,
+     "right": 65.5,
+     "longWord": "right"
+    }
+   ],
+   "latin right | ltr": [
+    {
+     "left": 65.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin right | rtl": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin center | ltr": [
+    {
+     "left": 35,
+     "right": 35.5,
+     "longWord": "left"
+    }
+   ],
+   "latin center | rtl": [
+    {
+     "left": 36,
+     "right": 35,
+     "longWord": "right"
+    }
+   ],
+   "hebrew start | ltr": [
+    {
+     "left": 5,
+     "right": 72,
+     "longWord": "left"
+    }
+   ],
+   "hebrew start | rtl": [
+    {
+     "left": 72,
+     "right": 5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew end | ltr": [
+    {
+     "left": 72.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew end | rtl": [
+    {
+     "left": 4.5,
+     "right": 72.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew left | ltr": [
+    {
+     "left": 5,
+     "right": 72,
+     "longWord": "left"
+    }
+   ],
+   "hebrew left | rtl": [
+    {
+     "left": 4.5,
+     "right": 72.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew right | ltr": [
+    {
+     "left": 72.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew right | rtl": [
+    {
+     "left": 72,
+     "right": 5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew center | ltr": [
+    {
+     "left": 38.5,
+     "right": 38,
+     "longWord": "left"
+    }
+   ],
+   "hebrew center | rtl": [
+    {
+     "left": 38,
+     "right": 38.5,
+     "longWord": "right"
+    }
+   ]
+  },
+  "placeholder": {
+   "latin start | ltr": [
+    {
+     "left": 4,
+     "right": 66.5,
+     "longWord": "left"
+    }
+   ],
+   "latin start | rtl": [
+    {
+     "left": 67,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin end | ltr": [
+    {
+     "left": 66,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin end | rtl": [
+    {
+     "left": 5,
+     "right": 66,
+     "longWord": "right"
+    }
+   ],
+   "latin left | ltr": [
+    {
+     "left": 4,
+     "right": 66.5,
+     "longWord": "left"
+    }
+   ],
+   "latin left | rtl": [
+    {
+     "left": 5,
+     "right": 66,
+     "longWord": "right"
+    }
+   ],
+   "latin right | ltr": [
+    {
+     "left": 66,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "latin right | rtl": [
+    {
+     "left": 67,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "latin center | ltr": [
+    {
+     "left": 35,
+     "right": 35.5,
+     "longWord": "left"
+    }
+   ],
+   "latin center | rtl": [
+    {
+     "left": 36,
+     "right": 35,
+     "longWord": "right"
+    }
+   ],
+   "hebrew start | ltr": [
+    {
+     "left": 5,
+     "right": 72,
+     "longWord": "left"
+    }
+   ],
+   "hebrew start | rtl": [
+    {
+     "left": 72,
+     "right": 5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew end | ltr": [
+    {
+     "left": 72.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew end | rtl": [
+    {
+     "left": 4.5,
+     "right": 72.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew left | ltr": [
+    {
+     "left": 5,
+     "right": 72,
+     "longWord": "left"
+    }
+   ],
+   "hebrew left | rtl": [
+    {
+     "left": 4.5,
+     "right": 72.5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew right | ltr": [
+    {
+     "left": 72.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew right | rtl": [
+    {
+     "left": 72,
+     "right": 5,
+     "longWord": "right"
+    }
+   ],
+   "hebrew center | ltr": [
+    {
+     "left": 39,
+     "right": 38.5,
+     "longWord": "left"
+    }
+   ],
+   "hebrew center | rtl": [
+    {
+     "left": 38.5,
+     "right": 39,
+     "longWord": "right"
+    }
+   ]
+  },
+  "style": {
+   "inline auto | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "inline auto | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "inline left | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "inline left | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "inline right | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "inline right | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "inline center | ltr": [
+    {
+     "left": 34,
+     "right": 34.5,
+     "longWord": "left"
+    }
+   ],
+   "inline center | rtl": [
+    {
+     "left": 34.5,
+     "right": 34,
+     "longWord": "right"
+    }
+   ]
+  },
+  "change": {
+   "text direction | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "text direction | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "text start to end | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "text start to end | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "text left to right | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "text left to right | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "field direction | ltr": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "field direction | rtl": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "field start to end | ltr": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "field start to end | rtl": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "field left to right | ltr": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "field left to right | rtl": [
+    {
+     "left": 5,
+     "right": 65.5,
+     "longWord": "right"
+    }
+   ],
+   "start below the other direction | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "start below the other direction | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "end below the other direction | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "end below the other direction | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "match-parent below the other direction | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "match-parent below the other direction | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ]
+  },
+  "changed": {
+   "text direction | ltr": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "text direction | rtl": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "text start to end | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "text start to end | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "text left to right | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "text left to right | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "field direction | ltr": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "field direction | rtl": [
+    {
+     "left": 4,
+     "right": 66,
+     "longWord": "left"
+    }
+   ],
+   "field start to end | ltr": [
+    {
+     "left": 65.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "field start to end | rtl": [
+    {
+     "left": 5,
+     "right": 65.5,
+     "longWord": "right"
+    }
+   ],
+   "field left to right | ltr": [
+    {
+     "left": 65.5,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "field left to right | rtl": [
+    {
+     "left": 66.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "start below the other direction | ltr": [
+    {
+     "left": 4,
+     "right": 64.5,
+     "longWord": "left"
+    }
+   ],
+   "start below the other direction | rtl": [
+    {
+     "left": 64.5,
+     "right": 4,
+     "longWord": "right"
+    }
+   ],
+   "end below the other direction | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "end below the other direction | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ],
+   "match-parent below the other direction | ltr": [
+    {
+     "left": 64,
+     "right": 4.5,
+     "longWord": "left"
+    }
+   ],
+   "match-parent below the other direction | rtl": [
+    {
+     "left": 4.5,
+     "right": 64,
+     "longWord": "right"
+    }
+   ]
+  }
+ }
+}

@@ -1,5 +1,6 @@
 /** @jsxImportSource @bake-native/react */
 import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
+import { TextAlign } from './TextAlign';
 import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
 import { Text, View } from '@bake-native/react';
@@ -96,7 +97,9 @@ export default function App() {
   const [showVerticalAlign, setShowVerticalAlign] = useState(false);
   const [showLineBreaks, setShowLineBreaks] = useState(false);
   const [showPositionedOrder, setShowPositionedOrder] = useState(false);
+  const [showTextAlign, setShowTextAlign] = useState(false);
   if (showPositionedOrder) return <PositionedOrder />;
+  if (showTextAlign) return <TextAlign />;
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -305,6 +308,15 @@ export default function App() {
             accessibilityLabel="Positioned order"
           >
             <Text>Positioned order</Text>
+          </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
+              setShowTextAlign(true);
+            }}
+            accessibilityLabel="Text align"
+          >
+            <Text>Text align</Text>
           </Pressable>
         </View>
         {showKeepAll && (
