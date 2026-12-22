@@ -148,7 +148,7 @@ test('Web Switch baseline rules live inside @supports not (-bake-native: true) w
   assert.equal(thumb.decls.get('content'), "''");
   assert.equal(thumb.decls.get('position'), 'absolute');
   assert.equal(thumb.decls.get('top'), '2px');
-  assert.equal(thumb.decls.get('left'), '2px');
+  assert.equal(thumb.decls.get('inset-inline-start'), '2px');
   assert.equal(thumb.decls.get('height'), 'calc(100% - 4px)');
   assert.equal(thumb.decls.get('aspect-ratio'), '1');
   assert.equal(thumb.decls.get('border-radius'), '9999px');
@@ -160,8 +160,14 @@ test('Web Switch baseline rules live inside @supports not (-bake-native: true) w
 
   const checkedThumb = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):checked)::before");
   assert.ok(checkedThumb, 'checked thumb rule exists');
-  assert.equal(checkedThumb.decls.get('left'), 'calc(100% - 2px)');
+  assert.equal(checkedThumb.decls.get('inset-inline-start'), 'calc(100% - 2px)');
   assert.equal(checkedThumb.decls.get('transform'), 'translateX(-100%)');
+
+  const checkedThumbRtl = bySelector(
+    ":where(input[type='checkbox'][role='switch']:not(.native):dir(rtl):checked)::before",
+  );
+  assert.ok(checkedThumbRtl, 'RTL checked thumb rule exists');
+  assert.equal(checkedThumbRtl.decls.get('transform'), 'translateX(100%)');
 
   const disabled = bySelector(":where(input[type='checkbox'][role='switch']:not(.native):disabled)");
   assert.ok(disabled, 'disabled switch rule exists');
@@ -218,7 +224,7 @@ test('Web Switch selector scopes strictly to input[type=checkbox][role=switch]:n
   for (const rule of switchRules) {
     assert.match(
       rule.selector,
-      /^:where\(input\[type='checkbox'\]\[role='switch'\]:not\(\.native\)(?::(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
+      /^:where\(input\[type='checkbox'\]\[role='switch'\]:not\(\.native\)(?::dir\(rtl\))?(?::(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
       `unexpected switch selector shape: ${rule.selector}`,
     );
   }
