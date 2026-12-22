@@ -166,6 +166,12 @@ pub type CanvasPresenter = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, u
 pub type StyledMeasureFn =
     unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, f32, u8, u8) -> Option<(f32, f32)>;
 
+/// Set in the last argument of [`StyledMeasureFn`] for the "…" that a cut line ends in. A font can
+/// have another glyph for it than for a "…" in the text: Blink shapes it on its own, without the
+/// forms of the script around it. A host that draws the font's plain glyph measures that one. The
+/// bit is `stacked-fractions` in `font-variant-numeric`, which no native host supports.
+pub const INSERTED_ELLIPSIS: u8 = bake_css::FontVariantNumeric::STACKED_FRACTIONS.bits();
+
 /// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.
 pub type StyledFontMetricsFn =
     unsafe fn(*mut c_void, &[String], f32, u16, bool) -> Option<HostFontMetrics>;

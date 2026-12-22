@@ -42,7 +42,7 @@ mod transitions;
 mod tree;
 
 pub use callbacks::{
-    CanvasPresenter, CharAdvancesFn, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, CharAdvancesFn, DocHooks, HostCallbacks, INSERTED_ELLIPSIS, StyledFontMetricsFn, StyledMeasureFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;

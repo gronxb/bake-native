@@ -202,6 +202,7 @@ fn paint_record(
                     text_align: *text_align,
                     max_lines: *max_lines,
                     ellipsis: *ellipsis,
+                    inserted_ellipsis: false,
                     preserve_spaces: *preserve_spaces,
                     nowrap: *nowrap,
                     word_break: *word_break,

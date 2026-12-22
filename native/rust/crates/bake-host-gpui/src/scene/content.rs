@@ -169,6 +169,7 @@ unsafe fn build_text_content(
                     frame,
                     baseline: cmd.baseline * scale.y,
                     rtl: cmd.rtl,
+                    is_ellipsis: cmd.is_ellipsis,
                     run: part,
                     families,
                 })
@@ -198,6 +199,7 @@ unsafe fn build_text_content(
                     frame,
                     baseline: (fragment.baseline + runs.insets[0]) * scale.y,
                     rtl: fragment.rtl,
+                    is_ellipsis: fragment.is_ellipsis,
                     run: part,
                     families,
                 })
@@ -592,7 +594,8 @@ mod tests {
                 panic!("expected Text")
             };
             assert_eq!(text, "BIG RED OVERFLOWING SPAN", "synthetic block ellipsis run must not alter plain text");
-            let ell = fragments.iter().find(|f| f.run.text == "…").expect("ellipsis fragment");
+            let ell = fragments.iter().find(|f| f.is_ellipsis).expect("ellipsis fragment");
+            assert_eq!(ell.run.text, "…");
             assert_eq!(ell.run.font_size, 16.0);
             assert_eq!(ell.run.weight, 400);
             assert_eq!(ell.run.argb, 0xff11_2233);
