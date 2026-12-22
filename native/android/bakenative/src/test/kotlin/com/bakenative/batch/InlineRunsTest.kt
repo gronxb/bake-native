@@ -11,6 +11,7 @@ import com.bakenative.BakeInlineTextFragment
 import com.bakenative.BakeText
 import com.bakenative.BakeView
 import com.bakenative.BakeViewHost
+import com.bakenative.ensureLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -43,6 +44,7 @@ class InlineRunsTest {
         onNativeCommit = {},
     ).also { it.rootViewProvider = { root } }
     private val registry = host.batchRegistry
+    private val sink = BakeCommitBatchApplier(registry)
     private val text: BakeText
 
     init {
@@ -167,7 +169,7 @@ class InlineRunsTest {
     fun aCommitThatChangesThePillWritesIntoTheSameObjects() {
         val decoder = BakePaintApplier()
         fun commit(w: Float, word: String, argb: Int) {
-            decoder.record(record(w), 8, 8 + 32 + 2 * 64, registry)
+            decoder.record(record(w), 8, 8 + 32 + 2 * 64, sink)
             send("Hi " to Color.BLACK, word to argb)
         }
         commit(30f, "one", Color.RED)
@@ -192,8 +194,8 @@ class InlineRunsTest {
         }
         val other = host.resolveView(3) as BakeText
         val decoder = BakePaintApplier()
-        decoder.record(record(30f), 8, 8 + 32 + 2 * 64, registry)
-        decoder.record(record(50f).putInt(16, 3), 8, 8 + 32 + 2 * 64, registry)
+        decoder.record(record(30f), 8, 8 + 32 + 2 * 64, sink)
+        decoder.record(record(50f).putInt(16, 3), 8, 8 + 32 + 2 * 64, sink)
         assertEquals(listOf(30f, 50f), listOf(text, other).map { it.inlineBoxes.single().w })
         assertEquals(listOf(30f, 50f), listOf(text, other).map { it.inlineFragments.single().w })
     }
