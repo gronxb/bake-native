@@ -4,9 +4,11 @@
   var stem = [
     'wraps\nafter a forced break with a few more words',
     '첫 줄\n다음 줄에서 긴 문장이 자연스럽게 줄 바꿈 됩니다',
-    'שורה ראשונה\nהמילים בשורה השנייה עוברות לשורה הבאה'
+    'שורה ראשונה\nהמילים בשורה השנייה עוברות לשורה הבאה',
+    // Script 3, only on its own: an italic f at the right edge, so every label has ink outside.
+    ' wraps\nmore words and a half'
   ][script514];
-  for (var j = 0; j < 1000; j++) values.push(stem + ' ' + j);
+  for (var j = 0; j < 1000; j++) values.push(script514 === 3 ? j + stem : stem + ' ' + j);
   n.style(list, 3, 260, 0);
   n.style(list, 4, 576, 0);
   n.style(list, 110, 1000, 0);
@@ -21,6 +23,7 @@
     n.style(text, 99, 16, 0);
     n.style(text, 104, 3, 0);
     if (script514 === 2) n.style(text, 2, 1, 0);
+    if (script514 === 3) { n.style(text, 98, 1, 0); n.style(text, 101, 2, 0); }
     n.text(text, empty514 ? '' : values[i]);
     n.insert(row, text, null);
     n.insert(list, row, null);
