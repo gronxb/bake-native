@@ -47,6 +47,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     font: Option<StyledFontMetricsFn>,
     own: Option<EllipsisWidthFn>,
 ) -> bool {
+    p.hidden_boxes.clear();
     let text_overflow = (*ptr).computed.text_overflow == 1;
     let Some(&line) = p.layout.lines.last() else { return false };
     if !needs_ellipsis(&line, width, p.clamped, text_overflow) {
@@ -69,7 +70,8 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     let runs = &p.runs;
     apply_inline_ellipsis(
         &mut p.paint,
-        &mut p.layout.boxes,
+        &p.layout.boxes,
+        &mut p.hidden_boxes,
         &box_atomic_root,
         &frag_atomic_root,
         last_line,
@@ -163,6 +165,7 @@ impl LineItem {
 ///   edges included. The line is not aligned again: an end-aligned one overflows by the ellipsis.
 /// - Otherwise items are kept in order up to the first one that does not fit: text is cut at a
 ///   grapheme boundary, an atomic inline is hidden whole. Nothing after it is shown.
+///   A hidden atomic inline keeps its place in the layout: its boxes are only added to `hidden`.
 ///   Known limit, not a Chromium match: with a negative margin Chromium can keep the pulled-back
 ///   item and draw `…` over earlier text. Measured in Chromium 159 in a 150px box: text inked to
 ///   146.75, then "x" with `margin-left: -100px`, then an 80px `inline-block`. Chromium keeps the
@@ -176,7 +179,8 @@ impl LineItem {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_inline_ellipsis(
     fragments: &mut Vec<PaintFragment>,
-    boxes: &mut Vec<BoxFragment>,
+    boxes: &[BoxFragment],
+    hidden: &mut Vec<usize>,
     box_atomic_root: &[Option<usize>],
     frag_atomic_root: &[Option<usize>],
     last_line: usize,
@@ -267,14 +271,11 @@ pub(super) fn apply_inline_ellipsis(
         }
         let mut keep = keep.into_iter();
         fragments.retain(|_| keep.next().unwrap_or(true));
-        boxes.retain(|b| {
-            b.line != last_line
-                || box_atomic_root
-                    .get(b.inline_box)
-                    .copied()
-                    .flatten()
-                    .is_none_or(|root_box| kept_atomics.contains(&root_box))
-        });
+        let is_hidden = |b: &BoxFragment| {
+            let root = box_atomic_root.get(b.inline_box).copied().flatten();
+            b.line == last_line && root.is_some_and(|root| !kept_atomics.contains(&root))
+        };
+        hidden.extend(boxes.iter().enumerate().filter(|(_, b)| is_hidden(b)).map(|(i, _)| i));
         kept_end
     };
 
@@ -442,7 +443,7 @@ mod tests {
     /// 10px per code point, a 10px ellipsis, no atomic inlines.
     fn run(
         frags: &mut Vec<PaintFragment>,
-        boxes: &mut Vec<BoxFragment>,
+        boxes: &[BoxFragment],
         l: InlineLine,
         content_width: f32,
         rtl: bool,
@@ -450,7 +451,7 @@ mod tests {
     ) -> bool {
         let (no_boxes, no_frags) = (vec![None; boxes.len()], vec![None; frags.len()]);
         apply_inline_ellipsis(
-            frags, boxes, &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
+            frags, boxes, &mut Vec::new(), &no_boxes, &no_frags, 0, &l, 14.0, 4.0,
             content_width, rtl, clamped, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
         )
     }
@@ -460,17 +461,17 @@ mod tests {
         const FAMILY: &str = "👨‍👩‍👧‍👦"; // seven code points
         // 45px of room holds two whole "e" + combining acute, 35px one and a half.
         let mut frags = vec![frag(0.0, 80.0, "e\u{301}e\u{301}e\u{301}e\u{301}", 0, false)];
-        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 80.0, 16.0), 45.0 + 10.0, false, false));
+        assert!(run(&mut frags, &[], line(0.0, 80.0, 16.0), 45.0 + 10.0, false, false));
         assert_eq!(frags[0].text, "e\u{301}e\u{301}");
         let mut frags = vec![frag(0.0, 80.0, "e\u{301}e\u{301}e\u{301}e\u{301}", 0, false)];
-        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 80.0, 16.0), 35.0 + 10.0, false, false));
+        assert!(run(&mut frags, &[], line(0.0, 80.0, 16.0), 35.0 + 10.0, false, false));
         assert_eq!(frags[0].text, "e\u{301}", "the third code point must not lose its accent");
         assert_eq!((frags[0].utf8_end, frags[0].utf16_end, frags[0].frame.w), (3, 2, 20.0));
 
         // Joined emoji: 100px of room holds one family and three code points of the next.
         let two = FAMILY.repeat(2);
         let mut frags = vec![frag(0.0, 140.0, &two, 0, false)];
-        assert!(run(&mut frags, &mut Vec::new(), line(0.0, 140.0, 16.0), 110.0, false, false));
+        assert!(run(&mut frags, &[], line(0.0, 140.0, 16.0), 110.0, false, false));
         assert_eq!(frags[0].text, FAMILY);
         assert_eq!(frags[1].frame.x, 70.0);
 
@@ -478,7 +479,7 @@ mod tests {
         for text in [two.as_str(), "e\u{301}e\u{301}e\u{301}"] {
             let w = text.chars().count() as f32 * 10.0;
             let mut frags = vec![frag(0.0, w, text, 0, false)];
-            assert!(run(&mut frags, &mut Vec::new(), line(0.0, f64::from(w), 16.0), 15.0, false, false));
+            assert!(run(&mut frags, &[], line(0.0, f64::from(w), 16.0), 15.0, false, false));
             let first = if text == two { FAMILY } else { "e\u{301}" };
             assert_eq!(frags[0].text, first);
         }
@@ -523,14 +524,14 @@ mod tests {
             (true, 0.0, -10.0),
         ] {
             let mut frags = vec![frag(x, 50.0, "Short", 0, rtl)];
-            assert!(run(&mut frags, &mut Vec::new(), line(x.into(), 50.0, 16.0), 150.0, rtl, true));
+            assert!(run(&mut frags, &[], line(x.into(), 50.0, 16.0), 150.0, rtl, true));
             assert_eq!(frags[0].text, "Short", "rtl {rtl} x {x}");
             assert_eq!((frags[0].frame.x, frags[1].frame.x), (x, ell_x), "rtl {rtl} x {x}");
         }
         // Only 5px left on the line: one character goes, and the rest stays where it was.
         for (rtl, x, kept_x, ell_x) in [(false, 5.0, 5.0, 135.0), (true, 0.0, 10.0, 0.0)] {
             let mut frags = vec![frag(x, 140.0, "0123456789abcd", 0, rtl)];
-            assert!(run(&mut frags, &mut Vec::new(), line(x.into(), 140.0, 16.0), 145.0, rtl, true));
+            assert!(run(&mut frags, &[], line(x.into(), 140.0, 16.0), 145.0, rtl, true));
             assert_eq!(frags[0].text, "0123456789abc");
             assert_eq!((frags[0].frame.x, frags[1].frame.x), (kept_x, ell_x), "rtl {rtl}");
         }
@@ -540,8 +541,8 @@ mod tests {
     fn clamped_line_with_room_puts_the_ellipsis_after_the_closing_pill_edge() {
         for (rtl, text_x, pill_x, ell_x) in [(false, 7.0, 0.0, 54.0), (true, 103.0, 96.0, 86.0)] {
             let mut frags = vec![frag(text_x, 40.0, "Pill", 0, rtl)];
-            let mut boxes = vec![pill(pill_x, 54.0)];
-            assert!(run(&mut frags, &mut boxes, line(pill_x, 54.0, 16.0), 150.0, rtl, true));
+            let boxes = [pill(pill_x, 54.0)];
+            assert!(run(&mut frags, &boxes, line(pill_x, 54.0, 16.0), 150.0, rtl, true));
             assert_eq!(boxes, [pill(pill_x, 54.0)]);
             assert_eq!(frags[1].frame.x, ell_x, "rtl {rtl}");
         }
@@ -557,19 +558,20 @@ mod tests {
                 frag(x_x, 10.0, "x", 0, rtl),
                 frag(tail_x, 20.0, "yz", 0, rtl),
             ];
-            assert!(run(&mut frags, &mut Vec::new(), line(wide_x.into(), 200.0, 16.0), 100.0, rtl, false));
+            assert!(run(&mut frags, &[], line(wide_x.into(), 200.0, 16.0), 100.0, rtl, false));
             let shown: Vec<&str> = frags.iter().map(|f| f.text.as_str()).collect();
             assert_eq!(shown, ["012345678", "…"], "rtl {rtl}");
         }
         // The same with an atomic inline that does not fit before a pulled-back one that does.
         let mut frags = vec![frag(0.0, 40.0, "Hey ", 0, false)];
         let chip = |inline_box, x, width| BoxFragment { inline_box, ..pill(x, width) };
-        let mut boxes = vec![chip(0, 40.0, 130.0), chip(1, 60.0, 20.0)];
+        let boxes = [chip(0, 40.0, 130.0), chip(1, 60.0, 20.0)];
+        let mut hidden = Vec::new();
         assert!(apply_inline_ellipsis(
-            &mut frags, &mut boxes, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
+            &mut frags, &boxes, &mut hidden, &[Some(0), Some(1)], &[None], 0, &line(0.0, 170.0, 16.0), 14.0, 4.0,
             100.0, false, false, true, 10.0, 9, |_, s, _| s.chars().count() as f32 * 10.0,
         ));
-        assert!(boxes.is_empty());
+        assert_eq!(hidden, [0, 1]);
         assert_eq!(frags[1].frame.x, 40.0);
     }
 
@@ -577,12 +579,12 @@ mod tests {
     fn ltr_and_rtl_unified_pass_trims_text_keeps_pill_and_uses_block_run_and_line_baseline() {
         // LTR cut inside pill
         let mut frags = vec![frag(0.0, 100.0, "0123456789", 0, false)];
-        let mut boxes = vec![BoxFragment {
+        let boxes = [BoxFragment {
             inline_box: 0, line: 0, first: true, last: true,
             x: 0.0, y: 0.0, width: 108.0, height: 22.0,
         }];
         let ok = apply_inline_ellipsis(
-            &mut frags, &mut boxes, &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
+            &mut frags, &boxes, &mut Vec::new(), &[None], &[None], 0, &line(0.0, 108.0, 18.0), 13.0, 4.0,
             70.0, false, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
@@ -597,12 +599,12 @@ mod tests {
 
         // RTL cut inside pill (exact mirror)
         let mut rfrags = vec![frag(-20.0, 100.0, "0123456789", 0, true)];
-        let mut rboxes = vec![BoxFragment {
+        let rboxes = [BoxFragment {
             inline_box: 0, line: 0, first: true, last: true,
             x: -24.0, y: 0.0, width: 104.0, height: 22.0,
         }];
         let rok = apply_inline_ellipsis(
-            &mut rfrags, &mut rboxes, &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
+            &mut rfrags, &rboxes, &mut Vec::new(), &[None], &[None], 0, &line(-24.0, 104.0, 18.0), 13.0, 4.0,
             80.0, true, false, true, 10.0, 99, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(rok);
@@ -617,16 +619,17 @@ mod tests {
     fn atomic_inline_at_cut_is_hidden_whole_and_first_char_or_atomic_is_never_ellipsed_away() {
         // 1) Atomic inline-block at cut edge after "Hi " (width 30) -> hidden WHOLE, never partially trimmed.
         let mut frags = vec![frag(0.0, 30.0, "Hi ", 0, false), frag(36.0, 60.0, "ATOMIC", 0, false)];
-        let mut boxes = vec![BoxFragment {
+        let mut hidden = Vec::new();
+        let boxes = [BoxFragment {
             inline_box: 0, line: 0, first: true, last: true,
             x: 30.0, y: 0.0, width: 72.0, height: 22.0,
         }];
         let ok = apply_inline_ellipsis(
-            &mut frags, &mut boxes, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
+            &mut frags, &boxes, &mut hidden, &[Some(0)], &[None, Some(0)], 0, &line(0.0, 102.0, 16.0), 14.0, 4.0,
             70.0, false, false, true, 10.0, 2, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(ok);
-        assert_eq!(boxes.len(), 0, "overflowing atomic inline-block must be hidden whole");
+        assert_eq!(hidden, [0], "overflowing atomic inline-block must be hidden whole");
         assert_eq!(frags.len(), 2, "only 'Hi ' + ellipsis remain");
         assert_eq!(frags[0].text, "Hi ");
         assert!(frags[1].is_ellipsis);
@@ -634,9 +637,8 @@ mod tests {
 
         // 2) Very narrow box (15px) with text "WXYZ" (10px/char) + 10px ellipsis -> keeps first char 'W'!
         let mut nfrags = vec![frag(0.0, 40.0, "WXYZ", 0, false)];
-        let mut nboxes = Vec::new();
         let nok = apply_inline_ellipsis(
-            &mut nfrags, &mut nboxes, &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
+            &mut nfrags, &[], &mut Vec::new(), &[], &[None], 0, &line(0.0, 40.0, 16.0), 14.0, 4.0,
             15.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(nok);
@@ -647,16 +649,17 @@ mod tests {
 
         // 3) Very narrow box (20px) whose VERY FIRST item is a 50px atomic inline -> kept whole (clipped)!
         let mut afrags = vec![frag(4.0, 40.0, "CHIP", 0, false)];
-        let mut aboxes = vec![BoxFragment {
+        let mut ahidden = Vec::new();
+        let aboxes = [BoxFragment {
             inline_box: 0, line: 0, first: true, last: true,
             x: 0.0, y: 0.0, width: 50.0, height: 22.0,
         }];
         let aok = apply_inline_ellipsis(
-            &mut afrags, &mut aboxes, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
+            &mut afrags, &aboxes, &mut ahidden, &[Some(0)], &[Some(0)], 0, &line(0.0, 50.0, 16.0), 14.0, 4.0,
             20.0, false, false, true, 10.0, 1, |_, s, _| s.chars().count() as f32 * 10.0,
         );
         assert!(aok);
-        assert_eq!(aboxes.len(), 1, "first atomic inline on line must be kept (clipped, not hidden)");
+        assert!(ahidden.is_empty(), "first atomic inline on line must be kept (clipped, not hidden)");
         assert_eq!(afrags.len(), 2);
         assert_eq!(afrags[0].text, "CHIP");
         assert!(afrags[1].is_ellipsis);

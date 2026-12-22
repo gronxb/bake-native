@@ -255,6 +255,9 @@ pub(super) unsafe fn collect_inline_box_paint_into(
     let clip = (root.text_overflow == 1)
         .then(|| (root.border_width_left.max(0.0), frame_w - root.border_width_right.max(0.0)));
     for &idx in &p.box_order {
+        if p.hidden_boxes.contains(&idx) {
+            continue;
+        }
         let f = p.layout.boxes[idx];
         let child = &*p.boxes[f.inline_box].0;
         if super::is_text_run(child) {
