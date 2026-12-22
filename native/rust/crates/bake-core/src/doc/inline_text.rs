@@ -15,6 +15,8 @@ mod geometry;
 mod placement;
 #[cfg(test)]
 mod placement_doc_tests;
+#[cfg(test)]
+mod rtl_doc_tests;
 mod shaping;
 #[cfg(test)]
 mod tests;

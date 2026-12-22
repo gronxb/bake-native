@@ -179,6 +179,82 @@ final class BakeInlinePaintTests: XCTestCase {
     XCTAssertEqual(ell.color, bakeColor(0xff11_2233), "ellipsis must use the block color, not the red cut span")
   }
 
+  /// Commits `lead`, a pill and `tail` in one paragraph and gives its label to `check`.
+  private func withParagraph(
+    _ css: String, lead: String, pill: String, tail: String, check: (BakeText) throws -> Void
+  ) throws {
+    let registry = BakeFontFaceRegistry.shared
+    try loadFontManifest([("Probe", "400")], into: registry)
+    defer { registry.registerManifest(in: nil) }
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    root.host.textScale = 3
+    bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let outer = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_attr(outer, "class", 5, "p", 1)
+    bake_native_node_insert(bake_native_doc_root(doc), outer, nil)
+    for (text, isPill) in [(lead, false), (pill, true), (tail, false)] where !text.isEmpty {
+      let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+      if isPill {
+        bake_native_node_set_attr(node, "class", 5, "pill", 4)
+      } else {
+        bake_native_node_set_attr(node, "data-bake-text", 14, "1", 1)
+      }
+      bake_native_node_set_text(node, text, text.utf8.count)
+      bake_native_node_insert(outer, node, nil)
+    }
+    _ = bake_native_doc_commit(doc, 320, 480)
+    let view = bakeMountedView(try XCTUnwrap(bake_native_node_view(outer)))
+    try check(try XCTUnwrap(view as? BakeText))
+  }
+
+  func testRightToLeftPiecesDrawInsideTheirOwnFrames() throws {
+    let css = """
+      .p { direction: rtl; width: 260px; font-family: Probe; font-size: 16px; line-height: 26px }
+      .pill { padding: 2px 6px; border: 2px solid blue; border-radius: 6px }
+      """
+    try withParagraph(css, lead: "סטטוס 120 ", pill: "תווית RTL", tail: " סוף") { label in
+      label.ensureInlineTextCache()
+      let pieces = try XCTUnwrap(label.inlinePaint).preparedFragments
+      XCTAssertGreaterThan(pieces.count, 4)
+      for piece in pieces {
+        let line = try XCTUnwrap(piece.line)
+        for run in try XCTUnwrap(CTLineGetGlyphRuns(line) as? [CTRun]) {
+          var positions = [CGPoint](repeating: .zero, count: CTRunGetGlyphCount(run))
+          CTRunGetPositions(run, CFRange(location: 0, length: positions.count), &positions)
+          // Core Text puts the space that ends a right-to-left line at a negative x, so a word
+          // drawn together with its space covers the gap before the pill.
+          for position in positions {
+            XCTAssertGreaterThanOrEqual(position.x, -0.01, "a glyph is left of its piece")
+          }
+        }
+      }
+    }
+  }
+
+  func testInlineEllipsisIsMeasuredAsTheGlyphThatIsDrawn() throws {
+    // Bake Parity Sans has a 16px "…" and a 16.95px one for Latin text. "pill" ends at 203.64px
+    // of 220px, so it stays only beside the first one. Chromium keeps it.
+    let css = """
+      .p { width: 220px; font-family: Probe; font-size: 16px; line-height: 26px; display: -webkit-box;
+           -webkit-line-clamp: 2; overflow: hidden }
+      .pill { padding: 2px 6px; border: 2px solid blue; border-radius: 6px }
+      """
+    let pill = "a very long pill that wraps on to a third line of text"
+    try withParagraph(css, lead: "Two line clamp that cuts right inside ", pill: pill, tail: " end.") { label in
+      let fragments = try XCTUnwrap(label.inlinePaint).fragments
+      let ellipsis = try XCTUnwrap(fragments.last { $0.isEllipsis })
+      let cut = try XCTUnwrap(fragments.last { !$0.isEllipsis && $0.line == ellipsis.line })
+      let kept = (pill as NSString).substring(with: NSRange(location: cut.utf16Start, length: cut.utf16End - cut.utf16Start))
+      XCTAssertEqual(kept, "a very long pill")
+      label.ensureInlineTextCache()
+      let drawn = try XCTUnwrap(label.inlinePaint?.preparedFragments.last?.cmapEllipsis)
+      XCTAssertEqual(ellipsis.rect.width, drawn.advance, accuracy: 0.02)
+    }
+  }
+
   func testWrappedRoundedSemiTransparentInlineBoxDoesNotDoublePaintCorners() throws {
     // Wrapped rounded pill: right border suppressed (width 0), semi-transparent red border (alpha 0x80).
     let pill = BakeInlineBoxPaint(

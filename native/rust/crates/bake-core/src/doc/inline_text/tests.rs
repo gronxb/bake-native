@@ -531,7 +531,7 @@ fn rtl_mixed_paragraph_with_pill_preserves_pill_border_and_rtl_fragments() {
         assert!((paint.inline_boxes[0].xywh[2] - 30.0).abs() <= 0.5);
         assert!((paint.inline_boxes[0].xywh[3] - 18.0).abs() <= 0.5);
         assert_eq!(paint.inline_boxes[0].border_colors, [0xff8a_8a8e; 4]);
-        assert_eq!(paint.inline_texts.len(), 2);
-        assert!(paint.inline_texts.iter().all(|it| it.rtl));
+        // The Hebrew word, the space after it, and the Latin text of the pill.
+        assert_eq!(paint.inline_texts.iter().map(|it| it.rtl).collect::<Vec<_>>(), [true, true, false]);
     }
 }
