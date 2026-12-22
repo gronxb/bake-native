@@ -57,6 +57,8 @@ pub(crate) struct ParagraphState {
     pub(crate) text_paint: Vec<PaintItem>,
     /// `layout.boxes` by box, then line. Built when a box paints, empty until then.
     box_order: Vec<usize>,
+    /// The `layout.boxes` that the ellipsis hides: they keep their place and are not painted.
+    hidden_boxes: Vec<usize>,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
     /// What the host has of each run and of the ellipsis run.
