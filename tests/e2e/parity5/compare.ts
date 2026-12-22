@@ -294,6 +294,31 @@ export function compareTrees(native, web, o = {}) {
           platform,
         });
       } else cascades++;
+    } else if (!platform && Array.isArray(n.visibleRect) && n.visibleRect.length >= 4) {
+      // Real host clipping (e.g. iOS UIView clipsToBounds): catch views clipped smaller than
+      // Chromium's visible box even when their unclipped layout rect matches (#392).
+      const wVis = visibleRect(w);
+      const visProps = ['visibleX', 'visibleY', 'visibleWidth', 'visibleHeight'].filter(
+        (_, i) => Math.abs(n.visibleRect[i] - wVis[i]) > tol,
+      );
+      if (visProps.length && wVis[2] > tol && wVis[3] > tol) {
+        rects.push({
+          path: n.path,
+          sel: w.sel,
+          tag: n.tag,
+          role: n.role,
+          text: (w.text || n.text || '').slice(0, 40),
+          props: visProps,
+          positionOnly: false,
+          clipped: true,
+          lineHeight: [n.lineHeight ?? null, w.lineHeight ?? null],
+          lines: [n.lines ?? null, w.lines ?? null],
+          native: n.visibleRect,
+          web: wVis,
+          delta: Math.max(...[0, 1, 2, 3].map((i) => Math.abs(n.visibleRect[i] - wVis[i]))),
+          platform: false,
+        });
+      }
     }
     if (platform) continue;
     // Paint.
@@ -452,15 +477,20 @@ export function compareTrees(native, web, o = {}) {
 const coreDrawn = (n) => n.role === 'nativeView' && (n.tag === 'video' || n.tag === 'canvas');
 
 /**
- * The system's scroll edge effect (iOS 26): once the page is scrolled under a navigation bar, the
- * system shades the top of the scroll view just below the bar. Measured on an iPhone 17 Pro
- * (iOS 26.4, sticky-case fixed-inside-an-inner-scroller scrolled): 15/255 darker at the bar's
- * edge, under the 12/255 threshold after 4 pt, gone by 30 pt. Chromium has no bar to draw it, and
- * the app keeps the native look, so this band is platform UI: a mask (document CSS px, the page's
- * `scroll`) from the bar's bottom edge, only for an iOS page scrolled under a bar (not edge to edge).
+ * The system's scroll edge effect (iOS 26+ only): once the page is scrolled under a navigation
+ * bar, the system shades the top of the scroll view just below the bar. Measured on an iPhone 17
+ * Pro (iOS 26.4, sticky-case fixed-inside-an-inner-scroller scrolled): 15/255 darker at the bar's
+ * edge, under the 12/255 channel threshold after 4 pt, gone by 30 pt. Only the 4 pt band where
+ * the shade exceeds the 12/255 pixel threshold is masked, and strictly on iOS 26+ (not iOS < 26,
+ * Android, macOS, Windows, or Web) scrolled under a bar (not edge to edge).
  */
-export const SCROLL_EDGE_PT = 30;
-export function scrollEdgeMask(dump, scroll, width) {
+export const SCROLL_EDGE_PT = 4;
+export function scrollEdgeMask(dump, scroll, width, platform = 'ios') {
+  if (platform !== 'ios') return [];
+  if (dump?.platform && dump.platform !== 'ios') return [];
+  if (dump?.tree?.source && dump.tree.source !== 'ios') return [];
+  const osMajor = Number(String(dump?.os ?? '').split('.')[0]);
+  if (!Number.isFinite(osMajor) || osMajor < 26) return [];
   const bar = dump?.navigationBar?.frame;
   if (!bar || dump.edgeToEdge || !((dump.contentOffset?.[1] ?? 0) > 0)) return [];
   // The band starts at the bar's bottom edge, in the layout viewport (its top is that edge unless
@@ -797,12 +827,39 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
       disallow(k);
       return;
     }
-    // Cut by the viewport's edge (under half on screen): its ink and position are not judged
-    // (what shows is mostly glyph edges), but its glyph pixels keep the text allowance (each a
-    // mix of the text colour and the background): not judging it must not judge it more
-    // strictly than a whole text (css-c1's stage text under the bottom edge on Android).
+    // Cut by the viewport's edge (under half on screen): its exact ink ratio and centroid are not
+    // judged (what shows is mostly glyph edges), but native MUST still draw real ink in the text
+    // colour (at least max(1 px, 25% of Chromium's visible ink) and valid colour mix) — otherwise
+    // missing or invisible text would be silently forgiven as textAA.
     if (cut) {
-      out.push({ path: w.path, sel: w.sel, text: (w.text || w.ownText).slice(0, 40), cut: true, ok: true, why: [] });
+      const inkRatio = s.inkN / s.inkW;
+      const colour = s.px ? s.offSegment / s.px : 0;
+      const minNativeInk = Math.max(1, s.inkW * 0.25);
+      const why = [];
+      if (cfg) {
+        if (!(s.inkN >= minNativeInk))
+          why.push(
+            `cut text missing ink: native ${s.inkN.toFixed(1)} vs Chromium ${s.inkW.toFixed(1)} ` +
+              `(×${inkRatio.toFixed(3)} < 0.25)`,
+          );
+        if (colour > 0.05)
+          why.push(`${(colour * 100).toFixed(0)}% of glyph pixels are not a mix of the text colour and the background`);
+      }
+      const node = {
+        path: w.path,
+        sel: w.sel,
+        text: (w.text || w.ownText).slice(0, 40),
+        cut: true,
+        ink: +s.inkW.toFixed(1),
+        nativeInk: +s.inkN.toFixed(1),
+        inkRatio: +inkRatio.toFixed(4),
+        colour: +colour.toFixed(3),
+        ok: !!cfg && !why.length,
+        why,
+      };
+      out.push(node);
+      if (cfg && why.length) failures.push(node);
+      if (!node.ok) disallow(k);
       return;
     }
     // Faint text (light on light, under `opacity`: under LOW_CONTRAST levels between the glyph
@@ -1110,23 +1167,109 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
     if (k === a.length - 2 && t >= w1 - (w1 - w0) / 2 && a.length > 2) return t + off(a[k + 1]);
     return t + off(a[k]);
   };
+  const dominantRgb = (img, includeIndex) => {
+    const counts = new Map();
+    const sumR = new Map();
+    const sumG = new Map();
+    const sumB = new Map();
+    let bestKey = -1,
+      bestCount = 0;
+    for (let y = 0; y < img.height; y++) {
+      for (let x = 0; x < img.width; x++) {
+        const idx = y * img.width + x;
+        if (!includeIndex(idx)) continue;
+        const i = idx * 4;
+        const r = img.data[i],
+          g = img.data[i + 1],
+          b = img.data[i + 2];
+        const key = ((r >> 2) << 12) | ((g >> 2) << 6) | (b >> 2);
+        const next = (counts.get(key) ?? 0) + 1;
+        counts.set(key, next);
+        sumR.set(key, (sumR.get(key) ?? 0) + r);
+        sumG.set(key, (sumG.get(key) ?? 0) + g);
+        sumB.set(key, (sumB.get(key) ?? 0) + b);
+        if (next > bestCount) {
+          bestCount = next;
+          bestKey = key;
+        }
+      }
+    }
+    if (bestKey < 0 || bestCount === 0) return null;
+    return [
+      Math.round(sumR.get(bestKey) / bestCount),
+      Math.round(sumG.get(bestKey) / bestCount),
+      Math.round(sumB.get(bestKey) / bestCount),
+    ];
+  };
   for (const p of relevant) if (p.remap) p.ax = [anchorsOf(p, 0), anchorsOf(p, 1)];
+  const copiedMask = new Uint8Array(out.width * out.height);
+  const copiedIndices = [];
+  const copiedRows = new Set();
+  let minCopiedY = Infinity,
+    maxCopiedY = -1;
   for (let y = 0; y < out.height; y++) {
     for (let x = 0; x < out.width; x++) {
       const p = relevant.find((b) => x >= b.w[0] && x < b.w[0] + b.w[2] && y >= b.w[1] && y < b.w[1] + b.w[3]);
       if (!p || !p.remap) continue;
       const nx = Math.round(map(p.ax[0], x));
       const ny = Math.round(map(p.ax[1], y));
-      const i = (y * out.width + x) * 4;
+      const idx = y * out.width + x;
+      const i = idx * 4;
       // Native drew it outside its capture (pushed below the viewport by a taller control):
-      // nothing to judge there, Chromium's pixel stands in.
+      // record the copied region and verify below that it holds only empty background padding,
+      // never real non-background content.
       if (nx < 0 || ny < 0 || nx >= src.width || ny >= src.height) {
-        if (ref) for (let c = 0; c < 4; c++) out.data[i + c] = ref.data[i + c];
-        else out.data.fill(0, i, i + 4);
+        copiedMask[idx] = 1;
+        copiedIndices.push(idx);
+        copiedRows.add(y);
+        if (y < minCopiedY) minCopiedY = y;
+        if (y > maxCopiedY) maxCopiedY = y;
+        if (!ref) out.data.fill(0, i, i + 4);
         continue;
       }
       const j = (ny * src.width + nx) * 4;
       for (let c = 0; c < 4; c++) out.data[i + c] = src.data[j + c];
+    }
+  }
+  const copiedPixels = ref ? copiedIndices.length : 0;
+  const copiedHeight = ref ? +(copiedRows.size / scale).toFixed(3) : 0;
+  const copiedBand =
+    ref && copiedRows.size > 0 ? [+(minCopiedY / scale).toFixed(3), +((maxCopiedY + 1) / scale).toFixed(3)] : null;
+  let copiedContentPixels = 0;
+  if (ref && copiedIndices.length > 0) {
+    const uncopiedBg = dominantRgb(ref, (idx) => copiedMask[idx] === 0);
+    const copiedBg = dominantRgb(ref, (idx) => copiedMask[idx] === 1);
+    const rgbDelta = (i, bg) =>
+      Math.max(Math.abs(ref.data[i] - bg[0]), Math.abs(ref.data[i + 1] - bg[1]), Math.abs(ref.data[i + 2] - bg[2]));
+    if (!uncopiedBg || !copiedBg) {
+      copiedContentPixels = copiedIndices.length;
+    } else {
+      for (const idx of copiedIndices) {
+        const i = idx * 4;
+        if (
+          rgbDelta(i, uncopiedBg) > PIXEL_TOLERANCES.channelThreshold ||
+          rgbDelta(i, copiedBg) > PIXEL_TOLERANCES.channelThreshold
+        ) {
+          copiedContentPixels++;
+        }
+      }
+    }
+    if (copiedContentPixels === 0) {
+      // Pure background padding only: safe to copy Chromium's background.
+      for (const idx of copiedIndices) {
+        const i = idx * 4;
+        for (let c = 0; c < 4; c++) out.data[i + c] = ref.data[i + c];
+      }
+    } else {
+      // Fail closed: do NOT copy Chromium's real content pixels into the aligned native PNG.
+      const fill = uncopiedBg ?? [0, 0, 0];
+      for (const idx of copiedIndices) {
+        const i = idx * 4;
+        out.data[i] = fill[0];
+        out.data[i + 1] = fill[1];
+        out.data[i + 2] = fill[2];
+        out.data[i + 3] = 255;
+      }
     }
   }
   writeFileSync(outPNG, PNG.sync.write(out));
@@ -1164,7 +1307,23 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
       return { id: `control (native size) ${r.path}`, rect: [x0, y0, x1 - x0, y1 - y0] };
     })
     .filter(Boolean);
-  return { png: outPNG, tree, masks, nodes: moved.length, controls: sized.length };
+  const ok = copiedContentPixels === 0;
+  const reason = ok
+    ? null
+    : `controlShift copied ${copiedHeight} CSS px (${copiedPixels} px) from Chromium containing ${copiedContentPixels} non-background content pixel(s)`;
+  return {
+    png: outPNG,
+    tree,
+    masks,
+    nodes: moved.length,
+    controls: sized.length,
+    copiedHeight,
+    copiedPixels,
+    copiedContentPixels,
+    copiedBand,
+    ok,
+    ...(reason ? { reason } : {}),
+  };
 }
 
 /** The image allowance: device pixels inside the box of an element Chromium draws an
@@ -1183,19 +1342,29 @@ export function imageAllowance(web, scale) {
 }
 
 /** Snapshot frame vs hydrated screen of the same native host (a flicker at hydration): exact
- *  (2/255 per channel, no anti-aliasing allowance, as tests/e2e/flicker), attributed to nodes. */
+ *  (2/255 per channel, no anti-aliasing allowance, as tests/e2e/flicker), attributed to nodes.
+ *  Per-tile limit is 0.4% of a 32 px tile (1/10 of PIXEL_TOLERANCES.maxTileDiffRatio, matching
+ *  the 1/10 global ratio 0.0001 vs 0.001) so a localized hydration flicker cannot hide inside a
+ *  large viewport's global pixel budget. */
 export const FLICKER_TOLERANCES = {
   ...DEFAULTS,
   channelThreshold: 2,
   neighborRadius: 0,
   blurRadius: 0,
+  edges: 'none',
   maxDiffRatio: 0.0001,
   tileSize: 32,
-  maxTileDiffRatio: 1,
+  maxTileDiffRatio: 0.004,
 };
 export function compareFlicker(snapshotPNG, hydratedPNG, diffPNG, scale, web) {
   const p = comparePixelsAttributed(snapshotPNG, hydratedPNG, diffPNG, scale, null, web, [], FLICKER_TOLERANCES);
-  return { ok: p.ok, diffPixels: p.diffPixels, diffRatio: p.diffRatio, nodesHit: p.nodesHit };
+  return {
+    ok: p.ok,
+    diffPixels: p.diffPixels,
+    diffRatio: p.diffRatio,
+    worstTile: p.worstTile,
+    nodesHit: p.nodesHit,
+  };
 }
 
 export function describe(r) {
@@ -1381,17 +1550,25 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
         ],
       }).length === 0,
   ]);
-  const barDump = (y) => ({
+  const barDump = (y, os = '26.4') => ({
+    os,
     navigationBar: { frame: [0, 62, 402, 54] },
     viewportInWindow: [0, 116, 402, 724],
     contentOffset: [0, y],
   });
   checks.push([
-    'the scroll edge band under the bar is masked on a scrolled page only',
-    scrollEdgeMask(barDump(126), [0, 126], 402)[0]?.rect.join() === `0,126,402,${SCROLL_EDGE_PT}` &&
-      scrollEdgeMask(barDump(0), [0, 0], 402).length === 0 &&
-      scrollEdgeMask({ ...barDump(126), edgeToEdge: true }, [0, 126], 402).length === 0 &&
-      scrollEdgeMask({ contentOffset: [0, 126] }, [0, 126], 402).length === 0,
+    'the scroll edge band under the bar is masked on scrolled iOS 26+ only (4 pt)',
+    SCROLL_EDGE_PT === 4 &&
+      scrollEdgeMask(barDump(126, '26.4'), [0, 126], 402, 'ios')[0]?.rect.join() === `0,126,402,${SCROLL_EDGE_PT}` &&
+      scrollEdgeMask(barDump(126, '18.5'), [0, 126], 402, 'ios').length === 0 &&
+      scrollEdgeMask(barDump(126, ''), [0, 126], 402, 'ios').length === 0 &&
+      scrollEdgeMask(barDump(126, '26.4'), [0, 126], 402, 'android').length === 0 &&
+      scrollEdgeMask(barDump(126, '26.4'), [0, 126], 402, 'mac').length === 0 &&
+      scrollEdgeMask(barDump(126, '26.4'), [0, 126], 402, 'windows').length === 0 &&
+      scrollEdgeMask(barDump(126, '26.4'), [0, 126], 402, 'web').length === 0 &&
+      scrollEdgeMask(barDump(0), [0, 0], 402, 'ios').length === 0 &&
+      scrollEdgeMask({ ...barDump(126), edgeToEdge: true }, [0, 126], 402, 'ios').length === 0 &&
+      scrollEdgeMask({ os: '26.4', contentOffset: [0, 126] }, [0, 126], 402, 'ios').length === 0,
   ]);
   checks.push([
     'platform masks move with the page scroll',

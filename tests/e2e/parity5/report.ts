@@ -67,9 +67,10 @@ if (process.argv.includes('--recompare')) {
       null,
       { platformUI: v.platformUI },
     );
+    const snapShift = existsSync(f(`${r.platform}-snapshot.png`)) ? shift('snapshot') : null;
     const snap = existsSync(f(`${r.platform}-snapshot.png`))
       ? comparePixelsAttributed(
-          shift('snapshot')?.png ?? f(`${r.platform}-snapshot.png`),
+          snapShift?.png ?? f(`${r.platform}-snapshot.png`),
           f('chromium.png'),
           f('diff-snapshot.png'),
           r.scale,
@@ -81,8 +82,15 @@ if (process.argv.includes('--recompare')) {
           { platformUI: v.platformUI },
         )
       : null;
-    const keep = (r.failures ?? []).filter((x) => !/^(structure:|pixels|font fallback|snapshot frame ≠)/.test(x));
+    const keep = (r.failures ?? []).filter(
+      (x) =>
+        !/^(structure:|pixels|font fallback|snapshot frame ≠|controlShift copied |snapshot: controlShift copied )/.test(
+          x,
+        ),
+    );
     const add = [];
+    if (hydrated && !hydrated.ok && hydrated.reason) add.push(hydrated.reason);
+    if (snapShift && !snapShift.ok && snapShift.reason) add.push(`snapshot: ${snapShift.reason}`);
     r.flicker = snap
       ? compareFlicker(
           f(`${r.platform}-snapshot.png`),
@@ -94,10 +102,11 @@ if (process.argv.includes('--recompare')) {
       : null;
     if (r.flicker && !r.flicker.ok)
       add.push(
-        `snapshot frame ≠ hydrated screen (flicker): ${r.flicker.diffPixels} px; most in ${r.flicker.nodesHit
-          .slice(0, 2)
-          .map((n) => n.sel)
-          .join(', ')}`,
+        `snapshot frame ≠ hydrated screen (flicker): ${r.flicker.diffPixels} px` +
+          `${r.flicker.worstTile ? `, worst tile ${(r.flicker.worstTile.ratio * 100).toFixed(1)}%` : ''}; most in ${r.flicker.nodesHit
+            .slice(0, 2)
+            .map((n) => n.sel)
+            .join(', ')}`,
       );
     if (tr.fonts.length)
       add.push(
@@ -137,6 +146,16 @@ if (process.argv.includes('--recompare')) {
     };
     r.pixels = { hydrated: strip(px), snapshot: snap && strip(snap) };
     r.masks = masks;
+    if (hydrated) {
+      r.platformControl = {
+        ...(r.platformControl ?? {}),
+        copiedHeight: hydrated.copiedHeight,
+        copiedPixels: hydrated.copiedPixels,
+        copiedContentPixels: hydrated.copiedContentPixels,
+        copiedBand: hydrated.copiedBand,
+        copiedOk: hydrated.ok,
+      };
+    }
     if (r.mutation) {
       r.caught = r.mutation
         .filter((e) => !e.scheme || e.scheme === r.scheme)

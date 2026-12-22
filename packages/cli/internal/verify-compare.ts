@@ -21,6 +21,9 @@ export const DEFAULTS = {
   /** Max share of differing pixels in any tile (a small, local change). */
   tileSize: 32, // CSS px
   maxTileDiffRatio: 0.04,
+  /** Denominator floor as a share of a full tile when evaluating mostly-masked tiles so a 1-2 px
+   *  sliver beside a mask cannot false-fail on a single edge pixel, while no tile is ever skipped. */
+  minTileAreaRatio: 1 / 16,
   /** Where (a) and (b) apply: 'all' (default), 'blur' (only (b)), or 'none' (exact within
    *  channelThreshold everywhere except `textAllow`). parity5 judges glyph pixels with its own text allowance
    *  (`textAllow(x, y)`: true = a glyph anti-aliasing pixel already judged) and keeps every other
@@ -262,12 +265,15 @@ export function comparePixels(
   }
   if (diffPNG) writeFileSync(diffPNG, PNG.sync.write(out));
   const counted = W * H - masked;
+  const fullTileArea = tilePx * tilePx;
+  const minTileArea = Math.max(1, Math.round(fullTileArea * (o.minTileAreaRatio ?? DEFAULTS.minTileAreaRatio)));
   const tiles: { ratio: number; x: number; y: number }[] = [];
   for (let k = 0; k < tileDiff.length; k++) {
-    // Tiles mostly covered by a mask are not judged on their remainder.
-    if (tileDiff[k] === 0 || tileArea[k] < (tilePx * tilePx) / 4) continue;
+    // Never skip mostly-masked tiles: score against the unmasked area (floored at minTileArea so
+    // tiny border slivers cannot hide real defects or silently zero out tile checks).
+    if (tileDiff[k] === 0 || tileArea[k] === 0) continue;
     tiles.push({
-      ratio: tileDiff[k] / tileArea[k],
+      ratio: tileDiff[k] / Math.max(tileArea[k], minTileArea),
       x: ((k % tilesX) * tilePx) / scale,
       y: (Math.floor(k / tilesX) * tilePx) / scale,
     });

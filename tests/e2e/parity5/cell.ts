@@ -222,12 +222,16 @@ export async function judge(c) {
     controlShift(png, paint, web, tr, scale, join(c.dir, name), join(c.dir, 'chromium.png'));
   const hydratedShift = aligned(join(c.dir, `${c.platform}-hydrated.png`), `${c.platform}-hydrated-aligned.png`);
   const judged = hydratedShift?.tree ?? paint;
-  if (hydratedShift)
+  if (hydratedShift) {
     notes.push(
-      `platform controls: ${hydratedShift.controls} control(s) another size moved ${hydratedShift.nodes} box(es); pixels judged where native drew them (${c.platform}-hydrated-aligned.png)`,
+      `platform controls: ${hydratedShift.controls} control(s) another size moved ${hydratedShift.nodes} box(es); ` +
+        `copied ${hydratedShift.copiedHeight} CSS px from Chromium (${hydratedShift.copiedContentPixels} content px); ` +
+        `pixels judged where native drew them (${c.platform}-hydrated-aligned.png)`,
     );
+    if (!hydratedShift.ok && hydratedShift.reason) failures.push(hydratedShift.reason);
+  }
   const masks = platformMasks(judged, [
-    ...(c.platform === 'ios' ? scrollEdgeMask(h, web.scroll, width) : []),
+    ...scrollEdgeMask(h, web.scroll, width, c.platform),
     ...(hydratedShift?.masks ?? []),
   ]);
   // Glyph anti-aliasing is the only pixel allowance (TEXT_AA): per text node, judged against the
@@ -298,9 +302,9 @@ export async function judge(c) {
     flicker = null;
   if (c.snapshot) {
     copyFileSync(c.snapshot.png, join(c.dir, `${c.platform}-snapshot.png`));
-    const snapshotPNG =
-      aligned(join(c.dir, `${c.platform}-snapshot.png`), `${c.platform}-snapshot-aligned.png`)?.png ??
-      join(c.dir, `${c.platform}-snapshot.png`);
+    const snapshotShift = aligned(join(c.dir, `${c.platform}-snapshot.png`), `${c.platform}-snapshot-aligned.png`);
+    if (snapshotShift && !snapshotShift.ok && snapshotShift.reason) failures.push(`snapshot: ${snapshotShift.reason}`);
+    const snapshotPNG = snapshotShift?.png ?? join(c.dir, `${c.platform}-snapshot.png`);
     snap = comparePixelsAttributed(
       snapshotPNG,
       join(c.dir, 'chromium.png'),
@@ -324,10 +328,11 @@ export async function judge(c) {
     );
     if (!flicker.ok)
       failures.push(
-        `snapshot frame ≠ hydrated screen (flicker): ${flicker.diffPixels} px; most in ${flicker.nodesHit
-          .slice(0, 2)
-          .map((n) => n.sel)
-          .join(', ')}`,
+        `snapshot frame ≠ hydrated screen (flicker): ${flicker.diffPixels} px` +
+          `${flicker.worstTile ? `, worst tile ${(flicker.worstTile.ratio * 100).toFixed(1)}%` : ''}; most in ${flicker.nodesHit
+            .slice(0, 2)
+            .map((n) => n.sel)
+            .join(', ')}`,
       );
     const sv = c.snapshot.dump.viewport;
     if (sv[0] !== h.viewport[0] || sv[1] !== h.viewport[1])
@@ -404,6 +409,15 @@ export async function judge(c) {
       masked: masks.filter((m) => /^(control|input) /.test(m.id)).length,
       boxes: tr.rects.filter((r) => r.byPlatformControl && !r.platform).length,
       textNodes: (px.text?.nodes ?? []).filter((n) => n.platformControl).map((n) => n.sel),
+      ...(hydratedShift
+        ? {
+            copiedHeight: hydratedShift.copiedHeight,
+            copiedPixels: hydratedShift.copiedPixels,
+            copiedContentPixels: hydratedShift.copiedContentPixels,
+            copiedBand: hydratedShift.copiedBand,
+            copiedOk: hydratedShift.ok,
+          }
+        : {}),
     },
   };
   if (ink) report.inkReference = ink;

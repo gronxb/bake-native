@@ -504,6 +504,80 @@ extension BakeNativeRootView {
     return String(cString: cPtr)
   }
 
+  /// Reads a live UIKit view's real window coordinates, clipping-ancestor intersection,
+  /// visibility (`isHidden`, `alpha`), window attachment, and presented-window status.
+  func e2eViewSnapshot(for view: UIView) -> BakeLayoutDumpViewSnapshot {
+    let resolvedFam = (view as? BakeText)?.resolvedFontFamily
+    guard let viewWindow = view.window else {
+      return BakeLayoutDumpLogic.computeViewVisibility(
+        inWindow: false,
+        viewFrameInWindow: .zero,
+        viewIsHidden: view.isHidden,
+        viewAlpha: view.alpha,
+        windowBounds: nil,
+        ancestors: [],
+        documentOriginInWindow: .zero,
+        inPresentedWindow: false,
+        resolvedFontFamily: resolvedFam
+      )
+    }
+
+    let frameInWindow = view.convert(view.bounds, to: viewWindow)
+    var ancestors: [BakeLayoutDumpAncestorClip] = []
+    var cur = view.superview
+    while let anc = cur, anc !== viewWindow {
+      let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
+      ancestors.append(
+        BakeLayoutDumpAncestorClip(
+          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipsToBounds: anc.clipsToBounds,
+          isHidden: anc.isHidden,
+          alpha: anc.alpha,
+          isPageScrollContainer: isPageScroll
+        )
+      )
+      cur = anc.superview
+    }
+
+    let inPresentedWindow: Bool = {
+      if let rootWin = self.window, viewWindow !== rootWin { return true }
+      if let modalVC = presentedModalVC, view.isDescendant(of: modalVC.view) { return true }
+      if let sheetVC = presentedSheetVC, view.isDescendant(of: sheetVC.view) { return true }
+      return false
+    }()
+
+    let docOriginInWindow: CGPoint
+    if view.isDescendant(of: pageContentView), viewWindow === self.window {
+      docOriginInWindow = pageContentView.convert(.zero, to: viewWindow)
+    } else if inPresentedWindow {
+      docOriginInWindow = .zero
+    } else if viewWindow === self.window {
+      let viewportRect = effectiveSafeFrame()
+      let vpOrigin = convert(viewportRect.origin, to: viewWindow)
+      let scrollOffset: CGPoint = usesPageScrollView
+        ? CGPoint(
+            x: pageScrollView.contentOffset.x + pageScrollView.adjustedContentInset.left,
+            y: pageScrollView.contentOffset.y + pageScrollView.adjustedContentInset.top
+          )
+        : .zero
+      docOriginInWindow = CGPoint(x: vpOrigin.x - scrollOffset.x, y: vpOrigin.y - scrollOffset.y)
+    } else {
+      docOriginInWindow = .zero
+    }
+
+    return BakeLayoutDumpLogic.computeViewVisibility(
+      inWindow: true,
+      viewFrameInWindow: frameInWindow,
+      viewIsHidden: view.isHidden,
+      viewAlpha: view.alpha,
+      windowBounds: viewWindow.bounds,
+      ancestors: ancestors,
+      documentOriginInWindow: docOriginInWindow,
+      inPresentedWindow: inPresentedWindow,
+      resolvedFontFamily: resolvedFam
+    )
+  }
+
   public func e2eLayoutDump() -> [String: Any]? {
     guard let doc, let cPtr = bake_native_doc_layout_dump_json(doc) else { return nil }
     defer { bake_core_string_free(cPtr) }
@@ -520,6 +594,11 @@ extension BakeNativeRootView {
         guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
         let v = bakeMountedView(rawView)
         return (v as? BakeText)?.resolvedFontFamily
+      },
+      resolveNodeViewSnapshot: { nodePtrVal in
+        guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
+        let v = bakeMountedView(rawView)
+        return self.e2eViewSnapshot(for: v)
       }
     )
   }

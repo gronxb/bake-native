@@ -670,4 +670,119 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertTrue(hostMutated.syncChrome)
     XCTAssertTrue(hostMutated.updateMotionLink)
   }
+
+  func testLayoutDumpViewVisibilityHandlesClippingHiddenAlphaOffWindowAndPresentedWindows() throws {
+    // 1. Anchored overlay menu clipped to 2pt by a clipsToBounds ancestor (#392 regression).
+    let clippedSnap = BakeLayoutDumpLogic.computeViewVisibility(
+      inWindow: true,
+      viewFrameInWindow: CGRect(x: 40, y: 241, width: 200, height: 66),
+      viewIsHidden: false,
+      viewAlpha: 1.0,
+      windowBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+      ancestors: [
+        BakeLayoutDumpAncestorClip(
+          frameInWindow: CGRect(x: 40, y: 239, width: 200, height: 4),
+          clipsToBounds: true,
+          isHidden: false,
+          alpha: 1.0,
+          isPageScrollContainer: false
+        ),
+      ],
+      documentOriginInWindow: .zero,
+      inPresentedWindow: false
+    )
+    XCTAssertTrue(clippedSnap.inWindow)
+    XCTAssertFalse(clippedSnap.isHidden)
+    XCTAssertTrue(clippedSnap.isVisibleOnScreen)
+    XCTAssertEqual(clippedSnap.windowFrame, CGRect(x: 40, y: 241, width: 200, height: 66))
+    XCTAssertEqual(clippedSnap.clippedWindowFrame, CGRect(x: 40, y: 241, width: 200, height: 2))
+    XCTAssertEqual(clippedSnap.innerClippedDocumentFrame, CGRect(x: 40, y: 241, width: 200, height: 2))
+
+    // 2. Hidden view or alpha == 0 reports not on screen and zeroes visible bounds.
+    let hiddenSnap = BakeLayoutDumpLogic.computeViewVisibility(
+      inWindow: true,
+      viewFrameInWindow: CGRect(x: 10, y: 20, width: 100, height: 40),
+      viewIsHidden: true,
+      viewAlpha: 1.0,
+      windowBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+      ancestors: [],
+      documentOriginInWindow: .zero,
+      inPresentedWindow: false
+    )
+    XCTAssertTrue(hiddenSnap.inWindow)
+    XCTAssertTrue(hiddenSnap.isHidden)
+    XCTAssertFalse(hiddenSnap.isVisibleOnScreen)
+    XCTAssertEqual(hiddenSnap.clippedWindowFrame, .zero)
+
+    let zeroAlphaSnap = BakeLayoutDumpLogic.computeViewVisibility(
+      inWindow: true,
+      viewFrameInWindow: CGRect(x: 10, y: 20, width: 100, height: 40),
+      viewIsHidden: false,
+      viewAlpha: 0.0,
+      windowBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
+      ancestors: [],
+      documentOriginInWindow: .zero,
+      inPresentedWindow: false
+    )
+    XCTAssertFalse(zeroAlphaSnap.isVisibleOnScreen)
+    XCTAssertEqual(zeroAlphaSnap.effectiveAlpha, 0.0)
+    XCTAssertEqual(zeroAlphaSnap.clippedWindowFrame, .zero)
+
+    // 3. Unattached view (window == nil) reports inWindow == false, onScreen == false.
+    let detachedSnap = BakeLayoutDumpLogic.computeViewVisibility(
+      inWindow: false,
+      viewFrameInWindow: CGRect(x: 10, y: 20, width: 100, height: 40),
+      viewIsHidden: false,
+      viewAlpha: 1.0,
+      windowBounds: nil,
+      ancestors: [],
+      documentOriginInWindow: .zero,
+      inPresentedWindow: false
+    )
+    XCTAssertFalse(detachedSnap.inWindow)
+    XCTAssertFalse(detachedSnap.isVisibleOnScreen)
+    XCTAssertEqual(detachedSnap.windowFrame, .zero)
+    XCTAssertEqual(detachedSnap.clippedWindowFrame, .zero)
+
+    // 4. Enriching JSON replaces core lies for hidden/detached nodes and records clipped visibleRect.
+    let rawJson = """
+      {
+        "nodes": [
+          { "path": "0", "role": "box", "rect": [40, 241, 200, 66], "node_ptr": 101 },
+          { "path": "1", "role": "box", "rect": [10, 20, 100, 40], "node_ptr": 102 },
+          { "path": "2", "role": "box", "rect": [10, 80, 100, 40], "node_ptr": 103 }
+        ]
+      }
+      """
+    let enriched = try XCTUnwrap(
+      BakeLayoutDumpLogic.enrichLayoutDump(
+        jsonString: rawJson,
+        defaultFontFamily: ".SFUI",
+        displayScale: 3.0,
+        fontScale: 1.0,
+        contentSizeCategory: "UICTContentSizeCategoryL",
+        resolveNodeFontFamily: { _ in nil },
+        resolveNodeViewSnapshot: { ptr in
+          switch ptr {
+          case 101: return clippedSnap
+          case 102: return hiddenSnap
+          case 103: return detachedSnap
+          default: return nil
+          }
+        }
+      )
+    )
+    let nodes = try XCTUnwrap(enriched["nodes"] as? [[String: Any]])
+    XCTAssertEqual(nodes[0]["clipped"] as? Bool, true)
+    XCTAssertEqual((nodes[0]["visibleFrame"] as? [Double]), [40, 241, 200, 2])
+    XCTAssertEqual((nodes[0]["visibleRect"] as? [Double]), [40, 241, 200, 2])
+
+    XCTAssertEqual(nodes[1]["onScreen"] as? Bool, false)
+    XCTAssertEqual(nodes[1]["isHidden"] as? Bool, true)
+    XCTAssertEqual((nodes[1]["rect"] as? [Double]), [0, 0, 0, 0])
+
+    XCTAssertEqual(nodes[2]["inWindow"] as? Bool, false)
+    XCTAssertEqual(nodes[2]["onScreen"] as? Bool, false)
+    XCTAssertEqual((nodes[2]["rect"] as? [Double]), [0, 0, 0, 0])
+  }
 }
