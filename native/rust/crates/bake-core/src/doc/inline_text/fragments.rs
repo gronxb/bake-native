@@ -6,15 +6,24 @@ impl ParagraphState {
         self.positioned = true;
         let paragraph = self.shaped.as_ref().unwrap();
         self.paint.clear();
+        self.paint.reserve(self.layout.fragments.len());
+        // (run, UTF-16, UTF-8) end of the last fragment. The next one mostly starts there.
+        let mut at = (0, 0, 0);
 
         for f in &self.layout.fragments {
             let run = self.runs.partition_point(|r| r.item < f.item);
-            let text = paragraph.fragment_text(f);
-            let utf16_len = text.encode_utf16().count();
+            let units = &paragraph.utf16()[f.start..f.end];
+            let hard_break = units.last() == Some(&u16::from(b'\n'));
             let utf16_start = f.item_offset;
-            let utf16_end = utf16_start + utf16_len;
-            let (utf8_start, utf8_end) =
-                boxes::utf16_to_utf8_range(&self.runs[run].text, utf16_start, utf16_end);
+            let utf16_end = utf16_start + units.len() - usize::from(hard_break);
+            if at.0 != run || at.1 > utf16_start {
+                at = (run, 0, 0);
+            }
+            let rest = &self.runs[run].text[at.2..];
+            let (start, end) = boxes::utf16_to_utf8_range(rest, utf16_start - at.1, utf16_end - at.1);
+            let text = rest[start..end].to_owned();
+            let (utf8_start, utf8_end) = (at.2 + start, at.2 + end);
+            at = (run, utf16_end, utf8_end);
             self.paint.push(PaintFragment {
                 run,
                 text,

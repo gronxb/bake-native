@@ -134,6 +134,10 @@ impl DocCore {
             }
         } else if changed {
             (*node).paragraph = None;
+            // The host still has the paragraph's inline items: draw the node again in full.
+            if std::mem::take(&mut (*node).inline_items) != 0 {
+                (*node).applied.visual = None;
+            }
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
         }

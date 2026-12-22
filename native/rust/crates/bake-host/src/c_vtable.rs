@@ -192,45 +192,23 @@ impl NativeHostConfig for CHostVTable {
         // Normal boxes use a zero-allocation stack buffer; rich inline paragraphs reuse a
         // thread-local spill buffer so steady-state commits avoid per-call heap allocations.
         let Some(n) = span.words() else { return };
+        // `record` has one call site for both, so it stays inlined.
         let mut stack = [0u32; 7 * 16 + 4 * 2];
-        if n <= stack.len() {
-            let words = &mut stack[..n];
-            if span.count != 0 {
-                record(words);
-            }
-            unsafe {
-                apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
-            }
+        let mut heap = Vec::new();
+        let words = if n <= stack.len() {
+            &mut stack[..n]
         } else {
-            thread_local! {
-                static SPILL: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-            }
-            // Take the buffer out before invoking the host callback so any re-entrant
-            // `with_paint` call on the same thread never panics with `BorrowMutError`.
-            let mut heap = SPILL.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
-            heap.clear();
-            heap.resize(n, 0);
-            if span.count != 0 {
-                record(&mut heap);
-            }
-            unsafe {
-                apply(
-                    self.ctx,
-                    view,
-                    &props,
-                    heap.as_ptr().cast(),
-                    span.count,
-                    size_of_val(heap.as_slice()),
-                    0,
-                )
-            }
-            heap.clear();
-            SPILL.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                if heap.capacity() > slot.capacity() {
-                    *slot = heap;
-                }
-            });
+            heap = take_spill(n);
+            &mut heap[..]
+        };
+        if span.count != 0 {
+            record(words);
+        }
+        unsafe {
+            apply(self.ctx, view, &props, words.as_ptr().cast(), span.count, size_of_val(words), 0)
+        }
+        if heap.capacity() != 0 {
+            return_spill(heap);
         }
     }
 
@@ -445,6 +423,27 @@ impl NativeHostConfig for CHostVTable {
             unsafe { f(self.ctx, call as *const ModuleCall) };
         }
     }
+}
+
+thread_local! {
+    static SPILL: std::cell::Cell<Vec<u32>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// `n` zeroed words for a paint call that does not fit on the stack. The buffer leaves its slot,
+/// so a paint call from inside the host callback gets one of its own.
+#[cold]
+fn take_spill(n: usize) -> Vec<u32> {
+    let mut words = SPILL.take();
+    words.clear();
+    words.resize(n, 0);
+    words
+}
+
+/// Keeps the larger buffer for the next call.
+#[cold]
+fn return_spill(words: Vec<u32>) {
+    let kept = SPILL.take();
+    SPILL.set(if kept.capacity() > words.capacity() { kept } else { words });
 }
 
 #[cfg(test)]

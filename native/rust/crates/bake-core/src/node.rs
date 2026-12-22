@@ -129,6 +129,8 @@ pub struct Node {
     pub applied: Applied,
     pub paint_span: bake_host::paint::PaintSpan,
     pub paint_records: u64,
+    /// Inline boxes and text in the node's own drawing. Only a paragraph has any.
+    pub(crate) inline_items: u32,
     pub(crate) paint_colors: [u32; 4],
     pub(crate) paint_ring: (f32, u32),
     pub(crate) paint_order_dirty: bool,
@@ -217,6 +219,7 @@ impl Node {
             applied: Applied::default(),
             paint_span: Default::default(),
             paint_records: 0,
+            inline_items: 0,
             paint_colors: [0; 4],
             paint_ring: (0., 0),
             paint_order_dirty: true,
