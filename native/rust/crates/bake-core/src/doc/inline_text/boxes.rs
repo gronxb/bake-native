@@ -247,15 +247,14 @@ pub(super) unsafe fn collect_inline_box_paint_into(
     frame_w: f32,
     top: f32,
     left: f32,
-    out: &mut Vec<InlineBoxPaint>,
+    out: &mut super::placement::Rewrite<'_, InlineBoxPaint>,
 ) -> bool {
-    out.clear();
     let mut has_box_layout = false;
     // `text-overflow` needs a clipping block: its overflow ends at the padding edge.
     let root = &(*ptr).computed;
     let clip = (root.text_overflow == 1)
         .then(|| (root.border_width_left.max(0.0), frame_w - root.border_width_right.max(0.0)));
-    for &idx in &p.ordered_boxes {
+    for &idx in &p.box_order {
         let f = p.layout.boxes[idx];
         let child = &*p.boxes[f.inline_box].0;
         if super::is_text_run(child) {
@@ -318,6 +317,10 @@ fn clip_to_overflow_edge(
 
 /// Map a UTF-16 code-unit slice `[utf16_start, utf16_end)` inside `text` to UTF-8 byte offsets.
 pub(super) fn utf16_to_utf8_range(text: &str, utf16_start: usize, utf16_end: usize) -> (usize, usize) {
+    if text.is_ascii() {
+        let end = utf16_end.min(text.len());
+        return (utf16_start.min(end), end);
+    }
     let mut u16_pos = 0usize;
     let mut start_byte = None;
     let mut end_byte = None;

@@ -10,8 +10,8 @@ use bake_host::NativeHostConfig;
 use bake_text::cluster_boundary;
 use bake_text::inline::{BoxFragment, InlineLine};
 
-/// Computes atomic inline ancestry for boxes & fragments on `p`, measures the block's `"…"` and
-/// font metrics, and runs `apply_inline_ellipsis` in place.
+/// Measures the block's `"…"` and font metrics and runs `apply_inline_ellipsis` in place, only when
+/// the last line needs an ellipsis. A paragraph without one is not measured.
 #[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn apply_paragraph_ellipsis(
     p: &mut ParagraphState,
@@ -22,49 +22,16 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
     styled: Option<StyledMeasureFn>,
     font: Option<StyledFontMetricsFn>,
 ) -> bool {
-    let want_text_overflow_ell = (*ptr).computed.text_overflow == 1;
-    if (!p.clamped && !want_text_overflow_ell) || p.layout.lines.is_empty() {
+    let text_overflow = (*ptr).computed.text_overflow == 1;
+    let Some(&line) = p.layout.lines.last() else { return false };
+    if !needs_ellipsis(&line, width, p.clamped, text_overflow) {
         return false;
     }
     let last_line = p.layout.lines.len() - 1;
-    let line_box = p.layout.lines[last_line];
     let rtl = (*ptr).computed.inherited.direction == 1;
-
-    let mut is_atomic = vec![false; p.boxes.len()];
-    for atom in &p.atoms {
-        if atom.index < is_atomic.len() {
-            is_atomic[atom.index] = true;
-        }
-    }
-    let mut box_atomic_root = vec![None; p.boxes.len()];
-    for i in 0..p.boxes.len() {
-        let mut root_atom = None;
-        let mut cur = Some(i);
-        while let Some(ci) = cur {
-            if is_atomic[ci] {
-                root_atom = Some(ci);
-            }
-            cur = p.boxes[ci].1;
-        }
-        box_atomic_root[i] = root_atom;
-    }
-    let frag_atomic_root: Vec<Option<usize>> = p
-        .paint
-        .iter()
-        .map(|f| {
-            let mut node = p.runs[f.run].node;
-            let mut root_atom = None;
-            while !node.is_null() && node != ptr {
-                if let Some(bi) = p.boxes.iter().position(|&(n, _)| n == node)
-                    && let Some(ra) = box_atomic_root[bi]
-                {
-                    root_atom = Some(ra);
-                }
-                node = (*node).parent;
-            }
-            root_atom
-        })
-        .collect();
+    // Without an atomic inline there is no root to look up: empty lists say so.
+    let (box_atomic_root, frag_atomic_root) =
+        if p.atoms.is_empty() { Default::default() } else { atomic_roots(p, ptr) };
 
     let ell_w = measure_inline_str(&*ptr, "…", metrics, styled);
     let (block_ascent, block_descent) = hooks
@@ -74,28 +41,53 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             let fs = (*ptr).computed.inherited.font_size;
             (fs * 0.8, fs * 0.25)
         });
-    let block_run = p.runs.len();
-    let run_nodes: Vec<*mut Node> = p.runs.iter().map(|r| r.node).collect();
+    let runs = &p.runs;
     apply_inline_ellipsis(
         &mut p.paint,
         &mut p.layout.boxes,
         &box_atomic_root,
         &frag_atomic_root,
         last_line,
-        &line_box,
+        &line,
         block_ascent,
         block_descent,
         width,
         rtl,
         p.clamped,
-        want_text_overflow_ell,
+        text_overflow,
         ell_w,
-        block_run,
-        |run_idx, prefix| {
-            let rn = run_nodes.get(run_idx).copied().unwrap_or(ptr);
-            measure_inline_str(&*rn, prefix, metrics, styled)
-        },
+        runs.len(),
+        |run, prefix| measure_inline_str(&*runs[run].node, prefix, metrics, styled),
     )
+}
+
+/// The outermost atomic inline around each box and each fragment of `p`, itself included.
+unsafe fn atomic_roots(p: &ParagraphState, ptr: *mut Node) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
+    let mut roots: Vec<Option<usize>> = vec![None; p.boxes.len()];
+    for atom in &p.atoms {
+        roots[atom.index] = Some(atom.index);
+    }
+    // A parent comes before its children, so its root is final here.
+    for i in 0..roots.len() {
+        roots[i] = p.boxes[i].1.and_then(|parent| roots[parent]).or(roots[i]);
+    }
+    let of_fragment = |f: &PaintFragment| {
+        let mut node = p.runs[f.run].node;
+        while !node.is_null() && node != ptr {
+            if let Some(i) = p.boxes.iter().position(|&(n, _)| n == node) {
+                return roots[i];
+            }
+            node = (*node).parent;
+        }
+        None
+    };
+    let fragments = p.paint.iter().map(of_fragment).collect();
+    (roots, fragments)
+}
+
+/// A clamped line always ends in an ellipsis, `text-overflow` only one that overflows.
+fn needs_ellipsis(line: &InlineLine, content_width: f32, clamped: bool, text_overflow: bool) -> bool {
+    clamped || (text_overflow && line.width as f32 > content_width + 0.5)
 }
 
 #[inline]
@@ -179,8 +171,7 @@ pub(super) fn apply_inline_ellipsis(
         return false;
     }
     let line_width = line.width as f32;
-    let line_overflows = line_width > content_width + 0.5;
-    if !clamped && !(text_overflow_ellipsis && line_overflows) {
+    if !needs_ellipsis(line, content_width, clamped, text_overflow_ellipsis) {
         return false;
     }
 
@@ -222,7 +213,7 @@ pub(super) fn apply_inline_ellipsis(
                     let f = &mut fragments[frag];
                     let run = f.run;
                     if let Some((bytes, w)) =
-                        fit_prefix_bytes(&f.text, cut - start, !kept_any, |s| measure_prefix(run, s))
+                        fit_prefix_bytes(&f.text, end - start, cut - start, !kept_any, |s| measure_prefix(run, s))
                     {
                         f.text.truncate(bytes);
                         f.utf8_end = f.utf8_start + bytes as u32;
@@ -308,11 +299,13 @@ fn line_items(
     items
 }
 
-/// The longest prefix of `text`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the
-/// rule line breaking uses), no wider than `avail`: `(byte_len, width)`. When not even the first
-/// grapheme fits, that grapheme if `keep_first`, else `None`.
+/// The longest prefix of `text` (`width` wide), cut at a grapheme boundary
+/// (`bake_text::cluster_boundary`, the rule line breaking uses), no wider than `avail`:
+/// `(byte_len, width)`. When not even the first grapheme fits, that grapheme if `keep_first`, else
+/// `None`.
 fn fit_prefix_bytes(
     text: &str,
+    width: f32,
     avail: f32,
     keep_first: bool,
     mut measure: impl FnMut(&str) -> f32,
@@ -320,29 +313,41 @@ fn fit_prefix_bytes(
     if text.is_empty() || (avail <= 0.0 && !keep_first) {
         return None;
     }
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let mut at = 0;
-    let mut bounds: Vec<usize> = Vec::new();
-    for (byte, c) in text.char_indices() {
-        if cluster_boundary(&units, &[], at) {
-            bounds.push(byte);
+    // The byte ends of the prefixes. Every ASCII character is a grapheme, except in "\r\n".
+    let ascii = text.is_ascii() && !text.contains('\r');
+    let mut ends: Vec<usize> = Vec::new();
+    if !ascii {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut at = 0;
+        for (byte, c) in text.char_indices() {
+            if cluster_boundary(&units, &[], at) {
+                ends.push(byte);
+            }
+            at += c.len_utf16();
         }
-        at += c.len_utf16();
+        ends.push(text.len());
     }
-    bounds.push(text.len());
-    let (mut lo, mut hi) = (0, bounds.len());
+    let count = if ascii { text.len() } else { ends.len() };
+    let end = |i: usize| if ascii { i + 1 } else { ends[i] };
+    // Every probe measures text. Start where an average character width puts the cut, go away
+    // from there in doubling steps, and halve what is left once a step passes its middle.
+    let (mut lo, mut hi) = (0, count);
+    let mut mid = ((avail / width * count as f32) as usize).min(count - 1);
+    let mut step = 1;
     let mut best = None;
     while lo < hi {
-        let mid = (lo + hi) / 2;
-        let w = measure(&text[..bounds[mid]]);
+        let w = measure(&text[..end(mid)]);
         if w <= avail + 0.05 {
-            best = Some((bounds[mid], w));
+            best = Some((end(mid), w));
             lo = mid + 1;
+            mid = (mid + step).min((lo + hi) / 2);
         } else {
             hi = mid;
+            mid = mid.saturating_sub(step).max((lo + hi) / 2);
         }
+        step *= 2;
     }
-    best.or_else(|| keep_first.then(|| (bounds[0], measure(&text[..bounds[0]]))))
+    best.or_else(|| keep_first.then(|| (end(0), measure(&text[..end(0)]))))
 }
 
 #[cfg(test)]
@@ -417,6 +422,34 @@ mod tests {
             assert!(run(&mut frags, &mut Vec::new(), line(0.0, f64::from(w), 16.0), 15.0, false, false));
             let first = if text == two { FAMILY } else { "e\u{301}" };
             assert_eq!(frags[0].text, first);
+        }
+    }
+
+    #[test]
+    fn a_prefix_cut_is_the_longest_that_fits_and_takes_few_measurements() {
+        // "i" is 2px, "W" 20px, anything else 10px: averages that point well off the cut too.
+        let width = |s: &str| s.chars().map(|c| match c { 'i' => 2.0, 'W' => 20.0, _ => 10.0 }).sum::<f32>();
+        let (thin_first, wide_first) = ("i".repeat(60) + &"W".repeat(60), "W".repeat(60) + &"i".repeat(60));
+        for text in ["abcdefghij", "가나다라마바사", thin_first.as_str(), wide_first.as_str()] {
+            let full = width(text);
+            for tenth in 0..=11 {
+                let avail = full * tenth as f32 / 10.0;
+                let mut probes = 0;
+                let cut = fit_prefix_bytes(text, full, avail, false, |s| {
+                    probes += 1;
+                    width(s)
+                });
+                let want = text
+                    .char_indices()
+                    .map(|(at, c)| at + c.len_utf8())
+                    .filter(|&end| width(&text[..end]) <= avail + 0.05)
+                    .last();
+                assert_eq!(cut.map(|(end, _)| end), want.filter(|_| avail > 0.0), "{text} {avail}");
+                assert!(probes <= 16, "{text} {avail}: {probes} measurements");
+                if full == 10.0 * text.chars().count() as f32 {
+                    assert!(probes <= 4, "{text} {avail}: {probes} measurements");
+                }
+            }
         }
     }
 

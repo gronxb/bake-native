@@ -200,7 +200,7 @@ class TextOverflowClipTest {
     fun hiddenTextIsCutAlongTheCurvedPaddingEdge() {
         val beside = Sides(2f, 24f, 8f, 2f)
         val narrow = Sides(2f, 2f, 8f, 2f)
-val thin = Sides(2f, 5f, 3f, 1f)
+        val thin = Sides(2f, 5f, 3f, 1f)
         val (single, wrapped) = cases.partition { it.maxLines == 1 }
         // One line fills a low box, so its ends reach the corners.
         check(noBorder, 10f, beside, 21, single)
