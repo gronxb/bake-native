@@ -5,6 +5,8 @@ import android.os.Build
 import android.text.TextPaint
 import android.view.View
 import android.widget.FrameLayout
+import androidx.transition.Fade
+import androidx.transition.Transition
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -60,18 +62,40 @@ class BakeAndroid9CallsTest {
     @Test
     fun withoutTransitionAlphaTheViewAlphaIsUsedAndTheReadIsOne() {
         val box = BakeView(activity)
-        calls.setTransitionAlpha(box, 0.5f)
+        box.transitionAlpha = 0.5f
         assertEquals(0.5f, calls.transitionAlpha(box), 0f)
         assertEquals(1f, box.alpha, 0f)
-        calls.setTransitionAlpha(box, 1f)
+        box.transitionAlpha = 1f
 
         calls.setTransitionAlpha.simulateMissing = true
         calls.getTransitionAlpha.simulateMissing = true
-        calls.setTransitionAlpha(box, 0.5f)
+        box.transitionAlpha = 0.5f
         assertEquals(1f, calls.transitionAlpha(box), 0f)
         assertEquals(0.5f, box.alpha, 0f)
         assertEquals(1, errors("setTransitionAlpha"))
         assertEquals(1, errors("getTransitionAlpha"))
+    }
+
+    /** With the method and without it: a source with `opacity: 0.5` is hidden and comes back at 0.5. */
+    @Test
+    fun aSharedElementSourceGetsItsOwnOpacityBack() {
+        for (missing in listOf(false, true)) for (source in listOf(BakeView(activity), View(activity))) {
+            calls.setTransitionAlpha.simulateMissing = missing
+            source.alpha = 0.5f
+            val end = ArrayList<Transition.TransitionListener>()
+            val transition = object : Fade() {
+                override fun addListener(listener: Transition.TransitionListener): Transition = apply { end.add(listener) }
+            }
+            transition.restoresSourceWhenDone(source)
+            // What AndroidX does while the copy moves, and at the end of its own part.
+            for (alpha in listOf(0f, 1f)) {
+                if (missing) source.alpha = alpha else source.transitionAlpha = alpha
+            }
+            end.single().onTransitionEnd(transition)
+            assertEquals("missing=$missing", 0.5f, source.alpha, 0f)
+            calls.setTransitionAlpha.simulateMissing = false
+            assertEquals(1f, source.transitionAlpha, 0f)
+        }
     }
 
     @Test
@@ -147,7 +171,7 @@ class BakeAndroid9CallsTest {
         calls.getTransitionAlpha.simulateMissing = true
         assertTrue(calls.setAnimationMatrix(box, android.graphics.Matrix().apply { setTranslate(3f, 0f) }))
         assertNotNull((box as View).animationMatrix)
-        calls.setTransitionAlpha(box, 0.5f)
+        box.transitionAlpha = 0.5f
         assertEquals(0.5f, calls.transitionAlpha(box), 0f)
         assertEquals(1f, box.alpha, 0f)
     }
