@@ -21,11 +21,10 @@ impl DocCore {
                     }
                 });
             if let Some(v) = raw {
-                let insets = if self.is_in_modal_subtree(node) {
-                    self.overlays.modal_viewport().map_or(self.safe_insets, |vp| vp.insets)
-                } else {
-                    self.safe_insets
-                };
+                let slot = self.effective_viewport_slot(node);
+                let insets = self
+                    .viewport_override_for(slot)
+                    .map_or(self.safe_insets, |vp| vp.insets);
                 // Serialize env() in custom properties at the same precision as computed px lengths.
                 let [top, right, bottom, left] = insets.map(css_number);
                 let sa = bake_css::SafeAreaInsets { top, right, bottom, left };

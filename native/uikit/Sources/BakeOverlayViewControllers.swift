@@ -73,6 +73,14 @@ final class BakeOverlayContainerView: UIView {
   }
 
   var onAccessibilityEscape: (@MainActor () -> Bool)?
+  /// Called when the container joins a window. UIKit can take a presented view out of the window
+  /// and put it back while it presents, and only in the window can a blur capture what is behind.
+  var onJoinedWindow: (@MainActor () -> Void)?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    if window != nil { onJoinedWindow?() }
+  }
 
   override func accessibilityPerformEscape() -> Bool {
     onAccessibilityEscape?() ?? false

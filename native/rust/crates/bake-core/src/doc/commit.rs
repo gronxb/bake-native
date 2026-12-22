@@ -19,12 +19,18 @@ impl DocCore {
 
         self.css.ensure_resolver();
         if let Some(vp) = self.overlays.modal_viewport() {
-            if self.overlays.has_modal() || !self.open_native_sheet_node().is_null() {
+            if self.overlays.has_modal() {
                 self.css.ensure_modal_resolver(vp.size, vp.insets);
             }
         }
+        self.ensure_sheet_styles();
 
         self.restyle_commit(w, h, stats);
+        // Visibility and the tree decide which open dialog is the sheet.
+        if self.resolve_open_sheet() && self.overlays.sheet_viewport().is_some() {
+            self.ensure_sheet_styles();
+            self.restyle_commit(w, h, stats);
+        }
         // Focus order depends on computed visibility, including newly mounted
         // descendants. Resolve both endpoints before the single layout and paint.
         if self.resolve_overlay_focus() {
@@ -35,6 +41,14 @@ impl DocCore {
             mark_labelable_dirty(self.root);
         }
         true
+    }
+
+    fn ensure_sheet_styles(&mut self) {
+        if let Some(vp) = self.overlays.sheet_viewport()
+            && !self.open_sheet().is_null()
+        {
+            self.css.ensure_sheet_resolver(vp.size, vp.insets);
+        }
     }
 
     unsafe fn restyle_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) {
@@ -57,7 +71,7 @@ impl DocCore {
             None,
             line_clamp::ClampContext::default(),
             false,
-            false,
+            ViewportSlot::Page,
             false,
             false,
             None,
@@ -182,7 +196,10 @@ mod tests {
             doc.overlays.pending_focus = Some(node);
             assert_eq!(doc.commit(320., 400.).nodes_visited, 2);
 
+            // With no overlay left open, a removed opener must not stay behind as an address.
+            doc.overlays.pending_focus = Some(node);
             doc.remove_node(doc.root, node);
+            assert_eq!(doc.overlays.pending_focus, Some(null_mut()));
             assert!(doc.input.host_focused.is_null());
         }
     }

@@ -14,7 +14,7 @@ impl DocCore {
 
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
-            let sheet = self.open_native_sheet_node();
+            let sheet = self.open_sheet();
             {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
@@ -82,38 +82,45 @@ impl DocCore {
         measure: &mut dyn FnMut(*mut Node, MeasureWidth) -> (f32, f32),
     ) {
         let root_id = (*root).layout_id;
-        let Some(viewport) = overlays.modal_viewport() else {
+        let modal_vp = overlays.modal_viewport();
+        let sheet_vp = overlays.sheet_viewport();
+        if modal_vp.is_none() && sheet_vp.is_none() {
             layout.compute(root_id, w, h, measure);
             return;
-        };
+        }
 
-        let mut window_layers = Vec::new();
-        let mut parents = Vec::new();
-        if let Some(first_modal) = overlays.first_modal_index() {
+        let mut detached_overlays: Vec<(*mut Node, (f32, f32))> = Vec::new();
+        let mut parents: Vec<*mut Node> = Vec::new();
+        if let Some(mvp) = modal_vp
+            && let Some(first_modal) = overlays.first_modal_index()
+        {
             for entry in &overlays.entries[first_modal..] {
                 let node = entry.node;
                 if node.is_null() || (*node).removed {
                     continue;
                 }
-                window_layers.push(node);
+                detached_overlays.push((node, mvp.size));
                 let parent = (*node).parent;
                 if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
                     parents.push(parent);
                 }
                 layout.detach_from_parent((*node).layout_id);
             }
-        } else if !open_sheet.is_null() && !(*open_sheet).removed {
-            window_layers.push(open_sheet);
+        }
+        if let Some(svp) = sheet_vp
+            && !open_sheet.is_null()
+            && !(*open_sheet).removed
+        {
+            detached_overlays.push((open_sheet, svp.size));
             let parent = (*open_sheet).parent;
-            if !parent.is_null() && !(*parent).removed {
+            if !parent.is_null() && !(*parent).removed && !parents.contains(&parent) {
                 parents.push(parent);
             }
             layout.detach_from_parent((*open_sheet).layout_id);
         }
         layout.compute(root_id, w, h, &mut *measure);
-        let (mw, mh) = viewport.size;
-        for node in window_layers {
-            layout.compute_overlay((*node).layout_id, mw, mh, &mut *measure);
+        for (node, (ow, oh)) in detached_overlays {
+            layout.compute_overlay((*node).layout_id, ow, oh, &mut *measure);
         }
         for parent in parents {
             layout.set_children((*parent).layout_id, &ordered_child_lids(parent));

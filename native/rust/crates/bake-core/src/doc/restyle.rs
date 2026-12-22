@@ -11,7 +11,7 @@ impl DocCore {
         parent_css: Option<&Arc<CssComputed>>,
         parent_clamp: line_clamp::ClampContext,
         force_inherit: bool,
-        in_modal: bool,
+        viewport_slot: ViewportSlot,
         parent_old_display_none: bool,
         parent_new_display_none: bool,
         scope: Option<u16>,
@@ -29,10 +29,11 @@ impl DocCore {
         let old_in_display_none = parent_old_display_none || old_self_display_none;
         let mut new_in_display_none = parent_new_display_none || old_self_display_none;
 
-        let in_modal = in_modal || self.is_window_overlay_node(node);
-        let modal = if in_modal { self.overlays.modal_viewport() } else { None };
-        let (eff_w, eff_h) = modal.map_or((w, h), |vp| vp.size);
-        let use_modal_css = modal.is_some();
+        let own_slot = self.viewport_slot_for_node(node);
+        let viewport_slot = if own_slot != ViewportSlot::Page { own_slot } else { viewport_slot };
+        let vp_override = self.viewport_override_for(viewport_slot);
+        let (eff_w, eff_h) = vp_override.map_or((w, h), |vp| vp.size);
+        let css_slot = if vp_override.is_some() { viewport_slot } else { ViewportSlot::Page };
         // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
         let scope_root = self.css.scope_root(node);
         let scope = scope_root.or(scope);
@@ -45,7 +46,7 @@ impl DocCore {
         } else {
             (parent_inherited, parent_css, parent_clamp)
         };
-        let cx = StyleContext { modal: use_modal_css, scope };
+        let cx = StyleContext { viewport: css_slot, scope };
         let eff_root_font_size = self.css.html_font_size_for(cx).unwrap_or(self.root_font_size);
 
         let mut propagate_inherit = force_inherit || (dirty & DIRTY_RESTYLE_SUBTREE) != 0;
@@ -429,7 +430,7 @@ impl DocCore {
                     my_css.as_ref(),
                     my_clamp,
                     propagate_inherit,
-                    in_modal,
+                    viewport_slot,
                     old_in_display_none,
                     new_in_display_none,
                     scope,

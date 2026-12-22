@@ -268,10 +268,18 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    repaintAfterViewportCommit(doc: doc)
+  }
+
+  /// A Modal or sheet opens after the page commit painted its boxes at the root's size. Its own
+  /// viewport then resizes them, so paint that depends on the size is made again.
+  func repaintAfterViewportCommit(doc: OpaquePointer) {
+    host.applyEffects(doc: doc)
+    host.refreshBackdropBlurs(in: self)
   }
 
   func clearModalViewportIfUnused() {
-    guard modalViewportActive, presentedModalVC == nil, presentedSheetVC == nil else { return }
+    guard modalViewportActive, presentedModalVC == nil else { return }
     modalViewportActive = false
     lastModalViewportSize = .zero
     lastModalSafeInsets = .zero
@@ -301,6 +309,7 @@ extension BakeNativeRootView {
       presentedModalVC = nil
       vc.onViewportChange = nil
       vc.onEscapeKey = nil
+      vc.container.onJoinedWindow = nil
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
         vc.dismiss(animated: false)
       }
@@ -527,6 +536,10 @@ extension BakeNativeRootView {
         }
         vc.onEscapeKey = { [weak self] in
           self?.dispatchCloseRequest()
+        }
+        vc.container.onJoinedWindow = { [weak self] in
+          guard let self else { return }
+          self.host.refreshBackdropBlurs(in: self)
         }
         presentedModalVC = vc
         observeActivePress(in: vc.view, surface: .modal)

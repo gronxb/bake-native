@@ -183,6 +183,48 @@ enum BakeRootLayoutLogic {
     return CGPoint(x: xOffset, y: yOffset)
   }
 
+  /// Accumulates the chrome inset carved by a host navigation bar or tab bar strictly on the edge
+  /// the bar actually touches (`top` when closer to the top — e.g. `UINavigationBar` or iPadOS 18
+  /// top `UITabBar` — or `bottom` when closer to the bottom edge).
+  static func accumulateHostBarInset(
+    barFrameInHost: CGRect,
+    hostBounds: CGSize,
+    into insets: inout BakeRootInsets
+  ) {
+    guard hostBounds.height > 0,
+          barFrameInHost.width > 0,
+          barFrameInHost.height > 0,
+          barFrameInHost.height < hostBounds.height * 0.5
+    else { return }
+    let distToTop = max(0, barFrameInHost.minY)
+    let distToBottom = max(0, hostBounds.height - barFrameInHost.maxY)
+    if distToTop <= distToBottom {
+      insets.top = max(insets.top, max(0, barFrameInHost.maxY))
+    } else {
+      insets.bottom = max(insets.bottom, max(0, hostBounds.height - barFrameInHost.minY))
+    }
+  }
+
+  /// Resolves the safe-area insets for an OS-presented `.pageSheet` surface ("the part that
+  /// covers this surface"). Once attached to the window, uses the sheet view's own safe-area
+  /// insets directly; before presentation, zeroes `top` because a pageSheet starts below the
+  /// status bar while retaining horizontal/bottom home-indicator insets.
+  static func sheetSafeAreaInsets(
+    isAttachedToWindow: Bool,
+    sheetSafeInsets: BakeRootInsets,
+    windowSafeInsets: BakeRootInsets
+  ) -> BakeRootInsets {
+    if isAttachedToWindow {
+      return sheetSafeInsets
+    }
+    return BakeRootInsets(
+      top: 0,
+      left: windowSafeInsets.left,
+      bottom: windowSafeInsets.bottom,
+      right: windowSafeInsets.right
+    )
+  }
+
   /// Whether `rootFrameInHost` occupies the host screen (optionally inset only by OS
   /// safe-area / navigation-bar / tab-bar chrome), as opposed to an embedded brownfield card.
   static func isFullScreenHostRoot(

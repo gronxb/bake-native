@@ -1121,4 +1121,72 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(fallbackTap.client.x, 24, accuracy: 0.001)
     XCTAssertEqual(fallbackTap.client.y, 186, accuracy: 0.001)
   }
+
+  func testAccumulateHostBarInsetHandlesIPadOS18TopTabBarWithoutFalseFullScreen() {
+    // iPadOS 18 places UITabBarController's tab bar at the top of a 1024x768 host.
+    let iPadBounds = CGSize(width: 1024, height: 768)
+    var iPadInsets = BakeRootInsets(top: 24, left: 0, bottom: 20, right: 0)
+    BakeRootLayoutLogic.accumulateHostBarInset(
+      barFrameInHost: CGRect(x: 0, y: 24, width: 1024, height: 50),
+      hostBounds: iPadBounds,
+      into: &iPadInsets
+    )
+    XCTAssertEqual(iPadInsets.top, 74, accuracy: 0.5)
+    XCTAssertEqual(iPadInsets.bottom, 20, accuracy: 0.5, "top tab bar must NOT inflate bottom chrome inset")
+
+    // A short embedded card pinned below the iPad top tab bar is NOT full screen.
+    let topCard = CGRect(x: 0, y: 74, width: 1024, height: 220)
+    XCTAssertFalse(
+      BakeRootLayoutLogic.isFullScreenHostRoot(
+        rootFrameInHost: topCard,
+        hostBounds: iPadBounds,
+        allowedChromeInsets: iPadInsets,
+        fitsContent: false
+      )
+    )
+    // A full-screen page filling between the top tab bar and bottom home indicator IS full screen.
+    let fullIPadPage = CGRect(x: 0, y: 74, width: 1024, height: 768 - 74 - 20)
+    XCTAssertTrue(
+      BakeRootLayoutLogic.isFullScreenHostRoot(
+        rootFrameInHost: fullIPadPage,
+        hostBounds: iPadBounds,
+        allowedChromeInsets: iPadInsets,
+        fitsContent: false
+      )
+    )
+
+    // iPhone bottom UITabBar counts strictly toward the bottom edge.
+    let phoneBounds = CGSize(width: 390, height: 844)
+    var phoneInsets = BakeRootInsets(top: 59, left: 0, bottom: 34, right: 0)
+    BakeRootLayoutLogic.accumulateHostBarInset(
+      barFrameInHost: CGRect(x: 0, y: 761, width: 390, height: 83),
+      hostBounds: phoneBounds,
+      into: &phoneInsets
+    )
+    XCTAssertEqual(phoneInsets.top, 59, accuracy: 0.5)
+    XCTAssertEqual(phoneInsets.bottom, 83, accuracy: 0.5)
+  }
+
+  func testSheetSafeAreaInsetsNeverLeakWindowTopStatusBarInset() {
+    let windowSafe = BakeRootInsets(top: 59, left: 0, bottom: 34, right: 0)
+    let sheetOwn = BakeRootInsets(top: 0, left: 0, bottom: 34, right: 0)
+
+    // Before presentation (unattached): top must be 0, bottom/left/right retained.
+    let pre = BakeRootLayoutLogic.sheetSafeAreaInsets(
+      isAttachedToWindow: false,
+      sheetSafeInsets: .zero,
+      windowSafeInsets: windowSafe
+    )
+    XCTAssertEqual(pre.top, 0)
+    XCTAssertEqual(pre.bottom, 34)
+
+    // Once attached to window: sheet's own safe-area insets win verbatim.
+    let attached = BakeRootLayoutLogic.sheetSafeAreaInsets(
+      isAttachedToWindow: true,
+      sheetSafeInsets: sheetOwn,
+      windowSafeInsets: windowSafe
+    )
+    XCTAssertEqual(attached.top, 0)
+    XCTAssertEqual(attached.bottom, 34)
+  }
 }

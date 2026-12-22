@@ -9,7 +9,7 @@ use bake_css::{
 
 use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
 use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
-use super::scope::{Built, ScopeEntry, StyleContext};
+use super::scope::{Built, ScopeEntry, StyleContext, ViewportSlot};
 use crate::node::Node;
 use crate::style::Dim;
 
@@ -43,6 +43,8 @@ pub struct CssEngine<B: CssBackend = DefaultCssBackend> {
     env: MediaEnvironment,
     pub(super) modal: Option<Built<B>>,
     modal_env: Option<MediaEnvironment>,
+    pub(super) sheet: Option<Built<B>>,
+    sheet_env: Option<MediaEnvironment>,
     pub(super) scopes: Vec<ScopeEntry<B>>,
 }
 
@@ -70,6 +72,8 @@ impl<B: CssBackend> CssEngine<B> {
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
             modal: None,
             modal_env: None,
+            sheet: None,
+            sheet_env: None,
             scopes: Vec::new(),
         }
     }
@@ -148,6 +152,7 @@ impl<B: CssBackend> CssEngine<B> {
             // styles that never read them, but let future matches see the new values.
             let reads_safe_area = |b: &Option<Built<B>>| b.as_ref().is_some_and(|b| b.resolver.reads_safe_area());
             if self.modal.is_none()
+                && self.sheet.is_none()
                 && !reads_safe_area(&self.window)
                 && !self.scopes.iter().any(|s| reads_safe_area(&s.window))
             {
@@ -230,6 +235,7 @@ impl<B: CssBackend> CssEngine<B> {
             scope.window = None;
         }
         self.invalidate_modal_resolver();
+        self.invalidate_sheet_resolver();
     }
 
     pub fn invalidate_modal_resolver(&mut self) {
@@ -237,6 +243,14 @@ impl<B: CssBackend> CssEngine<B> {
         self.modal_env = None;
         for scope in &mut self.scopes {
             scope.modal = None;
+        }
+    }
+
+    pub fn invalidate_sheet_resolver(&mut self) {
+        self.sheet = None;
+        self.sheet_env = None;
+        for scope in &mut self.scopes {
+            scope.sheet = None;
         }
     }
 
@@ -269,6 +283,35 @@ impl<B: CssBackend> CssEngine<B> {
         }
     }
 
+    pub(crate) fn ensure_sheet_resolver(
+        &mut self,
+        (w, h): (f32, f32),
+        [top, right, bottom, left]: [f32; 4],
+    ) {
+        if self.sheets.is_empty() && !self.has_style_attrs {
+            return;
+        }
+        let mut env = self.env;
+        env.viewport_width = w as f64;
+        env.viewport_height = h as f64;
+        env.safe_area = SafeAreaInsets {
+            top: top as f64,
+            right: right as f64,
+            bottom: bottom as f64,
+            left: left as f64,
+        };
+        if self.sheet_env != Some(env) {
+            self.invalidate_sheet_resolver();
+            self.sheet_env = Some(env);
+        }
+        if self.sheet.is_none() {
+            self.sheet = Some(Built::new(&self.sheets, None, env));
+        }
+        for scope in self.scopes.iter_mut().filter(|s| s.sheet.is_none()) {
+            scope.sheet = Some(Built::new(&self.sheets, Some(&scope.key), env));
+        }
+    }
+
     pub(crate) fn observe_inline_style(&mut self) {
         self.has_style_attrs = true;
     }
@@ -296,7 +339,11 @@ impl<B: CssBackend> CssEngine<B> {
     pub(crate) unsafe fn tests_active(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
             let cx = StyleContext {
-                modal: unsafe { (*node).element_state.contains(ElementState::MODAL) },
+                viewport: if unsafe { (*node).element_state.contains(ElementState::MODAL) } {
+                    ViewportSlot::Modal
+                } else {
+                    ViewportSlot::Page
+                },
                 scope: unsafe { self.scope_of(node) },
             };
             if let Some((resolver, _)) = self.pick(cx)
@@ -311,9 +358,10 @@ impl<B: CssBackend> CssEngine<B> {
 
     /// True when any active stylesheet rule is inside an `@container` block.
     pub fn has_container_queries(&self) -> bool {
-        let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal]);
+        let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal, &s.sheet]);
         std::iter::once(&self.window)
             .chain(std::iter::once(&self.modal))
+            .chain(std::iter::once(&self.sheet))
             .chain(scoped)
             .any(|b| b.as_ref().is_some_and(|b| b.resolver.has_container_queries()))
     }

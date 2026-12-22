@@ -25,9 +25,22 @@ pub(crate) struct ModalViewport {
 pub struct OverlayStack {
     pub entries: Vec<TopLayerEntry>,
     modal_viewport: Option<ModalViewport>,
+    sheet_viewport: Option<ModalViewport>,
     sequence: u64,
     outside_down: Option<u64>,
     pub(crate) pending_focus: Option<*mut Node>,
+}
+
+fn viewport_changed(old: Option<ModalViewport>, next: Option<ModalViewport>) -> bool {
+    match (old, next) {
+        (Some(old), Some(new)) => {
+            (old.size.0 - new.size.0).abs() > 0.5
+                || (old.size.1 - new.size.1).abs() > 0.5
+                || (0..4).any(|i| (old.insets[i] - new.insets[i]).abs() > 0.01)
+        }
+        (None, None) => false,
+        _ => true,
+    }
 }
 
 impl OverlayStack {
@@ -36,17 +49,21 @@ impl OverlayStack {
     }
 
     pub(crate) fn set_modal_viewport(&mut self, next: Option<ModalViewport>) -> bool {
-        let changed = match (self.modal_viewport, next) {
-            (Some(old), Some(new)) => {
-                (old.size.0 - new.size.0).abs() > 0.5
-                    || (old.size.1 - new.size.1).abs() > 0.5
-                    || (0..4).any(|i| (old.insets[i] - new.insets[i]).abs() > 0.01)
-            }
-            (None, None) => false,
-            _ => true,
-        };
+        let changed = viewport_changed(self.modal_viewport, next);
         if changed {
             self.modal_viewport = next;
+        }
+        changed
+    }
+
+    pub(crate) fn sheet_viewport(&self) -> Option<ModalViewport> {
+        self.sheet_viewport
+    }
+
+    pub(crate) fn set_sheet_viewport(&mut self, next: Option<ModalViewport>) -> bool {
+        let changed = viewport_changed(self.sheet_viewport, next);
+        if changed {
+            self.sheet_viewport = next;
         }
         changed
     }
@@ -165,17 +182,21 @@ impl OverlayStack {
         CloseAction::None
     }
 
-    pub fn remove_node(&mut self, node: *mut Node) {
+    pub fn clear_focus_references(&mut self, node: *mut Node) {
         if self.pending_focus == Some(node) {
             self.pending_focus = Some(std::ptr::null_mut());
         }
-        self.entries.retain(|e| e.node != node);
         for e in &mut self.entries {
             if e.last_focus == node { e.last_focus = std::ptr::null_mut(); }
             if e.prev_focus == node {
                 e.prev_focus = std::ptr::null_mut();
             }
         }
+    }
+
+    pub fn remove_node(&mut self, node: *mut Node) {
+        self.entries.retain(|e| e.node != node);
+        self.clear_focus_references(node);
     }
 }
 

@@ -246,6 +246,9 @@ public final class BakeNativeRootView: UIView {
   weak var hoistedSheetOriginalParent: UIView?
   var hoistedSheetOriginalIndex: Int = 0
   var pendingSheetDismiss: PendingSheetDismiss?
+  var sheetViewportActive: Bool = false
+  var lastSheetViewportSize: CGSize = .zero
+  var lastSheetSafeInsets: UIEdgeInsets = .zero
 
   struct SavedNavBarState {
     var title: String?

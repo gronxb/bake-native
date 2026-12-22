@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-embedded-overlays-react",
+  "private": true,
+  "type": "module",
+  "description": "The React version of tests/embedded-overlays: layers opened from a card that is offset and smaller than the window",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

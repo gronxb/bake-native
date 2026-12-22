@@ -306,27 +306,35 @@ extension BakeNativeRootView {
     let hostSafe = hostContainer.safeAreaInsets
     let vc = nearestViewController()
     let vcSafe = vc?.viewIfLoaded?.safeAreaInsets ?? .zero
-    var navTop: CGFloat = 0
+    var insets = BakeRootInsets(
+      top: max(hostSafe.top, vcSafe.top),
+      left: max(hostSafe.left, vcSafe.left),
+      bottom: max(hostSafe.bottom, vcSafe.bottom),
+      right: max(hostSafe.right, vcSafe.right)
+    )
     if let nav = vc?.navigationController,
        !nav.isNavigationBarHidden,
        let barSuper = nav.navigationBar.superview
     {
-      navTop = max(0, hostContainer.convert(nav.navigationBar.frame, from: barSuper).maxY)
+      let navFrame = hostContainer.convert(nav.navigationBar.frame, from: barSuper)
+      BakeRootLayoutLogic.accumulateHostBarInset(
+        barFrameInHost: navFrame,
+        hostBounds: hostContainer.bounds.size,
+        into: &insets
+      )
     }
-    var tabBottom: CGFloat = 0
     if let tab = vc?.tabBarController,
        !tab.tabBar.isHidden,
        let barSuper = tab.tabBar.superview
     {
-      let minY = hostContainer.convert(tab.tabBar.frame, from: barSuper).minY
-      tabBottom = max(0, hostContainer.bounds.height - minY)
+      let tabFrame = hostContainer.convert(tab.tabBar.frame, from: barSuper)
+      BakeRootLayoutLogic.accumulateHostBarInset(
+        barFrameInHost: tabFrame,
+        hostBounds: hostContainer.bounds.size,
+        into: &insets
+      )
     }
-    return BakeRootInsets(
-      top: max(hostSafe.top, vcSafe.top, navTop),
-      left: max(hostSafe.left, vcSafe.left),
-      bottom: max(hostSafe.bottom, vcSafe.bottom, tabBottom),
-      right: max(hostSafe.right, vcSafe.right)
-    )
+    return insets
   }
 
   func isFullScreenInHost(_ hostContainer: UIView) -> Bool {

@@ -83,7 +83,7 @@ impl DocCore {
                 &(*c).computed,
                 line_clamp::ClampContext::default(),
             );
-            let in_modal = self.is_in_modal_subtree(c);
+            let viewport_slot = self.effective_viewport_slot(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
             let mut parent_hidden = false;
@@ -103,7 +103,7 @@ impl DocCore {
                         parent_css.as_ref(),
                         parent_clamp,
                         true,
-                        in_modal,
+                        viewport_slot,
                         parent_hidden,
                         parent_hidden,
                         scope,
@@ -141,10 +141,10 @@ impl DocCore {
         let mut changed = false;
         for (n, css) in anchored {
             let refs = css.c1.anchors.as_ref().unwrap();
-            let in_window_vp = self.is_in_modal_subtree(n)
-                .then(|| self.overlays.modal_viewport().map(|vp| vp.size))
-                .flatten();
-            let (eff_w, eff_h) = in_window_vp.unwrap_or((vw, vh));
+            let slot = self.effective_viewport_slot(n);
+            let (eff_w, eff_h) = self
+                .viewport_override_for(slot)
+                .map_or((vw, vh), |vp| vp.size);
             let cb = if self.overlays.is_open(n)
                 || ((*n).computed.position == POSITION_FIXED && !has_fixed_cb_ancestor(n))
             {

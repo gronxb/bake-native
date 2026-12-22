@@ -514,6 +514,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeOpenSheetView(handle: Long): View?
     @PublishedApi internal external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     @PublishedApi internal external fun nativeClearModalViewport(handle: Long)
+    @PublishedApi internal external fun nativeSetSheetViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
+    @PublishedApi internal external fun nativeClearSheetViewport(handle: Long)
     private external fun nativeSetTouchActive(handle: Long, xDp: Float, yDp: Float, surface: Int): Long
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?

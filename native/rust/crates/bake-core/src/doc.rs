@@ -22,6 +22,7 @@ mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
+mod open_sheet;
 mod overlays;
 pub use overlays::HostOverlayEntry;
 mod paint;
@@ -68,7 +69,10 @@ use crate::a11y::{
     build_a11y_snapshot, compute_applied_a11y, AxNodeSnapshot, AxRole, TriState,
 };
 use crate::controls::{ControlKind, ControlState};
-use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngine, StyleContext, STYLE_SCOPE_ATTR};
+use crate::css_bridge::{
+    extract_background_image, merge_css_and_inline, CssEngine, StyleContext, ViewportSlot,
+    STYLE_SCOPE_ATTR,
+};
 use crate::custom_view::{
     CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_CHART,
     CUSTOM_TYPE_CONTROL,
@@ -188,6 +192,7 @@ pub struct DocCore {
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
+    open_sheets: open_sheet::OpenSheets,
     pub input: InputState,
     pub motion: MotionEngine,
     // Includes detached and never-mounted nodes until their last handle is released.
@@ -254,6 +259,7 @@ impl DocCore {
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
+            open_sheets: Default::default(),
             input: InputState::default(),
             motion: MotionEngine::default(),
             nodes: Default::default(),
@@ -324,7 +330,7 @@ impl DocCore {
                 && !(*c).computed.is_hidden()
                 && (*c).computed.position != POSITION_FIXED
                 && !self.overlays.is_open(c)
-                && !self.is_open_native_sheet(c)
+                && c != self.open_sheet()
             {
                 let f = (*c)
                     .applied

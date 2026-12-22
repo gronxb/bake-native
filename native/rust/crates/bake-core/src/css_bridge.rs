@@ -37,7 +37,7 @@ pub(crate) use convert::{
 pub(crate) use diff::diff_css_computed;
 pub use element::NodeCssHandle;
 pub use engine::CssEngine;
-pub use scope::{STYLE_SCOPE_ATTR, StyleContext};
+pub use scope::{STYLE_SCOPE_ATTR, StyleContext, ViewportSlot};
 pub(crate) use inherit::{
     inherit_inline_style, inherit_motion_color, node_uses_current_color,
     re_resolve_node_current_color, sync_current_color_on_color_change,

@@ -123,7 +123,7 @@ impl DocCore {
             0 => std::ptr::null_mut(),
             1 => self.hit_test(x, y),
             2 => self.hit_test_modal_surface(x, y),
-            3 => crate::events::hit_test_subtree_local(self.open_sheet_node(), x, y, &self.overlays),
+            3 => crate::events::hit_test_subtree_local(self.open_sheet(), x, y, &self.overlays),
             _ => return false,
         };
         if surface == 0 {

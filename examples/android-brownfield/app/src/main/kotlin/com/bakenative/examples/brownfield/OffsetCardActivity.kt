@@ -1,6 +1,7 @@
 package com.bakenative.examples.brownfield
 
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
@@ -9,6 +10,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -102,7 +105,15 @@ class OffsetCardActivity : ComponentActivity() {
             },
         )
         scrollBody.addView(
-            View(this),
+            FrameLayout(this).apply {
+                // Image loaders give host views HARDWARE bitmaps, which a software canvas refuses to draw.
+                val red = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+                val image = ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_XY
+                    setImageBitmap(checkNotNull(red.copy(Bitmap.Config.HARDWARE, false)))
+                }
+                addView(image, FrameLayout.LayoutParams(dp(CARD_W_DP.toInt()), dp(80)).apply { leftMargin = dp(32) })
+            },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(500)).apply {
                 topMargin = dp(16)
             },

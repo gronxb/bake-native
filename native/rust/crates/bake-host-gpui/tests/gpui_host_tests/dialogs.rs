@@ -465,3 +465,97 @@ fn gpui_dev_overlay_looks_the_same_whatever_css_the_app_ships() {
     }
     assert_eq!(styled.len(), bare.len(), "the app's CSS changes the overlay's nodes or paint records");
 }
+
+#[test]
+fn gpui_overlay_above_modal_paints_in_modal_window_coordinates() {
+    use bake_host_gpui::{TITLEBAR_HEIGHT, desktop_modal_insets};
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    host.load_stylesheet(
+        r#"
+        body { margin: 0; }
+        bake-modal.layer {
+          position: fixed; inset: 0; width: 100vw; height: 100dvh;
+          max-width: none; max-height: none; margin: 0; border: none; padding: 0;
+        }
+        .modal-box { position: absolute; top: 40px; left: 30px; width: 160px; height: 60px; background-color: #2563eb; }
+        .above-box { position: absolute; top: 40px; left: 30px; width: 160px; height: 60px; background-color: #16a34a; }
+        .above-bottom { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; background-color: #dc2626; }
+        "#,
+    );
+    let js = format!(
+        r#"
+        var modal = __bn.create({dialog});
+        __bn.className(modal, "layer");
+        __bn.attr(modal, "data-bake-level", "1");
+        __bn.attr(modal, "aria-modal", "true");
+        var modalBox = __bn.create({div});
+        __bn.className(modalBox, "modal-box");
+        __bn.insert(modal, modalBox, null);
+        __bn.insert(__bn.root(), modal, null);
+
+        var above = __bn.create({dialog});
+        __bn.className(above, "layer");
+        __bn.attr(above, "data-bake-level", "2");
+        __bn.attr(above, "data-bake-pass", "true");
+        var aboveBox = __bn.create({div});
+        __bn.className(aboveBox, "above-box");
+        var aboveBottom = __bn.create({div});
+        __bn.className(aboveBottom, "above-bottom");
+        __bn.insert(above, aboveBox, null);
+        __bn.insert(above, aboveBottom, null);
+        __bn.insert(__bn.root(), above, null);
+
+        __bn.showModal(modal);
+        __bn.showModal(above);
+        __bn.commit();
+        "#,
+        dialog = Tag::Modal as u32,
+        div = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "overlay_above_modal.js").expect("eval");
+    host.set_modal_insets(desktop_modal_insets(true));
+
+    // Split page scene omits both the modal AND the pass-through overlay stacked above it.
+    let page_only = host.build_scene_split(1024.0, 768.0, 1.0, false);
+    assert!(
+        !page_only.records.iter().any(|r| r.bg_argb == 0xFF25_63EB || r.bg_argb == 0xFF16_A34A),
+        "split page scene must not paint modal or overlay stacked above modal"
+    );
+
+    // Modal overlay scene (full window height = 768 + TITLEBAR_HEIGHT = 802) paints BOTH in
+    // exact window coordinates with the above-overlay painted AFTER the modal!
+    let modal_scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
+    let modal_idx = modal_scene
+        .records
+        .iter()
+        .position(|r| r.bg_argb == 0xFF25_63EB)
+        .expect("modal box painted in modal scene");
+    let above_idx = modal_scene
+        .records
+        .iter()
+        .position(|r| r.bg_argb == 0xFF16_A34A)
+        .expect("overlay-above-modal box painted in modal scene");
+    let bottom_rec = modal_scene
+        .records
+        .iter()
+        .find(|r| r.bg_argb == 0xFFDC_2626)
+        .expect("overlay-above-modal bottom strip painted in modal scene");
+
+    assert!(modal_idx < above_idx, "overlay above modal must paint after modal");
+    assert_eq!(modal_scene.records[modal_idx].bounds, modal_scene.records[above_idx].bounds);
+    assert_eq!(
+        (bottom_rec.bounds.y + bottom_rec.bounds.h - (768.0 + TITLEBAR_HEIGHT)).abs() < 0.5,
+        true,
+        "overlay above modal must reach full window bottom (802), got {:?}",
+        bottom_rec.bounds
+    );
+
+    // Combined scene (build_scene_split(..., true)) also gives the overlay-above-modal the modal_viewport.
+    let combined = host.build_scene_split(1024.0, 768.0, 1.0, true);
+    let combined_bottom = combined
+        .records
+        .iter()
+        .find(|r| r.bg_argb == 0xFFDC_2626)
+        .expect("combined scene must paint overlay-above-modal bottom strip without clipping to 768");
+    assert!((combined_bottom.bounds.y + combined_bottom.bounds.h - (768.0 + TITLEBAR_HEIGHT)).abs() < 0.5);
+}
