@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-keyed-move",
+  "private": true,
+  "type": "module",
+  "description": "Keyed rows with a text field change their order, by a button and while a field has focus. tests/e2e/scenarios/keyed-move drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

@@ -12,6 +12,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var placeholderColorArgb: UInt32?
   internal var fontVariantNumeric: UInt8 = 0
   private var lastTextMeta: bake_text_meta?
+  var focusMoving = false
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
@@ -263,6 +264,8 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   }
 
   func textViewDidBeginEditing(_ textView: UITextView) {
+    BakeFocusMove.editing = self
+    if focusMoving { return }
     let current = textView.text ?? ""
     valueAtFocus = current
     textEditing.reset(value: current)
@@ -270,7 +273,12 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   }
 
   func textViewDidEndEditing(_ textView: UITextView) {
-    let val = textView.text ?? ""
+    if focusMoving { return }
+    reportBlur()
+  }
+
+  func reportBlur() {
+    let val = text ?? ""
     if val != valueAtFocus {
       valueAtFocus = val
       onChangeHandler?(val)

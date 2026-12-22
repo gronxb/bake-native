@@ -15,6 +15,7 @@ import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +77,59 @@ class BakeControlAndImeTest {
             assertFalse(edit.isFocused)
             assertFalse(ime.isSoftInputVisible)
         }
+    }
+
+    @Test
+    fun aMovedFieldKeepsFocusSelectionAndKeyboardWithoutEvents() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val page = BakeScroll(activity).apply { isFocusableInTouchMode = true }
+        val groups = List(2) { BakePaintGroup(activity) }
+        val row = BakePaintGroup(activity)
+        val field = BakeTextInput(activity)
+        activity.setContentView(page)
+        groups.forEach(page::addView)
+        groups[0].addView(row)
+        groups[0].addView(BakePaintGroup(activity))
+        row.addView(field)
+        field.setText("typed")
+        val host = host()
+        val ime = shadowOf(context.getSystemService(InputMethodManager::class.java))
+        val main = shadowOf(Looper.getMainLooper())
+        host.setFocus(field, true)
+        main.idle()
+        field.setSelection(1, 3)
+        val events = mutableListOf<String>()
+        field.setFocusHandlers({ events += "focus" }, { events += "blur" })
+        fun check(parent: android.view.ViewGroup, index: Int) {
+            main.idle()
+            assertSame(row, parent.getChildAt(index))
+            assertTrue(field.isFocused)
+            assertSame(field, page.rootView.findFocus())
+            assertEquals(1 to 3, field.selectionStart to field.selectionEnd)
+            assertTrue(ime.isSoftInputVisible)
+            assertEquals(emptyList<String>(), events)
+        }
+
+        host.batchRegistry.commit { host.insertChild(groups[0], row, 1) }
+        check(groups[0], 1)
+        host.batchRegistry.commit {
+            host.removeChild(groups[0], row)
+            host.insertChild(groups[1], row, 0)
+        }
+        check(groups[1], 0)
+        // A new parent is attached after its children.
+        val wrapper = BakePaintGroup(activity)
+        host.batchRegistry.commit {
+            host.removeChild(groups[1], row)
+            host.insertChild(wrapper, row, 0)
+            host.insertChild(page, wrapper, 2)
+        }
+        check(wrapper, 0)
+
+        host.batchRegistry.commit { host.removeChild(wrapper, row) }
+        main.idle()
+        assertEquals(listOf("blur"), events)
+        assertFalse(ime.isSoftInputVisible)
     }
 
     @Test
