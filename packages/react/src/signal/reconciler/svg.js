@@ -8,10 +8,6 @@ const escape = (value) =>
 const kebab = (name) => name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
 const presentation = /^(?:stroke|fill|clip|stop|font|text)[A-Z]/;
 
-export function svgRootAttrName(key) {
-  return presentation.test(key) ? kebab(key) : key;
-}
-
 function childrenXml(children, target) {
   let xml = '';
   Children.forEach(children, (child) => {

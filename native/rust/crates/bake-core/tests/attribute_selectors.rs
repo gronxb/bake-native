@@ -157,3 +157,133 @@ fn css_c1_before_attr_data_n_works_in_baked_snapshot_and_live_update() {
         assert_eq!((*before1).text.as_deref(), Some("42. "));
     }
 }
+
+#[test]
+fn disabled_and_checked_win_over_aria_counterparts_in_both_orders_and_updates() {
+    unsafe {
+        let mut doc = make_doc();
+
+        // 1. `disabled` wins over `aria-disabled="false"` in BOTH orders (Switch control + View a11y).
+        for tag in [Tag::Switch, Tag::View] {
+            // Order A: `disabled` first, then `aria-disabled="false"`.
+            let a = doc.create_node(tag);
+            doc.set_attr(a, "disabled", Some("true"));
+            doc.set_attr(a, "aria-disabled", Some("false"));
+            assert_eq!((*a).a11y.disabled, true, "{tag:?} order A: disabled must win over aria-disabled=false");
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.disabled, true, "{tag:?} order A: ctrl.disabled must stay true");
+            }
+
+            // Update: removing `disabled` lets `aria-disabled="false"` take over cleanly.
+            doc.set_attr(a, "disabled", None);
+            assert_eq!((*a).a11y.disabled, false, "{tag:?} removing disabled with aria-disabled=false");
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.disabled, false);
+            }
+
+            // Update: setting `aria-disabled="true"` while `disabled` is absent works.
+            doc.set_attr(a, "aria-disabled", Some("true"));
+            assert_eq!((*a).a11y.disabled, true);
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.disabled, true);
+            }
+
+            // Order B: `aria-disabled="false"` first, then `disabled`.
+            let b = doc.create_node(tag);
+            doc.set_attr(b, "aria-disabled", Some("false"));
+            doc.set_attr(b, "disabled", Some("true"));
+            assert_eq!((*b).a11y.disabled, true, "{tag:?} order B: disabled must win over aria-disabled=false");
+            if let Some(ctrl) = (*b).control.as_ref() {
+                assert_eq!(ctrl.disabled, true, "{tag:?} order B: ctrl.disabled must be true");
+            }
+
+            // Update: adding `aria-disabled="true"` then removing `disabled` falls back to `aria-disabled="true"`.
+            doc.set_attr(b, "aria-disabled", Some("true"));
+            doc.set_attr(b, "disabled", None);
+            assert_eq!((*b).a11y.disabled, true, "{tag:?} removing disabled falls back to aria-disabled=true");
+            if let Some(ctrl) = (*b).control.as_ref() {
+                assert_eq!(ctrl.disabled, true);
+            }
+
+            // Explicit `disabled="false"` wins over `aria-disabled="true"` in both orders.
+            let c = doc.create_node(tag);
+            doc.set_attr(c, "disabled", Some("false"));
+            doc.set_attr(c, "aria-disabled", Some("true"));
+            assert_eq!((*c).a11y.disabled, false);
+            if let Some(ctrl) = (*c).control.as_ref() {
+                assert_eq!(ctrl.disabled, false);
+            }
+        }
+
+        // 2. `checked` wins over `aria-checked` in BOTH orders and across updates.
+        for tag in [Tag::Switch, Tag::View] {
+            // Order A: `checked="true"` first, then `aria-checked="false"`.
+            let a = doc.create_node(tag);
+            doc.set_attr(a, "checked", Some("true"));
+            doc.set_attr(a, "aria-checked", Some("false"));
+            assert_eq!((*a).a11y.checked, Some(true), "{tag:?} order A: checked=true wins over aria-checked=false");
+            assert_eq!((*a).a11y.checked_mixed, false);
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.checked, true);
+            }
+
+            // Update: `aria-checked="mixed"` while `checked="true"` must NOT overwrite `checked` or set `mixed`.
+            doc.set_attr(a, "aria-checked", Some("mixed"));
+            assert_eq!((*a).a11y.checked, Some(true));
+            assert_eq!((*a).a11y.checked_mixed, false);
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.checked, true);
+            }
+
+            // Update: removing `checked` falls back to `aria-checked="mixed"`.
+            doc.set_attr(a, "checked", None);
+            assert_eq!((*a).a11y.checked, Some(true));
+            assert_eq!((*a).a11y.checked_mixed, true);
+            if let Some(ctrl) = (*a).control.as_ref() {
+                assert_eq!(ctrl.checked, true);
+            }
+
+            // Order B: `aria-checked="false"` first, then `checked="true"`.
+            let b = doc.create_node(tag);
+            doc.set_attr(b, "aria-checked", Some("false"));
+            doc.set_attr(b, "checked", Some("true"));
+            assert_eq!((*b).a11y.checked, Some(true), "{tag:?} order B: checked=true wins over aria-checked=false");
+            if let Some(ctrl) = (*b).control.as_ref() {
+                assert_eq!(ctrl.checked, true);
+            }
+
+            // Update: removing `checked` lets `aria-checked="false"` take over cleanly.
+            doc.set_attr(b, "checked", None);
+            assert_eq!((*b).a11y.checked, Some(false));
+            if let Some(ctrl) = (*b).control.as_ref() {
+                assert_eq!(ctrl.checked, false);
+            }
+
+            // Explicit `checked="false"` wins over `aria-checked="true"` in BOTH orders (React Switch value={false}).
+            let c1 = doc.create_node(tag);
+            doc.set_attr(c1, "checked", Some("false"));
+            doc.set_attr(c1, "aria-checked", Some("true"));
+            assert_eq!((*c1).a11y.checked, Some(false));
+            if let Some(ctrl) = (*c1).control.as_ref() {
+                assert_eq!(ctrl.checked, false);
+            }
+
+            let c2 = doc.create_node(tag);
+            doc.set_attr(c2, "aria-checked", Some("true"));
+            doc.set_attr(c2, "checked", Some("false"));
+            assert_eq!((*c2).a11y.checked, Some(false));
+            if let Some(ctrl) = (*c2).control.as_ref() {
+                assert_eq!(ctrl.checked, false);
+            }
+
+            // Removing `checked` with no `aria-checked` preserves unchecked `Some(false)` semantics.
+            let d = doc.create_node(tag);
+            doc.set_attr(d, "checked", Some("true"));
+            doc.set_attr(d, "checked", None);
+            assert_eq!((*d).a11y.checked, Some(false));
+            if let Some(ctrl) = (*d).control.as_ref() {
+                assert_eq!(ctrl.checked, false);
+            }
+        }
+    }
+}

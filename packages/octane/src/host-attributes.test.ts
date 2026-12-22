@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { test } from 'vitest';
 import { parseSync } from 'bake-native/compiler';
 import { createMockHost, createSignalSession } from '@bake-native/core/host';
+import { currentCheckedOf, isDisabledRec } from '../../core/src/test-harness/node.js';
 import {
   extraHostAttrs,
   hostAttributes,
@@ -261,5 +262,130 @@ test('every native host template in view.tsrx and components.tsrx has exact set 
       [...spec.explicitSet].sort(),
       `${spec.fnName} <${spec.hostTag}> forwarded data-*/aria-* attrs must exactly match its exclusion set`,
     );
+  }
+});
+
+test('Octane signal session and test-harness enforce disabled/checked precedence over aria-disabled/aria-checked in both prop orders and updates', () => {
+  const resolveHostState = (attrs: Map<string, string>) => {
+    const disAttr = attrs.get('disabled');
+    const ariaDis = attrs.get('aria-disabled');
+    const disabled =
+      disAttr !== undefined ? disAttr !== 'false' : ariaDis === 'true' || ariaDis === '1' || ariaDis === '';
+    const chkAttr = attrs.get('checked');
+    const ariaChk = attrs.get('aria-checked');
+    const checked =
+      chkAttr !== undefined
+        ? chkAttr !== 'false'
+        : ariaChk !== undefined
+          ? ariaChk !== 'false' && ariaChk !== '0'
+          : false;
+    return { disabled, checked };
+  };
+
+  for (const [label, initialProps] of [
+    [
+      'disabled/checked first',
+      {
+        disabled: true,
+        checked: true,
+        'data-bake-attrs': extraHostAttrs(
+          { disabled: true, checked: true, 'aria-disabled': false, 'aria-checked': false },
+          NATIVE_CONTROL_EXPLICIT_ATTRS,
+        ),
+      },
+    ],
+    [
+      'aria-* first',
+      {
+        'data-bake-attrs': extraHostAttrs(
+          { 'aria-disabled': false, 'aria-checked': false, disabled: true, checked: true },
+          NATIVE_CONTROL_EXPLICIT_ATTRS,
+        ),
+        disabled: true,
+        checked: true,
+      },
+    ],
+  ] as const) {
+    const bn = createMockHost();
+    const session = createSignalSession(bn);
+    const root = { dispatchEvent() {} };
+    const el = (id: number) => ({ id });
+
+    // Initial mount
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'bake-switch', props: initialProps },
+          { op: 'insert', id: 1, parent: null },
+        ],
+      },
+      root,
+      el,
+    );
+    const sw = bn.root().children[0];
+    assert.equal(sw.attrs.get('disabled'), 'true', `${label}: disabled attr forwarded`);
+    assert.equal(sw.attrs.get('aria-disabled'), 'false', `${label}: aria-disabled="false" forwarded`);
+    assert.equal(sw.attrs.get('checked'), 'true', `${label}: checked attr forwarded`);
+    assert.equal(sw.attrs.get('aria-checked'), 'false', `${label}: aria-checked="false" forwarded`);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: initial precedence`);
+    assert.equal(
+      isDisabledRec({ type: 'bake-switch', props: initialProps, handle: sw }),
+      true,
+      `${label}: test-harness isDisabledRec respects disabled over aria-disabled=false`,
+    );
+    assert.equal(
+      currentCheckedOf({ type: 'bake-switch', props: initialProps, handle: sw }),
+      true,
+      `${label}: test-harness currentCheckedOf respects checked over aria-checked=false`,
+    );
+
+    // Update: add/flip aria-* while disabled/checked remain true -> native attrs still win.
+    const stillNativeProps = {
+      disabled: true,
+      checked: true,
+      'data-bake-attrs': extraHostAttrs(
+        { disabled: true, checked: true, 'aria-disabled': false, 'aria-checked': false },
+        NATIVE_CONTROL_EXPLICIT_ATTRS,
+      ),
+    };
+    session.applyBatch({ commands: [{ op: 'update', id: 1, props: stillNativeProps }] }, root, el);
+    assert.deepEqual(
+      resolveHostState(sw.attrs),
+      { disabled: true, checked: true },
+      `${label}: update keeps native win`,
+    );
+
+    // Update: remove `disabled` and `checked` -> `aria-*` takes over cleanly (`false`).
+    const ariaFalseProps = {
+      disabled: undefined,
+      checked: false,
+      'data-bake-attrs': extraHostAttrs(
+        { 'aria-disabled': false, 'aria-checked': false },
+        NATIVE_CONTROL_EXPLICIT_ATTRS,
+      ),
+    };
+    session.applyBatch({ commands: [{ op: 'update', id: 1, props: ariaFalseProps }] }, root, el);
+    assert.equal(sw.attrs.has('disabled'), false, `${label}: disabled removed`);
+    assert.equal(sw.attrs.has('checked'), false, `${label}: checked removed`);
+    assert.deepEqual(
+      resolveHostState(sw.attrs),
+      { disabled: false, checked: false },
+      `${label}: aria-*=false fallback`,
+    );
+
+    // Update: `aria-*="true"` takes over once `disabled`/`checked` are absent.
+    const ariaTrueProps = {
+      disabled: undefined,
+      'data-bake-attrs': extraHostAttrs({ 'aria-disabled': true, 'aria-checked': true }, NATIVE_CONTROL_EXPLICIT_ATTRS),
+    };
+    session.applyBatch({ commands: [{ op: 'update', id: 1, props: ariaTrueProps }] }, root, el);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: aria-*=true fallback`);
+    assert.equal(
+      currentCheckedOf({ type: 'bake-switch', props: { checked: false, 'aria-checked': true }, handle: sw }),
+      false,
+      `${label}: test-harness currentCheckedOf respects checked=false over aria-checked=true`,
+    );
+
+    session.dispose();
   }
 });

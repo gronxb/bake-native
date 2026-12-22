@@ -517,3 +517,62 @@ test('React direct reconciler matches real react-dom/server for data-* and aria-
     );
   }
 });
+
+test('React reconciler forwards disabled/checked alongside aria-disabled/aria-checked in both prop orders on mount and update', () => {
+  // Mirrors bake-core `attributes.rs` precedence so we verify the exact host attr stream + resolved state.
+  const resolveHostState = (attrs: Map<string, string>) => {
+    const disAttr = attrs.get('disabled');
+    const ariaDis = attrs.get('aria-disabled');
+    const disabled =
+      disAttr !== undefined ? disAttr !== 'false' : ariaDis === 'true' || ariaDis === '1' || ariaDis === '';
+    const chkAttr = attrs.get('checked');
+    const ariaChk = attrs.get('aria-checked');
+    const checked =
+      chkAttr !== undefined
+        ? chkAttr !== 'false'
+        : ariaChk !== undefined
+          ? ariaChk !== 'false' && ariaChk !== '0'
+          : false;
+    return { disabled, checked };
+  };
+
+  for (const [label, initialProps] of [
+    ['disabled/checked first', { disabled: true, 'aria-disabled': false, checked: true, 'aria-checked': false }],
+    ['aria-* first', { 'aria-disabled': false, disabled: true, 'aria-checked': false, checked: true }],
+  ] as const) {
+    const host = createMockHost();
+    const renderer = createRenderer(host);
+    const root = renderer.createRoot();
+
+    // Initial mount: both native and aria-* attrs reach the host; native disabled/checked win.
+    root.render(React.createElement('bake-switch', initialProps as any));
+    const sw = host.root().children[0];
+    assert.equal(sw.attrs.get('disabled'), 'true', `${label}: disabled attr sent`);
+    assert.equal(sw.attrs.get('aria-disabled'), 'false', `${label}: aria-disabled="false" preserved`);
+    assert.equal(sw.attrs.get('checked'), 'true', `${label}: checked attr sent`);
+    assert.equal(sw.attrs.get('aria-checked'), 'false', `${label}: aria-checked="false" preserved`);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: initial precedence`);
+
+    // Update: removing `disabled` and `checked` clears native attrs so `aria-*` takes over cleanly.
+    root.render(React.createElement('bake-switch', { 'aria-disabled': false, 'aria-checked': false } as any));
+    assert.equal(sw.attrs.has('disabled'), false, `${label}: disabled cleared on removal`);
+    assert.equal(sw.attrs.get('aria-disabled'), 'false', `${label}: aria-disabled retained`);
+    assert.equal(sw.attrs.has('checked'), false, `${label}: checked cleared on removal`);
+    assert.equal(sw.attrs.get('aria-checked'), 'false', `${label}: aria-checked retained`);
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: false, checked: false }, `${label}: fallback to aria-*`);
+
+    // Update: `aria-*="true"` works once native `disabled`/`checked` are absent.
+    root.render(React.createElement('bake-switch', { 'aria-disabled': true, 'aria-checked': true } as any));
+    assert.deepEqual(resolveHostState(sw.attrs), { disabled: true, checked: true }, `${label}: aria-* true fallback`);
+
+    // Update: Switch `value={false}` writes explicit `checked="false"` which wins over `aria-checked="true"`.
+    root.render(React.createElement('bake-switch', { value: false, 'aria-checked': true } as any));
+    assert.equal(sw.attrs.get('checked'), 'false', `${label}: Switch value=false writes checked="false"`);
+    assert.equal(sw.attrs.get('aria-checked'), 'true');
+    assert.deepEqual(
+      resolveHostState(sw.attrs),
+      { disabled: false, checked: false },
+      `${label}: Switch value=false wins`,
+    );
+  }
+});

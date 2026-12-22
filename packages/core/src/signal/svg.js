@@ -43,10 +43,6 @@ const SVG_ATTR_MAP = {
   preserveAspectRatio: 'preserveAspectRatio',
 };
 
-export function svgAttrName(key) {
-  return SVG_ATTR_MAP[key] || key;
-}
-
 const VALID_OPACITY_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i;
 const CSS_OPACITY_FN_RE = /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp)\s*\(/i;
 const CSS_IMPORTANT_END_RE = /\s*!\s*important\s*$/i;
