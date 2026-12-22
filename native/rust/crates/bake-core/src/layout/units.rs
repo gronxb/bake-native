@@ -29,9 +29,23 @@ impl LayoutScale {
         }
     }
 
+    // Blink zooms CSS px in f32, then truncates a fixed length to device LayoutUnits.
+    // Non-zero percentages are still unresolved until the containing size is known.
+    pub(super) fn fixed(self, px: f32) -> f32 {
+        let units = (self.device(px) * 64.0).trunc();
+        if units == 0.0 { 0.0 } else { units / 64.0 }
+    }
+
+    pub(super) fn size(self, value: Dim) -> Dim {
+        match value {
+            Dim::Point(px) | Dim::Calc(px, 0.0) => Dim::Point(self.fixed(px.max(0.0))),
+            other => self.dim(other),
+        }
+    }
+
     pub(super) fn dim(self, value: Dim) -> Dim {
         match value {
-            Dim::Point(px) => Dim::Point(self.device(px)),
+            Dim::Point(px) | Dim::Calc(px, 0.0) => Dim::Point(self.fixed(px)),
             Dim::Calc(px, pct) => Dim::Calc(self.device(px), pct),
             Dim::Math(id) => Dim::Math(id.for_layout_scale(self.0)),
             other => other,

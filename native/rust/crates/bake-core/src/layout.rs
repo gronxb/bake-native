@@ -5,7 +5,11 @@ mod flex_text;
 mod grid;
 mod measure;
 #[cfg(test)]
+mod padding_bench_tests;
+#[cfg(test)]
 mod scale_tests;
+#[cfg(test)]
+mod size_tests;
 mod style_map;
 mod units;
 use units::LayoutScale;
