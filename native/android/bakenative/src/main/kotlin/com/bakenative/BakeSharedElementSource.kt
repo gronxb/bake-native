@@ -18,7 +18,7 @@ import androidx.transition.Transition
 internal fun Transition.restoresSourceWhenDone(source: View): Transition = addListener(
     object : Transition.TransitionListener {
         private fun restore() {
-            source.transitionAlpha = 1f
+            BakeAndroid9Calls.setTransitionAlpha(source, 1f)
             source.postInvalidateOnAnimation()
         }
 

@@ -7,6 +7,16 @@ export const LINT_CHECKS: ReadonlySet<string> = new Set(['NewApi', 'InlinedApi',
 /** File -> API -> how many times Lint reports it there. Lines are left out, so moved code stays listed. */
 export type ApiList = Record<string, Record<string, number>>;
 
+/**
+ * Methods that are public later and that Android 9 has as hidden methods an app may call. One file
+ * calls them, behind a check that survives a device without them. An addition needs a review.
+ */
+export interface HiddenOnAndroid9 {
+  source: string;
+  file: string;
+  methods: Record<string, string>;
+}
+
 export interface ApiFinding {
   file: string;
   api: string;
@@ -86,6 +96,24 @@ export function parseList(text: string): ApiList {
   );
   if (serializeList(sorted) !== text.replaceAll('\r\n', '\n')) throw new Error('entries must be sorted and unique');
   return list;
+}
+
+/**
+ * Takes the approved calls out of the findings. They count only in their one file: the same method
+ * anywhere else stays a finding. An approved method that is no longer called there is a problem.
+ */
+export function withoutApproved(
+  findings: readonly ApiFinding[],
+  approved: HiddenOnAndroid9,
+): { findings: ApiFinding[]; problems: string[] } {
+  const inFile = (f: ApiFinding) => f.file === approved.file && Object.hasOwn(approved.methods, f.api);
+  const called = new Set(findings.filter(inFile).map((f) => f.api));
+  return {
+    findings: findings.filter((f) => !inFile(f)),
+    problems: Object.keys(approved.methods)
+      .filter((api) => !called.has(api))
+      .map((api) => `${approved.file}: ${api} is approved but not called. Remove its entry`),
+  };
 }
 
 /** Today's findings against the list: a new or repeated use fails, and so does an entry that is no longer true. */

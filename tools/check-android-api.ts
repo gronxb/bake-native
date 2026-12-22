@@ -20,13 +20,16 @@ import {
   repoPathOf,
   serializeList,
   toList,
+  withoutApproved,
   type ApiFinding,
+  type HiddenOnAndroid9,
 } from './android-api/list.ts';
 import { defaultBaseRef } from './check-repo-rules.ts';
 
 /** Android 9: the version BakeNative is moving to (the shipped minSdk is still 29). */
 const MIN_SDK = 28;
 const LIST = 'tools/android-api/list.json';
+const APPROVED = 'tools/android-api/android-9-hidden.json';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const work = join(root, '.bake-check/android-api');
 const staged = join(work, 'registry');
@@ -156,14 +159,17 @@ if (options['list-only']) {
 }
 
 if (hidden.length) finish(hidden, '');
-const found = await findings();
+const { findings: found, problems } = withoutApproved(
+  await findings(),
+  JSON.parse(readFileSync(join(root, APPROVED), 'utf8')) as HiddenOnAndroid9,
+);
 if (options.write) {
   writeFileSync(join(root, LIST), serializeList(toList(found)));
   console.log(`wrote ${LIST}`);
 } else {
   const list = parseList(readFileSync(join(root, LIST), 'utf8'));
   finish(
-    compareWithList(found, list),
+    [...problems, ...compareWithList(found, list)],
     `Android API levels: ${found.length} listed uses above API ${MIN_SDK}, none new`,
   );
 }
