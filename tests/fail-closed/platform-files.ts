@@ -110,7 +110,7 @@ test('platform files: each target builds and bakes its own platform file, then .
   // Without .native: the plain file everywhere.
   remove('native');
   expectChosen(build(TARGETS), root, { web: 'plain', ios: 'plain', android: 'plain', mac: 'plain', windows: 'plain' });
-}, 300_000);
+}, 130_000);
 
 test('platform files: an ambiguous or missing platform file fails the build at the import', (t) => {
   const { root, build, remove } = app(t);

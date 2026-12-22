@@ -262,7 +262,7 @@ test('rule 4 matches the compiler and runtime: reported cases are exactly the ro
       );
     });
   }
-}, 300_000);
+}, 95_000);
 
 test('a pass-through View or Text is checked as the host element the build puts in its place', () => {
   const check = (body) =>
@@ -511,7 +511,7 @@ test('--no-strict-aot: bake build warns (text and --json), says strict AOT is of
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 300_000);
+}, 85_000);
 
 test('resolveStrictAot: strict unless explicitly off; the CLI wins over package.json', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-aot-resolve-'));
@@ -706,4 +706,4 @@ test('strict AOT by default: bake build fails before any target; --no-strict-aot
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 300_000);
+}, 115_000);

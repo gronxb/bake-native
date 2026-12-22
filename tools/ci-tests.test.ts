@@ -4,6 +4,7 @@ import { describe, test } from 'vitest';
 import {
   assignmentProblems,
   assignTests,
+  countLines,
   missingRuns,
   runProblems,
   shardFiles,
@@ -163,6 +164,18 @@ describe('a run', () => {
   test('a job must report each Vitest file it owns', () => {
     assert.deepEqual(missingRuns([F, 'a.test.js', 'ATest.kt'], new Set()), [F]);
     assert.deepEqual(missingRuns([F], new Set([F])), []);
+  });
+
+  test('the log names each file with its counts, then the sum', () => {
+    const files = [
+      { file: 'b.test.ts', passed: 2, failed: 0, skipped: 1 },
+      { file: 'a.test.ts', passed: 3, failed: 1, skipped: 0 },
+    ];
+    assert.deepEqual(countLines('unit-tests 1/4', files), [
+      '  a.test.ts: 3 passed, 1 failed',
+      '  b.test.ts: 2 passed, 1 skipped',
+      'unit-tests 1/4: 2 files, 5 passed, 1 failed, 1 skipped',
+    ]);
   });
 
   test('shards hold every file once', () => {

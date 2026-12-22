@@ -145,6 +145,18 @@
       "issue": 487
     },
     {
+      "file": "tests/bake-config/bake-config.test.ts",
+      "test": "bake check runs the fail-closed checks for every declared target and writes no bundle",
+      "reason": "its app uses <button>, refused since #235",
+      "issue": 487
+    },
+    {
+      "file": "tests/bake-config/bake-config.test.ts",
+      "test": "configured faces reach the web stylesheet and native font manifest with relocatable URLs",
+      "reason": "its app uses <p>, refused since #235",
+      "issue": 487
+    },
+    {
       "file": "tests/built-in-views/built-in-views.test.ts",
       "test": "a built-in view mounts the tree its component mounts, with the ops of its host element",
       "reason": "its app uses <div>, which the build refuses since #235",
@@ -160,12 +172,6 @@
       "file": "tests/built-in-views/built-in-views.test.ts",
       "test": "a finding on a rewritten line is reported at the line the author wrote",
       "reason": "its app uses <div>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
-      "file": "tests/e2e/desktop-issues.test.ts",
-      "test": "(file)",
-      "reason": "needs a native build: bake_gpui_check",
       "issue": 487
     },
     {

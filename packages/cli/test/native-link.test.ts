@@ -271,6 +271,7 @@ function buildApp(t, name, targets) {
   return { root, report };
 }
 
+// About 160 s on Linux in CI. A busy Windows PC took about 400 s, so it can time out there.
 test('bake build records exactly the first-party modules each app uses, and generates their registration', { timeout: 240_000 }, (t) => {
   for (const name of readdirSync(apps).sort()) {
     const text = readFileSync(join(apps, name, 'src/App.tsrx'), 'utf8');
@@ -588,7 +589,7 @@ test('bake check accepts a host function without a spec and enforces an existing
   );
   const ok = check('ios,android');
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
-}, 240_000);
+}, 130_000);
 
 test('the registration drops the generated contracts of modules the bundles no longer call', async (t) => {
   const { mkdtempSync, rmSync, writeFileSync: write, existsSync: exists } = await import('node:fs');

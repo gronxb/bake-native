@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import {
   assignmentProblems,
   assignTests,
+  countLines,
   EXCEPTIONS_PATH,
   missingRuns,
   runProblems,
@@ -19,6 +20,7 @@ import {
   testFiles,
   UNIT_JOB,
   type Exceptions,
+  type FileCounts,
   type FileResult,
   type StageSteps,
 } from './ci-tests.ts';
@@ -136,12 +138,11 @@ function run(): void {
     if (r.error) throw r.error;
     return readReport(report);
   });
-  const tests = results.flatMap((r) => r.tests);
-  const of = (status: string) => tests.filter((t) => t.status === status).length;
-  console.log(
-    `${UNIT_JOB} ${o.shard}: ${results.length} files, ${tests.length} tests ` +
-      `(${of('passed')} passed, ${of('failed')} failed, ${of('skipped')} skipped)`,
-  );
+  const files = results.map(({ file, tests }) => {
+    const of = (status: string) => tests.filter((t) => t.status === status).length;
+    return { file, passed: of('passed'), failed: of('failed'), skipped: of('skipped') };
+  });
+  console.log(countLines(`${UNIT_JOB} ${o.shard}`, files).join('\n'));
   for (const r of results)
     for (const t of r.tests) if (t.status === 'skipped') console.log(`  skipped: ${r.file} > ${t.name}`);
   finish(runProblems(selected, results, exceptions().failing), 'only the listed tests fail');
@@ -152,9 +153,8 @@ function counts(): void {
   if (!owned) throw new Error(`--job ${o.job}: not a job in tools/ci-tests.ts`);
   const file = process.env.BAKE_TEST_COUNTS;
   const lines = file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [];
-  const ran = new Map(lines.map((l) => JSON.parse(l) as { file: string; tests: number }).map((r) => [r.file, r.tests]));
-  const tests = [...ran.values()].reduce((n, t) => n + t, 0);
-  console.log(`${o.job}: owns ${owned.length} test files; Vitest ran ${ran.size} files with ${tests} tests`);
+  const ran = new Map(lines.map((l) => JSON.parse(l) as FileCounts).map((r) => [r.file, r]));
+  console.log(countLines(`${o.job} (owns ${owned.length} test files), Vitest`, [...ran.values()]).join('\n'));
   finish(
     missingRuns(owned, new Set(ran.keys())).map((f) => `${f}: belongs to ${o.job}, but no Vitest run reported it`),
     'every Vitest file of this job ran',

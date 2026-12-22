@@ -219,6 +219,23 @@ export function shardFiles(
   return files.filter((file) => shardOf.get(file) === index - 1);
 }
 
+export interface FileCounts {
+  readonly file: string;
+  readonly passed: number;
+  readonly failed: number;
+  readonly skipped: number;
+}
+
+/** The log of what ran: a line per file, sorted by name, then the sum. */
+export function countLines(title: string, files: readonly FileCounts[]): string[] {
+  const text = (c: Omit<FileCounts, 'file'>) =>
+    `${c.passed} passed` + (c.failed ? `, ${c.failed} failed` : '') + (c.skipped ? `, ${c.skipped} skipped` : '');
+  const sum = (key: 'passed' | 'failed' | 'skipped') => files.reduce((n, f) => n + f[key], 0);
+  const total = { passed: sum('passed'), failed: sum('failed'), skipped: sum('skipped') };
+  const sorted = [...files].sort((a, b) => (a.file < b.file ? -1 : 1));
+  return [...sorted.map((f) => `  ${f.file}: ${text(f)}`), `${title}: ${files.length} files, ${text(total)}`];
+}
+
 export interface TestResult {
   readonly name: string;
   readonly status: 'passed' | 'failed' | 'skipped';
