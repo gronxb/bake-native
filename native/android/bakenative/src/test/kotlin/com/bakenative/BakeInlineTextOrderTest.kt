@@ -5,7 +5,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.text.TextPaint
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -21,7 +25,7 @@ private const val GD = "\u05d2\u05d3"
 @Config(sdk = [29, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeInlineTextOrderTest {
-    private class DrawnRun(val text: String, val x: Float, val y: Float, val rtl: Boolean)
+    private class DrawnRun(val text: String, val x: Float, val y: Float, val rtl: Boolean, val typeface: Typeface?)
 
     /** Android draws a run in the direction of the call, whatever its characters are. */
     private class RecordingCanvas : Canvas(Bitmap.createBitmap(800, 200, Bitmap.Config.ARGB_8888)) {
@@ -31,14 +35,14 @@ class BakeInlineTextOrderTest {
             text: CharSequence, start: Int, end: Int, contextStart: Int, contextEnd: Int,
             x: Float, y: Float, isRtl: Boolean, paint: Paint,
         ) {
-            runs.add(DrawnRun(text.substring(start, end), x, y, isRtl))
+            runs.add(DrawnRun(text.substring(start, end), x, y, isRtl, paint.typeface))
         }
 
         override fun drawTextRun(
             text: CharArray, index: Int, count: Int, contextIndex: Int, contextCount: Int,
             x: Float, y: Float, isRtl: Boolean, paint: Paint,
         ) {
-            runs.add(DrawnRun(String(text, index, count), x, y, isRtl))
+            runs.add(DrawnRun(String(text, index, count), x, y, isRtl, paint.typeface))
         }
 
         /** The characters of the first line from left to right. */
@@ -51,7 +55,7 @@ class BakeInlineTextOrderTest {
 
     private fun view() = BakeText(RuntimeEnvironment.getApplication()).also { it.layout(0, 0, 800, 200) }
 
-    private fun run(text: String) = BakeInlineRun(text, "", Color.BLACK, 16f, 400, false, 0, 0f, 24f)
+    private fun run(text: String, family: String = "") = BakeInlineRun(text, family, Color.BLACK, 16f, 400, false, 0, 0f, 24f)
 
     /** A piece as the core sends it: its range in its run, its place and its own direction. */
     private fun piece(run: Int, start: Int, end: Int, x: Float, rtl: Boolean) = BakeInlineTextFragment(
@@ -110,6 +114,48 @@ class BakeInlineTextOrderTest {
             ),
         )
         assertEquals("${GD.reversed()} ${AB.reversed()}", draw(view))
+    }
+
+    /** A family with one file for Hebrew and one for ASCII, so that " - " takes another font. */
+    private fun twoFileFamily(): List<BakeFontFaceRule> {
+        val fonts = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "tests/e2e/parity5/fonts") }.first { it.isDirectory }
+        return listOf("BakeParityHebrew-Regular.ttf" to 0x590..0x5ff, "BakeParitySans-Regular.ttf" to 0..0x7f)
+            .map { (file, range) ->
+                BakeFontFaceRule(
+                    family = "Two Files", familyLower = "two files", weightMin = 400, weightMax = 400, italic = false,
+                    unicodeRanges = listOf(range), file = File(fonts, file), assetPath = null, assets = null,
+                    isVariable = false,
+                )
+            }
+    }
+
+    @Test
+    fun anotherFontInTheMiddleOfARightToLeftPieceStartsWhereTheTextLeftOfItEnds() {
+        BakeFontRegistry.replaceManifestFontFaces(twoFileFamily())
+        try {
+            val view = view()
+            view.applyInlinePaint(emptyList(), listOf(piece(0, 0, 8, 40f, true)))
+            view.applyInlineRuns(listOf(run("$AB - ${GD}\u05d4", "Two Files")))
+            val canvas = RecordingCanvas()
+            view.drawBakeText(canvas)
+            // The end of the text is on the left.
+            assertEquals(listOf("${GD}\u05d4", " - ", AB), canvas.runs.map { it.text })
+            val (left, middle, right) = canvas.runs
+            assertEquals(listOf(true, true, true), canvas.runs.map { it.rtl })
+            assertSame(left.typeface, right.typeface)
+            assertNotEquals(left.typeface, middle.typeface)
+            val density = view.resources.displayMetrics.density
+            fun width(run: DrawnRun): Float {
+                val paint = TextPaint(view.paint).apply { textSize = 16f * density; typeface = run.typeface }
+                return paint.getRunAdvance(run.text, 0, run.text.length, 0, run.text.length, true, run.text.length)
+            }
+            assertEquals(40f * density, left.x, 0.01f)
+            assertEquals(left.x + width(left), middle.x, 0.01f)
+            assertEquals(middle.x + width(middle), right.x, 0.01f)
+        } finally {
+            BakeFontRegistry.replaceManifestFontFaces(emptyList())
+        }
     }
 
     /** Without a pill Android's own layout orders the text. */
