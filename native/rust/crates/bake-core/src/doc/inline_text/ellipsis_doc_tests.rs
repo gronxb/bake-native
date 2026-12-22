@@ -17,6 +17,7 @@ const CSS: &str = r#"
 .left { text-align: left; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
 .fixed { height: 20px; }
+.spaced { letter-spacing: 3px; }
 .own { font-size: 24px; font-weight: 700; font-family: Span; }
 .size { font-size: 20px; }
 .weight { font-weight: 600; }
@@ -36,6 +37,40 @@ unsafe fn paragraph(classes: &str, span_class: &str, text: &str) -> (Box<Doc<Moc
     doc.insert_node(p, span, std::ptr::null_mut());
     doc.commit(300., 200.);
     (doc, p)
+}
+
+/// Like `fixed_measure`, but "…" is 10px as the inserted ellipsis (bit 7) and 14px as content.
+/// Fonts can have two glyphs for it, and the host draws the first one here.
+unsafe fn two_ellipsis_glyphs(
+    ctx: *mut std::ffi::c_void, families: &[String], text: &str, size: f32, weight: u16, italic: bool,
+    word_break: u8, spacing: f32, white_space: u8, numeric: u8,
+) -> Option<(f32, f32)> {
+    let (w, h) = fixed_measure(ctx, families, text, size, weight, italic, word_break, spacing, white_space, numeric)?;
+    Some((if text != "…" { w } else if numeric & 0x80 != 0 { 10.0 } else { 14.0 }, h))
+}
+
+#[test]
+fn the_cut_uses_the_width_of_the_inserted_ellipsis() {
+    unsafe {
+        // 100px hold a 10px ellipsis and eleven 8px glyphs, but only ten beside a 14px one.
+        // Letter spacing belongs to the text (8px glyphs, 11px apart: eight), not to the ellipsis.
+        for (class, kept) in [("", 88.0), ("spaced", 88.0)] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.styled_measure = Some(two_ellipsis_glyphs);
+            doc.load_stylesheet(CSS);
+            let p = doc.create_node(Tag::Text);
+            doc.set_class_list(p, &format!("p nowrap {class}"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            let span = doc.create_node(Tag::Text);
+            doc.set_text(span, "abcdefghijklmnopqrstuvwxyz");
+            doc.insert_node(p, span, std::ptr::null_mut());
+            doc.commit(300., 200.);
+            let paint = decoded_paint(&doc, p);
+            let ellipsis = paint.inline_texts.iter().find(|t| t.is_ellipsis).unwrap();
+            assert!((ellipsis.xywh[2] - 10.0).abs() <= 0.05, "{class} width {}", ellipsis.xywh[2]);
+            assert!((ellipsis.xywh[0] - kept).abs() <= 0.05, "{class} x {}", ellipsis.xywh[0]);
+        }
+    }
 }
 
 fn ellipsis_x(paint: &BoxPaint) -> f32 {
