@@ -98,6 +98,22 @@ class BakeImeMotionTest {
         root.destroy()
     }
 
+    /** AndroidX's curve covers most of the way in the first frame of opening. Closing has no such step. */
+    @Test
+    fun noFrameMovesFurtherThanTheCurvesOfAndroidXDo() {
+        val root = root()
+        for ((visible, limitPx) in listOf(500 to 270, 800 to 54)) {
+            events.clear()
+            tell(visible)
+            pass(400)
+            val heights = events.map { it.second }
+            val steps = heights.zipWithNext { from, to -> kotlin.math.abs(to - from) }
+            assertTrue("largest step ${steps.max()} of 300, limit $limitPx: $heights", steps.max() <= limitPx)
+            assertTrue("not past the end: $heights", heights.all { it in 0..300 })
+        }
+        root.destroy()
+    }
+
     @Test
     fun aChangeOnTheWayStartsFromThere() {
         val root = root()
