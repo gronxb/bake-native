@@ -10,6 +10,11 @@ extension BakeUIKitHost {
     case BAKE_VIEW_KIND_TEXT: return BakeText()
     case BAKE_VIEW_KIND_LIST:
       let list = BakeCollectionList()
+      // Lists created by the JS bundle itself already have a renderer during evaluation.
+      // Only the earlier binary .baked file supplies pre-populated slots.
+      if !isRuntimeReady && (rootView as? BakeNativeRootView)?.runtime == nil {
+        list.beginAdoption()
+      }
       trackedLists.add(list)
       installListFeedback(list)
       return list

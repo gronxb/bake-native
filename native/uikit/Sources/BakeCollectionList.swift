@@ -50,10 +50,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var lastEmittedScrollEvent: BakeListScrollEvent?
   private var hasBorder = false
 
-  private var slots: [UIView] = []
-  private var slotViewToIndex: [ObjectIdentifier: Int] = [:]
-  private var freeSlotViews: [UIView] = []
-  private var cellSlotView: [ObjectIdentifier: UIView] = [:]
+  private var slots = BakeListSlots<UIView>()
   private var slotOwners: [ObjectIdentifier: SlotCell] = [:]
 
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
@@ -128,13 +125,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     setNeedsLayout()
   }
 
-  private func rebuildSlotIndexMap() {
-    slotViewToIndex.removeAll(keepingCapacity: true)
-    for (idx, v) in slots.enumerated() {
-      slotViewToIndex[ObjectIdentifier(v)] = idx
-    }
-  }
-
   internal func computedContentSize() -> CGSize {
     if slots.isEmpty || configuredItemCount == 0 {
       return CGSize(
@@ -197,7 +187,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   private func syncBoundSlotLayoutsToCore() {
-    for slotView in slots {
+    for slotView in slots.views {
       let sid = ObjectIdentifier(slotView)
       if let cell = slotOwners[sid], cell.boundRow >= 0 && cell.boundRow < configuredItemCount {
         reportSlotLayout(slotView, row: cell.boundRow, origin: metrics.rowContentOriginPoint(at: cell.boundRow))
@@ -212,7 +202,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let sid = ObjectIdentifier(slotView)
     cell.boundRow = -1
     reportSlotLayout(slotView, row: -1, origin: .zero)
-    if let slotIdx = slotViewToIndex[sid] {
+    if slots.isBaked {
+      slotOwners.removeValue(forKey: sid)
+      cell.hostedSlotView = nil
+      slotView.removeFromSuperview()
+    } else if let slotIdx = slots.index(of: slotView) {
       onUnbindSlot?(slotIdx)
     }
   }
@@ -505,15 +499,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   func registerSlot(_ slotView: UIView, at index: Int) {
-    let sid = ObjectIdentifier(slotView)
-    if slotViewToIndex[sid] != nil { return }
-    if index >= 0 && index <= slots.count {
-      slots.insert(slotView, at: index)
-    } else {
-      slots.append(slotView)
-    }
-    rebuildSlotIndexMap()
-    freeSlotViews.append(slotView)
+    guard slots.insert(slotView, at: index) else { return }
     if configuredItemCount > 0 {
       scheduleReload()
     }
@@ -527,23 +513,18 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       if deferCallbacks {
         if ownerCell.boundRow >= 0 {
           ownerCell.boundRow = -1
-          unboundSlotIdx = slotViewToIndex[sid]
+          unboundSlotIdx = slots.index(of: slotView)
         }
       } else {
         unbindCell(ownerCell, slotView: slotView)
       }
-      cellSlotView.removeValue(forKey: ObjectIdentifier(ownerCell))
       ownerCell.hostedSlotView = nil
     } else if !deferCallbacks {
       reportSlotLayout(slotView, row: -1, origin: .zero)
     }
     reportedSlotLayouts.removeValue(forKey: sid)
-    freeSlotViews.removeAll { $0 === slotView }
     slotView.removeFromSuperview()
-    if let idx = slots.firstIndex(where: { $0 === slotView }) {
-      slots.remove(at: idx)
-      rebuildSlotIndexMap()
-    }
+    slots.remove(slotView)
     if slots.isEmpty && hasPerformedInitialLoad {
       scheduleReload()
     }
@@ -670,10 +651,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
     if sizeChanged {
       syncMetricsViewportIfNeeded()
+      // UICollectionView can reposition surviving cells. reloadData would recycle
+      // them in UIKit's reuse order even though their data has not changed.
       listLayout.invalidateLayout()
-      if configuredItemCount > 0 && !slots.isEmpty {
-        scheduleReload()
-      }
     }
   }
 
@@ -693,48 +673,55 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard let cell = dequeueReusableCell(withReuseIdentifier: Self.cellReuseId, for: indexPath) as? SlotCell else {
       return UICollectionViewCell()
     }
+    bind(cell, row: indexPath.item)
+    return cell
+  }
+
+  func beginAdoption() { slots.beginAdoption() }
+
+  func finishAdoption() {
+    guard slots.isBaked else { return }
+    slots.finishAdoption { slotOwners[ObjectIdentifier($0)] != nil }
+    // Scrolling beyond the baked pool left empty cells. UIKit already considers
+    // them visible, so it won't ask the data source for them again.
+    for case let cell as SlotCell in visibleCells where cell.hostedSlotView == nil {
+      if let path = indexPath(for: cell) { bind(cell, row: path.item) }
+    }
+  }
+
+  private func bind(_ cell: SlotCell, row: Int) {
     let wasInCellForItem = isInCellForItem
     isInCellForItem = true
     defer { isInCellForItem = wasInCellForItem }
 
     cell.isDynamicHeight = metrics.dynamicHeight
-    let cid = ObjectIdentifier(cell)
-    var slotView = cellSlotView[cid]
+    if slots.isBaked, let previous = cell.hostedSlotView, cell.boundRow != row {
+      unbindCell(cell, slotView: previous)
+    }
+    var slotView = cell.hostedSlotView
     if slotView == nil {
-      if !freeSlotViews.isEmpty {
-        slotView = freeSlotViews.removeFirst()
-      } else {
-        // Reclaim a slot from an offscreen (non-visible) cell so fast scrolling never displays a blank cell.
+      slotView = slots.take(for: row)
+      if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        if let (reclaimSid, oldCell) = slotOwners.first(where: { !visibleIds.contains(ObjectIdentifier($0.value)) }) {
-          let reclaimed = oldCell.hostedSlotView
-          if let reclaimed {
-            unbindCell(oldCell, slotView: reclaimed)
-          }
-          cellSlotView.removeValue(forKey: ObjectIdentifier(oldCell))
-          oldCell.hostedSlotView = nil
-          slotOwners.removeValue(forKey: reclaimSid)
+        if let (sid, old) = slotOwners.first(where: { !visibleIds.contains(ObjectIdentifier($0.value)) }),
+           let reclaimed = old.hostedSlotView {
+          unbindCell(old, slotView: reclaimed)
+          old.hostedSlotView = nil
+          slotOwners.removeValue(forKey: sid)
           slotView = reclaimed
         }
       }
       if let slotView {
         let sid = ObjectIdentifier(slotView)
-        cellSlotView[cid] = slotView
+        if let old = slotOwners[sid] { unbindCell(old, slotView: slotView) }
         slotOwners[sid] = cell
         cell.hostedSlotView = slotView
-        slotView.removeFromSuperview()
-        if metrics.dynamicHeight {
-          slotView.autoresizingMask = []
-          slotView.frame.origin = .zero
-        } else {
-          slotView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-          slotView.frame = cell.contentView.bounds
-        }
+        slotView.autoresizingMask = metrics.dynamicHeight ? [] : [.flexibleWidth, .flexibleHeight]
         cell.contentView.addSubview(slotView)
       }
     }
 
-    if let slotView, let slotIdx = slotViewToIndex[ObjectIdentifier(slotView)] {
+    if let slotView, let slotIdx = slots.index(of: slotView) {
       if metrics.dynamicHeight {
         if slotView.frame.origin != .zero {
           slotView.frame.origin = .zero
@@ -742,17 +729,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       } else if slotView.frame != cell.contentView.bounds {
         slotView.frame = cell.contentView.bounds
       }
-      let row = indexPath.item
-      let origin = metrics.rowContentOriginPoint(at: row)
-      if cell.boundRow != row {
-        cell.boundRow = row
-        reportSlotLayout(slotView, row: row, origin: origin)
-        onBindSlot?(slotIdx, row)
-      } else {
-        reportSlotLayout(slotView, row: row, origin: origin)
-      }
+      let changed = cell.boundRow != row
+      cell.boundRow = row
+      reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
+      if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
     }
-    return cell
   }
 
   public func collectionView(

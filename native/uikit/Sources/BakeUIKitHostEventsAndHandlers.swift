@@ -27,6 +27,7 @@ extension BakeUIKitHost {
 
   func flushPendingCustomEvents() {
     isRuntimeReady = true
+    for list in trackedLists.allObjects { list.finishAdoption() }
     guard !pendingCustomEvents.isEmpty else { return }
     let queued = pendingCustomEvents
     pendingCustomEvents.removeAll()
