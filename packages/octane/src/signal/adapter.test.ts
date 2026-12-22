@@ -233,8 +233,8 @@ test('Octane signal adapter forwards viewBox, data-*, and aria-* attributes (sta
 
 test('Octane creates no node for a view the host did not register', () => {
   const g = globalThis as Record<string, unknown>;
-  g.__bnRegisteredViews = [1234];
-  onTestFinished(() => void delete g.__bnRegisteredViews);
+  g.__bn = { invokeModule: (_module: string, _method: string, [id]: [number]) => id === 1234 };
+  onTestFinished(() => void delete g.__bn);
   const bn = createMockHost();
   const adapter = createOctaneSignalAdapter(bn);
   adapter.element('bake-custom', { customTypeId: 1234 });

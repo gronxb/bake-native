@@ -104,7 +104,7 @@ The type checks catch signature mismatches. The button test catches a method tha
 
 ## Register a view in an existing host [#host-registration]
 
-Compile the scaffolded view into your host and register its name before loading the bundle. Starter apps generate registration on rebuild.
+Compile the scaffolded view into your host and register its name before your app first renders the view. For a view on the first screen, register it before the bundle loads: the snapshot creates that view before JavaScript runs. Starter apps generate registration on rebuild.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">

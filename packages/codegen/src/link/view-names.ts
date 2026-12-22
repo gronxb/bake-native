@@ -1,6 +1,7 @@
 // A custom view is found on its host by a number made from its name (`customViewTypeId`), so two
 // views of one app need different names and different numbers. Pure: callers pass the views.
 import { customViewTypeId } from '@bake-native/core';
+import { BUILTIN_VIEWS } from '@bake-native/core/host';
 
 export interface NamedSpec {
   /** Folder under native/. */
@@ -8,9 +9,6 @@ export interface NamedSpec {
   /** Name the spec declares. */
   module: string;
 }
-
-/** Views every host has. An app view of the same name replaces one. */
-const BUILTIN_VIEWS = ['CameraView', 'WebView'];
 
 const specFile = (spec: NamedSpec) => `native/${spec.name}/${spec.module}.native.ts`;
 

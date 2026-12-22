@@ -21,7 +21,7 @@ export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from '
 export { submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
-export { customViewBindings } from './views.js';
+export { BUILTIN_VIEWS, customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
