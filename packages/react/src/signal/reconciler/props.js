@@ -9,6 +9,7 @@ import {
   UNIT_UNSET,
   encodeExtraInlineCss,
   encodePropsStyles,
+  isDataOrAriaAttr,
   parseDim,
 } from '@bake-native/core/host';
 import {
@@ -109,11 +110,6 @@ export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
 }
 
 const SVG_STRUCTURAL_ATTR_SET = new Set(['viewBox', 'preserveAspectRatio', 'width', 'height']);
-
-function isDataOrAriaAttr(k) {
-  const c0 = k.charCodeAt(0);
-  return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
-}
 
 // Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
 function isInputSize(meta, k) {

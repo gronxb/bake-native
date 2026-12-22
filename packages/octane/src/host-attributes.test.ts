@@ -23,6 +23,12 @@ import {
 } from './host-attributes.js';
 import { createOctaneSignalAdapter } from './signal/adapter.js';
 
+test('primitive forwarding distinguishes data attributes from similarly spelled names', () => {
+  const attrs = { 'data-invalid': '', 'aria-label': 'name', 'dat-invalid': false };
+  assert.deepEqual(hostAttributes(attrs), { 'data-invalid': '', 'aria-label': 'name' });
+  assert.deepEqual(extraHostAttrs(attrs, NATIVE_CONTROL_EXPLICIT_ATTRS), { 'data-invalid': '' });
+});
+
 const here = dirname(fileURLToPath(import.meta.url));
 
 function parseReactDomAttr(markup: string, attrName: string): string | undefined {

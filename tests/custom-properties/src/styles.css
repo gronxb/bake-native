@@ -1,0 +1,5 @@
+.sample { padding: 20px; gap: 16px; }
+.bar { height: 20px; background-color: #2563eb; }
+.lower { width: var(--x, 100px); }
+.upper { width: var(--X, 40px); background-color: #0d9488; }
+.advance { width: 200px; padding: 12px; background-color: #dbeafe; }

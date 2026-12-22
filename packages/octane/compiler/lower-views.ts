@@ -30,6 +30,7 @@ import {
   pressableStyleDisplayWarnings,
   UI_COMPONENTS,
 } from 'bake-native/compiler';
+import { isDataOrAriaAttr } from '@bake-native/core/host';
 import { fileURLToPath } from 'node:url';
 import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
@@ -122,7 +123,7 @@ const STANDARD_ATTRIBUTES = new Set([
 
 function hostAttribute(name: string): string | undefined {
   if (Object.hasOwn(ATTRIBUTES, name)) return ATTRIBUTES[name];
-  if (STANDARD_ATTRIBUTES.has(name) || name.startsWith('data-') || name.startsWith('aria-')) return name;
+  if (STANDARD_ATTRIBUTES.has(name) || isDataOrAriaAttr(name)) return name;
 }
 
 const RN_STYLE_KEYS = new Set([

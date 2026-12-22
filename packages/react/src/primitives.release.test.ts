@@ -93,7 +93,7 @@ test('a prop a view does not have is left out', () => {
         alt: 'Cover',
       },
     ],
-    ['bake-container', { role: 'button', accessibilityRole: 'button' }],
+    ['bake-container', { role: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click', 'click']);
   assert.equal(ref.current, null, 'Image does not take a ref');
@@ -542,3 +542,7 @@ test('one inline value over a StyleSheet style reaches the host, and goes again'
   assert.deepEqual(styles(), { width: 100, opacity: 0.5 });
   assert.ok(host._stats.commits > 0);
 });
+const { TextInput } = await import('./components.js');
+
+const { primitiveContract } = await import('../test/primitive-contract.ts');
+primitiveContract({ nativeRoot, created, TextInput, Pressable, View, checked: false });

@@ -1,4 +1,5 @@
 // Translate renderer props and style updates into native operations for one Signal session.
+import { isDataOrAriaAttr } from '../host-attributes.js';
 import { parseKeyboardBinding } from '../keyboard-frame.js';
 import { getStyleOverlay } from '../direct-style.js';
 import {
@@ -136,11 +137,6 @@ export const SPECIAL_PROP_KINDS = new Set([
   TAG_ID.Svg,
 ]);
 const STYLE_ONLY_PROPS = { style: null };
-
-function isDataOrAriaAttr(k) {
-  const c0 = k.charCodeAt(0);
-  return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
-}
 
 function writeSingleAttr(bn, h, rec, prevAttrs, attrName, rawVal) {
   const s =
@@ -686,7 +682,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           }
           continue;
         }
-        const dataOrAria = (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+        const dataOrAria = isDataOrAriaAttr(k);
         if (!dataOrAria) {
           if (v === false) continue;
           if (

@@ -7,6 +7,7 @@ import {
   addDeclarations,
   addLonghands,
   createStyleEngine,
+  customPropertyText,
   passesThrough,
   validateStyleProperty,
   encoderOrder,
@@ -57,47 +58,36 @@ export function keepMark(copy, source) {
   return copy;
 }
 
-const RN_TRANSFORM_KEYS = new Set([
-  'padding',
-  'paddingHorizontal',
-  'paddingVertical',
-  'margin',
-  'marginHorizontal',
-  'marginVertical',
-  'flex',
-  'fontSize',
-  'lineHeight',
-  'fontFamily',
-  'textAlign',
-  'textDecorationLine',
-  'shadowColor',
-  'shadowOffset',
-  'shadowRadius',
-  'shadowOpacity',
-  'elevation',
-]);
-
+// Match the small set directly so a plain CSS object needs no allocation or Set lookup.
 function needsTransform(obj) {
   for (const k in obj) {
-    if (RN_TRANSFORM_KEYS.has(k)) {
-      const v = obj[k];
-      if (k === 'padding' || k === 'margin') {
-        if (typeof v === 'number') return true;
-        continue;
-      }
-      if (k === 'fontSize' || k === 'lineHeight') {
-        if (typeof v === 'number') return true;
-        continue;
-      }
-      if (k === 'fontFamily') {
-        if (v === 'System') return true;
-        continue;
-      }
-      if (k === 'textAlign') {
-        if (v === 'auto') return true;
-        continue;
-      }
-      return true;
+    switch (k) {
+      case 'padding':
+      case 'margin':
+      case 'fontSize':
+      case 'lineHeight':
+        if (typeof obj[k] === 'number') return true;
+        break;
+      case 'fontFamily':
+        if (obj[k] === 'System') return true;
+        break;
+      case 'textAlign':
+        if (obj[k] === 'auto') return true;
+        break;
+      case 'paddingHorizontal':
+      case 'paddingVertical':
+      case 'marginHorizontal':
+      case 'marginVertical':
+      case 'flex':
+      case 'textDecorationLine':
+      case 'shadowColor':
+      case 'shadowOffset':
+      case 'shadowRadius':
+      case 'shadowOpacity':
+      case 'elevation':
+        return true;
+      default:
+        if (k.startsWith('--')) return true;
     }
   }
   return false;
@@ -133,6 +123,11 @@ export function looseStyle(style, defaults) {
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
+    if (k.startsWith('--')) {
+      const text = customPropertyText(k, v, checked);
+      if (text !== undefined) result[k] = text;
+      continue;
+    }
     if (v === undefined || v === null) continue;
     if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
       addLonghands(result, k, v);

@@ -1,3 +1,5 @@
+import { isDataOrAriaAttr } from '@bake-native/core/host';
+
 export const hostEvents = [
   'onPointerDown',
   'onPointerMove',
@@ -44,7 +46,7 @@ export function applyA11yProps(host, props, standard = false) {
   for (const key in props) {
     if (!Object.hasOwn(props, key)) continue;
     if (standard && eventNames.has(key) && typeof props[key] === 'function') host[key] = props[key];
-    if (!key.startsWith('aria-') && !key.startsWith('data-')) continue;
+    if (!isDataOrAriaAttr(key)) continue;
     const v = props[key];
     if (v != null) host[key] = String(v);
   }

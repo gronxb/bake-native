@@ -1,3 +1,4 @@
+import { isDataOrAriaAttr } from '@bake-native/core/host';
 import { mapAriaFlag, mapRole, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
@@ -131,7 +132,7 @@ export function hostAttributes(props, explicit) {
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     const c0 = key.charCodeAt(0);
-    if ((c0 === 97 && key.startsWith('aria-')) || (c0 === 100 && key.startsWith('data-'))) {
+    if (isDataOrAriaAttr(key)) {
       if (key === 'data-bake-attrs') continue;
       const val = props[key];
       if (val != null) {
@@ -163,8 +164,7 @@ export function extraHostAttrs(source, explicit) {
   for (const key in source) {
     if (!Object.hasOwn(source, key)) continue;
     if (key === 'data-bake-attrs' || explicit.has(key)) continue;
-    const c0 = key.charCodeAt(0);
-    if (!((c0 === 100 && key.startsWith('data-')) || (c0 === 97 && key.startsWith('aria-')))) continue;
+    if (!isDataOrAriaAttr(key)) continue;
     const val = source[key];
     if (val == null) continue;
     if (extra === undefined) extra = {};

@@ -1,7 +1,7 @@
 export { SWIFT_UI_COMPONENTS, SWIFT_UI_MODIFIERS } from './ui/swift-ui/scope.js';
 export { validateStyleProperty } from './style.js';
 import { hostEvents } from './host-attributes.js';
-import { imageFit, imageSource } from '@bake-native/core/host';
+import { imageFit, imageSource, isDataOrAriaAttr } from '@bake-native/core/host';
 
 const ariaCommon = [
   'role',
@@ -238,7 +238,7 @@ const strings = new Set([
 
 export function validatePrimitiveProp(name, key, value) {
   const keys = supported[name];
-  if (!keys?.has(key) && !(keys?.has('id') && (key.startsWith('aria-') || key.startsWith('data-')))) {
+  if (!keys || (!keys.has(key) && !isDataOrAriaAttr(key, keys.has('id')))) {
     const guide =
       key === 'onLayout'
         ? 'Wrap the text in a View and put onLayout on that View.'

@@ -164,6 +164,8 @@ export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function valueChecked(tag: string, name: string): boolean;
+export declare function isDataOrAriaAttr(name: string, allowAria?: boolean): boolean;
+export declare function customPropertyText(name: string, value: unknown, checked: boolean): string | undefined;
 export declare function validateInlineCssVarValue(
   name: string,
   value: unknown,

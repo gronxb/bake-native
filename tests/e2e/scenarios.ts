@@ -90,6 +90,8 @@ export const SCENARIOS = {
   'visual-viewport': scenario('react/visual-viewport', english),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
+  'custom-properties': scenario('octane/custom-properties'),
+  'custom-properties-react': scenario('react/custom-properties'),
   scroll: scenario('octane/scroll'),
   'scroll-react': scenario('react/scroll'),
   sticky: scenario('octane/sticky'),

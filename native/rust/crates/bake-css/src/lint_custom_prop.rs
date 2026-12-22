@@ -312,7 +312,7 @@ pub(crate) fn check(name: &str, value: &str, is_referenced: bool) -> Option<(&'s
     if let Some(decoded) = decode_invalid_marker(trimmed) {
         return Some(("css-value", format!("`{name}: {decoded}`")));
     }
-    if !has_balanced_delimiters(trimmed) {
+    if !has_balanced_delimiters(trimmed) || invalid_custom_tokens(&mut cssparser::Parser::new(trimmed), true) {
         return Some(("css-value", format!("`{name}: {trimmed}`")));
     }
     if let Some(diag) = check_functions(name, trimmed, trimmed, is_referenced) {
@@ -418,6 +418,30 @@ fn find_matching_paren(b: &[u8], open: usize) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+// Declaration priority has already been removed by the caller. A remaining
+// top-level bang is invalid, as is a bad URL token at any nesting depth.
+fn invalid_custom_tokens(parser: &mut cssparser::Parser<'_>, top: bool) -> bool {
+    use cssparser::Token;
+    while let Ok(token) = parser.next_including_whitespace_and_comments() {
+        match token {
+            Token::Delim('!') if top => return true,
+            Token::BadUrl(_) => return true,
+            Token::ParenthesisBlock | Token::SquareBracketBlock | Token::Function(_) => {
+                let mut bad = false;
+                let _ = parser.parse_nested_block::<_, (), ()>(|nested| {
+                    bad = invalid_custom_tokens(nested, false);
+                    Ok(())
+                });
+                if bad {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn has_balanced_delimiters(value: &str) -> bool {
@@ -626,6 +650,23 @@ fn first_top_level_comma(s: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inline_custom_property_tokens_match_js() {
+        let cases: Vec<(String, Option<String>, bool)> = serde_json::from_str(include_str!(
+            "../../../../../packages/core/test/custom-property-values.json"
+        ))
+        .unwrap();
+        for (value, _, accepted) in cases {
+            assert_eq!(check("--x", &value, false).is_none(), accepted, "{value}");
+        }
+    }
+
+    #[test]
+    fn important_is_declaration_priority_not_part_of_the_value() {
+        assert!(crate::lint(".a { --x: red !important; }").is_empty());
+        assert!(crate::lint_inline_declarations("--x: red !important;", None, &Vars::new()).is_none());
+    }
 
     #[test]
     fn decodes_compiler_invalid_marker() {
