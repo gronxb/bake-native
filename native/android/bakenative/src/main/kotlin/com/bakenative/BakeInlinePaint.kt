@@ -1,31 +1,46 @@
 package com.bakenative
 
 import android.graphics.Canvas
-import android.graphics.DashPathEffect
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
 import android.os.Build
 import android.text.TextPaint
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
 internal fun unpackLayoutUnit(units: Int): Float = (units and 0xFFFF).toFloat() / 64f
 
-/** Decoded `INLINE_BOX` (tag 11) command in paragraph-view logical coordinates (dp). */
+/** Multiply an ARGB color's alpha channel by `opacity` in `[0, 1]`. */
+internal fun scaleInlineAlpha(argb: Int, opacity: Float): Int {
+    if (opacity >= 0.999f) return argb
+    val a = (((argb ushr 24) and 0xFF) * opacity).roundToInt().coerceIn(0, 255)
+    return (a shl 24) or (argb and 0x00FF_FFFF)
+}
+
+/** Pure text slice extraction for a fragment (appending `…` when clamped with ellipsis). */
+internal fun sliceInlineFragmentText(text: String, utf16Start: Int, utf16End: Int, appendEllipsis: Boolean): String {
+    if (utf16Start < 0 || utf16End < utf16Start || utf16End > text.length) return ""
+    val slice = text.substring(utf16Start, utf16End)
+    return if (appendEllipsis) "$slice…" else slice
+}
+
+/** Decoded `INLINE_BOX` (tag 11) + optional `INLINE_BOX_BORDER` (tag 13) in logical dp. */
 internal data class BakeInlineBoxPaint(
     val x: Float,
     val y: Float,
     val w: Float,
     val h: Float,
     val bgArgb: Int,
-    val borderArgb: Int,
+    val borderColorTop: Int,
+    val borderColorRight: Int,
+    val borderColorBottom: Int,
+    val borderColorLeft: Int,
     val borderTop: Float,
     val borderRight: Float,
     val borderBottom: Float,
     val borderLeft: Float,
-    val borderStyle: Int,
+    val borderStyleTop: Int,
+    val borderStyleRight: Int,
+    val borderStyleBottom: Int,
+    val borderStyleLeft: Int,
     val radiusTl: Float,
     val radiusTr: Float,
     val radiusBr: Float,
@@ -43,6 +58,7 @@ internal data class BakeInlineTextFragment(
     val h: Float,
     val runIndex: Int,
     val rtl: Boolean,
+    val appendEllipsis: Boolean,
     val baseline: Float,
     val ascent: Float,
     val descent: Float,
@@ -64,12 +80,37 @@ internal data class BakeInlineRun(
     val lineHeightDp: Float,
 )
 
-internal class BakeInlineDrawState {
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    val path = Path()
-    val rect = RectF()
-    val radii = FloatArray(8)
+/** Pre-configured shared `BakeBoxVisual` cached outside `onDraw` for zero-alloc draws. */
+internal class PreparedInlineBox(
+    val visual: BakeBoxVisual,
+    val xPx: Float,
+    val yPx: Float,
+    val wPx: Float,
+    val hPx: Float,
+)
+
+/** Pre-sliced, pre-resolved text fragment cached outside `onDraw` for zero-alloc draws. */
+internal class PreparedInlineFragment(
+    val text: String,
+    val paint: TextPaint,
+    val fontRuns: List<BakeFontRun>?,
+    val xPx: Float,
+    val baselinePx: Float,
+    val widthPx: Float,
+    val rtl: Boolean,
+    val argb: Int,
+    val hasUnderline: Boolean,
+    val underlineTopPx: Float,
+    val underlineBottomPx: Float,
+    val hasStrike: Boolean,
+    val strikeTopPx: Float,
+    val strikeBottomPx: Float,
+)
+
+internal fun BakeText.invalidateInlineCache() {
+    if (hasInlinePaint) {
+        inlineCacheDirty = true
+    }
 }
 
 internal fun BakeText.applyInlinePaint(
@@ -83,6 +124,11 @@ internal fun BakeText.applyInlinePaint(
     inlineFragments = nextFragments
     if (!hasInlinePaint) {
         inlineRuns = emptyList()
+        preparedInlineBoxes = emptyList()
+        preparedInlineFragments = emptyList()
+        inlineCacheDirty = false
+    } else {
+        inlineCacheDirty = true
     }
     invalidate()
 }
@@ -90,172 +136,214 @@ internal fun BakeText.applyInlinePaint(
 internal fun BakeText.applyInlineRuns(runs: List<BakeInlineRun>) {
     if (inlineRuns == runs) return
     inlineRuns = runs
+    if (hasInlinePaint) {
+        inlineCacheDirty = true
+    }
     invalidate()
 }
 
-internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
-    if (inlineBoxes.isEmpty()) return
-    val state = inlineDrawState ?: BakeInlineDrawState().also { inlineDrawState = it }
+internal fun BakeText.ensureInlineCache() {
+    val gen = BakeTextLines.fontGeneration
+    if (!inlineCacheDirty && inlineCacheFontGen == gen) return
+    inlineCacheDirty = false
+    inlineCacheFontGen = gen
+    inlinePrepareCount++
+
     val d = density
-    for (box in inlineBoxes) {
-        if (box.w <= 0f || box.h <= 0f || box.opacity <= 0.001f) continue
-        val left = box.x * d
-        val top = box.y * d
-        val right = (box.x + box.w) * d
-        val bottom = (box.y + box.h) * d
-        val bt = box.borderTop * d
-        val br = box.borderRight * d
-        val bb = box.borderBottom * d
-        val bl = box.borderLeft * d
-        val hasBg = (box.bgArgb ushr 24) != 0
-        val hasBorder = box.borderStyle != 3 && (box.borderArgb ushr 24) != 0 &&
-            (bt > 0f || br > 0f || bb > 0f || bl > 0f)
-        if (!hasBg && !hasBorder) continue
-
-        val op = box.opacity.coerceIn(0f, 1f)
-        val tl = box.radiusTl * d
-        val tr = box.radiusTr * d
-        val bbr = box.radiusBr * d
-        val bbl = box.radiusBl * d
-
-        if (hasBg) {
-            val fl: Float
-            val ft: Float
-            val fr: Float
-            val fb: Float
-            if (box.backgroundClip == 1 && hasBorder) {
-                fl = left + bl
-                ft = top + bt
-                fr = right - br
-                fb = bottom - bb
-                state.radii[0] = (tl - max(bt, bl)).coerceAtLeast(0f)
-                state.radii[1] = state.radii[0]
-                state.radii[2] = (tr - max(bt, br)).coerceAtLeast(0f)
-                state.radii[3] = state.radii[2]
-                state.radii[4] = (bbr - max(bb, br)).coerceAtLeast(0f)
-                state.radii[5] = state.radii[4]
-                state.radii[6] = (bbl - max(bb, bl)).coerceAtLeast(0f)
-                state.radii[7] = state.radii[6]
-            } else {
-                fl = left
-                ft = top
-                fr = right
-                fb = bottom
-                state.radii[0] = tl; state.radii[1] = tl
-                state.radii[2] = tr; state.radii[3] = tr
-                state.radii[4] = bbr; state.radii[5] = bbr
-                state.radii[6] = bbl; state.radii[7] = bbl
-            }
-            if (fr > fl && fb > ft) {
-                state.fillPaint.color = scaleArgbAlpha(box.bgArgb, op)
-                state.rect.set(fl, ft, fr, fb)
-                state.path.reset()
-                state.path.addRoundRect(state.rect, state.radii, Path.Direction.CW)
-                canvas.drawPath(state.path, state.fillPaint)
+    if (inlineBoxes.isEmpty()) {
+        preparedInlineBoxes = emptyList()
+    } else {
+        val next = ArrayList<PreparedInlineBox>(inlineBoxes.size)
+        for (i in inlineBoxes.indices) {
+            val box = inlineBoxes[i]
+            if (box.w <= 0f || box.h <= 0f || box.opacity <= 0.001f) continue
+            val visual = BakeBoxVisual()
+            visual.applyInlineBox(box, d)
+            if (visual.hasDrawableContent) {
+                next.add(PreparedInlineBox(visual, box.x * d, box.y * d, box.w * d, box.h * d))
             }
         }
+        preparedInlineBoxes = next
+    }
 
-        if (hasBorder) {
-            val borderColor = scaleArgbAlpha(box.borderArgb, op)
-            val uniform = bt == br && bt == bb && bt == bl && bt > 0f
-            if (uniform) {
-                val half = bt * 0.5f
-                if (right - left > bt && bottom - top > bt) {
-                    val sp = state.strokePaint
-                    sp.color = borderColor
-                    sp.strokeWidth = bt
-                    sp.pathEffect = when (box.borderStyle) {
-                        1 -> DashPathEffect(floatArrayOf(bt * 3f, bt * 2f), 0f)
-                        2 -> DashPathEffect(floatArrayOf(bt, bt * 2f), 0f)
-                        else -> null
-                    }
-                    sp.strokeCap = if (box.borderStyle == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
-                    state.radii[0] = (tl - half).coerceAtLeast(0f); state.radii[1] = state.radii[0]
-                    state.radii[2] = (tr - half).coerceAtLeast(0f); state.radii[3] = state.radii[2]
-                    state.radii[4] = (bbr - half).coerceAtLeast(0f); state.radii[5] = state.radii[4]
-                    state.radii[6] = (bbl - half).coerceAtLeast(0f); state.radii[7] = state.radii[6]
-                    state.rect.set(left + half, top + half, right - half, bottom - half)
-                    state.path.reset()
-                    state.path.addRoundRect(state.rect, state.radii, Path.Direction.CW)
-                    canvas.drawPath(state.path, sp)
-                }
-            } else {
-                state.fillPaint.color = borderColor
-                if (bt > 0f) canvas.drawRect(left, top, right, top + bt, state.fillPaint)
-                if (bb > 0f) canvas.drawRect(left, bottom - bb, right, bottom, state.fillPaint)
-                if (bl > 0f) canvas.drawRect(left, top, left + bl, bottom, state.fillPaint)
-                if (br > 0f) canvas.drawRect(right - br, top, right, bottom, state.fillPaint)
-            }
+    // Defense in depth: if a single-run paragraph gains an inline box on identical text before
+    // `applyInlineRuns` arrives, synthesize the run from BakeText's retained text + style.
+    val activeRuns: List<BakeInlineRun> =
+        if (inlineRuns.isEmpty() && inlineFragments.isNotEmpty() && textValue.isNotEmpty()) {
+            listOf(
+                BakeInlineRun(
+                    text = textValue,
+                    fontFamily = "",
+                    argb = lastArgb,
+                    fontSizeDp = if (lastFontSizePx > 0f) lastFontSizePx / d else paint.textSize / d,
+                    weight = if (lastWeight > 0) lastWeight else 400,
+                    italic = lastItalic,
+                    textDecoration = lastTextDecoration.coerceAtLeast(0),
+                    letterSpacingDp = if (lastLetterSpacingPx.isFinite()) lastLetterSpacingPx / d else 0f,
+                    lineHeightDp = if (lineHeightPx > 0f) lineHeightPx / d else 0f,
+                ),
+            )
+        } else {
+            inlineRuns
         }
+
+    if (inlineFragments.isEmpty() || activeRuns.isEmpty()) {
+        preparedInlineFragments = emptyList()
+        return
+    }
+    val numericFeatures = fontFeatureSettingsForNumeric(fontVariantNumeric)
+    val explicitUnderline = underlineOffsetDp.takeIf { it.isFinite() }
+    val nextFrags = ArrayList<PreparedInlineFragment>(inlineFragments.size)
+    for (i in inlineFragments.indices) {
+        val frag = inlineFragments[i]
+        if (frag.runIndex !in activeRuns.indices) continue
+        val run = activeRuns[frag.runIndex]
+        val slice = sliceInlineFragmentText(run.text, frag.utf16Start, frag.utf16End, frag.appendEllipsis)
+        if (slice.isEmpty()) continue
+        val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
+        val resolved = BakeFontRegistry.resolve(families, run.weight, run.italic, fontSynthesis, slice)
+        val fp = TextPaint(paint)
+        fp.shader = null
+        fp.color = run.argb
+        fp.textSize = run.fontSizeDp * d
+        fp.letterSpacing = if (run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
+        fp.fontFeatureSettings = numericFeatures
+        fp.typeface = resolved?.primaryTypeface
+            ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, fontSynthesis)
+        val fontRuns = resolved?.runs?.takeIf { it.size > 1 }
+        val drawX = frag.x * d
+        val baselineY = frag.baseline * d
+        val fragW = if (frag.appendEllipsis) {
+            fp.getRunAdvance(slice, 0, slice.length, 0, slice.length, frag.rtl, slice.length)
+        } else {
+            frag.w * d
+        }
+        val deco = run.textDecoration and 3
+        val hasUl = (deco and 1) != 0 && fragW > 0.5f
+        val hasSt = (deco and 2) != 0 && fragW > 0.5f
+        var ulTop = 0f
+        var ulBot = 0f
+        if (hasUl) {
+            val ul = computeUnderlineRectPx(
+                baselinePx = baselineY,
+                fontSizePx = fp.textSize,
+                explicitOffsetCssPx = explicitUnderline,
+                density = d,
+            )
+            ulTop = ul.topPx
+            ulBot = ul.topPx + ul.heightPx
+        }
+        var stTop = 0f
+        var stBot = 0f
+        if (hasSt) {
+            val metrics = BakeTextLayoutMath.computeDecorationMetrics(
+                baselineY = baselineY,
+                textSizePx = fp.textSize,
+                underlinePosPx = if (Build.VERSION.SDK_INT >= 29) fp.underlinePosition else 0f,
+                underlineThickPx = if (Build.VERSION.SDK_INT >= 29) fp.underlineThickness else 0f,
+                strikePosPx = if (Build.VERSION.SDK_INT >= 29) fp.strikeThruPosition else 0f,
+                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) fp.strikeThruThickness else 0f,
+            )
+            stTop = metrics.strikeTop
+            stBot = metrics.strikeTop + metrics.strikeThickness
+        }
+        nextFrags.add(
+            PreparedInlineFragment(
+                text = slice,
+                paint = fp,
+                fontRuns = fontRuns,
+                xPx = drawX,
+                baselinePx = baselineY,
+                widthPx = fragW,
+                rtl = frag.rtl,
+                argb = run.argb,
+                hasUnderline = hasUl,
+                underlineTopPx = ulTop,
+                underlineBottomPx = ulBot,
+                hasStrike = hasSt,
+                strikeTopPx = stTop,
+                strikeBottomPx = stBot,
+            ),
+        )
+    }
+    preparedInlineFragments = nextFrags
+}
+
+internal fun BakeText.drawInlineBoxes(canvas: Canvas) {
+    ensureInlineCache()
+    val boxes = preparedInlineBoxes
+    for (i in boxes.indices) {
+        val bx = boxes[i]
+        val save = canvas.save()
+        canvas.translate(bx.xPx, bx.yPx)
+        bx.visual.drawBackground(canvas, bx.wPx, bx.hPx)
+        bx.visual.drawBorder(canvas, bx.wPx, bx.hPx)
+        canvas.restoreToCount(save)
     }
 }
 
 internal fun BakeText.drawInlineFragments(canvas: Canvas): Boolean {
-    if (inlineFragments.isEmpty() || inlineRuns.isEmpty()) return false
-    val d = density
-    val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
-    for (frag in inlineFragments) {
-        if (frag.runIndex !in inlineRuns.indices) continue
-        val run = inlineRuns[frag.runIndex]
-        val s = frag.utf16Start
-        val e = frag.utf16End
-        if (s < 0 || e <= s || e > run.text.length) continue
-        val slice = run.text.substring(s, e)
-        rp.set(paint)
-        rp.shader = null
-        rp.color = run.argb
-        rp.textSize = run.fontSizeDp * d
-        rp.letterSpacing = if (run.fontSizeDp > 0f) run.letterSpacingDp / run.fontSizeDp else 0f
-        val families = if (run.fontFamily.isNotEmpty()) parseCssFamilyList(run.fontFamily) else fontFamilies
-        rp.typeface = BakeFontRegistry.resolve(
-            families,
-            run.weight,
-            run.italic,
-            fontSynthesis,
-            slice,
-        )?.primaryTypeface ?: BakeTypefaceCache.getForText(slice, run.weight, run.italic, fontSynthesis)
-
-        val drawX = frag.x * d
-        val baselineY = frag.baseline * d
-        canvas.drawTextRun(slice, 0, slice.length, 0, slice.length, drawX, baselineY, frag.rtl, rp)
-
-        val deco = run.textDecoration and 3
-        val fragW = frag.w * d
-        if (deco != 0 && fragW > 0.5f) {
-            decorationPaint.color = run.argb
-            if ((deco and 1) != 0) {
-                val ul = computeUnderlineRectPx(
-                    baselinePx = baselineY,
-                    fontSizePx = rp.textSize,
-                    explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
-                    density = d,
-                )
-                canvas.drawRect(drawX, ul.topPx, drawX + fragW, ul.topPx + ul.heightPx, decorationPaint)
+    ensureInlineCache()
+    val frags = preparedInlineFragments
+    if (frags.isEmpty()) return false
+    val hasShadows = textShadows.isNotEmpty()
+    val sp = if (hasShadows) shadowPaint ?: TextPaint(paint).also { shadowPaint = it } else null
+    var rp: TextPaint? = null
+    for (i in frags.indices) {
+        val frag = frags[i]
+        val fp = frag.paint
+        val runs = frag.fontRuns
+        if (runs == null) {
+            if (hasShadows && sp != null) {
+                drawBakeTextShadows(canvas, textShadows, fp, sp) { c, p, ox, oy ->
+                    c.drawTextRun(
+                        frag.text, 0, frag.text.length, 0, frag.text.length,
+                        frag.xPx + ox, frag.baselinePx + oy, frag.rtl, p,
+                    )
+                }
             }
-            if ((deco and 2) != 0) {
-                val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-                    baselineY = baselineY,
-                    textSizePx = rp.textSize,
-                    underlinePosPx = if (Build.VERSION.SDK_INT >= 29) rp.underlinePosition else 0f,
-                    underlineThickPx = if (Build.VERSION.SDK_INT >= 29) rp.underlineThickness else 0f,
-                    strikePosPx = if (Build.VERSION.SDK_INT >= 29) rp.strikeThruPosition else 0f,
-                    strikeThickPx = if (Build.VERSION.SDK_INT >= 29) rp.strikeThruThickness else 0f,
-                )
-                canvas.drawRect(
-                    drawX,
-                    metrics.strikeTop,
-                    drawX + fragW,
-                    metrics.strikeTop + metrics.strikeThickness,
-                    decorationPaint,
-                )
+            canvas.drawTextRun(
+                frag.text, 0, frag.text.length, 0, frag.text.length,
+                frag.xPx, frag.baselinePx, frag.rtl, fp,
+            )
+        } else {
+            val runP = rp ?: runPaint ?: TextPaint(fp).also { runPaint = it }.also { rp = it }
+            if (hasShadows && sp != null) {
+                drawBakeTextShadows(canvas, textShadows, fp, sp) { c, p, ox, oy ->
+                    drawPreparedFontRuns(c, frag, runs, p, runP, ox, oy)
+                }
             }
+            drawPreparedFontRuns(canvas, frag, runs, fp, runP, 0f, 0f)
+        }
+        if (frag.hasUnderline) {
+            decorationPaint.color = frag.argb
+            canvas.drawRect(frag.xPx, frag.underlineTopPx, frag.xPx + frag.widthPx, frag.underlineBottomPx, decorationPaint)
+        }
+        if (frag.hasStrike) {
+            decorationPaint.color = frag.argb
+            canvas.drawRect(frag.xPx, frag.strikeTopPx, frag.xPx + frag.widthPx, frag.strikeBottomPx, decorationPaint)
         }
     }
     return true
 }
 
-private fun scaleArgbAlpha(argb: Int, opacity: Float): Int {
-    if (opacity >= 0.999f) return argb
-    val a = (((argb ushr 24) and 0xFF) * opacity).roundToInt().coerceIn(0, 255)
-    return (a shl 24) or (argb and 0x00FF_FFFF)
+private fun drawPreparedFontRuns(
+    canvas: Canvas,
+    frag: PreparedInlineFragment,
+    runs: List<BakeFontRun>,
+    basePaint: TextPaint,
+    scratchPaint: TextPaint,
+    ox: Float,
+    oy: Float,
+) {
+    scratchPaint.set(basePaint)
+    var curX = frag.xPx + ox
+    val baselineY = frag.baselinePx + oy
+    for (j in runs.indices) {
+        val r = runs[j]
+        if (r.end <= r.start) continue
+        scratchPaint.typeface = r.typeface
+        canvas.drawTextRun(frag.text, r.start, r.end, r.start, r.end, curX, baselineY, frag.rtl, scratchPaint)
+        curX += scratchPaint.getRunAdvance(frag.text, r.start, r.end, r.start, r.end, frag.rtl, r.end)
+    }
 }

@@ -1,16 +1,19 @@
 //! Paint shared `INLINE_BOX` commands (inline pills, highlights, tags, dots, code badges)
-//! inside a laid-out text paragraph.
+//! inside a laid-out text paragraph by delegating directly to GPUI's existing `paint_box_surface`.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
+use bake_core::paint_effects::replay::BorderPaint;
+use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
+use bake_core::tags::Tag;
+use gpui::{App, Bounds, Corners, Pixels, Window, point, px, size};
 
 use crate::images::SvgImageCache;
-use crate::scene::{InlineBoxRecord, PaintRecord};
+use crate::scene::{InlineBoxRecord, PaintContent, PaintRecord};
 
-use super::box_paint::{paint_per_side_borders, paint_with_opacity, resolve_box_color};
-use super::geometry::{argb_to_hsla, border_only_quad_bg, snapped_box};
+use super::box_paint::paint_box_surface;
+use super::geometry::snapped_box;
 
 pub(super) fn paint_inline_boxes(
     rec: &PaintRecord,
@@ -37,111 +40,79 @@ pub(super) fn paint_inline_boxes(
             size(px(bx.frame.w), px(bx.frame.h)),
         );
         let box_bounds = snapped_box(raw_bounds, scale);
-        let has_bg = (bx.bg_argb >> 24) > 0;
-        let has_border = bx.border_style != 3
-            && (bx.border_argb >> 24) > 0
-            && bx.border_widths.iter().any(|&w| w > 0.0);
-        if !has_bg && !has_border {
-            continue;
-        }
-        let has_radii = bx.radii.iter().any(|&r| r > 0.0);
-        // Use the Chromium-matched rounded box rasterizer when solid + rounded.
-        let painted_rounded = has_radii
-            && bx.border_style == 0
-            && !bx.border_is_ring
-            && !rec.opacity_group_has_ancestor_bg
-            && svg_cache
-                .borrow_mut()
-                .decorations
-                .get(
-                    crate::decorations::Decoration::Rounded {
-                        radii: bx.radii,
-                        widths: if has_border { bx.border_widths } else { [0.0; 4] },
-                        border: if has_border { bx.border_argb } else { 0 },
-                        background: bx.bg_argb,
-                        padding_clip: bx.background_clip == 1 && has_border,
-                        sub_x: 0,
-                        sub_y: 0,
-                    },
-                    box_bounds.size.width.into(),
-                    box_bounds.size.height.into(),
-                    scale,
-                )
-                .is_some_and(|image| {
-                    let mut ok = false;
-                    paint_with_opacity(eff_opacity, box_bounds, window, cx, |window, _cx| {
-                        ok = window
-                            .paint_image(box_bounds, Corners::all(px(0.0)), image, 0, false)
-                            .is_ok();
-                    });
-                    ok
-                });
-        if painted_rounded {
-            continue;
-        }
-
+        let corners_2d = bx.radii.map(|r| [r, r]);
+        let border = BorderPaint::resolve(
+            bx.border_widths,
+            bx.border_colors,
+            bx.border_styles,
+            bx.border_is_ring,
+            bx.background_clip == 1,
+            corners_2d,
+            None,
+        );
+        let inline_rec = PaintRecord {
+            node_ptr: 0,
+            tag: Tag::View,
+            bounds: Frame {
+                x: box_bounds.origin.x.into(),
+                y: box_bounds.origin.y.into(),
+                w: box_bounds.size.width.into(),
+                h: box_bounds.size.height.into(),
+            },
+            transform: Transform2D::IDENTITY,
+            clip_rect: rec.clip_rect,
+            content_clip: None,
+            bg_argb: bx.bg_argb,
+            bg_image: None,
+            gradient: GradientSpec::default(),
+            css_background: Default::default(),
+            css_effects: Default::default(),
+            text_color_argb: rec.text_color_argb,
+            radius: bx.radii,
+            radius_y: None,
+            border,
+            border_widths: bx.border_widths,
+            border_colors: bx.border_colors,
+            border_styles: bx.border_styles,
+            border_is_ring: bx.border_is_ring,
+            ring_width: 0.0,
+            ring_radii: [0.0; 4],
+            ring_color_argb: 0,
+            background_clip: bx.background_clip,
+            opacity: eff_opacity,
+            opacity_group: if (bx.opacity - 1.0).abs() < 1e-3 {
+                rec.opacity_group
+            } else {
+                None
+            },
+            opacity_group_has_ancestor_bg: (bx.opacity - 1.0).abs() < 1e-3
+                && rec.opacity_group_has_ancestor_bg,
+            shadow: ShadowSpec::default(),
+            shadow_spread: 0.0,
+            shadow_inset: false,
+            handlers: 0,
+            focus_visible: false,
+            dark_mode: rec.dark_mode,
+            subpixel_transform: false,
+            content: PaintContent::Box,
+        };
         let corners = Corners {
             top_left: px(bx.radii[0]),
             top_right: px(bx.radii[1]),
             bottom_right: px(bx.radii[2]),
             bottom_left: px(bx.radii[3]),
         };
-        let bstyle = match bx.border_style {
-            1 | 2 => BorderStyle::Dashed,
-            _ => BorderStyle::Solid,
-        };
-        let box_color = |argb: u32| {
-            if (bx.opacity - 1.0).abs() < 1e-3 {
-                resolve_box_color(rec, argb)
-            } else {
-                argb_to_hsla(argb, eff_opacity)
-            }
-        };
-        let bg = if has_bg {
-            box_color(bx.bg_argb)
-        } else {
-            gpui::transparent_black()
-        };
-        let bc = if has_border {
-            box_color(bx.border_argb)
-        } else {
-            gpui::transparent_black()
-        };
-        let borders = Edges {
-            top: px(bx.border_widths[0]),
-            right: px(bx.border_widths[1]),
-            bottom: px(bx.border_widths[2]),
-            left: px(bx.border_widths[3]),
-        };
-        if has_border && !has_radii && bx.border_widths.iter().any(|&w| w != bx.border_widths[0]) {
-            if has_bg {
-                window.paint_quad(quad(
-                    box_bounds,
-                    corners,
-                    bg,
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    bstyle,
-                ));
-            }
-            paint_per_side_borders(
-                box_bounds,
-                bx.border_widths,
-                [bx.border_argb; 4],
-                [bx.border_style; 4],
-                &box_color,
-                window,
-            );
-        } else {
-            let fill = if has_bg { bg } else { border_only_quad_bg(bc) };
-            window.paint_quad(quad(
-                box_bounds,
-                corners,
-                fill,
-                if has_border { borders } else { Edges::all(px(0.0)) },
-                if has_border { bc } else { gpui::transparent_black() },
-                bstyle,
-            ));
-        }
+        let _ = paint_box_surface(
+            &inline_rec,
+            false,
+            box_bounds.origin,
+            raw_bounds,
+            box_bounds,
+            bx.radii,
+            corners,
+            svg_cache,
+            window,
+            cx,
+        );
     }
 }

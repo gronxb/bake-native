@@ -49,7 +49,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var fontSynthesis: Int = FONT_SYNTHESIS_ALL
     internal var textShadows: List<BakeTextShadow> = emptyList()
     private var textShadowSpec: String = ""
-    private var fontVariantNumeric: Int = 0
+    internal var fontVariantNumeric: Int = 0
     internal var underlineOffsetDp: Float = Float.NaN
     private var resolvedFamilyName: String? = null
     internal var resolvedRuns: List<BakeFontRun>? = null
@@ -80,9 +80,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var insetBottomPx: Float = 0f
     internal var insetLeftPx: Float = 0f
     internal var lastArgb: Int = 0
-    private var lastFontSizePx: Float = -1f
-    private var lastWeight: Int = -1
-    private var lastItalic: Boolean = false
+    internal var lastFontSizePx: Float = -1f
+    internal var lastWeight: Int = -1
+    internal var lastItalic: Boolean = false
     internal var lastTextDecoration: Int = -1
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
@@ -106,7 +106,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var inlineBoxes: List<BakeInlineBoxPaint> = emptyList()
     internal var inlineFragments: List<BakeInlineTextFragment> = emptyList()
     internal var inlineRuns: List<BakeInlineRun> = emptyList()
-    internal var inlineDrawState: BakeInlineDrawState? = null
+    internal var preparedInlineBoxes: List<PreparedInlineBox> = emptyList()
+    internal var preparedInlineFragments: List<PreparedInlineFragment> = emptyList()
+    internal var inlineCacheDirty: Boolean = false
+    internal var inlineCacheFontGen: Int = -1
+    internal var inlinePrepareCount: Int = 0
     internal val hasInlinePaint: Boolean
         get() = inlineBoxes.isNotEmpty() || inlineFragments.isNotEmpty()
 
@@ -208,6 +212,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
+        invalidateInlineCache()
         invalidate()
         if (shadowChanged || offsetChanged) (parent as? View)?.invalidate()
     }

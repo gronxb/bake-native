@@ -290,8 +290,18 @@ impl<H: NativeHostConfig> Doc<H> {
         let mut paragraph_updated = false;
         if (*node).paragraph.is_some() {
             if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
-                self.place_paragraph(node, my_frame, stats);
+                if self.place_paragraph(node, my_frame, stats) {
+                    dirty |= DIRTY_TEXT;
+                }
                 paragraph_updated = true;
+            } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+                let (paint_changed, runs_changed) = self.refresh_paragraph_visuals(node, my_frame);
+                if paint_changed {
+                    paragraph_updated = true;
+                }
+                if runs_changed {
+                    dirty |= DIRTY_TEXT;
+                }
             }
         } else {
             self.update_balanced_text(node, vk, my_frame, &mut dirty);

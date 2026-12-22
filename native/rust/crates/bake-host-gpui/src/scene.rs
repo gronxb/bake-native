@@ -94,9 +94,9 @@ pub struct StyledFragment {
 pub struct InlineBoxRecord {
     pub frame: Frame,
     pub bg_argb: u32,
-    pub border_argb: u32,
+    pub border_colors: [u32; 4],
     pub border_widths: [f32; 4],
-    pub border_style: u8,
+    pub border_styles: [u8; 4],
     pub radii: [f32; 4],
     pub opacity: f32,
     pub background_clip: u8,

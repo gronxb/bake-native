@@ -125,47 +125,82 @@ unsafe fn build_text_content(
                 h: bx.xywh[3] * scale.y,
             },
             bg_argb: bx.bg_argb,
-            border_argb: bx.border_argb,
+            border_colors: bx.border_colors,
             border_widths: scale.sides(bx.border_widths),
-            border_style: bx.border_style,
+            border_styles: bx.border_styles,
             radii: bx.radii.map(|r| r * scale.font),
             opacity: bx.opacity,
             background_clip: bx.background_clip,
             border_is_ring: bx.border_is_ring,
         })
         .collect();
-    let fragments = paint
-        .inline_texts
-        .iter()
-        .filter_map(|cmd| {
-            let src = runs.runs.get(cmd.run)?;
-            let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
-            let mut part = src.clone();
-            part.text.clear();
-            part.text.push_str(slice);
-            part.font_size *= scale.font;
-            part.letter_spacing *= scale.x;
-            let parsed = parse_family_csv(&part.font_family);
-            let families = if parsed.is_empty() {
-                font_family.clone()
-            } else {
-                std::sync::Arc::new(parsed)
-            };
-            let frame = bake_core::style::Frame {
-                x: cmd.xywh[0] * scale.x,
-                y: cmd.xywh[1] * scale.y,
-                w: cmd.xywh[2] * scale.x,
-                h: cmd.xywh[3] * scale.y,
-            };
-            Some(super::StyledFragment {
-                frame,
-                baseline: cmd.baseline * scale.y,
-                rtl: cmd.rtl,
-                run: part,
-                families,
+    let resolve_families = |csv: &str| {
+        let parsed = parse_family_csv(csv);
+        if parsed.is_empty() {
+            font_family.clone()
+        } else {
+            std::sync::Arc::new(parsed)
+        }
+    };
+    let fragments: Vec<super::StyledFragment> = if !paint.inline_texts.is_empty() {
+        paint
+            .inline_texts
+            .iter()
+            .filter_map(|cmd| {
+                let src = runs.runs.get(cmd.run)?;
+                let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
+                let mut part = src.clone();
+                part.text.clear();
+                part.text.push_str(slice);
+                if cmd.append_ellipsis {
+                    part.text.push('…');
+                }
+                part.font_size *= scale.font;
+                part.letter_spacing *= scale.x;
+                let families = resolve_families(&part.font_family);
+                let frame = bake_core::style::Frame {
+                    x: cmd.xywh[0] * scale.x,
+                    y: cmd.xywh[1] * scale.y,
+                    w: cmd.xywh[2] * scale.x,
+                    h: cmd.xywh[3] * scale.y,
+                };
+                Some(super::StyledFragment {
+                    frame,
+                    baseline: cmd.baseline * scale.y,
+                    rtl: cmd.rtl,
+                    run: part,
+                    families,
+                })
             })
-        })
-        .collect();
+            .collect()
+    } else {
+        n.text_fragments()
+            .iter()
+            .filter_map(|fragment| {
+                let mut part = runs.runs.get(fragment.run)?.clone();
+                part.text.clone_from(&fragment.text);
+                if fragment.append_ellipsis {
+                    part.text.push('…');
+                }
+                part.font_size *= scale.font;
+                part.letter_spacing *= scale.x;
+                let families = resolve_families(&part.font_family);
+                let frame = bake_core::style::Frame {
+                    x: (fragment.frame.x + runs.insets[3]) * scale.x,
+                    y: (fragment.frame.y + runs.insets[0]) * scale.y,
+                    w: fragment.frame.w * scale.x,
+                    h: fragment.frame.h * scale.y,
+                };
+                Some(super::StyledFragment {
+                    frame,
+                    baseline: (fragment.baseline + runs.insets[0]) * scale.y,
+                    rtl: fragment.rtl,
+                    run: part,
+                    families,
+                })
+            })
+            .collect()
+    };
     PaintContent::Text {
         text: runs.runs.iter().map(|r| r.text.as_str()).collect(),
         fragments,
@@ -436,17 +471,90 @@ mod tests {
             doc.commit(320., 480.);
             let view = doc.host.retained(&*p).unwrap();
             let paint = view.paint_list().unwrap().box_paint().unwrap();
-            let PaintContent::Text { fragments, inline_boxes, .. } =
-                build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
+            let PaintContent::Text {
+                fragments,
+                inline_boxes,
+                font_variant_numeric,
+                underline_offset,
+                ..
+            } = build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0)
+            else {
+                panic!("expected Text")
+            };
             assert_eq!(inline_boxes.len(), 1);
             assert_eq!(inline_boxes[0].bg_argb, 0xffee_f0f4);
-            assert_eq!(inline_boxes[0].border_argb, 0xff8a_8a8e);
+            assert_eq!(inline_boxes[0].border_colors, [0xff8a_8a8e; 4]);
             assert_eq!(inline_boxes[0].border_widths, [1.0; 4]);
             assert_eq!(inline_boxes[0].radii, [6.0; 4]);
             assert_eq!(fragments.len(), 2);
             for frag in &fragments {
                 assert_eq!(frag.families.as_slice(), &["Bake Parity Sans", "Bake Parity Hebrew"]);
             }
+            let _ = (font_variant_numeric, underline_offset);
+        }
+    }
+
+    #[test]
+    fn inline_paragraph_preserves_text_shadow_underline_offset_tabular_nums_and_per_side_borders() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet(
+                "test",
+                r#"
+                .p {
+                    width: 240px;
+                    font-size: 16px;
+                    line-height: 24px;
+                    font-variant-numeric: tabular-nums;
+                    text-underline-offset: 3px;
+                    text-shadow: 1px 2px 3px #112233;
+                }
+                .pill {
+                    padding: 1px 4px;
+                    border: 1px dashed #ff0000;
+                    border-right-color: #00ff00;
+                    text-decoration: underline;
+                    letter-spacing: 0.5px;
+                }
+                "#,
+            );
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            let pill = doc.create_node(Tag::Text);
+            doc.set_attr(pill, "class", Some("pill"));
+            doc.set_text(pill, "1234 😀");
+            doc.insert_node(p, pill, std::ptr::null_mut());
+
+            doc.commit(320., 480.);
+            let view = doc.host.retained(&*p).unwrap();
+            let paint = view.paint_list().unwrap().box_paint().unwrap();
+            let content = build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0);
+            let fx = paint_effects(&*p, &content);
+            assert_eq!(fx.text_shadow.len(), 1);
+            let PaintContent::Text {
+                fragments,
+                inline_boxes,
+                font_variant_numeric,
+                underline_offset,
+                ..
+            } = content
+            else {
+                panic!("expected Text")
+            };
+            assert_ne!(font_variant_numeric, 0);
+            assert_eq!(underline_offset, Some(3.0));
+            assert_eq!(inline_boxes.len(), 1);
+            assert_eq!(inline_boxes[0].border_colors[0], 0xffff_0000);
+            assert_eq!(inline_boxes[0].border_colors[1], 0xff00_ff00);
+            assert_eq!(inline_boxes[0].border_styles, [1; 4]);
+            assert_eq!(fragments.len(), 1);
+            assert_eq!(fragments[0].run.text, "1234 😀");
+            assert_eq!(fragments[0].run.text_decoration & 1, 1);
+            assert!((fragments[0].run.letter_spacing - 0.5).abs() < 1e-4);
         }
     }
 

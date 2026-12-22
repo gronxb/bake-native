@@ -7,15 +7,16 @@ func bakeUnpackLayoutUnit(_ units: UInt16) -> Float {
   Float(units) / 64.0
 }
 
-/// Decoded `INLINE_BOX` (tag 11) command in paragraph-view coordinates.
+/// Decoded `INLINE_BOX` (tag 11) + optional `INLINE_BOX_BORDER` (tag 13) in paragraph-view coords.
 struct BakeInlineBoxPaint: Equatable {
   let rect: CGRect
   let bgArgb: UInt32
-  let borderArgb: UInt32
-  /// `[top, right, bottom, left]` in logical px.
-  let borderWidths: SIMD4<Float>
-  /// `0 = solid`, `1 = dashed`, `2 = dotted`, `3 = none`.
-  let borderStyle: UInt8
+  /// `[top, right, bottom, left]` border colors (zeroed on suppressed/hidden sides).
+  var borderColors: SIMD4<UInt32>
+  /// `[top, right, bottom, left]` border widths in logical px.
+  var borderWidths: SIMD4<Float>
+  /// `[top, right, bottom, left]` border styles (`0 = solid`, `1 = dashed`, `2 = dotted`, `3 = none`).
+  var borderStyles: SIMD4<UInt8>
   /// Clamped `[tl, tr, br, bl]` corner radii in logical px.
   let radii: SIMD4<Float>
   let opacity: Float
@@ -28,6 +29,20 @@ struct BakeInlineBoxPaint: Equatable {
     let bottom = bakeUnpackLayoutUnit(UInt16(truncatingIfNeeded: p.6 >> 16))
     let right = bakeUnpackLayoutUnit(UInt16(truncatingIfNeeded: p.7 & 0xFFFF))
     let left = bakeUnpackLayoutUnit(UInt16(truncatingIfNeeded: p.7 >> 16))
+    let widths = SIMD4(top, right, bottom, left)
+    let style = UInt8(truncatingIfNeeded: item.flags & 0x0F)
+    let colors = SIMD4(
+      top > 0 ? p.1 : 0,
+      right > 0 ? p.1 : 0,
+      bottom > 0 ? p.1 : 0,
+      left > 0 ? p.1 : 0
+    )
+    let styles = SIMD4(
+      top > 0 ? style : 3,
+      right > 0 ? style : 3,
+      bottom > 0 ? style : 3,
+      left > 0 ? style : 3
+    )
     return BakeInlineBoxPaint(
       rect: CGRect(
         x: CGFloat(item.xywh.0),
@@ -36,9 +51,9 @@ struct BakeInlineBoxPaint: Equatable {
         height: CGFloat(item.xywh.3)
       ),
       bgArgb: p.0,
-      borderArgb: p.1,
-      borderWidths: SIMD4(top, right, bottom, left),
-      borderStyle: UInt8(truncatingIfNeeded: item.flags & 0x0F),
+      borderColors: colors,
+      borderWidths: widths,
+      borderStyles: styles,
       radii: SIMD4(
         Float(bitPattern: p.2),
         Float(bitPattern: p.3),
@@ -50,6 +65,24 @@ struct BakeInlineBoxPaint: Equatable {
       borderIsRing: (item.flags & (1 << 17)) != 0
     )
   }
+
+  mutating func applySplitBorder(_ item: BakePaintItem) {
+    let p = item.payload
+    borderColors = SIMD4(p.0, p.1, p.2, p.3)
+    borderWidths = SIMD4(
+      Float(bitPattern: p.4),
+      Float(bitPattern: p.5),
+      Float(bitPattern: p.6),
+      Float(bitPattern: p.7)
+    )
+    let f = item.flags
+    borderStyles = SIMD4(
+      UInt8(truncatingIfNeeded: f),
+      UInt8(truncatingIfNeeded: f >> 8),
+      UInt8(truncatingIfNeeded: f >> 16),
+      UInt8(truncatingIfNeeded: f >> 24)
+    )
+  }
 }
 
 /// Decoded `INLINE_TEXT` (tag 12) command in paragraph-view coordinates.
@@ -57,6 +90,7 @@ struct BakeInlineTextFragment: Equatable {
   let rect: CGRect
   let runIndex: Int
   let rtl: Bool
+  let appendEllipsis: Bool
   let baseline: Float
   let ascent: Float
   let descent: Float
@@ -75,6 +109,7 @@ struct BakeInlineTextFragment: Equatable {
       ),
       runIndex: Int(item.flags & 0xFFFF),
       rtl: (item.flags & (1 << 16)) != 0,
+      appendEllipsis: (item.flags & (1 << 17)) != 0,
       baseline: Float(bitPattern: p.0),
       ascent: Float(bitPattern: p.1),
       descent: Float(bitPattern: p.2),
@@ -102,118 +137,281 @@ struct BakeInlineRun: Equatable {
   let lineHeight: Float
 }
 
+/// Pre-resolved inline box using `BakeBorderPaint` so `draw(_:)` performs zero path/style prep.
+struct BakePreparedInlineBox {
+  let rect: CGRect
+  let visual: bake_applied_visual
+  let borderPaint: BakeBorderPaint
+  let edges: BakePaintEdges?
+  let bgColor: CGColor?
+  let uniformBorderColor: CGColor?
+  let hasBorder: Bool
+  let opacity: CGFloat
+}
+
+/// Pre-extracted letter-spaced glyph run so `draw(_:)` allocates zero glyph/position arrays.
+struct BakePreparedGlyphRun {
+  let font: CTFont
+  let glyphs: [CGGlyph]
+  let positions: [CGPoint]
+}
+
+/// Pre-shaped CoreText fragment cached outside `draw(_:)` for zero-allocation draws.
+struct BakePreparedInlineFragment {
+  let line: CTLine
+  let primaryFont: CTFont
+  let color: UIColor
+  let originX: CGFloat
+  let baselineY: CGFloat
+  let width: CGFloat
+  let fontSize: Float
+  let letterSpacing: Float
+  let textDecoration: UInt8
+  let rtl: Bool
+  let spacedRuns: [BakePreparedGlyphRun]
+  let cmapEllipsis: (font: CTFont, glyph: CGGlyph, advance: CGFloat)?
+}
+
+extension BakeBorderPaint {
+  /// Builds the shared `BakeBorderPaint` + `bake_applied_visual` + optional `BakePaintEdges`
+  /// for an inline box fragment, computing inner contour radii for crisp rounded uneven borders.
+  static func prepareInlineBox(_ box: BakeInlineBoxPaint) -> BakePreparedInlineBox? {
+    guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { return nil }
+    var visual = bake_applied_visual()
+    visual.bg_argb = box.bgArgb
+    visual.radius_tl = box.radii.x
+    visual.radius_tr = box.radii.y
+    visual.radius_br = box.radii.z
+    visual.radius_bl = box.radii.w
+    visual.background_clip = box.backgroundClip
+    visual.border_widths = (box.borderWidths.x, box.borderWidths.y, box.borderWidths.z, box.borderWidths.w)
+    let maxW = max(max(box.borderWidths.x, box.borderWidths.y), max(box.borderWidths.z, box.borderWidths.w))
+    visual.border_width = maxW
+    if box.borderIsRing { visual.border_curve |= 2 }
+
+    var firstColor: UInt32 = 0
+    var firstStyle: UInt8 = 0
+    var hasBorder = false
+    var split = false
+    var anyDashed = false
+    for i in 0..<4 {
+      let w = box.borderWidths[i]
+      let c = box.borderColors[i]
+      let st = box.borderStyles[i]
+      if w > 0, st != 3, (c >> 24) != 0 {
+        if !hasBorder {
+          firstColor = c
+          firstStyle = st
+          hasBorder = true
+        } else if c != firstColor || st != firstStyle {
+          split = true
+        }
+        if st == 1 || st == 2 { anyDashed = true }
+      }
+    }
+    let hasBg = (box.bgArgb >> 24) != 0
+    guard hasBg || hasBorder else { return nil }
+
+    visual.border_argb = hasBorder ? firstColor : 0
+    visual.border_style = hasBorder ? firstStyle : 3
+    let bt = box.borderWidths.x, br = box.borderWidths.y
+    let bb = box.borderWidths.z, bl = box.borderWidths.w
+    var bp = BakeBorderPaint()
+    bp.contour = SIMD8(
+      max(0, box.radii.x - bl), max(0, box.radii.x - bt),
+      max(0, box.radii.y - br), max(0, box.radii.y - bt),
+      max(0, box.radii.z - br), max(0, box.radii.z - bb),
+      max(0, box.radii.w - bl), max(0, box.radii.w - bb)
+    )
+    let half = maxW * 0.5
+    bp.stroke = SIMD4(
+      max(0, box.radii.x - half),
+      max(0, box.radii.y - half),
+      max(0, box.radii.z - half),
+      max(0, box.radii.w - half)
+    )
+    bp.unequal = hasBorder && (bt != maxW || br != maxW || bb != maxW || bl != maxW)
+    if firstStyle == 1 {
+      bp.dash = SIMD2(maxW * 3, maxW * 2)
+    } else if firstStyle == 2 {
+      bp.dash = SIMD2(maxW, maxW * 2)
+    }
+    let flags = UInt32(box.borderStyles.x)
+      | (UInt32(box.borderStyles.y) << 8)
+      | (UInt32(box.borderStyles.z) << 16)
+      | (UInt32(box.borderStyles.w) << 24)
+    let needsEdges = hasBorder && (split || anyDashed)
+    let edges = needsEdges ? BakePaintEdges(colors: box.borderColors, widths: box.borderWidths, flags: flags) : nil
+    return BakePreparedInlineBox(
+      rect: box.rect,
+      visual: visual,
+      borderPaint: bp,
+      edges: edges,
+      bgColor: hasBg ? bakeColor(box.bgArgb).cgColor : nil,
+      uniformBorderColor: hasBorder && !split ? bakeColor(firstColor).cgColor : nil,
+      hasBorder: hasBorder,
+      opacity: CGFloat(box.opacity)
+    )
+  }
+
+  /// Paints a prepared CSS box using `BakeBorderPaint` (`ring` even-odd path for solid
+  /// borders and 4 corner-diagonal trapezoids for per-side colors / dashed / dotted edges).
+  func drawPreparedBox(_ prepared: BakePreparedInlineBox, in ctx: CGContext) {
+    let bounds = prepared.rect
+    let visual = prepared.visual
+    let insets = bakeBorderInsets(visual)
+    let inner = bounds.inset(by: insets)
+    let (tl, tr, br, bl) = visual.cornerRadii
+
+    ctx.saveGState()
+    if prepared.opacity < 0.999 {
+      ctx.setAlpha(prepared.opacity)
+    }
+    if let bg = prepared.bgColor {
+      if visual.background_clip == 1 && prepared.hasBorder {
+        if inner.width > 0, inner.height > 0 {
+          ctx.setFillColor(bg)
+          ctx.addPath(path(in: inner))
+          ctx.fillPath()
+        }
+      } else {
+        ctx.setFillColor(bg)
+        ctx.addPath(bakeRoundedRectPath(in: bounds, tl: tl, tr: tr, br: br, bl: bl))
+        ctx.fillPath()
+      }
+    }
+    if prepared.hasBorder {
+      if let edges = prepared.edges {
+        // Same 4 corner-diagonal trapezoid partition as BakeViewAuxState.applyPaintEdges.
+        let ringPath = ring(visual, bounds: bounds, edge: inner)
+        let outerPts = [
+          CGPoint(x: bounds.minX, y: bounds.minY),
+          CGPoint(x: bounds.maxX, y: bounds.minY),
+          CGPoint(x: bounds.maxX, y: bounds.maxY),
+          CGPoint(x: bounds.minX, y: bounds.maxY),
+        ]
+        let innerPts = [
+          CGPoint(x: inner.minX, y: inner.minY),
+          CGPoint(x: inner.maxX, y: inner.minY),
+          CGPoint(x: inner.maxX, y: inner.maxY),
+          CGPoint(x: inner.minX, y: inner.maxY),
+        ]
+        for i in 0..<4 {
+          let kind = edges.kind(i)
+          let width = CGFloat(edges.widths[i])
+          guard width > 0, kind != 3, (edges.colors[i] >> 24) != 0 else { continue }
+          let next = (i + 1) % 4
+          let clip = CGMutablePath()
+          clip.addLines(between: [outerPts[i], outerPts[next], innerPts[next], innerPts[i]])
+          clip.closeSubpath()
+          ctx.saveGState()
+          ctx.addPath(clip)
+          ctx.clip()
+          let color = bakeColor(edges.colors[i]).cgColor
+          if kind == 1 || kind == 2 {
+            let half = width * 0.5
+            let strokeRect = bounds.insetBy(dx: half, dy: half)
+            if strokeRect.width > 0, strokeRect.height > 0 {
+              ctx.setStrokeColor(color)
+              ctx.setLineWidth(width)
+              ctx.setLineCap(kind == 2 ? .round : .butt)
+              if kind == 1 {
+                ctx.setLineDash(phase: 0, lengths: [width * 3, width * 2])
+              } else {
+                ctx.setLineDash(phase: 0, lengths: [width, width * 2])
+              }
+              ctx.addPath(strokePath(in: strokeRect))
+              ctx.strokePath()
+            }
+          } else {
+            ctx.setFillColor(color)
+            ctx.addPath(ringPath)
+            ctx.fillPath(using: .evenOdd)
+          }
+          ctx.restoreGState()
+        }
+      } else if let borderColor = prepared.uniformBorderColor {
+        // Single even-odd ring fill handles uniform, unequal, and wrapped 3-side rounded borders
+        // without double-painting semi-transparent corners or drawing rects over rounded fills.
+        ctx.setFillColor(borderColor)
+        ctx.addPath(ring(visual, bounds: bounds, edge: inner))
+        ctx.fillPath(using: .evenOdd)
+      }
+    }
+    ctx.restoreGState()
+  }
+}
+
 @MainActor
 extension BakeText {
+  func invalidateInlineCache() {
+    inlineCacheDirty = true
+  }
+
   func applyInlinePaint(boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
     if inlineBoxes == boxes && inlineFragments == fragments { return }
     inlineBoxes = boxes
     inlineFragments = fragments
     if !hasInlinePaint {
       inlineRuns.removeAll(keepingCapacity: false)
+      preparedInlineBoxes.removeAll(keepingCapacity: false)
+      preparedInlineFragments.removeAll(keepingCapacity: false)
+      inlineCacheDirty = false
+    } else {
+      inlineCacheDirty = true
     }
+    updateOverflowTextLayer()
     setNeedsDisplay()
   }
 
   func applyInlineRuns(_ runs: [BakeInlineRun]) {
     if inlineRuns == runs { return }
     inlineRuns = runs
+    if hasInlinePaint {
+      inlineCacheDirty = true
+    }
     setNeedsDisplay()
   }
 
-  func drawInlineBoxes(in ctx: CGContext) {
-    guard !inlineBoxes.isEmpty else { return }
-    for box in inlineBoxes {
-      guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
-      let tl = CGFloat(box.radii.x)
-      let tr = CGFloat(box.radii.y)
-      let br = CGFloat(box.radii.z)
-      let bl = CGFloat(box.radii.w)
-      let bt = CGFloat(box.borderWidths.x)
-      let brw = CGFloat(box.borderWidths.y)
-      let bb = CGFloat(box.borderWidths.z)
-      let blw = CGFloat(box.borderWidths.w)
-      let hasBg = (box.bgArgb >> 24) != 0
-      let hasBorder = box.borderStyle != 3 && (box.borderArgb >> 24) != 0 && (bt > 0 || brw > 0 || bb > 0 || blw > 0)
-      guard hasBg || hasBorder else { continue }
-
-      ctx.saveGState()
-      if box.opacity < 0.999 {
-        ctx.setAlpha(CGFloat(box.opacity))
-      }
-
-      if hasBg {
-        let fillRect: CGRect
-        let ftl, ftr, fbr, fbl: CGFloat
-        if box.backgroundClip == 1 && hasBorder {
-          fillRect = box.rect.inset(by: UIEdgeInsets(top: bt, left: blw, bottom: bb, right: brw))
-          ftl = max(0, tl - max(bt, blw))
-          ftr = max(0, tr - max(bt, brw))
-          fbr = max(0, br - max(bb, brw))
-          fbl = max(0, bl - max(bb, blw))
-        } else {
-          fillRect = box.rect
-          ftl = tl; ftr = tr; fbr = br; fbl = bl
-        }
-        if fillRect.width > 0 && fillRect.height > 0 {
-          ctx.setFillColor(bakeColor(box.bgArgb).cgColor)
-          ctx.addPath(bakeRoundedRectPath(in: fillRect, tl: ftl, tr: ftr, br: fbr, bl: fbl))
-          ctx.fillPath()
-        }
-      }
-
-      if hasBorder {
-        let uniform = bt == brw && bt == bb && bt == blw && bt > 0
-        ctx.setStrokeColor(bakeColor(box.borderArgb).cgColor)
-        if uniform {
-          let half = bt * 0.5
-          let strokeRect = box.rect.insetBy(dx: half, dy: half)
-          if strokeRect.width > 0 && strokeRect.height > 0 {
-            ctx.setLineWidth(bt)
-            if box.borderStyle == 1 {
-              ctx.setLineDash(phase: 0, lengths: [bt * 3, bt * 2])
-            } else if box.borderStyle == 2 {
-              ctx.setLineCap(.round)
-              ctx.setLineDash(phase: 0, lengths: [bt, bt * 2])
-            }
-            ctx.addPath(bakeRoundedRectPath(
-              in: strokeRect,
-              tl: max(0, tl - half),
-              tr: max(0, tr - half),
-              br: max(0, br - half),
-              bl: max(0, bl - half)
-            ))
-            ctx.strokePath()
-          }
-        } else {
-          ctx.setFillColor(bakeColor(box.borderArgb).cgColor)
-          let r = box.rect
-          if bt > 0 { ctx.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: bt)) }
-          if bb > 0 { ctx.fill(CGRect(x: r.minX, y: r.maxY - bb, width: r.width, height: bb)) }
-          if blw > 0 { ctx.fill(CGRect(x: r.minX, y: r.minY, width: blw, height: r.height)) }
-          if brw > 0 { ctx.fill(CGRect(x: r.maxX - brw, y: r.minY, width: brw, height: r.height)) }
-        }
-      }
-      ctx.restoreGState()
-    }
-  }
-
-  func drawInlineFragments(in ctx: CGContext) -> Bool {
-    guard !inlineFragments.isEmpty, !inlineRuns.isEmpty else { return false }
+  /// Prepares all inline boxes, CoreText lines, fallback runs, and spaced glyph arrays once
+  /// outside `draw(_:)` so repeated draws allocate nothing.
+  func ensureInlineCache() {
     let scale = textScale
-    ctx.saveGState()
-    ctx.setShouldSubpixelPositionFonts(true)
-    ctx.setShouldSubpixelQuantizeFonts(false)
-    ctx.textMatrix = .identity
-    ctx.translateBy(x: 0, y: bounds.height)
-    ctx.scaleBy(x: 1, y: -1)
+    guard inlineCacheDirty || inlineCacheScale != scale else { return }
+    inlineCacheDirty = false
+    inlineCacheScale = scale
+    inlinePrepareCount += 1
 
+    preparedInlineBoxes = inlineBoxes.compactMap { BakeBorderPaint.prepareInlineBox($0) }
+
+    // Defense in depth: if a single-run paragraph gains an inline box on identical text before
+    // `applyInlineRuns` runs, synthesize the run from BakeText's retained text + meta.
+    let activeRuns: [BakeInlineRun]
+    if inlineRuns.isEmpty, !inlineFragments.isEmpty, !rawText.isEmpty, let meta = lastMeta {
+      activeRuns = [BakeInlineRun(
+        text: rawText,
+        fontFamily: customFontFamilyCSV,
+        argb: meta.argb,
+        fontSize: meta.font_size,
+        weight: meta.weight,
+        italic: meta.italic != 0,
+        textDecoration: meta.text_decoration,
+        letterSpacing: meta.letter_spacing,
+        lineHeight: meta.line_height
+      )]
+    } else {
+      activeRuns = inlineRuns
+    }
+
+    preparedInlineFragments.removeAll(keepingCapacity: true)
+    guard !inlineFragments.isEmpty, !activeRuns.isEmpty else { return }
     for frag in inlineFragments {
-      guard frag.runIndex >= 0, frag.runIndex < inlineRuns.count else { continue }
-      let run = inlineRuns[frag.runIndex]
+      guard frag.runIndex >= 0, frag.runIndex < activeRuns.count else { continue }
+      let run = activeRuns[frag.runIndex]
       let ns = run.text as NSString
       guard frag.utf16Start >= 0, frag.utf16End >= frag.utf16Start, frag.utf16End <= ns.length else { continue }
       let slice = ns.substring(with: NSRange(location: frag.utf16Start, length: frag.utf16End - frag.utf16Start))
-      if slice.isEmpty { continue }
+      if slice.isEmpty && !frag.appendEllipsis { continue }
 
       let fallback = bakeFont(
         size: CGFloat(run.fontSize),
@@ -221,43 +419,42 @@ extension BakeText {
         italic: run.italic,
         fontVariantNumeric: fontVariantNumeric
       )
+      let color = bakeColor(run.argb)
+      var extraAttrs: [NSAttributedString.Key: Any] = [.foregroundColor: color]
+      if frag.rtl {
+        let ps = NSMutableParagraphStyle()
+        ps.baseWritingDirection = .rightToLeft
+        extraAttrs[.paragraphStyle] = ps
+      }
       let familyCsv = run.fontFamily.isEmpty ? customFontFamilyCSV : run.fontFamily
-      let ctFont: CTFont
+      let attrStr: NSAttributedString
+      let primaryFont: CTFont
       if !familyCsv.isEmpty,
-         let custom = BakeFontFaceRegistry.shared.firstAvailableFont(
+         let built = BakeFontFaceRegistry.shared.buildAttributedString(
+           text: slice,
            familiesCSV: familyCsv,
            size: CGFloat(run.fontSize),
            weight: run.weight,
            italic: run.italic,
            synthesis: fontSynthesis,
            fallbackFont: fallback as CTFont,
+           extraAttrs: extraAttrs,
            fontVariantNumeric: fontVariantNumeric
          )
       {
-        ctFont = custom.font
+        attrStr = built.attributed
+        primaryFont = built.primaryFont
       } else {
-        ctFont = fallback as CTFont
+        extraAttrs[.font] = fallback
+        attrStr = NSAttributedString(string: slice, attributes: extraAttrs)
+        primaryFont = fallback as CTFont
       }
-      let color = bakeColor(run.argb)
-      var attrs: [NSAttributedString.Key: Any] = [.font: ctFont, .foregroundColor: color]
-      if frag.rtl {
-        let ps = NSMutableParagraphStyle()
-        ps.baseWritingDirection = .rightToLeft
-        attrs[.paragraphStyle] = ps
-      }
-      let attrStr = NSAttributedString(string: slice, attributes: attrs)
-      let line = BakeTextLines.shared.paragraph(attrStr, scale: scale).line
-      let baselineY = CGFloat(frag.baseline)
-      let origin = CGPoint(x: frag.rect.minX, y: bounds.height - baselineY)
 
-      if abs(run.letterSpacing) <= 0.01 {
-        ctx.setFillColor(color.cgColor)
-        ctx.textPosition = origin
-        CTLineDraw(line, ctx)
-      } else {
+      let line = BakeTextLines.shared.paragraph(attrStr, scale: scale).line
+      var spacedRuns: [BakePreparedGlyphRun] = []
+      if abs(run.letterSpacing) > 0.01 {
         let ls = CGFloat(run.letterSpacing)
         let ctRuns = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
-        ctx.setFillColor(color.cgColor)
         var glyphIndex = 0
         for ctRun in ctRuns {
           let count = CTRunGetGlyphCount(ctRun)
@@ -273,33 +470,95 @@ extension BakeText {
           CTRunGetGlyphs(ctRun, CFRange(location: 0, length: count), &glyphs)
           CTRunGetPositions(ctRun, CFRange(location: 0, length: count), &positions)
           for i in 0..<count {
-            positions[i].x += origin.x + CGFloat(glyphIndex + i) * ls
-            positions[i].y += origin.y
+            positions[i].x += CGFloat(glyphIndex + i) * ls
           }
-          CTFontDrawGlyphs(runFont, &glyphs, &positions, count, ctx)
+          spacedRuns.append(BakePreparedGlyphRun(font: runFont, glyphs: glyphs, positions: positions))
           glyphIndex += count
         }
       }
+      let ell = frag.appendEllipsis ? BakeTextLayoutLogic.cmapEllipsisGlyph(for: primaryFont) : nil
+      preparedInlineFragments.append(BakePreparedInlineFragment(
+        line: line,
+        primaryFont: primaryFont,
+        color: color,
+        originX: frag.rect.minX,
+        baselineY: CGFloat(frag.baseline),
+        width: frag.rect.width,
+        fontSize: run.fontSize,
+        letterSpacing: run.letterSpacing,
+        textDecoration: run.textDecoration,
+        rtl: frag.rtl,
+        spacedRuns: spacedRuns,
+        cmapEllipsis: ell
+      ))
+    }
+  }
 
-      if (run.textDecoration & 3) != 0, frag.rect.width > 0.5 {
-        let s = CGFloat(max(1.0, scale))
-        ctx.setFillColor(color.cgColor)
-        if (run.textDecoration & 1) != 0 {
-          let ul = BakeTextTypography.computeUnderlineRect(
-            baselineY: baselineY,
-            fontSize: CGFloat(run.fontSize),
-            explicitOffset: underlineOffset
-          )
-          ctx.fill(CGRect(x: frag.rect.minX, y: bounds.height - ul.top - ul.height, width: frag.rect.width, height: ul.height))
+  func drawInlineBoxes(in ctx: CGContext) {
+    ensureInlineCache()
+    for prepared in preparedInlineBoxes {
+      prepared.borderPaint.drawPreparedBox(prepared, in: ctx)
+    }
+  }
+
+  func drawInlineFragments(in ctx: CGContext) -> Bool {
+    ensureInlineCache()
+    guard !preparedInlineFragments.isEmpty else { return false }
+    let scale = textScale
+    ctx.saveGState()
+    ctx.setShouldSubpixelPositionFonts(true)
+    ctx.setShouldSubpixelQuantizeFonts(false)
+    ctx.textMatrix = .identity
+    ctx.translateBy(x: 0, y: bounds.height)
+    ctx.scaleBy(x: 1, y: -1)
+
+    for frag in preparedInlineFragments {
+      let yUp = bounds.height - frag.baselineY
+      let origin = CGPoint(x: frag.originX, y: yUp)
+      let drawTextBlock = {
+        ctx.setFillColor(frag.color.cgColor)
+        if frag.spacedRuns.isEmpty {
+          ctx.textPosition = origin
+          CTLineDraw(frag.line, ctx)
+        } else {
+          ctx.saveGState()
+          ctx.translateBy(x: origin.x, y: origin.y)
+          for sr in frag.spacedRuns {
+            CTFontDrawGlyphs(sr.font, sr.glyphs, sr.positions, sr.glyphs.count, ctx)
+          }
+          ctx.restoreGState()
         }
-        if (run.textDecoration & 2) != 0 {
-          let rawThick = max(1.0, CGFloat(CTFontGetUnderlineThickness(ctFont)))
-          let thick = max(1.0, round(rawThick * s)) / s
-          let xH = CGFloat(CTFontGetXHeight(ctFont))
-          let stMid = baselineY - (xH > 0 ? xH * 0.5 : CGFloat(run.fontSize) * 0.3)
-          let stTop = round((stMid - thick * 0.5) * s) / s
-          ctx.fill(CGRect(x: frag.rect.minX, y: bounds.height - stTop - thick, width: frag.rect.width, height: thick))
+        if let ell = frag.cmapEllipsis {
+          let ellX = frag.rtl ? max(0, frag.originX - ell.advance) : (frag.originX + frag.width)
+          ctx.textPosition = CGPoint(x: ellX, y: yUp)
+          var g = ell.glyph
+          var pos = CGPoint.zero
+          CTFontDrawGlyphs(ell.font, &g, &pos, 1, ctx)
         }
+      }
+      if !textShadows.isEmpty {
+        for s in textShadows.reversed() {
+          ctx.saveGState()
+          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
+          drawTextBlock()
+          ctx.restoreGState()
+        }
+      }
+      drawTextBlock()
+
+      if (frag.textDecoration & 3) != 0 {
+        let decoW = frag.width + (frag.cmapEllipsis?.advance ?? 0)
+        drawCoreTextDecorations(
+          textDecoration: frag.textDecoration,
+          font: frag.primaryFont,
+          fontSize: frag.fontSize,
+          color: frag.color,
+          lineX: frag.originX,
+          lineWidth: decoW,
+          baselineY: frag.baselineY,
+          scale: scale,
+          in: ctx
+        )
       }
     }
     ctx.restoreGState()

@@ -172,6 +172,12 @@ internal class BakePaintApplier {
                 val flags = bytes.getInt(at + 4)
                 val tb = bytes.getInt(p + 24)
                 val rl = bytes.getInt(p + 28)
+                val bt = com.bakenative.unpackLayoutUnit(tb)
+                val br = com.bakenative.unpackLayoutUnit(rl)
+                val bb = com.bakenative.unpackLayoutUnit(tb ushr 16)
+                val bl = com.bakenative.unpackLayoutUnit(rl ushr 16)
+                val bc = bytes.getInt(p + 4)
+                val bs = flags and 0x0F
                 state.inlineBoxes.add(
                     com.bakenative.BakeInlineBoxPaint(
                         x = bytes.getFloat(at + 16),
@@ -179,12 +185,18 @@ internal class BakePaintApplier {
                         w = bytes.getFloat(at + 24),
                         h = bytes.getFloat(at + 28),
                         bgArgb = bytes.getInt(p),
-                        borderArgb = bytes.getInt(p + 4),
-                        borderTop = com.bakenative.unpackLayoutUnit(tb),
-                        borderRight = com.bakenative.unpackLayoutUnit(rl),
-                        borderBottom = com.bakenative.unpackLayoutUnit(tb ushr 16),
-                        borderLeft = com.bakenative.unpackLayoutUnit(rl ushr 16),
-                        borderStyle = flags and 0x0F,
+                        borderColorTop = if (bt > 0f) bc else 0,
+                        borderColorRight = if (br > 0f) bc else 0,
+                        borderColorBottom = if (bb > 0f) bc else 0,
+                        borderColorLeft = if (bl > 0f) bc else 0,
+                        borderTop = bt,
+                        borderRight = br,
+                        borderBottom = bb,
+                        borderLeft = bl,
+                        borderStyleTop = if (bt > 0f) bs else 3,
+                        borderStyleRight = if (br > 0f) bs else 3,
+                        borderStyleBottom = if (bb > 0f) bs else 3,
+                        borderStyleLeft = if (bl > 0f) bs else 3,
                         radiusTl = bytes.getFloat(p + 8),
                         radiusTr = bytes.getFloat(p + 12),
                         radiusBr = bytes.getFloat(p + 16),
@@ -205,6 +217,7 @@ internal class BakePaintApplier {
                         h = bytes.getFloat(at + 28),
                         runIndex = flags and 0xFFFF,
                         rtl = (flags and (1 shl 16)) != 0,
+                        appendEllipsis = (flags and (1 shl 17)) != 0,
                         baseline = bytes.getFloat(p),
                         ascent = bytes.getFloat(p + 4),
                         descent = bytes.getFloat(p + 8),
@@ -213,6 +226,27 @@ internal class BakePaintApplier {
                         line = bytes.getInt(p + 28),
                     ),
                 )
+            }
+            13 -> {
+                if (state.inlineBoxes.isNotEmpty()) {
+                    val lastIdx = state.inlineBoxes.lastIndex
+                    val prev = state.inlineBoxes[lastIdx]
+                    val f = bytes.getInt(at + 4)
+                    state.inlineBoxes[lastIdx] = prev.copy(
+                        borderColorTop = bytes.getInt(p),
+                        borderColorRight = bytes.getInt(p + 4),
+                        borderColorBottom = bytes.getInt(p + 8),
+                        borderColorLeft = bytes.getInt(p + 12),
+                        borderTop = bytes.getFloat(p + 16),
+                        borderRight = bytes.getFloat(p + 20),
+                        borderBottom = bytes.getFloat(p + 24),
+                        borderLeft = bytes.getFloat(p + 28),
+                        borderStyleTop = f and 0xFF,
+                        borderStyleRight = (f ushr 8) and 0xFF,
+                        borderStyleBottom = (f ushr 16) and 0xFF,
+                        borderStyleLeft = (f ushr 24) and 0xFF,
+                    )
+                }
             }
         }
     }

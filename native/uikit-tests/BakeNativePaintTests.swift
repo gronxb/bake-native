@@ -107,49 +107,62 @@ final class BakePaintSpanTests: XCTestCase {
   }
 
   func testInlineBoxAndInlineTextItemsDecodeExactGeometry() throws {
-    var words = [UInt32](repeating: 0, count: 2 * 16)
-    // Item 0: INLINE_BOX (tag 11)
+    var words = [UInt32](repeating: 0, count: 3 * 16)
+    // Item 0: INLINE_BOX (tag 11) with split border flag (bit 18)
     words[0] = 11
-    words[1] = (255 << 8) | (0x0F << 4)
+    words[1] = (255 << 8) | (0x0F << 4) | (1 << 18)
     words[4] = Float(14.5).bitPattern
     words[5] = Float(3.0).bitPattern
     words[6] = Float(37.0).bitPattern
     words[7] = Float(30.0).bitPattern
     words[8] = 0xffee_f0f4
-    words[9] = 0xff8a_8a8e
+    words[9] = 0xffff_0000
     words[10] = Float(6.0).bitPattern
     words[11] = Float(6.0).bitPattern
     words[12] = Float(6.0).bitPattern
     words[13] = Float(6.0).bitPattern
     words[14] = UInt32(64) | (UInt32(64) << 16) // top=1px, bottom=1px
     words[15] = UInt32(96) | (UInt32(32) << 16) // right=1.5px, left=0.5px
-    // Item 1: INLINE_TEXT (tag 12)
-    words[16] = 12
-    words[17] = 1 | (1 << 16) // run=1, rtl=true
-    words[20] = Float(20.0).bitPattern
-    words[21] = Float(6.0).bitPattern
-    words[22] = Float(25.0).bitPattern
-    words[23] = Float(18.0).bitPattern
-    words[24] = Float(20.0).bitPattern // baseline
-    words[25] = Float(14.0).bitPattern // ascent
-    words[26] = Float(4.0).bitPattern  // descent
-    words[29] = 2 // utf16_start
-    words[30] = 5 // utf16_end
-    words[31] = 0 // line
+    // Item 1: INLINE_BOX_BORDER (tag 13) carrying 4 per-side colors, widths, styles
+    words[16] = 13
+    words[17] = 0 | (1 << 8) | (2 << 16) | (0 << 24)
+    words[24] = 0xffff_0000
+    words[25] = 0xff00_ff00
+    words[26] = 0xff00_00ff
+    words[27] = 0xffff_8800
+    words[28] = Float(1.0).bitPattern
+    words[29] = Float(1.5).bitPattern
+    words[30] = Float(1.0).bitPattern
+    words[31] = Float(0.5).bitPattern
+    // Item 2: INLINE_TEXT (tag 12) with rtl (bit 16) + appendEllipsis (bit 17)
+    words[32] = 12
+    words[33] = 1 | (1 << 16) | (1 << 17)
+    words[36] = Float(20.0).bitPattern
+    words[37] = Float(6.0).bitPattern
+    words[38] = Float(25.0).bitPattern
+    words[39] = Float(18.0).bitPattern
+    words[40] = Float(20.0).bitPattern // baseline
+    words[41] = Float(14.0).bitPattern // ascent
+    words[42] = Float(4.0).bitPattern  // descent
+    words[45] = 2 // utf16_start
+    words[46] = 5 // utf16_end
+    words[47] = 0 // line
     try words.withUnsafeBytes { bytes in
-      let span = try XCTUnwrap(BakePaintSpan(bytes, count: 2))
+      let span = try XCTUnwrap(BakePaintSpan(bytes, count: 3))
       let box = try XCTUnwrap(span.box())
       XCTAssertEqual(box.inlineBoxes.count, 1)
       let ib = box.inlineBoxes[0]
       XCTAssertEqual(ib.rect, CGRect(x: 14.5, y: 3.0, width: 37.0, height: 30.0))
       XCTAssertEqual(ib.bgArgb, 0xffee_f0f4)
-      XCTAssertEqual(ib.borderArgb, 0xff8a_8a8e)
+      XCTAssertEqual(ib.borderColors, SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800))
       XCTAssertEqual(ib.borderWidths, SIMD4(1.0, 1.5, 1.0, 0.5))
+      XCTAssertEqual(ib.borderStyles, SIMD4(0, 1, 2, 0))
       XCTAssertEqual(ib.radii, SIMD4(6.0, 6.0, 6.0, 6.0))
       XCTAssertEqual(box.inlineFragments.count, 1)
       let it = box.inlineFragments[0]
       XCTAssertEqual(it.runIndex, 1)
       XCTAssertTrue(it.rtl)
+      XCTAssertTrue(it.appendEllipsis)
       XCTAssertEqual(it.baseline, 20.0)
       XCTAssertEqual(it.utf16Start, 2)
       XCTAssertEqual(it.utf16End, 5)
