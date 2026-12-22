@@ -2,10 +2,24 @@
 import UIKit
 
 extension BakeUIKitHost {
+  struct PresentedDialog {
+    let id: String?
+    let controller: UIAlertController
+    weak var presenter: UIViewController?
+  }
+
+  // UIKit may forward presentation to an ancestor. During a transition
+  // the original presenter can be the only one that knows about the alert.
+  private static func dismissIfOwned(_ alert: UIAlertController, by presenter: UIViewController?) {
+    guard let owner = alert.presentingViewController ?? presenter,
+          owner.presentedViewController === alert, !alert.isBeingDismissed else { return }
+    owner.dismiss(animated: false)
+  }
+
   var alertPresenter: UIViewController? {
     guard let view = rootView, let window = view.window, !window.isHidden else { return nil }
     // An alert already displayed by this root still permits queuing another choice.
-    if let own = dialogs.values.first?.controller, let presenter = own.presentingViewController,
+    if let own = dialogs.values.first, let presenter = own.controller.presentingViewController ?? own.presenter,
        presenter.viewIfLoaded?.window === window { return presenter }
     guard let top = BakeResourceLoader.topViewController(from: view), !(top is UIAlertController) else { return nil }
     return top
@@ -14,11 +28,7 @@ extension BakeUIKitHost {
   func dismissDialogs(id: String? = nil) {
     for (request, entry) in dialogs where id == nil || entry.id == id {
       dialogs.removeValue(forKey: request)
-      // UIKit can ignore dismissal during presentation. Its completion
-      // below handles a controller whose registration was removed here.
-      if !entry.controller.isBeingPresented && !entry.controller.isBeingDismissed {
-        entry.controller.dismiss(animated: false)
-      }
+      Self.dismissIfOwned(entry.controller, by: entry.presenter)
     }
   }
 
@@ -33,7 +43,7 @@ extension BakeUIKitHost {
     let second = args.dropFirst().first as? String
     let spec = method == "showAlert" ? BakeAlertSpec.parse(rawJSON: raw) : nil
     let alert = UIAlertController(title: spec?.title, message: spec == nil ? raw : spec?.message, preferredStyle: .alert)
-    dialogs[reqId] = (spec == nil ? nil : second, alert)
+    dialogs[reqId] = PresentedDialog(id: spec == nil ? nil : second, controller: alert, presenter: presenter)
 
     // UIKit may deliver an action while the controller is still dismissing.
     // A reset invalidates its identity even when the next runtime reuses reqId.
@@ -65,10 +75,11 @@ extension BakeUIKitHost {
       if method != "alert" { add("Cancel", .cancel, value: method == "confirm" ? false : nil) }
       add("OK", .default, value: method == "confirm" ? true : nil)
     }
-    presenter.present(alert, animated: true) { [weak self, weak alert] in
-      // The root may be gone, or a new document may have reused the request ID.
+    presenter.present(alert, animated: true) { [weak self, weak alert, weak presenter] in
+      // UIKit can ignore a dismissal while presenting. Retry only if the
+      // registration was cancelled and this exact alert is still on screen.
       guard let alert, self?.dialogs[reqId]?.controller !== alert else { return }
-      if !alert.isBeingDismissed { alert.dismiss(animated: false) }
+      Self.dismissIfOwned(alert, by: presenter)
     }
     return .asyncPending
   }
