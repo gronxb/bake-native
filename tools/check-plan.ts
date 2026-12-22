@@ -391,3 +391,26 @@ export function withoutCached(run: readonly string[], cached: ReadonlySet<string
     dropped: run.filter((id) => !need.has(id) && !cached.has(id)),
   };
 }
+
+/** CI runs all shards outside PRs and when Git cannot determine the changed paths. */
+export function needsCatalogBundles(files: readonly string[] | null, examples: readonly string[]): boolean {
+  return (
+    files === null ||
+    files.some((file) => {
+      const path = file.replaceAll('\\', '/');
+      const { areas } = classify(path);
+      return (
+        areas.includes('full') ||
+        (areas.includes('js') && /^(examples|packages|registry)\//.test(path)) ||
+        /^tools\/(check-catalog-bundles|ci-parity-plan)\.ts$|^tests\/e2e\/prepare\/plan\.ts$/.test(path) ||
+        /^native\/rust\/(Cargo\.(toml|lock)|crates\/bake-css(-lint)?\/)/.test(path) ||
+        examples.some((dir) => path.startsWith(dir + '/'))
+      );
+    })
+  );
+}
+
+export function catalogShard(examples: readonly string[], shard: number): string[] {
+  if (!Number.isInteger(shard) || shard < 1 || shard > 4) throw new Error('Expected shard 1 to 4');
+  return examples.filter((_, index) => index % 4 === shard - 1);
+}
