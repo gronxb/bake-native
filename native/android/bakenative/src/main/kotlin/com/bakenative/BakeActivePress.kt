@@ -1,7 +1,7 @@
 package com.bakenative
 
 /** Coordinate space in bake_doc_set_touch_active. A null surface ends the contact. */
-internal enum class BakePressSurface(val code: Int) { PAGE(1), MODAL(2), SHEET(3) }
+internal enum class BakePressSurface(val code: Int) { PAGE(1), MODAL(2), SHEET(3), RELEASE(4) }
 
 /**
  * The page observes the primary contact even when no JS listener exists. Once a drag cancels
@@ -44,6 +44,15 @@ internal class BakeActivePress(
     }
 
     fun owns(surface: BakePressSurface) = owner == surface
+
+    fun release(id: Int, rawX: Float, rawY: Float, xDp: Float, yDp: Float) {
+        if (primary != id) return
+        if (drag.onMove(rawX, rawY)) return clear()
+        primary = null
+        owner = null
+        pending = false
+        if (update(xDp, yDp, BakePressSurface.RELEASE)) commit()
+    }
 
     fun clear() {
         if (primary == null) return

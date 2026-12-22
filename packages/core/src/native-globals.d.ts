@@ -295,16 +295,11 @@ declare function prompt(message?: unknown, defaultValue?: unknown): Promise<stri
 // document.visibilityState / hidden / visibilitychange (visibility.js): the app in the foreground
 // or the background, as a tab is visible or hidden. The first render always sees "visible".
 interface BakeVisibilityChangeEvent { readonly type: 'visibilitychange'; readonly target: BakeDocument; readonly timeStamp: number }
-// document's pointerdown (document-pointer.js): a press anywhere in the page. Its capture listeners
-// run before the elements' and its other listeners after them, as on the web.
-interface BakeDocumentPointerEvent { readonly type: 'pointerdown'; readonly target: BakeElement; readonly currentTarget: BakeDocument; readonly button: number; readonly pointerId: number; readonly pointerType: string; readonly clientX: number; readonly clientY: number; readonly timeStamp: number; readonly defaultPrevented: boolean; preventDefault(): void; stopPropagation(): void; stopImmediatePropagation(): void }
 interface BakeDocument {
   readonly visibilityState: 'visible' | 'hidden';
   readonly hidden: boolean;
   addEventListener(type: 'visibilitychange', listener: (event: BakeVisibilityChangeEvent) => void, options?: boolean | BakeEventListenerOptions): void;
-  addEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | BakeEventListenerOptions): void;
   removeEventListener(type: 'visibilitychange', listener: (event: BakeVisibilityChangeEvent) => void, options?: boolean | { capture?: boolean }): void;
-  removeEventListener(type: 'pointerdown', listener: (event: BakeDocumentPointerEvent) => void, options?: boolean | { capture?: boolean }): void;
 }
 
 // Element handles (a native element's ref, an event's target): focus, scrolling and events.

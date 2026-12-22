@@ -6,11 +6,11 @@ import UIKit.UIGestureRecognizerSubclass
 /// Observe the primary contact even on plain elements with no event handlers. This observer
 /// never recognizes a gesture or prevents the control, scroll view or pointer recognizer.
 final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDelegate {
-  private let update: @MainActor (CGPoint?) -> Void
+  private let update: @MainActor (CGPoint?, Bool) -> Void
   private var primary: ObjectIdentifier?
   private var press = BakePressTracker()
 
-  init(update: @escaping @MainActor (CGPoint?) -> Void) {
+  init(update: @escaping @MainActor (CGPoint?, Bool) -> Void) {
     self.update = update
     super.init(target: nil, action: nil)
     cancelsTouchesInView = false
@@ -40,7 +40,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     // Update before descendant pointerdown callbacks can synchronously read the layout.
     primary = ObjectIdentifier(touch)
     press.began(at: touch.location(in: nil), fingers: 1)
-    update(touch.location(in: view))
+    update(touch.location(in: view), false)
     return true
   }
 
@@ -49,13 +49,19 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     finish()
   }
 
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish() }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let touch = touches.first { releaseIfPrimary(touch, cancelled: false) }
+    finish()
+  }
   override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish() }
 
   /// A descendant recognizer can run before this observer on release or scroll takeover.
   /// Clear only the original contact, so a second finger cannot release the first.
-  func releaseIfPrimary(_ touch: UITouch) {
-    if primary == ObjectIdentifier(touch) { clear() }
+  func releaseIfPrimary(_ touch: UITouch, cancelled: Bool) {
+    guard primary == ObjectIdentifier(touch) else { return }
+    primary = nil
+    let tap = !cancelled && press.ended(at: touch.location(in: nil))
+    update(tap ? touch.location(in: view) : nil, tap)
   }
 
   private func finish() {
@@ -66,7 +72,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
   private func clear() {
     guard primary != nil else { return }
     primary = nil
-    update(nil)
+    update(nil, false)
   }
 
   override func reset() {
@@ -81,11 +87,11 @@ extension BakeNativeRootView {
   enum PressSurface: UInt8 { case page = 1, modal = 2, sheet = 3 }
 
   func observeActivePress(in container: UIView, surface: PressSurface) {
-    container.addGestureRecognizer(BakeActivePressGesture { [weak self, weak container] point in
+    container.addGestureRecognizer(BakeActivePressGesture { [weak self, weak container] point, release in
       guard let self else { return }
       if let point, let container {
         let local = self.pressPoint(point, in: container, surface: surface)
-        self.updateActivePress(at: local, surface: surface.rawValue)
+        self.updateActivePress(at: local, surface: surface.rawValue, release: release)
       } else {
         self.updateActivePress(at: .zero, surface: 0)
       }
@@ -109,9 +115,17 @@ extension BakeNativeRootView {
     }
   }
 
-  private func updateActivePress(at point: CGPoint, surface: UInt8) {
+  private func updateActivePress(at point: CGPoint, surface: UInt8, release: Bool = false) {
     guard let doc else { return }
-    guard bake_native_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface) != 0 else { return }
+    var changed: UInt8 = 0
+    if release {
+      if let node = bake_native_doc_release_touch(doc, Float(point.x), Float(point.y), &changed) {
+        host.onDispatchEvent?(node, "pressoutside", 0, nil)
+      }
+    } else {
+      changed = bake_native_doc_set_touch_active(doc, Float(point.x), Float(point.y), surface)
+    }
+    guard changed != 0, self.doc == doc else { return }
     bake_native_doc_commit_current(doc, nil)
     settlePendingLayoutUpdates(doc: doc)
     updateMotionLink()

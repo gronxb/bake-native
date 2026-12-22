@@ -406,7 +406,7 @@
       "document": ["visibilityState", "hidden", "addEventListener", "removeEventListener"]
     },
     "eventsByApi": {
-      "document": ["visibilitychange", "pointerdown"],
+      "document": ["visibilitychange"],
       "AbortSignal": ["abort"],
       "WebSocket": ["open", "message", "error", "close"],
       "FileReader": ["loadstart", "progress", "load", "error", "abort", "loadend"],
@@ -425,7 +425,7 @@
     "intl": { "targets": ["ios", "mac", "android", "windows"], "note": "Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead" },
     "unsupported": {
       "CloseWatcher": { "why": "native overlays are controlled by application state", "instead": "BackHandler.addEventListener('hardwareBackPress', handler) or <Modal onRequestClose={close}>" },
-      "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange and pointerdown events, and the class, id, attributes and inline style of document.documentElement and document.body, are supported", "instead": "element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code" },
+      "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange event, and the class, id, attributes and inline style of document.documentElement and document.body, are supported", "instead": "element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code" },
       "visualViewport": { "why": "the visual viewport is a browser API", "instead": "useKeyboardState (backed by useKeyboardFrame) for keyboard frames, KeyboardController for focus and dismissal, KeyboardAvoidingView or KeyboardAwareScrollView for layout" },
       "window": { "why": "there is no DOM window on native targets", "instead": "globalThis, or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "self": { "why": "there is no DOM window on native targets", "instead": "globalThis" },

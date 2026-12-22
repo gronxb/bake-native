@@ -371,7 +371,7 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
   ) {
     let root = enclosingRootView()
     if type == "pointerup" || type == "pointercancel" {
-      BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch)
+      BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch, cancelled: type == "pointercancel")
     }
     let coordView: UIView? = root ?? view?.window ?? view
     let pt = touch.location(in: coordView)
@@ -427,8 +427,7 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
   }
 
   /// A touch belongs to the nearest view with pointer handlers above the view it hit, as the
-  /// other hosts send a press to the nearest node with pointer handlers: the views above it (the
-  /// page, whose node has them while the document listens for pointerdown) do not send it again.
+  /// other hosts send a press to the nearest handler. Ancestors do not send it again.
   static func owns(hit: UIView?, owner: UIView) -> Bool {
     var cur = hit
     while let v = cur, v !== owner {

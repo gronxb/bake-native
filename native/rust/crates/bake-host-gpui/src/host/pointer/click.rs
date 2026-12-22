@@ -39,6 +39,7 @@ impl BakeDesktopHost {
     /// Route a mouse click at logical `(x, y)`.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
         let press = self.overlay_press.take();
+        let outside = self.doc.overlays.take_outside();
         match self.click_route(x, y) {
             ClickRoute::DismissSheet(sheet) => {
                 unsafe { self.doc.set_attr(sheet, "open", None) };
@@ -57,6 +58,13 @@ impl BakeDesktopHost {
                     if press.target != target || (target.is_some() && press.interrupted) {
                         return true;
                     }
+                }
+                if outside == Some(hit) {
+                    if let Some(rt) = &self.runtime {
+                        rt.dispatch_event(hit, "pressoutside", 0.0, None);
+                        self.commit_current();
+                    }
+                    return true;
                 }
                 self.dispatch_click_on_hit(hit, x, y)
             }

@@ -1,0 +1,505 @@
+/**
+ * Check the browser side of J2 in web-overlay.js and back-handler.js at
+ * listener installation, each press, focus change, Back and final removal.
+ *
+ * <Modal visible onPressOutside={tap}/> // only a primary outside tap calls tap
+ * <Overlay visible/> // a miss reaches the blocker below
+ * <Modal visible onRequestClose={close}/> // Escape reaches the focused root
+ *
+ * An element can detach before cleanup. For every pair of mounts, changing a
+ * layer preserves the other root's listeners, active show and callback trace
+ * (W2 J2, overlay O1–O5). The driver supplies browser hit and focus facts.
+ * Real browser layout, pointer capture and IME integration are outside this model.
+ */
+import { oracleProperty, differs, pass, type Observation } from '@tanstack/oracles';
+import { syncOverlay } from './web-overlay.js';
+import { BackHandler, requestBack } from './back-handler.js';
+
+class Surface {
+  listeners: { type: string; fn: Function; options: any }[] = [];
+  addEventListener(type: string, fn: Function, options: any = {}) {
+    const item = { type, fn, options };
+    this.listeners.push(item);
+    options.signal?.addEventListener('abort', () => this.listeners.splice(this.listeners.indexOf(item), 1));
+  }
+  fire(type: string, props: object = {}) {
+    let prevented = false,
+      stopped = false;
+    const event = {
+      type,
+      target: this,
+      preventDefault() {
+        prevented = true;
+      },
+      stopImmediatePropagation() {
+        stopped = true;
+      },
+      ...props,
+    };
+    for (const entry of [...this.listeners]) if (entry.type === type) entry.fn(event);
+    return [prevented, stopped];
+  }
+}
+function browser() {
+  const calls: string[] = [];
+  let hit: object;
+  let styles = 0;
+  const doc = {
+    body: { parentElement: null },
+    activeElement: null as any,
+    elementFromPoint: () => hit,
+    head: {
+      append() {
+        styles++;
+      },
+    },
+    createElement: () => ({
+      remove() {
+        styles--;
+      },
+    }),
+  };
+  function root(name: string, marked: boolean) {
+    const container = Object.assign(new Surface(), {
+      ownerDocument: doc,
+      parentElement: doc.body,
+      children: [] as any[],
+      locked: false,
+      toggleAttribute(_key: string, on: boolean) {
+        this.locked = on;
+      },
+      querySelectorAll: () => [button, opener],
+    });
+    const wrap = {
+      parentElement: container,
+      children: [] as any[],
+      inert: false,
+      contains: (x: object) => x === modal,
+    };
+    const control = (id: string, tabIndex = 0, disabled = false, hidden = false) => ({
+      tabIndex,
+      inert: false,
+      closest: () => disabled,
+      checkVisibility: (o: any) => !(hidden && o.visibilityProperty),
+      focus(opts?: any) {
+        doc.activeElement = this;
+        calls.push(name + id + (opts?.preventScroll ? '!' : ''));
+      },
+      contains: () => false,
+    });
+    const opener = control('open'),
+      button = control('zero'),
+      second = control('first', 1),
+      disabled = control('disabled', 1, true);
+    const buttons = [button, second, control('hidden', 1, false, true), disabled, control('minus', -1)];
+    const modal: any = {
+      ...control('modal'),
+      ownerDocument: doc,
+      parentElement: wrap,
+      style: {},
+      closest: () => (marked ? container : null),
+      contains: (x: any) => x === modal || buttons.includes(x),
+      querySelectorAll: () => buttons,
+    };
+    const floating: any = {
+      ...control('float'),
+      ownerDocument: doc,
+      parentElement: container,
+      style: {},
+      closest: () => container,
+      contains: (x: any) => x === floating,
+      querySelectorAll: () => [],
+    };
+    const inert = { ...control('inert'), inert: true };
+    container.children = [wrap, opener, floating, inert];
+    wrap.children = [modal];
+    const show = (level = 0, trapFocus = true) =>
+      syncOverlay(modal, {
+        level,
+        trapFocus,
+        passThrough: false,
+        onPressOutside: () => calls.push(name + 'tap'),
+        onRequestClose: () => calls.push(name + 'back'),
+      });
+    const float = (level: number) => syncOverlay(floating, { level, trapFocus: false, passThrough: true });
+    const hide = () => syncOverlay(modal, null);
+    const pointer = (type: string, target = modal, props = {}) => {
+      hit = target;
+      container.fire('pointer' + type, {
+        target,
+        clientX: 4,
+        clientY: 4,
+        pointerId: 1,
+        button: 0,
+        isPrimary: true,
+        ...props,
+      });
+    };
+    const read = () => [
+      container.locked,
+      opener.inert,
+      inert.inert,
+      wrap.inert,
+      floating.inert,
+      modal.inert,
+      modal.style.zIndex,
+      floating.style.zIndex,
+    ];
+    return { container, modal, floating, show, float, hide, opener, button, second, buttons, pointer, read };
+  }
+  return { doc, calls, root, styles: () => styles };
+}
+const check = (law: string) => (_: unknown, trace: readonly Observation[], expected: unknown) =>
+  differs('result', law, trace[0]?.value, expected) ?? pass;
+const corrupt = (law: string, name: string) => [
+  {
+    law,
+    name,
+    history: { enumerated: 0 },
+    corrupt: (trace: readonly Observation[]) => trace.map((o) => ({ ...o, value: [] })),
+  },
+];
+const actions = [
+  'primary',
+  'secondary',
+  'non-primary',
+  'cancel',
+  'move',
+  'child-down',
+  'child-up',
+  'drag-up',
+  'reorder',
+  'replace',
+  'hide',
+  'add',
+];
+oracleProperty<string, unknown>({
+  id: 'J2 contacts',
+  owns: ['packages/core/src/web-overlay.js#syncOverlay'],
+  law: {
+    statement:
+      'For every pair of mounted roots, contact changes in one preserve the active show and press in the other.',
+    authority: 'W2 J2 and O2',
+    limits: 'The DOM supplies hit targets at an eight pixel drag threshold.',
+  },
+  histories: actions,
+  model: (action) => (action === 'primary' ? ['Atap', 'Btap'] : ['Btap']),
+  driver(action, observe) {
+    const page = browser(),
+      a = page.root('A', true),
+      b = page.root('B', false);
+    try {
+      a.show(0, false);
+      b.show(0, false);
+      if (action === 'reorder') a.float(-1);
+      b.pointer('down');
+      a.pointer('move');
+      a.pointer('cancel');
+      a.pointer('up');
+      a.pointer('down', action === 'child-down' ? a.button : a.modal, {
+        isPrimary: action !== 'non-primary',
+        button: action === 'secondary' ? 2 : 0,
+      });
+      a.pointer('move', a.modal, { clientX: 12 });
+      a.pointer('move', a.modal, { pointerId: 2, clientX: 30 });
+      a.pointer('cancel', a.modal, { pointerId: 2 });
+      a.pointer('up', a.modal, { pointerId: 2 });
+      if (action === 'cancel') a.pointer('cancel');
+      if (action === 'move') a.pointer('move', a.modal, { clientY: 13 });
+      if (action === 'reorder' || action === 'add') a.float(1);
+      if (action === 'replace' || action === 'hide') a.hide();
+      if (action === 'replace') a.show(0, false);
+      a.pointer('up', action === 'child-up' ? a.button : a.modal, { clientX: action === 'drag-up' ? 13 : 4 });
+      a.pointer('up');
+      b.pointer('up');
+      observe('result', page.calls);
+    } catch (e) {
+      observe('result', String(e));
+    } finally {
+      a.hide();
+      b.hide();
+      syncOverlay(a.floating, null);
+    }
+  },
+  check: check('J2 contacts'),
+  calibrations: corrupt('J2 contacts', 'both contacts lost'),
+});
+
+oracleProperty<boolean, unknown>({
+  id: 'J2 containment',
+  work: { ratio: 1 },
+  owns: ['packages/core/src/web-overlay.js#syncOverlay'],
+  law: {
+    statement:
+      'For every mounted pair, trapping, reordering and disposal leave the other root interactive and restore only a live local opener.',
+    authority: 'W2 J2, O3 and O5',
+    limits: 'Tab order, containment and listener lifetime in two browser containers.',
+  },
+  histories: [true, false],
+  model: (marked) => [
+    [true, true, true, false, false, false, '100000', '100001'],
+    [true, true, true, false, true, false, '100001', '100000'],
+    [true, false, true, false, true, false],
+    true,
+    2,
+    [false, false, true, true, false, true],
+    ['Afirst!', 'Azero', 'Azero', 'Amodal', 'Amodal', marked ? 'Aopen!' : 'Azero!'],
+    [false, false, true, false, false, false],
+    1,
+    0,
+    0,
+    0,
+  ],
+  driver(marked, observe) {
+    const page = browser(),
+      a = page.root('A', marked),
+      b = page.root('B', !marked);
+    const trace: unknown[] = [];
+    try {
+      syncOverlay(null, null);
+      syncOverlay(a.modal, null);
+      page.doc.activeElement = marked ? a.opener : null;
+      b.show(0, false);
+      a.show();
+      a.float(1);
+      trace.push(a.read());
+      a.show(2);
+      trace.push(a.read());
+      const fire = (type: string, target: any, key?: string) => a.container.fire(type, { target, key })[0];
+      trace.push([
+        fire('wheel', a.modal),
+        fire('wheel', a.button),
+        fire('touchmove', a.opener),
+        fire('touchmove', a.button),
+        fire('wheel', a.floating),
+        fire('keydown', a.button, 'Enter'),
+      ]);
+      trace.push(
+        a.container.listeners.length === 11 &&
+          a.container.listeners.every((l) => l.options.capture === true && l.options.passive === false),
+        page.styles(),
+      );
+      const tab = fire('keydown', a.second, 'Tab');
+      fire('focusin', a.button);
+      fire('focusin', a.opener);
+      a.buttons.splice(0);
+      fire('keydown', a.modal, 'Tab');
+      fire('focusin', a.opener);
+      a.show(2);
+      a.hide();
+      trace.push([
+        fire('focusin', a.opener),
+        fire('keydown', a.opener, 'Tab'),
+        tab,
+        b.container.locked,
+        a.container.locked,
+        a.read()[2],
+      ]);
+      trace.push([...page.calls], a.read().slice(0, 6));
+      syncOverlay(a.floating, null);
+      trace.push(page.styles(), a.container.listeners.length);
+      b.hide();
+      trace.push(page.styles(), b.container.listeners.length);
+      observe('result', trace);
+    } catch (e) {
+      observe('result', String(e));
+    } finally {
+      a.hide();
+      b.hide();
+      syncOverlay(a.floating, null);
+    }
+  },
+  check: check('J2 containment'),
+  calibrations: corrupt('J2 containment', 'lost focus and locks'),
+});
+
+// Escape targets the event's root. A platform Back request targets the focused
+// container. A cancel followed by close must deliver the request only once.
+oracleProperty<boolean, unknown>({
+  id: 'J2 back',
+  owns: ['packages/core/src/web-overlay.js#syncOverlay'],
+  law: {
+    statement:
+      'For every pair of visible roots, Back and Escape reach the local blocker after IME and stop on teardown.',
+    authority: 'W2 J2 and O4',
+    limits: 'Simulated CloseWatcher and browser composition events.',
+  },
+  histories: [true, false],
+  model: (watch) => [
+    false,
+    true,
+    [false, false],
+    [true, true],
+    [false, true],
+    [false, true],
+    [true, true],
+    [true, true],
+    [false, false],
+    ...(watch ? [[true, false], 2, [false, false], 3, 6, 7, 4] : []),
+    ['Aback', 'Bback', 'Bback', ...(watch ? ['Aback', 'Aback', 'Aback', 'Aback'] : []), 'Bback', 'Bback'],
+    0,
+    watch ? 1 : 0,
+    [true, true],
+    ...(watch ? [5] : []),
+    0,
+    [3, [false, false], [false, false], true, true, [false, true], 1, 0],
+  ],
+  driver(watch, observe) {
+    const page = browser(),
+      a = page.root('A', true),
+      b = page.root('B', false);
+    const target = new Surface();
+    const watchers: Surface[] = [];
+    let destroys = 0;
+    class Watcher extends Surface {
+      constructor() {
+        super();
+        watchers.push(this);
+      }
+      destroy() {
+        destroys++;
+      }
+    }
+    const env = globalThis as any;
+    const trace: unknown[] = [];
+    const previous = [env.window, env.document];
+    try {
+      trace.push(requestBack());
+      // A root installed without a browser can retire after the window appears.
+      if (!watch) a.show(0, false);
+      env.window = Object.assign(target, watch ? { CloseWatcher: Watcher } : {});
+      env.document = page.doc;
+      if (!watch) a.hide();
+      a.show(0, false);
+      b.show(0, false);
+      page.doc.activeElement = a.modal;
+      const escape = (el: object, isComposing = false) =>
+        (el === a.modal ? a.container : el === b.modal ? b.container : target).fire('keydown', {
+          key: 'Escape',
+          target: el,
+          isComposing,
+        });
+      trace.push(
+        target.listeners.length === 0 && a.container.listeners.every((l) => l.options.capture === true),
+        a.container.fire('keydown', { key: 'Enter', target: a.modal }),
+        escape(a.modal),
+        escape(a.modal, true),
+      );
+      a.container.fire('compositionstart', { target: a.modal });
+      trace.push(escape(a.modal), escape(b.modal));
+      a.container.fire('compositionend', { target: a.modal });
+      trace.push(escape(b.modal), escape(page.doc.body));
+      if (watch) {
+        trace.push(watchers[0].fire('cancel', { cancelable: true }));
+        watchers[0].fire('close');
+        trace.push(watchers.length);
+        trace.push(watchers[1].fire('cancel', { cancelable: false }));
+        watchers[1].fire('close');
+        trace.push(watchers.length, page.calls.length);
+        watchers[2].fire('close');
+        trace.push(page.calls.length, watchers.length);
+      }
+      a.hide();
+      escape(a.modal);
+      escape(b.modal);
+      b.container.fire('compositionstart', { target: b.modal });
+      b.hide();
+      b.show(0, false);
+      const last = escape(b.modal);
+      trace.push(page.calls, target.listeners.length, destroys, last);
+      if (watch) {
+        page.doc.activeElement = b.modal;
+        syncOverlay(b.modal, { level: 0, trapFocus: false, passThrough: false, onRequestClose: b.hide });
+        watchers.at(-1)!.fire('close');
+        trace.push(watchers.length);
+      } else b.hide();
+      trace.push(target.listeners.length);
+      // The app sees Escape only outside mounted blockers. Its capture
+      // listener must not inherit composition from either mount.
+      let appCalls = 0;
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        appCalls++;
+        return false;
+      });
+      try {
+        a.show(0, false);
+        b.show(0, false);
+        target.fire('compositionstart', { target: a.modal });
+        const count = target.listeners.length;
+        const blocked = target.fire('keydown', { key: 'Escape', target: b.modal });
+        const fallback = escape(page.doc.body);
+        page.doc.activeElement = page.doc.body;
+        const ime = requestBack(true);
+        target.fire('compositionstart', { target: page.doc.body });
+        const composing = requestBack();
+        const key = escape(page.doc.body);
+        sub.remove();
+        trace.push([count, blocked, fallback, ime, composing, key, appCalls, target.listeners.length]);
+      } finally {
+        sub.remove();
+      }
+      observe('result', trace);
+    } catch (e) {
+      observe('result', String(e));
+    } finally {
+      try {
+        a.hide();
+        b.hide();
+      } catch (e) {
+        observe('cleanup', String(e));
+      }
+      for (const [i, key] of ['window', 'document'].entries()) {
+        if (previous[i] === undefined) delete env[key];
+        else env[key] = previous[i];
+      }
+    }
+  },
+  check: check('J2 back'),
+  calibrations: corrupt('J2 back', 'teardown lost sibling Back'),
+});
+
+// A layer losing its trap stays mounted. Removal instead excludes that layer's
+// descendants from restoration, even during renderer cleanup before detachment.
+oracleProperty<boolean, unknown>({
+  id: 'J2 restore',
+  owns: ['packages/core/src/web-overlay.js#syncOverlay'],
+  law: {
+    statement: 'For every root whose trap changes or unmounts, focus stays within the live controls of that root.',
+    authority: 'W2 J2 and O3',
+    limits: 'An empty root, an opener and a layer that can move to another document.',
+  },
+  histories: [true, false],
+  model: (remove) => [['Afirst!', ...(remove ? [] : ['Azero!'])], 0, 1],
+  driver(remove, observe) {
+    const page = browser(),
+      a = page.root('A', true);
+    const other = browser();
+    try {
+      page.doc.activeElement = a.opener;
+      a.show();
+      if (remove) {
+        a.container.querySelectorAll = () => [a.button, a.opener];
+        a.opener.tabIndex = -1;
+        a.hide();
+      } else {
+        a.show(0, false);
+        a.hide();
+      }
+      const calls = [...page.calls];
+      a.container.ownerDocument = other.doc;
+      a.modal.ownerDocument = other.doc;
+      a.container.querySelectorAll = () => [];
+      a.buttons.splice(0);
+      a.show();
+      const counts = [page.styles(), other.styles()];
+      a.hide();
+      observe('result', [calls, ...counts]);
+    } catch (e) {
+      observe('result', String(e));
+    } finally {
+      a.hide();
+    }
+  },
+  check: check('J2 restore'),
+  calibrations: corrupt('J2 restore', 'restored into a removed subtree'),
+});

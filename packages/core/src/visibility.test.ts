@@ -92,35 +92,10 @@ test('other event types are a TypeError', () => {
   const { doc } = sandbox();
   assert.throws(() => doc.addEventListener('click', () => {}), {
     name: 'TypeError',
-    message: /only the 'visibilitychange' and 'pointerdown' events/,
+    message: /only 'visibilitychange'.*onPressOutside.*onRequestClose/,
   });
   const noop = () => {};
   assert.throws(() => doc.removeEventListener('scroll', noop), TypeError);
-  for (const type of ['pointerup', 'pointermove', 'click', 'focusin', 'keydown'])
+  for (const type of ['pointerdown', 'pointerup', 'pointermove', 'click', 'focusin', 'keydown'])
     assert.throws(() => doc.addEventListener(type, noop), TypeError, type);
-});
-
-test('pointerdown listeners go to the document stage (document-pointer.js): once per (fn, capture), once, removed', async () => {
-  const { doc } = sandbox();
-  const { dispatchDocumentPointerDown, hasDocumentPointerDown } = await import('./document-pointer.js');
-  const seen = [];
-  const a = (e) => seen.push(['a', e.currentTarget === doc, e.eventPhase]);
-  const b = { handleEvent: (e) => seen.push(['b', e.eventPhase]) };
-  doc.addEventListener('pointerdown', a);
-  doc.addEventListener('pointerdown', a);
-  doc.addEventListener('pointerdown', a, true);
-  doc.addEventListener('pointerdown', b, { once: true });
-  assert.equal(hasDocumentPointerDown(), true);
-  dispatchDocumentPointerDown({ type: 'pointerdown' }, true);
-  dispatchDocumentPointerDown({ type: 'pointerdown' }, false);
-  dispatchDocumentPointerDown({ type: 'pointerdown' }, false);
-  assert.deepEqual(seen, [
-    ['a', true, 1],
-    ['a', true, 3],
-    ['b', 3],
-    ['a', true, 3],
-  ]);
-  doc.removeEventListener('pointerdown', a);
-  doc.removeEventListener('pointerdown', a, { capture: true });
-  assert.equal(hasDocumentPointerDown(), false);
 });

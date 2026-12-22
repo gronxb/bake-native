@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
 import { test } from 'vitest';
-import { dispatchDocumentPointerDown, watchDocumentPointerDown, hasDocumentPointerDown } from './document-pointer.js';
 import { installElementApi } from './element-api.js';
 import { NativeListenerList } from './native-listeners.js';
 import { VISIBILITY_EVENT, installVisibility } from './visibility.js';
@@ -151,35 +150,18 @@ test('manual removal, once and destruction detach abort hooks without stale host
   assert.equal(api.refListeners.size, 0);
 });
 
-test('document abort removes both pointer phases and visibility, releasing the root mask once', () => {
+test('document abort removes visibility listeners and prevents re-registration', () => {
   const hosts = new Map();
   const doc = installVisibility({}, hosts);
   const controller = new BakeAbortController();
   const { signal } = controller;
-  const seen: boolean[] = [];
-  const stop = watchDocumentPointerDown(() => seen.push(hasDocumentPointerDown()));
   let count = 0;
   const fn = () => count++;
-  try {
-    doc.addEventListener('pointerdown', fn, { signal, capture: true });
-    doc.addEventListener('pointerdown', fn, { signal });
-    doc.addEventListener('visibilitychange', fn, { signal });
-    const trigger = (state: string) => {
-      dispatchDocumentPointerDown({}, true);
-      dispatchDocumentPointerDown({}, false);
-      for (const cb of hosts.get(VISIBILITY_EVENT)) cb(state);
-    };
-    trigger('hidden');
-    assert.equal(count, 3);
-    controller.abort();
-    doc.addEventListener('pointerdown', fn, { signal });
-    doc.addEventListener('visibilitychange', fn, { signal });
-    trigger('visible');
-    assert.equal(count, 3);
-    assert.deepEqual(seen, [true, false]);
-  } finally {
-    stop();
-    doc.removeEventListener('pointerdown', fn, true);
-    doc.removeEventListener('pointerdown', fn);
-  }
+  doc.addEventListener('visibilitychange', fn, { signal });
+  for (const cb of hosts.get(VISIBILITY_EVENT)) cb('hidden');
+  assert.equal(count, 1);
+  controller.abort();
+  doc.addEventListener('visibilitychange', fn, { signal });
+  for (const cb of hosts.get(VISIBILITY_EVENT)) cb('visible');
+  assert.equal(count, 1);
 });

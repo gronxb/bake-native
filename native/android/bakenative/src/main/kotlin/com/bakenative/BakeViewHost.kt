@@ -86,20 +86,12 @@ class BakeViewHost(
     internal val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
     internal var flushingListUpdates: Boolean = false
 
-    // The page root's node while it has pointer handlers (the document listens for pointerdown):
-    // `routePagePointerDown` sends it a press no element with pointer handlers took. The page root
-    // is a ScrollView, so it takes no OnTouchListener (one would swallow its scrolling) and keeps
-    // its scroll handler (the root view's).
-    internal var pagePointerNode = 0L
     // The views with pointer handlers (an OnTouchListener that sends pointer events).
     internal val pointerViews = WeakHashMap<View, Boolean>()
     internal val pointerTapTrackers = WeakHashMap<View, PointerTapTracker>()
     internal val pointerMoves = BakePointerMoves()
     // The views with `wheel` listeners (`routeWheel`).
     internal val wheelViews = WeakHashMap<View, Boolean>()
-    // The last pointerdown an element's listener sent: (eventTime, pointerId).
-    internal var elementDownTime = Long.MIN_VALUE
-    internal var elementDownPointer = -1
     // The eventTime of the last pointerdown whose default a listener prevented.
     internal var preventedDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).

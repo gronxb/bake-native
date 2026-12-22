@@ -73,45 +73,6 @@ internal fun mapViewTouchToRootPx(
     return ((loc[0] - rx) + localX) to ((loc[1] - ry) + localY)
 }
 
-/**
- * A press on the page that no element with pointer handlers sent: the page root's node hears it
- * (the document's pointerdown listeners) when no view with pointer handlers lies under it, as
- * the other hosts send a press to the nearest node with pointer handlers. The root view calls
- * this with `ev` in its own coordinates (the page root's parent), after its children had the
- * event: a child that consumed the touch (a ScrollView, a button) keeps it from every
- * OnTouchListener above it.
- */
-internal fun BakeViewHost.routePagePointerDown(ev: MotionEvent) {
-    val action = ev.actionMasked
-    if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return
-    val node = pagePointerNode
-    val page = rootViewProvider?.invoke() ?: return
-    val container = page.parent as? ViewGroup ?: return
-    if (node == 0L) return
-    val i = ev.actionIndex
-    val pointerId = ev.getPointerId(i)
-    if (elementDownTime == ev.eventTime && elementDownPointer == pointerId) return
-    val pt = floatArrayOf(ev.getX(i), ev.getY(i))
-    // Not a press on a view drawn above the page (an overlay, the top layer).
-    if (childAt(container, pt) !== page) return
-    val pageX = pt[0]
-    val pageY = pt[1]
-    if (page is ViewGroup && pointerViewAt(page, pageX, pageY) != null) return
-    val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
-    val extra = buildPointerEventPayload(
-        pointerId = pointerId,
-        clientXDp = pageX / density,
-        clientYDp = pageY / density,
-        scrollXPx = sxPx,
-        scrollYPx = syPx,
-        density = density,
-        buttons = 1,
-        pointerType = "touch",
-        eventTimeMs = ev.eventTime,
-    )
-    dispatchPointerDown(node, pointerId, extra, ev.eventTime)
-}
-
 internal fun BakeViewHost.dispatchPointerDown(node: Long, pointerId: Int, extra: Any?, eventTime: Long) {
     if (isPreventDefaultFlagged(dispatchEventFlags(node, "pointerdown", pointerId.toDouble(), extra))) {
         preventedDownTime = eventTime
@@ -134,11 +95,7 @@ internal fun BakeViewHost.routeHover(ev: MotionEvent, rootWidth: Int, rootHeight
     val node = when (ev.actionMasked) {
         MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
             val view = pointerViewAt(container, x, y)
-            when {
-                view != null -> viewNodePtrs[view] ?: 0L
-                childAt(container, floatArrayOf(x, y)) === page -> pagePointerNode
-                else -> 0L
-            }
+            view?.let { viewNodePtrs[it] } ?: 0L
         }
         MotionEvent.ACTION_HOVER_EXIT -> {
             if (x >= 0f && y >= 0f && x < rootWidth && y < rootHeight) return
@@ -197,47 +154,13 @@ internal fun BakeViewHost.routeWheel(ev: MotionEvent, scrollFactorX: Float, scro
 private fun BakeViewHost.wheelViewAt(parent: ViewGroup, x: Float, y: Float): View? =
     hitTestMatchingView(parent, x, y) { wheelViews.containsKey(it) }
 
-/**
- * The topmost visible direct child of `parent` under `pt` (in `parent`'s coordinates) in reverse
- * paint/Z order; `pt` becomes the point in the child's coordinates.
- */
-private fun childAt(parent: ViewGroup, pt: FloatArray): View? {
-    val local = FloatArray(2)
-    var found: View? = null
-    firstChildInReversePaintOrder(parent) { child ->
-        if (child.visibility != View.VISIBLE) return@firstChildInReversePaintOrder false
-        if (!transformPointToChildLocal(parent, child, pt[0], pt[1], local)) {
-            return@firstChildInReversePaintOrder false
-        }
-        val inChild = BakeHitTestLogic.isPointInBox(local[0], local[1], child.width, child.height)
-        val matched = if (child is BakeView) {
-            hitTestDeepestView(child, local[0], local[1]) != null
-        } else {
-            inChild && !BakePointerPassThrough.isPassThrough(child)
-        }
-        if (matched) {
-            pt[0] = local[0]
-            pt[1] = local[1]
-            found = child
-            true
-        } else {
-            false
-        }
-    }
-    return found
-}
-
 /** The view with pointer handlers nearest above the topmost view under `(x, y)`. */
 private fun BakeViewHost.pointerViewAt(parent: ViewGroup, x: Float, y: Float): View? =
     hitTestMatchingView(parent, x, y) { pointerViews.containsKey(it) }
 
 internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) {
-    // The page root (the root node's view, a ScrollView the root view owns and listens to):
-    // only its pointer handlers, which `routePagePointerDown` serves.
-    if (view === rootViewProvider?.invoke()) {
-        pagePointerNode = if (wantsPointerHandler(mask)) nodePtr else 0L
-        return
-    }
+    // The root ScrollView owns scrolling and its listener. Never intercept its touches.
+    if (view === rootViewProvider?.invoke()) return
     if (nodePtr != 0L) {
         val previous = viewNodePtrs[view]
         if (previous != null && previous != nodePtr) handlerBindings.remove(previous)
@@ -419,8 +342,6 @@ private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nod
         )
         when (evType) {
             "pointerdown" -> {
-                elementDownTime = ev.eventTime
-                elementDownPointer = pointerId
                 pointerMoves.down(pointerId, cx, cy)
             }
             "pointermove" -> if (!pointerMoves.moved(pointerId, cx, cy)) continue

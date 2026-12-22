@@ -528,32 +528,12 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   }
 }
 
-// MARK: - BakeModalView (Overlay Container + Backdrop Tap / Escape Dismiss)
+// MARK: - BakeModalView (Overlay Container + Escape Dismiss)
 
 @MainActor
 final class BakeModalView: BakeView {
-  private var backdropTap: BakeNativeTapGesture?
+  // Core routes backdrop taps to onPressOutside. UIKit forwards Escape separately.
   var onDismiss: (@MainActor () -> Void)?
-
-  override init(frame: CGRect) {
-    super.init(frame: frame)
-    let tap = BakeNativeTapGesture { [weak self] g in
-      guard let self else { return }
-      // Never light-dismiss a modal dialog (`dialog.showModal()`) or sheet hoisted into a VC.
-      if self.bakeIsHoistedOverlay { return }
-      let pt = g.location(in: self)
-      // Only dismiss if tap landed on the modal backdrop itself, not inside a child content card.
-      let hitChild = self.subviews.contains { sub in
-        !sub.isHidden && sub.alpha > 0.01 && sub.frame.contains(pt)
-      }
-      if !hitChild {
-        self.onDismiss?()
-      }
-    }
-    tap.cancelsTouchesInView = false
-    addGestureRecognizer(tap)
-    backdropTap = tap
-  }
 
   override var canBecomeFirstResponder: Bool { true }
 

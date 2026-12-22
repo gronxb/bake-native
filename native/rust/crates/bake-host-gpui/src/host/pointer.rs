@@ -309,6 +309,7 @@ impl BakeDesktopHost {
         unsafe { self.doc.input.set_active(hit) };
         let mut changed = prev_active != hit;
         let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
+        self.doc.overlays.begin_outside(hit);
         self.overlay_press = Some(OverlayPress {
             origin: (x, y),
             target: self.doc.overlays.press_target(id),
