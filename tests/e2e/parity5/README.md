@@ -173,13 +173,19 @@ one difference parity5 accepts, and only where it can be told apart from everyth
   whose box matches Chromium's, are glyph pixels (a text node: an element with text, or the text
   directly inside an element that also has element children, `ownText` in the dump). Every other pixel is exact within 12/255 (no
   ±1 px neighbour or blur tolerance any more: those accepted a 1 px box shift at 1x).
-  A text node's pixels are only the visible part of its box: boxes painted over it (`occluders`
+  A text node's pixels are only the visible part of its box: boxes painted over it (`layers`
   in the web dump, found by hit testing a grid over the node in Chromium: a fixed footer over a
   row that scrolled under it, a fixed side pad) keep theirs. Before, each pixel went to the
   smallest text box containing it, so a row half under a larger fixed footer counted the footer's
   own glyphs as its ink and could fail for them (tests/sticky's "Row B5" at bigtext on an iPhone
   17 Pro: ink ×1.103, moved 5.39, -5.05 CSS px, no visible difference). A covering box that hit
-  testing finds but that paints nothing (no background, image or svg) is not an occluder.
+  testing finds but that paints nothing keeps none. Painting nothing means a background of alpha 0
+  and no image, border, outline, shadow, filter or backdrop-filter; a 1% tint is paint. Inside a
+  layer that does paint (a menu beside its transparent dismiss backdrop), only the painting boxes
+  keep their pixels, and only when both dumps record `paints` for every box of the layer
+  (`layer-paint.ts`). A box without `paints` counts as painting, and the whole layer keeps its
+  pixels. The native dump (`layout_dump.rs`) does not write `paints` yet, so on real captures
+  such a layer still keeps its whole box.
 - **Colour.** Each native glyph pixel must be a mix of the background under it (from the no-glyph
   capture) and the node's colour: per-channel coverage within [-0.15, 1.15], spread ≤ 0.3.
 - **Amount.** Per text node, native ink / Chromium ink within `inkRatio[smoothing]`.
