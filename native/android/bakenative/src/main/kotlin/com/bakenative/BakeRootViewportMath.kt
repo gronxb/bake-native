@@ -299,16 +299,3 @@ internal fun computeImeOverlapWindowPx(
     val visibleBottomInWindow = rootWindowHeightPx - imeBottomInsetPx
     return (viewBottomInWindow - visibleBottomInWindow).coerceIn(0, contentBottomPx)
 }
-
-internal fun computeImeOverlapDisplayFramePx(
-    targetHeightPx: Int,
-    effBottomInsetPx: Int,
-    visibleFrameHeightPx: Int,
-    visibleFrameBottomPx: Int,
-    targetWindowTopPx: Int,
-): Int {
-    if (targetHeightPx <= 0 || visibleFrameHeightPx <= 0) return 0
-    val contentBottomPx = (targetHeightPx - effBottomInsetPx).coerceAtLeast(0)
-    val viewBottomInWindow = targetWindowTopPx + contentBottomPx
-    return (viewBottomInWindow - visibleFrameBottomPx).coerceIn(0, contentBottomPx)
-}
