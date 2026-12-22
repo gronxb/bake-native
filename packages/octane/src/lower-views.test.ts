@@ -344,6 +344,131 @@ export function App(props) @{
   );
 });
 
+test('local style bindings (const style and { style } parameter) do not collide with lowered style() scoping', () => {
+  const compileTarget = (source: string, target: 'web' | 'ios') => {
+    const lowered = lower(source, target);
+    assert.ok(lowered, `${target}: expected scoped lowering`);
+    const compiled = compile(
+      lowered.code,
+      '/app/src/App.tsrx',
+      target === 'web'
+        ? { mode: 'client', hmr: false }
+        : {
+            mode: 'client',
+            hmr: false,
+            renderer: {
+              id: 'native',
+              target: 'universal',
+              text: 'host',
+              module: 'bake:renderer',
+              capabilities: ['scoped-styles', 'class-name-alias', 'signal-bindings'],
+            },
+          },
+    );
+    assert.doesNotMatch(compiled.code, /\bstyle\s*\(/, `${target}: compiled JS must not emit runtime style() calls`);
+    return compiled.code;
+  };
+
+  const evaluateComponent = (compiledCode: string, exportName: string, target: 'web' | 'ios', props?: any) => {
+    const calls: { component: unknown; props: Record<string, unknown> }[] = [];
+    const View = Symbol('View');
+    const normalizeClass = (v: unknown) =>
+      Array.isArray(v) ? v.filter(Boolean).join(' ') : typeof v === 'string' ? v : '';
+    const body = compiledCode
+      .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];?\s*$/gm, '')
+      .replace(new RegExp(`export\\s+const\\s+${exportName}\\s*=`), `const ${exportName} =`);
+    const runtime =
+      target === 'web'
+        ? {
+            _$injectStyle: () => {},
+            _$markWarm: (fn: any) => fn,
+            _$registerWarmPlan: () => {},
+            _$warmChild: () => {},
+            _$componentSlot: (
+              _s: any,
+              _i: any,
+              _p: any,
+              component: unknown,
+              componentProps: Record<string, unknown>,
+            ) => {
+              calls.push({ component, props: componentProps });
+            },
+            View,
+            bakeNormalizeClass: normalizeClass,
+          }
+        : {
+            __octaneRegisterStyles: () => {},
+            __octaneDefineUniversalComponent: (_t: any, fn: any) => fn,
+            __octaneUniversalPlan: (_t: any, plan: any) => plan,
+            __octaneUniversalValue: (_plan: any, values: any) => values,
+            __octaneUniversalComponent: (_t: any, component: unknown, componentProps: Record<string, unknown>) => {
+              calls.push({ component, props: componentProps });
+              return { component, props: componentProps };
+            },
+            __octaneUniversalProps: (entries: [string, string, unknown][]) =>
+              Object.fromEntries(entries.map(([, k, v]) => [k, v])),
+            _$markWarm: (fn: any) => fn,
+            _$useBatch: () => {},
+            _$warmChild: () => {},
+            View,
+            bakeNormalizeClass: normalizeClass,
+          };
+    const fn = new Function(...Object.keys(runtime), `${body}\nreturn ${exportName};`)(...Object.values(runtime));
+    if (target === 'web') fn(props ?? {}, { block: { parentNode: null, endMarker: null } });
+    else fn(props ?? {});
+    return { calls, View };
+  };
+
+  // Case A: local `const style = { padding: 8 }` alongside static and dynamic class
+  const constStyleSource = `import { View } from '@bake-native/octane';
+
+export function App(props: { cls?: string }) @{
+  const style = { padding: 8 };
+  <>
+    <style>.page { color: red; }</style>
+    <View class="page" style={style} />
+    <View class={props.cls} style={style} />
+  </>
+}
+`;
+  // Case B: destructured `{ style }` parameter alongside static and dynamic class
+  const paramStyleSource = `import { View } from '@bake-native/octane';
+
+export function Row({ style, cls }: { style?: any; cls?: string }) @{
+  <>
+    <style>.page { color: red; }</style>
+    <View class="page" style={style} />
+    <View class={cls} style={style} />
+  </>
+}
+`;
+
+  for (const target of ['web', 'ios'] as const) {
+    const compiledConst = compileTarget(constStyleSource, target);
+    const constHash = /\.page\.(tsrx-[\da-f]+)/.exec(compiledConst)?.[1];
+    assert.ok(constHash, `${target}: missing scope hash for const style case`);
+    const constResult = evaluateComponent(compiledConst, 'App', target, { cls: 'active' });
+    assert.equal(constResult.calls.length, 2);
+    assert.equal(constResult.calls[0].component, constResult.View);
+    assert.equal(constResult.calls[0].props.class, `${constHash} page`);
+    assert.deepEqual(constResult.calls[0].props.style, { padding: 8 });
+    assert.equal(constResult.calls[1].props.class, `${constHash} active`);
+    assert.deepEqual(constResult.calls[1].props.style, { padding: 8 });
+
+    const compiledParam = compileTarget(paramStyleSource, target);
+    const paramHash = /\.page\.(tsrx-[\da-f]+)/.exec(compiledParam)?.[1];
+    assert.ok(paramHash, `${target}: missing scope hash for param style case`);
+    const passedStyle = { padding: 8, marginTop: 4 };
+    const paramResult = evaluateComponent(compiledParam, 'Row', target, { style: passedStyle, cls: 'selected' });
+    assert.equal(paramResult.calls.length, 2);
+    assert.equal(paramResult.calls[0].component, paramResult.View);
+    assert.equal(paramResult.calls[0].props.class, `${paramHash} page`);
+    assert.equal(paramResult.calls[0].props.style, passedStyle);
+    assert.equal(paramResult.calls[1].props.class, `${paramHash} selected`);
+    assert.equal(paramResult.calls[1].props.style, passedStyle);
+  }
+});
+
 const octaneSrcDir = dirname(fileURLToPath(import.meta.url));
 
 function resolveDtsImport(fromFile: string, spec: string): string | null {
