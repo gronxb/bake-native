@@ -401,7 +401,7 @@ export function builtInViews(
       const file = id.split('?')[0];
       if (!react && !file.endsWith('.tsrx')) return null;
       const app = opts && appSourcePath(opts.root, file);
-      const library = !app && libraryIntrinsics(file, react);
+      const library = !app && libraryIntrinsics(file, opts?.renderer);
       const lowered = lowerViews(
         code,
         file,

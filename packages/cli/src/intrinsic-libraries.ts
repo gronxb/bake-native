@@ -26,14 +26,15 @@ function hasReactCondition(exports: unknown): boolean {
 }
 
 // Stop at the package boundary even if a nested dependency has no manifest.
-export function libraryIntrinsics(file: string, react: boolean) {
-  if (!isAbsolute(file) || !(react ? /\.[jt]sx$/ : /\.tsrx$/).test(file)) return false;
+export function libraryIntrinsics(file: string, renderer: string | undefined) {
+  if (!renderer || !isAbsolute(file) || !/\.(?:[jt]sx|tsrx)$/.test(file)) return false;
+  const react = renderer === 'react';
   for (let dir = dirname(file); dir !== dirname(dir) && basename(dir) !== 'node_modules'; dir = dirname(dir)) {
     const manifest = join(dir, 'package.json');
     if (!existsSync(manifest)) continue;
     const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
     const range = pkg.bakeNative?.intrinsics;
-    const peer = pkg.peerDependencies?.[react ? '@bake-native/react' : '@bake-native/octane'];
+    const peer = pkg.peerDependencies?.[`@bake-native/${renderer}`];
     if (react && !peer && range === undefined && hasReactCondition(pkg.exports))
       throw new Error(
         `${pkg.name ?? manifest} exports bake-react JSX without bakeNative.intrinsics. Declare a range including ${version}.`,

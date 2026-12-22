@@ -9,6 +9,7 @@ import { buildNativeBundle } from '@bake-native/bundler-vite';
 import { lowerViews } from '../../react/compiler/intrinsics.ts';
 import { lowerViews as octaneViews } from '../../octane/compiler/lower-views.ts';
 import { builtInViews } from '../src/build-plugins.ts';
+import { libraryIntrinsics } from '../src/intrinsic-libraries.ts';
 
 function fixture(fields: object) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bake-library-')));
@@ -26,7 +27,7 @@ function fixture(fields: object) {
 test('rejects incompatible and malformed contract ranges with the library name', () => {
   for (const intrinsics of ['^2', 'invalid', '^01', '1.0.0-', '1.0.0-rc.1', '', 1, undefined]) {
     const { root, lib } = fixture({ exports: { 'bake-react': './box.jsx' }, bakeNative: { intrinsics } });
-    const transform = builtInViews('ios', lowerViews, { root }, true).transform.handler;
+    const transform = builtInViews('ios', lowerViews, { root, renderer: 'react' }, true).transform.handler;
     assert.throws(
       () => transform('export const Box = () => <view/>', join(lib, 'box.jsx')),
       /widget.*bakeNative.intrinsics.*1\.0\.0/,
@@ -37,12 +38,19 @@ test('rejects incompatible and malformed contract ranges with the library name',
 test('renderer peers opt in to their own tags, leaving ordinary JSX alone', () => {
   const { root, lib } = fixture({ peerDependencies: { '@bake-native/react': '^0.12' } });
   const jsx = 'export const Box = () => <view/>';
-  const react = builtInViews('web', lowerViews, { root }, true).transform.handler;
+  const react = builtInViews('web', lowerViews, { root, renderer: 'react' }, true).transform.handler;
   assert.match(react(jsx, join(lib, 'box.jsx'))!.code, /<View/);
   const other = fixture({ peerDependencies: { '@bake-native/octane': '^0.12' } });
   assert.equal(react(jsx, join(other.lib, 'box.jsx')), null);
-  const octane = builtInViews('web', octaneViews, { root: other.root }).transform.handler;
+  const octane = builtInViews('web', octaneViews, { root: other.root, renderer: 'octane' }).transform.handler;
   assert.match(octane('export function Box() @{ <view/> }', join(other.lib, 'box.tsrx'))!.code, /<div/);
+});
+
+test('a library peer must match the selected renderer by name', () => {
+  const { lib } = fixture({ peerDependencies: { '@bake-native/example': '^1' } });
+  const file = join(lib, 'box.tsx');
+  assert.equal(libraryIntrinsics(file, 'example'), true);
+  assert.equal(libraryIntrinsics(file, 'react'), false);
 });
 
 function reactLibrary() {
@@ -82,7 +90,7 @@ test('native builds select the JSX export and resolve its primitives from the ap
     target: 'ios',
     isReact: true,
     hmr: false,
-    plugins: [builtInViews('ios', lowerViews, { root }, true)],
+    plugins: [builtInViews('ios', lowerViews, { root, renderer: 'react' }, true)],
     define: { __BAKE_TARGET__: '"ios"', 'process.env.NODE_ENV': '"production"' },
   });
   const app = output.find((o) => o.fileName === 'app.js');
@@ -99,7 +107,7 @@ test('dev prebundles preserved JSX and its nested CommonJS dependency into real 
       root,
       configFile: false,
       logLevel: 'silent',
-      plugins: [builtInViews('web', lowerViews, { root }, true)],
+      plugins: [builtInViews('web', lowerViews, { root, renderer: 'react' }, true)],
       optimizeDeps: { include: ['widget', 'react-dom/server.browser'], entries: [] },
     },
     'serve',
