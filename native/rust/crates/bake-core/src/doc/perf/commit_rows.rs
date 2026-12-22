@@ -56,7 +56,7 @@ fn scene(scale: f32) -> Scene {
         let scroll = doc.create_baked_node(Tag::ScrollView);
         doc.set_class_list(scroll, "scroll");
         doc.insert_node(root, scroll, null_mut());
-        let mut first_cell = null_mut();
+        let mut first_cell: *mut Node = null_mut();
         for _ in 0..24 {
             let row = doc.create_baked_node(Tag::View);
             doc.set_class_list(row, "row");
