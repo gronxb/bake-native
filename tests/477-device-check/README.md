@@ -163,11 +163,14 @@ Launch `$R/probe-477-view` as in 3b, **touch nothing**, wait 2 seconds and take 
 
 | Row | Platform | Expected on head | Expected on base |
 |---|---|---|---|
-| V1 | iOS, Android, macOS, Windows | **"Info" green**, "Other" grey, without any touch | both grey, until something else on the page commits |
+| V1 | iOS, Android | **"Info" green**, "Other" grey, without any touch | both grey, until something else on the page commits |
+| V1 | macOS, Windows | **"Info" green**, "Other" grey, without any touch | the same: this row does not tell head from base here |
 | V1 | web | both grey | both grey |
 | V2 | iOS, Android, with JavaScript held off (section 4) | both grey: the core itself does not focus a plain View's child | both grey |
 
 V1 for React and Octane. On V1 base, do not change the appearance or touch the screen before the screenshot: that makes a commit and "Info" turns green.
+On macOS and Windows the desktop host commits the document before it draws each frame (`build_scene_split` calls `commit_current`), so the
+first frame after the mount shows the ring on base too.
 
 ## 4. First frame, before the app's JavaScript runs
 
