@@ -6,6 +6,19 @@ import CoreText
 import UIKit
 import XCTest
 
+/// What the core asked the text callbacks for.
+private final class TextCallbackCalls {
+  struct Font: Equatable {
+    var families: String
+    var size: Float
+    var weight: UInt16
+    var italic: UInt8
+    var numeric: UInt8 = 0
+  }
+  var ellipsis: [Font] = []
+  var advances: [Font] = []
+}
+
 @MainActor
 final class BakeInlinePaintTests: XCTestCase {
   private func render(_ label: BakeText, width: Int, height: Int) throws -> [UInt8] {
@@ -263,6 +276,70 @@ final class BakeInlinePaintTests: XCTestCase {
       let drawn = try XCTUnwrap(label.inlinePaint?.preparedFragments.last?.cmapEllipsis)
       XCTAssertEqual(ellipsis.rect.width, drawn.advance, accuracy: 0.02)
     }
+  }
+
+  /// The C header and the core each list the arguments. `italic` beside `numeric`, and the two advances,
+  /// have one type: in the wrong order they compile.
+  func testTextCallbacksGetEachArgumentInItsOwnPlace() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let calls = TextCallbackCalls()
+    let doc = try XCTUnwrap(root.doc)
+    bake_native_doc_set_hooks(doc, Unmanaged.passUnretained(calls).toOpaque(), nil, nil, nil)
+    let ellipsis: BakeNativeEllipsisWidth = { ctx, family, count, size, weight, italic, numeric, w in
+      guard let ctx, let w else { return false }
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      Unmanaged<TextCallbackCalls>.fromOpaque(ctx).takeUnretainedValue().ellipsis.append(
+        .init(families: names, size: size, weight: weight, italic: italic, numeric: numeric)
+      )
+      w.pointee = 23
+      return true
+    }
+    let advances: BakeNativeCharAdvances = { ctx, family, count, size, weight, italic, x, zero in
+      guard let ctx, let x, let zero else { return false }
+      let names = BakeCStringWriter.decodeUTF8(family, length: count)
+      Unmanaged<TextCallbackCalls>.fromOpaque(ctx).takeUnretainedValue().advances.append(
+        .init(families: names, size: size, weight: weight, italic: italic)
+      )
+      (x.pointee, zero.pointee) = (10, 12)
+      return true
+    }
+    let style = bake_native_doc_set_styled_text_hooks(doc, nil, nil, ellipsis)
+    bake_native_doc_set_char_advances_hook(doc, style, advances)
+    // The document goes first, then the handle it uses.
+    defer { withExtendedLifetime(calls) { root.destroy(); bake_native_style_free(style) } }
+
+    let css = """
+      .p, .field { font-family: Probe; font-size: 17px; font-weight: 700; font-style: italic }
+      .p { width: 120px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+           font-variant-numeric: tabular-nums }
+      .pill { padding: 2px 6px }
+      .field { padding: 0; border-width: 0 }
+      .column { display: flex; flex-direction: column; align-items: flex-start }
+      """
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    func add(_ tag: UInt32, _ name: String, _ text: String?, to parent: OpaquePointer?) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, tag))
+      bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
+      if let text { bake_native_node_set_text(node, text, text.utf8.count) }
+      bake_native_node_insert(parent, node, nil)
+      return node
+    }
+    let column = try add(0, "column", nil, to: bake_native_doc_root(doc))
+    let paragraph = try add(1, "p", nil, to: column)
+    _ = try add(1, "pill", "a pill that is far too long for its line", to: paragraph)
+    let field = try add(5, "field", nil, to: column)
+    _ = bake_native_doc_commit(doc, 320, 480)
+
+    XCTAssertEqual(calls.ellipsis.first, .init(families: "Probe", size: 17, weight: 700, italic: 1, numeric: 8))
+    XCTAssertEqual(calls.advances.first, .init(families: "Probe", size: 17, weight: 700, italic: 1))
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
+    let drawn = try XCTUnwrap(label.inlinePaint?.fragments.first { $0.isEllipsis })
+    XCTAssertEqual(drawn.rect.width, 23, accuracy: 0.01)
+    // 20 characters of 'x' (10px), and less than two more. Of '0' (12px) they would be at least 240px.
+    var frame = bake_frame()
+    bake_native_node_get_rect(field, &frame)
+    XCTAssertGreaterThanOrEqual(frame.w, 200)
+    XCTAssertLessThan(frame.w, 220)
   }
 
   func testStackedFractionsKeepTheWidthOfTheText() throws {

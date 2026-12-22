@@ -3,6 +3,7 @@ package com.bakenative
 import com.bakenative.batch.BakeCommitBatchDecoder
 import com.bakenative.batch.DecodedBatchOp
 import com.bakenative.batch.RecordingBatchSink
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -132,6 +133,65 @@ class BakeInlinePaintTest {
         val second = (calls[1] as DecodedBatchOp.ApplyPaint).visual
         assertTrue(second.inlineBoxes.isEmpty())
         assertTrue(second.inlineFragments.isEmpty())
+    }
+
+    /** The core's own test writes this file, so a field that moves on one side fails there or here. */
+    @Test
+    fun inlineItemsAreReadInTheOrderTheCoreWrites() {
+        val file = generateSequence(File("").absoluteFile) { it.parentFile }
+            .map { File(it, "native/rust/crates/bake-host/fixtures/inline-paint-items.txt") }.first { it.isFile }
+        val words = file.readLines().filter { !it.startsWith("#") }
+            .flatMap { line -> line.trim().split(" ").map { it.toUInt(16).toInt() } }
+        assertEquals(5 * 16, words.size)
+
+        // One OP_APPLY_PAINT (6) for view 7, as in the test above.
+        val end = 8 + 32 + words.size * 4
+        val buf = ByteBuffer.allocateDirect(end).order(ByteOrder.nativeOrder())
+        buf.put(0, 254.toByte())
+        buf.putInt(4, end)
+        buf.putInt(8 + 4, 6)
+        buf.putInt(8 + 8, 7)
+        buf.putInt(8 + 16, 5)
+        buf.putFloat(8 + 24, 1f)
+        words.forEachIndexed { i, word -> buf.putInt(8 + 32 + i * 4, word) }
+        val calls = mutableListOf<DecodedBatchOp>()
+        BakeCommitBatchDecoder(RecordingBatchSink(calls)).decode(buf, end, 0, 0, 0, 0, null)
+
+        val visual = (calls.single() as DecodedBatchOp.ApplyPaint).visual
+        val split = BakeInlineBoxPaint(
+            x = 14.5f, y = 3.25f, w = 37f, h = 30.5f,
+            bgArgb = 0xFFEE_F0F4.toInt(),
+            borderColorTop = 0xFFFF_0000.toInt(),
+            borderColorRight = 0xFF00_FF00.toInt(),
+            borderColorBottom = 0xFF00_00FF.toInt(),
+            borderColorLeft = 0xFFFF_8800.toInt(),
+            borderTop = 1f, borderRight = 1.5f, borderBottom = 2f, borderLeft = 0.5f,
+            borderStyle = 1, // Android draws all sides in the style of the first one.
+            radiusTl = 6f, radiusTr = 7f, radiusBr = 8f, radiusBl = 9f,
+            opacity = 51f / 255f, backgroundClip = 1, borderIsRing = true,
+        )
+        val plain = BakeInlineBoxPaint(
+            x = 60f, y = 5f, w = 48f, h = 22f,
+            bgArgb = 0x8011_2233.toInt(),
+            borderColorTop = 0xFF44_5566.toInt(),
+            borderColorRight = 0xFF44_5566.toInt(),
+            borderColorBottom = 0xFF44_5566.toInt(),
+            borderColorLeft = 0xFF44_5566.toInt(),
+            borderTop = 3f, borderRight = 4f, borderBottom = 5f, borderLeft = 6f,
+            borderStyle = 2,
+            radiusTl = 1f, radiusTr = 2f, radiusBr = 3f, radiusBl = 4f,
+            opacity = 1f, backgroundClip = 0, borderIsRing = false,
+        )
+        assertEquals(listOf(split, plain), visual.inlineBoxes)
+        val text = BakeInlineTextFragment(
+            x = 20f, y = 6f, w = 25f, h = 18f, runIndex = 3, rtl = true, isEllipsis = false,
+            baseline = 19f, ascent = 14f, descent = 4f, utf16Start = 1, utf16End = 5, line = 7,
+        )
+        val ellipsis = BakeInlineTextFragment(
+            x = 45f, y = 30f, w = 16f, h = 24f, runIndex = 4, rtl = false, isEllipsis = true,
+            baseline = 43f, ascent = 13f, descent = 3f, utf16Start = 6, utf16End = 11, line = 8,
+        )
+        assertEquals(listOf(text, ellipsis), visual.inlineFragments)
     }
 
     @Test

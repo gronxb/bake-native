@@ -320,6 +320,108 @@ fn union(old: Option<Frame>, f: Frame) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{doc::display_list::record_inline, paint_effects::display::PaintList};
+    use bake_host::paint::PaintSpan;
+
+    /// The hosts read the same file, so a field that moves on one side fails there or here.
+    #[test]
+    fn inline_items_are_written_in_the_order_the_hosts_read() {
+        let want: Vec<u32> = include_str!("../../../../bake-host/fixtures/inline-paint-items.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .flat_map(str::split_whitespace)
+            .map(|word| u32::from_str_radix(word, 16).unwrap())
+            .collect();
+        let split = InlineBoxPaint {
+            layout_id: 5 | (7 << 32),
+            rect: Frame { x: 14.5, y: 3.25, w: 37., h: 30.5 },
+            bg_argb: 0xffee_f0f4,
+            border_colors: [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800],
+            border_widths: [1., 1.5, 2., 0.5],
+            border_styles: [1, 2, 0, 1],
+            radii: [6., 7., 8., 9.],
+            opacity: 0.2,
+            background_clip: 1,
+            border_is_ring: true,
+        };
+        let plain = InlineBoxPaint {
+            layout_id: 6,
+            rect: Frame { x: 60., y: 5., w: 48., h: 22. },
+            bg_argb: 0x8011_2233,
+            border_colors: [0xff44_5566; 4],
+            border_widths: [3., 4., 5., 6.],
+            border_styles: [2; 4],
+            radii: [1., 2., 3., 4.],
+            opacity: 1.,
+            background_clip: 0,
+            border_is_ring: false,
+        };
+        let text = PaintFragment {
+            run: 3,
+            text: String::new(),
+            frame: Frame { x: 16., y: 4., w: 25., h: 18. },
+            baseline: 17.,
+            ascent: 14.,
+            descent: 4.,
+            utf8_start: 2,
+            utf8_end: 9,
+            utf16_start: 1,
+            utf16_end: 5,
+            line: 7,
+            rtl: true,
+            is_ellipsis: false,
+        };
+        let ellipsis = PaintFragment {
+            run: 4,
+            frame: Frame { x: 41., y: 28., w: 16., h: 24. },
+            baseline: 41.,
+            ascent: 13.,
+            descent: 3.,
+            utf8_start: 10,
+            utf8_end: 12,
+            utf16_start: 6,
+            utf16_end: 11,
+            line: 8,
+            rtl: false,
+            is_ellipsis: true,
+            ..text.clone()
+        };
+        let p = ParagraphState {
+            box_paint: vec![split, plain],
+            text_paint: [&text, &ellipsis].map(|f| text_item(f, [8, 0], 2., 4.)).to_vec(),
+            ..Default::default()
+        };
+        let mut items = [PaintItem::default(); 5];
+        record_inline(&p, items.iter_mut());
+        let words: Vec<u32> = items
+            .iter()
+            .flat_map(|i| [&[i.tag, i.flags][..], &i.node_id, &i.xywh.map(f32::to_bits), &i.payload].concat())
+            .collect();
+        for (i, (got, want)) in words.chunks(16).zip(want.chunks(16)).enumerate() {
+            assert_eq!(got, want, "item {i}");
+        }
+        assert_eq!(words.len(), want.len());
+
+        // The desktop hosts read them with this.
+        let span = PaintSpan { count: 5, content_bytes: 0, flat: false };
+        let read = PaintList::borrow(span, &want).unwrap().box_paint().unwrap();
+        for (got, want) in read.inline_boxes.iter().zip([split, plain]) {
+            assert_eq!(got.xywh, [want.rect.x, want.rect.y, want.rect.w, want.rect.h]);
+            assert_eq!((got.bg_argb, got.border_colors), (want.bg_argb, want.border_colors));
+            assert_eq!((got.border_widths, got.border_styles), (want.border_widths, want.border_styles));
+            assert_eq!((got.radii, got.opacity), (want.radii, want.opacity));
+            assert_eq!((got.background_clip, got.border_is_ring), (want.background_clip, want.border_is_ring));
+        }
+        for (got, want) in read.inline_texts.iter().zip([text, ellipsis]) {
+            assert_eq!(got.xywh, [want.frame.x + 4., want.frame.y + 2., want.frame.w, want.frame.h]);
+            assert_eq!((got.run, got.rtl, got.is_ellipsis), (want.run, want.rtl, want.is_ellipsis));
+            assert_eq!((got.baseline, got.ascent, got.descent), (want.baseline + 2., want.ascent, want.descent));
+            assert_eq!((got.utf8_start, got.utf8_end), (want.utf8_start as usize, want.utf8_end as usize));
+            assert_eq!((got.utf16_start, got.utf16_end), (want.utf16_start as usize, want.utf16_end as usize));
+            assert_eq!(got.line, want.line);
+        }
+        assert_eq!((read.inline_boxes.len(), read.inline_texts.len()), (2, 2));
+    }
 
     #[test]
     fn rewriting_a_list_reports_only_a_difference() {

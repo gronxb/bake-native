@@ -262,7 +262,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
 
 /// A paragraph's inline boxes and text. Out of line: most nodes have none.
 #[inline(never)]
-fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice::IterMut<'_, PaintItem>) {
+pub(super) fn record_inline(p: &inline_text::ParagraphState, mut out: std::slice::IterMut<'_, PaintItem>) {
     for bx in &p.box_paint {
         let item = out.next().unwrap();
         let (primary_color, primary_style) = bx.primary_border();

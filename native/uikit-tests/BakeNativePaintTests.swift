@@ -174,6 +174,51 @@ final class BakePaintSpanTests: XCTestCase {
       XCTAssertEqual(it.utf16End, 5)
     }
   }
+
+  /// The core's own test writes this file, so a field that moves on one side fails there or here.
+  func testInlineItemsAreReadInTheOrderTheCoreWrites() throws {
+    let file = URL(fileURLWithPath: #filePath)
+      .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+      .appendingPathComponent("native/rust/crates/bake-host/fixtures/inline-paint-items.txt")
+    let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").filter { !$0.hasPrefix("#") }
+    let words = try lines.flatMap { try $0.split(separator: " ").map { try XCTUnwrap(UInt32($0, radix: 16)) } }
+    XCTAssertEqual(words.count, 5 * 16)
+    let inline = try words.withUnsafeBytes { try XCTUnwrap(BakePaintSpan($0, count: 5)).inlinePaint() }
+    XCTAssertEqual(inline.boxes, [
+      BakeInlineBoxPaint(
+        rect: CGRect(x: 14.5, y: 3.25, width: 37, height: 30.5),
+        bgArgb: 0xffee_f0f4,
+        borderColors: SIMD4(0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_8800),
+        borderWidths: SIMD4(1, 1.5, 2, 0.5),
+        borderStyles: SIMD4(1, 2, 0, 1),
+        radii: SIMD4(6, 7, 8, 9),
+        opacity: Float(51) / 255,
+        backgroundClip: 1,
+        borderIsRing: true
+      ),
+      BakeInlineBoxPaint(
+        rect: CGRect(x: 60, y: 5, width: 48, height: 22),
+        bgArgb: 0x8011_2233,
+        borderColors: SIMD4(repeating: 0xff44_5566),
+        borderWidths: SIMD4(3, 4, 5, 6),
+        borderStyles: SIMD4(repeating: 2),
+        radii: SIMD4(1, 2, 3, 4),
+        opacity: 1,
+        backgroundClip: 0,
+        borderIsRing: false
+      ),
+    ])
+    XCTAssertEqual(inline.fragments, [
+      BakeInlineTextFragment(
+        rect: CGRect(x: 20, y: 6, width: 25, height: 18), runIndex: 3, rtl: true, isEllipsis: false,
+        baseline: 19, ascent: 14, descent: 4, utf16Start: 1, utf16End: 5, line: 7
+      ),
+      BakeInlineTextFragment(
+        rect: CGRect(x: 45, y: 30, width: 16, height: 24), runIndex: 4, rtl: false, isEllipsis: true,
+        baseline: 43, ascent: 13, descent: 3, utf16Start: 6, utf16End: 11, line: 8
+      ),
+    ])
+  }
 }
 
 #if canImport(UIKit)
