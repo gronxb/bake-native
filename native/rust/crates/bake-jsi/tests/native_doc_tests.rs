@@ -607,6 +607,34 @@ fn custom_floats_reject_invalid_offsets_and_lengths() {
 }
 
 #[test]
+fn native_layout_listener_and_window_rect_reads_agree_at_fractional_scale() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe {
+        doc.set_device_scale(2.625);
+        doc.load_stylesheet("body { margin: 0 } .box { width: 10.1%; height: 10px }");
+        BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 100., 100., 2.625)
+    };
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(0);
+        b.className(box, "box");
+        b.insert(b.root(), box);
+        b.commit();
+        // onLayout reads layoutFrame and layout listeners read localRect.
+        // With no parent offset, transform or window inset, all four agree.
+        var layout = b.layoutFrame(box);
+        if (layout.width !== 10.09523868560791) throw Error(JSON.stringify(layout));
+        for (var rect of [b.localRect(box), b.rect(box), b.measureInWindow(box)]) {
+            for (var key of ["x", "y", "width", "height"]) {
+                if (!Object.is(rect[key], layout[key])) throw Error(JSON.stringify([rect, layout]));
+            }
+        }
+        "#,
+    );
+}
+
+#[test]
 fn layout_frame_preserves_parent_coordinates_under_nested_transforms() {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 320., 480., 1.) };

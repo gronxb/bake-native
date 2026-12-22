@@ -3248,7 +3248,7 @@ fn measure_in_window_modal_and_nested_menu_skip_titlebar_origin_with_or_without_
 }
 
 #[test]
-fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque_header_and_modal() {
+fn measure_in_window_matches_the_offset_page_and_modal_cover_exactly() {
     let mut doc = mock_doc();
     unsafe {
         doc.load_stylesheet("body { margin: 0; }");
@@ -3299,32 +3299,18 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
         let (ox, oy) = (24.0f32, 186.0f32);
         let page_miw = doc.measure_in_window(target, ox, oy);
         let modal_miw = doc.measure_in_window(cover, ox, oy);
-        let page_bcr = bake_core::events::bounding_client_rect_in_window(
-            target,
-            doc.is_in_modal_overlay(target),
-            ox,
-            oy,
-        );
-        let modal_bcr = bake_core::events::bounding_client_rect_in_window(
-            cover,
-            doc.is_in_modal_overlay(cover),
-            ox,
-            oy,
-        );
-
-        // Exact 0.0px agreement between bounding_client_rect_in_window, measure_in_window, and <Modal> cover.
-        assert_eq!(page_bcr, page_miw);
-        assert_eq!(modal_bcr, modal_miw);
-        assert!((page_bcr.x - 46.0).abs() <= 0.01 && (page_bcr.y - 256.0).abs() <= 0.01, "page_bcr={page_bcr:?}");
-        assert!((modal_bcr.x - page_bcr.x).abs() <= 0.01 && (modal_bcr.y - page_bcr.y).abs() <= 0.01);
+        // Exact 0.0px agreement for the offset page target and the modal cover.
+        let expected = Frame { x: 46.0, y: 256.0, w: 120.0, h: 44.0 };
+        assert_eq!(page_miw, expected);
+        assert_eq!(modal_miw, expected);
 
         // Simulated OS window pointer at target's interior offset (+15, +18):
         // drag subtraction (clientX - rect.x, clientY - rect.y) yields exact local offset (15, 18)
         // on both the page target and the modal cover.
         let (client_x, client_y) = (46.0 + 15.0, 256.0 + 18.0);
-        assert!(((client_x - page_bcr.x) - 15.0).abs() <= 0.01);
-        assert!(((client_y - page_bcr.y) - 18.0).abs() <= 0.01);
-        assert!(((client_x - modal_bcr.x) - 15.0).abs() <= 0.01);
-        assert!(((client_y - modal_bcr.y) - 18.0).abs() <= 0.01);
+        assert!(((client_x - page_miw.x) - 15.0).abs() <= 0.01);
+        assert!(((client_y - page_miw.y) - 18.0).abs() <= 0.01);
+        assert!(((client_x - modal_miw.x) - 15.0).abs() <= 0.01);
+        assert!(((client_y - modal_miw.y) - 18.0).abs() <= 0.01);
     }
 }

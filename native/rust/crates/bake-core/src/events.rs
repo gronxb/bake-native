@@ -527,26 +527,6 @@ fn transformed_bounds(f: Frame, m: Transform2D) -> Frame {
     }
 }
 
-/// Absolute bounding rect of `node` in OS window logical coordinates (`getBoundingClientRect` /
-/// `measureInWindow`). Adds `(root_origin_x, root_origin_y)` for page nodes; nodes inside a
-/// hoisted `<Modal>` overlay already lay out in OS window coordinates and are not shifted.
-pub unsafe fn bounding_client_rect_in_window(
-    node: *const Node,
-    in_modal_overlay: bool,
-    root_origin_x: f32,
-    root_origin_y: f32,
-) -> Frame {
-    if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
-        return Frame::default();
-    }
-    let mut rect = bounding_client_rect(node);
-    if !in_modal_overlay {
-        rect.x += root_origin_x;
-        rect.y += root_origin_y;
-    }
-    rect
-}
-
 /// Returns true if `node` is keyboard-focusable (button/input/link/pressable or tabindex >= 0).
 pub unsafe fn is_focusable(node: *const Node) -> bool {
     if node.is_null()
