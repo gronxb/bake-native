@@ -441,35 +441,62 @@ fn hermes_10k_node_lifecycle_zero_leaks_and_runtime_builtins() {
     assert!(env.logs.contains(&"raf=16.6".to_owned()));
     assert!(env.logs.contains(&"fetched=world".to_owned()));
 
-    // 2. 10,000 create/discard cycles -> GC -> drain_release_queue -> live_nodes returns to 1
+    // Keep one detached node reachable until runtime teardown.
     let leak_js = br#"
       (function() {
         for (var i = 0; i < 10000; i++) {
           var n = __bn.create(0);
           __bn.insert(__bn.root(), n, null);
           __bn.remove(__bn.root(), n);
+          if (i === 0) {
+            globalThis.kept = n;
+            globalThis.keptKey = __bn.key(n);
+          }
         }
       })();
       __bn.clear(__bn.root());
       __bn.commit();
     "#;
     rt.eval_bundle(leak_js, "leak.js").expect("leak js runs");
-    rt.collect_garbage();
-    unsafe { doc.drain_release_queue() };
-    rt.collect_garbage();
-    unsafe { doc.drain_release_queue() };
 
-    let stats_mid = rt.finalizer_stats();
-    assert!(
-        stats_mid.total_finalized > 0,
-        "expected live Hades GC to finalize discarded nodes, got {}",
-        stats_mid.total_finalized
+    // Hades queues NativeState destructors on a worker. The finalizer counter
+    // advances before the release is queued, so observe reclamation at commit.
+    use std::time::{Duration, Instant};
+    let before = doc.live_nodes;
+    let start = Instant::now();
+    rt.collect_garbage();
+    let at_return = rt.finalizer_stats().total_finalized;
+    let mut first = None;
+    loop {
+        unsafe { doc.commit(400.0, 800.0) };
+        if doc.live_nodes < before && first.is_none() {
+            first = Some(start.elapsed());
+        }
+        if doc.live_nodes <= 2 || start.elapsed() >= Duration::from_secs(30) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let last = start.elapsed();
+    let stats = rt.finalizer_stats();
+    let report = format!(
+        "Hades GC: finalized at return={at_return}, total={}, worker={}, \
+         live before={before}, live now={}, first={first:?}, last={last:?}",
+        stats.total_finalized, stats.other_thread_finalized, doc.live_nodes
     );
+    eprintln!("{report}");
+    assert_eq!(doc.live_nodes, 2, "expected only the root and kept node. {report}");
+    assert!(stats.total_finalized > 0, "expected live Hades GC to finalize discarded nodes. {report}");
 
-    // Dropping the runtime finalizes all remaining JS handles -> draining brings live_nodes back to 1 (zero leaks).
+    rt.eval_bundle(
+        b"if (__bn.key(kept) !== keptKey) throw Error('held node changed');",
+        "kept.js",
+    ).expect(&report);
+
+    // Only dropping the runtime releases the node held by globalThis.kept.
     drop(rt);
     unsafe { doc.drain_release_queue() };
-    assert_eq!(doc.live_nodes, 1, "all 10,000 discarded nodes must be freed");
+    assert_eq!(doc.live_nodes, 1, "all 10,000 discarded nodes must be freed. {report}");
 }
 
 #[test]
