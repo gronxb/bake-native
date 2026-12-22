@@ -17,7 +17,7 @@ export {
   VIEW_COMPUTED_DEFAULTS,
   VIEW_UA_DECLARATIONS,
 } from './view-defaults.js';
-export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
+export { keyboardPhaseListener, readRootWindowTop, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';

@@ -270,22 +270,21 @@ enum BakeRootLayoutLogic {
       && frameInVC.minY <= vcSafeAreaTop + 0.5
   }
 
-  /// Resolves OS window `clientX/Y` and `pageX/Y` from a UIKit pointer location.
-  /// When attached to a `UIWindow`, `pointInCoordView` is already in `UIWindow` coordinates on
-  /// both the page and inside a hoisted `<Modal>` (matching `measureInWindow` and
-  /// `getBoundingClientRect`); when detached (unit tests without a window), falls back to
-  /// subtracting `pageViewportOrigin`. Page scroll is added only on the page (`!inModal`).
+  /// Resolves OS window `clientX/Y` and CSSOM View `pageX/Y` (`client + scrollOffset`) from a
+  /// UIKit pointer location. When attached to a `UIWindow`, `pointInCoordView` is already in
+  /// `UIWindow` coordinates on both the page and inside a hoisted `<Modal>` (matching
+  /// `measureInWindow` and `getBoundingClientRect`); when detached (unit tests without a window),
+  /// falls back to subtracting `pageViewportOrigin`. Per CSSOM View, viewport scroll is added for
+  /// every element, including fixed views and dialogs/modals.
   static func resolvePointerCoords(
     pointInCoordView: CGPoint,
     hasWindow: Bool,
     pageViewportOrigin: CGPoint,
-    scrollOffset: CGPoint,
-    inModal: Bool
+    scrollOffset: CGPoint
   ) -> (client: CGPoint, page: CGPoint) {
     let origin = hasWindow ? CGPoint.zero : pageViewportOrigin
     let client = CGPoint(x: pointInCoordView.x - origin.x, y: pointInCoordView.y - origin.y)
-    let scroll = inModal ? CGPoint.zero : scrollOffset
-    let page = CGPoint(x: client.x + scroll.x, y: client.y + scroll.y)
+    let page = CGPoint(x: client.x + scrollOffset.x, y: client.y + scrollOffset.y)
     return (client, page)
   }
 

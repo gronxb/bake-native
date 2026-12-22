@@ -690,15 +690,15 @@ mod tests {
             doc.commit(320., 500.);
             doc.focus_node(field, false);
 
-            // Offset root window origin (24, 186): JS-facing bounding_client_rect shifts by (24, 186),
+            // Offset root window origin (24, 186): JS-facing measure_in_window / __bn.rect shifts by (24, 186),
             // while internal keyboard_frame uses root-local node_rect against viewport_h - kb_height.
-            let win_rect = doc.bounding_client_rect(field, 24., 186.);
+            let win_rect = doc.measure_in_window(field, 24., 186.);
             assert!((win_rect.y - (440. + 186.)).abs() < 0.5);
 
             // Keyboard overlaps the 500px root by 200px (visible edge = 300px). Field bottom is 480px;
             // with 16px clearance, scroll must reveal to 480 + 16 - 300 = 196px (NOT shifted by +186px).
-            doc.bind_keyboard(content, SCROLL_PLAN, 16., 196.);
-            doc.keyboard_frame(frame(WILL_SHOW, 0.));
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            doc.bind_keyboard(scroller, SCROLL_PLAN, 16., 196.);
             doc.keyboard_frame(frame(SHOWN, 200.));
             assert!(((*scroller).scroll_y - 196.).abs() < 0.5, "scroll_y={}", (*scroller).scroll_y);
         }

@@ -144,14 +144,6 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
       };
 
       let currentRect = { left: 16, top: 40, width: 288, height: 28 };
-      const prevViewRefs = (globalThis as any).__bakeViewRefs;
-      (globalThis as any).__bakeViewRefs = {
-        ref: () => ({
-          measureInWindow(cb: (x: number, y: number, w: number, h: number) => void) {
-            cb(currentRect.left, currentRect.top, currentRect.width, currentRect.height);
-          },
-        }),
-      };
       try {
         renderAt(50);
         const sliderCreate = commands.find((c) => c.op === 'create');
@@ -194,7 +186,6 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         pointerDown(34 + 240 * 0.25, 50);
         assert.equal(values.at(-1), 25);
       } finally {
-        (globalThis as any).__bakeViewRefs = prevViewRefs;
         root.dispose?.();
       }
     }

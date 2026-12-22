@@ -315,18 +315,18 @@ class BakeHostLogicTest {
         assertEquals(touchOut[0], modalOut[0], 0.001f)
         assertEquals(touchOut[1], modalOut[1], 0.001f)
 
-        // Page payload adds page scroll (4dp=10px, 12dp=30px) to pageX/pageY; modal does not.
+        // Per CSSOM View, pageX/Y adds viewport scroll (4dp=10px, 12dp=30px) for BOTH page and modal/fixed.
         val pagePayload = buildPointerEventPayload(1, touchOut[0], touchOut[1], 10, 30, density, 1, "touch", 10L)
         assertEquals(55.0, pagePayload["clientX"] as Double, 0.001)
         assertEquals(224.0, pagePayload["clientY"] as Double, 0.001)
         assertEquals(59.0, pagePayload["pageX"] as Double, 0.001)
         assertEquals(236.0, pagePayload["pageY"] as Double, 0.001)
 
-        val modalPayload = buildPointerEventPayload(1, modalOut[0], modalOut[1], 0, 0, density, 1, "touch", 10L)
+        val modalPayload = buildPointerEventPayload(1, modalOut[0], modalOut[1], 10, 30, density, 1, "touch", 10L)
         assertEquals(55.0, modalPayload["clientX"] as Double, 0.001)
         assertEquals(224.0, modalPayload["clientY"] as Double, 0.001)
-        assertEquals(55.0, modalPayload["pageX"] as Double, 0.001)
-        assertEquals(224.0, modalPayload["pageY"] as Double, 0.001)
+        assertEquals(59.0, modalPayload["pageX"] as Double, 0.001)
+        assertEquals(236.0, modalPayload["pageY"] as Double, 0.001)
 
         // Drag subtraction (clientY - rect.top) stays exact (18dp) even if a toolbar collapses mid-drag
         // (originY moves 186dp -> 130dp while finger stays at window 224dp -> localInPageY grows +56dp).

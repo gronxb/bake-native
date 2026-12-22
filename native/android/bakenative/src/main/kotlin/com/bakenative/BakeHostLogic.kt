@@ -251,12 +251,12 @@ internal fun buildListScrollEventPayloadJson(
  * `rootView`) used to compute the BakeNative page viewport's top-left origin in OS window dp.
  */
 internal data class WindowOriginCandidate(
-    val attached: Boolean,
-    val laidOut: Boolean,
-    val width: Int,
-    val height: Int,
-    val screenX: Int,
-    val screenY: Int,
+    var attached: Boolean = false,
+    var laidOut: Boolean = false,
+    var width: Int = 0,
+    var height: Int = 0,
+    var screenX: Int = 0,
+    var screenY: Int = 0,
 ) {
     val isReady: Boolean get() = attached && laidOut && width > 0 && height > 0
 }

@@ -251,6 +251,7 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
   }
 
   private let onPointer: @MainActor (String, [String: Any]) -> Void
+  private weak var owningRootView: BakeNativeRootView?
   private var activeTouches: [ObjectIdentifier: Int] = [:]
   private var activeTouchObjs: [ObjectIdentifier: UITouch] = [:]
   private nonisolated(unsafe) let panWatch = PanWatchBox()
@@ -282,7 +283,8 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     }
   }
 
-  init(onPointer: @escaping @MainActor (String, [String: Any]) -> Void) {
+  init(rootView: BakeNativeRootView? = nil, onPointer: @escaping @MainActor (String, [String: Any]) -> Void) {
+    self.owningRootView = rootView
     self.onPointer = onPointer
     super.init(target: nil, action: nil)
     cancelsTouchesInView = false
@@ -369,21 +371,20 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     _ type: String, touch: UITouch, pointerId: Int, buttons: Int, tsMs: Double,
     history: ArraySlice<UITouch> = []
   ) {
-    let root = enclosingRootView()
+    let root = enclosingRootView() ?? owningRootView
     if type == "pointerup" || type == "pointercancel" {
       BakeActivePressGesture.nearest(to: touch.view ?? view)?.releaseIfPrimary(touch, cancelled: type == "pointercancel")
     }
     let win = view?.window
-    let coordView: UIView? = win ?? root ?? view
+    let coordView: UIView? = win ?? enclosingRootView() ?? view
     let pt = touch.location(in: coordView)
-    let vpOrigin = root?.pageViewportOrigin ?? .zero
+    let vpOrigin = enclosingRootView()?.pageViewportOrigin ?? .zero
     let scrollOffset = root?.pageScrollOffset ?? .zero
     let coords = BakeRootLayoutLogic.resolvePointerCoords(
       pointInCoordView: pt,
       hasWindow: win != nil,
       pageViewportOrigin: vpOrigin,
-      scrollOffset: scrollOffset,
-      inModal: root == nil
+      scrollOffset: scrollOffset
     )
     let originOffset = win != nil ? CGPoint.zero : vpOrigin
     var payload: [String: Any] = [

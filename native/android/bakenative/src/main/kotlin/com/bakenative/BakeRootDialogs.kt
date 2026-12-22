@@ -422,7 +422,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             backdrop = newBackdrop,
             hoistedEntries = modalState.hoistedModals,
             activePress = activePress,
-            onHoverEvent = { modalView, ev -> host.routeModalHover(modalView, ev) },
+            onHoverEvent = { modalView, ev -> host.routeHover(ev, modalView.width, modalView.height, modalView) },
         ).apply {
             clipChildren = false
             clipToPadding = false

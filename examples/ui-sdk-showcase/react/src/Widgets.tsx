@@ -140,11 +140,10 @@ export function IncidentItem(props: any) {
 }
 
 // The canary share: the `range` primitive's value and ARIA on a pointer-driven track. The track's
-// window box comes from ref.measureInWindow on press (matching event.clientX); Arrow keys step it.
+// window box comes from getBoundingClientRect() on press (matching event.clientX); Arrow keys step it.
 export function RangeSlider(props: any) {
   const st = (props.instance as any).get();
   const pct = ((st.value - st.min) / (st.max - st.min)) * 100;
-  const trackRef = useRef<ViewRef>(null);
   const box = useRef({ x: 0, width: 0 });
   // The pointer that pressed the track, until it lifts or is canceled: moves are followed by
   // pointer id, not by `buttons`.
@@ -155,7 +154,6 @@ export function RangeSlider(props: any) {
   };
   return (
     <View
-      ref={trackRef}
       className="slider"
       accessibilityRole="slider"
       aria-labelledby={props.labelledby}
@@ -164,9 +162,8 @@ export function RangeSlider(props: any) {
       aria-valuenow={Number(props.aria['aria-valuenow'])}
       aria-valuetext={props.aria['aria-valuetext']}
       onPointerDown={(e) => {
-        trackRef.current?.measureInWindow((x, _y, width) => {
-          box.current = { x, width };
-        });
+        const r = e.currentTarget.getBoundingClientRect();
+        box.current = { x: r.left, width: r.width };
         drag.current = e.pointerId;
         e.currentTarget.setPointerCapture?.(e.pointerId);
         at(e);

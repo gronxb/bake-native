@@ -23,9 +23,13 @@ export function linkHydrationChildren(state, bn, nodes, parentHandle) {
 
 export function collectChangedLayouts(state, bn) {
   const pending = [];
-  const hasRect = typeof bn.rect === 'function';
+  const hasLocalRect = typeof bn.localRect === 'function';
+  const readLocal = hasLocalRect ? bn.localRect : typeof bn.rect === 'function' ? bn.rect : null;
   const hasLayoutFrame = typeof bn.layoutFrame === 'function';
-  if (!hasRect && !hasLayoutFrame) return pending;
+  if (!readLocal && !hasLayoutFrame) return pending;
+  let originX = 0;
+  let originY = 0;
+  let originRead = false;
   for (const handle of [...state.layoutEntries]) {
     const meta = state.metaByHandle.get(handle);
     const hasLayout = meta && typeof meta.onLayout === 'function';
@@ -39,8 +43,8 @@ export function collectChangedLayouts(state, bn) {
     let width = 0;
     let height = 0;
     if (hasLayout || !hasLayoutFrame) {
-      if (!hasRect) continue;
-      const r = bn.rect(handle);
+      if (!readLocal) continue;
+      const r = readLocal(handle);
       if (!r) continue;
       x = Number(r.x) || 0;
       y = Number(r.y) || 0;
@@ -51,10 +55,23 @@ export function collectChangedLayouts(state, bn) {
       const prev = meta.lastLayout;
       if (!prev || prev.x !== x || prev.y !== y || prev.width !== width || prev.height !== height) {
         meta.lastLayout = { x, y, width, height };
-        const layout = { x, y, width, height };
+        const inModal = hasLocalRect && typeof bn.isInModal === 'function' && Boolean(bn.isInModal(handle));
+        let wx = x;
+        let wy = y;
+        if (hasLocalRect && !inModal) {
+          if (!originRead) {
+            const o = typeof bn.rootWindowOrigin === 'function' ? bn.rootWindowOrigin() : null;
+            originX = Number(o?.x) || 0;
+            originY = Number(o?.y) || 0;
+            originRead = true;
+          }
+          wx += originX;
+          wy += originY;
+        }
+        const layout = { x: wx, y: wy, width, height };
         pending.push({
           fn: meta.onLayout,
-          ev: { x, y, width, height, nativeEvent: { layout } },
+          ev: { x: wx, y: wy, width, height, nativeEvent: { layout } },
         });
       }
     }
@@ -71,7 +88,7 @@ export function collectChangedLayouts(state, bn) {
         relH = Number(frame.height) || 0;
       } else {
         const parentHandle = state.parentOf.get(handle);
-        const pr = parentHandle ? bn.rect(parentHandle) : null;
+        const pr = parentHandle && readLocal ? readLocal(parentHandle) : null;
         relX = pr ? x - (Number(pr.x) || 0) : x;
         relY = pr ? y - (Number(pr.y) || 0) : y;
         relW = width;

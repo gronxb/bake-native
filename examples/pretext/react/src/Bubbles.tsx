@@ -1,4 +1,4 @@
-import { Text, View, type ViewRef } from '@bake-native/react';
+import { Text, View } from '@bake-native/react';
 import { useState, useEffect, useRef, type PointerEvent } from 'react';
 import { Notice } from './Notice';
 import { useRect } from './use-rect';
@@ -19,7 +19,6 @@ export function Bubbles() {
   const [mismatch, setMismatch] = useState(0);
   const [trackW, setTrackW] = useState(0);
   const [error, setError] = useState('');
-  const sliderRef = useRef<ViewRef>(null);
   const track = useRef<{ x: number; w: number; drag: number | null }>({ x: 0, w: 1, drag: null });
   const seen = useRef(new Map<number, boolean>());
 
@@ -77,16 +76,14 @@ export function Bubbles() {
           <Text className="value">{chatWidth + ' px'}</Text>
         </View>
         <View
-          ref={sliderRef}
           className="slider"
           onLayout={slider.onLayout}
           onPointerDown={(e) => {
-            sliderRef.current?.measureInWindow((x, _y, width) => {
-              if (width > 0) {
-                track.current.x = x;
-                track.current.w = width;
-              }
-            });
+            const r = e.currentTarget.getBoundingClientRect();
+            if (r.width > 0) {
+              track.current.x = r.left;
+              track.current.w = r.width;
+            }
             e.currentTarget.setPointerCapture(e.pointerId);
             track.current.drag = e.pointerId;
             setFromPointer(e);

@@ -1,7 +1,7 @@
 import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
-import { CUSTOM_TYPE, submitOnKey, viewRefCallback } from '@bake-native/core/host';
+import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
 import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
@@ -168,35 +168,20 @@ function CssSlider(p) {
     max = p.max ?? 1;
   const value = clamp(p.value ?? min, min, max);
   const fraction = max > min ? (value - min) / (max - min) : 0;
-  const trackRef = useRef(null);
-  const trackRefCb = useRef(null);
-  if (!trackRefCb.current) trackRefCb.current = viewRefCallback(trackRef);
   const box = useRef();
   function measure(event) {
-    let measured = false;
-    trackRef.current?.measureInWindow((x, _y, width) => {
-      if (width > 0) {
-        box.current = { x, width };
-        measured = true;
-      }
-    });
-    if (!measured) {
-      const rect = event.currentTarget?.getBoundingClientRect?.();
-      if (rect && rect.width > 0) box.current = { x: rect.left, width: rect.width };
-    }
+    const rect = event.currentTarget?.getBoundingClientRect?.();
+    if (rect && rect.width > 0) box.current = { x: rect.left, width: rect.width };
   }
   function move(event) {
-    if (!box.current || box.current.width <= 0) measure(event);
     const bounds = box.current;
     if (!bounds || bounds.width <= 0) return;
-    const pointerX = typeof event.clientX === 'number' ? event.clientX : event.pageX;
-    const next = snap(min + ((pointerX - bounds.x) / bounds.width) * (max - min), min, max, p.step);
+    const next = snap(min + ((event.clientX - bounds.x) / bounds.width) * (max - min), min, max, p.step);
     if (next !== value) p.onValueChange?.(next);
   }
   return h(
     web ? 'div' : 'bake-container',
     {
-      ref: trackRefCb.current,
       className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled', p.className, p.class),
       style: p.style,
       role: 'slider',

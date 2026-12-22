@@ -3267,8 +3267,8 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
         let target = doc.create_node(Tag::View);
         doc.set_style(target, StyleKey::Width, 120.0, UNIT_POINT);
         doc.set_style(target, StyleKey::Height, 44.0, UNIT_POINT);
-        doc.set_style(target, StyleKey::Transform, 1.0, UNIT_POINT);
-        (*target).computed.transform = Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 10.0, ty: 6.0 };
+        doc.set_style(target, StyleKey::TranslateX, 10.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::TranslateY, 6.0, UNIT_POINT);
 
         let modal = doc.create_node(Tag::Modal);
         doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT);
@@ -3297,12 +3297,22 @@ fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque
         doc.commit(320.0, 260.0);
 
         let (ox, oy) = (24.0f32, 186.0f32);
-        let page_bcr = doc.bounding_client_rect(target, ox, oy);
         let page_miw = doc.measure_in_window(target, ox, oy);
-        let modal_bcr = doc.bounding_client_rect(cover, ox, oy);
         let modal_miw = doc.measure_in_window(cover, ox, oy);
+        let page_bcr = bake_core::events::bounding_client_rect_in_window(
+            target,
+            doc.is_in_modal_overlay(target),
+            ox,
+            oy,
+        );
+        let modal_bcr = bake_core::events::bounding_client_rect_in_window(
+            cover,
+            doc.is_in_modal_overlay(cover),
+            ox,
+            oy,
+        );
 
-        // Exact 0.0px agreement between getBoundingClientRect, measureInWindow, and <Modal> cover.
+        // Exact 0.0px agreement between bounding_client_rect_in_window, measure_in_window, and <Modal> cover.
         assert_eq!(page_bcr, page_miw);
         assert_eq!(modal_bcr, modal_miw);
         assert!((page_bcr.x - 46.0).abs() <= 0.01 && (page_bcr.y - 256.0).abs() <= 0.01, "page_bcr={page_bcr:?}");

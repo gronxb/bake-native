@@ -233,18 +233,6 @@ impl DocCore {
         )
     }
 
-    /// Bounding box of `node` in OS window coordinates (`getBoundingClientRect()`). Identical to
-    /// [`Self::measure_in_window`] so `getBoundingClientRect()`, `measureInWindow()`, pointer
-    /// `clientX`/`clientY`, and `<Modal>` share one coordinate space across page and modal.
-    pub unsafe fn bounding_client_rect(
-        &self,
-        node: *const Node,
-        root_origin_x: f32,
-        root_origin_y: f32,
-    ) -> Frame {
-        self.measure_in_window(node, root_origin_x, root_origin_y)
-    }
-
     /// Last committed border box relative to the immediate parent, before paint transforms.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {

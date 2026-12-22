@@ -368,7 +368,33 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
           return o;
         });
   };
+  bindFrame("localRect", JSI_RECT);
   bindFrame("layoutFrame", JSI_LAYOUT_FRAME);
+
+  bind("rootWindowOrigin", 0,
+      [env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+        float ox = 0.0f;
+        float oy = 0.0f;
+        if (root_origin) {
+          root_origin(env_ctx, &ox, &oy);
+        }
+        jsi::Object o(rt);
+        o.setProperty(rt, "x", static_cast<double>(ox));
+        o.setProperty(rt, "y", static_cast<double>(oy));
+        return o;
+      });
+
+  bind("isInModal", 1,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        float f[4]{};
+        if (count >= 1) {
+          if (bake_node *node = unwrapNode(rt, args[0])) {
+            bake_jsi_core_geometry(doc.ctx, node, JSI_IS_IN_MODAL, f);
+          }
+        }
+        return jsi::Value(f[0] != 0.0f);
+      });
 
   // Both `rect` (getBoundingClientRect) and `measureInWindow` return OS window coordinates
   // (adding the host's root window origin on the page and skipping it inside a hoisted <Modal>).

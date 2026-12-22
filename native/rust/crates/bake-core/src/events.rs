@@ -484,7 +484,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
 }
 
 /// Absolute bounding rect of `node` in root logical coordinates (internal engine geometry).
-/// Use [`bounding_client_rect_in_window`] (or `DocCore::bounding_client_rect` / `measure_in_window`)
+/// Use [`bounding_client_rect_in_window`] (or `DocCore::measure_in_window`)
 /// for JS-facing `getBoundingClientRect()` and `measureInWindow()` OS window coordinates.
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
     if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {

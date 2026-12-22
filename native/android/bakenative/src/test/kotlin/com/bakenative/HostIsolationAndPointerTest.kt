@@ -604,15 +604,23 @@ class HostIsolationAndPointerTest {
         modalContainer.layout(0, 0, (390f * density).toInt(), (844f * density).toInt())
         modalTarget.applyFrame((40f * density).toInt(), (206f * density).toInt(), (120f * density).toInt(), (44f * density).toInt())
 
+        // Fixed element hoisted to rootContainer at window (40dp, 206dp) (same visual box on scrolled page).
+        val fixedTarget = BakeView(activity)
+        rootContainer.addView(fixedTarget)
+        fixedTarget.applyFrame((16f * density).toInt(), ((56f + 20f) * density).toInt(), (120f * density).toInt(), (44f * density).toInt())
+
+        var originXDp = 24f
+        var originYDp = 186f
         host.rootViewProvider = { pageScroll }
         host.modalContainerProvider = { modalContainer }
         host.rootScrollProvider = { (4f * density).toInt() to (12f * density).toInt() }
-        host.refreshRootOriginInto = { out ->
-            out[0] = 24f
-            out[1] = 186f
+        host.readRootWindowOriginInto = { out ->
+            out[0] = originXDp
+            out[1] = originYDp
         }
         host.setHandlers(pageTarget, 101L, 1 shl 7)
         host.setHandlers(modalTarget, 202L, 1 shl 7)
+        host.setHandlers(fixedTarget, 303L, 1 shl 7)
 
         // 1. Page touch at local (+15dp, +18dp) inside pageTarget -> window (55dp, 224dp).
         val pageDown = MotionEvent.obtain(0L, 10L, MotionEvent.ACTION_DOWN, 15f * density, 18f * density, 0)
@@ -627,7 +635,25 @@ class HostIsolationAndPointerTest {
         assertEquals(59.0, (pageTouchPayload["pageX"] as Number).toDouble(), 0.05)
         assertEquals(236.0, (pageTouchPayload["pageY"] as Number).toDouble(), 0.05)
 
-        // 2. Page hover at the same window point (in rootContainer coords: x=31dp, y=56dp+38dp=94dp).
+        // 2. Translating the Brownfield parent mid-drag (no layout pass!) shifts live rootOriginYDp
+        //    186 -> 150 while finger moves to local (15dp, 28dp) -> clientY must read live origin (150 + 20 + 28 = 198dp).
+        originYDp = 150f
+        val pageMove = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 15f * density, 28f * density, 0)
+        try {
+            pageTarget.dispatchTouchEvent(pageMove)
+        } finally {
+            pageMove.recycle()
+        }
+        val pageMovePayload = received.last { it.first == 101L && it.second == "pointermove" }.third
+        assertEquals(55.0, (pageMovePayload["clientX"] as Number).toDouble(), 0.05)
+        assertEquals(198.0, (pageMovePayload["clientY"] as Number).toDouble(), 0.05)
+        // Live getBoundingClientRect().top is now 150 + 20 = 170dp -> drag offset clientY - rect.top == 28dp!
+        assertEquals(28.0, (pageMovePayload["clientY"] as Number).toDouble() - (originYDp + 20f), 0.05)
+        originYDp = 186f
+
+        // 3. Page hover at the same window point (in rootContainer coords: x=31dp, y=56dp+38dp=94dp).
+        //    Move fixedTarget out of the way so hover hits pageTarget.
+        fixedTarget.visibility = View.GONE
         val pageHover = MotionEvent.obtain(0L, 20L, MotionEvent.ACTION_HOVER_ENTER, 31f * density, (56f + 38f) * density, 0)
         try {
             host.routeHover(pageHover, rootContainer.width, rootContainer.height)
@@ -640,7 +666,28 @@ class HostIsolationAndPointerTest {
         assertEquals(59.0, (pageHoverPayload["pageX"] as Number).toDouble(), 0.05)
         assertEquals(236.0, (pageHoverPayload["pageY"] as Number).toDouble(), 0.05)
 
-        // 3. Hoisted modal touch at local (+15dp, +18dp) inside modalTarget -> window (55dp, 224dp), 0 page scroll.
+        // 4. Fixed element touch on scrolled page also adds root scroll (4dp, 12dp) to pageX/pageY.
+        fixedTarget.visibility = View.VISIBLE
+        val fixedDown = MotionEvent.obtain(0L, 25L, MotionEvent.ACTION_DOWN, 15f * density, 18f * density, 0)
+        try {
+            fixedTarget.dispatchTouchEvent(fixedDown)
+        } finally {
+            fixedDown.recycle()
+        }
+        val fixedTouchPayload = received.last { it.first == 303L && it.second == "pointerdown" }.third
+        assertEquals(
+            (fixedTouchPayload["clientX"] as Number).toDouble() + 4.0,
+            (fixedTouchPayload["pageX"] as Number).toDouble(),
+            0.05,
+        )
+        assertEquals(
+            (fixedTouchPayload["clientY"] as Number).toDouble() + 12.0,
+            (fixedTouchPayload["pageY"] as Number).toDouble(),
+            0.05,
+        )
+
+        // 5. Hoisted modal touch at local (+15dp, +18dp) inside modalTarget -> window (55dp, 224dp)
+        //    AND per CSSOM View pageX/Y adds root scroll (4dp, 12dp) -> (59dp, 236dp).
         val modalDown = MotionEvent.obtain(0L, 30L, MotionEvent.ACTION_DOWN, 15f * density, 18f * density, 0)
         try {
             modalTarget.dispatchTouchEvent(modalDown)
@@ -650,21 +697,21 @@ class HostIsolationAndPointerTest {
         val modalTouchPayload = received.last { it.first == 202L && it.second == "pointerdown" }.third
         assertEquals(55.0, (modalTouchPayload["clientX"] as Number).toDouble(), 0.05)
         assertEquals(224.0, (modalTouchPayload["clientY"] as Number).toDouble(), 0.05)
-        assertEquals(55.0, (modalTouchPayload["pageX"] as Number).toDouble(), 0.05)
-        assertEquals(224.0, (modalTouchPayload["pageY"] as Number).toDouble(), 0.05)
+        assertEquals(59.0, (modalTouchPayload["pageX"] as Number).toDouble(), 0.05)
+        assertEquals(236.0, (modalTouchPayload["pageY"] as Number).toDouble(), 0.05)
 
-        // 4. Hoisted modal hover at window (55dp, 224dp) agrees 1:1 with modal touch and page touch/hover.
+        // 6. Hoisted modal hover via merged routeHover agrees 1:1 with modal touch & page touch/hover.
         val modalHover = MotionEvent.obtain(0L, 40L, MotionEvent.ACTION_HOVER_ENTER, 55f * density, 224f * density, 0)
         try {
-            host.routeModalHover(modalContainer, modalHover)
+            host.routeHover(modalHover, modalContainer.width, modalContainer.height, modalContainer)
         } finally {
             modalHover.recycle()
         }
         val modalHoverPayload = received.last { it.first == 202L && it.second == "pointermove" }.third
         assertEquals(55.0, (modalHoverPayload["clientX"] as Number).toDouble(), 0.05)
         assertEquals(224.0, (modalHoverPayload["clientY"] as Number).toDouble(), 0.05)
-        assertEquals(55.0, (modalHoverPayload["pageX"] as Number).toDouble(), 0.05)
-        assertEquals(224.0, (modalHoverPayload["pageY"] as Number).toDouble(), 0.05)
+        assertEquals(59.0, (modalHoverPayload["pageX"] as Number).toDouble(), 0.05)
+        assertEquals(236.0, (modalHoverPayload["pageY"] as Number).toDouble(), 0.05)
     }
 
     /**

@@ -1,4 +1,4 @@
-import { Text, View, type ViewRef } from '@bake-native/react';
+import { Text, View } from '@bake-native/react';
 import { useState, useEffect, useRef, type PointerEvent } from 'react';
 import { Notice } from './Notice';
 import { useRect } from './use-rect';
@@ -30,7 +30,6 @@ export function Editorial() {
   const [view, setView] = useState<any>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [error, setError] = useState('');
-  const stageRef = useRef<ViewRef>(null);
   const st = useRef<any>(null);
   if (!st.current) {
     st.current = {
@@ -121,10 +120,9 @@ export function Editorial() {
   const down = (e: PointerEvent<HTMLDivElement>) => {
     const s = st.current;
     if (!s.orbs) return;
-    stageRef.current?.measureInWindow((x, y) => {
-      s.x = x;
-      s.y = y;
-    });
+    const r = e.currentTarget.getBoundingClientRect();
+    s.x = r.left;
+    s.y = r.top;
     const p = local(e);
     const index = hitOrb(s.orbs, p.x, p.y, s.w < 760);
     if (index < 0) return;
@@ -152,7 +150,6 @@ export function Editorial() {
   if (error) return <Notice message={error} />;
   return (
     <View
-      ref={stageRef}
       className="ed-stage"
       onLayout={stage.onLayout}
       onPointerDown={down}

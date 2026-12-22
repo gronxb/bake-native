@@ -116,11 +116,19 @@ final class CoalescedPointerTests: XCTestCase {
 
   func testPointerRecognizerReportsWindowCoordinatesOnOffsetRootAndModal() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-    // Offset smaller-than-window root below an opaque header (window origin (24, 186)).
+    // Offset smaller-than-window root below an opaque header (window origin (24, 186)),
+    // with scrolled pageScrollView (4, 12).
     let root = BakeNativeRootView(frame: CGRect(x: 24, y: 186, width: 320, height: 260))
     window.addSubview(root)
+    root.pageScrollView.contentSize = CGSize(width: 600, height: 1000)
+    root.pageScrollView.contentOffset = CGPoint(x: 4, y: 12)
     let pageTarget = UIView(frame: CGRect(x: 16, y: 20, width: 120, height: 44))
     root.addSubview(pageTarget)
+
+    // Fixed element hoisted outside pageScrollView (attached directly to root / overlay container).
+    let fixedTarget = UIView(frame: CGRect(x: 16, y: 20, width: 120, height: 44))
+    fixedTarget.bakeIsFixedPosition = true
+    root.addSubview(fixedTarget)
 
     // Hoisted modal cover sitting directly in UIWindow at the exact same window rect (40, 206).
     let modalHost = UIView(frame: window.bounds)
@@ -129,25 +137,31 @@ final class CoalescedPointerTests: XCTestCase {
     modalHost.addSubview(modalTarget)
 
     var pagePayloads: [[String: Any]] = []
+    var fixedPayloads: [[String: Any]] = []
     var modalPayloads: [[String: Any]] = []
-    let pageRec = BakePointerRecognizer { _, p in pagePayloads.append(p) }
-    let modalRec = BakePointerRecognizer { _, p in modalPayloads.append(p) }
+    let pageRec = BakePointerRecognizer(rootView: root) { _, p in pagePayloads.append(p) }
+    let fixedRec = BakePointerRecognizer(rootView: root) { _, p in fixedPayloads.append(p) }
+    let modalRec = BakePointerRecognizer(rootView: root) { _, p in modalPayloads.append(p) }
     pageTarget.addGestureRecognizer(pageRec)
+    fixedTarget.addGestureRecognizer(fixedRec)
     modalTarget.addGestureRecognizer(modalRec)
 
     let ptInWindow = CGPoint(x: 55, y: 224)
-    let pageTouch = WindowPointTouch(pageTarget, windowPoint: ptInWindow)
-    pageRec.touchesBegan([pageTouch], with: SimpleEvent(1.0))
-    let modalTouch = WindowPointTouch(modalTarget, windowPoint: ptInWindow)
-    modalRec.touchesBegan([modalTouch], with: SimpleEvent(1.0))
+    pageRec.touchesBegan([WindowPointTouch(pageTarget, windowPoint: ptInWindow)], with: SimpleEvent(1.0))
+    fixedRec.touchesBegan([WindowPointTouch(fixedTarget, windowPoint: ptInWindow)], with: SimpleEvent(1.0))
+    modalRec.touchesBegan([WindowPointTouch(modalTarget, windowPoint: ptInWindow)], with: SimpleEvent(1.0))
 
     let pageDown = try XCTUnwrap(pagePayloads.first)
+    let fixedDown = try XCTUnwrap(fixedPayloads.first)
     let modalDown = try XCTUnwrap(modalPayloads.first)
-    XCTAssertEqual(try XCTUnwrap(pageDown["clientX"] as? Double), 55.0, accuracy: 0.001)
-    XCTAssertEqual(try XCTUnwrap(pageDown["clientY"] as? Double), 224.0, accuracy: 0.001)
-    XCTAssertEqual(try XCTUnwrap(modalDown["clientX"] as? Double), 55.0, accuracy: 0.001)
-    XCTAssertEqual(try XCTUnwrap(modalDown["clientY"] as? Double), 224.0, accuracy: 0.001)
-    // Drag subtraction against target's window rect (40, 206) equals local offset (15, 18) on both.
+    for down in [pageDown, fixedDown, modalDown] {
+      XCTAssertEqual(try XCTUnwrap(down["clientX"] as? Double), 55.0, accuracy: 0.001)
+      XCTAssertEqual(try XCTUnwrap(down["clientY"] as? Double), 224.0, accuracy: 0.001)
+      // CSSOM View: pageX/Y adds viewport scroll (4, 12) for page, fixed, and modal alike.
+      XCTAssertEqual(try XCTUnwrap(down["pageX"] as? Double), 59.0, accuracy: 0.001)
+      XCTAssertEqual(try XCTUnwrap(down["pageY"] as? Double), 236.0, accuracy: 0.001)
+    }
+    // Drag subtraction against target's window rect (40, 206) equals local offset (15, 18).
     let pageRectInWin = pageTarget.convert(pageTarget.bounds, to: window)
     XCTAssertEqual((pageDown["clientX"] as! Double) - Double(pageRectInWin.minX), 15.0, accuracy: 0.001)
     XCTAssertEqual((pageDown["clientY"] as! Double) - Double(pageRectInWin.minY), 18.0, accuracy: 0.001)

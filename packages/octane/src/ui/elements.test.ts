@@ -153,7 +153,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
 });
 
-test('Octane CssSlider maps 25% and 75% track taps accurately across resizes, scroll, and offset roots via measureInWindow', async () => {
+test('Octane CssSlider maps 25% and 75% track taps accurately across resizes, scroll, and offset roots via getBoundingClientRect + clientX', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadSlider(target);
     const { root, commands } = createTestRoot();
@@ -173,14 +173,6 @@ test('Octane CssSlider maps 25% and 75% track taps accurately across resizes, sc
       return ev.listener.id;
     };
     let currentRect = { left: 16, top: 40, width: 288, height: 28 };
-    const prevViewRefs = (globalThis as any).__bakeViewRefs;
-    (globalThis as any).__bakeViewRefs = {
-      ref: () => ({
-        measureInWindow(cb: (x: number, y: number, w: number, h: number) => void) {
-          cb(currentRect.left, currentRect.top, currentRect.width, currentRect.height);
-        },
-      }),
-    };
     try {
       renderAt(50);
       assert.equal(
@@ -216,12 +208,11 @@ test('Octane CssSlider maps 25% and 75% track taps accurately across resizes, sc
       renderAt(75);
 
       // 3) Offset root below an opaque header (window origin (24, 186)) + horizontal scroll (50):
-      //    track at window x = 24 + 10 = 34, width = 240; clientX matches measureInWindow x directly.
+      //    track at window x = 24 + 10 = 34, width = 240; clientX matches getBoundingClientRect().left directly.
       currentRect = { left: 34, top: 226, width: 240, height: 28 };
       pointerDown(34 + 240 * 0.25, 50);
       assert.equal(values.at(-1), 25);
     } finally {
-      (globalThis as any).__bakeViewRefs = prevViewRefs;
       root.unmount();
     }
   }

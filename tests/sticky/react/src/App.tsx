@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View, type ViewRef } from '@bake-native/react';
+import { Pressable, ScrollView, Text, View } from '@bake-native/react';
 import { useRef, useState, type PointerEvent } from 'react';
 import '../../src/styles.css';
 
@@ -15,7 +15,6 @@ export default function App() {
   const [level, setLevel] = useState(0);
   const [edgeMoves, setEdgeMoves] = useState(0);
   const [pops, setPops] = useState(0);
-  const levelRef = useRef<ViewRef>(null);
   const box = useRef<Box>({ x: 0, width: 0 });
   const drag = useRef(-1);
   const at = (e: PointerEvent<Element>) => {
@@ -82,13 +81,11 @@ export default function App() {
       <View accessibilityRole="contentinfo" className="footer" testID="footer">
         Fixed footer
         <View
-          ref={levelRef}
           className="level"
           testID="level"
           onPointerDown={(e) => {
-            levelRef.current?.measureInWindow((x, _y, width) => {
-              box.current = { x, width };
-            });
+            const r = e.currentTarget.getBoundingClientRect();
+            box.current = { x: r.left, width: r.width };
             drag.current = e.pointerId;
             e.currentTarget.setPointerCapture?.(e.pointerId);
             at(e);

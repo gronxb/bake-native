@@ -318,15 +318,17 @@ test('offset root with opaque header aligns clientX/Y, getBoundingClientRect, me
   assert.deepEqual([modalBcr.x, modalBcr.y, modalBcr.width, modalBcr.height], modalMiw);
 
   // 2) Pointer event in OS window coordinates (with page scroll (4, 12)) matches both page and modal,
-  //    keeping pageX/Y, target-local offsetX/Y, and drag subtraction (clientY - rect.y) exact.
+  //    keeping CSSOM View pageX/Y (client + viewport scroll on both page and modal), target-local
+  //    offsetX/Y, and drag subtraction (clientY - rect.y) exact.
   const pagePointer = { clientX: 55, clientY: 224, pageX: 59, pageY: 236 };
-  const modalPointer = { clientX: 55, clientY: 224, pageX: 55, pageY: 224 };
+  const modalPointer = { clientX: 55, clientY: 224, pageX: 59, pageY: 236 };
   assert.equal(pagePointer.clientX - pageBcr.x, 15, 'page offsetX / drag X');
   assert.equal(pagePointer.clientY - pageBcr.y, 18, 'page offsetY / drag Y');
   assert.equal(modalPointer.clientX - modalBcr.x, 15, 'modal offsetX / drag X');
   assert.equal(modalPointer.clientY - modalBcr.y, 18, 'modal offsetY / drag Y');
   assert.equal(pagePointer.pageX - pagePointer.clientX, 4, 'pageX includes horizontal scroll');
   assert.equal(pagePointer.pageY - pagePointer.clientY, 12, 'pageY includes vertical scroll');
-  assert.equal(modalPointer.pageY - modalPointer.clientY, 0, 'modal pageY does not add page scroll');
+  assert.equal(modalPointer.pageX - modalPointer.clientX, 4, 'modal pageX includes viewport scroll per CSSOM View');
+  assert.equal(modalPointer.pageY - modalPointer.clientY, 12, 'modal pageY includes viewport scroll per CSSOM View');
   session.dispose();
 });

@@ -411,8 +411,7 @@ extension BakeNativeRootView {
       pointInCoordView: coordPt,
       hasWindow: window != nil,
       pageViewportOrigin: pageViewportOrigin,
-      scrollOffset: pageScrollOffset,
-      inModal: false
+      scrollOffset: pageScrollOffset
     )
     let payload: [String: Any] = [
       "pointerId": 1,

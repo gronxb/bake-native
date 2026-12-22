@@ -113,43 +113,41 @@ internal fun BakeNativeRootView.bindViewHost() {
         defaultFocusHighlightEnabled = false
     }
     host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
-    host.refreshRootOriginInto = { out ->
-        val pageAttached = pageScrollView.isAttachedToWindow
-        if (!pageAttached || density <= 0f || !density.isFinite()) {
-            out[0] = 0f
-            out[1] = 0f
-        } else {
-            val pageLoc = host.pageScreenLocScratch
-            pageScrollView.getLocationOnScreen(pageLoc)
-            // Always reference the stable Activity decorView (falling back to rootView) rather than
-            // modalState.container so measuring during Android <Modal> Dialog enter/exit animations
-            // or before the Dialog's first layout traversal never shifts or jumps.
-            val decor = hostActivity()?.window?.decorView
-            val fallback = rootView
-            val ref = when {
-                decor != null && decor.isAttachedToWindow && decor.isLaidOut && decor.width > 0 && decor.height > 0 -> decor
-                fallback != null && fallback.isAttachedToWindow && fallback.isLaidOut && fallback.width > 0 && fallback.height > 0 -> fallback
-                decor != null && decor.isAttachedToWindow -> decor
-                fallback != null && fallback.isAttachedToWindow -> fallback
-                else -> null
+    host.readRootWindowOriginInto = { out ->
+        fun fillCandidate(v: View?, loc: IntArray, dst: WindowOriginCandidate): WindowOriginCandidate? {
+            if (v == null) return null
+            val attached = v.isAttachedToWindow
+            if (attached) v.getLocationOnScreen(loc) else {
+                loc[0] = 0
+                loc[1] = 0
             }
-            if (ref == null) {
-                out[0] = 0f
-                out[1] = 0f
-            } else {
-                val refLoc = host.refScreenLocScratch
-                ref.getLocationOnScreen(refLoc)
-                out[0] = (pageLoc[0] - refLoc[0]).toFloat() / density
-                out[1] = (pageLoc[1] - refLoc[1]).toFloat() / density
-            }
+            dst.attached = attached
+            dst.laidOut = v.isLaidOut
+            dst.width = v.width
+            dst.height = v.height
+            dst.screenX = loc[0]
+            dst.screenY = loc[1]
+            return dst
         }
+        val pageLoc = host.pageScreenLocScratch
+        val pageAttached = pageScrollView.isAttachedToWindow
+        if (pageAttached) pageScrollView.getLocationOnScreen(pageLoc)
+        // Always reference the stable Activity decorView (falling back to rootView) rather than
+        // modalState.container so measuring during Android <Modal> Dialog enter/exit animations
+        // or before the Dialog's first layout traversal never shifts or jumps.
+        resolveRootWindowOriginDpInto(
+            pageAttached = pageAttached,
+            pageScreenX = pageLoc[0],
+            pageScreenY = pageLoc[1],
+            activityDecor = fillCandidate(hostActivity()?.window?.decorView, host.refScreenLocScratch, host.decorCandidateScratch),
+            fallbackRoot = fillCandidate(rootView, host.fallbackScreenLocScratch, host.fallbackCandidateScratch),
+            density = density,
+            out = out,
+        )
     }
     host.rootWindowOriginProvider = {
-        host.refreshCachedRootWindowOrigin()
+        host.readRootWindowOriginDp(host.rootOriginScratch)
         host.rootOriginScratch
-    }
-    pageScrollView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-        host.refreshCachedRootWindowOrigin()
     }
     host.onHeaderUpdated = { syncHeaderChrome() }
     pageScrollView.setBackgroundColor(Color.TRANSPARENT)
