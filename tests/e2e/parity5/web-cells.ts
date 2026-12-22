@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { chromium } from 'playwright';
 import { WEB_PLATFORM_CSS, variantOf } from './cell.ts';
-import { checkReferenceCoverage } from './coverage.ts';
+import { checkReferenceCoverage, hasVisibleText } from './coverage.ts';
 import { FONT_FAMILY } from './compare.ts';
 import { ALL, actionCells, out, scrollCells } from './variants.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
@@ -132,6 +132,8 @@ for (const c of selected) {
       }
     }
     const [a, b] = snaps;
+    if (v.webVisibleText && !hasVisibleText(a, v.webVisibleText))
+      failures.push(`expected visible text in the viewport: ${v.webVisibleText}`);
     const nodesA = JSON.stringify(a.nodes),
       nodesB = JSON.stringify(b.nodes);
     if (nodesA !== nodesB || JSON.stringify(a.document) !== JSON.stringify(b.document)) {

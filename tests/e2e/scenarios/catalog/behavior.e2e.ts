@@ -223,6 +223,13 @@ test(
     await expect(screen.getByRole('button', 'Count: 1')).toBeVisible();
     await screen.getByRole('button', 'Todo').tap();
     await expect(screen.getByText('Tasks', { exact: true }).first()).toBeVisible();
+    const add = screen.getByRole('button', 'Add task');
+    await expect(add).toBeDisabled();
+    await screen.getByRole('textbox', 'New task').fill('Test the task composer');
+    await expect(add).toBeEnabled();
+    await add.tap();
+    await expect(screen.getByText('Test the task composer', { exact: true })).toBeVisible();
+    await expect(add).toBeDisabled();
   },
 );
 

@@ -427,6 +427,7 @@ export const VARIANTS = {
   // build-time viewport (800/393) cannot match all three runtime window widths (390/820/1280).
   'rn-migration': {
     dir: 'examples/rn-migration',
+    webVisibleText: 'Asset #1',
     app: 'src/App.tsx',
     project: ['bake.config.ts'],
     hydratedOnly: true,
