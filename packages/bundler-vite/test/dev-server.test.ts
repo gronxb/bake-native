@@ -129,7 +129,7 @@ describe('createWebDevSession', () => {
         client: {
           transformRequest: async (url: string) => {
             if (url === '/bad.js') throw new Error('syntax error');
-            return { code: `transformed:${url}` };
+            return { code: `import "/bad.js"; // ${url}` };
           },
           moduleGraph: {
             getModuleByUrl: async (url: string) => graph.get(url) ?? null,
@@ -159,7 +159,7 @@ describe('createWebDevSession', () => {
       nextCalled = true;
     });
     assert.equal(nextCalled, true);
-    assert.deepEqual(await session.transformModule('/entry.js'), { code: 'transformed:/entry.js' });
+    assert.deepEqual(await session.transformModule('/entry.js'), { code: 'import "/bad.js"; // /entry.js' });
     assert.equal((await session.getModuleByUrl('/entry.js')).id, '/app/entry.js');
 
     const walked = await session.walkModules(['/entry.js']);
