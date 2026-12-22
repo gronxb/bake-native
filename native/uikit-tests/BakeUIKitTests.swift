@@ -198,12 +198,11 @@ final class BakeUIKitTests: XCTestCase {
     root.onJsLog = { _, message in logs.append(message) }
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: false)
     XCTAssertTrue(root.metrics.bakedLoaded)
-    XCTAssertEqual(root.lastViewportScale, root.viewportDisplayScale)
+    XCTAssertEqual(root.viewportCommitGate.committed?.displayScale, root.viewportDisplayScale)
     logs.removeAll()
-    // Any viewport commit overwrites this counter, even when no views changed.
-    root.metrics.lastHostCalls = .max
+    let commits = root.viewportCommitGate.commitCount
     root.commitViewportIfNeeded()
-    XCTAssertEqual(root.metrics.lastHostCalls, .max)
+    XCTAssertEqual(root.viewportCommitGate.commitCount, commits)
     XCTAssertFalse(logs.contains("viewport resized"))
     root.notifyJsViewportChange()
     XCTAssertTrue(logs.contains("viewport resized"))

@@ -168,7 +168,6 @@ extension BakeNativeRootView {
     // The new document has been told nothing yet: the environment and the safe area go again.
     lastEnvDark = nil
     lastEnvScale = 0
-    lastViewportScale = 0
     lastEnvRtl = 255
     lastEnvFontScale = 0
     createDocument()

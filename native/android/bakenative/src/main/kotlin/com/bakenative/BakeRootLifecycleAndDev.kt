@@ -55,11 +55,13 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
     syncSystemBarsToPageBackground()
-    if (host.headerViewCount > 0 || activeHeader != null) {
-        syncHeaderChrome()
-    }
-    if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
-        syncPinnedTabBar()
+    arrangeChrome {
+        if (host.headerViewCount > 0 || activeHeader != null) {
+            syncHeaderChrome()
+        }
+        if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
+            syncPinnedTabBar()
+        }
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()
@@ -487,7 +489,7 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     // Android may retain the same root bounds across a density change.
     val nextDensity = resources.displayMetrics.density
     val densityChanged = nextDensity != density
-    if (densityChanged && (host.deferListSync || host.batchRegistry.applying || isInLayout || isDispatchingDraw)) {
+    if (densityChanged && (host.deferListSync || host.batchRegistry.applying || viewportRequests.layingOut || isInLayout || isDispatchingDraw)) {
         if (!densityRefreshPosted) {
             densityRefreshPosted = true
             mainHandler.post {
@@ -501,11 +503,10 @@ internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configurat
     if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
     if (densityChanged) {
         val restore = host.batchRegistry.changeDensity(nextDensity, pageScrollView)
+        if (viewportRequests.restoreAfterDensityChange == null) viewportRequests.restoreAfterDensityChange = restore
         syncEnvironmentFromContext(newConfig)
-        requestLayout()
-        syncViewportForSize(width, height, densityChanged = true)
-        // Clamp the old logical offsets against the new content and viewport sizes.
-        for (scroll in restore) scroll()
+        holdViewportUntilLayout()
+        syncViewportForSize(width, height)
         return
     }
     syncEnvironmentFromContext(newConfig)
@@ -545,6 +546,7 @@ internal fun BakeNativeRootView.destroyImpl() {
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
     densityRefreshPosted = false
+    viewportRequests.restoreAfterDensityChange = null
     releaseDocumentChrome()
     val h = nativeHandle
     if (h != 0L) {
@@ -552,4 +554,5 @@ internal fun BakeNativeRootView.destroyImpl() {
         nativeHandle = 0L
         jniDestroy(h)
     }
+    viewportRequests.awaitingLayout = false
 }

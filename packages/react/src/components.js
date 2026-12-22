@@ -2,8 +2,24 @@
 // `@bake-native/octane`). All components share `@bake-native/core/host` (`hostStyle`) and
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
-import { createElement, forwardRef, useCallback, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { overlayOptions, syncOverlay, customViewBindings, spinWebElement, submitOnKey, webSpinnerStyle } from '@bake-native/core/host';
+import {
+  createElement,
+  forwardRef,
+  useCallback,
+  useLayoutEffect,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import {
+  overlayOptions,
+  syncOverlay,
+  customViewBindings,
+  spinWebElement,
+  submitOnKey,
+  webSpinnerStyle,
+} from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -320,8 +336,6 @@ export function Modal(props) {
     left: 0,
     width: isNative ? '100vw' : '100%',
     height: isNative ? '100dvh' : '100%',
-    maxWidth: 'none',
-    maxHeight: 'none',
     margin: 0,
     padding: 0,
     zIndex: hostProps.style?.zIndex ?? 1000,
@@ -332,6 +346,8 @@ export function Modal(props) {
   hostProps['data-bake-pass'] = options.passThrough ? 'true' : undefined;
   if (!isNative) {
     hostProps.ref = ref;
+    hostProps.style.maxWidth = 'none';
+    hostProps.style.maxHeight = 'none';
     hostProps.style.pointerEvents = options.passThrough ? 'none' : 'auto';
     hostProps.style.overscrollBehavior = 'contain';
   } else {
@@ -459,11 +475,19 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
   const pad = enabled && !direct ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
 
   if (behavior === 'position') {
-    return createElement(View, { ...rest, ref, style }, createElement(View, {
-      ref: Keyboard._webLift(-pad),
-      style: contentContainerStyle,
-      'data-bake-ime': enabled && direct ? `3:${offset}` : undefined,
-    }, children));
+    return createElement(
+      View,
+      { ...rest, ref, style },
+      createElement(
+        View,
+        {
+          ref: Keyboard._webLift(-pad),
+          style: contentContainerStyle,
+          'data-bake-ime': enabled && direct ? `3:${offset}` : undefined,
+        },
+        children,
+      ),
+    );
   }
 
   let mergedStyle = style;
@@ -476,10 +500,16 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
       mergedStyle = [style, { paddingBottom: readBasePaddingBottom(style) + pad }];
     }
   }
-  return createElement(View, {
-    ...rest, ref, style: mergedStyle,
-    'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined,
-  }, children);
+  return createElement(
+    View,
+    {
+      ...rest,
+      ref,
+      style: mergedStyle,
+      'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined,
+    },
+    children,
+  );
 });
 
 export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
@@ -490,11 +520,16 @@ export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
 
   const closed = typeof offset?.closed === 'number' && Number.isFinite(offset.closed) ? offset.closed : 0;
   const opened = typeof offset?.opened === 'number' && Number.isFinite(offset.opened) ? offset.opened : 0;
-  const translateY = enabled && !direct
-    ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100
-    : 0;
-  return createElement(View, {
-    ...rest, ref: Keyboard._webLift(translateY, ref), style,
-    'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined,
-  }, children);
+  const translateY =
+    enabled && !direct ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100 : 0;
+  return createElement(
+    View,
+    {
+      ...rest,
+      ref: Keyboard._webLift(translateY, ref),
+      style,
+      'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined,
+    },
+    children,
+  );
 });

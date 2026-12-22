@@ -172,9 +172,9 @@ extension BakeNativeRootView {
       fitsContent: fitsContent,
       screenHeight: UIScreen.main.bounds.height
     )
-    _ = syncEffectiveCssSafeInsets()
+    syncEffectiveCssSafeInsets()
     viewportSize = sz
-    lastViewportScale = viewportDisplayScale
+    viewportCommitGate.begin(with: viewportInputs(rootSize: rawSize, layoutInsets: effInsets, viewport: sz))
     bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
@@ -328,7 +328,7 @@ extension BakeNativeRootView {
       doc,
       &jsiEnv,
       Float(viewportSize.width),
-      Float(jsViewportHeight(for: viewportSize.height)),
+      Float(viewportSize.height),
       scale
     )
     let t1 = CFAbsoluteTimeGetCurrent()

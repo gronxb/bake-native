@@ -267,7 +267,8 @@ internal object BakeNativeIntl {
             NumberFormat.Field.INTEGER to (if (x.isNaN()) "nan" else if (x.isInfinite()) "infinity" else "integer"),
         )
         for ((field, type) in order) if (field in attrs) return type
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // Both fields are public from API 31. API 30 has them hidden, so an app must not read them there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (NumberFormat.Field.COMPACT in attrs) return "compact"
             if (NumberFormat.Field.MEASURE_UNIT in attrs) return "unit"
         }

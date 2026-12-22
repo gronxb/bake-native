@@ -277,6 +277,7 @@ public final class BakeNativeRootView: UIView {
   var lastAppliedHeaderDarkPage: Bool = false
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
+  var viewportCommitGate = BakeViewportCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
@@ -292,7 +293,6 @@ public final class BakeNativeRootView: UIView {
   var systemBarSyncedWithVC: Bool = false
   var lastEnvDark: UInt8?
   var lastEnvScale: Float = 0
-  var lastViewportScale: Float = 0
   var lastEnvRtl: UInt8 = 255
   var lastEnvFontScale: Float = 0
   static let cachedLocaleIdentifier: String = Locale.current.identifier
@@ -436,7 +436,7 @@ public final class BakeNativeRootView: UIView {
       {
         chromeSyncSuspended = false
       }
-      if lastViewportScale != viewportDisplayScale { setNeedsLayout() }
+      if viewportCommitGate.committed?.displayScale != viewportDisplayScale { setNeedsLayout() }
       BakeReadyQueue.shared.drain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
@@ -501,18 +501,12 @@ public final class BakeNativeRootView: UIView {
       pendingMount = nil
       load(self, bounds.size)
     }
-    let cssChanged = syncEffectiveCssSafeInsets()
     let effInsets = effectiveLayoutSafeInsets()
-    let layoutInsetsChanged = !edgeInsetsEqual(effInsets, appliedLayoutSafeInsets)
     appliedLayoutSafeInsets = effInsets
     let safeFrame = effectiveSafeFrame(insets: effInsets)
     applyPageContainerFrames(safeFrame: safeFrame)
     syncPageScrollBottomInset()
-    let safeAreaChanged = cssChanged || layoutInsetsChanged
-    commitViewportIfNeeded(forceCommit: safeAreaChanged, notifySafeAreaChange: safeAreaChanged)
-    if safeAreaChanged {
-      sendEvent("safeArea")
-    }
+    commitViewportIfNeeded()
     layoutUncaughtErrorPanel()
   }
 
