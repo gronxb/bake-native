@@ -220,11 +220,11 @@ function imageHost(props) {
 // Without its layout observer, which is a hook on the web.
 function pressableAttributes(props, direct = false, written = false) {
   const host = attributes(written ? writtenPressable : pressable, props, direct ? undefined : 'bake-pressable');
-  host.type = 'button';
   if (direct) {
+    host['data-bake-button'] = true;
     host.role ??= 'button';
     host.accessibilityRole = host.role;
-  }
+  } else host.type = 'button';
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   if (typeof disabled === 'boolean') {

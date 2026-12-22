@@ -32,7 +32,7 @@ export function NativeBox(p) @{
     class={props.class ?? props.className}
     style={style}
     id={host.id}
-    type={host.type}
+    data-bake-button={host['data-bake-button']}
     tabIndex={host.tabIndex}
     role={host.role}
     aria-label={host['aria-label']}

@@ -16,6 +16,7 @@ import {
   HANDLER_SCROLL,
   HANDLER_SUBMIT,
   HANDLER_TRANSITION,
+  standsForButton,
 } from '@bake-native/core/host';
 import { REF_EVENT_MASK } from './constants.js';
 
@@ -31,7 +32,7 @@ export function computeRefListenerMask(meta) {
 }
 
 export function computeHandlerMask(props) {
-  let mask = props.type === 'button' ? HANDLER_BUTTON : 0;
+  let mask = 0;
   if (typeof props.onPress === 'function' || typeof props.onClick === 'function') mask |= HANDLER_PRESS;
   if (
     typeof props.onScroll === 'function' ||
@@ -148,7 +149,9 @@ export function buildHandlerEntry(props) {
 
 export function registerHandlers(state, bn, handle, meta, props) {
   state.ensureKey(bn, handle, meta);
-  const propMask = computeHandlerMask(props);
+  // This reconciler sends its masks itself, without the core session that adds the bit.
+  const button = standsForButton({ kind: meta.kind, props }) ? HANDLER_BUTTON : 0;
+  const propMask = computeHandlerMask(props) | button;
   meta.propHandlerMask = propMask;
   const mask = propMask | computeRefListenerMask(meta);
   if (mask !== meta.handlerMask) {

@@ -11,7 +11,7 @@ const { createElement: h, createRef, useLayoutEffect, useState } = await import(
 const { reactRenderer } = await import('./native-reconciler.js');
 const { Pressable, SafeAreaView, Text, View } = await import('./primitives.js');
 const { CustomView, ScrollView, Switch, TextInput, defineCustomView } = await import('./components.js');
-const { createMockHost, createSignalSession } = await import('@bake-native/core/host');
+const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS } = await import('@bake-native/core/host');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -181,18 +181,27 @@ test('every Pressable stands for a <button>; a View does not, whatever its role'
         h(Pressable, { onPress }),
         h(Pressable, { role: 'tab', onPress }),
         h(Pressable, { role: 'checkbox', disabled: true, onPress }),
+        h(View, { role: 'button', onClick: onPress }),
       ),
     {},
   );
-  assert.deepEqual(
-    created(batches[0]).map(([, props]) => [props.role, props.type]),
-    [
-      ['button', undefined],
-      ['button', 'button'],
-      ['tab', 'button'],
-      ['checkbox', 'button'],
-    ],
-  );
+  // Through the session a device uses, against the recording host.
+  const host = createMockHost();
+  const attrs: string[] = [];
+  const masks: number[] = [];
+  const session = createSignalSession({
+    ...host,
+    attr: (node, name, value) => (attrs.push(name), host.attr(node, name, value)),
+    handlers: (node, mask) => (masks.push(mask), host.handlers(node, mask)),
+  });
+  session.applyBatch(batches[0], root, (id) => ({ id }));
+  assert.deepEqual(masks, [
+    HANDLER_BUTTON | HANDLER_PRESS,
+    HANDLER_BUTTON | HANDLER_PRESS,
+    HANDLER_BUTTON,
+    HANDLER_PRESS,
+  ]);
+  assert.ok(!attrs.includes('data-bake-button'));
   root.dispose();
 });
 

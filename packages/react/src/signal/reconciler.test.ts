@@ -12,10 +12,12 @@ import {
   computeHbcIdentity,
   createMockHost,
   encodeBaked,
+  HANDLER_BUTTON,
   HANDLER_CHANGE,
   HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_KEY,
+  HANDLER_PRESS,
   HANDLER_SUBMIT,
   STYLE_KEY,
   TAG_ID,
@@ -144,6 +146,35 @@ test('keyboard views bind once, preserve user styles and release on disable', ()
     [0, 0, 0],
     [0, 0, 0],
   ]);
+});
+
+test('a Pressable of any role is a button in the masks this reconciler sends, baked and adopted', () => {
+  const App = () =>
+    React.createElement(
+      View,
+      null,
+      React.createElement(Pressable, { role: 'tab', onPress() {} }),
+      React.createElement(Pressable, { role: 'tab', disabled: true }),
+      React.createElement(View, { role: 'button', onClick() {} }),
+    );
+  const masks = (host: ReturnType<typeof createMockHost>, mount: (bn: typeof host) => void) => {
+    const sent: number[] = [];
+    mount({ ...host, handlers: (node, mask) => (sent.push(mask), host.handlers(node, mask)) });
+    return sent;
+  };
+  const expected = [HANDLER_BUTTON | HANDLER_PRESS, HANDLER_BUTTON, HANDLER_PRESS];
+  const baker = createMockHost();
+  assert.deepEqual(
+    masks(baker, (bn) => createRenderer(bn).createRoot().render(React.createElement(App))),
+    expected,
+  );
+  assert.ok(baker.root().children[0].children.every((node) => !node.attrs.has('data-bake-button')));
+  const live = createMockHost({ initialTree: baker.root() });
+  assert.deepEqual(
+    masks(live, (bn) => createRenderer(bn).hydrateRoot(React.createElement(App))),
+    expected,
+  );
+  assert.equal(live._stats.nodesCreated, 0);
 });
 
 test('a dynamic Pressable uses a View on an injected host and respects disabled updates', () => {
