@@ -398,7 +398,7 @@ export declare function parseDim(val: unknown): any;
 export declare function flattenStyle(style: unknown, out?: Record<string, unknown>): Record<string, unknown>;
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
 export declare function encodeExtraInlineCss(style: unknown): string;
-export declare function encodePropsStyles(props: unknown): any;
+export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
 export declare const TAB_ICONS: Record<string, any>;
@@ -458,7 +458,9 @@ export interface WebViewProps {
   onError?: (error: { message: string }) => void;
   onMessage?: (data: string) => void;
 }
-export declare function webViewProps<T extends WebViewProps>(props: T): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
+export declare function webViewProps<T extends WebViewProps>(
+  props: T,
+): Omit<T, 'uri' | 'onLoad' | 'onError'> & {
   sourceUrl?: string;
   onLoadEnd?: WebViewProps['onLoad'];
   onLoadError?: WebViewProps['onError'];

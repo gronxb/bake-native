@@ -288,12 +288,13 @@ export function encodeExtraInlineCss(style) {
 }
 
 const frozenStyleMapCache = new WeakMap();
+const frozenMayHaveExtra = new WeakSet();
 
 function getFrozenStyleMap(style) {
   let cached = frozenStyleMapCache.get(style);
   if (!cached) {
     cached = new Map();
-    encodePlainStyleObject(style, cached);
+    if (encodePlainStyleObject(style, cached)) frozenMayHaveExtra.add(style);
     frozenStyleMapCache.set(style, cached);
   }
   return cached;
@@ -341,21 +342,19 @@ function encodeSingleStyleProp(k, v) {
 }
 
 function encodeOneStyleObject(obj, map) {
-  if (!obj) return;
+  if (!obj) return false;
   if (typeof obj === 'string') {
-    encodeOneStyleObject(parseCssInlineString(obj), map);
-    return;
+    return encodeOneStyleObject(parseCssInlineString(obj), map);
   }
-  if (typeof obj !== 'object') return;
+  if (typeof obj !== 'object') return false;
   if (Array.isArray(obj)) {
     const flat = flattenStyle(obj, {});
-    encodePlainStyleObject(flat, map);
-    return;
+    return encodePlainStyleObject(flat, map);
   }
   const cachedHit = frozenStyleMapCache.get(obj);
   if (cachedHit !== undefined) {
     for (const [k, v] of cachedHit) map.set(k, v);
-    return;
+    return frozenMayHaveExtra.has(obj);
   }
   const overlay = getStyleOverlay(obj);
   if (
@@ -366,20 +365,20 @@ function encodeOneStyleObject(obj, map) {
   ) {
     const cached = getFrozenStyleMap(overlay.base);
     for (const [k, v] of cached) map.set(k, v);
+    const baseExtra = frozenMayHaveExtra.has(overlay.base);
     const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
     if (single !== null) {
       map.set(single.keyId, { value: single.value, unit: single.unit });
-      return;
+      return baseExtra;
     }
-    encodePlainStyleObject({ [overlay.key]: overlay.val }, map);
-    return;
+    return encodePlainStyleObject({ [overlay.key]: overlay.val }, map) || baseExtra;
   }
   if (Object.isFrozen(obj)) {
     const cached = getFrozenStyleMap(obj);
     for (const [k, v] of cached) map.set(k, v);
-    return;
+    return frozenMayHaveExtra.has(obj);
   }
-  encodePlainStyleObject(obj, map);
+  return encodePlainStyleObject(obj, map);
 }
 
 function parseBoxShorthand(val) {
@@ -463,6 +462,7 @@ function parseFlexShorthand(val, map) {
 
 function encodePlainStyleObject(obj, map) {
   const logicalMask = logicalFamilyMask(obj);
+  let mayHaveExtra = logicalMask !== 0;
   const keys = Object.keys(obj);
   for (let i = 0; i < keys.length; i++) {
     const k = styleKey(keys[i]);
@@ -478,6 +478,8 @@ function encodePlainStyleObject(obj, map) {
         map.set(STYLE_KEY.paddingRight, box[1]);
         map.set(STYLE_KEY.paddingBottom, box[2]);
         map.set(STYLE_KEY.paddingLeft, box[3]);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -486,6 +488,8 @@ function encodePlainStyleObject(obj, map) {
       if (d) {
         map.set(STYLE_KEY.paddingLeft, d);
         map.set(STYLE_KEY.paddingRight, d);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -494,6 +498,8 @@ function encodePlainStyleObject(obj, map) {
       if (d) {
         map.set(STYLE_KEY.paddingTop, d);
         map.set(STYLE_KEY.paddingBottom, d);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -504,6 +510,8 @@ function encodePlainStyleObject(obj, map) {
         map.set(STYLE_KEY.marginRight, box[1]);
         map.set(STYLE_KEY.marginBottom, box[2]);
         map.set(STYLE_KEY.marginLeft, box[3]);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -512,6 +520,8 @@ function encodePlainStyleObject(obj, map) {
       if (d) {
         map.set(STYLE_KEY.marginLeft, d);
         map.set(STYLE_KEY.marginRight, d);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -520,6 +530,8 @@ function encodePlainStyleObject(obj, map) {
       if (d) {
         map.set(STYLE_KEY.marginTop, d);
         map.set(STYLE_KEY.marginBottom, d);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
@@ -530,11 +542,13 @@ function encodePlainStyleObject(obj, map) {
         map.set(STYLE_KEY.right, box[1]);
         map.set(STYLE_KEY.bottom, box[2]);
         map.set(STYLE_KEY.left, box[3]);
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
     if (k === 'flex' && typeof v === 'string') {
-      parseFlexShorthand(v, map);
+      if (!parseFlexShorthand(v, map)) mayHaveExtra = true;
       continue;
     }
     if (k === 'shadowOffset' && typeof v === 'object') {
@@ -548,6 +562,7 @@ function encodePlainStyleObject(obj, map) {
     }
     if (k === 'transform') {
       encodeTransform(v, map);
+      if (v && v._pure !== 1) mayHaveExtra = true;
       continue;
     }
     if (k === 'resizeMode') {
@@ -571,8 +586,10 @@ function encodePlainStyleObject(obj, map) {
           const c = encodeColorEntry(v, UNIT_POINT, UNIT_AUTO);
           if (c !== null) {
             map.set(STYLE_KEY.backgroundColor, c);
+            continue;
           }
         }
+        mayHaveExtra = true;
       } else if (typeof v === 'number' && Number.isFinite(v)) {
         map.set(STYLE_KEY.backgroundColor, { value: v >>> 0, unit: UNIT_POINT });
       }
@@ -581,42 +598,58 @@ function encodePlainStyleObject(obj, map) {
     if (k === 'fontWeight') {
       const w = typeof v === 'number' ? v : (FONT_WEIGHT_MAP[String(v).toLowerCase()] ?? parseInt(String(v), 10));
       if (!Number.isNaN(w)) map.set(STYLE_KEY.fontWeight, { value: w, unit: UNIT_POINT });
+      else if (typeof v === 'string') mayHaveExtra = true;
       continue;
     }
     if (k === 'lineHeight') {
       const lh = encodeLineHeightEntry(v, LINE_HEIGHT_UNITS);
       if (lh !== null) map.set(STYLE_KEY.lineHeight, lh);
+      else if (typeof v === 'string') mayHaveExtra = true;
       continue;
     }
 
     const keyId = STYLE_KEY[k];
-    if (keyId === undefined) continue;
+    if (keyId === undefined) {
+      mayHaveExtra = true;
+      continue;
+    }
 
     if (COLOR_KEYS.has(k)) {
       const c = encodeColorEntry(v, UNIT_POINT, UNIT_AUTO);
       if (c !== null) map.set(keyId, c);
+      else if (typeof v === 'string') mayHaveExtra = true;
       continue;
     }
     if (k in ENUM_TABLES) {
       const code = typeof v === 'number' ? v : ENUM_TABLES[k][String(v).toLowerCase()];
       if (code !== undefined) {
         map.set(keyId, { value: code, unit: UNIT_POINT });
+      } else if (typeof v === 'string') {
+        mayHaveExtra = true;
       }
       continue;
     }
     const d = parseDim(v);
     if (d) {
       map.set(keyId, d);
+    } else if (typeof v === 'string') {
+      mayHaveExtra = true;
     }
   }
+  return mayHaveExtra;
 }
 
 /**
  * Encode `props.style` (object OR nested RN style array) plus top-level style-like props
  * (`numberOfLines`, `lineColor`, `listItemCount`, `listItemHeight`, `listHorizontal`, `listFlags`, `resizeMode`).
+ * When `outMeta` is provided, sets `outMeta.mayHaveExtra` to `true` only if `props.style` contained
+ * a property or value that could emit extra inline CSS declarations via `encodeExtraInlineCss`.
  */
-export function encodePropsStyles(props) {
-  if (!props) return new Map();
+export function encodePropsStyles(props, outMeta = null) {
+  if (!props) {
+    if (outMeta) outMeta.mayHaveExtra = false;
+    return new Map();
+  }
   // Zero-alloc fast path for frozen StyleSheet/constant style objects with no extra style props
   const style = props.style;
   if (
@@ -632,18 +665,25 @@ export function encodePropsStyles(props) {
     props.listFlags == null
   ) {
     let cached = frozenStyleMapCache.get(style);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      if (outMeta) outMeta.mayHaveExtra = frozenMayHaveExtra.has(style);
+      return cached;
+    }
     if (Object.isFrozen(style) && getStyleOverlay(style) === undefined) {
       cached = new Map();
-      encodePlainStyleObject(style, cached);
+      const extra = encodePlainStyleObject(style, cached);
+      if (extra) frozenMayHaveExtra.add(style);
       frozenStyleMapCache.set(style, cached);
+      if (outMeta) outMeta.mayHaveExtra = extra;
       return cached;
     }
   }
   const map = new Map();
+  let mayHaveExtra = false;
   if (props.style) {
-    encodeOneStyleObject(props.style, map);
+    mayHaveExtra = encodeOneStyleObject(props.style, map);
   }
+  if (outMeta) outMeta.mayHaveExtra = mayHaveExtra;
   if (props.numberOfLines !== undefined && props.numberOfLines !== null) {
     map.set(STYLE_KEY.numberOfLines, { value: Number(props.numberOfLines), unit: UNIT_POINT });
   }

@@ -27,11 +27,16 @@ export function createOctaneSignalAdapter(bnOverride) {
   let adoption = null;
   let parent = null;
 
-  const extraStyleByHandle = new WeakMap();
+  const stylePropsBox = { style: null };
+  const styleMeta = { mayHaveExtra: false };
 
-  function applyStyleDiff(handle, prevMap, styleProp) {
+  function applyStyleDiff(handle, state, styleProp) {
     const bn = getBn();
-    const nextMap = encodePropsStyles({ style: styleProp });
+    stylePropsBox.style = styleProp;
+    styleMeta.mayHaveExtra = false;
+    const nextMap = encodePropsStyles(stylePropsBox, styleMeta);
+    stylePropsBox.style = null;
+    const prevMap = state.map;
     for (const [keyId, entry] of nextMap.entries()) {
       const prev = prevMap ? prevMap.get(keyId) : undefined;
       if (!prev || prev.value !== entry.value || prev.unit !== entry.unit) {
@@ -43,13 +48,14 @@ export function createOctaneSignalAdapter(bnOverride) {
         if (!nextMap.has(keyId)) bn.style(handle, keyId, 0, UNIT_UNSET);
       }
     }
-    const extraCss = encodeExtraInlineCss(styleProp);
-    const prevExtra = extraStyleByHandle.get(handle) || '';
-    if (extraCss !== prevExtra && typeof bn.attr === 'function') {
-      bn.attr(handle, 'style', extraCss || null);
-      extraStyleByHandle.set(handle, extraCss);
+    state.map = nextMap;
+    if (styleMeta.mayHaveExtra || state.extra !== '') {
+      const extraCss = styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
+      if (extraCss !== state.extra && typeof bn.attr === 'function') {
+        bn.attr(handle, 'style', extraCss || null);
+        state.extra = extraCss;
+      }
     }
-    return nextMap;
   }
 
   /**
@@ -81,15 +87,15 @@ export function createOctaneSignalAdapter(bnOverride) {
     const claimed = adoption?.tryClaim(parent, tag, customTypeId, null);
     const handle = claimed ?? (tag === TAG_ID.Custom ? bn.createCustom(customTypeId) : bn.create(tag));
 
-    let prevStyleMap = null;
     if (props.style !== undefined) {
+      const styleState = { map: null, extra: '' };
       if (typeof props.style === 'function' && typeof props.style.subscribe === 'function') {
-        prevStyleMap = applyStyleDiff(handle, null, props.style());
+        applyStyleDiff(handle, styleState, props.style());
         props.style.subscribe((val) => {
-          prevStyleMap = applyStyleDiff(handle, prevStyleMap, val);
+          applyStyleDiff(handle, styleState, val);
         });
       } else {
-        prevStyleMap = applyStyleDiff(handle, null, props.style);
+        applyStyleDiff(handle, styleState, props.style);
       }
     }
 

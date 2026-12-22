@@ -187,4 +187,11 @@ test('Octane signal adapter delegates non-canonical and repeated transforms to s
   assert.equal(node.styles.get(STYLE_KEY.translateX)?.value, 10);
   assert.equal(node.styles.get(STYLE_KEY.rotate)?.value, 45);
   assert.equal(node.styles.get(STYLE_KEY.scaleX)?.value, 2);
+
+  // Switching back to a non-canonical transform and then to a plain numeric style clears style attr cleanly
+  styleSig.set({ transform: [{ scale: 2 }, { translateX: 10 }] });
+  assert.equal(node.attrs.get('style'), 'transform:scale(2) translateX(10px);');
+  styleSig.set({ width: 120, height: 48, opacity: 0.9 });
+  assert.equal(node.attrs.has('style'), false);
+  assert.equal(node.styles.get(STYLE_KEY.width)?.value, 120);
 });
