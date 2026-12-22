@@ -303,8 +303,8 @@ against the card.
 ## 12. Removed: a device scale for LayoutUnits
 
 This patch let a caller set the device px per CSS px that `layout_unit` (patch 9) divides, per thread.
-BakeNative never set it, so the scale was always 1. `layout_unit` truncates to whole 1/64 px of the
-unit the caller lays out in.
+BakeNative never set it, so the scale was always 1. `layout_unit` truncates to whole 1/64 of a px,
+in the px the caller lays out in.
 
 ## 13. A size transferred through an aspect ratio is a LayoutUnit
 
