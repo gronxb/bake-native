@@ -342,7 +342,7 @@ impl InlineParagraph {
         let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some();
-        let out = levels.map_or(out, |levels| split_runs(out, &levels));
+        let out = match levels { Some(levels) => split_runs(out, &levels), None => out };
         InlineParagraph { text, items: out, boxes, box_metrics, root, text_metrics, block, atomic_count, box_range, breaks, bidi, base_level }
     }
 
