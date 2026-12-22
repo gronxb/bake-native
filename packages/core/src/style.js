@@ -312,6 +312,8 @@ export function createStyleEngine(checked) {
         if (rule === undefined || (rule.text && !text)) continue;
         if (name === 'shadowOffset') {
           if (value == null || typeof value !== 'object' || Array.isArray(value)) continue;
+        } else if (name === 'transform' && value instanceof Transform) {
+          // Preserve Transform builder instances in release mode.
         } else {
           const type = typeof value;
           if (type !== 'number' && type !== 'string') continue;

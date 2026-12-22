@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import { createBatchWriter } from '../../core/src/batch-wire.js';
+import { transform } from '../../core/src/transform.js';
 
 // A `bake build` release bundle defines both; neither bake flag is set on a device.
 globalThis.__BAKE_TARGET__ = 'ios';
@@ -369,6 +370,23 @@ test('with a value that is not a string or a number such a view takes the conver
     ['bake-text', { style: { fontWeight: 'bold' } }],
   ]);
   root.dispose();
+});
+
+test('release mode preserves Transform builder instances while dropping plain objects on transform', () => {
+  const tr = transform().translate(12, -8).rotate(45).scale(2);
+  const styles = StyleSheet.create({ box: { width: 40 } });
+  const direct = View.$$bakeHost({ style: { transform: tr } });
+  assert.equal(direct.style.transform, tr);
+
+  const patched = View.$$bakeHost({ style: [styles.box, { transform: tr }] });
+  assert.equal(patched.style.width, 40);
+  assert.equal(patched.style.transform, tr);
+
+  const written = View.$$bakeAsWritten({ style: { transform: tr } });
+  assert.equal(written.style.transform, tr);
+
+  const plainObj = View.$$bakeHost({ style: { width: 20, transform: {} } });
+  assert.deepEqual(plainObj.style, { width: 20 });
 });
 
 test('every property that passes through is one the conversion writes as it is', () => {

@@ -13,7 +13,7 @@ import {
 } from './style-keys.js';
 import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
-import { normalizeTransformProp, parseCssInlineString } from './style-values.js';
+import { parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
@@ -500,14 +500,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
               styleObj = rawStyle;
             }
           }
-          if (
-            styleObj &&
-            styleObj.transform &&
-            typeof styleObj.transform === 'object' &&
-            Array.isArray(styleObj.transform.$$bakeTransform)
-          ) {
-            styleObj = { ...styleObj, transform: normalizeTransformProp(styleObj.transform) };
-          }
           const hasStyleProps =
             styleObj !== null ||
             props.numberOfLines != null ||
@@ -656,12 +648,6 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     if (Array.isArray(rawStyle)) {
       styleObj = {};
       flattenInlineStyle(rawStyle, styleObj);
-    } else if (
-      styleObj.transform &&
-      typeof styleObj.transform === 'object' &&
-      Array.isArray(styleObj.transform.$$bakeTransform)
-    ) {
-      styleObj = { ...styleObj, transform: normalizeTransformProp(styleObj.transform) };
     }
     STYLE_ONLY_PROPS.style = styleObj;
     const nextMap = encodePropsStyles(STYLE_ONLY_PROPS);

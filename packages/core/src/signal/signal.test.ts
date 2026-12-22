@@ -183,7 +183,7 @@ test('RN style arrays, nested arrays, falsy entries, shorthands, shadows, and tr
     shadowRadius: 8,
     shadowOpacity: 0.25,
     elevation: 4,
-    transform: [{ translateX: 10 }, { scale: 1.5 }, { rotate: '45deg' }],
+    transform: [{ translateX: 10 }, { rotate: '45deg' }, { scale: 1.5 }],
   };
   const override = { paddingLeft: 24, opacity: 0.7 };
   const map = encodePropsStyles({
@@ -1817,8 +1817,7 @@ test('an open <bake-modal> (React Native Modal) takes close requests until it is
   const events = [];
   const elementFn = (id) => ({ id });
   const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
-  const closeRequest = () =>
-    session.dispatchFromNative(root, elementFn, null, 0, 'closerequest', 0, '');
+  const closeRequest = () => session.dispatchFromNative(root, elementFn, null, 0, 'closerequest', 0, '');
 
   session.applyBatch(
     {

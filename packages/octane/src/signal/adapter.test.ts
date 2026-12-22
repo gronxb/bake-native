@@ -167,3 +167,31 @@ test('a custom alias only adopts a matching subtype, retaining the next sibling'
   assert.equal(parent.children[0].customTypeId, CUSTOM_TYPE.Chart);
   assert.equal(host._stats.nodesCreated, 3);
 });
+
+test('Octane signal adapter delegates non-canonical and repeated transforms to style attr CSS text', () => {
+  const host = createMockHost();
+  const app = createOctaneSignalAdapter(host);
+  const styleSig = app.createSignal({
+    transform: [{ translateX: 10 }, { rotate: '45deg' }, { translateX: 10 }] as unknown,
+  });
+  app.hydrateRoot(() => app.element('View', { style: styleSig }));
+
+  const node = host.root().children[0];
+  assert.equal(node.styles.has(STYLE_KEY.translateX), false);
+  assert.equal(node.styles.has(STYLE_KEY.rotate), false);
+  assert.equal(node.attrs.get('style'), 'transform:translateX(10px) rotate(45deg) translateX(10px);');
+
+  // Switching to a canonical transform clears style attr and populates direct numeric keys
+  styleSig.set({ transform: [{ translateX: 10 }, { rotate: '45deg' }, { scale: 2 }] });
+  assert.equal(node.attrs.has('style'), false);
+  assert.equal(node.styles.get(STYLE_KEY.translateX)?.value, 10);
+  assert.equal(node.styles.get(STYLE_KEY.rotate)?.value, 45);
+  assert.equal(node.styles.get(STYLE_KEY.scaleX)?.value, 2);
+
+  // Switching back to a non-canonical transform and then to a plain numeric style clears style attr cleanly
+  styleSig.set({ transform: [{ scale: 2 }, { translateX: 10 }] });
+  assert.equal(node.attrs.get('style'), 'transform:scale(2) translateX(10px);');
+  styleSig.set({ width: 120, height: 48, opacity: 0.9 });
+  assert.equal(node.attrs.has('style'), false);
+  assert.equal(node.styles.get(STYLE_KEY.width)?.value, 120);
+});

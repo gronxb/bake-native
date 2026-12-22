@@ -398,7 +398,7 @@ export declare function parseDim(val: unknown): any;
 export declare function flattenStyle(style: unknown, out?: Record<string, unknown>): Record<string, unknown>;
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
 export declare function encodeExtraInlineCss(style: unknown): string;
-export declare function encodePropsStyles(props: unknown): any;
+export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
 export declare const TAB_ICONS: Record<string, any>;
