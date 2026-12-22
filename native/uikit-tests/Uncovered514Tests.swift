@@ -39,116 +39,252 @@ final class Uncovered514Tests: XCTestCase {
     return Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2)))
   }
 
-  /// The positions without the last word.
-  @MainActor private func lost(
-    _ name: String, tracking: CGFloat = 0, text: String, wide: String? = nil, style: String = "", css: String = "",
-    nested: Bool = false
-  ) throws -> [Int] {
-    let box = CGRect(x: 0, y: 0, width: 320, height: 640)
-    let window = UIWindow(frame: box)
+  /// One piece of the text. A label with several pieces is a paragraph of inline spans.
+  private struct Piece {
+    var text: String
+    var css = ""
+  }
+
+  private struct Outcome {
+    /// Positions without the last word, and positions with a box for more than two lines.
+    var lost: [Int] = []
+    var taller: [Int] = []
+  }
+
+  private typealias Line = @MainActor (CGFloat) -> NSAttributedString
+
+  private static let wraps = Piece(text: "wraps\n")
+
+  @MainActor private static func plain(_ size: CGFloat) -> NSAttributedString {
+    NSAttributedString(string: phrase, attributes: [.font: bakeFont(size: size, weight: 400)])
+  }
+
+  @MainActor private static func spaced(_ spacing: CGFloat) -> Line {
+    { size in
+      NSAttributedString(string: phrase, attributes: [.font: bakeFont(size: size, weight: 400), .tracking: spacing])
+    }
+  }
+
+  @MainActor private func withWindow<T>(_ body: (UIViewController, CGFloat) throws -> T) throws -> T {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 640))
     let vc = UIViewController()
     window.rootViewController = vc
     window.makeKeyAndVisible()
     defer { window.isHidden = true }
-    let scale = window.screen.scale
-    var size: CGFloat = 16, advance: CGFloat = 0
-    for i in 0..<64 {
-      size = 16 + CGFloat(i) / 32
-      var attrs: [NSAttributedString.Key: Any] = [.font: bakeFont(size: size, weight: 400)]
-      if tracking != 0 { attrs[.tracking] = tracking }
-      let line = CTLineCreateWithAttributedString(NSAttributedString(string: Self.phrase, attributes: attrs))
-      advance = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) * scale
-      if (0.4...0.8).contains(advance - floor(advance)) { break }
-    }
-    XCTAssertTrue((0.4...0.8).contains(advance - floor(advance)), name)
+    return try body(vc, window.screen.scale)
+  }
 
-    @MainActor func draw<T>(_ text: String, width: CGFloat, x: CGFloat, _ body: (BakeText) throws -> T) throws -> T {
-      let part = nested ? String(text.dropLast("break".count)) : text
-      let literal = "\"" + part.replacingOccurrences(of: "\n", with: "\\n") + "\""
-      let content = nested ? """
-        var lead = n.create(1), last = n.create(1);
-        n.attr(lead, "data-bake-text", "1");
-        n.text(lead, \(literal));
-        n.attr(last, "style", "color: #000040");
-        n.text(last, "break");
-        n.insert(label, lead, null);
-        n.insert(label, last, null);
-        """ : "n.text(label, \(literal));"
-      let source = """
-      (function () {
-        var n = __bn, host = n.create(0), label = n.create(1);
-        n.stylesheet(".t { \(css) }", "t.css");
-        n.className(label, "t");
-        n.style(host, 3, 310, 0);
-        n.style(host, 4, 96, 0);
-        n.style(label, 3, \(Double(width)), 0);
-        n.style(label, 33, \(Double(x)), 0);
-        n.style(label, 96, \(Double(size)), 0);
-        n.style(label, 99, 24, 0);
-        \(text.contains("\n") ? "n.style(label, 104, 3, 0);" : "")
-        \(style)
-        \(content)
-        n.insert(host, label, null);
-        n.insert(n.root(), host, null);
-        n.commit();
-      })();
+  /// A font size and the content width that just holds the phrase, plus `slack` points. The box
+  /// loses 0.6 to 0.8 device pixels at the positions where both of its edges round down.
+  @MainActor private func fit(_ line: Line, slack: CGFloat, scale: CGFloat) throws
+    -> (size: CGFloat, advance: CGFloat, width: CGFloat) {
+    for i in 0..<128 {
+      let size = 16 + CGFloat(i) / 32
+      let advance = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(line(size)), nil, nil, nil))
+      // Each run can be rounded up to 1/64 device pixel.
+      let device = (ceil(advance * scale * 64) + 2) / 64 + slack * scale
+      if (0.6...0.8).contains(device - floor(device)) { return (size, advance, device / scale) }
+    }
+    let none: (size: CGFloat, advance: CGFloat, width: CGFloat)? = nil
+    return try XCTUnwrap(none, "no font size fits")
+  }
+
+  /// Mounts a fresh document with one label, 24 pt a line.
+  @MainActor private func mount<T>(
+    in vc: UIViewController, _ pieces: [Piece], size: CGFloat, width: CGFloat, x: CGFloat = 0,
+    style: String = "", css: String = "", lateCSS: String? = nil, _ body: (BakeText) throws -> T
+  ) throws -> T {
+    func literal(_ text: String) -> String {
+      "\"" + text.replacingOccurrences(of: "\n", with: "\\n") + "\""
+    }
+    let content = pieces.count == 1 ? "n.text(label, \(literal(pieces[0].text)));" : pieces.map { piece in
       """
-      let root = BakeNativeRootView(frame: box)
-      vc.view.addSubview(root)
-      defer { root.destroy(); root.removeFromSuperview() }
-      root.loadBundle(baked: nil, bundle: Data(source.utf8), initialSize: box.size, deferHermes: false)
-      root.layoutIfNeeded()
-      return try body(XCTUnwrap(label(in: root), name))
-    }
+      var span = n.create(1);
+      n.attr(span, "data-bake-text", "1");
+      \(piece.css.isEmpty ? "" : "n.attr(span, \"style\", \"\(piece.css)\");")
+      n.text(span, \(literal(piece.text)));
+      n.insert(label, span, null);
+      """
+    }.joined(separator: "\n")
+    let keepsBreaks = pieces.contains { $0.text.contains("\n") }
+    let late = lateCSS == nil ? "" : "n.className(label, \"t late\"); n.commit();"
+    let source = """
+    (function () {
+      var n = __bn, host = n.create(0), label = n.create(1);
+      n.stylesheet(".t { \(css) } .late { \(lateCSS ?? "") }", "t.css");
+      n.className(label, "t");
+      n.style(host, 3, 310, 0);
+      n.style(host, 4, 120, 0);
+      n.style(label, 3, \(Double(width)), 0);
+      n.style(label, 33, \(Double(x)), 0);
+      n.style(label, 96, \(Double(size)), 0);
+      n.style(label, 99, 24, 0);
+      \(keepsBreaks ? "n.style(label, 104, 3, 0);" : "")
+      \(style)
+      \(content)
+      n.insert(host, label, null);
+      n.insert(n.root(), host, null);
+      n.commit();
+      \(late)
+    })();
+    """
+    let box = CGRect(x: 0, y: 0, width: 320, height: 640)
+    let root = BakeNativeRootView(frame: box)
+    vc.view.addSubview(root)
+    defer { root.destroy(); root.removeFromSuperview() }
+    root.loadBundle(baked: nil, bundle: Data(source.utf8), initialSize: box.size, deferHermes: false)
+    root.layoutIfNeeded()
+    return try body(XCTUnwrap(label(in: root)))
+  }
 
-    // The same second line in a wide box. Compare only the part that holds the last word.
-    let columns = Int(floor(advance))
-    let wanted = try draw(wide ?? text, width: 300, x: 0) { try secondLine($0, scale: scale, width: columns) }
-    let word = wanted.indices.filter { $0 % columns >= columns * 4 / 5 && wanted[$0] < 160 }
-    XCTAssertGreaterThan(word.count, 20, "\(name): the wide box shows no last word")
-    var missing: [Int] = []
-    var shrank = 0
-    for i in 0...15 {
-      try draw(text, width: ceil(advance * 64) / (64 * scale), x: CGFloat(i) / (16 * scale)) { label in
-        XCTAssertEqual(label.bounds.height, 48, accuracy: 1 / scale, "\(name) x=\(i)")
-        if label.bounds.width * scale < advance { shrank += 1 }
-        let pixels = try secondLine(label, scale: scale, width: columns)
-        if word.filter({ pixels[$0] < 200 }).count * 4 < word.count * 3 { missing.append(i) }
+  /// `line` is the phrase as it is drawn, for its exact width. The last word of `pieces` ends the
+  /// second line. `wide` is the same two lines for a wide box, when a limit or balancing needs it.
+  @MainActor private func check(
+    _ name: String, _ pieces: [Piece], wide: [Piece]? = nil, slack: CGFloat = 0, style: String = "",
+    css: String = "", lateCSS: String? = nil, line: Line = Uncovered514Tests.plain
+  ) throws -> Outcome {
+    try withWindow { vc, scale in
+      let (size, advance, width) = try fit(line, slack: slack, scale: scale)
+      // Compare only the part of the second line that holds the last word.
+      let columns = Int(floor(advance * scale))
+      let wanted = try mount(in: vc, wide ?? pieces, size: size, width: 300, style: style, css: css, lateCSS: lateCSS) {
+        try secondLine($0, scale: scale, width: columns)
       }
+      let word = wanted.indices.filter { $0 % columns >= columns * 4 / 5 && wanted[$0] < 160 }
+      XCTAssertGreaterThan(word.count, 20, "\(name): the wide box shows no last word")
+      var out = Outcome()
+      var narrower = 0
+      for i in 0...15 {
+        try mount(in: vc, pieces, size: size, width: width, x: CGFloat(i) / (16 * scale),
+                  style: style, css: css, lateCSS: lateCSS) { label in
+          if label.bounds.width < advance { narrower += 1 }
+          if label.bounds.height > 60 { out.taller.append(i); return }
+          let pixels = try secondLine(label, scale: scale, width: columns)
+          if word.filter({ pixels[$0] < 200 }).count * 4 < word.count * 3 { out.lost.append(i) }
+        }
+      }
+      XCTAssertGreaterThan(narrower, 0, "\(name): no box was narrower than its text")
+      print("UNCOVERED514 \(name) lost=\(out.lost.count)/16 narrower=\(narrower) taller=\(out.taller.count)"
+        + " x=\(out.lost)")
+      return out
     }
-    XCTAssertGreaterThan(shrank, 0, "\(name): no box was narrower than its text")
-    print("UNCOVERED514 \(name) lost=\(missing.count)/16 narrower=\(shrank) x=\(missing)")
-    return missing
   }
 
+  @MainActor private func expectNoLoss(_ out: Outcome) {
+    XCTAssertEqual(out.lost, [], "the last word is lost at these positions")
+    XCTAssertEqual(out.taller, [], "the box is higher than its text at these positions")
+  }
+
+  /// The calibration.
   @MainActor func testPlain() throws {
-    XCTAssertEqual(try lost("plain", text: "wraps\n" + Self.phrase), [])
+    try expectNoLoss(check("plain", [Piece(text: "wraps\n" + Self.phrase)]))
   }
 
+  /// The core adds the spacing of all characters to the width of the widest line. The spacing of
+  /// the first line is therefore slack in the second one, so only a small spacing can be tight.
+  @MainActor func testSmallLetterSpacing() throws {
+    try expectNoLoss(check("spacing-0.02", [Piece(text: "wraps\n" + Self.phrase)], slack: 6 * 0.02,
+                         style: "n.style(label, 100, 0.02, 0);", line: Self.spaced(0.02)))
+  }
+
+  /// A higher box is not a lost word.
   @MainActor func testLetterSpacing() throws {
-    XCTAssertEqual(try lost("spacing", tracking: 0.5, text: "wraps\n" + Self.phrase,
-                            style: "n.style(label, 100, 0.5, 0);"), [])
+    let out = try check("spacing-0.5", [Piece(text: "wraps\n" + Self.phrase)],
+                      style: "n.style(label, 100, 0.5, 0);", line: Self.spaced(0.5))
+    XCTAssertEqual(out.lost, [])
   }
 
+  @MainActor func testNegativeLetterSpacing() throws {
+    try expectNoLoss(check("spacing-minus-0.5", [Piece(text: "wraps\n" + Self.phrase)],
+                         style: "n.style(label, 100, -0.5, 0);", line: Self.spaced(-0.5)))
+  }
+
+  /// One point too narrow for the phrase. The text needs three lines, whatever the position is.
+  @MainActor func testNegativeLetterSpacingGetsALineForEachBreak() throws {
+    try withWindow { vc, scale in
+      let (size, _, width) = try fit(Self.spaced(-0.5), slack: 0, scale: scale)
+      let height = try mount(in: vc, [Piece(text: "wraps\n" + Self.phrase)], size: size, width: width - 1,
+                             style: "n.style(label, 100, -0.5, 0);") { $0.bounds.height }
+      print("UNCOVERED514 spacing-minus-0.5-narrow height=\(height)")
+      XCTAssertEqual(height, 72, accuracy: 1 / scale)
+    }
+  }
+
+  /// Two full lines fit a limit of two, so nothing may be cut.
   @MainActor func testLineLimit() throws {
-    XCTAssertEqual(try lost("limit", text: Self.phrase + " " + Self.phrase,
-                            wide: Self.phrase + "\n" + Self.phrase,
-                            style: "n.style(label, 107, 1, 0); n.style(label, 108, 2, 0);"), [])
+    let wide = [Piece(text: Self.phrase + "\n" + Self.phrase)]
+    let text = [Piece(text: Self.phrase + " " + Self.phrase)]
+    try expectNoLoss(check("limit", text, wide: wide, style: "n.style(label, 108, 2, 0);"))
+    try expectNoLoss(check("limit-ellipsis", text, wide: wide,
+                         style: "n.style(label, 107, 1, 0); n.style(label, 108, 2, 0);"))
   }
 
   @MainActor func testBalanced() throws {
-    XCTAssertEqual(try lost("balanced", text: Self.phrase + " " + Self.phrase,
-                            wide: Self.phrase + "\n" + Self.phrase, css: "text-wrap: balance;"), [])
+    try expectNoLoss(check("balanced", [Piece(text: Self.phrase + " " + Self.phrase)],
+                         wide: [Piece(text: Self.phrase + "\n" + Self.phrase)], css: "text-wrap: balance;"))
   }
 
-  @MainActor func testMixedStyles() throws {
-    XCTAssertEqual(try lost("mixed", text: "wraps\n" + Self.phrase, nested: true), [])
+  @MainActor func testMixedColor() throws {
+    try expectNoLoss(check("mixed-color", [Self.wraps, Piece(text: "after a forced "),
+                                         Piece(text: "break", css: "color: #000040")]))
+  }
+
+  @MainActor func testBoldWord() throws {
+    try expectNoLoss(check("mixed-bold", [Self.wraps, Piece(text: "after a forced "),
+                                        Piece(text: "break", css: "font-weight: 700")]) { size in
+      let value = NSMutableAttributedString(attributedString: Self.plain(size))
+      value.addAttribute(.font, value: bakeFont(size: size, weight: 700), range: NSRange(location: 15, length: 5))
+      return value
+    })
   }
 
   /// CSS `text-align: justify` is not supported. Only the direct style number reaches this path.
   @MainActor func testJustified() throws {
-    XCTAssertEqual(try lost("justified", text: "wraps\n" + Self.phrase,
-                            style: "n.style(label, 101, 3, 0);"), [])
+    try expectNoLoss(check("justified", [Piece(text: "wraps\n" + Self.phrase)], style: "n.style(label, 101, 3, 0);"))
+  }
+
+  @MainActor func testCustomFontBeforeAndAfterTheText() throws {
+    let text = [Piece(text: "wraps\n" + Self.phrase)]
+    let family = "font-family: 'Courier New';"
+    func line(_ size: CGFloat) -> NSAttributedString {
+      NSAttributedString(string: Self.phrase, attributes: [.font: UIFont(name: "Courier New", size: size)!])
+    }
+    try expectNoLoss(check("font-first", text, css: family, line: line))
+    try expectNoLoss(check("text-first", text, lateCSS: family, line: line))
+  }
+
+  /// The core cuts a paragraph of spans itself and sends the result. The host cuts plain text.
+  @MainActor func testCoreAndHostCutAtTheSameWord() throws {
+    let text = [Self.phrase, Self.phrase, Self.phrase].joined(separator: " ")
+    try withWindow { vc, scale in
+      let (size, _, width) = try fit(Self.plain, slack: 0, scale: scale)
+      for limit in 1...2 {
+        // The last visible line lies inside the second span.
+        let first = limit == 1 ? "after " : Self.phrase + " "
+        let spans = [Piece(text: first), Piece(text: String(text.dropFirst(first.count)))]
+        let style = "n.style(label, 107, 1, 0); n.style(label, 108, \(limit), 0);"
+        var words: [Int] = [], characters = 0
+        for i in 0...15 {
+          let x = CGFloat(i) / (16 * scale)
+          let host = try mount(in: vc, [Piece(text: text)], size: size, width: width, x: x, style: style) {
+            try XCTUnwrap($0.clampedPrefix, "limit \(limit) x=\(i): the host did not cut")
+          }
+          let core: String = try mount(in: vc, spans, size: size, width: width, x: x, style: style) { label in
+            let fragments = try XCTUnwrap(label.inlinePaint, "limit \(limit) x=\(i): the core sent no lines").fragments
+            let ellipsis = try XCTUnwrap(fragments.last { $0.isEllipsis }, "limit \(limit) x=\(i): the core did not cut")
+            let cut = try XCTUnwrap(fragments.last { !$0.isEllipsis && $0.line == ellipsis.line })
+            let piece = (spans[min(cut.runIndex, 1)].text as NSString).substring(to: cut.utf16End)
+            return cut.runIndex == 0 ? piece : first + piece
+          }
+          func kept(_ value: String) -> String { value.trimmingCharacters(in: .whitespaces) }
+          if kept(host).split(separator: " ").count != kept(core).split(separator: " ").count { words.append(i) }
+          if kept(host) != kept(core) { characters += 1 }
+          if i == 0 || words.last == i { print("UNCOVERED514 cut limit=\(limit) x=\(i) host=\(host)| core=\(core)|") }
+        }
+        print("UNCOVERED514 cut-\(limit) other-word=\(words.count)/16 other-character=\(characters)/16")
+        XCTAssertEqual(words, [], "limit \(limit): the core and the host cut at different words")
+      }
+    }
   }
 }
 #endif
