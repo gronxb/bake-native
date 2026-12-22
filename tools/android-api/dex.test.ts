@@ -134,30 +134,78 @@ test('names come from the mapping, and code merged into a class of a library is 
   );
 });
 
-test('only the guarded package, up to its level, and static outlines of R8 may name newer APIs', () => {
-  const judge = (residual: string, original: string, parts: Parameters<typeof dexClass>[1], hidden = none) => {
-    const report = scan(dexClass(residual, parts), `${original} -> ${residual}:`);
-    assert.ok(report.found.length > 0);
-    return report.found.every((u) => allowedBecause(u, report.shapes.get(u.owner), hidden) !== null);
-  };
-  const cast = { methods: [{ name: 'm', code: [`check-cast v0, ${MEASURED}`] }] };
+const cast: Method = { name: 'm', code: [`check-cast v0, ${MEASURED}`] };
+/** Whether everything of the class `a`, once named `original`, may be there. `more` are further classes. */
+function mayStay(
+  original: string,
+  parts: Parameters<typeof dexClass>[1],
+  more: Record<string, Method> = {},
+  hidden = none,
+) {
+  const classes = Object.entries(more);
+  const report = scan(
+    dexClass('a', parts) + classes.map(([, method], i) => dexClass(`c${i}`, { methods: [method] })).join(''),
+    [`${original} -> a:`, ...classes.map(([name], i) => `${name} -> c${i}:`)].join('\n'),
+  );
+  const own = report.found.filter((u) => u.owner === original);
+  assert.ok(own.length > 0);
+  return own.every((u) => allowedBecause(u, report, hidden) !== null);
+}
+
+test('only the guarded package, up to its level, may name newer APIs', () => {
   const back = { methods: [{ name: 'm', type: '(Landroid/window/BackEvent;)V' }] };
-  assert.equal(judge('a', 'com.bakenative.newer.Text29', cast), true);
-  assert.equal(judge('a', 'com.bakenative.newer.Text29$Line', cast), true);
-  assert.equal(judge('a', 'com.bakenative.newer.Text29', back), false);
-  assert.equal(judge('a', 'com.bakenative.newer.Back34', back), true);
-  assert.equal(judge('a', 'com.bakenative.BakeText', cast), false);
+  assert.equal(mayStay('com.bakenative.newer.Text29', { methods: [cast] }), true);
+  assert.equal(mayStay('com.bakenative.newer.Text29$Line', { methods: [cast] }), true);
+  assert.equal(mayStay('com.bakenative.newer.Text29', back), false);
+  assert.equal(mayStay('com.bakenative.newer.Back34', back), true);
+  assert.equal(mayStay('com.bakenative.BakeText', { methods: [cast] }), false);
   // The crash: R8 merged the draw lambda and cast the captured line before the version check.
-  assert.equal(judge('a', 'com.bakenative.BakeTextDrawingKt$$ExternalSyntheticLambda6', cast), false);
-  assert.equal(judge('a', 'com.bakenative.newer.Text29$$ExternalSyntheticLambda0', cast), false);
-  const outline = 'com.bakenative.BakeText$$ExternalSyntheticApiModelOutline0';
-  assert.equal(judge('a', outline, cast), true);
-  assert.equal(judge('a', outline, { ...cast, fields: ['I'] }), false);
-  assert.equal(judge('a', outline, { methods: [{ ...cast.methods[0], access: '0x0001 (PUBLIC)' }] }), false);
+  assert.equal(mayStay('com.bakenative.BakeTextDrawingKt$$ExternalSyntheticLambda6', { methods: [cast] }), false);
+  assert.equal(mayStay('com.bakenative.newer.Text29$$ExternalSyntheticLambda0', { methods: [cast] }), false);
   const hidden = { methods: [{ name: 'm', code: ['invoke-super {v0}, Landroid/view/View;.setTransitionAlpha:(F)V'] }] };
-  assert.equal(judge('a', 'com.bakenative.BakeView', hidden), false);
-  assert.equal(judge('a', 'com.bakenative.BakeView', hidden, new Set(['android.view.View#setTransitionAlpha'])), true);
+  assert.equal(mayStay('com.bakenative.BakeView', hidden), false);
+  assert.equal(mayStay('com.bakenative.BakeView', hidden, {}, new Set(['android.view.View#setTransitionAlpha'])), true);
 });
+
+const OUTLINE = 'com.bakenative.BakeText$$ExternalSyntheticApiModelOutline0';
+
+test('an outline of R8 may call a newer method and read a newer field', () => {
+  const call: Method = { name: 'm', type: `(${MEASURED})F`, code: [`invoke-virtual {v0}, ${MEASURED}.getWidth:(II)F`] };
+  const read: Method = { name: 'm', code: ['sget v0, Landroid/window/BackEvent;.EDGE_LEFT:I'] };
+  assert.equal(mayStay(OUTLINE, { methods: [call] }), true);
+  assert.equal(mayStay(OUTLINE, { methods: [read] }), true);
+  // Only such a class: static methods, no fields.
+  assert.equal(mayStay(OUTLINE, { methods: [call], fields: ['I'] }), false);
+  assert.equal(mayStay(OUTLINE, { methods: [{ ...call, access: '0x0001 (PUBLIC)' }] }), false);
+});
+
+for (const [what, code] of [
+  ['a cast', `check-cast v0, ${MEASURED}`],
+  ['instance-of', `instance-of v0, v1, ${MEASURED}`],
+  ['const-class', `const-class v0, ${MEASURED}`],
+  ['a new instance', `new-instance v0, ${MEASURED}`],
+]) {
+  test(`${what} in an outline is allowed only when all our callers are in the guarded package`, () => {
+    const outline = { methods: [{ name: 'm', code: [code] }] };
+    const caller: Method = { name: 'n', code: ['invoke-static {v0}, La;.m:()V'] };
+    const other: Method = { name: 'n', code: ['invoke-static {v0}, La;.other:()V'] };
+    assert.equal(mayStay(OUTLINE, outline), false, 'no caller found');
+    assert.equal(mayStay(OUTLINE, outline, { 'com.bakenative.newer.Text29': caller }), true);
+    assert.equal(mayStay(OUTLINE, outline, { 'com.bakenative.BakeText': caller }), false);
+    assert.equal(
+      mayStay(OUTLINE, outline, { 'com.bakenative.newer.Text29': caller, 'com.bakenative.BakeText': caller }),
+      false,
+    );
+    assert.equal(mayStay(OUTLINE, outline, { 'com.bakenative.newer.Text29$$ExternalSyntheticLambda0': caller }), false);
+    // Another method of the same outline class says nothing about this one.
+    assert.equal(
+      mayStay(OUTLINE, outline, { 'com.bakenative.newer.Text29': caller, 'com.bakenative.BakeText': other }),
+      true,
+    );
+    // R8 names the class after one user and shares it with other libraries.
+    assert.equal(mayStay(OUTLINE, outline, { 'androidx.core.view.ViewCompat': caller }), true);
+  });
+}
 
 test('the AAR ships the keep rule', () => {
   const rules = readFileSync(new URL('../../native/android/bakenative/consumer-rules.pro', import.meta.url), 'utf8');

@@ -156,7 +156,7 @@ for (const use of report.found) {
     libraries++;
     continue;
   }
-  const why = allowedBecause(use, report.shapes.get(use.owner), hidden);
+  const why = allowedBecause(use, report, hidden);
   if (!why) problems.push(line(use));
   else (allowed.get(why) ?? allowed.set(why, []).get(why)!).push(use);
 }
