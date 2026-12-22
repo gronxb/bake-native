@@ -54,17 +54,49 @@ extension BakeNativeRootView {
     return flags != 0
   }
 
-  private func restoreHoistedOverlay() {
-    guard let v = hoistedOverlayView else {
-      hoistedOverlayOriginalParent = nil
-      return
+  private struct ResolvedOverlayEntry {
+    let view: UIView
+    let rect: CGRect
+    let isModal: Bool
+    let explicit: Bool
+    let trapFocus: Bool
+  }
+
+  private func collectActiveOverlays(doc: OpaquePointer) -> [ResolvedOverlayEntry] {
+    let count = bake_native_doc_overlay_count(doc)
+    guard count > 0 else { return [] }
+    var entries: [ResolvedOverlayEntry] = []
+    entries.reserveCapacity(Int(count))
+    for i in 0..<count {
+      var raw = bake_overlay_entry()
+      guard bake_native_doc_overlay_at(doc, i, &raw) != 0, let ptr = raw.view else { continue }
+      let view = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
+      entries.append(ResolvedOverlayEntry(
+        view: view,
+        rect: CGRect(
+          x: CGFloat(raw.x),
+          y: CGFloat(raw.y),
+          width: CGFloat(raw.width),
+          height: CGFloat(raw.height)
+        ),
+        isModal: raw.is_modal != 0,
+        explicit: raw.explicit_layer != 0,
+        trapFocus: raw.trap_focus != 0
+      ))
     }
+    return entries
+  }
+
+  private func restoreHoistedRecord(_ rec: HoistedOverlayRecord, from container: UIView?) {
+    guard let v = rec.view else { return }
     v.bakeIsHoistedOverlay = false
-    v.accessibilityViewIsModal = hoistedOverlayPrevA11yModal
-    if v.superview === overlayContainerView {
+    v.bakeHoistedOriginOffset = nil
+    v.accessibilityViewIsModal = rec.prevA11yModal
+    v.accessibilityElementsHidden = rec.prevA11yElementsHidden
+    if let container, v.superview === container {
       v.removeFromSuperview()
-      if let origParent = hoistedOverlayOriginalParent {
-        let idx = max(0, min(hoistedOverlayOriginalIndex, origParent.subviews.count))
+      if let origParent = rec.originalParent {
+        let idx = max(0, min(rec.originalIndex, origParent.subviews.count))
         origParent.insertSubview(v, at: idx)
       }
       let rawFrame = v.bakeLayoutFrame
@@ -74,14 +106,57 @@ extension BakeNativeRootView {
         bakeApplyFrame(v, rawFrame)
       }
     }
-    hoistedOverlayView = nil
-    hoistedOverlayOriginalParent = nil
-    hoistedOverlayOriginalIndex = 0
-    hoistedOverlayPrevA11yModal = false
+  }
+
+  private func restoreAllHoisted(_ records: inout [HoistedOverlayRecord], from container: UIView?) {
+    guard !records.isEmpty else { return }
+    let existing = records
+    records.removeAll()
+    for rec in existing.reversed() {
+      restoreHoistedRecord(rec, from: container)
+    }
+  }
+
+  private func reconcileHoisted(
+    desired: [UIView],
+    into container: UIView,
+    records: inout [HoistedOverlayRecord]
+  ) {
+    let desiredIds = Set(desired.map(ObjectIdentifier.init))
+    var retainedById: [ObjectIdentifier: HoistedOverlayRecord] = [:]
+    for rec in records {
+      guard let v = rec.view else { continue }
+      let id = ObjectIdentifier(v)
+      if desiredIds.contains(id) {
+        retainedById[id] = rec
+      } else {
+        restoreHoistedRecord(rec, from: container)
+      }
+    }
+    var next: [HoistedOverlayRecord] = []
+    next.reserveCapacity(desired.count)
+    for v in desired {
+      let id = ObjectIdentifier(v)
+      let rec = retainedById[id] ?? HoistedOverlayRecord(
+        view: v,
+        originalParent: v.superview,
+        originalIndex: v.superview?.subviews.firstIndex(of: v) ?? 0,
+        prevA11yModal: v.accessibilityViewIsModal,
+        prevA11yElementsHidden: v.accessibilityElementsHidden
+      )
+      v.bakeIsHoistedOverlay = true
+      if v.superview !== container {
+        v.removeFromSuperview()
+        container.addSubview(v)
+      }
+      container.bringSubviewToFront(v)
+      next.append(rec)
+    }
+    records = next
   }
 
   func teardownOverlayBackdrop() {
-    restoreHoistedOverlay()
+    restoreAllHoisted(&hoistedOverlays, from: overlayContainerView)
     overlayContainerView?.isHidden = true
     overlayContainerView?.removeFromSuperview()
   }
@@ -115,46 +190,21 @@ extension BakeNativeRootView {
   }
 
   func applyHoistedModalFrame() {
-    guard let modalView = hoistedModalView else { return }
-    let rawFrame = (modalView.bakeLayoutFrame.width > 0 || modalView.bakeLayoutFrame.height > 0)
-      ? modalView.bakeLayoutFrame
-      : modalView.frame
-    // With a modal viewport the core already emits window coordinates. Keep forwarding
-    // later frame changes through the same host path, including keyboard resizes.
-    modalView.bakeHoistedOriginOffset = .zero
-    modalView.bakeStickyOffset = .zero
-    host.applyFrame(modalView, rawFrame)
-  }
-
-  private func restoreHoistedModal() {
-    guard let v = hoistedModalView else {
-      hoistedModalOriginalParent = nil
-      return
+    for rec in hoistedModals {
+      guard let modalView = rec.view else { continue }
+      let rawFrame = (modalView.bakeLayoutFrame.width > 0 || modalView.bakeLayoutFrame.height > 0)
+        ? modalView.bakeLayoutFrame
+        : modalView.frame
+      // With a modal viewport the core already emits window coordinates. Keep forwarding
+      // later frame changes through the same host path, including keyboard resizes.
+      modalView.bakeHoistedOriginOffset = .zero
+      modalView.bakeStickyOffset = .zero
+      host.applyFrame(modalView, rawFrame)
     }
-    v.bakeIsHoistedOverlay = false
-    v.bakeHoistedOriginOffset = nil
-    v.accessibilityViewIsModal = hoistedModalPrevA11yModal
-    if let vc = presentedModalVC, v.superview === vc.view {
-      v.removeFromSuperview()
-      if let origParent = hoistedModalOriginalParent {
-        let idx = max(0, min(hoistedModalOriginalIndex, origParent.subviews.count))
-        origParent.insertSubview(v, at: idx)
-      }
-      let rawFrame = v.bakeLayoutFrame
-      if let framed = v as? BakeFramedView {
-        framed.applyFrame(rawFrame)
-      } else {
-        bakeApplyFrame(v, rawFrame)
-      }
-    }
-    hoistedModalView = nil
-    hoistedModalOriginalParent = nil
-    hoistedModalOriginalIndex = 0
-    hoistedModalPrevA11yModal = false
   }
 
   func teardownModalOverlay() {
-    restoreHoistedModal()
+    restoreAllHoisted(&hoistedModals, from: presentedModalVC?.view)
     if modalViewportActive {
       modalViewportActive = false
       lastModalViewportSize = .zero
@@ -173,18 +223,106 @@ extension BakeNativeRootView {
     }
   }
 
+  private func applyOverlayEntryFrame(
+    _ entry: ResolvedOverlayEntry,
+    in container: UIView,
+    viewportView: UIView,
+    rootOrigin: CGPoint,
+    vpH: CGFloat
+  ) {
+    let rawRect = (entry.rect.width > 0 || entry.rect.height > 0)
+      ? entry.rect
+      : ((entry.view.bakeLayoutFrame.width > 0 || entry.view.bakeLayoutFrame.height > 0)
+        ? entry.view.bakeLayoutFrame
+        : entry.view.frame)
+    var hoistedRect = CGRect(
+      x: rootOrigin.x + rawRect.origin.x,
+      y: rootOrigin.y + rawRect.origin.y,
+      width: rawRect.width,
+      height: rawRect.height
+    )
+    if vpH > 0 && rawRect.origin.y > 20 && abs((rawRect.origin.y + rawRect.height) - vpH) <= 24.0 {
+      hoistedRect = fittedSheetFrame(entry.view, frame: hoistedRect, bottom: container.bounds.maxY)
+    }
+    entry.view.bakeHoistedOriginOffset = nil
+    entry.view.bakeStickyOffset = .zero
+    if let framed = entry.view as? BakeFramedView {
+      framed.applyFrame(hoistedRect)
+    } else {
+      bakeApplyFrame(entry.view, hoistedRect)
+    }
+  }
+
   func syncOverlayBackdrop() {
     guard !fitsContent, let doc else { return }
 
-    // 1. Full-screen presentation for Modal.
+    let activeOverlays = collectActiveOverlays(doc: doc)
+    if activeOverlays.isEmpty {
+      teardownModalOverlay()
+      syncLegacyFixedOverlayOrScrim(doc: doc)
+      return
+    }
+
     let hasModal = bake_native_doc_has_modal(doc) != 0
-    if hasModal, let modalPtr = bake_native_doc_top_modal_view(doc), window != nil {
+    let useModalVC = hasModal && bake_native_doc_top_modal_view(doc) != nil && window != nil
+    let firstModalIdx = activeOverlays.firstIndex(where: { $0.isModal }) ?? activeOverlays.count
+    let overlayEntries = useModalVC ? Array(activeOverlays[..<firstModalIdx]) : activeOverlays
+    var modalEntries = useModalVC ? Array(activeOverlays[firstModalIdx...]) : []
+
+    if !useModalVC {
+      // Restore views leaving modalVC to their DOM parents before overlayContainerView adopts them.
+      teardownModalOverlay()
+    } else {
       if bake_native_doc_open_sheet_view(doc) == nil {
         teardownOpenSheet(animated: false)
       }
       teardownFixedOverlay()
+    }
 
-      let modalView = Unmanaged<UIView>.fromOpaque(modalPtr).takeUnretainedValue()
+    // 1. Page-level hoisted overlays (all entries below the first blocking modal, or the full
+    //    ordered stack when a floating layer sits above a modal).
+    let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
+    let vpH = viewportView.bounds.height > 0 ? viewportView.bounds.height : viewportSize.height
+    let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
+    let backdropAlpha = (backdropArgb >> 24) & 0xFF
+
+    if !overlayEntries.isEmpty, window != nil, let hostContainer = overlayHostContainer() {
+      teardownFixedOverlay()
+      let (container, scrim) = ensureOverlayBackdropViews()
+      let anyBlocking = overlayEntries.contains(where: { $0.isModal })
+      let allPassThrough = !anyBlocking
+      let allExplicit = overlayEntries.allSatisfy { $0.explicit }
+      let inlineRoot = hasModal && !useModalVC ? self : nil
+      container.attach(to: hostContainer, aboveInlineModalIn: inlineRoot)
+      container.isHidden = false
+      scrim.frame = container.bounds
+      scrim.backgroundColor = backdropAlpha > 0 ? bakeColor(backdropArgb) : UIColor.black.withAlphaComponent(0.4)
+      scrim.isHidden = allPassThrough || (backdropAlpha == 0 && allExplicit)
+      container.passesPointerThrough = allPassThrough
+
+      reconcileHoisted(desired: overlayEntries.map(\.view), into: container, records: &hoistedOverlays)
+
+      let rootOrigin = container.convert(viewportView.frame.origin, from: self)
+      let topTrapIdx = overlayEntries.lastIndex(where: { $0.trapFocus })
+      container.accessibilityViewIsModal = (topTrapIdx != nil)
+      for (i, entry) in overlayEntries.enumerated() {
+        applyOverlayEntryFrame(entry, in: container, viewportView: viewportView, rootOrigin: rootOrigin, vpH: vpH)
+        if let topTrapIdx {
+          entry.view.accessibilityElementsHidden = (i < topTrapIdx)
+          entry.view.accessibilityViewIsModal = (i == topTrapIdx && topTrapIdx == overlayEntries.count - 1)
+        } else {
+          entry.view.accessibilityElementsHidden = false
+          entry.view.accessibilityViewIsModal = false
+        }
+      }
+      container.superview?.bringSubviewToFront(container)
+    } else {
+      teardownOverlayBackdrop()
+    }
+
+    // 2. Full-screen modal presentation: hoist from the first blocking modal through the top
+    //    of the stack in exact core order.
+    if useModalVC, !modalEntries.isEmpty {
       let modalVC = presentedModalVC ?? {
         let vc = BakeModalViewController()
         vc.onViewportChange = { [weak self] size, insets in
@@ -209,29 +347,41 @@ extension BakeNativeRootView {
         let refSize = modalVC.view.bounds.width > 0 ? modalVC.view.bounds.size : win.bounds.size
         let refInsets = modalVC.view.window != nil ? modalVC.view.safeAreaInsets : win.safeAreaInsets
         applyModalViewportAndCommit(size: refSize, insets: refInsets)
+        let refreshed = collectActiveOverlays(doc: doc)
+        let refreshedStart = refreshed.firstIndex(where: { $0.isModal }) ?? refreshed.count
+        if refreshedStart < refreshed.count {
+          modalEntries = Array(refreshed[refreshedStart...])
+        }
       }
 
-      let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
       modalVC.scrimView.backgroundColor = bakeColor(backdropArgb)
       modalVC.scrimView.isHidden = false
 
-      if hoistedModalView !== modalView {
-        restoreHoistedModal()
-        hoistedModalOriginalParent = modalView.superview
-        hoistedModalOriginalIndex = modalView.superview?.subviews.firstIndex(of: modalView) ?? 0
-        hoistedModalPrevA11yModal = modalView.accessibilityViewIsModal
-        hoistedModalView = modalView
-        modalView.bakeIsHoistedOverlay = true
-        modalView.removeFromSuperview()
-        modalVC.view.addSubview(modalView)
-      } else if modalView.superview !== modalVC.view {
-        modalView.removeFromSuperview()
-        modalVC.view.addSubview(modalView)
-      }
+      reconcileHoisted(desired: modalEntries.map(\.view), into: modalVC.view, records: &hoistedModals)
 
-      applyHoistedModalFrame()
-      modalView.accessibilityViewIsModal = true
-      modalVC.view.bringSubviewToFront(modalView)
+      let modalRootOrigin = modalVC.view.convert(viewportView.frame.origin, from: self)
+      let topTrapIdx = modalEntries.lastIndex(where: { $0.trapFocus || $0.isModal })
+      for (i, entry) in modalEntries.enumerated() {
+        if entry.isModal {
+          let targetFrame = (entry.rect.width > 0 || entry.rect.height > 0)
+            ? entry.rect
+            : ((entry.view.bakeLayoutFrame.width > 0 || entry.view.bakeLayoutFrame.height > 0)
+              ? entry.view.bakeLayoutFrame
+              : entry.view.frame)
+          entry.view.bakeHoistedOriginOffset = .zero
+          entry.view.bakeStickyOffset = .zero
+          host.applyFrame(entry.view, targetFrame)
+        } else {
+          applyOverlayEntryFrame(entry, in: modalVC.view, viewportView: viewportView, rootOrigin: modalRootOrigin, vpH: vpH)
+        }
+        if let topTrapIdx {
+          entry.view.accessibilityElementsHidden = (i < topTrapIdx)
+          entry.view.accessibilityViewIsModal = (i == topTrapIdx && topTrapIdx == modalEntries.count - 1)
+        } else {
+          entry.view.accessibilityElementsHidden = false
+          entry.view.accessibilityViewIsModal = false
+        }
+      }
 
       if modalVC.presentingViewController == nil && !modalVC.isBeingPresented,
          let topVC = BakeResourceLoader.topViewController(from: self),
@@ -240,83 +390,42 @@ extension BakeNativeRootView {
       {
         topVC.present(modalVC, animated: false)
       }
-    } else {
-      teardownModalOverlay()
     }
+  }
 
-    // 2. Content-sized presentation for BottomSheet.
-    let fixedModal = hasModal ? nil : syncOpenSheet(doc: doc)
-
-    // 3. Pass-through Overlay above the current presentation.
-    let topPtr = bake_native_doc_top_overlay_view(doc)
-    let topIsModal = bake_native_doc_top_overlay_is_modal(doc) != 0
-    if topIsModal {
-      teardownOverlayBackdrop()
-      return
-    }
+  private func syncLegacyFixedOverlayOrScrim(doc: OpaquePointer) {
+    let fixedModal = syncOpenSheet(doc: doc)
     let backdropArgb = bake_native_doc_overlay_backdrop_argb(doc)
     let backdropAlpha = (backdropArgb >> 24) & 0xFF
-
-    let overlay = topPtr.map { Unmanaged<UIView>.fromOpaque($0).takeUnretainedValue() } ?? fixedModal
-    guard let overlayView = overlay, window != nil else {
+    guard let overlayView = fixedModal, window != nil else {
       teardownOverlayBackdrop()
-      if !hasModal {
-        syncFixedScrimTopBand()
-      }
+      syncFixedScrimTopBand()
       return
     }
-
     let wantsScrim = backdropAlpha > 0 || (overlayView is BakeModalView) || overlayView.accessibilityViewIsModal
-    let hostContainer: UIView? = presentedModalVC?.view ?? overlayHostContainer()
-    guard wantsScrim, let hostContainer else {
+    guard wantsScrim, let hostContainer = overlayHostContainer() else {
       teardownOverlayBackdrop()
-      if !hasModal {
-        syncFixedScrimTopBand()
-      }
+      syncFixedScrimTopBand()
       return
     }
-
     teardownFixedOverlay()
-
     let (container, scrim) = ensureOverlayBackdropViews()
     let passThrough = (overlayView as? BakeModalView)?.bakePassesPointerThrough == true
-    let inlineRoot = hasModal && passThrough && presentedModalVC == nil ? self : nil
-    container.attach(to: hostContainer, aboveInlineModalIn: inlineRoot)
+    container.attach(to: hostContainer, aboveInlineModalIn: nil)
     container.isHidden = false
     scrim.frame = container.bounds
     scrim.backgroundColor = backdropAlpha > 0 ? bakeColor(backdropArgb) : UIColor.black.withAlphaComponent(0.4)
-    // A floating overlay keeps its interactive children without shielding the layer below.
-    scrim.isHidden = passThrough || overlayView === fixedModal
+    scrim.isHidden = true
     container.passesPointerThrough = passThrough
     container.accessibilityViewIsModal = !passThrough
 
-    if hoistedOverlayView !== overlayView {
-      restoreHoistedOverlay()
-      hoistedOverlayOriginalParent = overlayView.superview
-      hoistedOverlayOriginalIndex = overlayView.superview?.subviews.firstIndex(of: overlayView) ?? 0
-      hoistedOverlayPrevA11yModal = overlayView.accessibilityViewIsModal
-      hoistedOverlayView = overlayView
-      overlayView.bakeIsHoistedOverlay = true
-      overlayView.removeFromSuperview()
-      container.addSubview(overlayView)
-    } else if overlayView.superview !== container {
-      overlayView.removeFromSuperview()
-      container.addSubview(overlayView)
-    }
+    reconcileHoisted(desired: [overlayView], into: container, records: &hoistedOverlays)
 
     let rawFrame = (overlayView.bakeLayoutFrame.width > 0 || overlayView.bakeLayoutFrame.height > 0)
       ? overlayView.bakeLayoutFrame
       : overlayView.frame
     let viewportView: UIView = usesPageScrollView ? pageScrollView : pageContentView
-    let inViewport: CGRect
-    if overlayView === fixedModal {
-      inViewport = CGRect(origin: .zero, size: rawFrame.size)
-    } else if let origParent = hoistedOverlayOriginalParent, origParent.isDescendant(of: pageContentView) {
-      let refContainer: UIView = usesPageScrollView ? pageScrollView : pageContentView
-      inViewport = refContainer.convert(rawFrame, from: origParent)
-    } else {
-      inViewport = rawFrame
-    }
+    let inViewport = CGRect(origin: .zero, size: rawFrame.size)
     let rootOrigin = container.convert(viewportView.frame.origin, from: self)
     var hoistedRect = CGRect(
       x: rootOrigin.x + inViewport.origin.x,
@@ -328,16 +437,13 @@ extension BakeNativeRootView {
     if vpH > 0 && inViewport.origin.y > 20 && abs((inViewport.origin.y + inViewport.height) - vpH) <= 24.0 {
       hoistedRect = fittedSheetFrame(overlayView, frame: hoistedRect, bottom: container.bounds.maxY)
     }
-
     overlayView.bakeStickyOffset = .zero
     if let framed = overlayView as? BakeFramedView {
       framed.applyFrame(hoistedRect)
     } else {
       bakeApplyFrame(overlayView, hoistedRect)
     }
-    if overlayView === fixedModal {
-      extendModalBackgrounds(in: overlayView, screen: container.bounds.offsetBy(dx: -rootOrigin.x, dy: -rootOrigin.y))
-    }
+    extendModalBackgrounds(in: overlayView, screen: container.bounds.offsetBy(dx: -rootOrigin.x, dy: -rootOrigin.y))
     overlayView.accessibilityViewIsModal = !passThrough
     container.bringSubviewToFront(overlayView)
     container.superview?.bringSubviewToFront(container)

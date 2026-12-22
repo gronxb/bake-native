@@ -289,4 +289,37 @@ class OverlayInputTest {
         assertEquals(0, container.scrollY)
         dialog.dismiss()
     }
+
+    @Test
+    fun stackedOverlaysBothHoistOutOfClippingAncestorInCoreOrder() {
+        activity.setContentView(root)
+        val clip = BakeView(activity).apply { box.overflowClip = true }
+        val lower = BakeModalView(activity)
+        val upper = BakeModalView(activity)
+        root.pageScrollView.addView(clip)
+        clip.addView(lower)
+        root.pageScrollView.addView(upper)
+
+        val entries = listOf(
+            ResolvedAndroidOverlay(lower, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true),
+            ResolvedAndroidOverlay(upper, 0f, 0f, 390f, 844f, isModal = true, explicitLayer = true, trapFocus = true),
+        )
+        root.presentOrUpdateModalDialog(entries, 0)
+        try {
+            val container = checkNotNull(root.modalState.container)
+            assertSame(container, lower.parent)
+            assertSame(container, upper.parent)
+            assertTrue(container.indexOfChild(lower) < container.indexOfChild(upper))
+            assertTrue(BakeHoistedOverlays.isHoisted(lower))
+            assertTrue(BakeHoistedOverlays.isHoisted(upper))
+            assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, lower.importantForAccessibility)
+            assertNotEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, upper.importantForAccessibility)
+        } finally {
+            root.dismissModalDialog(clearNativeViewport = false)
+        }
+        assertSame(clip, lower.parent)
+        assertSame(root.pageScrollView, upper.parent)
+        assertFalse(BakeHoistedOverlays.isHoisted(lower))
+        assertFalse(BakeHoistedOverlays.isHoisted(upper))
+    }
 }

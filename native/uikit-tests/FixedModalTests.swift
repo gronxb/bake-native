@@ -162,5 +162,216 @@ final class FixedModalTests: XCTestCase {
     XCTAssertLessThanOrEqual(actions.convert(actions.bounds, to: window).maxY, window.bounds.maxY - 16)
     XCTAssertTrue(window.hitTest(CGPoint(x: 100, y: 12), with: nil) === scrim)
   }
+
+  private func findView(in root: UIView, id: String) -> UIView? {
+    if root.accessibilityIdentifier == id { return root }
+    for sub in root.subviews {
+      if let found = findView(in: sub, id: id) { return found }
+    }
+    return nil
+  }
+
+  func testStackedOverlaysBothHoistOutOfClippingAncestorAndReceiveHits() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    root.ignoresSafeArea = true
+    owner.view = root
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    defer { root.destroy(); window.isHidden = true }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let css = """
+      body { margin: 0; }
+      .ov-clip {
+        position: relative; overflow: hidden; margin-top: 199px; margin-left: 24px;
+        width: 300px; height: 44px; z-index: 1; transform: translateX(0px);
+      }
+      .ov-trigger { anchor-name: --ov-menu; margin: 6px 0 0 16px; width: 120px; height: 32px; }
+      bake-modal {
+        position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+        width: 100vw; height: 100dvh; max-width: none; max-height: none;
+      }
+      .ov-backdrop { background-color: rgba(0, 0, 0, 0.2); }
+      .ov-menu {
+        z-index: 10000; position: fixed; inset: auto; margin: 0; padding: 0; border: 0;
+        position-anchor: --ov-menu; top: calc(anchor(bottom) + 4px); left: anchor(left);
+        width: 200px; height: 66px; background-color: #ffffff;
+      }
+      .ov-center {
+        z-index: 10001; position: fixed; inset: 0; margin: auto;
+        width: 140px; height: 32px; background-color: #ffffff;
+      }
+    """
+    let js = """
+      const clip = __bn.create(0);
+      __bn.className(clip, 'ov-clip');
+      __bn.attr(clip, 'data-testid', 'ov-clip');
+      const trigger = __bn.create(0);
+      __bn.className(trigger, 'ov-trigger');
+      __bn.insert(clip, trigger, null);
+
+      const lowerLayer = __bn.create(9);
+      __bn.attr(lowerLayer, 'data-testid', 'lower-layer');
+      __bn.attr(lowerLayer, 'data-bake-level', '0');
+      __bn.attr(lowerLayer, 'data-bake-pass', 'true');
+      __bn.attr(lowerLayer, 'open', 'true');
+      const menu = __bn.create(0);
+      __bn.className(menu, 'ov-menu');
+      __bn.attr(menu, 'data-testid', 'ov-menu');
+      __bn.insert(lowerLayer, menu, null);
+      __bn.insert(clip, lowerLayer, null);
+      __bn.insert(__bn.root(), clip, null);
+
+      const upperLayer = __bn.create(9);
+      __bn.attr(upperLayer, 'data-testid', 'upper-layer');
+      __bn.className(upperLayer, 'ov-backdrop');
+      __bn.attr(upperLayer, 'data-bake-level', '0');
+      __bn.attr(upperLayer, 'data-bake-pass', 'true');
+      __bn.attr(upperLayer, 'open', 'true');
+      const center = __bn.create(0);
+      __bn.className(center, 'ov-center');
+      __bn.attr(center, 'data-testid', 'ov-center');
+      __bn.insert(upperLayer, center, null);
+      __bn.insert(__bn.root(), upperLayer, null);
+
+      __bn.showModal(lowerLayer);
+      __bn.showModal(upperLayer);
+      __bn.commit();
+    """
+    try css.write(to: dir.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: dir.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    root.loadBundle(at: dir, initialSize: root.bounds.size, deferHermes: false)
+    root.syncOverlayBackdrop()
+
+    let clipView = try XCTUnwrap(findView(in: window, id: "ov-clip"))
+    let lowerLayer = try XCTUnwrap(findView(in: window, id: "lower-layer"))
+    let upperLayer = try XCTUnwrap(findView(in: window, id: "upper-layer"))
+    let menuView = try XCTUnwrap(findView(in: window, id: "ov-menu"))
+    let centerView = try XCTUnwrap(findView(in: window, id: "ov-center"))
+    let container = try XCTUnwrap(root.overlayContainerView)
+
+    XCTAssertTrue(clipView.clipsToBounds, "ancestor .ov-clip must clip its own children")
+    XCTAssertFalse(lowerLayer.isDescendant(of: clipView), "lower overlay must hoist out of .ov-clip")
+    XCTAssertTrue(lowerLayer.superview === container, "lower overlay must live in overlayContainerView")
+    XCTAssertTrue(upperLayer.superview === container, "upper overlay must live in overlayContainerView")
+    let lowerIdx = try XCTUnwrap(container.subviews.firstIndex(of: lowerLayer))
+    let upperIdx = try XCTUnwrap(container.subviews.firstIndex(of: upperLayer))
+    XCTAssertLessThan(lowerIdx, upperIdx, "overlays must preserve back-to-front stack order")
+
+    let menuInWindow = menuView.convert(menuView.bounds, to: window)
+    XCTAssertEqual(menuInWindow.origin.x, 40, accuracy: 0.5)
+    XCTAssertEqual(menuInWindow.origin.y, 241, accuracy: 0.5)
+    XCTAssertEqual(menuInWindow.size.width, 200, accuracy: 0.5)
+    XCTAssertEqual(menuInWindow.size.height, 66, accuracy: 0.5)
+
+    // Verify no clipping ancestor truncates menuView in window coordinates.
+    var visibleRect = menuInWindow
+    var ancestor = menuView.superview
+    while let anc = ancestor, anc !== window {
+      if anc.clipsToBounds {
+        visibleRect = visibleRect.intersection(anc.convert(anc.bounds, to: window))
+      }
+      ancestor = anc.superview
+    }
+    XCTAssertEqual(visibleRect.height, 66, accuracy: 0.5, "anchored menu must not be clipped to 2px")
+
+    // Tap inside menuView well below .ov-clip's bottom edge (199 + 44 = 243).
+    XCTAssertTrue(
+      window.hitTest(CGPoint(x: 100, y: 274), with: nil) === menuView,
+      "real UIKit hitTest must route taps to the lower anchored menu"
+    )
+    XCTAssertTrue(
+      window.hitTest(CGPoint(x: 195, y: 422), with: nil) === centerView,
+      "real UIKit hitTest must still route taps to the upper centered popover"
+    )
+  }
+
+  func testStackedBlockingModalsBothHoistIntoModalViewControllerInOrder() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    owner.view = root
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    defer { root.destroy(); window.isHidden = true }
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let css = """
+      body { margin: 0; }
+      .ov-clip {
+        position: relative; overflow: hidden; margin-top: 199px; margin-left: 24px;
+        width: 300px; height: 44px; z-index: 1; transform: translateX(25px);
+      }
+      bake-modal {
+        position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
+        width: 100vw; height: 100dvh; max-width: none; max-height: none;
+      }
+      .upper-modal { background-color: rgba(0, 0, 0, 0.2); }
+      .lower-card { position: absolute; top: 241px; left: 40px; width: 200px; height: 66px; background: #fff; }
+      .upper-card { position: absolute; top: 400px; left: 80px; width: 140px; height: 40px; background: #fff; }
+    """
+    let js = """
+      const clip = __bn.create(0);
+      __bn.className(clip, 'ov-clip');
+      __bn.attr(clip, 'data-testid', 'ov-clip');
+
+      const lowerModal = __bn.create(9);
+      __bn.attr(lowerModal, 'data-testid', 'lower-modal');
+      __bn.attr(lowerModal, 'data-bake-level', '0');
+      __bn.attr(lowerModal, 'aria-modal', 'true');
+      __bn.attr(lowerModal, 'open', 'true');
+      const lowerCard = __bn.create(0);
+      __bn.className(lowerCard, 'lower-card');
+      __bn.attr(lowerCard, 'data-testid', 'lower-card');
+      __bn.insert(lowerModal, lowerCard, null);
+      __bn.insert(clip, lowerModal, null);
+      __bn.insert(__bn.root(), clip, null);
+
+      const upperModal = __bn.create(9);
+      __bn.attr(upperModal, 'data-testid', 'upper-modal');
+      __bn.className(upperModal, 'upper-modal');
+      __bn.attr(upperModal, 'data-bake-level', '1');
+      __bn.attr(upperModal, 'aria-modal', 'true');
+      __bn.attr(upperModal, 'open', 'true');
+      const upperCard = __bn.create(0);
+      __bn.className(upperCard, 'upper-card');
+      __bn.attr(upperCard, 'data-testid', 'upper-card');
+      __bn.insert(upperModal, upperCard, null);
+      __bn.insert(__bn.root(), upperModal, null);
+
+      __bn.showModal(lowerModal);
+      __bn.showModal(upperModal);
+      __bn.commit();
+    """
+    try css.write(to: dir.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+    try js.write(to: dir.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+    root.loadBundle(at: dir, initialSize: root.bounds.size, deferHermes: false)
+    root.syncOverlayBackdrop()
+
+    let modalVC = try XCTUnwrap(root.presentedModalVC)
+    let clipView = try XCTUnwrap(findView(in: window, id: "ov-clip"))
+    let lowerModal = try XCTUnwrap(findView(in: modalVC.view, id: "lower-modal") ?? findView(in: window, id: "lower-modal"))
+    let upperModal = try XCTUnwrap(findView(in: modalVC.view, id: "upper-modal") ?? findView(in: window, id: "upper-modal"))
+    let lowerCard = try XCTUnwrap(findView(in: modalVC.view, id: "lower-card") ?? findView(in: window, id: "lower-card"))
+
+    XCTAssertFalse(lowerModal.isDescendant(of: clipView), "lower modal must hoist out of .ov-clip")
+    XCTAssertTrue(lowerModal.superview === modalVC.view)
+    XCTAssertTrue(upperModal.superview === modalVC.view)
+    let lowerIdx = try XCTUnwrap(modalVC.view.subviews.firstIndex(of: lowerModal))
+    let upperIdx = try XCTUnwrap(modalVC.view.subviews.firstIndex(of: upperModal))
+    XCTAssertLessThan(lowerIdx, upperIdx, "modals must preserve stack order in modalVC")
+
+    let cardInModal = lowerCard.convert(lowerCard.bounds, to: modalVC.view)
+    XCTAssertEqual(cardInModal.origin.x, 40, accuracy: 0.5)
+    XCTAssertEqual(cardInModal.origin.y, 241, accuracy: 0.5)
+    XCTAssertEqual(cardInModal.size.width, 200, accuracy: 0.5)
+    XCTAssertEqual(cardInModal.size.height, 66, accuracy: 0.5)
+    XCTAssertTrue(lowerModal.accessibilityElementsHidden)
+    XCTAssertTrue(upperModal.accessibilityViewIsModal)
+  }
 }
 #endif

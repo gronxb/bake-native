@@ -198,6 +198,8 @@ export function App() @{
   const [stage, setStage] = useState(0);
   const [outside, setOutside] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  const [clipOpen, setClipOpen] = useState(false);
+  const [clipPicked, setClipPicked] = useState('Clip ready');
   const activeTabPanel = TAB_PANELS[tab] ?? 'Overview panel';
 
   <>
@@ -219,6 +221,23 @@ export function App() @{
       </Modal>
       <Overlay visible={stackOpen} level={4}>
         <View style={{position:'absolute',top:40,left:12,backgroundColor:'white'}}><Text>Floating layer</Text></View>
+      </Overlay>
+      <View class="clip-menu-row">
+        <View class="clip-menu-host" testID="clip-menu-host">
+          <Pressable testID="clip-menu-open" class="b" onPress={() => setClipOpen(true)}><Text>Open clipped menu</Text></Pressable>
+          <Overlay visible={clipOpen} level={1}>
+            <View class="clip-menu-card" testID="clip-menu-card">
+              <Text style={{color:'white'}}>Anchored menu header</Text>
+              <Pressable testID="clip-menu-item" class="clip-menu-btn" onPress={() => { setClipPicked('Clipped action picked'); setClipOpen(false); }}>
+                <Text>Clipped menu action</Text>
+              </Pressable>
+            </View>
+          </Overlay>
+        </View>
+        <Text testID="clip-menu-result">{clipPicked}</Text>
+      </View>
+      <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
+        <View class="clip-upper-chip" testID="clip-upper-chip"><Text>Upper backdrop chip</Text></View>
       </Overlay>
       <View class="meta">
         <Text testID="focus-line">{'focus: ' + focus}</Text>

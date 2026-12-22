@@ -136,13 +136,19 @@ public final class BakeNativeRootView: UIView {
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
+  struct HoistedOverlayRecord {
+    weak var view: UIView?
+    weak var originalParent: UIView?
+    var originalIndex: Int
+    var prevA11yModal: Bool
+    var prevA11yElementsHidden: Bool
+  }
+
   var overlayContainerView: BakeOverlayContainerView?
   var scrimView: UIView?
   var overlayDismissKeyboardTap: BakeDismissKeyboardTapGesture?
-  weak var hoistedOverlayView: UIView?
-  weak var hoistedOverlayOriginalParent: UIView?
-  var hoistedOverlayOriginalIndex: Int = 0
-  var hoistedOverlayPrevA11yModal: Bool = false
+  var hoistedOverlays: [HoistedOverlayRecord] = []
+  var hoistedOverlayView: UIView? { hoistedOverlays.last?.view }
 
   struct HoistedFixedEntry {
     weak var view: UIView?
@@ -167,10 +173,36 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
-  weak var hoistedModalView: UIView?
-  weak var hoistedModalOriginalParent: UIView?
-  var hoistedModalOriginalIndex: Int = 0
-  var hoistedModalPrevA11yModal: Bool = false
+  var hoistedModals: [HoistedOverlayRecord] = []
+  var hoistedModalView: UIView? {
+    get { hoistedModals.last?.view }
+    set {
+      if let view = newValue {
+        if let idx = hoistedModals.firstIndex(where: { $0.view === view }) {
+          let rec = hoistedModals.remove(at: idx)
+          hoistedModals.append(rec)
+        } else {
+          hoistedModals = [HoistedOverlayRecord(
+            view: view,
+            originalParent: view.superview,
+            originalIndex: view.superview?.subviews.firstIndex(of: view) ?? 0,
+            prevA11yModal: view.accessibilityViewIsModal,
+            prevA11yElementsHidden: view.accessibilityElementsHidden
+          )]
+        }
+      } else {
+        hoistedModals.removeAll()
+      }
+    }
+  }
+  var hoistedModalOriginalParent: UIView? {
+    get { hoistedModals.last?.originalParent }
+    set {
+      if !hoistedModals.isEmpty {
+        hoistedModals[hoistedModals.count - 1].originalParent = newValue
+      }
+    }
+  }
   var modalViewportActive: Bool = false
   var lastModalViewportSize: CGSize = .zero
   var lastModalSafeInsets: UIEdgeInsets = .zero
