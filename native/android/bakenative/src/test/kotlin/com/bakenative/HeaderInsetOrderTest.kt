@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Insets
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -232,6 +233,31 @@ class HeaderInsetOrderTest {
         val size = "360.0 x 452.0"
         assertEquals(listOf("commit $size", "resize $size", "safeArea $size"), NativeCalls.take())
         nextFrame()
+    }
+
+    @Test
+    fun aRootDetachedWhileItsSizeIsHeldLeavesNothingOnTheWindow() {
+        val nextFrame = toolbarHost(ignoresSafeArea = false)
+        nextFrame()
+        val window = activity.window.decorView.viewTreeObserver
+        root.dispatchApplyWindowInsets(insets(top = 0, bottom = 96))
+        assertTrue(root.viewportRequests.awaitingLayout)
+        NativeCalls.take()
+        val published = root.viewportDpForTest
+
+        (root.parent as ViewGroup).removeView(root)
+        assertEquals("destroyed on detach", 0L, root.nativeHandle)
+        val heldAfterDetach = root.viewportRequests.awaitingLayout
+        // The frame callback ends a hold, so a hold that survives a frame means no callback ran.
+        val callbackRan = List(3) {
+            root.viewportRequests.awaitingLayout = true
+            window.dispatchOnPreDraw()
+            !root.viewportRequests.awaitingLayout
+        }
+        assertEquals("callback ran in frames 1 to 3", listOf(false, false, false), callbackRan)
+        assertFalse("still held after detach", heldAfterDetach)
+        assertEquals(published, root.viewportDpForTest)
+        assertEquals(emptyList<String>(), NativeCalls.take())
     }
 
     private companion object {

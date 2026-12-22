@@ -1,6 +1,6 @@
 package com.bakenative
 
-import android.view.ViewTreeObserver
+import androidx.core.view.OneShotPreDrawListener
 
 /**
  * The page viewport has one published value, `viewportWDp` x `viewportHDp`. Layout and JS
@@ -59,22 +59,18 @@ internal fun BakeNativeRootView.publishRequestedViewport() {
 /**
  * Holds the viewport until the next layout. That layout releases it ([onLayoutImpl]). If none comes
  * (the root is `GONE`, or a layout pass dropped the request), the next frame releases it before it
- * is drawn. A root outside a window gets neither, so it holds nothing.
+ * is drawn. A root outside a window gets neither, so it holds nothing, and detaching ends a hold
+ * ([destroyImpl]) together with its frame callback.
  */
 internal fun BakeNativeRootView.holdViewportUntilLayout() {
     requestLayout()
     if (!isAttachedToWindow || viewportRequests.awaitingLayout) return
     viewportRequests.awaitingLayout = true
-    viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
-        override fun onPreDraw(): Boolean {
-            viewTreeObserver.removeOnPreDrawListener(this)
-            if (viewportRequests.awaitingLayout) {
-                viewportRequests.awaitingLayout = false
-                publishRequestedViewport()
-            }
-            return true
-        }
-    })
+    OneShotPreDrawListener.add(this) {
+        if (!viewportRequests.awaitingLayout) return@add
+        viewportRequests.awaitingLayout = false
+        publishRequestedViewport()
+    }
 }
 
 /** Applies new insets to the page; `resize` only follows when the size changes too. */
