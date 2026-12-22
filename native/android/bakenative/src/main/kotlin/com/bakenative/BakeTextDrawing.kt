@@ -29,7 +29,13 @@ internal fun BakeText.ensureLayout(availW: Int): StaticLayout {
     } else {
         textValue
     }
-    val desiredW = ceil(Layout.getDesiredWidth(desiredSource, paint).toDouble()).toInt()
+    // Layout.getDesiredWidth takes the direction from the first letter, not from the paragraph.
+    val desired = if (styled == null && mayNeedBidi(textValue)) {
+        widestBidiLine(paint, textValue, textDirection == 1, runs?.takeIf { it.size > 1 })
+    } else {
+        Layout.getDesiredWidth(desiredSource, paint)
+    }
+    val desiredW = ceil(desired.toDouble()).toInt()
     val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
     val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
     val fmSingle = paint.fontMetrics

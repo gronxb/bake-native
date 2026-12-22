@@ -22,8 +22,11 @@ private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 private const val OLAM = "\u05e2\u05d5\u05dc\u05dd"
 
 /**
- * Lines that mix Hebrew with Latin text and digits: their width and the order of their words. The expected
- * order is written out by hand from UAX #9, so the test does not repeat what the code computes.
+ * Lines that mix Hebrew with Latin text, digits and punctuation: their width and the order of their words.
+ *
+ * The expected order is the one of Chromium 159.0.8154.6 (headless, Windows). It was read there from a `<div dir>`
+ * with the same text in Bake Parity Hebrew: the box of each character from `Range.getBoundingClientRect()`, sorted
+ * from left to right, and the words read again in the screenshot. It is also what UAX #9 gives by hand.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -35,7 +38,10 @@ class BakeBidiTextTest {
         .map { File(it, "tests/e2e/parity5/fonts/BakeParityHebrew-Regular.ttf") }.first { it.isFile }
         .let { Typeface.createFromFile(it) }
 
-    /** [parts] are the words and spaces of [text] as they stand on the screen, from left to right. */
+    /**
+     * [parts] are the words and spaces of [text] as they stand on the screen, from left to right. Brackets are
+     * written as they look, so a mirrored one is already turned.
+     */
     private class Case(val text: String, val rtl: Boolean, vararg val parts: String)
 
     private val cases = listOf(
@@ -47,6 +53,12 @@ class BakeBidiTextTest {
         Case("abc $SHALOM 120", true, "120", " ", SHALOM, " ", "abc"),
         Case("$SHALOM abc $OLAM", false, SHALOM, " abc ", OLAM),
         Case("$SHALOM abc $OLAM", true, OLAM, " ", "abc", " ", SHALOM),
+        Case("120 items new", false, "120 items new"),
+        Case("120 items new", true, "items new", " ", "120"),
+        Case("(new) items 120.", false, "(new) items 120."),
+        Case("(new) items 120.", true, ".", "items 120", " ", "(", "new", ")"),
+        Case("- 120 items", false, "- 120 items"),
+        Case("- 120 items", true, "items", " ", "120", " ", "-"),
     )
 
     private fun view(text: String, rtl: Boolean): BakeText {

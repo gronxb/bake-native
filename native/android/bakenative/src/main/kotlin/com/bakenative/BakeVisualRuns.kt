@@ -61,11 +61,11 @@ internal class BakeLevels(text: String) {
 /**
  * The width of `text[start, end)`, one line of a paragraph in the direction [rtl], with every part shaped in
  * its own direction. Kerning differs with the direction, so one direction for the whole line gives another width.
- * With [runs] the paint is left with the font of the last one.
  */
 internal fun bidiAdvance(
     paint: TextPaint, text: CharSequence, start: Int, end: Int, rtl: Boolean, runs: List<BakeFontRun>? = null,
 ): Float {
+    val face = paint.typeface
     val bidi = Bidi(text.substring(start, end), if (rtl) Bidi.DIRECTION_RIGHT_TO_LEFT else Bidi.DIRECTION_LEFT_TO_RIGHT)
     var total = 0f
     for (i in 0 until bidi.runCount) {
@@ -82,7 +82,21 @@ internal fun bidiAdvance(
             total += paint.getRunAdvance(text, a, b, a, b, backwards, b)
         }
     }
+    paint.typeface = face
     return total
+}
+
+/** The width of the widest line of [text] when only its own line breaks count. */
+internal fun widestBidiLine(paint: TextPaint, text: CharSequence, rtl: Boolean, runs: List<BakeFontRun>?): Float {
+    var widest = 0f
+    var start = 0
+    while (start < text.length) {
+        var end = start
+        while (end < text.length && text[end] != '\n' && text[end] != '\r') end++
+        if (end > start) widest = maxOf(widest, bidiAdvance(paint, text, start, end, rtl, runs))
+        start = end + 1
+    }
+    return widest
 }
 
 /** False for text that cannot need another order: no right-to-left letter and no direction control. */
