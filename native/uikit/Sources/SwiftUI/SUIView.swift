@@ -21,6 +21,9 @@ import SwiftUI
 
   package func portalChanged(_ id: Int) { portalVersions[id, default: 0] += 1 }
 
+  /// The fonts of the root the Host is in.
+  package var fonts = BakeRootFonts.unopened
+
   package init(root: SUINode) { self.root = root }
 
   /// A new tree from JS: its props are the truth again.

@@ -23,7 +23,7 @@ extension BakeText {
     else { return .zero }
 
     let hasCustomFace = !customFontFamilyCSV.isEmpty
-      && BakeBundleFonts.current.hasCustomMatch(
+      && fonts.current.hasCustomMatch(
         familiesCSV: customFontFamilyCSV,
         defaultFamily: BakeFontRegistry.defaultFamily,
         text: rawText
@@ -36,7 +36,7 @@ extension BakeText {
 
     let scale = textScale
     let activeCTFont: CTFont = hasCustomFace
-      ? (BakeBundleFonts.current.firstAvailableFont(
+      ? (fonts.current.firstAvailableFont(
           familiesCSV: customFontFamilyCSV,
           size: CGFloat(meta.font_size),
           weight: meta.weight,
@@ -59,7 +59,7 @@ extension BakeText {
         probeAttrs[.paragraphStyle] = ps
       }
       let probe = NSAttributedString(string: rawText, attributes: probeAttrs)
-      let probeLine = BakeTextLines.shared.paragraph(probe, scale: scale).line
+      let probeLine = fonts.current.lines.paragraph(probe, scale: scale).line
       let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
       let hasTracking = abs(meta.letter_spacing) > 0.01
       let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
@@ -219,7 +219,7 @@ extension BakeText {
     baseAttrs: [NSAttributedString.Key: Any]
   ) -> (attr: NSAttributedString, primaryFont: CTFont, isCustom: Bool) {
     if !customFontFamilyCSV.isEmpty,
-       BakeBundleFonts.current.hasCustomMatch(
+       fonts.current.hasCustomMatch(
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: str
@@ -227,7 +227,7 @@ extension BakeText {
     {
       var extraAttrs = baseAttrs
       extraAttrs.removeValue(forKey: .font)
-      if let built = BakeBundleFonts.current.buildAttributedString(
+      if let built = fonts.current.buildAttributedString(
         text: str,
         familiesCSV: customFontFamilyCSV,
         size: CGFloat(meta.font_size),
@@ -308,7 +308,7 @@ extension BakeText {
 
     let hasNewline = rawText.utf8.contains(0x0A)
     if !hasNewline {
-      let line = BakeTextLines.shared.paragraph(fullBuilt.attr, scale: scale).line
+      let line = fonts.current.lines.paragraph(fullBuilt.attr, scale: scale).line
       let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let glyphCount = CTLineGetGlyphCount(line)
       let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
@@ -388,7 +388,7 @@ extension BakeText {
       } else {
         attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
       }
-      let typesetter = BakeTextLines.shared.paragraph(attrStr, scale: scale).typesetter
+      let typesetter = fonts.current.lines.paragraph(attrStr, scale: scale).typesetter
       let totalLen = (paraStr as NSString).length
       var start = 0
       while start < totalLen {
@@ -398,7 +398,7 @@ extension BakeText {
         if hasTracking {
           let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
           let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
-          lines.append(BakeTextLines.shared.paragraph(subAttr, scale: scale).line)
+          lines.append(fonts.current.lines.paragraph(subAttr, scale: scale).line)
         } else {
           lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
         }
@@ -479,7 +479,7 @@ extension BakeText {
 
     let maxLines = max(1, Int(lastMaxLines))
     var lines: [CTLine] = []
-    let prefix = BakeTextLines.shared.paragraph(attrStr, scale: scale)
+    let prefix = fonts.current.lines.paragraph(attrStr, scale: scale)
     if maxLines == 1 || !prefixStr.contains("\n") && CTLineGetTypographicBounds(prefix.line, nil, nil, nil) <= Double(availW) + 0.5 {
       lines = [prefix.line]
     } else {
@@ -581,8 +581,8 @@ extension BakeText {
       availWidth: availWidth,
       primaryFont: primaryCTFont,
       fullAttributed: fullAttr,
-      fullTypesetter: BakeTextLines.shared.paragraph(fullAttr, scale: textScale).typesetter,
-      shapedLine: { BakeTextLines.shared.paragraph($0, scale: self.textScale).line },
+      fullTypesetter: fonts.current.lines.paragraph(fullAttr, scale: textScale).typesetter,
+      shapedLine: { self.fonts.current.lines.paragraph($0, scale: self.textScale).line },
       makeAttributed: { makeAttr($0).0 }
     )
   }
