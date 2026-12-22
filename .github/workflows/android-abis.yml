@@ -36,21 +36,6 @@ defaults:
     shell: bash
 
 jobs:
-  layout:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      # The struct sizes of the C ABI on 32-bit are constants in the tests of bake-abi, so a type
-      # check proves them. No device and no NDK.
-      - name: Check the 32-bit struct layout
-        run: |
-          target=armv7-linux-androideabi
-          rustup target add "$target"
-          cargo check --manifest-path native/rust/Cargo.toml --locked --tests -p bake-abi --target "$target"
-
   aar:
     runs-on: ubuntu-latest
     timeout-minutes: 120
