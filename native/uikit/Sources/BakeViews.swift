@@ -16,6 +16,11 @@ extension UIView {
   var bakeFramedView: BakeFramedView? {
     if let box = self as? BakeView { return box }
     if let text = self as? BakeText { return text }
+    return bakeFramedViewExceptBoxAndText
+  }
+
+  /// For a caller that has already ruled out `BakeView` and `BakeText`.
+  var bakeFramedViewExceptBoxAndText: BakeFramedView? {
     if let svg = self as? BakeSvgView { return svg }
     if let scroll = self as? BakeScrollView { return scroll }
     return self as? BakeFramedView

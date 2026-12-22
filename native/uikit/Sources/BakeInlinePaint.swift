@@ -137,6 +137,22 @@ struct BakeInlineRun: Equatable {
   let lineHeight: Float
 }
 
+extension BakeInlineRun {
+  init(_ run: BakeResolvedTextRun) {
+    self.init(
+      text: BakeHostPayloads.string(run.text_ptr, run.text_len),
+      fontFamily: BakeHostPayloads.string(run.font_family_ptr, run.font_family_len),
+      argb: run.argb,
+      fontSize: run.font_size,
+      weight: run.weight,
+      italic: run.italic != 0,
+      textDecoration: run.text_decoration,
+      letterSpacing: run.letter_spacing,
+      lineHeight: run.line_height
+    )
+  }
+}
+
 /// Pre-resolved inline box using `BakeBorderPaint` so `draw(_:)` performs zero path/style prep.
 struct BakePreparedInlineBox {
   let rect: CGRect
@@ -170,6 +186,22 @@ struct BakePreparedInlineFragment {
   let rtl: Bool
   let spacedRuns: [BakePreparedGlyphRun]
   let cmapEllipsis: (font: CTFont, glyph: CGGlyph, advance: CGFloat)?
+}
+
+/// What a label with inline paint draws, and what it prepared for that. At least one of `boxes`
+/// and `fragments` is not empty.
+@MainActor
+final class BakeInlinePaintState {
+  var boxes: [BakeInlineBoxPaint] = []
+  var fragments: [BakeInlineTextFragment] = []
+  var runs: [BakeInlineRun] = []
+  var preparedBoxes: [BakePreparedInlineBox] = []
+  var preparedFragments: [BakePreparedInlineFragment] = []
+  var boxesDirty = false
+  var textDirty = false
+  var cacheScale: Double = 0
+  var boxPrepareCount = 0
+  var textPrepareCount = 0
 }
 
 extension BakeBorderPaint {
@@ -344,60 +376,57 @@ extension BakeBorderPaint {
 
 @MainActor
 extension BakeText {
-  func invalidateInlineTextCache() {
-    if hasInlinePaint {
-      inlineTextDirty = true
-    }
-  }
-
+  /// Two empty lists drop the inline paint, and the label draws itself again.
   func applyInlinePaint(boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
-    let boxesChanged = inlineBoxes != boxes
-    let fragsChanged = inlineFragments != fragments
-    if !boxesChanged && !fragsChanged { return }
-    if boxesChanged { inlineBoxes = boxes }
-    if fragsChanged { inlineFragments = fragments }
-    if !hasInlinePaint {
-      inlineRuns.removeAll(keepingCapacity: false)
-      preparedInlineBoxes.removeAll(keepingCapacity: false)
-      preparedInlineFragments.removeAll(keepingCapacity: false)
-      inlineBoxesDirty = false
-      inlineTextDirty = false
+    if boxes.isEmpty && fragments.isEmpty {
+      if inlinePaint == nil { return }
+      inlinePaint = nil
     } else {
-      if boxesChanged { inlineBoxesDirty = true }
-      if fragsChanged { inlineTextDirty = true }
+      let inline = inlinePaint ?? BakeInlinePaintState()
+      let boxesChanged = inline.boxes != boxes
+      let fragsChanged = inline.fragments != fragments
+      if !boxesChanged && !fragsChanged { return }
+      if boxesChanged {
+        inline.boxes = boxes
+        inline.boxesDirty = true
+      }
+      if fragsChanged {
+        inline.fragments = fragments
+        inline.textDirty = true
+      }
+      inlinePaint = inline
     }
     updateOverflowTextLayer()
     setNeedsDisplay()
   }
 
+  /// Only a label with inline paint keeps its runs.
   func applyInlineRuns(_ runs: [BakeInlineRun]) {
-    if inlineRuns == runs { return }
-    inlineRuns = runs
-    if hasInlinePaint {
-      inlineTextDirty = true
-    }
+    guard let inline = inlinePaint, inline.runs != runs else { return }
+    inline.runs = runs
+    inline.textDirty = true
     setNeedsDisplay()
   }
 
   /// Prepares inline box painters independently from text shaping so box-only updates
   /// (e.g. background/border transitions) never re-shape text fragments.
   func ensureInlineBoxCache() {
-    guard inlineBoxesDirty else { return }
-    inlineBoxesDirty = false
-    inlineBoxPrepareCount += 1
-    preparedInlineBoxes = inlineBoxes.compactMap { BakeBorderPaint.prepareInlineBox($0) }
+    guard let inline = inlinePaint, inline.boxesDirty else { return }
+    inline.boxesDirty = false
+    inline.boxPrepareCount += 1
+    inline.preparedBoxes = inline.boxes.compactMap { BakeBorderPaint.prepareInlineBox($0) }
   }
 
   /// Prepares CoreText lines, fallback runs, and spaced glyph arrays once outside `draw(_:)`.
   func ensureInlineTextCache() {
     let scale = textScale
-    guard inlineTextDirty || inlineCacheScale != scale else { return }
-    inlineTextDirty = false
-    inlineCacheScale = scale
-    inlineTextPrepareCount += 1
+    guard let inline = inlinePaint, inline.textDirty || inline.cacheScale != scale else { return }
+    inline.textDirty = false
+    inline.cacheScale = scale
+    inline.textPrepareCount += 1
 
     let activeRuns: [BakeInlineRun]
-    if inlineRuns.isEmpty, !inlineFragments.isEmpty, !rawText.isEmpty, let meta = lastMeta {
+    if inline.runs.isEmpty, !inline.fragments.isEmpty, !rawText.isEmpty, let meta = lastMeta {
       activeRuns = [BakeInlineRun(
         text: rawText,
         fontFamily: customFontFamilyCSV,
@@ -410,12 +439,12 @@ extension BakeText {
         lineHeight: meta.line_height
       )]
     } else {
-      activeRuns = inlineRuns
+      activeRuns = inline.runs
     }
 
-    preparedInlineFragments.removeAll(keepingCapacity: true)
-    guard !inlineFragments.isEmpty, !activeRuns.isEmpty else { return }
-    for frag in inlineFragments {
+    inline.preparedFragments.removeAll(keepingCapacity: true)
+    guard !inline.fragments.isEmpty, !activeRuns.isEmpty else { return }
+    for frag in inline.fragments {
       guard frag.runIndex >= 0, frag.runIndex < activeRuns.count else { continue }
       let run = activeRuns[frag.runIndex]
       let fallback = bakeFont(
@@ -452,7 +481,7 @@ extension BakeText {
               scale: scale
             ).line
           : nil
-        preparedInlineFragments.append(BakePreparedInlineFragment(
+        inline.preparedFragments.append(BakePreparedInlineFragment(
           line: fallbackLine,
           primaryFont: ellPrimaryFont,
           color: color,
@@ -529,7 +558,7 @@ extension BakeText {
           glyphIndex += count
         }
       }
-      preparedInlineFragments.append(BakePreparedInlineFragment(
+      inline.preparedFragments.append(BakePreparedInlineFragment(
         line: line,
         primaryFont: primaryFont,
         color: color,
@@ -548,14 +577,14 @@ extension BakeText {
 
   func drawInlineBoxes(in ctx: CGContext) {
     ensureInlineBoxCache()
-    for prepared in preparedInlineBoxes {
+    for prepared in inlinePaint?.preparedBoxes ?? [] {
       prepared.borderPaint.drawPreparedBox(prepared, in: ctx)
     }
   }
 
   func drawInlineFragments(in ctx: CGContext) -> Bool {
     ensureInlineTextCache()
-    guard !preparedInlineFragments.isEmpty else { return false }
+    guard let prepared = inlinePaint?.preparedFragments, !prepared.isEmpty else { return false }
     let scale = textScale
     ctx.saveGState()
     ctx.setShouldSubpixelPositionFonts(true)
@@ -564,7 +593,7 @@ extension BakeText {
     ctx.translateBy(x: 0, y: bounds.height)
     ctx.scaleBy(x: 1, y: -1)
 
-    for frag in preparedInlineFragments {
+    for frag in prepared {
       let yUp = bounds.height - frag.baselineY
       let origin = CGPoint(x: frag.originX, y: yUp)
       let drawTextBlock = {

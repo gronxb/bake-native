@@ -94,30 +94,45 @@ struct BakePaintSpan {
             CGPoint(x: CGFloat(Float(bitPattern: p.2) / w), y: CGFloat(Float(bitPattern: p.3) / h))
           )
         }
-      case 11:
-        box.inlineBoxes.append(BakeInlineBoxPaint.decode(item))
-      case 12:
-        box.inlineFragments.append(BakeInlineTextFragment.decode(item))
-      case 13:
-        if !box.inlineBoxes.isEmpty {
-          box.inlineBoxes[box.inlineBoxes.count - 1].applySplitBorder(item)
-        }
+      case 11...13:
+        box.hasInlinePaint = true
       default:
         continue
       }
     }
     return box
   }
+
+  /// A paragraph's inline boxes and text. Decoded apart from `box()`, which every view needs.
+  func inlinePaint() -> (boxes: [BakeInlineBoxPaint], fragments: [BakeInlineTextFragment]) {
+    var boxes: [BakeInlineBoxPaint] = []
+    var fragments: [BakeInlineTextFragment] = []
+    for index in 0..<count {
+      let item = item(at: index)
+      switch item.tag {
+      case 11:
+        boxes.append(BakeInlineBoxPaint.decode(item))
+      case 12:
+        fragments.append(BakeInlineTextFragment.decode(item))
+      case 13:
+        if !boxes.isEmpty { boxes[boxes.count - 1].applySplitBorder(item) }
+      default:
+        continue
+      }
+    }
+    return (boxes, fragments)
+  }
 }
 
+/// Plain values only: every painted view copies this, so it must not need reference counting.
 struct BakeBoxPaint {
   var style = bake_applied_visual()
   var borderPaint = BakeBorderPaint()
   var gradient: (start: CGPoint, end: CGPoint)?
   var vertical: SIMD4<Float>?
   var edges: BakePaintEdges?
-  var inlineBoxes: [BakeInlineBoxPaint] = []
-  var inlineFragments: [BakeInlineTextFragment] = []
+  /// The span has inline items. `BakePaintSpan.inlinePaint()` decodes them.
+  var hasInlinePaint = false
   var split = false
   var activeSide = 0
 
@@ -200,11 +215,15 @@ extension BakeNativeUIKitHost {
     state?.verticalRadii = box.vertical
     if let target = view as? BakeView {
       target.applyPaint(box.style, flat: p.flat != 0)
-    } else if let framed = view.bakeFramedView {
-      framed.applyVisual(box.style)
-      if let label = view as? BakeText {
-        label.applyInlinePaint(boxes: box.inlineBoxes, fragments: box.inlineFragments)
+    } else if let label = view as? BakeText {
+      label.applyVisual(box.style)
+      // Also when the label has inline paint and the span has none: that clears it.
+      if box.hasInlinePaint || label.hasInlinePaint {
+        let inline = span.inlinePaint()
+        label.applyInlinePaint(boxes: inline.boxes, fragments: inline.fragments)
       }
+    } else if let framed = view.bakeFramedViewExceptBoxAndText {
+      framed.applyVisual(box.style)
     } else {
       bakeApplyLayers(view, box.style)
     }
