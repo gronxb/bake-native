@@ -1,0 +1,21 @@
+[package]
+name = "bake-commit-bench"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Times the Rust commit path of the Android host without JNI and Kotlin"
+
+# Not an example of bake-host-android: that lib is a cdylib, so its file name has no hash, and
+# `cargo test --release` would build it twice into one file. `test = false` keeps this binary out of
+# `cargo test`.
+[[bin]]
+name = "commit_bench"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+bake-core = { path = "../bake-core" }
+bake-host = { path = "../bake-host" }
+bake-host-android = { path = "../bake-host-android" }

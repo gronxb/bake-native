@@ -1,7 +1,7 @@
 //! Rust commit path without JNI and Kotlin: the real `Doc`, Android bridge and batch encoder, with
 //! a sink that drops the finished batch. It needs no app and no JVM, so it runs from `adb shell`.
 //!
-//!     cargo ndk -t arm64-v8a -P 28 build --release -p bake-host-android --example commit_bench
+//!     cargo ndk -t arm64-v8a -P 28 build --release -p bake-commit-bench
 //!     commit_bench                          one run: `row  median ns/op  p95 ns/op  heap bytes/op`
 //!     node benchmarks/paired-runs.mjs init log.jsonl 30 mount-512 width-1-of-512 opacity-512 text-fixed-box transform-direct scroll-offset
 //!     node benchmarks/paired-runs.mjs run log.jsonl base 1 adb shell /data/local/tmp/base

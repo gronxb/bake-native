@@ -451,6 +451,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bake-commit-bench"
+version = "0.1.0"
+dependencies = [
+ "bake-core",
+ "bake-host",
+ "bake-host-android",
+]
+
+[[package]]
 name = "bake-core"
 version = "0.2.0"
 dependencies = [

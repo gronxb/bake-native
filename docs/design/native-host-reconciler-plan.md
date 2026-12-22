@@ -43,7 +43,7 @@ All 15 `04e8435e6` full-run failures (4 Windows, 1 macOS, 9 iOS, 1 Android) pass
 
 Correction: A5 is measured by [`BatchAllocationTest.kt`](../../native/android/bakenative/src/test/kotlin/com/bakenative/batch/BatchAllocationTest.kt) on a PC JVM: the Kotlin decoder, not JNI and not a device. The repository has no runnable harness for the A6 numbers.
 
-The Rust commit path without JNI and Kotlin is now measured with [`commit_bench.rs`](../../native/rust/crates/bake-host-android/examples/commit_bench.rs), in alternating pairs of runs; it does not reproduce the A6 numbers.
+The Rust commit path without JNI and Kotlin is now measured with [`bake-commit-bench`](../../native/rust/crates/bake-commit-bench/src/main.rs), in alternating pairs of runs; it does not reproduce the A6 numbers.
 
 ### Next (post-merge follow-ups and operating rules)
 
