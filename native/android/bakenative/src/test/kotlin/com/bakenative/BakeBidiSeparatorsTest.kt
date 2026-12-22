@@ -14,6 +14,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.text.Bidi
 import java.util.Random
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 private const val SHALOM = "\u05e9\u05dc\u05d5\u05dd"
 private const val OLAM = "\u05e2\u05d5\u05dc\u05dd"
@@ -61,6 +63,10 @@ class BakeBidiSeparatorsTest {
         }
     }
 
+    /** The characters of [parts] from left to right. */
+    private fun characters(parts: List<BakeVisualRun>): List<Int> =
+        parts.flatMap { if (it.rtl) (it.start until it.end).reversed() else (it.start until it.end).toList() }
+
     private fun assertCovered(parts: List<BakeVisualRun>, start: Int, end: Int) =
         assertEquals((start until end).toList(), parts.flatMap { it.start until it.end }.sorted())
 
@@ -77,8 +83,7 @@ class BakeBidiSeparatorsTest {
     @Test
     fun theOrderIsTheOneOfChromium() {
         fun order(text: String): List<Int> =
-            visualRuns(BakeLevels(text), 0, text.length, listOf(BakeFontRun(0, text.length, Typeface.DEFAULT)))!!
-                .flatMap { if (it.rtl) (it.start until it.end).reversed() else (it.start until it.end).toList() }
+            characters(visualRuns(BakeLevels(text), 0, text.length, listOf(BakeFontRun(0, text.length, Typeface.DEFAULT)))!!)
                 .filter { text[it] != '\r' } // Chromium gives it no width, so its place cannot be seen.
         for (s in listOf("\u2029", "\u0085", "\u001c", "\u001e")) {
             assertEquals(shown(s), listOf(3, 2, 1, 0, 4, 5, 6, 7), order("$SHALOM${s}abc"))
@@ -91,6 +96,33 @@ class BakeBidiSeparatorsTest {
         assertEquals(listOf(0, 4, 3, 2, 1, 5, 6), order("\u2029$SHALOM a"))
         assertEquals(listOf(3, 2, 1, 0, 4, 5, 6), order("$SHALOM a\u2029"))
     }
+
+    /**
+     * The measuring counts a line at a lone carriage return and the drawing does not. The box may be too high for
+     * that, never too low or too narrow: at its measured width the text needs no more lines than were measured.
+     */
+    @Test
+    fun aCarriageReturnFitsItsMeasuredBox() {
+        val failures = mutableListOf<String>()
+        val one = height("x", -1f)
+        for (text in listOf("abc\rdef", "a\rlonger text", "longer text\ra", "a\rb\rc d", "\rabc", "abc\r", "a\r\rb", "$SHALOM\r$OLAM", "$SHALOM\rabc", "abc 12\r$SHALOM $OLAM", "\r$SHALOM")) {
+            for (width in listOf(-1f, 1000f, 90f)) for (rtl in listOf(false, true)) {
+                val measured = BakeTextMeasurer(1f).measureFace(text, 40f, Typeface.DEFAULT, 0, width)
+                val lines = (Float.fromBits(measured.toInt()) / one).roundToInt()
+                val box = ceil(Float.fromBits((measured ushr 32).toInt())).toInt()
+                val view = view(text, box, rtl, fontRuns = false)
+                view.drawBakeText(Canvas(Bitmap.createBitmap(box, 400, Bitmap.Config.ARGB_8888)))
+                val layout = view.staticLayout
+                val drawn = layout?.lineCount ?: 1
+                val widest = (0 until (layout?.lineCount ?: 0)).maxOfOrNull { layout!!.getLineWidth(it) } ?: 0f
+                println("CR sdk=${android.os.Build.VERSION.SDK_INT} ${shown(text)} width=$width rtl=$rtl measured=$lines drawn=$drawn box=$box widest=$widest")
+                if (drawn > lines || widest > box + 1f) failures += "${shown(text)} width=$width rtl=$rtl: $drawn lines drawn, $lines measured, $widest px in $box"
+            }
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    private fun height(text: String, width: Float) = Float.fromBits(BakeTextMeasurer(1f).measureFace(text, 40f, Typeface.DEFAULT, 0, width).toInt())
 
     private val alphabet = listOf(
         SHALOM, OLAM, "\u0633\u0644\u0627\u0645", "\u0660\u0661", "abc", "Wi", "120", "7.5%", " ", "  ", "\t", "(", ")", "[", "]", ".", ",", "-", "\u2026",
@@ -108,7 +140,7 @@ class BakeBidiSeparatorsTest {
         assertEquals("${failures.size} failures, the first ones", emptyList<String>(), failures.take(12))
     }
 
-    /** Within one paragraph a line has the runs that Bidi itself gives a line. */
+    /** Within one paragraph a line has the levels and the order that Bidi itself gives a line. */
     @Test
     fun aLineOfOneParagraphIsTheLineOfBidi() {
         val random = Random(9)
@@ -120,10 +152,18 @@ class BakeBidiSeparatorsTest {
             // A line never starts or ends inside a character.
             if (listOf(start, end).any { it < text.length && Character.isLowSurrogate(text[it]) }) return@repeat
             val line = Bidi(text, Bidi.DIRECTION_LEFT_TO_RIGHT).createLineBidi(start, end)
-            val expected = (0 until end - start).map { line.getLevelAt(it) and 1 }
-            val actual = BakeLevels(text).line(start, end)?.map { it.toInt() and 1 } ?: List(end - start) { 0 }
-            assertEquals("${shown(text)} $start..$end", expected, actual)
-            if (1 in expected && 0 in expected) mixed++
+            val expected = ByteArray(end - start) { line.getLevelAt(it).toByte() }
+            val order = Array<Any>(end - start) { start + it }
+            Bidi.reorderVisually(expected, 0, order, 0, order.size)
+            val levels = BakeLevels(text)
+            val name = "${shown(text)} $start..$end"
+            val parts = visualRuns(levels, start, end, listOf(BakeFontRun(0, text.length, Typeface.DEFAULT)))
+            assertEquals(name, order.toList(), parts?.let(::characters) ?: (start until end).toList())
+            // For a line in one direction Bidi gives the lowest level of that direction, whatever the depth.
+            if (expected.any { it.toInt() and 1 != 0 } && expected.any { it.toInt() and 1 == 0 }) {
+                assertEquals(name, expected.toList(), levels.line(start, end)!!.toList())
+                mixed++
+            }
         }
         assertTrue("only $mixed lines had both directions", mixed > 500)
     }
