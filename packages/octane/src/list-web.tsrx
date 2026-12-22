@@ -1,5 +1,5 @@
 import { useDomStyle } from './hooks.tsrx';
-import { isSignal } from './style-binding.js';
+import { isSignal, SIGNALS } from './style-binding.js';
 
 export function WebSlotBox(p) @{
   <div
@@ -11,7 +11,7 @@ export function WebSlotBox(p) @{
 }
 
 export function WebListBox(p) @{
-  const dom = isSignal(p.style) ? useDomStyle(p.style, p.ref) : null;
+  const dom = SIGNALS && isSignal(p.style) ? useDomStyle(p.style, p.ref) : null;
   <div
     ref={dom === null ? p.ref : dom.ref}
     role={p.role}

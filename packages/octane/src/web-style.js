@@ -6,7 +6,6 @@
 import { setStyle } from 'octane/internal/client';
 import { webSourceOrder } from '@bake-native/core/host';
 import { SIGNAL_BINDING_READ, SIGNAL_BINDING_SUBSCRIBE } from 'octane/signals';
-import { isSignal } from './style-binding.js';
 
 /** The declarations of a CSS text. A semicolon in quotes or parentheses is part of a value. */
 export function parseDeclarations(text) {

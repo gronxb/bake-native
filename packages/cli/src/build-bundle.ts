@@ -252,6 +252,7 @@ export async function bundleNative(
               fonts.plugin,
               ...(direct ? directExclude(opts.root, opts.direct) : []),
               views,
+              ...(isHmr || opts.command === 'dev' ? [] : [compiler?.signalStyles?.()]),
               octane?.({
                 ...opts.compiler,
                 hmr: isHmr ? 'vite' : false,

@@ -4,7 +4,7 @@ export function refuseStyleSource(value, name, depth = 0) {
   if (value === null || typeof value !== 'object') return;
   if (typeof value.subscribe === 'function') {
     throw new Error(
-      `${name === undefined ? 'style' : `Style "${name}"`} is a signal, which this renderer does not bind. Pass its current value and render again when it changes.`,
+      `${name === undefined ? 'style' : `Style "${name}"`} is a signal, which this renderer does not bind. Pass its value.`,
     );
   }
   // The parts of an offset, or of each step of a transform.

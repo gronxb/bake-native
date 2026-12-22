@@ -1,8 +1,8 @@
-import { createContext, useContext, useEffect, useInsertionEffect, useRef, useState } from 'octane';
+import { createContext, useContext, useEffect, useRef, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
 import { browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
 import { createRootHook } from './root-context.js';
-import { StyledElement, webStyle } from './web-style.js';
+import { binder } from './signal-in-style.js';
 
 export const useAlert = createRootHook(createContext, useContext, 'alert');
 export const useAppState = createRootHook(createContext, useContext, 'appState');
@@ -75,18 +75,10 @@ export function useWebLayout(elRef, onLayout) {
 
 /**
  * The `{ ref, style }` for a DOM element whose style is a signal. Call it only for such a style: a
- * plain one takes no hook. When the style becomes plain, the element's ref changes and stops this.
+ * plain one takes no hook.
  */
 export function useDomStyle(style, ref) {
-  const styled = useRef(null);
-  const element = (styled.current ??= new StyledElement());
-  const web = webStyle(style);
-  web.update();
-  const version = web.version;
-  useInsertionEffect(() => {
-    element.follow(web, version);
-  }, [web]);
-  return { ref: element.ref(ref), style: web.style };
+  return binder().useStyle(style, ref);
 }
 
 /** Dev-only web check for non-flex/non-grid `display` on `<Pressable>` (re-checks on class or inline display change). */

@@ -9,7 +9,7 @@ import {
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { hasSignal, isSignal, mapStyle, mapStyleValues } from './style-binding.js';
+import { hasSignal, isSignal, SIGNALS, mapStyle, mapStyleValues } from './style-binding.js';
 import { useDomStyle } from './hooks.tsrx';
 import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
@@ -243,8 +243,8 @@ export {
 
 export function Svg(props) @{
   // SVG presentation properties stay as they are written, so only a signal needs a binding.
-  const style = Array.isArray(props.style) || (WEB && hasSignal(props.style)) ? octaneStyle(props.style) : props.style;
-  const dom = WEB && isSignal(style) ? useDomStyle(style, props.ref) : null;
+  const style = Array.isArray(props.style) || (WEB && SIGNALS && hasSignal(props.style)) ? octaneStyle(props.style) : props.style;
+  const dom = WEB && SIGNALS && isSignal(style) ? useDomStyle(style, props.ref) : null;
   @if (WEB) {
     <svg
       ref={dom === null ? props.ref : dom.ref}

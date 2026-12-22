@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { build, type Plugin } from 'vite';
 import { compile } from 'octane/compiler';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { signalStyles } from '../../compiler/signal-styles.ts';
 import { compileNative } from '../native-templates.ts';
 
 const octane = join(import.meta.dirname, '../../src').replaceAll('\\', '/');
@@ -59,7 +60,8 @@ export async function buildViews(options: Options) {
       __BAKE_DEV__: String(dev),
       'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
     },
-    plugins: [plugin],
+    // A release build, as `bake build` makes it.
+    plugins: [...(dev ? [] : [signalStyles() as Plugin]), plugin],
     ssr: { noExternal: true },
     build: {
       write: false,

@@ -14,7 +14,7 @@ import {
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
-import { bindStyle, bindWhole, isSignal, refuseNested } from './style-binding.js';
+import { bindStyle, bindWhole, isSignal, refuseNested, SIGNALS } from './style-binding.js';
 
 const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
@@ -47,7 +47,7 @@ function flattenLoose(style, out) {
     return false;
   }
   if (typeof style === 'object') {
-    if (isSignal(style)) return true;
+    if (SIGNALS && isSignal(style)) return true;
     if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
@@ -81,7 +81,7 @@ export function keepMark(copy, source) {
 // Match the small set directly so a plain CSS object needs no allocation or Set lookup.
 function needsTransform(obj) {
   for (const k in obj) {
-    if (typeof obj[k] === 'object') {
+    if (SIGNALS && typeof obj[k] === 'object') {
       if (!isSignal(obj[k])) refuseNested(obj[k], k);
       else if (viewBinds(k)) return true;
     }
@@ -90,13 +90,13 @@ function needsTransform(obj) {
       case 'margin':
       case 'fontSize':
       case 'lineHeight':
-        if (typeof obj[k] === 'number' || typeof obj[k] === 'object') return true;
+        if (typeof obj[k] === 'number') return true;
         break;
       case 'fontFamily':
-        if (obj[k] === 'System' || typeof obj[k] === 'object') return true;
+        if (obj[k] === 'System') return true;
         break;
       case 'textAlign':
-        if (obj[k] === 'auto' || typeof obj[k] === 'object') return true;
+        if (obj[k] === 'auto') return true;
         break;
       case 'paddingHorizontal':
       case 'paddingVertical':
@@ -141,21 +141,20 @@ export function looseStyle(style, defaults, normalize = looseStyle) {
     return style;
   }
   const own = {};
-  if (flattenLoose(style, own)) return bind(style, defaults, normalize);
+  if (flattenLoose(style, own) && SIGNALS) return bind(style, defaults, normalize);
   const flat = defaults ? addDeclarations({ ...defaults }, own) : own;
   const result = {};
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
-    // Native binds one signal per property itself, unless the property's value is converted here.
-    // For `--name` it calls checkRuntimeCssVar before each host write.
-    if (isSignal(v)) {
+    if (SIGNALS && isSignal(v)) {
       if (viewBinds(k)) return bind(style, defaults, normalize);
+      // Native calls checkRuntimeCssVar before each host write of it.
       if (k.startsWith('--')) {
         result[k] = v;
         continue;
       }
-    } else if (typeof v === 'object') refuseNested(v, k);
+    } else if (SIGNALS && typeof v === 'object') refuseNested(v, k);
     if (k.startsWith('--')) {
       const text = customPropertyText(k, v, checked);
       if (text !== undefined) result[k] = text;

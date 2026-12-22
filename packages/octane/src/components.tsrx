@@ -36,7 +36,7 @@ import {
   wrapPressHandler,
   withDefaults,
 } from './style.js';
-import { currentStyle, isSignal, mapStyle, mapStyleValues } from './style-binding.js';
+import { currentStyle, isSignal, SIGNALS, mapStyle, mapStyleValues } from './style-binding.js';
 import { useDomStyle, useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
@@ -96,7 +96,7 @@ export function Pressable(props) @{
     elRef.current = node;
     return node == null ? undefined : viewRefCallback(props.ref)(node);
   };
-  const dom = WEB && isSignal(webStyle) ? useDomStyle(webStyle, webRef) : null;
+  const dom = WEB && SIGNALS && isSignal(webStyle) ? useDomStyle(webStyle, webRef) : null;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, currentStyle(style)?.display);
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
@@ -237,7 +237,7 @@ export function ScrollView(props) @{
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
-  const dom = WEB && isSignal(scrollStyle) ? useDomStyle(scrollStyle, elRef) : null;
+  const dom = WEB && SIGNALS && isSignal(scrollStyle) ? useDomStyle(scrollStyle, elRef) : null;
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   @if (WEB) {
@@ -283,7 +283,7 @@ export function TextInput(props) @{
   const editable = props.editable !== false;
   const multiline = props.multiline === true;
   const style = octaneStyle(props.style);
-  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
+  const dom = WEB && SIGNALS && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   // Host change means commit. TextInput reports both callbacks on the same edit.
@@ -391,7 +391,7 @@ export function Switch(props) @{
   const value = Boolean(props.value);
   const disabled = props.disabled === true;
   const style = octaneStyle(props.style);
-  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
+  const dom = WEB && SIGNALS && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   const onChange =
     typeof props.onValueChange === 'function'
@@ -440,7 +440,7 @@ export function ActivityIndicator(props) @{
   const ringStyle = WEB ? mapStyle(style, (value) => withDefaults(webSpinnerStyle(dim), value)) : undefined;
   // The web has no spinner element: a ring in `color` that turns while it is shown.
   const ring = useRef(null);
-  const dom = WEB && isSignal(ringStyle) ? useDomStyle(ringStyle, ring) : null;
+  const dom = WEB && SIGNALS && isSignal(ringStyle) ? useDomStyle(ringStyle, ring) : null;
   useEffect(() => (WEB && animating ? spinWebElement(ring.current) : undefined), [animating]);
   @if (animating) {
     @if (WEB) {
@@ -511,7 +511,7 @@ export function Modal(props) @{
       ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
       : {}),
   }));
-  const dom = WEB && isSignal(style) ? useDomStyle(style, layer) : null;
+  const dom = WEB && SIGNALS && isSignal(style) ? useDomStyle(style, layer) : null;
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
@@ -582,7 +582,7 @@ export function Chart(props) @{
 
 export function CustomView(props) @{
   const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
-  const dom = WEB && isSignal(style) ? useDomStyle(style) : null;
+  const dom = WEB && SIGNALS && isSignal(style) ? useDomStyle(style) : null;
   const cls = props.class ?? props.className;
   @if (WEB) {
     <div ref={dom?.ref} class={cls} style={dom === null ? style : dom.style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>

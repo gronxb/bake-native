@@ -1,7 +1,7 @@
 import { hostAttributes, textAttributes } from './host-attributes.js';
 import { useRef } from 'octane';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { isSignal, mapStyle, mapStyleValues } from './style-binding.js';
+import { isSignal, SIGNALS, mapStyle, mapStyleValues } from './style-binding.js';
 import { inOrder, keepMark, looseStyle, mapRole, octaneStyle } from './style.js';
 import { useDomStyle, useWebLayout } from './hooks.tsrx';
 
@@ -42,7 +42,7 @@ export function BakeNativeContainerWeb(props) @{
   const normalized = octaneStyle(props.style);
   const style = viewCb === undefined ? normalized : mapStyle(normalized, (value) => keepMark(writtenStyle(value), props.style), 'written');
   const cls = props.class ?? props.className;
-  const dom = isSignal(style) ? useDomStyle(style, combinedRef) : null;
+  const dom = SIGNALS && isSignal(style) ? useDomStyle(style, combinedRef) : null;
   <div
     data-bn-view=""
     ref={dom === null ? combinedRef : dom.ref}
@@ -69,7 +69,7 @@ export function BakeNativeTextWeb(props) @{
   const cls = props.class ?? props.className;
   const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
   const style = webTextStyle(props);
-  const dom = isSignal(style) ? useDomStyle(style, ref) : null;
+  const dom = SIGNALS && isSignal(style) ? useDomStyle(style, ref) : null;
   const host = textAttributes(props);
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   <span
@@ -84,7 +84,7 @@ export function BakeNativeImageWeb(props) @{
   const cls = props.class ?? props.className;
   const host = hostAttributes(props);
   const style = webImageStyle(props);
-  const dom = isSignal(style) ? useDomStyle(style) : null;
+  const dom = SIGNALS && isSignal(style) ? useDomStyle(style) : null;
   <img
     ref={dom?.ref}
     data-bn-image=""

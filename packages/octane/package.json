@@ -5,6 +5,7 @@
   "type": "module",
   "sideEffects": [
     "./src/renderer.js",
+    "./src/style-binder-default.js",
     "./src/swift-ui/**",
     "./src/devtools.js",
     "./src/ui/**"

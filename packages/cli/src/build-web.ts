@@ -27,7 +27,12 @@ import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
 
 /** Check shared sources before the renderers introduce their own browser markup. */
-function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string, string>, intrinsic?: (opening: any) => string | undefined) {
+function sharedHtml(
+  root: string,
+  errors: BuildFinding[],
+  templates: Map<string, string>,
+  intrinsic?: (opening: any) => string | undefined,
+) {
   return {
     name: 'bake-shared-html',
     enforce: 'pre',
@@ -106,7 +111,12 @@ export function webPlugins(
         // Vite's intermediate asset references have no extension. Lint the resolved
         // relative URLs, leaving the actual web output to Vite.
         const marked = [...styles.bundled]
-          .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
+          .map(([file, css]) =>
+            markSource(
+              file,
+              css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref)),
+            ),
+          )
           .join('\n');
         if (process.env.BAKE_WEB_SKIP_CSS_LINT !== '1') {
           checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
@@ -125,7 +135,16 @@ export function webPlugins(
     ...(ledger ? [ledger.reset] : []),
     tsconfigPathsPlugin(opts.root),
     own(platform.plugin),
-    ...(checks ? [sharedHtml(opts.root, checks.errors, templates, jsx?.intrinsicComponent ?? rendererCompiler?.intrinsicComponent)] : []),
+    ...(checks
+      ? [
+          sharedHtml(
+            opts.root,
+            checks.errors,
+            templates,
+            jsx?.intrinsicComponent ?? rendererCompiler?.intrinsicComponent,
+          ),
+        ]
+      : []),
     nativeSpecModules(opts.root, { dev }),
     own(removed.plugin),
     own(moved.plugin),
@@ -135,6 +154,7 @@ export function webPlugins(
     ...(dev ? [styles.check] : [...styles.plugins, support]),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
     builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react),
+    ...(dev ? [] : [rendererCompiler?.signalStyles?.()]),
     react?.hostCalls?.(false),
     compiler,
     ...(opts.locales?.length ? [webIntl(opts.locales, parseAst, opts.root)] : []),
