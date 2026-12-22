@@ -131,6 +131,10 @@ With app-wide `bake: false`, omit `resumable` or set it to `false`.
 | `resumable: 'interaction'` | On the first interaction that needs the main bundle. Each baked screen needs a button, field or scrollable area to pass the build. |
 | `resumable: false` | Immediately, with no boot shell |
 
+On Android, macOS and Windows, `'interaction'` does not start the app on a mouse wheel or trackpad scroll handled by `onWheel`. The handler runs once another input has started the app.
+
+`bake build` warns about such screens. Use `true` if the wheel must work first.
+
 Without a snapshot, startup is immediate. `bake build` has no flag for this.
 
 [Launch a release build](/docs/reference/cli#bake-run) with a button on the first screen. In interaction mode, check that mount effects wait while the screen is idle.

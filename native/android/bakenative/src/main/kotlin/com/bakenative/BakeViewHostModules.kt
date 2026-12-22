@@ -178,6 +178,12 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
             ),
         )
         "Platform.getOS" -> arrayOf(1, "android")
+        // Core asks when it creates the first node of a view (views.js). The first answer is no when the
+        // baked first screen already needed the view and got an empty box for it.
+        "BakeViews.isRegistered" -> {
+            val typeId = (args.firstOrNull() as? Number)?.toInt() ?: -1
+            arrayOf(1, !missingViewTypes.remove(typeId) && BakeNativeCustomViewRegistry.isRegistered(typeId))
+        }
         "Clipboard.writeText", "Clipboard.setString" -> {
             val text = argString(args, 0)
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager

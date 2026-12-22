@@ -53,24 +53,33 @@ export function customViewTypeId(name) {
   return 1000 + (h % 60000);
 }
 
+/** Views BakeNative brings itself. A host may lack one: the desktop hosts have none. */
+export const BUILTIN_VIEWS = ['CameraView', 'WebView'];
+
 const definedNames = new Map();
+/** Types the host has, and types it lacked when they were first used in release. */
+const foundTypes = new Set();
 const reportedTypes = new Set();
 
 /**
  * Fails when this host has no view for `typeId`: an error in a checked build, one log entry per view
- * in release. `__bnRegisteredViews` holds the numbers the host registered before it loaded the
- * bundle. A renderer without it (the build's first render, a test host) is not checked.
+ * in release. Runs when a node is created. The host is asked at the first node of each view, so an
+ * app may register a view until then, and never again once it has the view. A host that does not
+ * answer (the build's first render, a test host) is not checked.
  */
 export function requireRegisteredView(typeId) {
-  const registered = globalThis.__bnRegisteredViews;
-  if (!Array.isArray(registered) || registered.includes(typeId)) return;
+  if (foundTypes.has(typeId) || reportedTypes.has(typeId)) return;
+  const answer = askHost(typeId);
+  if (answer === true) foundTypes.add(typeId);
+  if (answer !== false) return;
+  const builtin = BUILTIN_VIEWS.find((name) => customViewTypeId(name) === typeId);
   const name = definedNames.get(typeId);
   const view = name === undefined ? `with type number ${typeId}` : `"${name}"`;
-  const text =
-    `The native view ${view} is not registered on this host. Register it under the same name before ` +
-    'the bundle loads. In a starter app, rebuild the app.';
+  const text = builtin
+    ? `${builtin} is not available on this host.`
+    : `The native view ${view} is not registered on this host. Register it under the same name before ` +
+      'it is first shown. In a starter app, rebuild the app.';
   if (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__) throw new Error('BakeNative fail-closed: ' + text);
-  if (reportedTypes.has(typeId)) return;
   reportedTypes.add(typeId);
   console.error('[BakeNative] ' + text);
 }
@@ -145,4 +154,12 @@ export function viewCommand(el, view, command, args) {
       'E_UNAVAILABLE',
     ),
   );
+}
+
+function askHost(typeId) {
+  try {
+    return globalThis.__bn?.invokeModule?.('BakeViews', 'isRegistered', [typeId]);
+  } catch {
+    return undefined;
+  }
 }

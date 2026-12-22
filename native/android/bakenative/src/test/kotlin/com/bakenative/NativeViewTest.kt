@@ -41,11 +41,44 @@ class NativeViewTest {
             registry.register("DarkTab") { TextView(it).apply { text = "updated" } }
             assertThrows(IllegalArgumentException::class.java) { registry.register("NewView") { TextView(it) } }
             registry.unregister("NewView")
-            assertTrue(registry.registeredTypeIds().containsAll(listOf(id, registry.typeIdFor("WebView"))))
-            assertFalse(registry.registeredTypeIds().contains(registry.typeIdFor("MissingView")))
+            assertTrue(registry.isRegistered(id))
+            assertTrue(registry.isRegistered(registry.typeIdFor("WebView")))
+            assertFalse(registry.isRegistered(registry.typeIdFor("MissingView")))
             assertEquals("updated", (registry.create(id, RuntimeEnvironment.getApplication()) as TextView).text)
         } finally {
             registry.unregister("DarkTab")
+        }
+    }
+
+    @Test
+    fun aViewCanBeRegisteredAfterTheBundleLoadedAndBeforeItsFirstUse() {
+        val registry = BakeNativeCustomViewRegistry
+        val host = BakeViewHost(
+            context = RuntimeEnvironment.getApplication(),
+            onDispatchEvent = { _, _, _, _ -> },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+        )
+        val late = registry.typeIdFor("LateView")
+        val tooLate = registry.typeIdFor("TooLateView")
+        fun isRegistered(typeId: Int) =
+            host.invokeModule("BakeViews", "isRegistered", listOf(typeId.toDouble()))
+        try {
+            assertEquals(false, isRegistered(late))
+            registry.register("LateView") { TextView(it) }
+            assertEquals(true, isRegistered(late))
+            assertTrue(host.createCustomView(9, late) is TextView)
+
+            // The baked first screen creates the view before JavaScript asks: one empty box, then the view.
+            assertFalse(host.createCustomView(9, tooLate) is TextView)
+            registry.register("TooLateView") { TextView(it) }
+            assertEquals(false, isRegistered(tooLate))
+            assertEquals(true, isRegistered(tooLate))
+            assertTrue(host.createCustomView(9, tooLate) is TextView)
+        } finally {
+            registry.unregister("LateView")
+            registry.unregister("TooLateView")
         }
     }
 

@@ -93,10 +93,10 @@ public final class BakeNativeCustomViewRegistry {
     factories.removeValue(forKey: id)
   }
 
-  /// The type numbers this host can create: registered views and the built-in ones.
-  var registeredTypeIds: [Int] {
-    let builtins = Array(Self.builtins.keys) + [BakeCameraView.customTypeId, BakeWebView.customTypeId]
-    return Set(builtins).union(factories.keys).map { Int($0) }.sorted()
+  /// Whether a view can be created now. An app may register views while the bundle runs.
+  func isRegistered(typeId: UInt32) -> Bool {
+    factories[typeId] != nil || Self.builtins[typeId] != nil
+      || typeId == BakeCameraView.customTypeId || typeId == BakeWebView.customTypeId
   }
 
   public func create(typeId: UInt32) -> UIView? {

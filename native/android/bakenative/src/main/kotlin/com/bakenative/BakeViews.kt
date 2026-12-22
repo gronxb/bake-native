@@ -87,9 +87,10 @@ object BakeNativeCustomViewRegistry {
         }
     }
 
-    /** The type numbers this host can create: registered views and the built-in ones. */
-    internal fun registeredTypeIds(): List<Int> =
-        (factories.keys + builtins.keys + BakeCameraView.CUSTOM_TYPE_ID + BakeWebView.CUSTOM_TYPE_ID).sorted()
+    /** Whether a view can be created now. An app may register views while the bundle runs. */
+    internal fun isRegistered(typeId: Int): Boolean =
+        factories.containsKey(typeId) || builtins.containsKey(typeId) ||
+            typeId == BakeCameraView.CUSTOM_TYPE_ID || typeId == BakeWebView.CUSTOM_TYPE_ID
 
     fun create(typeId: Int, context: Context): View? = factories[typeId]?.make?.invoke(context)
 }

@@ -48,6 +48,7 @@ export {
   alwaysExits,
   annotateVendorFindings,
   apiEventListenerIssues,
+  builtinViewIssues,
   checkElement,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
@@ -159,8 +160,10 @@ export { webIntl } from './formatjs/web.ts';
 
 export {
   hasInteractiveNode,
+  hasWheelNode,
   INTERACTIVE_HANDLERS,
   interactionWakeError,
+  interactionWheelWarning,
   type InteractionBakedNode,
 } from './interaction-wake.ts';
 

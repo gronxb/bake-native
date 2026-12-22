@@ -130,11 +130,6 @@ impl BakeDesktopHost {
                     .collect(),
             ),
         );
-        // Core refuses or logs a named view that is not in this list (views.js).
-        rt.set_global(
-            "__bnRegisteredViews",
-            &JsiValue::Array(self.views.keys().map(|id| JsiValue::Number(f64::from(*id))).collect()),
-        );
         if !module_constants.is_empty() {
             rt.set_global("__bnModuleConstants", &JsiValue::Object(module_constants));
         }

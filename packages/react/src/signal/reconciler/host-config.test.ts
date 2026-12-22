@@ -147,8 +147,8 @@ test('createHostConfig priority, text content, creation, mutation, clearContaine
 
 test('React creates no node for a view the host did not register', (t) => {
   const g = globalThis as Record<string, unknown>;
-  g.__bnRegisteredViews = [1234];
-  t.onTestFinished(() => void delete g.__bnRegisteredViews);
+  g.__bn = { invokeModule: (_module: string, _method: string, [id]: [number]) => id === 1234 };
+  t.onTestFinished(() => void delete g.__bn);
   const state = createRendererState();
   const bn = createMockBn();
   const getBn = () => bn;

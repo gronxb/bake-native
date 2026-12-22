@@ -47,7 +47,7 @@ impl BakeDesktopHost {
         else {
             return None;
         };
-        let view = self.views.get(type_id)?;
+        let view = self.views().get(type_id)?;
         let props =
             serde_json::from_str(payload).unwrap_or_else(|_| Value::String(payload.clone()));
         let events = ViewEvents {
@@ -88,7 +88,6 @@ mod tests {
         );
         let js = format!(
             r#"
-            if (globalThis.__bnRegisteredViews.join() !== '{}') throw Error('registered views');
             const root = __bn.root();
             const badge = __bn.createCustom({});
             __bn.style(badge, {}, 120, 0);
@@ -104,16 +103,11 @@ mod tests {
             __bn.commit();
         "#,
             custom_view_type_id("Badge"),
-            custom_view_type_id("Badge"),
             StyleKey::Width as u32,
             StyleKey::Height as u32
         );
         host.boot_hermes_and_eval(js.as_bytes(), "views.js")
             .unwrap();
-        assert!(
-            host.register_view(ViewDefinition::new("Late", |_, _| div()))
-                .is_err()
-        );
         let render = |host: &mut BakeDesktopHost| {
             let scene = host.build_scene(300.0, 200.0, 1.0);
             let _element = scene
@@ -143,5 +137,26 @@ mod tests {
         host.drain_host_commands();
         let logs: Vec<_> = host.logs().iter().map(|(_, line)| line.as_str()).collect();
         assert_eq!(logs, ["select:Updated", "select:remove"]);
+    }
+
+    #[test]
+    fn a_view_may_be_registered_while_the_bundle_runs() {
+        let mut host = BakeDesktopHost::new(300.0, 200.0, 1.0);
+        host.register_view(ViewDefinition::new("Early", |_, _| div())).unwrap();
+        let js = format!(
+            "globalThis.ask = () => [{}, {}, {}].map((id) => __bn.invokeModule('BakeViews', 'isRegistered', [id])).join();
+            globalThis.__bnHostEvent = () => console.log(ask());
+            console.log(ask());",
+            custom_view_type_id("Early"),
+            custom_view_type_id("Late"),
+            custom_view_type_id("WebView"),
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "views.js").unwrap();
+        host.register_view(ViewDefinition::new("Late", |_, _| div())).unwrap();
+        assert!(host.register_view(ViewDefinition::new("Late", |_, _| div())).is_err());
+        host.host_handle().emit_host_event("ask", JsiValue::Null);
+        host.drain_host_commands();
+        let logs: Vec<_> = host.logs().iter().map(|(_, line)| line.as_str()).collect();
+        assert_eq!(logs, ["true,false,false", "true,true,false"]);
     }
 }

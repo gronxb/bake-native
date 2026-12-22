@@ -72,6 +72,7 @@ export {
   type GuardSets,
 } from './scope.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
+export { builtinViewIssues, type BuiltinViewIssue } from './builtin-views.ts';
 export {
   checkElement,
   importLine,

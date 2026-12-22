@@ -106,6 +106,8 @@ final class BakeUIKitHost {
   }
 
   var viewsCreated: Int = 0
+  /// Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`.
+  var missingViewTypes: Set<UInt32> = []
   var tabBarViewCount: Int = 0
   var headerViewCount: Int = 0
   var fixedViewCount: Int = 0

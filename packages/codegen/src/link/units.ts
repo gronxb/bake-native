@@ -6,6 +6,7 @@ import { stripComments } from '../impl-check.ts';
 import { viewFiles } from '../views/emit.ts';
 import { readViewSpec } from '../views/ts-spec.ts';
 import { sameNameIssues, sharedTypeIdIssues } from './view-names.ts';
+import { BUILTIN_VIEWS } from '@bake-native/core/host';
 import {
   FAMILY,
   FIRST_PARTY,
@@ -174,11 +175,10 @@ export function appCustomViewUnits(target: string, views: readonly AppModuleSour
   const issues = [...sameNameIssues(views), ...sharedTypeIdIssues(views)];
   if (issues.length) throw new Error(issues.join('\n'));
   if (target !== 'ios' && target !== 'android') return [];
-  const builtins = ['CameraView', 'WebView'];
   const out: AppModuleUnit[] = [];
   for (const m of [...views].sort((a, b) => (a.module < b.module ? -1 : a.module > b.module ? 1 : 0))) {
     // These registry entries ship empty override classes. Registering them would hide the built-in views.
-    if (m.locked && builtins.includes(m.module)) continue;
+    if (m.locked && BUILTIN_VIEWS.includes(m.module)) continue;
     const files = targetFiles(m.files, target);
     if (!files.length) continue;
     const decl = new RegExp(`\\bclass\\s+(${m.module}(?:View)?|Bake${m.module}(?:View)?)\\b`);
