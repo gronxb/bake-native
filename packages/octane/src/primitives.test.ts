@@ -624,6 +624,20 @@ for (const [name, tag, component, attrs] of [
 }
 
 for (const target of ['windows', 'web']) {
+  test(target + ' TextInput keeps the sizing class alongside app classes', async () => {
+    const { TextInput } = await loadPrimitives(target, 'components');
+    for (const multiline of [false, true]) {
+      const { commands, root } = createTestRoot();
+      try {
+        root.render(TextInput, { multiline, class: 'field' });
+        const host = commands.find((c) => c.op === 'create').props;
+        assert.equal(host.class ?? host.className, 'bake-textinput field');
+      } finally {
+        root.unmount();
+      }
+    }
+  });
+
   test(target + ' ScrollView leaves flex-shrink to author CSS unless supplied in style', async () => {
     const { ScrollView } = await loadPrimitives(target, 'components');
     for (const style of [undefined, { flexShrink: 0 }]) {

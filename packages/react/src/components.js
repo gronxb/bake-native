@@ -172,7 +172,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   } = props;
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-textinput' : multiline ? 'textarea' : 'input';
-  const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: !isNative && 'bake-textinput' });
+  const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
   if (isNative) hostProps.multiline = multiline;
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;

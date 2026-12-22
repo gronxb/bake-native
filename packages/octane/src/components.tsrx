@@ -330,7 +330,7 @@ export function TextInput(props) @{
   } @else {
     <bake-textinput
       multiline={multiline}
-      class={cls}
+      class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}

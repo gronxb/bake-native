@@ -74,6 +74,45 @@ fn view(n: *mut Node) -> usize {
     unsafe { (*n).view as usize }
 }
 
+#[test]
+fn input_box_sizing_tracks_the_html_type_and_author_overrides() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            ".field { height: 36px; padding: 2px 10px; border: 1px solid }
+             .border { box-sizing: border-box }
+             .content { box-sizing: content-box }",
+        );
+        let input = field(&mut doc, Tag::TextInput, "field");
+        let sibling = field(&mut doc, Tag::View, "field");
+        // HTML rendering, form controls. All other rendered input states use
+        // the CSS initial content-box, including absent and invalid types.
+        for (types, height) in [
+            (&["search", "SEARCH", "checkbox", "radio", "color", "button", "submit", "reset"][..], 36.),
+            (&["text", "password", "tel", "url", "email", "number", "range", "date", "time",
+               "datetime-local", "month", "week", "file", "image", "unknown"][..], 42.),
+        ] {
+            for ty in types {
+                doc.set_attr(input, "type", Some(ty));
+                doc.commit(390., 844.);
+                assert_eq!((*input).applied.frame.unwrap().h, height, "type={ty}");
+                assert_eq!((*sibling).applied.frame.unwrap().h, 36.);
+            }
+        }
+        doc.set_attr(input, "type", Some("search"));
+        doc.set_class_list(input, "field content");
+        doc.commit(390., 844.);
+        assert_eq!((*input).applied.frame.unwrap().h, 42.);
+        doc.set_attr(input, "type", None);
+        doc.set_class_list(input, "field border");
+        doc.commit(390., 844.);
+        assert_eq!((*input).applied.frame.unwrap().h, 36.);
+        doc.set_class_list(input, "field");
+        doc.commit(390., 844.);
+        assert_eq!((*input).applied.frame.unwrap().h, 42.);
+    }
+}
+
 /// shadcn's Input shape: a 1px border and `py-1 pl-2.5 pr-3` padding. Chromium starts the text,
 /// and the caret of an empty field, 11px in (border 1 + padding 10) and keeps it 13px from the
 /// right; the line is centered in the 26px content box (the host centers it there).

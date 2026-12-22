@@ -2,6 +2,10 @@
   bake-image { object-fit: cover; }
 }
 
+:where(.bake-textinput) {
+  box-sizing: border-box;
+}
+
 /* Native View uses the engine's UA sheet. Web defaults stay at zero specificity. */
 @supports not (-bake-native: true) {
   :where([data-bn-image]) {

@@ -109,7 +109,8 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     );
   const native = parseRules(sheets[1]);
   const rules = parseRules(sheets[2]);
-  assert.deepEqual([...native.keys()], ['bake-image', 'bake-textinput', 'bake-text', 'bake-text bake-text']);
+  const inputSelector = ':where(bake-textinput, .bake-textinput)';
+  assert.deepEqual([...native.keys()], ['bake-image', inputSelector, 'bake-text', 'bake-text bake-text']);
   assert.deepEqual(native.get('bake-image'), [
     'border-style:solid',
     'border-width:0',
@@ -117,7 +118,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'object-fit:cover',
   ]);
   assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
-  assert.deepEqual(native.get('bake-textinput'), rules.get(':where(bake-textinput, .bake-textinput)'));
+  assert.deepEqual(native.get(inputSelector), rules.get(inputSelector));
   assert.deepEqual(
     native.get('bake-text'),
     rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),

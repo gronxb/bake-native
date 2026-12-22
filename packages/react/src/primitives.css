@@ -4,7 +4,7 @@
   bake-image {
     box-sizing: border-box; border-width: 0; border-style: solid; object-fit: cover;
   }
-  bake-textinput {
+  :where(bake-textinput, .bake-textinput) {
     box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
   }
   bake-text {
