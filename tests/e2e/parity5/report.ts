@@ -24,15 +24,23 @@ for (const t of readdirSync(root)) {
 // --recompare: re-run the comparison of every cell from its stored dumps (native JSON, Chromium
 // JSON, PNGs) with the current compare.ts, without devices.
 if (process.argv.includes('--recompare')) {
-  const { compareFlicker, compareTrees, comparePixelsAttributed, controlShift, describe, platformMasks } =
-    await import('./compare.ts');
+  const {
+    PIXEL_TOLERANCES,
+    compareFlicker,
+    compareTrees,
+    comparePixelsAttributed,
+    controlShift,
+    describe,
+    platformMasks,
+  } = await import('./compare.ts');
   const { caughtBy, strip, variantOf } = await import('./cell.ts');
   for (const r of reports.filter((x) => x.structure)) {
     const f = (n) => join(r.dir, n);
+    const v = variantOf(r.variant);
     const native = JSON.parse(readFileSync(f(`${r.platform}.json`), 'utf8')).tree;
     const web = JSON.parse(readFileSync(f('chromium.json'), 'utf8'));
     // A variant's own @font-face families (font-face) are expected faces, as in cell.ts.
-    const tr = compareTrees(native, web, { scale: r.scale, fonts: variantOf(r.variant).fonts });
+    const tr = compareTrees(native, web, { scale: r.scale, fonts: v.fonts });
     // Content a platform control moved, judged where native drew it (as cell.ts).
     const shift = (n) =>
       controlShift(
@@ -55,6 +63,9 @@ if (process.argv.includes('--recompare')) {
       judged,
       web,
       masks,
+      PIXEL_TOLERANCES,
+      null,
+      { platformUI: v.platformUI },
     );
     const snap = existsSync(f(`${r.platform}-snapshot.png`))
       ? comparePixelsAttributed(
@@ -65,6 +76,9 @@ if (process.argv.includes('--recompare')) {
           judged,
           web,
           masks,
+          PIXEL_TOLERANCES,
+          null,
+          { platformUI: v.platformUI },
         )
       : null;
     const keep = (r.failures ?? []).filter((x) => !/^(structure:|pixels|font fallback|snapshot frame ≠)/.test(x));
@@ -95,17 +109,21 @@ if (process.argv.includes('--recompare')) {
     if (!tr.ok) add.push(...describe(tr).map((l) => `structure: ${l}`));
     if (!px.ok)
       add.push(
-        `pixels (hydrated): ${(px.diffRatio * 100).toFixed(3)}% differ; most in ${px.nodesHit
-          .slice(0, 3)
-          .map((n) => `${n.sel} (${n.px} px)`)
-          .join(', ')}`,
+        px.reason
+          ? `pixels (hydrated): ${px.reason}`
+          : `pixels (hydrated): ${(px.diffRatio * 100).toFixed(3)}% differ; most in ${px.nodesHit
+              .slice(0, 3)
+              .map((n) => `${n.sel} (${n.px} px)`)
+              .join(', ')}`,
       );
     if (snap && !snap.ok)
       add.push(
-        `pixels (snapshot frame): ${(snap.diffRatio * 100).toFixed(3)}% differ; most in ${snap.nodesHit
-          .slice(0, 2)
-          .map((n) => n.sel)
-          .join(', ')}`,
+        snap.reason
+          ? `pixels (snapshot frame): ${snap.reason}`
+          : `pixels (snapshot frame): ${(snap.diffRatio * 100).toFixed(3)}% differ; most in ${snap.nodesHit
+              .slice(0, 2)
+              .map((n) => n.sel)
+              .join(', ')}`,
       );
     r.structure = {
       ok: tr.ok,

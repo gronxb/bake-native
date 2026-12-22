@@ -292,6 +292,7 @@ export async function judge(c) {
     masks,
     PIXEL_TOLERANCES,
     text(hydratedPNG),
+    { platformUI: v.platformUI },
   );
   let snap = null,
     flicker = null;
@@ -310,6 +311,7 @@ export async function judge(c) {
       masks,
       PIXEL_TOLERANCES,
       text(snapshotPNG),
+      { platformUI: v.platformUI },
     );
     if (c.snapshot.dump.phase !== 'frame')
       failures.push(`snapshot phase was ${c.snapshot.dump.phase}, not a held frame`);
@@ -346,20 +348,24 @@ export async function judge(c) {
   if (!tr.ok) failures.push(...describe(tr).map((l) => `structure: ${l}`));
   if (!px.ok)
     failures.push(
-      `pixels (hydrated): ${(px.diffRatio * 100).toFixed(3)}% differ, worst tile ${(px.worstTile.ratio * 100).toFixed(1)}% @${px.worstTile.x},${px.worstTile.y}; ` +
-        `most in ${px.nodesHit
-          .slice(0, 3)
-          .map((n) => `${n.sel} (${n.px} px)`)
-          .join(', ')}`,
+      px.reason
+        ? `pixels (hydrated): ${px.reason}`
+        : `pixels (hydrated): ${(px.diffRatio * 100).toFixed(3)}% differ, worst tile ${(px.worstTile.ratio * 100).toFixed(1)}% @${px.worstTile.x},${px.worstTile.y}; ` +
+            `most in ${px.nodesHit
+              .slice(0, 3)
+              .map((n) => `${n.sel} (${n.px} px)`)
+              .join(', ')}`,
     );
   for (const t of px.text?.failures.slice(0, 6) ?? [])
     failures.push(`text (hydrated): ${t.sel} "${t.text}": ${t.why.join('; ')}`);
   if (snap && !snap.ok)
     failures.push(
-      `pixels (snapshot frame): ${(snap.diffRatio * 100).toFixed(3)}% differ; most in ${snap.nodesHit
-        .slice(0, 2)
-        .map((n) => n.sel)
-        .join(', ')}`,
+      snap.reason
+        ? `pixels (snapshot frame): ${snap.reason}`
+        : `pixels (snapshot frame): ${(snap.diffRatio * 100).toFixed(3)}% differ; most in ${snap.nodesHit
+            .slice(0, 2)
+            .map((n) => n.sel)
+            .join(', ')}`,
     );
   const report = {
     platform: c.platform,
@@ -430,6 +436,8 @@ export function sameLayout(a, b) {
 
 export const strip = (p) => ({
   ok: p.ok,
+  ...(p.fullyMasked ? { fullyMasked: true } : {}),
+  ...(p.reason ? { reason: p.reason } : {}),
   diffRatio: p.diffRatio,
   diffPixels: p.diffPixels,
   aaRatio: p.aaRatio,
