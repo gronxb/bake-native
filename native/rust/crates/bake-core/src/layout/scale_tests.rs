@@ -97,6 +97,34 @@ fn changing_only_device_scale_matches_a_fresh_commit_on_every_node() {
 }
 
 #[test]
+fn client_rect_matches_chromium_at_fractional_device_scales() {
+    // Chromium 159 getBoundingClientRect().width, 100px parent, forced and
+    // context DPR matched. Each case differs by one f32 ULP under division.
+    for (dpr, percent, device_width, css_bits) in [
+        (2.625, 10.1, 26.5, 0x4121_8619),
+        (1.25, 10.4, 13.0, 0x4126_6667),
+        (1.5, 10.4, 15.59375, 0x4126_5556),
+        (3.0, 10.1, 30.296875, 0x4121_9556),
+    ] {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.set_device_scale(dpr);
+            doc.load_stylesheet(&format!(
+                "body {{ margin: 0 }} .box {{ width: {percent}%; height: 10px }}"
+            ));
+            let root = doc.root;
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, "box");
+            doc.insert_node(root, node, null_mut());
+            doc.commit(100.0, 100.0);
+            let raw = doc.layout.tree.layout((*node).layout_id).unwrap();
+            assert_eq!(raw.size.width, device_width, "{dpr}x");
+            assert_eq!(doc.node_rect(node).w, f32::from_bits(css_bits), "{dpr}x");
+        }
+    }
+}
+
+#[test]
 fn percentage_edges_follow_chromium_at_fractional_device_scales() {
     // Chromium 159, 101 CSS px parent. Taffy truncates the percentage result
     // to 1/64 of its input unit before the usual host edge snap.
