@@ -117,11 +117,11 @@ sh tools/build-rust-apple.sh
 </Tab>
 <Tab value="Android">
 
-Install NDK 28.2.13676358 and CMake 3.22.1 in SDK Manager. Add `cargo-ndk` and the two default Rust targets.
+Install NDK 28.2.13676358 and CMake 3.22.1 in SDK Manager. Add `cargo-ndk` and the three Android Rust targets.
 
 ```sh
 cargo install cargo-ndk
-rustup target add aarch64-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ```
 
 On macOS, build the host compiler with `pnpm hermes -- --no-android`.

@@ -134,7 +134,8 @@ $env:BAKE_ANDROID_MAVEN = "C:\bakenative\build\maven"
 </Tabs>
 
 The generated project uses its BakeNative version by default. Set `BAKE_ANDROID_VERSION` to override it.
-Ensure the runtime includes the device architecture, typically `arm64-v8a` or `x86_64`.
+
+Ensure the runtime includes the device architecture, typically `arm64-v8a`. Some older phones need `armeabi-v7a`, and x86 emulators need `x86_64`.
 
 ## Share one runtime across features
 
