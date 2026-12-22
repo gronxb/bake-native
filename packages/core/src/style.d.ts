@@ -90,7 +90,8 @@ export interface TextStyle extends ViewStyle {
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 }
 
-export type StyleProp<T> = T | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
+type CustomProperties = { [name: `--${string}`]: string | number | boolean | null | undefined };
+export type StyleProp<T> = T | (T & CustomProperties) | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
 
 export interface StyleSheetStatic {
   create<Styles extends Record<string, TextStyle>>(styles: Styles & Record<string, TextStyle>): Styles;

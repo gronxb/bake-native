@@ -4,6 +4,7 @@
 import { setStyleOverlay } from './direct-style.js';
 import { pixelScale } from './platform.js';
 import { Transform } from './transform.js';
+import { customPropertyText } from './css-var-validation.js';
 
 // How convert() writes a property's value to the host style.
 const AS_IS = 0,
@@ -165,9 +166,7 @@ export const ABSOLUTE_FILL_OBJECT = Object.freeze({
   bottom: 0,
 });
 
-/** Throws for a property or value the adapter does not support, and returns the property's rule. */
-function checkStyleProperty(key, value, component) {
-  const rule = rules[key];
+function checkStyleProperty(rule, key, value, component) {
   if (!rule)
     throw new Error(
       `Unsupported React Native style "${key}". Use a supported style property or move the rule to a className stylesheet.`,
@@ -178,11 +177,11 @@ function checkStyleProperty(key, value, component) {
   if (value != null && !rule.accepts(value)) {
     throw new Error(`Unsupported value for style "${key}". Use ${rule.guide}.`);
   }
-  return rule;
 }
 
 export function validateStyleProperty(key, value, component) {
-  checkStyleProperty(key, value, component);
+  if (key.startsWith('--')) customPropertyText(key, value, true);
+  else checkStyleProperty(rules[key], key, value, component);
 }
 
 /**
@@ -303,13 +302,19 @@ export function createStyleEngine(checked) {
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
       const value = flat[name];
-      let rule;
+      const rule = rules[name];
+      if (rule === undefined) {
+        if (name.startsWith('--')) {
+          const textValue = customPropertyText(name, value, checked);
+          if (textValue !== undefined) result[name] = textValue;
+        } else if (checked) checkStyleProperty(rule, name, value, kind.name);
+        continue;
+      }
       if (checked) {
-        rule = checkStyleProperty(name, value, kind.name);
+        checkStyleProperty(rule, name, value, kind.name);
         if (value == null) continue;
       } else {
-        rule = rules[name];
-        if (rule === undefined || (rule.text && !text)) continue;
+        if (rule.text && !text) continue;
         if (name === 'shadowOffset') {
           if (value == null || typeof value !== 'object' || Array.isArray(value)) continue;
         } else if (name === 'transform' && value instanceof Transform) {
@@ -425,7 +430,12 @@ export function createStyleEngine(checked) {
               for (const name in second) {
                 const value = second[name];
                 const rule = rules[name];
-                if (rule === undefined || (rule.text && !text)) continue;
+                if (rule === undefined) {
+                  if (!name.startsWith('--')) continue;
+                  fallback = true;
+                  break;
+                }
+                if (rule.text && !text) continue;
                 const type = typeof value;
                 const write = rule.write;
                 // An omitted value can erase a sheet declaration. Object-valued

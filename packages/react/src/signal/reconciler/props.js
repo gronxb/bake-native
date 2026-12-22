@@ -9,6 +9,7 @@ import {
   UNIT_UNSET,
   encodeExtraInlineCss,
   encodePropsStyles,
+  isDataOrAriaAttr,
   parseDim,
 } from '@bake-native/core/host';
 import {
@@ -109,11 +110,6 @@ export function syncInputPayload(bn, handle, meta, type, props, isInitial) {
 }
 
 const SVG_STRUCTURAL_ATTR_SET = new Set(['viewBox', 'preserveAspectRatio', 'width', 'height']);
-
-function isDataOrAriaAttr(k) {
-  const c0 = k.charCodeAt(0);
-  return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
-}
 
 export function syncAttributes(bn, handle, meta, props) {
   const canAttr = typeof bn.attr === 'function';
