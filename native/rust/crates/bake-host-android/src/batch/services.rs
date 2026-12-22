@@ -230,11 +230,19 @@ pub(crate) fn run_advances(
     })
 }
 
-/// `run_advances` does not round, unlike the measured width of a text.
+/// The size `char_advances` measures at. Android cuts a text size to 1/64 px (Skia) and a shaped advance
+/// to 1/256 px (minikin) whatever the paint's flags; a text field's width multiplies that error, and near
+/// a half pixel it moves the rounded average by a whole pixel per character. At this size neither shows.
+const CHAR_ADVANCE_SIZE: f32 = 2048.0;
+
+/// The font's own advances of 'x' and '0' at `size`, not rounded as a measured text's.
 pub(crate) unsafe fn char_advances(
     _: *mut c_void, families: &[String], size: f32, weight: u16, italic: bool,
 ) -> Option<(f32, f32)> {
-    let advance = |ch| run_advances(families, ch, size, weight, italic, false, 0)?.first().copied();
+    let advance = |ch| {
+        let widths = run_advances(families, ch, CHAR_ADVANCE_SIZE, weight, italic, false, 0)?;
+        Some(widths.first()? / CHAR_ADVANCE_SIZE * size)
+    };
     Some((advance("x")?, advance("0")?))
 }
 

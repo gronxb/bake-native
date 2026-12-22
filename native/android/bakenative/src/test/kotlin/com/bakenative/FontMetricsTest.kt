@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -15,6 +16,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.ceil
 
 /**
@@ -96,16 +98,25 @@ class FontMetricsTest {
     }
 
     /**
-     * A text field's width is `size` times the advance of 'x' (`services::char_advances`), so the core
-     * takes it from `runAdvances`: the font's own (1020 / 2048 em), not rounded as a measured text's.
+     * A text field's width is `size` times the advance of 'x', so the core needs the font's own
+     * (1020 / 2048 em). `services::char_advances` asks `runAdvances` at 2048px and scales the answer,
+     * because Android cuts a text size to 1/64 px and a shaped advance to 1/256 px.
      */
     @Test
     fun runAdvancesKeepTheFontsUnroundedCharacterWidths() {
         val measurer = BakeTextMeasurer(3f)
-        for (size in listOf(13.7f, 14f, 15f, 16f, 18f, 19.07f, 23f, 23.75f)) {
-            assertEquals("x at ${size}px", size * 1020 / 2048, measurer.runAdvances("", "x", size, 400, false, false, 0)[0], 0.0005f)
-            assertEquals("0 at ${size}px", size * 1137 / 2048, measurer.runAdvances("", "0", size, 400, false, false, 0)[0], 0.0005f)
+        val sizes = listOf(13.7f, 14f, 15f, 16f, 18f, 19.07f, 23f, 23.75f)
+        fun advance(ch: String, size: Float) = measurer.runAdvances("", ch, size, 400, false, false, 0)[0]
+        for ((ch, units) in listOf("x" to 1020, "0" to 1137)) {
+            val em = advance(ch, 2048f) / 2048
+            for (size in sizes) {
+                val (expected, actual) = size * units / 2048 to em * size
+                assertEquals("$ch at ${size}px: expected $expected, got $actual", expected, actual, 0.0005f)
+            }
         }
+        // Calibration: asked at the field's own size, Android's answer is not the font's.
+        val direct = sizes.map { advance("x", it) - it * 1020 / 2048 }
+        assertTrue("x asked at its own size differs by $direct", direct.any { abs(it) > 0.0005f })
         val measured = Float.fromBits((measurer.measure("x", 19.07f, 400, 1, -1f) ushr 32).toInt())
         assertNotEquals("a measured text is rounded up", 19.07f * 1020 / 2048, measured, 0.0005f)
     }
