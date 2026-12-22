@@ -213,7 +213,13 @@ class BakeImeDeviceTest {
             note("sheet closed: ${state()} at=$closed")
             screen.openKeyboard(field)
             val open = position()
-            note("sheet with the keyboard: ${state()} at=$open extra=${screen.extraWindows()}")
+            val keyboardTop = screen.keyboardTop()
+            val fieldBottom = screen.read {
+                field.getLocationOnScreen(at)
+                at[1] + field.height
+            }
+            note("sheet with the keyboard: ${state()} at=$open field to $fieldBottom keyboard from $keyboardTop extra=${screen.extraWindows()}")
+            assertTrue("the user sees the field: it ends at $fieldBottom, the keyboard starts at $keyboardTop", fieldBottom <= keyboardTop)
             assertTrue("the sheet is above the keyboard: $open, before $closed", open.last < closed.last)
             assertEquals("a floating sheet needs no extra window", 0, screen.extraWindows())
             assertFalse("open with height 0 below Android 11", api < 30 && screen.read { screen.isOpen() && screen.height() == 0 })
