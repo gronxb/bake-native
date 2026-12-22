@@ -120,7 +120,8 @@ pub(super) fn to_taffy_style(
     root_h: f32,
     scale: LayoutScale,
 ) -> Style {
-    let to_dim = |v| self::to_dim(scale.dim(v));
+    let to_dim = |v| self::to_dim(scale.size(v));
+    let size_limit = |v| self::to_lpa(scale.size(v));
     let to_lp = |v| self::to_lp(scale.dim(v));
     let to_lpa = |v| self::to_lpa(scale.dim(v));
     let mut ts = Style::default();
@@ -215,12 +216,12 @@ pub(super) fn to_taffy_style(
         height: height_dim,
     };
     ts.min_size = Size {
-        width: to_lpa(s.min_width),
-        height: to_lpa(s.min_height),
+        width: size_limit(s.min_width),
+        height: size_limit(s.min_height),
     };
     ts.max_size = Size {
-        width: to_lpa(s.max_width),
-        height: to_lpa(s.max_height),
+        width: size_limit(s.max_width),
+        height: size_limit(s.max_height),
     };
     ts.aspect_ratio = s.aspect_ratio;
 
@@ -316,7 +317,7 @@ pub(super) fn to_taffy_style(
 
     let gap_lp = |explicit: Option<f32>, css_len: Option<bake_css::Length>| {
         if let Some(v) = explicit.or(s.gap) {
-            LengthPercentage::length(scale.device(v))
+            LengthPercentage::length(scale.fixed(v))
         } else if let Some(l) = css_len {
             to_lp(crate::css_bridge::len_to_dim(l, Dim::Point(0.0)))
         } else {
@@ -366,17 +367,11 @@ pub(super) fn to_taffy_style(
         }
     };
 
-    // Blink stores fixed CSS offsets in 1/64px layout units before adding the
-    // containing block's origin. Percentages still need the containing size.
-    let inset = |d| match d {
-        Dim::Point(px) => LengthPercentageAuto::length(scale.device((px * 64.0).trunc() / 64.0)),
-        _ => to_lpa(d),
-    };
     ts.inset = Rect {
-        top: inset(s.top),
-        right: inset(s.right),
-        bottom: inset(s.bottom),
-        left: inset(s.left),
+        top: to_lpa(s.top),
+        right: to_lpa(s.right),
+        bottom: to_lpa(s.bottom),
+        left: to_lpa(s.left),
     };
 
     let map_ov = |v: u8| match v {
@@ -468,6 +463,102 @@ mod tests {
         ring_s.border_is_ring = true;
         let rts = to_taffy_style(&ring_s, None, false, false, 390.0, 844.0, LayoutScale(1.0));
         assert_eq!(rts.border, Rect::zero());
+    }
+
+    #[test]
+    fn chromium_probed_box_edges_quantize_at_1_over_64_dpr() {
+        // Playwright Chromium, forced scale and context DPR matched. Measured margin,
+        // absolute/relative inset and (for positive values) padding and gap in 1/64 device px.
+        const DPRS: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 2.625, 3.0];
+        const CASES: &[(f32, [i32; 6])] = &[
+            (2.4, [153, 192, 230, 307, 403, 460]),
+            (1.3, [83, 104, 124, 166, 218, 249]),
+            (3.7, [236, 296, 355, 473, 621, 710]),
+            (0.5, [32, 40, 48, 64, 84, 96]),
+            (10.125, [648, 810, 972, 1296, 1701, 1944]),
+            (0.7, [44, 56, 67, 89, 117, 134]),
+            (0.1, [6, 8, 9, 12, 16, 19]),
+            (0.01, [0, 0, 0, 1, 1, 1]),
+            (0.333, [21, 26, 31, 42, 55, 63]),
+            (5.25, [336, 420, 504, 672, 882, 1008]),
+            (7.89, [504, 631, 757, 1009, 1325, 1514]),
+            (12.345, [790, 987, 1185, 1580, 2073, 2370]),
+            (1.5, [96, 120, 144, 192, 252, 288]),
+            (1.999, [127, 159, 191, 255, 335, 383]),
+            (0.0078125, [0, 0, 0, 1, 1, 1]),
+            (0.015625, [1, 1, 1, 2, 2, 3]),
+            (0.0234375, [1, 1, 2, 3, 3, 4]),
+            // Negative values truncate toward zero.
+            (-2.4, [-153, -192, -230, -307, -403, -460]),
+            (-1.3, [-83, -104, -124, -166, -218, -249]),
+            (-3.7, [-236, -296, -355, -473, -621, -710]),
+            (-0.5, [-32, -40, -48, -64, -84, -96]),
+            (-10.125, [-648, -810, -972, -1296, -1701, -1944]),
+            (-0.7, [-44, -56, -67, -89, -117, -134]),
+            (-0.1, [-6, -8, -9, -12, -16, -19]),
+            (-0.01, [0, 0, 0, -1, -1, -1]),
+            (-0.333, [-21, -26, -31, -42, -55, -63]),
+            (-5.25, [-336, -420, -504, -672, -882, -1008]),
+            (-7.89, [-504, -631, -757, -1009, -1325, -1514]),
+            (-12.345, [-790, -987, -1185, -1580, -2073, -2370]),
+            (-1.5, [-96, -120, -144, -192, -252, -288]),
+            (-1.999, [-127, -159, -191, -255, -335, -383]),
+            (-0.0078125, [0, 0, 0, -1, -1, -1]),
+            (-0.015625, [-1, -1, -1, -2, -2, -3]),
+            (-0.0234375, [-1, -1, -2, -3, -3, -4]),
+            // Zoom rounds to an integer unit in f32 but falls short in f64.
+            (0.0875, [5, 7, 8, 11, 14, 16]),
+            (-0.0875, [-5, -7, -8, -11, -14, -16]),
+            (0.0520833333, [3, 4, 5, 6, 8, 10]),
+            (-0.0520833333, [-3, -4, -5, -6, -8, -10]),
+            (0.136904762, [8, 10, 13, 17, 23, 26]),
+            (-0.136904762, [-8, -10, -13, -17, -23, -26]),
+        ];
+
+        for &(px, units) in CASES {
+            for (dpr, expected_units) in DPRS.into_iter().zip(units) {
+                let expected = expected_units as f32 / 64.0;
+                let got = LayoutScale(dpr).fixed(px);
+                assert_eq!(got, expected, "fixed({px}, {dpr})");
+                if expected == 0.0 {
+                    assert!(got.is_sign_positive(), "zero must normalize -0.0 to +0.0");
+                }
+
+                // Check the device values stored in Taffy for all four box edges.
+                let mut s = default_computed();
+                s.margin_top = Dim::Point(px);
+                s.margin_left = Dim::Calc(px, 0.0);
+                s.top = Dim::Point(px);
+                s.left = Dim::Point(px);
+                if px >= 0.0 {
+                    s.padding_top = Dim::Point(px);
+                    s.padding_left = Dim::Calc(px, 0.0);
+                    s.gap = Some(px);
+                }
+                let ts = to_taffy_style(&s, None, false, false, 390.0, 844.0, LayoutScale(dpr));
+                assert_eq!(ts.margin.top, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.margin.left, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.inset.top, LengthPercentageAuto::length(expected));
+                assert_eq!(ts.inset.left, LengthPercentageAuto::length(expected));
+                if px >= 0.0 {
+                    assert_eq!(ts.padding.top, LengthPercentage::length(expected));
+                    assert_eq!(ts.padding.left, LengthPercentage::length(expected));
+                    assert_eq!(ts.gap.width, LengthPercentage::length(expected));
+                    assert_eq!(ts.gap.height, LengthPercentage::length(expected));
+                    let root_ts = to_taffy_style(&s, None, true, false, 390.0, 844.0, LayoutScale(dpr));
+                    assert_eq!(root_ts.padding.top, LengthPercentage::length(expected));
+                }
+            }
+        }
+        // Percentages stay symbolic for Taffy resolution against containing block size.
+        let mut pct_s = default_computed();
+        pct_s.margin_left = Dim::Percent(10.0);
+        pct_s.padding_left = Dim::Percent(5.0);
+        pct_s.left = Dim::Percent(25.0);
+        let pts = to_taffy_style(&pct_s, None, false, false, 390.0, 844.0, LayoutScale(3.0));
+        assert_eq!(pts.margin.left, LengthPercentageAuto::percent(0.1));
+        assert_eq!(pts.padding.left, LengthPercentage::percent(0.05));
+        assert_eq!(pts.inset.left, LengthPercentageAuto::percent(0.25));
     }
 
     #[test]

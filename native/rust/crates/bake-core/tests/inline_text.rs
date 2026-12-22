@@ -161,6 +161,64 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
     }
 }
 
+/// Issue #381: end-to-end `Doc::commit` verification across six device scales for
+/// Blink's `ComputedFontSizeAsFixed()` -> `MinimumValueForLength` line-height rule
+/// (`13.12px * 1.4`) and shared `1 / (64 * dpr)` quantization on `margin`, `padding`,
+/// `gap`, and `inset` (positive and negative).
+#[test]
+fn layout_unit_font_size_line_height_and_box_edges_match_chromium_across_dpr() {
+    for (dpr, lh_units, pos_edge_units, neg_edge_units) in [
+        (1.0f32, 1176, 153, -153),
+        (1.25, 1470, 192, -192),
+        (1.5, 1764, 230, -230),
+        (2.0, 2350, 307, -307),
+        (2.625, 3085, 403, -403),
+        (3.0f32, 3526, 460, -460),
+    ] {
+        unsafe {
+            let mut doc = doc_with(
+                "body { margin: 0 }
+                 .stack { display: flex; flex-direction: column; padding-top: 0.15rem; row-gap: 2.4px; }
+                 .lead { font-size: 13.12px; line-height: 1.4; margin-top: 2.4px; }
+                 .neg { width: 20px; height: 20px; margin-left: -2.4px; }
+                 .abs-wrap { position: relative; width: 100px; height: 100px; }
+                 .abs-pos { position: absolute; width: 10px; height: 10px; left: 2.4px; top: -2.4px; }",
+            );
+            doc.set_environment(false, dpr, false, "en-US");
+            let root = doc.root;
+            let stack = el(&mut doc, root, Tag::View, "stack");
+            let lead = text(&mut doc, stack, Tag::Text, "lead", "Starter");
+            let neg = el(&mut doc, stack, Tag::View, "neg");
+            let wrap = el(&mut doc, root, Tag::View, "abs-wrap");
+            let abs_pos = el(&mut doc, wrap, Tag::View, "abs-pos");
+            doc.commit(390.0, 844.0);
+
+            let su = f64::from(dpr) * 64.0;
+            let expected_lh = (f64::from(lh_units) / su) as f32;
+            let expected_pos = (f64::from(pos_edge_units) / su) as f32;
+            let expected_neg = (f64::from(neg_edge_units) / su) as f32;
+
+            let lead_r = rect_in(lead, stack);
+            assert_eq!(lead_r[3], expected_lh, "dpr={dpr} 13.12px * 1.4 line-height");
+            assert!(
+                (lead_r[1] - (expected_pos + expected_pos)).abs() <= 1e-4,
+                "dpr={dpr} padding-top + margin-top: got {}, expected {}",
+                lead_r[1],
+                expected_pos + expected_pos
+            );
+            let neg_r = rect_in(neg, stack);
+            assert_eq!(neg_r[0], expected_neg, "dpr={dpr} negative margin-left");
+            assert!(
+                (neg_r[1] - (lead_r[1] + expected_lh + expected_pos)).abs() <= 1e-4,
+                "dpr={dpr} row-gap placement"
+            );
+            let abs_r = rect_in(abs_pos, wrap);
+            assert_eq!(abs_r[0], expected_pos, "dpr={dpr} positive inset left");
+            assert_eq!(abs_r[1], expected_neg, "dpr={dpr} negative inset top");
+        }
+    }
+}
+
 #[test]
 fn view_raw_text_is_an_anonymous_flex_item_only_while_visible() {
     unsafe {

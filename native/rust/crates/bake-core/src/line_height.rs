@@ -33,16 +33,25 @@ pub(crate) fn decode_factor_bits(bits: u32) -> Option<f32> {
     (f.is_finite() && f >= 0.0).then_some(f)
 }
 
-/// Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
-/// before stacking lines. Fixed lengths round to the nearest unit; unitless factors truncate.
+/// Blink resolves each line to 1/64 zoomed device px (`LayoutUnit` at effective zoom = `dpr`)
+/// before stacking lines:
+/// - Fixed `<length>` values round to the nearest `LayoutUnit`.
+/// - Unitless `<number>` factors first round the zoomed `font-size` to a `LayoutUnit`
+///   (`ComputedFontSizeAsFixed()` -> `LayoutUnit::FromFloatRound`), store the factor as
+///   `Length::Percent(factor * 100.0f)`, and truncate `MinimumValueForLength` toward zero.
 pub(crate) fn resolve_css_line_height(lh: CssLineHeight, font_size: f64, dpr: f32) -> f32 {
-    let scale_unit = f64::from(dpr.max(1.0)) * 64.0;
+    let scale = if dpr.is_finite() { dpr.max(1.0) } else { 1.0 };
+    let scale_unit = f64::from(scale) * 64.0;
     match lh {
         CssLineHeight::Normal => 0.0,
         CssLineHeight::Px(px) => ((px * scale_unit).round() / scale_unit) as f32,
         CssLineHeight::Factor(f) => {
-            let raw = f64::from((font_size * f) as f32);
-            ((raw * scale_unit).trunc() / scale_unit) as f32
+            let zoomed_font = (font_size as f32) * scale;
+            let font_fixed = (zoomed_font * 64.0).round() / 64.0;
+            let pct = (f as f32) * 100.0;
+            let lh_device = (font_fixed * pct) / 100.0;
+            let lh_units = (lh_device * 64.0).trunc();
+            (f64::from(lh_units) / scale_unit) as f32
         }
     }
 }
@@ -284,5 +293,96 @@ mod tests {
         );
         assert_eq!(zero_lh, 0.0);
         assert_eq!(zero_fb, 0.0f32.to_bits());
+    }
+
+    #[test]
+    fn chromium_probed_factor_line_heights_across_dpr() {
+        // Playwright Chromium, forced scale and context DPR matched. Each column is
+        // the measured single-line height in 1/64 device px, in DPRS order.
+        const DPRS: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 2.625, 3.0];
+        const CASES: &[(f64, f64, [i32; 6])] = &[
+            (13.12, 1.4, [1176, 1470, 1764, 2350, 3085, 3526]),
+            (12.0, 1.4, [1075, 1344, 1612, 2150, 2822, 3225]),
+            (11.3, 1.1, [795, 994, 1193, 1590, 2087, 2387]),
+            (11.3, 1.2, [867, 1084, 1302, 1735, 2277, 2604]),
+            (11.3, 1.35, [976, 1220, 1464, 1952, 2562, 2929]),
+            (11.3, 1.4, [1012, 1265, 1519, 2024, 2657, 3038]),
+            (13.12, 1.1, [924, 1155, 1386, 1846, 2424, 2770]),
+            (13.12, 1.2, [1008, 1260, 1512, 2014, 2644, 3022]),
+            (13.12, 1.35, [1134, 1417, 1701, 2266, 2975, 3400]),
+            (13.12, 1.5, [1260, 1575, 1890, 2518, 3306, 3778]),
+            (13.12, 1.6, [1344, 1680, 2016, 2686, 3526, 4030]),
+            (14.4, 1.2, [1106, 1382, 1658, 2211, 2902, 3318]),
+            (14.4, 1.35, [1244, 1555, 1865, 2488, 3265, 3732]),
+            (14.4, 1.4, [1290, 1612, 1934, 2580, 3386, 3871]),
+            (14.4, 1.6, [1475, 1843, 2211, 2948, 3870, 4424]),
+            (15.2, 1.1, [1070, 1337, 1604, 2140, 2809, 3209]),
+            (15.2, 1.35, [1313, 1641, 1969, 2627, 3447, 3939]),
+            (15.2, 1.4, [1362, 1702, 2042, 2724, 3575, 4085]),
+            (15.2, 1.5, [1459, 1824, 2188, 2919, 3831, 4377]),
+            (17.6, 1.2, [1351, 1689, 2028, 2703, 3548, 4054]),
+            (17.6, 1.4, [1576, 1971, 2366, 3154, 4139, 4730]),
+            (17.6, 1.6, [1801, 2252, 2704, 3604, 4731, 5406]),
+            (19.2, 1.1, [1351, 1689, 2027, 2703, 3548, 4054]),
+            (19.2, 1.35, [1659, 2073, 2488, 3318, 4355, 4976]),
+            (19.2, 1.4, [1720, 2150, 2580, 3441, 4516, 5160]),
+            (21.7, 1.2, [1666, 2083, 2499, 3333, 4375, 4999]),
+            (21.7, 1.35, [1875, 2343, 2812, 3750, 4922, 5624]),
+            (21.7, 1.4, [1944, 2430, 2916, 3889, 5104, 5832]),
+            (21.7, 1.5, [2083, 2604, 3124, 4167, 5469, 6249]),
+            (21.7, 1.6, [2222, 2777, 3332, 4444, 5833, 6665]),
+            (13.333, 1.333, [1137, 1422, 1706, 2275, 2985, 3412]),
+            (14.7, 1.25, [1176, 1470, 1763, 2352, 3087, 3527]),
+            // Percent conversion and halfway font-size ties.
+            (12.5, 1.15, [920, 1150, 1380, 1840, 2415, 2760]),
+            (13.12, 1.15, [966, 1207, 1449, 1930, 2534, 2896]),
+            (25.0, 1.15, [1840, 2300, 2760, 3680, 4830, 5520]),
+            (15.0, 1.3, [1248, 1560, 1872, 2496, 3276, 3744]),
+            (15.0, 1.4, [1344, 1680, 2016, 2688, 3528, 4032]),
+            (30.0, 1.3, [2496, 3120, 3744, 4992, 6552, 7488]),
+            (30.0, 1.4, [2688, 3360, 4032, 5376, 7056, 8064]),
+            (12.0078125, 1.0, [769, 961, 1153, 1537, 2017, 2306]),
+            (12.0234375, 1.0, [770, 962, 1154, 1539, 2020, 2309]),
+            (12.0234375, 1.3, [1001, 1250, 1500, 2000, 2626, 3001]),
+            (12.0390625, 1.375, [1060, 1324, 1589, 2118, 2781, 3179]),
+            // Halfway at 1.25, 1.5 and 2.625 respectively.
+            (12.03125, 1.0, [770, 963, 1155, 1540, 2021, 2310]),
+            (12.015625, 1.0, [769, 961, 1154, 1538, 2019, 2307]),
+            (12.0625, 1.0, [772, 965, 1158, 1544, 2027, 2316]),
+        ];
+
+        for &(font_size, factor, units) in CASES {
+            for (dpr, expected_units) in DPRS.into_iter().zip(units) {
+                let got = resolve_css_line_height(CssLineHeight::Factor(factor), font_size, dpr);
+                let scale_unit = f64::from(dpr) * 64.0;
+                let expected = (f64::from(expected_units) / scale_unit) as f32;
+                assert_eq!(
+                    got, expected,
+                    "font_size={font_size} factor={factor} dpr={dpr}: got {got} ({} units), expected {expected} ({expected_units} units)",
+                    (f64::from(got) * scale_unit).round() as i32
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn chromium_probed_fixed_px_line_heights_across_dpr_1_2_3() {
+        const FIXED: &[(f64, i32, i32, i32)] = &[
+            (16.8, 1075, 2150, 3226),
+            (18.368, 1176, 2351, 3527),
+            (19.1, 1222, 2445, 3667),
+            (20.0078125, 1281, 2561, 3842),
+            (20.0234375, 1282, 2563, 3845),
+            (13.12, 840, 1679, 2519),
+            (15.255, 976, 1953, 2929),
+        ];
+        for &(px, u1, u2, u3) in FIXED {
+            for (dpr, expected_units) in [(1.0f32, u1), (2.0f32, u2), (3.0f32, u3)] {
+                let got = resolve_css_line_height(CssLineHeight::Px(px), 16.0, dpr);
+                let scale_unit = f64::from(dpr) * 64.0;
+                let expected = (f64::from(expected_units) / scale_unit) as f32;
+                assert_eq!(got, expected, "fixed line-height={px}px dpr={dpr}");
+            }
+        }
     }
 }
