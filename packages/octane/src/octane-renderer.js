@@ -1,6 +1,15 @@
 // Side-effect-free Octane native renderer adapter shared by `@bake-native/octane/renderer` and
 // `@bake-native/octane/test`.
-import { createUniversalRoot, universalHostTemplates } from 'octane/universal/native';
+import {
+  createContext,
+  createUniversalRoot,
+  defineUniversalComponent,
+  universalComponent,
+  universalContext,
+  universalHostTemplates,
+} from 'octane/universal/native';
+import { documentRoot, mountRootLifetime } from '@bake-native/core/host';
+import { rootContext } from './root-context.js';
 
 export const octaneRenderer = {
   reservedRootProps: ['then', 'toJSON', 'constructor', '$$typeof'],
@@ -10,7 +19,7 @@ export const octaneRenderer = {
     const hostTemplates = typeof __BAKE_HOST_TEMPLATES__ !== 'undefined' && __BAKE_HOST_TEMPLATES__;
     const mutableBatches = Boolean(driver.signal);
     const mutations = driver.signal?.createHostMutations(directEnabled);
-    return createUniversalRoot(
+    const root = createUniversalRoot(
       {},
       {
         ...driver,
@@ -39,5 +48,37 @@ export const octaneRenderer = {
       },
       options,
     );
+    const lifetime = mountRootLifetime();
+    // Only shared realms need a provider. Keep the single-root app's
+    // component plan intact so the first tap can resume without hydration.
+    const EmbeddedRoot =
+      lifetime === documentRoot()
+        ? null
+        : defineUniversalComponent('native', ({ App, props }) =>
+            universalContext(rootContext(createContext), lifetime, () => universalComponent('native', App, props)),
+          );
+    const bind = (method) =>
+      EmbeddedRoot ? (App, props) => root[method](EmbeddedRoot, { App, props }) : root[method].bind(root);
+    const unmount = () => {
+      lifetime.dispose();
+      root.unmount();
+    };
+    return {
+      lifetime,
+      renderer: root.renderer,
+      prepare: bind('prepare'),
+      render: bind('render'),
+      renderAsync: bind('renderAsync'),
+      eventScope: root.eventScope.bind(root),
+      dispatchEvent: root.dispatchEvent.bind(root),
+      dispatchTransportEvent: root.dispatchTransportEvent.bind(root),
+      flushTransport: root.flushTransport.bind(root),
+      dispose: unmount,
+      unmount,
+      unmountAsync() {
+        lifetime.dispose();
+        return root.unmountAsync();
+      },
+    };
   },
 };

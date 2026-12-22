@@ -25,3 +25,15 @@ test(
     await expect(screen.getByText('changes: none')).toBeVisible();
   },
 );
+
+test(
+  'AppState isolates two brownfield roots and rejects global reads',
+  { tags: scenarioTags('page-visibility') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'page-visibility');
+    await expect(screen.getByText('AppState active')).toBeVisible();
+    await screen.getByRole('button', 'Hide embedded root').tap();
+    await expect(screen.getByText('active/0 background E_ROOT_CONTEXT calls=1')).toBeVisible();
+    await expect(screen.getByText('now: visible')).toBeVisible();
+  },
+);

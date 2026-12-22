@@ -85,7 +85,7 @@ export interface AlertStatic {
 
 export const Alert: AlertStatic;
 
-export type AppStateStatus = 'active' | 'background' | 'inactive' | 'unknown' | 'extension';
+export type AppStateStatus = 'active' | 'background' | 'inactive';
 
 export interface AppStateStatic {
   readonly currentState: AppStateStatus;

@@ -112,6 +112,7 @@ class Parity5Activity : Activity() {
         opened.put("frame", bakedFile?.name ?: JSONObject.NULL).put("locale", locale.toLanguageTag())
 
         view = BakeNativeRootView(ctx).apply {
+            isAppRoot = true
             bundleDir = bundle
             headerInHostBar = false
             holdHydration = hold && hasBaked

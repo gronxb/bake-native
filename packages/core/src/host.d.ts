@@ -1,3 +1,11 @@
+export interface RootLifetime {
+  readonly live: boolean;
+  readonly appState: import('./platform.js').AppStateStatic;
+  dispatch(event: 'visible' | 'hidden' | import('./platform.js').AppStateStatus): void;
+  dispose(): void;
+}
+export declare function documentRoot(): RootLifetime;
+export declare function mountRootLifetime(): RootLifetime;
 export declare function overlayOptions(props: object): {
   level: number;
   passThrough: boolean;

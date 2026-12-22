@@ -33,6 +33,7 @@ class BenchActivity : Activity() {
         Log.i(TAG, "activityCreate=$tCreate")
 
         val root = BakeNativeRootView(this).apply {
+            isAppRoot = true
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,

@@ -118,7 +118,16 @@ public final class BakeNativeRootView: UIView {
   var keyboardCurrentRenderedH: CGFloat = 0
 
 
+  /// Set before loading only for the standalone application's root.
+  public var isAppRoot = false
   var lastVisibilitySent: String = "visible"
+  var lifecycleBackground = false
+  var detachedFromWindow = false
+
+  // UIKit window and application notifications do not cover hiding an individual card.
+  public override var isHidden: Bool {
+    didSet { updateRootVisibility() }
+  }
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
@@ -351,6 +360,8 @@ public final class BakeNativeRootView: UIView {
 
   public override func didMoveToWindow() {
     super.didMoveToWindow()
+    detachedFromWindow = window == nil
+    updateRootVisibility()
     invalidateSystemBarCache()
     if window != nil {
       if let vc = hostViewController(),
@@ -484,6 +495,8 @@ public final class BakeNativeRootView: UIView {
     // Free Hermes runtime BEFORE doc so Hades GC finalizers push into live release_queue!
     if let rt = runtime {
       runtime = nil
+      updateAppRootBinding()
+      lastVisibilitySent = "visible"
       bake_jsi_runtime_free(rt)
     }
     if let d = doc {

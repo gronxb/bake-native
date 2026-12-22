@@ -1,5 +1,6 @@
 import './styles.css';
-import { Pressable, Text, View } from '@bake-native/octane';
+import { mountRootLifetime } from '@bake-native/core/host';
+import { AppState, Pressable, Text, View, useAppState } from '@bake-native/octane';
 import { useEffect, useRef, useState } from 'octane';
 
 // document.visibilityState, document.hidden and visibilitychange (tests/e2e/page-visibility): the
@@ -9,6 +10,40 @@ const first = document.visibilityState;
 const log: string[] = [];
 
 export function App() @{
+  const appState = useAppState();
+  const [status, setStatus] = useState('AppState ' + appState.currentState);
+  useEffect(() => {
+    const transitions: string[] = [];
+    const subscription = appState.addEventListener('change', state => {
+      transitions.push(state);
+      setStatus('AppState ' + transitions.join(' '));
+    });
+    return () => subscription.remove();
+  }, [appState]);
+  const checkRoots = () => {
+    const other = mountRootLifetime();
+    const here: string[] = [];
+    const there: string[] = [];
+    const local = appState.addEventListener('change', state => here.push(state));
+    other.appState.addEventListener('change', state => there.push(state));
+    try {
+      other.dispatch('hidden');
+      other.dispatch('hidden');
+      const summary = appState.currentState + '/' + here.length + ' ' + there.join(',');
+      let binding = 'unrestricted';
+      try {
+        binding = AppState.currentState;
+      } catch (error) {
+        binding = (error as Error & { code: string }).code;
+      }
+      other.dispose();
+      other.dispatch('visible');
+      setStatus(summary + ' ' + binding + ' calls=' + there.length);
+    } finally {
+      other.dispose();
+      local.remove();
+    }
+  };
   const [text, setText] = useState('changes: none');
   const [now, setNow] = useState(document.visibilityState);
   const [listening, setListening] = useState(true);
@@ -44,6 +79,8 @@ export function App() @{
     <Text accessibilityRole="paragraph">{text}</Text>
     <Text accessibilityRole="paragraph">{`listening: ${listening ? 'on' : 'off'}`}</Text>
     <Pressable class="action" onPress={stopListening}>Stop listening</Pressable>
+    <Pressable class="action" onPress={checkRoots}>Hide embedded root</Pressable>
+    <Text accessibilityRole="paragraph">{status}</Text>
     <View class="opacity-controls">
       <Pressable class="action opacity-btn" onPress={() => setRevealed(!revealed)}>Reveal half-opacity</Pressable>
       <Pressable class="action opacity-btn" onPress={() => setStepOpacity(0.5)}>Fade to 0.5</Pressable>

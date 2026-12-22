@@ -5,6 +5,31 @@ import QuartzCore
 import UIKit
 
 extension BakeNativeRootView {
+  // Each view has a separate Hermes runtime. Publish eligibility before
+  // module evaluation and on sibling changes, never on the commit path.
+  private static let runningRoots = NSHashTable<BakeNativeRootView>.weakObjects()
+
+  func updateAppRootBinding() {
+    let roots = Self.runningRoots
+    if runtime != nil { roots.add(self) } else { roots.remove(self) }
+    let running = roots.allObjects
+    for root in running {
+      guard let rt = root.runtime else { continue }
+      let value = BakeJsiValueCodec.toRaw(root.isAppRoot && running.count == 1)
+      defer { bake_jsi_value_free(value) }
+      "__bakeHasAppRoot".withCString { bake_jsi_set_global(rt, $0, value) }
+    }
+  }
+
+  func updateRootVisibility() {
+    sendVisibility(isHidden || detachedFromWindow || lifecycleBackground ? "hidden" : "visible")
+  }
+
+  private func setBackground(_ background: Bool) {
+    lifecycleBackground = background
+    updateRootVisibility()
+  }
+
   func registerEngineNotificationObservers() {
     keyboardChangeObserver = NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardWillChangeFrameNotification,
@@ -48,7 +73,7 @@ extension BakeNativeRootView {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.sendVisibility("hidden")
+        self?.setBackground(true)
       }
     }
     let appFgObs = NotificationCenter.default.addObserver(
@@ -57,7 +82,7 @@ extension BakeNativeRootView {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.sendVisibility("visible")
+        self?.setBackground(false)
       }
     }
     let sceneBgObs = NotificationCenter.default.addObserver(
@@ -74,7 +99,7 @@ extension BakeNativeRootView {
         {
           return
         }
-        self.sendVisibility("hidden")
+        self.setBackground(true)
       }
     }
     let sceneFgObs = NotificationCenter.default.addObserver(
@@ -91,7 +116,7 @@ extension BakeNativeRootView {
         {
           return
         }
-        self.sendVisibility("visible")
+        self.setBackground(false)
       }
     }
     let appResignObs = NotificationCenter.default.addObserver(
@@ -100,7 +125,8 @@ extension BakeNativeRootView {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.sendHostEventValue("__bakeAppState", payload: "inactive")
+        guard let self, self.lastVisibilitySent == "visible" else { return }
+        self.sendHostEventValue("__bakeAppState", payload: "inactive")
       }
     }
     let appActiveObs = NotificationCenter.default.addObserver(
@@ -109,7 +135,8 @@ extension BakeNativeRootView {
       queue: .main
     ) { [weak self] _ in
       MainActor.assumeIsolated {
-        self?.sendHostEventValue("__bakeAppState", payload: "active")
+        guard let self, self.lastVisibilitySent == "visible" else { return }
+        self.sendHostEventValue("__bakeAppState", payload: "active")
       }
     }
     visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]

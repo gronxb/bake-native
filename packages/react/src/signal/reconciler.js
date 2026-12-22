@@ -2,6 +2,7 @@
 // Targets react@19.3.1 + react-reconciler@0.34.0.
 
 import React from 'react';
+import { RootContext } from '../root-context.js';
 import { DirectHost } from '../host-target.js';
 import Reconciler from 'react-reconciler';
 import {
@@ -10,7 +11,7 @@ import {
   DiscreteEventPriority,
   NoEventPriority,
 } from 'react-reconciler/constants.js';
-import { createHydrationDiagnostics } from '@bake-native/core/host';
+import { createHydrationDiagnostics, documentRoot, mountRootLifetime } from '@bake-native/core/host';
 import { validateHydrationStrategy } from './reconciler/constants.js';
 import { createDispatcher } from './reconciler/dispatch.js';
 import { createHostConfig } from './reconciler/host-config.js';
@@ -20,7 +21,12 @@ import { createRendererState } from './reconciler/state.js';
 export { validateHydrationStrategy };
 
 export function createRenderer(bnOverride) {
-  const withHost = (element) => React.createElement(DirectHost, { value: true }, element);
+  const withHost = (element, lifetime) =>
+    React.createElement(
+      DirectHost,
+      { value: true },
+      lifetime === documentRoot() ? element : React.createElement(RootContext, { value: lifetime }, element),
+    );
   const getBn = () => {
     const bn = bnOverride || globalThis.__bn;
     if (!bn) throw new Error('BakeNative: globalThis.__bn is not installed');
@@ -92,6 +98,7 @@ export function createRenderer(bnOverride) {
       _hydrationTree: null,
       _skipCommit: false,
     };
+    const lifetime = mountRootLifetime();
     const fiberRoot = reconciler.createContainer(
       containerInfo,
       ConcurrentRoot,
@@ -106,10 +113,12 @@ export function createRenderer(bnOverride) {
     );
     return {
       render(element) {
-        reconciler.updateContainerSync(withHost(element), fiberRoot, null, null);
+        reconciler.updateContainerSync(withHost(element, lifetime), fiberRoot, null, null);
         reconciler.flushSyncWork();
       },
+      lifetime,
       unmount() {
+        lifetime.dispose();
         reconciler.updateContainerSync(null, fiberRoot, null, null);
         reconciler.flushSyncWork();
       },
@@ -146,11 +155,12 @@ export function createRenderer(bnOverride) {
     const diagnostics = createHydrationDiagnostics();
     state.hydrationDiagnostics = diagnostics;
     state.hydrationUnclaimed = 0;
+    const lifetime = mountRootLifetime();
     let fiberRoot;
     try {
       currentUpdatePriority = DiscreteEventPriority;
       fiberRoot = reconciler.createHydrationContainer(
-        withHost(element),
+        withHost(element, lifetime),
         null,
         containerInfo,
         ConcurrentRoot,
@@ -172,6 +182,7 @@ export function createRenderer(bnOverride) {
         state.hydrationDiagnostics.finish();
       }
     } catch (e) {
+      lifetime.dispose();
       defaultErrorHandler(e);
       throw e;
     } finally {
@@ -183,10 +194,12 @@ export function createRenderer(bnOverride) {
     return {
       hydrated: true,
       render(nextElement) {
-        reconciler.updateContainerSync(withHost(nextElement), fiberRoot, null, null);
+        reconciler.updateContainerSync(withHost(nextElement, lifetime), fiberRoot, null, null);
         reconciler.flushSyncWork();
       },
+      lifetime,
       unmount() {
+        lifetime.dispose();
         reconciler.updateContainerSync(null, fiberRoot, null, null);
         reconciler.flushSyncWork();
       },

@@ -185,6 +185,27 @@ final class TextEditingTests: XCTestCase {
     }
   }
 
+  func testResigningActiveDoesNotHideThePageOrWakeHiddenRoots() {
+    let js = """
+      globalThis.__bnHostListeners["__bakeAppState"] = [state => console.log("STATE=" + state)];
+      globalThis.__bnHostListeners["__bakeVisibility"] = [state => console.log("VIS=" + state)];
+    """
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    var logs: [String] = []
+    root.onJsLog = { _, msg in logs.append(msg) }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+
+    let center = NotificationCenter.default
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+    center.post(name: UIApplication.willResignActiveNotification, object: nil)
+    center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+    XCTAssertEqual(logs.filter { $0.hasPrefix("STATE=") || $0.hasPrefix("VIS=") },
+                   ["STATE=inactive", "STATE=active", "VIS=hidden"])
+  }
+
   func testVisibilityNotificationsDeduplicateBackgroundAndForeground() {
     let js = """
       globalThis.__visLog = [];

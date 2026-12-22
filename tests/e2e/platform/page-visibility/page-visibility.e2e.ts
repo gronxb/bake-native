@@ -1,3 +1,4 @@
+import { type Adb, adbFixture } from '@bake-native/testing/adb';
 import { BUNDLES } from '@bake-native/testing/targets';
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
@@ -12,12 +13,26 @@ import { only } from '../../support/platform.ts';
 // phone sends the app away and brings it back: headless Chromium keeps every tab visible and no
 // desktop engine minimises a window, so the hidden / visible round trip is bound to iOS and Android.
 
-async function runMobileVisibilityCycle(device: any, screen: Fixtures['screen'], platform: string) {
+const androidTest = test.extend<{ adb: Adb }>({ adb: adbFixture() });
+
+async function exampleActivityState(adb: Adb) {
+  const dump = await adb.shell('dumpsys activity activities', { timeoutMs: 3000 });
+  const activity = dump
+    .split(/^\s*\* Hist\s+/m)
+    .find((entry) => entry.split('\n', 1)[0].includes(`${BUNDLES.androidBrownfield}/.ExampleActivity `));
+  return activity?.match(/\b(?:mState|state)=(\w+)/)?.[1] ?? 'ExampleActivity state unavailable';
+}
+
+async function runMobileVisibilityCycle(device: any, screen: Fixtures['screen'], platform: string, adb?: Adb) {
   const background = async (label: string) => {
     await device.home();
     // XCTest retains the background app's last tree. Verify both transitions in the
     // event log after reopening, when we can query the app again.
-    if (platform === 'android') await expect(screen.getByText(label)).toBeHidden();
+    if (adb) {
+      await expect(screen.getByText(label)).toBeHidden();
+      // The launcher can appear before the app window actually stops.
+      await expect.poll(() => exampleActivityState(adb), { timeout: 10000 }).toBe('STOPPED');
+    }
   };
   await openScenario({ device, platform }, 'page-visibility');
   await expect(screen.getByText('first render: visible')).toBeVisible();
@@ -51,7 +66,7 @@ test(
   },
 );
 
-test(
+androidTest(
   'visibilitychange when the app goes to the background and back (Android)',
   {
     tags: scenarioTags('page-visibility'),
@@ -60,7 +75,25 @@ test(
       'sends the app to the home screen, checks it left the screen, and reopens it (device.home, device.openApp)',
     ),
   },
-  async ({ device, screen }: Fixtures) => {
-    await runMobileVisibilityCycle(device, screen, 'android');
+  async ({ device, screen, adb }: Fixtures & { adb: Adb }) => {
+    await runMobileVisibilityCycle(device, screen, 'android', adb);
+  },
+);
+
+androidTest(
+  'a translucent panel interrupts AppState without hiding the page',
+  {
+    tags: scenarioTags('page-visibility'),
+    ...only(['android'], 'the Android volume panel pauses the activity underneath it'),
+  },
+  async ({ device, screen, adb }: Fixtures & { adb: Adb }) => {
+    await openScenario({ device, platform: 'android' }, 'page-visibility');
+    await expect(screen.getByText('AppState active')).toBeVisible();
+    await adb.shell('am start -W -a android.settings.panel.action.VOLUME');
+    await expect.poll(() => exampleActivityState(adb), { timeout: 10000 }).toBe('PAUSED');
+    await device!.back();
+    await expect(screen.getByText(/^AppState inactive active$/)).toBeVisible();
+    await expect(screen.getByText('now: visible')).toBeVisible();
+    await expect(screen.getByText('changes: none')).toBeVisible();
   },
 );

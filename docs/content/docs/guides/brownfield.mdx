@@ -23,6 +23,55 @@ The host owns navigation, the app icon and the splash screen. Each `BakeNativeRo
   <Card title="Measure the cost" href="#embedding-cost" description="Compare startup and memory on real devices." />
 </Cards>
 
+## Follow one embedded screen [#app-state]
+
+<FrameworkTabs label="Observe a screen">
+<FrameworkTab value="React">
+
+```ts title="src/useScreenActivity.ts"
+import { useEffect } from 'react';
+import { useAppState } from '@bake-native/react'; // [!code ++]
+
+export function useScreenActivity() {
+  const state = useAppState(); // [!code ++]
+  useEffect(() => {
+    console.log(state.currentState);
+    const sub = state.addEventListener('change', next => console.log(next));
+    return () => sub.remove();
+  }, [state]);
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/useScreenActivity.tsrx"
+import { useEffect } from 'octane';
+import { useAppState } from '@bake-native/octane'; // [!code ++]
+
+export function useScreenActivity() {
+  const state = useAppState(); // [!code ++]
+  useEffect(() => {
+    console.log(state.currentState);
+    const sub = state.addEventListener('change', next => console.log(next));
+    return () => sub.remove();
+  }, [state]);
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Call `useScreenActivity()` in each screen. Hide one root and only that screen logs `background`. Showing it again logs `active`.
+
+Disposing a root removes its listeners.
+
+An embedded root has no app-level binding by default. Global `AppState` reads and subscriptions throw `E_ROOT_CONTEXT` even with one embedded screen.
+Use `useAppState()` to select the owning screen.
+
+Standalone starter apps set `rootView.isAppRoot = true` before loading the bundle.
+Only a [single app root](/docs/reference/built-in-apis#app-state) supports global access, including before mount.
+
 ## Send data in both directions [#example-an-order-screen]
 
 Start with a working screen from the iOS or Android guide. Set `root.initialProps` before loading for values available at launch.

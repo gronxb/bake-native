@@ -100,6 +100,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         fun load(root: BakeNativeRootView, widthDp: Float, heightDp: Float)
     }
 
+    /** Set before loading only for the standalone application's root. */
+    var isAppRoot: Boolean = false
     internal var isContainerMounted = false
     internal var mountedInsets: WindowInsets? = null
     internal var pendingMount: MountLoader? = null
@@ -446,9 +448,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return super.onApplyWindowInsets(insets)
     }
 
-    override fun onWindowVisibilityChanged(visibility: Int) {
-        super.onWindowVisibilityChanged(visibility)
-        if (isAttachedToWindow) updateVisibility(if (visibility == View.VISIBLE) "visible" else "hidden")
+    // Window visibility alone misses a hidden card or a hidden ancestor.
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isAttachedToWindow) updateVisibility(if (isVisible) "visible" else "hidden")
     }
 
     override fun onAttachedToWindow() {

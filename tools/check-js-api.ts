@@ -173,6 +173,7 @@ const RN_SHARED_ROOT = [
   'TouchableHighlight',
   'TouchableOpacity',
   'View',
+  'useAppState',
   'useKeyboardState',
   'useWindowDimensions',
 ];

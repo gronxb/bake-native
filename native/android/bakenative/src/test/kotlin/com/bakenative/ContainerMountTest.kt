@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Insets
 import android.view.View
 import android.view.WindowInsets
@@ -20,10 +21,10 @@ import org.robolectric.annotation.Config
 class ContainerMountTest {
     private val container = FrameLayout(RuntimeEnvironment.getApplication())
 
-    private fun newRoot(): BakeNativeRootView {
+    private fun newRoot(context: Context = container.context): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
         return try {
-            BakeNativeRootView(container.context)
+            BakeNativeRootView(context)
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
@@ -35,6 +36,74 @@ class ContainerMountTest {
             View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
         )
         container.layout(0, top, width, top + height)
+    }
+
+    @Test
+    fun globalBindingRequiresOneAppRootAndRestoresItAfterSiblingDisposal() {
+        val app = newRoot().apply { isAppRoot = true }
+        val card = newRoot()
+        val values = mutableMapOf<BakeNativeRootView, Boolean>()
+        val roots = AppRootBinding<BakeNativeRootView> { view, eligible -> values[view] = eligible }
+        roots.start(card, card.isAppRoot)
+        assertEquals(false, values[card])
+        roots.start(app, app.isAppRoot)
+        assertEquals(false, values[app])
+        roots.stop(card)
+        assertEquals(true, values[app])
+        roots.start(card, card.isAppRoot)
+        assertEquals(false, values[app])
+        roots.stop(app)
+        assertEquals(false, values[card])
+        roots.stop(card)
+        app.destroy()
+        card.destroy()
+    }
+
+    @Test
+    fun pauseAndResumeChangeAppStateOnlyForVisibleRoots() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(container)
+        val page = newRoot(activity.get())
+        val card = newRoot(activity.get())
+        container.addView(page)
+        container.addView(card)
+        card.onVisibilityAggregated(false)
+
+        // Capture the actual host events in the pre-Hermes queue without loading JNI.
+        page.nativeHandle = 1L
+        card.nativeHandle = 2L
+        try {
+            activity.pause().resume()
+            assertEquals(
+                listOf("__bakeAppState" to "inactive", "__bakeAppState" to "active"),
+                page.devState.pendingHostEvents.drain(),
+            )
+            assertTrue(card.devState.pendingHostEvents.drain().isEmpty())
+        } finally {
+            page.nativeHandle = 0L
+            card.nativeHandle = 0L
+            activity.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun hidingACardDoesNotHideItsSiblingOrWakeItWhenTheActivityIsStopped() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(container)
+        val a = newRoot()
+        val b = newRoot()
+        container.addView(a)
+        container.addView(b)
+        a.onVisibilityAggregated(false)
+        assertEquals("hidden", a.devState.visibilityTracker.currentState)
+        assertEquals("visible", b.devState.visibilityTracker.currentState)
+        a.devState.activityStopped = true
+        a.onVisibilityAggregated(true)
+        assertEquals("hidden", a.devState.visibilityTracker.currentState)
+        a.devState.activityStopped = false
+        a.onVisibilityAggregated(true)
+        assertEquals("visible", a.devState.visibilityTracker.currentState)
+        activity.pause().stop().destroy()
     }
 
     @Test
