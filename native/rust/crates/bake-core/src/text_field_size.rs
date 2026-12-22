@@ -49,7 +49,8 @@ const INVALID_AVG_CHAR_WIDTH_FAMILIES: [&str; 34] = [
 /// The font measurements of one text field, in CSS px (`0.0`: unknown).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CharWidths {
-    /// `SimpleFontData::AvgCharWidth()`.
+    /// `SimpleFontData::AvgCharWidth()`. Hosts must report it unrounded: an average already rounded to
+    /// device px and converted back to CSS px would bring the extra pixel back.
     pub avg: f32,
     /// `SimpleFontData::MaxCharWidth()`.
     pub max: f32,
