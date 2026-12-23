@@ -66,6 +66,7 @@ extension BakeNativeRootView {
   /// Native parts in a dark page (menus, selections, scroll indicators) are dark because this view
   /// is, never because the host's controller is: its other views and its bar are not ours.
   func setDarkTraits(_ isDark: Bool) {
+    setScrollViewTraits(pageIsDark: isDark)
     if isDark {
       guard styleBeforeDarkPage == nil else { return }
       styleBeforeDarkPage = overrideUserInterfaceStyle
@@ -75,6 +76,17 @@ extension BakeNativeRootView {
       // Another one is a style the host gave this view since.
       if overrideUserInterfaceStyle == .dark { overrideUserInterfaceStyle = hosts }
     }
+  }
+
+  /// UIKit gives everything in a navigation bar the traits of the screen's content scroll view. The
+  /// host's bar keeps the host's mode, so this one does too, and only the page in it is dark.
+  private func setScrollViewTraits(pageIsDark: Bool) {
+    let around = pageIsDark ? environmentUserInterfaceStyle() : .unspecified
+    if pageScrollView.overrideUserInterfaceStyle != around { pageScrollView.overrideUserInterfaceStyle = around }
+    let page: UIUserInterfaceStyle = pageIsDark ? .dark : .unspecified
+    if pageContentView.overrideUserInterfaceStyle != page { pageContentView.overrideUserInterfaceStyle = page }
+    let indicators: UIScrollView.IndicatorStyle = pageIsDark ? .white : .default
+    if pageScrollView.indicatorStyle != indicators { pageScrollView.indicatorStyle = indicators }
   }
 
   /// Mirrors a full-viewport page background color onto `self` and `pageScrollView`, updates
