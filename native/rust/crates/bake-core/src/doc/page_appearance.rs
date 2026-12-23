@@ -82,7 +82,10 @@ unsafe fn node_surface(node: *const Node) -> Surface {
     let computed = &(*node).computed;
     let css_image = (*node).css_computed.as_ref().is_some_and(|css| css.bg.background_image.is_some());
     let has_image = (*node).kind == Tag::Image || css_image || computed.gradient.is_active();
-    Surface::of(computed.background_color, has_image)
+    // The root holds a copy of html's or body's colour (restyle.rs) without the image over it.
+    // `page_surface` already counts both, so here only a colour set on the root itself does.
+    let copied = (*node).is_root && (*node).style.get(StyleKey::BackgroundColor).is_none();
+    Surface::of(if copied { 0 } else { computed.background_color }, has_image)
 }
 
 unsafe fn node_scheme(node: *const Node) -> Option<ColorScheme> {
