@@ -4,6 +4,7 @@ pub mod bridge;
 pub(crate) mod decode;
 mod direct;
 pub mod jni_sink;
+pub(crate) mod receiver;
 mod recording;
 pub(crate) mod services;
 pub mod wire;

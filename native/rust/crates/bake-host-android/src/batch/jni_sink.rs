@@ -2,6 +2,7 @@
 //! from the BakeViewHost receiver supplied to the native entry point. These
 //! are Kotlin instance calls, so no additional native registration is needed.
 use super::direct::{Dictionary, byte_len, pack};
+use super::receiver::HostReceiver;
 use super::{AndroidFlushSink, AndroidViewId, PackedCommitBatch};
 use bake_host::{HttpReq, ModuleCall, Size, TextMeasureReq, Transform2D};
 use jni::errors::{Error, JniError, Result};
@@ -29,13 +30,13 @@ pub trait AndroidHostServices {
 struct ViewMethods {
     buffer: DirectBuffer,
     dictionary: Dictionary,
-    host: GlobalRef,
+    host: Rc<HostReceiver>,
     flush: JMethodID,
     transform: JMethodID,
     opacity: JMethodID,
 }
 
-/// A global receiver keeps its class and method IDs alive across JNI frames.
+/// The receiver is weak. Its class stays loaded with the app, so the method IDs stay valid.
 /// Android views must only be touched on the thread that owns this sink.
 pub struct JniAndroidSink<S> {
     vm: JavaVM,
@@ -77,11 +78,12 @@ pub(super) fn guarded<E, T: Default>(
 }
 
 impl<S: AndroidHostServices> JniAndroidSink<S> {
-    pub fn new(env: &mut JNIEnv<'_>, host: &JObject<'_>, services: S) -> Result<Self> {
+    pub(crate) fn new(env: &mut JNIEnv<'_>, host: Rc<HostReceiver>, services: S) -> Result<Self> {
         if env.exception_check()? {
             return Err(Error::JavaException);
         }
-        let class = env.auto_local(env.get_object_class(host)?);
+        let receiver = host.object(env)?;
+        let class = env.auto_local(env.get_object_class(&receiver)?);
         let views = ViewMethods {
             buffer: DirectBuffer::default(),
             dictionary: Dictionary::default(),
@@ -92,11 +94,8 @@ impl<S: AndroidHostServices> JniAndroidSink<S> {
             )?,
             transform: env.get_method_id(&*class, "setTransformDirect", "(JFFFFFFFF)V")?,
             opacity: env.get_method_id(&*class, "setOpacityDirect", "(JF)V")?,
-            host: env.new_global_ref(host)?,
+            host,
         };
-        if views.host.as_obj().is_null() {
-            return Err(Error::NullPtr("BakeViewHost global reference"));
-        }
         Ok(Self {
             vm: env.get_java_vm()?,
             views,
@@ -145,7 +144,7 @@ impl ViewMethods {
     unsafe fn call(&self, env: &mut JNIEnv, method: JMethodID, args: &[jvalue]) -> Result<()> {
         unsafe {
             env.call_method_unchecked(
-                self.host.as_obj(),
+                &self.host.object(env)?,
                 method,
                 ReturnType::Primitive(Primitive::Void),
                 args,

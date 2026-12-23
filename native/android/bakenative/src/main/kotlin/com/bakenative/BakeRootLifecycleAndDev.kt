@@ -120,9 +120,21 @@ internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     }
 }
 
+/** The root left the window. It keeps its page and its timers, and asks for no frames. */
+internal fun BakeNativeRootView.restOffWindow() {
+    host.holdFrames()
+    Choreographer.getInstance().removeFrameCallback(motionFrameCallback)
+    devState.motionCallbackPosted = false
+}
+
+internal fun BakeNativeRootView.returnToWindow() {
+    host.releaseFrames()
+    scheduleMotionFrameIfNeeded()
+}
+
 internal fun BakeNativeRootView.scheduleMotionFrameIfNeeded() {
     val h = nativeHandle
-    if (h == 0L || devState.motionCallbackPosted) return
+    if (h == 0L || host.framesHeld || devState.motionCallbackPosted) return
     if (jniHasActiveMotion(h)) {
         devState.motionCallbackPosted = true
         Choreographer.getInstance().postFrameCallback(motionFrameCallback)
@@ -530,6 +542,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     if (h != 0L) {
         appRoots.stop(this)
         nativeHandle = 0L
+        documentPeer?.destroyed()
+        documentPeer = null
         jniDestroy(h)
     }
     viewportRequests.awaitingLayout = false

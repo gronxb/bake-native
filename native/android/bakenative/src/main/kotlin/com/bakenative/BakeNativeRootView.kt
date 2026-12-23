@@ -96,6 +96,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal val density: Float = context.resources.displayMetrics.density
     internal var nativeHandle: Long = 0L
+    internal var documentPeer: BakeDocumentPeer? = null
 
     fun interface MountLoader {
         fun load(root: BakeNativeRootView, widthDp: Float, heightDp: Float)
@@ -283,6 +284,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (!skipNativeInitForTest) {
             nativeHandle = nativeCreate(host)
             if (nativeHandle != 0L) {
+                documentPeer = BakeDocumentPeer.of(this, nativeHandle, host.prefetchStore.endOfThreads())
                 syncEnvironmentFromContext()
                 nativeSetExternalChrome(nativeHandle, !fitsContent, !fitsContent)
             }
@@ -460,6 +462,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         onAttachedToWindowImpl()
+        returnToWindow()
     }
 
     override fun onDetachedFromWindow() {
@@ -467,7 +470,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         restoreWindowChrome()
         unregisterLifecycleAndImeObservers()
         super.onDetachedFromWindow()
-        destroy()
+        restOffWindow()
     }
 
     private external fun nativeCreate(viewHost: BakeViewHost): Long

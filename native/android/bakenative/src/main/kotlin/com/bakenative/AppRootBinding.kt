@@ -16,6 +16,9 @@ internal class AppRootBinding<T : Any>(private val publish: (T, Boolean) -> Unit
         if (running.remove(root) != null) refresh()
     }
 
+    /** The map has dropped them by itself. */
+    fun rootsWereCollected() = refresh()
+
     private fun refresh() {
         for ((root, app) in running) publish(root, app && running.size == 1)
     }

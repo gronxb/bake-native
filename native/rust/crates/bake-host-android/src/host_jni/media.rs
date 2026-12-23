@@ -53,7 +53,7 @@ pub(crate) unsafe fn sync(inst: &AndroidDirectInstance, env: &mut JNIEnv, n: &No
             let payload = env.auto_local(payload);
             if env
                 .call_method_unchecked(
-                    inst.host_ref.as_obj(),
+                    &inst.host(&env),
                     METHODS.get().unwrap().set_custom_payload,
                     ReturnType::Primitive(Primitive::Void),
                     &[
@@ -106,7 +106,7 @@ pub(crate) unsafe fn sync(inst: &AndroidDirectInstance, env: &mut JNIEnv, n: &No
         let url = env.auto_local(url);
         if env
             .call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.set_background_image,
                 ReturnType::Primitive(Primitive::Void),
                 &[
@@ -147,7 +147,7 @@ pub(crate) unsafe fn sync(inst: &AndroidDirectInstance, env: &mut JNIEnv, n: &No
         let buffer = env.auto_local(buffer);
         if env
             .call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.present_canvas,
                 ReturnType::Primitive(Primitive::Void),
                 &[

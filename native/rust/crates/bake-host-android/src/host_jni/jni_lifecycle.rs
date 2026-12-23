@@ -76,6 +76,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLoadB
         None
     };
     let expected = expected_hbc_identity(hbc_bytes.as_deref());
+    let _host = inst.services.host.enter();
     match load_baked_with_params(
         &mut inst.doc,
         &baked_bytes,
@@ -99,6 +100,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     if handle == 0 {
         return std::ptr::null_mut();
     }
+    // Also for the calls after the font scope.
+    let _host = (*(handle as usize as *const AndroidDirectInstance)).services.host.enter();
     let stats = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
         let _fonts = inst.services.enter();
@@ -151,7 +154,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         };
         let wake_box = Box::new(AndroidWakeTarget {
             vm: wake_vm,
-            host_ref: inst.host_ref.clone(),
+            host: inst.services.host.weak(),
         });
         let wake_ctx = (&*wake_box as *const AndroidWakeTarget) as *mut c_void;
         inst.worker_wake_target = Some(wake_box);
@@ -233,7 +236,27 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDestr
     if handle == 0 {
         return;
     }
+    free_instance(handle as usize as *mut AndroidDirectInstance);
+}
+
+/// The end of a document whose root view was collected. The view host is gone with it, so nothing
+/// may call out. Runs on the main thread, where the document and its runtime live.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeDocumentPeer_nativeFree<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
     let raw = handle as usize as *mut AndroidDirectInstance;
+    (*raw).abandon_host();
+    free_instance(raw);
+}
+
+pub(super) unsafe fn free_instance(raw: *mut AndroidDirectInstance) {
+    let _host = (*raw).services.host.enter();
     // Drop Hermes runtime BEFORE Box::from_raw so all worker threads are joined before
     // AndroidDirectInstance or worker_wake_target is reclaimed.
     #[cfg(feature = "hermes")]

@@ -1,7 +1,7 @@
 //! Android's synchronous measurement and service boundary. Each root owns its
 //! receiver. JNI entries scope the optional font callbacks to that receiver
 //! because Doc's standalone font hooks have no context on a generic host.
-use super::AndroidHostServices;
+use super::{AndroidHostServices, receiver::{HostReceiver, ReceiverScope}};
 use crate::host_jni::{
     METHODS,
     encode::{normalize_max_width, unpack_measured_size},
@@ -11,7 +11,7 @@ use bake_host::{HttpReq, ModuleCall, Size, TextMeasureReq};
 use jni::{
     JNIEnv, JavaVM,
     errors::Result,
-    objects::{GlobalRef, JFloatArray, JObject, JValue},
+    objects::{JFloatArray, JObject, JValue},
     signature::{Primitive, ReturnType},
 };
 use std::cell::{OnceCell, RefCell};
@@ -23,14 +23,15 @@ pub(crate) struct AndroidServices {
     pub(crate) failure: Rc<OnceCell<jni::errors::Error>>,
     pub(crate) released: Rc<RefCell<Vec<usize>>>,
     pub(crate) vm: Rc<JavaVM>,
-    pub(crate) host: GlobalRef,
+    pub(crate) host: Rc<HostReceiver>,
 }
 
 thread_local! {
     static CURRENT: RefCell<Option<AndroidServices>> = const { RefCell::new(None) };
 }
 
-pub(crate) struct FontScope(Option<AndroidServices>);
+/// What one native entry needs: the receiver of the font callbacks, and the host itself.
+pub(crate) struct FontScope(Option<AndroidServices>, #[allow(dead_code)] ReceiverScope);
 impl Drop for FontScope {
     fn drop(&mut self) {
         CURRENT.replace(self.0.take());
@@ -39,7 +40,8 @@ impl Drop for FontScope {
 
 impl AndroidServices {
     pub(crate) fn enter(&self) -> FontScope {
-        FontScope(CURRENT.replace(Some(self.clone())))
+        let host = self.host.enter();
+        FontScope(CURRENT.replace(Some(self.clone())), host)
     }
 
     fn call<T: Default>(&self, f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T>) -> T {
@@ -48,7 +50,10 @@ impl AndroidServices {
             || self.vm.get_env(),
             JNIEnv::exception_check,
             |env| {
-                let result = env.with_local_frame(10, |e| f(e, self.host.as_obj()));
+                let result = env.with_local_frame(10, |e| {
+                    let host = self.host.object(e)?;
+                    f(e, &host)
+                });
                 if let Err(err) = &result {
                     if !env.exception_check()? {
                         let _ = env.throw_new("java/lang/IllegalStateException", err.to_string());

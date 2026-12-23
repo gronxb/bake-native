@@ -2,6 +2,7 @@
 use super::methods::METHODS;
 use crate::batch::{
     AndroidHostBridge, AndroidViewId, JniAndroidSink,
+    receiver::HostReceiver,
     services::{self, AndroidServices},
 };
 use bake_core::doc::{CommitStats, Doc};
@@ -9,10 +10,10 @@ use bake_host::NativeHostConfig;
 #[cfg(feature = "hermes")]
 use bake_jsi::{BakeRuntime, JsiValue};
 #[cfg(feature = "hermes")]
-use jni::JavaVM;
+use jni::{JavaVM, objects::WeakRef};
 use jni::{
     JNIEnv,
-    objects::{GlobalRef, JObject, JValue},
+    objects::{JObject, JValue},
     signature::ReturnType,
 };
 use std::{cell::RefCell, collections::HashMap, ffi::c_void, rc::Rc, time::Instant};
@@ -34,7 +35,7 @@ pub(super) fn document(sink: JniAndroidSink<AndroidServices>) -> Box<AndroidDoc>
 #[cfg(feature = "hermes")]
 pub(super) struct AndroidWakeTarget {
     pub(super) vm: JavaVM,
-    pub(super) host_ref: GlobalRef,
+    pub(super) host: WeakRef,
 }
 
 pub(crate) struct AndroidDirectInstance {
@@ -47,7 +48,6 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) doc: Box<AndroidDoc>,
     pub(super) text_press: std::cell::Cell<Option<u64>>,
     pub(crate) services: AndroidServices,
-    pub(crate) host_ref: GlobalRef,
     pub(super) start_time: Instant,
     pub(super) last_commit: CommitStats,
     pub(super) pre_eval_scripts: Vec<(String, String)>,
@@ -67,21 +67,20 @@ pub(crate) struct AndroidDirectInstance {
 
 pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys::jlong {
     let Ok(vm) = env.get_java_vm() else { return 0 };
-    let Ok(host_ref) = env.new_global_ref(view_host) else {
+    let Ok(host) = HostReceiver::new(env, view_host) else {
         return 0;
     };
     let services = AndroidServices {
         failure: Default::default(),
         released: Default::default(),
         vm: Rc::new(vm),
-        host: host_ref.clone(),
+        host: host.clone(),
     };
-    let Ok(sink) = JniAndroidSink::new(env, view_host, services.clone()) else {
+    let Ok(sink) = JniAndroidSink::new(env, host, services.clone()) else {
         return 0;
     };
     let inst = Box::new(AndroidDirectInstance {
         services,
-        host_ref,
         #[cfg(feature = "hermes")]
         runtime: None,
         #[cfg(feature = "hermes")]
@@ -115,7 +114,22 @@ impl AndroidDirectInstance {
     pub(crate) fn env(&self) -> Option<JNIEnv<'_>> {
         self.doc.host.sink.failure().is_none().then_some(())?;
         let env = self.services.vm.get_env().ok()?;
-        (!env.exception_check().ok()?).then_some(env)
+        if env.exception_check().ok()? {
+            return None;
+        }
+        // Host calls below must not get a null receiver.
+        self.services.host.object(&env).ok()?;
+        Some(env)
+    }
+
+    /// The receiver of a host call. Only for an environment from [`Self::env`].
+    pub(crate) fn host<'e>(&self, env: &JNIEnv<'e>) -> JObject<'e> {
+        self.services.host.object(env).unwrap_or_default()
+    }
+
+    /// The view host is gone: no call goes out any more, and the document can be dropped.
+    pub(super) fn abandon_host(&self) {
+        let _ = self.services.failure.set(jni::errors::Error::NullPtr("BakeViewHost was freed"));
     }
 
     /// The Kotlin registry owns views. A lookup returns one JNI local reference.
@@ -135,9 +149,10 @@ impl AndroidDirectInstance {
             return Ok(JObject::null());
         }
         let id = AndroidHost::view_from_raw(raw);
+        let host = self.services.host.object(env)?;
         unsafe {
             env.call_method_unchecked(
-                self.host_ref.as_obj(),
+                &host,
                 METHODS.get().unwrap().resolve_view,
                 ReturnType::Object,
                 &[JValue::Long(id.0 as i64).as_jni()],
@@ -147,6 +162,7 @@ impl AndroidDirectInstance {
     }
 
     pub(super) unsafe fn reset_document(&mut self, env: &mut JNIEnv) -> jni::errors::Result<()> {
+        let _host = self.services.host.enter();
         #[cfg(feature = "hermes")]
         {
             self.runtime = None;
@@ -158,7 +174,7 @@ impl AndroidDirectInstance {
             released: Default::default(),
             ..self.services.clone()
         };
-        let sink = JniAndroidSink::new(env, self.host_ref.as_obj(), services.clone())?;
+        let sink = JniAndroidSink::new(env, self.services.host.clone(), services.clone())?;
         let mut fresh = document(sink);
         fresh.set_font_scale(self.doc.font_scale);
         // Doc::drop detaches and flushes before the first new ID can be allocated.

@@ -200,7 +200,7 @@ unsafe fn sync_backdrop_blur(
     if view.is_null() { return; }
     let v = env.auto_local(view);
     let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.set_backdrop_blur,
         ReturnType::Primitive(Primitive::Void),
         &[
@@ -232,7 +232,7 @@ unsafe fn clear_cached_effects(
         }
         let v = env.auto_local(view_obj);
         let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.clear_effects_bitmap,
             ReturnType::Primitive(Primitive::Void),
             &[JValue::Object(&v).as_jni()],
@@ -289,7 +289,7 @@ unsafe fn sync_box_effects(
     }
     let v = env.auto_local(view_obj);
     let call_res = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.apply_effects_bitmap,
         ReturnType::Primitive(Primitive::Void),
         &[
@@ -352,7 +352,7 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
         };
         let underline_offset_arg = f32::from_bits(next.text.underline);
         let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.apply_text_extras,
             ReturnType::Primitive(Primitive::Void),
             &[
@@ -374,7 +374,7 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
             None => (JNI_FALSE, 0),
         };
         let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.apply_placeholder_color,
             ReturnType::Primitive(Primitive::Void),
             &[
@@ -406,7 +406,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
             }
             let v = env.auto_local(view_obj);
             let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.apply_list_prepend,
                 ReturnType::Primitive(Primitive::Void),
                 &[
@@ -433,7 +433,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
             }
             let v = env.auto_local(view_obj);
             let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.apply_list_scroll_to_index,
                 ReturnType::Primitive(Primitive::Void),
                 &[

@@ -381,7 +381,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
             signature::{Primitive, ReturnType},
         };
         let _ = env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             super::METHODS.get().unwrap().on_motion_end,
             ReturnType::Primitive(Primitive::Void),
             &[

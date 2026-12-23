@@ -361,6 +361,52 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
     }
+    check_collected_host(&mut env, &host);
+}
+
+/// The document must not keep its host alive, and must end without a call to it.
+fn check_collected_host(env: &mut JNIEnv, like: &JObject) {
+    let mut collected = |hold: bool| {
+        let (handle, weak, held) = env
+            .with_local_frame(16, |env| -> jni::errors::Result<_> {
+                let class = env.get_object_class(like)?;
+                let host = env.new_object(class, "()V", &[])?;
+                let handle = create_instance(env, &host);
+                assert_ne!(handle, 0);
+                let inst = unsafe { &mut *(handle as usize as *mut AndroidDirectInstance) };
+                let _scope = inst.services.enter();
+                let doc = &mut inst.doc;
+                unsafe {
+                    let child = doc.create_baked_node(Tag::View);
+                    doc.insert_node(doc.root, child, null_mut());
+                    doc.commit(320., 480.);
+                }
+                assert!(inst.doc.host.sink.failure().is_none());
+                let held = if hold { Some(env.new_global_ref(&host)?) } else { None };
+                Ok((handle, env.new_weak_ref(&host)?.unwrap(), held))
+            })
+            .unwrap();
+        for _ in 0..20 {
+            env.call_static_method("java/lang/System", "gc", "()V", &[]).unwrap();
+            if weak.is_garbage_collected(env).unwrap() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let gone = weak.is_garbage_collected(env).unwrap();
+        unsafe {
+            super::Java_com_bakenative_BakeDocumentPeer_nativeFree(
+                env.unsafe_clone(),
+                JObject::null().into(),
+                handle,
+            )
+        };
+        assert!(!env.exception_check().unwrap());
+        drop(held);
+        gone
+    };
+    assert!(!collected(true), "the check must see a host that something holds");
+    assert!(collected(false), "the document keeps its host alive");
 }
 
 #[cfg(feature = "hermes")]

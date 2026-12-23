@@ -3,6 +3,7 @@ package com.bakenative
 import android.view.Choreographer
 import java.io.File
 import java.io.InputStreamReader
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -240,18 +241,26 @@ internal fun BakeViewHost.loadChunkImpl(chunkId: String): ByteArray? {
     return null
 }
 
+/** Waits in the main looper, so it must not hold the host: a running interval would keep a root for ever. */
+private class HostTimer(
+    host: BakeViewHost, private val id: Int, private val delayMs: Long, private val repeat: Boolean,
+) : Runnable {
+    private val host = WeakReference(host)
+
+    override fun run() {
+        val host = host.get() ?: return
+        if (repeat) {
+            host.mainHandler.postDelayed(this, delayMs.coerceAtLeast(1L))
+        } else {
+            host.timerRunnables.remove(id)
+        }
+        host.onFireTimer(id)
+    }
+}
+
 internal fun BakeViewHost.scheduleTimeoutImpl(id: Int, delayMs: Double, repeat: Boolean) {
     val delayLong = delayMs.toLong().coerceAtLeast(0L)
-    val r = object : Runnable {
-        override fun run() {
-            if (repeat) {
-                mainHandler.postDelayed(this, delayLong.coerceAtLeast(1L))
-            } else {
-                timerRunnables.remove(id)
-            }
-            onFireTimer(id)
-        }
-    }
+    val r = HostTimer(this, id, delayLong, repeat)
     timerRunnables[id] = r
     if (delayLong == 0L) mainHandler.post(r) else mainHandler.postDelayed(r, delayLong)
 }
@@ -262,7 +271,18 @@ internal fun BakeViewHost.requestRafImpl(id: Int) {
         onFireRaf(id, frameTimeNanos.toDouble() / 1_000_000.0)
     }
     rafCallbacks[id] = cb
-    Choreographer.getInstance().postFrameCallback(cb)
+    if (!framesHeld) Choreographer.getInstance().postFrameCallback(cb)
+}
+
+internal fun BakeViewHost.holdFrames() {
+    framesHeld = true
+    for (cb in rafCallbacks.values) Choreographer.getInstance().removeFrameCallback(cb)
+}
+
+internal fun BakeViewHost.releaseFrames() {
+    if (!framesHeld) return
+    framesHeld = false
+    for (cb in rafCallbacks.values) Choreographer.getInstance().postFrameCallback(cb)
 }
 
 internal fun BakeViewHost.cancelAllTimersImpl() {

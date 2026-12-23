@@ -69,6 +69,17 @@ internal class BakePrefetchStore(
     private val cleanupExec: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "BakePrefetch-cleanup").apply { isDaemon = true }
     }
+
+    /** Ends the threads of a store that was collected. It does not hold the store. */
+    fun endOfThreads(): () -> Unit {
+        val net = netPool
+        val cleanup = cleanupExec
+        return {
+            net.shutdownNow()
+            cleanup.shutdownNow()
+        }
+    }
+
     private val lock = Any()
     private val unclaimed = ArrayList<Entry>()
     private val claimedEntries = HashMap<Int, Entry>()

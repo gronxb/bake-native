@@ -47,7 +47,10 @@ class BakeViewHost(
     )
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal val timerRunnables = HashMap<Int, Runnable>()
-    internal val rafCallbacks = HashMap<Int, Choreographer.FrameCallback>()
+    internal val rafCallbacks = LinkedHashMap<Int, Choreographer.FrameCallback>()
+
+    /** The root is off its window: animation frames are kept, not asked for. */
+    internal var framesHeld = false
     internal val netPool = Executors.newCachedThreadPool()
     internal val webSockets = BakeWebSockets(mainHandler, onDispatchHostEvent)
     internal val nextHttpStreamId = AtomicInteger(1)

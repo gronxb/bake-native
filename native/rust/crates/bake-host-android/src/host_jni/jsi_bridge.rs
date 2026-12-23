@@ -47,7 +47,7 @@ unsafe extern "C" fn jsi_schedule_timeout(ctx: *mut c_void, id: u32, delay_ms: f
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
     let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.schedule_timeout,
         ReturnType::Primitive(Primitive::Void),
         &[
@@ -63,7 +63,7 @@ unsafe extern "C" fn jsi_cancel_timeout(ctx: *mut c_void, id: u32) {
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
     let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.cancel_timeout,
         ReturnType::Primitive(Primitive::Void),
         &[JValue::Int(id as jint).as_jni()],
@@ -75,7 +75,7 @@ unsafe extern "C" fn jsi_request_raf(ctx: *mut c_void, id: u32) {
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
     let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.request_raf,
         ReturnType::Primitive(Primitive::Void),
         &[JValue::Int(id as jint).as_jni()],
@@ -87,7 +87,7 @@ unsafe extern "C" fn jsi_cancel_raf(ctx: *mut c_void, id: u32) {
     let Some(mut env) = inst.env() else { return };
     let m = METHODS.get().unwrap();
     let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
+        &inst.host(&env),
         m.cancel_raf,
         ReturnType::Primitive(Primitive::Void),
         &[JValue::Int(id as jint).as_jni()],
@@ -115,7 +115,7 @@ pub(super) unsafe extern "C" fn jsi_console_log(
     let _ = env.with_local_frame(4, |env| -> Result<()> {
         let jstr = env.new_string(s)?;
         env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.log_js,
             ReturnType::Primitive(Primitive::Void),
             &[JValue::Int(level).as_jni(), JValue::Object(&jstr).as_jni()],
@@ -136,7 +136,7 @@ unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char
     let _ = env.with_local_frame(4, |env| -> Result<()> {
         let jstr = env.new_string(s)?;
         env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.set_screen_group,
             ReturnType::Primitive(Primitive::Void),
             &[JValue::Object(&jstr).as_jni()],
@@ -159,9 +159,11 @@ unsafe extern "C" fn jsi_wake_main(wake_ctx: *mut c_void) {
         return;
     }
     let Some(m) = METHODS.get() else { return };
+    // The root may be gone while its worker still ends.
+    let Ok(Some(host)) = target.host.upgrade_local(&env) else { return };
     if env
         .call_method_unchecked(
-            target.host_ref.as_obj(),
+            &host,
             m.wake_main,
             ReturnType::Primitive(Primitive::Void),
             &[],
@@ -207,7 +209,7 @@ unsafe extern "C" fn jsi_load_chunk(
         let jstr = env.new_string(s)?;
         let obj = env
             .call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.load_chunk,
                 ReturnType::Object,
                 &[JValue::Object(&jstr).as_jni()],
@@ -320,7 +322,7 @@ unsafe extern "C" fn jsi_invoke_module(
             let args_val = JsiValue::from_raw(args);
             let ja = jsi_value_to_jobject(env, &args_val, 0)?;
             env.call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.invoke_module_jsi,
                 ReturnType::Object,
                 &[
@@ -382,7 +384,7 @@ unsafe extern "C" fn jsi_invoke_view_command(
             let args_val = JsiValue::from_raw(args);
             let ja = jsi_value_to_jobject(env, &args_val, 0)?;
             env.call_method_unchecked(
-                inst.host_ref.as_obj(),
+                &inst.host(&env),
                 m.invoke_view_command_jsi,
                 ReturnType::Object,
                 &[
@@ -421,7 +423,7 @@ unsafe extern "C" fn jsi_fetch_start(
         };
         let jb = env.new_string(body_s)?;
         env.call_method_unchecked(
-            inst.host_ref.as_obj(),
+            &inst.host(&env),
             m.fetch_start_jsi,
             ReturnType::Primitive(Primitive::Void),
             &[
@@ -442,7 +444,7 @@ unsafe extern "C" fn jsi_root_window_origin(ctx: *mut c_void, out_x: *mut f32, o
     let m = METHODS.get().unwrap();
     let _ = env.with_local_frame(8, |env| -> Result<()> {
         let obj = env
-            .call_method_unchecked(inst.host_ref.as_obj(), m.root_window_origin, ReturnType::Array, &[])?
+            .call_method_unchecked(&inst.host(&env), m.root_window_origin, ReturnType::Array, &[])?
             .l()?;
         if obj.is_null() {
             return Ok(());
