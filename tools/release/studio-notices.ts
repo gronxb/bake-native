@@ -19,7 +19,8 @@ import {
 } from '../../packages/cli/src/notices.ts';
 import { crateComponents, sourceMissing } from './crates.ts';
 import { componentProblems, repo } from './licenses.ts';
-import { bakeNativeComponent, rustStd } from './third-party.ts';
+import { rustStd } from './rust-std.ts';
+import { bakeNativeComponent } from './third-party.ts';
 
 const PUBLIC = join(repo, 'docs/public');
 const WASM = 'bake-core.wasm';
@@ -45,7 +46,7 @@ export function wasmComponents(): NoticeComponent[] {
         triples: ['wasm32-unknown-unknown'],
       },
     ]),
-    rustStd([WASM]),
+    ...rustStd([{ where: WASM, triples: ['wasm32-unknown-unknown'] }]),
   ];
   const problems = componentProblems(components, sourceMissing);
   if (problems.length)
