@@ -152,7 +152,7 @@ const WITHOUT_TEXT = {
 };
 
 describe.each(TARGETS)('a bundled .svg file: %s', (target) => {
-  function check(content: string, use: 'import' | 'source' | 'css') {
+  function check(content: string, use: 'import' | 'source' | 'css', url = './chart.svg') {
     const root = mkdtempSync(join(tmpdir(), 'bake-svg-text-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(join(root, 'src'));
@@ -161,7 +161,7 @@ describe.each(TARGETS)('a bundled .svg file: %s', (target) => {
     const { plugin, errors } = imageAssets(root, target) as any;
     if (use === 'import') plugin.load(file);
     else if (use === 'source') plugin.transform('\n<Image source="./chart.svg" />', join(root, 'src/App.tsx'));
-    else plugin.transform('\n.a { background-image: url(./chart.svg) }', join(root, 'src/app.css'));
+    else plugin.transform(`\n.a { background-image: url(${url}) }`, join(root, 'src/app.css'));
     return errors;
   }
 
@@ -181,6 +181,18 @@ describe.each(TARGETS)('a bundled .svg file: %s', (target) => {
 
   test.each(['import', 'source', 'css'] as const)('that only mentions text builds: %s', (use) => {
     for (const [name, content] of Object.entries(WITHOUT_TEXT)) assert.deepEqual(check(content, use), [], name);
+  });
+
+  // In CSS a path without ./ is relative to the stylesheet too, and Vite puts the file into the bundle of every target.
+  test('named without ./ in a stylesheet fails the build', () => {
+    for (const url of ['chart.svg', '"chart.svg"', 'chart.svg#icon', '../src/chart.svg'])
+      assert.deepEqual(
+        check(WITH_TEXT.text, 'css', url).map((e: any) => e.id),
+        ['image-svg-text'],
+        url,
+      );
+    for (const url of ['https://a.test/chart.svg', '//a.test/chart.svg', '/chart.svg', 'missing.svg', '#chart.svg'])
+      assert.deepEqual(check(WITH_TEXT.text, 'css', url), [], url);
   });
 
   test('a literal data: URI with text fails the build', () => {

@@ -181,9 +181,14 @@ export function imageAssets(root: string, target: string) {
     }
   }
 
-  /** Web: Vite emits the files a stylesheet names, so only their SVG text is checked here. */
+  /**
+   * SVG text in the files a stylesheet names and Vite bundles: all of them on the web, those without ./ on native
+   * (`rewrite` takes the others). A path that starts with an alias or `/` is not followed.
+   */
   function svgTextInCss(css: string, id: string) {
-    for (const m of css.matchAll(/url\(\s*(["']?)(\.{1,2}\/[^"')\s]+?\.svg)(?:[?#][^"')\s]*)?\1\s*\)/gi)) {
+    const files = /url\(\s*(["']?)((?![/#]|[a-z][\w+.-]*:)[^"')\s]+?\.svg)(?:[?#][^"')\s]*)?\1\s*\)/gi;
+    for (const m of css.matchAll(files)) {
+      if (native && m[2].startsWith('.')) continue;
       const abs = resolve(real(dirname(id)), m[2]);
       if (existsSync(abs)) svgText(m[2], readFileSync(abs), where(id, css, m.index));
     }
@@ -379,10 +384,8 @@ export function imageAssets(root: string, target: string) {
       if (id.startsWith('\0') || /node_modules|[\\/]\.bake[\\/]vite[\\/]/.test(file)) return null;
       const css = /\.css$/.test(file);
       if (css || /\.[cm]?[jt]sx?$|\.tsrx$/.test(file)) svgDataText(code, file);
-      if (css && !native) {
-        svgTextInCss(code, file);
-        return null;
-      }
+      if (css) svgTextInCss(code, file);
+      if (css && !native) return null;
       if (!css && !/\.(tsrx|jsx|tsx)$/.test(file)) return null;
       if (!/url\(|<(?:img|Image|bake-image|video|bake-view-video)\b/.test(code)) return null;
       const next = rewrite(code, file, css);

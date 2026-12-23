@@ -163,23 +163,23 @@ Any other tag is an error too (`element-unknown`).
 
 Text inside an SVG stops the build on every target, the web included. The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).
 
-The build cannot read an SVG made at run time or loaded from the network. It also does not look for `data:` SVGs in the code of installed packages (`node_modules`). Labels in such an SVG look right in the browser and are missing on native:
+The build cannot check SVGs made at run time or loaded from the network. It also skips `data:` SVGs in the code of installed packages (`node_modules`). Such labels look right in the browser only:
 
 <SupportTable
-  columns={["SVG with text","Web","Native"]}
+  columns={["SVG with text","Web","iOS, Android, macOS, Windows"]}
   rows={[
-    ["Image source: a `data:` URI the build did not read, or a network file","The browser draws the text","The text is missing, the rest is drawn"],
-    ["Elements made by plain JavaScript","The browser draws the text","An error, in release builds too"],
+    ["Image source","The browser draws the text","The text is missing, the rest is drawn"],
+    ["Elements your code creates at run time","The browser draws the text","An error, in release builds too"],
   ]}
 />
 
-In development, each such source gives one console warning, except elements on native, which are an error. Nothing warns about:
+In development, an `Image` with such an SVG gives one console warning per source. On the web, elements created at run time do too. A release build never warns.
 
-- Any production build.
-- An SVG that CSS loads at run time, such as a `background-image`, on any target.
-- On the web, an SVG from a server that does not allow your page to read it (CORS). The browser still draws it.
+To read a network SVG, development downloads it a second time, after the image has loaded. It does the same when the address does not show the type, as in `https://example.com/avatar`. These cases give no warning:
 
-To read an SVG from the network, development downloads it a second time, after the image has loaded. A release build does not.
+- **CSS backgrounds, on every platform.** Development does not check them. The build checks `data:` URIs and relative paths in a stylesheet, but not paths that start with `/` or an alias.
+- **A source that changes before the image has loaded.** Development skips the replaced SVG. On iOS, Android, macOS and Windows it also skips a new network SVG.
+- **A server that blocks scripts from reading the file (CORS), on the web.** The browser still draws the image.
 
 ## Attributes
 
