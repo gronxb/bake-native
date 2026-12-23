@@ -807,3 +807,34 @@ test('a native Pressable is a box of type "button" and writes the disabled attri
     plain.root.dispose();
   }
 });
+
+// `disabled={false}` leaves no attribute: `:disabled` asks only whether there is one.
+const FIELD_STATES: [name: 'Switch' | 'TextInput', props: object, disabled: string | undefined][] = [
+  ['Switch', {}, undefined],
+  ['Switch', { disabled: false }, undefined],
+  ['Switch', { disabled: true }, 'true'],
+  ['Switch', { disabled: false }, undefined],
+  ['TextInput', {}, undefined],
+  ['TextInput', { editable: true }, undefined],
+  ['TextInput', { editable: false }, 'true'],
+  ['TextInput', { editable: true }, undefined],
+];
+
+test('a native Switch or TextInput has the disabled attribute only while it is disabled', () => {
+  for (const [name, View] of Object.entries({ Switch, TextInput })) {
+    const session = createSignalSession(createMockHost());
+    const { root, batches } = nativeRoot();
+    const Field = (props) => h(View, props);
+    try {
+      for (const [, props, disabled] of FIELD_STATES.filter(([n]) => n === name)) {
+        const from = batches.length;
+        root.render(Field, props);
+        for (const batch of batches.slice(from)) session.applyBatch(batch, root, (id) => ({ id }));
+        const { id } = batches[0].commands.find((c) => c.op === 'create');
+        assert.equal(session.getHandle(id).attrs?.get('disabled'), disabled, name + JSON.stringify(props));
+      }
+    } finally {
+      root.dispose();
+    }
+  }
+});
