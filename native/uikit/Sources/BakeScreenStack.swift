@@ -117,6 +117,14 @@ final class BakePageController: UIViewController {
     if isMovingFromParent { updateBar(nil, animated: animated) }
   }
 
+  /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+      root?.handleEnvironmentColorAppearanceChange()
+    }
+  }
+
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
     view.setNeedsLayout()
