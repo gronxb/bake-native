@@ -52,6 +52,18 @@ The same `onPress` handler should restore **Hello, friend** on each.
 | Back button | Handle [close requests](/docs/guides/styling-and-controls#back-and-close-requests) while a panel is open. |
 | Third-party SDK | Look for a [registry module](/docs/modules/registry) or [connect your SDK](/docs/guides/native-modules#native-dependencies). |
 
+### Style order [#style-order]
+
+The later declaration wins, as in CSS. In React Native, a side such as `paddingHorizontal` wins over `padding` wherever it stands.
+Put the shorthand first, then the sides that differ from it.
+
+```tsx
+<View style={{ paddingHorizontal: 8, padding: 4 }} /> // [!code --]
+<View style={{ padding: 4, paddingHorizontal: 8 }} /> // [!code ++]
+```
+
+The first line gives a padding of 4 on every side. The same order holds for `margin`, borders, `gap`, `flex` and the entries of a style array.
+
 ### Lists [#lists]
 
 Use [List](/docs/guides/lists) for fixed-height rows on native and web. Pass the array as `data` and read `item` and `index` from the callback argument.
