@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 /**
  * A host that does not know the size of its card loads with 0 x 0. The bundle then waits for the
@@ -58,15 +59,20 @@ class FirstLoadSizeTest {
         container.layout(0, 0, width, container.measuredHeight)
     }
 
+    /** A view outside a window holds what it posts, so only a window shows a start that was posted. */
+    private fun showInWindow() =
+        Robolectric.buildActivity(Activity::class.java).setup().get().setContentView(container)
+
     private fun calls(name: String) = NativeCalls.log.filter { it.startsWith(name) }
 
     /** The native calls in order, without those that only follow the size. */
     private fun order() = NativeCalls.log
-        .filterNot { it.startsWith("commit") || it.startsWith("resize") }
+        .filterNot { call -> listOf("commit", "resize", "safeArea", "__bake").any { call.startsWith(it) } }
         .map { if (it.startsWith("eval") || it.startsWith("css")) it else it.substringBefore(' ') }
 
     @After
     fun tearDown() {
+        if (!::root.isInitialized) return
         root.nativeHandle = 0L
         root.destroy()
         NativeCalls.reset()
@@ -158,6 +164,7 @@ class FirstLoadSizeTest {
         assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
     }
 
+    /** A host can lay a card out before it is in a window, and `hydrate()` starts the app at once. */
     @Test
     fun hydrateBeforeTheFirstLayoutIsKept() {
         newRoot()
@@ -165,8 +172,19 @@ class FirstLoadSizeTest {
         root.hydrate()
         assertEquals(emptyList<String>(), calls("start"))
         layout(420, 260)
-        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
+    }
+
+    @Test
+    fun anAppWithABakedFrameStartsByItselfAfterTheFirstLayout() {
+        showInWindow()
+        newRoot()
+        root.holdHydration = false
+        load(baked = ByteArray(1))
+        root.sendEvent("event")
+        assertEquals(emptyList<String>(), order())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        assertEquals(listOf("load", "start", "event"), order())
     }
 
     @Test
@@ -218,13 +236,13 @@ class FirstLoadSizeTest {
     /** Over a held first screen a script is queued for the start, and its event waits for it. */
     @Test
     fun callsBeforeTheFirstLayoutKeepAHeldScreenHeld() {
+        showInWindow()
         newRoot()
         load(baked = ByteArray(1))
         root.loadStylesheet("sheet")
         root.evalScript("one")
         root.sendEvent("event")
-        layout(420, 260)
-        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
         assertEquals(listOf("load", "css sheet", "eval one"), order())
 
         root.hydrate()
