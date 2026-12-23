@@ -95,6 +95,8 @@ internal object BakeTypefaceCache {
         cache.clear()
         customHasBoldFace = false
         customHasItalicFace = false
+        // An app may have deleted an old update. One missing file would fail the whole family below.
+        for (files in registeredFiles.values) files.removeAll { !it.isFile }
         val primaryName = defaultFamily
         val primaryFiles = primaryName?.let { registeredFiles[it] }
         if (primaryFiles.isNullOrEmpty()) {

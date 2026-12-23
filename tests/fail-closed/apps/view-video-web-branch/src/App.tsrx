@@ -1,6 +1,6 @@
-// expect: (none)
-// A <video> rendered only in a web branch (dead on native, tree-shaken) builds clean, and so
-// does a native-only branch with what native refuses on the web side (controls).
+// expect: element-video
+// Shared source has no HTML tags, also in a branch that native never runs (#235).
+// `view-video-web-file` has the <video> in a .web.tsrx file.
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 import { Text } from '@bake-native/octane';
 export function App() @{
