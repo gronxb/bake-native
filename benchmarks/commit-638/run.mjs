@@ -1,4 +1,4 @@
-// The #638 bench on a device: old.hbc, new.hbc and old.hbc again in one build of the native host.
+// The #638 bench on a device: old.hbc, new.hbc, pair.hbc and old.hbc again in one build of the native host.
 //   node benchmarks/commit-638/run.mjs prepare ios|android DEVICE [ABI]   builds the host, once
 //   node benchmarks/commit-638/run.mjs run ios|android DEVICE             40 rounds; one process for each value
 // DEVICE is a simulator id or an adb serial. Results: benchmarks/commit-638/results-<platform>.{txt,json}
@@ -11,9 +11,13 @@ import { join, resolve } from 'node:path';
 const ROUNDS = 40;
 const LIMIT = 3;
 const HASHES = {
-  old: 'OLD_HASH',
-  new: 'NEW_HASH',
+  old: '2bd1ebc55d6aca9029b6ea57b480c10f84b605432f521d370eb08d27e05192dd',
+  new: 'e22c19b7a115f4079e7e0a71db2f97e8b33f6e6faa32f11260284c4c259294e5',
+  pair: '7b8c8c35365aa9061fd1ae6d3376f75c18adda0cd9986bab8327e14e8b568296',
 };
+const names = ['old', 'new', 'pair', 'again'];
+const fileOf = (name) => (name === 'again' ? 'old' : name);
+const ROWS = ['commit', 'text', 'press-commit', 'press', 'scroll', 'input'];
 const VERDICT = ['commit', 'text', 'press-commit'];
 const [action, platform, device, abi = 'arm64-v8a'] = process.argv.slice(2);
 if (!['prepare', 'run'].includes(action) || !['ios', 'android'].includes(platform) || !device)
@@ -108,7 +112,7 @@ async function run() {
     appendFileSync(file + '.txt', line + '\n');
   };
   writeFileSync(file + '.txt', '', { flag: 'wx' });
-  for (const side of ['old', 'new']) {
+  for (const side of Object.keys(HASHES)) {
     const hash = createHash('sha256')
       .update(readFileSync(join(here, side + '.hbc')))
       .digest('hex');
@@ -119,40 +123,44 @@ async function run() {
     }
     say(side + ' ' + hash);
   }
-  const names = ['old', 'new', 'again'];
   const rounds = [];
   for (let r = 0; r < ROUNDS; r++) {
     const round = {};
     // Each side takes each place equally often.
-    for (let k = 0; k < 3; k++) {
-      const name = names[(k + r) % 3];
-      round[name] = { ...(await measure(name === 'new' ? 'new' : 'old')), load: load() };
+    for (let k = 0; k < names.length; k++) {
+      const name = names[(k + r) % names.length];
+      round[name] = { ...(await measure(fileOf(name))), load: load() };
       const { commit } = round[name];
-      say(`${r + 1} ${name} commit ${commit.median.toFixed(2)} [${commit.low.toFixed(2)} to ${commit.high.toFixed(2)}] µs, load ${round[name].load}`);
+      say(
+        `${r + 1} ${name} commit ${commit.median.toFixed(2)} [${commit.low.toFixed(2)} to ${commit.high.toFixed(2)}] µs, load ${round[name].load}`,
+      );
     }
     for (const name of names)
-      for (const row of VERDICT.concat('press', 'scroll', 'input'))
+      for (const row of ROWS)
         if (round[name][row].heard !== round.old[row].heard) throw new Error('other work in ' + name + ' ' + row);
     rounds.push(round);
     writeFileSync(file + '.json', JSON.stringify(rounds));
   }
   say('µs for one operation, median of the paired differences and its 95 % range');
-  for (const row of VERDICT.concat('press', 'scroll', 'input')) {
+  for (const row of ROWS) {
     const value = (round, name) => round[name][row].median;
     const old = (round) => (value(round, 'old') + value(round, 'again')) / 2;
-    const change = range(rounds.map((round) => (value(round, 'new') / old(round) - 1) * 100));
+    const all = (name) => middle(rounds.map((round) => value(round, name))).toFixed(3);
     const control = range(rounds.map((round) => (value(round, 'again') / value(round, 'old') - 1) * 100));
-    const cost = range(rounds.map((round) => value(round, 'new') - old(round)));
-    let verdict = 'no limit';
-    if (VERDICT.includes(row)) {
-      if (Math.max(-control.low, control.high) > LIMIT) verdict = 'cannot answer: the control is too wide';
-      else if (change.high <= LIMIT) verdict = 'within the limit';
-      else verdict = change.low > LIMIT ? 'over the limit' : 'cannot answer: the range holds the limit';
+    say(`${row}: old ${middle(rounds.map(old)).toFixed(3)} µs | old/old % ${text(control, 2)}`);
+    for (const name of ['new', 'pair']) {
+      const change = range(rounds.map((round) => (value(round, name) / old(round) - 1) * 100));
+      const cost = range(rounds.map((round) => value(round, name) - old(round)));
+      let verdict = 'no limit';
+      if (VERDICT.includes(row)) {
+        if (Math.max(-control.low, control.high) > LIMIT) verdict = 'cannot answer: the control is too wide';
+        else if (change.high <= LIMIT) verdict = 'within the limit';
+        else verdict = change.low > LIMIT ? 'over the limit' : 'cannot answer: the range holds the limit';
+      }
+      say(
+        `  ${name} ${all(name)} µs | ${name}/old % ${text(change, 2)} | ${name} - old µs ${text(cost, 3)} | ${verdict}`,
+      );
     }
-    say(
-      `${row}: old ${middle(rounds.map(old)).toFixed(3)}, new ${middle(rounds.map((round) => value(round, 'new'))).toFixed(3)}` +
-        ` | new/old % ${text(change, 2)} | old/old % ${text(control, 2)} | new - old µs ${text(cost, 3)} | ${verdict}`,
-    );
   }
 }
 if (action === 'prepare') prepare();

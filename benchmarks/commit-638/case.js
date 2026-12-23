@@ -30,7 +30,7 @@ run([
   show(BOX),
   on(BOX, 'press'),
   on(BOX, 'scroll'),
-  { op: 'create', id: LABEL, type: 'Text', props: {} },
+  { op: 'create', id: LABEL, type: 'Text', props: { style: { alignSelf: 'flex-start' } } },
   { op: 'create', id: LETTERS, type: '#text', props: { value: 'short' } },
   { op: 'insert', id: LETTERS, parent: LABEL },
   show(LABEL),
@@ -41,16 +41,16 @@ run([
   show(SENDER),
   on(SENDER, 'press'),
 ]);
-const [box, field, sender] = [BOX, FIELD, SENDER].map((id) => session.getHandle(id)._key);
+const [box, field, sender] = [BOX, FIELD, SENDER].map((id) => bn.key(session.getHandle(id)));
 
 // Operations in one sample, and the operation.
 const rows = {
-  commit: [200, (i) => run(paint[i & 1])],
+  commit: [100, (i) => run(paint[i & 1])],
   text: [100, (i) => run(words[i & 1])],
-  'press-commit': [200, () => send(sender, 'press', 0, '')],
-  press: [2000, () => send(box, 'press', 0, '')],
-  scroll: [2000, () => send(box, 'scroll', 5, '')],
-  input: [2000, () => send(field, 'input', 0, 'typed')],
+  'press-commit': [100, () => send(sender, 'press', 0, '')],
+  press: [200, () => send(box, 'press', 0, '')],
+  scroll: [200, () => send(box, 'scroll', 5, '')],
+  input: [200, () => send(field, 'input', 0, 'typed')],
 };
 const WARM = 5;
 const SAMPLES = 25;
@@ -78,6 +78,9 @@ function turn() {
 /** A side that lost its work is fast. So the shown state must be the one that was set last. */
 function finish() {
   const wide = (id) => bn.rect(session.getHandle(id)).width;
+  for (const [name, { heard: events }] of Object.entries(result))
+    if (events !== (name === 'commit' || name === 'text' ? 0 : rows[name][0]))
+      throw new Error('BENCH638 ' + name + ' heard ' + events);
   const long = wide(LABEL);
   run(words[0]);
   if (!(long > wide(LABEL) && wide(LABEL) > 0)) throw new Error('BENCH638 the label did not change');
