@@ -92,7 +92,8 @@ export default function App() {
     return () => trigger?.focus();
   }, [active]);
   return (
-    <View className="page">
+    // RED PROOF for #603, never merge: the page moves down by 9 px once a note is saved.
+    <View className="page" style={note ? { marginTop: 9 } : undefined}>
       <Text accessibilityRole="heading" aria-level={1} className="title">
         Modal dialog
       </Text>
