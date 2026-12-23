@@ -333,6 +333,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             }
         }
     }
+    loadAtLaidOutSize(w, h)
     viewportRequests.layingOut = false
     viewportRequests.heldWhileLayingOut = false
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {

@@ -25,6 +25,7 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    var contentHeight = 0f
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -33,6 +34,7 @@ internal object NativeCalls {
     fun reset() {
         log.clear()
         sizeInJs = 0f to 0f
+        contentHeight = 0f
         js = null
         inNextCommit = null
         depth = 0
@@ -60,6 +62,9 @@ class ShadowNativeRoot : ShadowViewGroup() {
         NativeCalls.enter("load")
         return 0
     }
+
+    @Implementation
+    fun nativeContentHeight(handle: Long): Float = NativeCalls.contentHeight
 
     @Implementation
     fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {

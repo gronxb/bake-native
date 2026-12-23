@@ -1,13 +1,19 @@
 package com.bakenative
 
+import android.app.Activity
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ScrollView
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -63,7 +69,6 @@ class FirstLoadSizeTest {
     fun aBakedFrameWithoutASizeLoadsOnceAtTheSizeOfTheFirstLayout() {
         newRoot()
         load(baked = ByteArray(1))
-        layout(420, 0)
         assertEquals(emptyList<String>(), NativeCalls.take())
 
         layout(420, 260)
@@ -96,16 +101,84 @@ class FirstLoadSizeTest {
         layout(420, 0, View.MeasureSpec.UNSPECIFIED)
         assertEquals(0, root.height)
         assertEquals(1, calls("load").size)
-        assertEquals(listOf("210.0"), calls("commit").map { it.split(" ")[1] }.distinct())
+        assertEquals(listOf("commit 210.0 x 1.0"), calls("commit").distinct())
+    }
+
+    /** Android drops a layout request made inside a layout, which is where the content arrives. */
+    @Test
+    fun aCardSizedByItsContentGetsItsHeightInAWindow() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(ScrollView(activity.get()).apply { addView(container) })
+        newRoot(fitsContent = true)
+        NativeCalls.contentHeight = 70f
+        load(baked = ByteArray(1))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, calls("load").size)
+        assertEquals(140, root.height)
+    }
+
+    /** The first render gets the real width and 1 dp; the real height follows as one resize. */
+    @Test
+    fun aHeightOfZeroStillStarts() {
+        newRoot()
+        load(baked = null)
+        layout(420, 0)
+        assertEquals(listOf("start 210.0 x 1.0"), calls("start"))
+
+        layout(420, 260)
+        assertEquals(1, calls("start").size)
+        assertEquals(210f to 130f, root.viewportDpForTest)
     }
 
     @Test
-    fun aRootDestroyedBeforeItsFirstLayoutLoadsNothing() {
+    fun aHiddenRootStartsWhenItGetsItsSize() {
+        newRoot()
+        root.visibility = View.GONE
+        load(baked = null)
+        layout(420, 260)
+        assertEquals(emptyList<String>(), calls("start"))
+
+        root.visibility = View.VISIBLE
+        layout(420, 260)
+        assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
+    }
+
+    @Test
+    fun aRootThatIsAlreadyLaidOutLoadsAtOnce() {
+        newRoot()
+        layout(420, 260)
+        load(baked = null)
+        assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
+    }
+
+    @Test
+    fun hydrateBeforeTheFirstLayoutIsKept() {
+        newRoot()
+        load(baked = ByteArray(1))
+        root.hydrate()
+        assertEquals(emptyList<String>(), calls("start"))
+        layout(420, 260)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
+    }
+
+    @Test
+    fun aRootDestroyedBeforeItsFirstLayoutFreesTheBundle() {
         newRoot()
         load(baked = ByteArray(1))
         root.destroy()
+        assertNull(root.pendingFirstLoad)
+        assertNull(root.pendingHbc)
         layout(420, 260)
         assertEquals(emptyList<String>(), calls("load"))
+        assertEquals(emptyList<String>(), calls("start"))
+    }
+
+    @Test
+    fun theFirstRenderHasAHeight() {
+        assertEquals(130f, firstLoadHeightDp(fitsContent = false, viewportHeightDp = 130f))
+        assertEquals(1f, firstLoadHeightDp(fitsContent = false, viewportHeightDp = 0f))
+        assertEquals(1f, firstLoadHeightDp(fitsContent = true, viewportHeightDp = 800f))
     }
 
     /** Guard: a host that knows the size can load before the layout. */

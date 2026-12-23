@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewTreeObserver
 import java.io.File
 
 private fun BakeNativeRootView.screenGroupPrefs() =
@@ -168,8 +169,12 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     if (h == 0L) return
     devState.pendingPreHermesEvents.clear()
 
-    viewportWDp = initialWidthDp
-    viewportHDp = initialHeightDp
+    val sizeKnown = initialWidthDp > 0f
+    if (sizeKnown) {
+        viewportWDp = initialWidthDp
+        viewportHDp = initialHeightDp
+    }
+    pendingFirstLoad = null
     pendingHbc = hbcBytes
     connectDevServerFromIntentIfNeeded()
 
@@ -182,15 +187,76 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     val cssBeforeBaked = devState.devClient != null
     if (cssBeforeBaked) loadAutoCssIfAvailable(h)
 
+    val first = PendingFirstLoad(bakedBytes, hbcBytes, cssBeforeBaked)
+    if (sizeKnown) {
+        showFirstScreen(h, first)
+    } else {
+        pendingFirstLoad = first
+        // A root that is already laid out gets no further layout to wait for.
+        if (width > 0) loadAtLaidOutSize(width, height)
+    }
+}
+
+/**
+ * A bundle whose host did not give a size. Its files are read, and its first screen waits for the
+ * width of the first layout ([loadAtLaidOutSize]).
+ */
+internal class PendingFirstLoad(val baked: ByteArray?, val hbc: ByteArray, val cssLoaded: Boolean) {
+    /** [BakeNativeRootView.hydrate] was called before there was a screen to adopt. */
+    var startRequested = false
+}
+
+/**
+ * Height of the first render in dp. A root sized by its content has no height of its own yet, and a
+ * height of 0 may stay 0 until there is content, so both start with 1 dp.
+ */
+internal fun firstLoadHeightDp(fitsContent: Boolean, viewportHeightDp: Float): Float =
+    if (fitsContent) 1f else viewportHeightDp.coerceAtLeast(1f)
+
+/** Shows the waiting bundle at the root's own size, [w] x [h] px. Only a width is needed. */
+internal fun BakeNativeRootView.loadAtLaidOutSize(w: Int, h: Int) {
+    val first = pendingFirstLoad ?: return
+    val handle = nativeHandle
+    if (handle == 0L || w <= 0) return
+    if (h <= 0) {
+        // The viewport only follows sizes that have a height.
+        viewportWDp = w / density
+        viewportHDp = 0f
+    }
+    if (viewportWDp <= 0f) return
+    viewportHDp = firstLoadHeightDp(fitsContent, viewportHDp)
+    pendingFirstLoad = null
+    val contentHeightDp = measuredContentHeightDp
+    showFirstScreen(handle, first)
+    if (fitsContent && measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
+}
+
+/**
+ * Android drops a layout request made inside a layout, so a card would keep the height it had
+ * without content. The request is made again before the frame is drawn, and that frame is skipped.
+ */
+private fun BakeNativeRootView.layoutAgainBeforeDraw() {
+    if (!isAttachedToWindow) return
+    viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            viewTreeObserver.removeOnPreDrawListener(this)
+            requestLayout()
+            return false
+        }
+    })
+}
+
+private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad) {
+    val bakedBytes = first.baked
     val bakedRc = if (bakedBytes != null) {
-        jniLoadBaked(h, bakedBytes, hbcBytes)
+        jniLoadBaked(h, bakedBytes, first.hbc)
     } else {
         -1
     }
 
     if (bakedRc == 0) {
         val tCommit0 = SystemClock.elapsedRealtimeNanos()
-        val stats = jniCommit(h, initialWidthDp, initialHeightDp, density)
+        val stats = jniCommit(h, viewportWDp, viewportHDp, density)
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
@@ -203,7 +269,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
             BakeNativeRootView.TAG,
             "firstCommit=$now views=${host.viewsCreated} visited=$visited hostCalls=${updated.lastHostCalls} layoutMs=${updated.lastLayoutMs}",
         )
-        if (!holdHydration) {
+        if (!holdHydration || first.startRequested) {
             Choreographer.getInstance().postFrameCallback {
                 post { startHermesIfNeeded() }
             }
@@ -212,7 +278,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
         }
     } else {
         // Auto-load app.css when no baked snapshot is loaded
-        if (!cssBeforeBaked) loadAutoCssIfAvailable(h)
+        if (!first.cssLoaded) loadAutoCssIfAvailable(h)
         if (bakedBytes != null) {
             Log.w("BakeNative", "first_screen failed ($bakedRc); mounting bundle sent with the hydration")
         }
@@ -323,6 +389,10 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
 
 internal fun BakeNativeRootView.startHermesIfNeeded() {
     if (hermesStarted || hermesStarting) return
+    pendingFirstLoad?.let {
+        it.startRequested = true
+        return
+    }
     val h = nativeHandle
     val hbc = pendingHbc
     if (h == 0L || hbc == null) return

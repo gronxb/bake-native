@@ -123,6 +123,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var hermesStarted = false
     internal var hermesStarting = false
     internal var pendingHbc: ByteArray? = null
+    internal var pendingFirstLoad: PendingFirstLoad? = null
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
@@ -379,11 +380,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         applyEffectiveNativeInsets(topDp, rightDp, bottomDp, leftDp)
     }
 
+    /**
+     * Loads a bundle at a size the host knows. With 0 x 0 the first screen waits for this root's
+     * first layout and gets the width laid out there, so no other size is ever rendered.
+     */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleDirectoryImpl(directory, initialWidthDp, initialHeightDp, screen, params) }
 
+    /** Like [loadBundle], from the APK's assets. */
     fun loadBundleFromAssets(
         assetPrefix: String, initialWidthDp: Float, initialHeightDp: Float,
         screen: String? = null, params: Map<String, String>? = null,

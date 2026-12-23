@@ -436,6 +436,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
+    pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
     devState.devShown = null
@@ -515,6 +516,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
+    pendingFirstLoad = null
+    pendingHbc = null
     mountedInsets = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
