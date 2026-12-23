@@ -54,6 +54,7 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - Keep implementation files under `src/`, build-only compiler sources under `compiler/`, and tests beside their modules or under `test/`. Reserve package roots for manifests, configuration, documentation, and release metadata. Use names that describe the module's role and avoid legacy `rn-*` filenames.
 - Declare **directories** in `package.json#files` (`src`, `dist`, `fonts`, `templates`, etc.). Adding a runtime module should never require editing `files`. Exclude colocated tests with a glob. List individual files only for required root metadata or configuration.
+- **Never write `major` in a changeset unless the user explicitly asks for it.** BakeNative stays on 0.x, and `major` would release 1.0.0. Use `patch` or `minor`; a breaking change is `minor` and starts with `**Breaking change.**`. `tools/check-changeset.ts` and `tools/check-versions.ts` refuse `major` and 1.x.
 - Check the actual `pnpm pack` tarball for missing runtime files, declarations, and assets, and for accidental inclusion of tests or build-only sources.
 - No workflow, also not on a probe branch, uploads a build that contains third-party code unless it is listed in `tools/workflow-uploads.ts`.
 
