@@ -137,6 +137,14 @@ class MovedRootInsetsTest {
         root.dispatchApplyWindowInsets(bars)
     }
 
+    /** As [compose], with the insets that Compose 1.11 really gives: without what lies between its view and the window's edge. */
+    private fun composeByPlace(top: Int) {
+        stage.childTop = top
+        slot.layout(0, top, slot.width, top + slot.height)
+        val below = root.rootView.height - (top + slot.height)
+        root.dispatchApplyWindowInsets(bars.inset(0, top.coerceAtLeast(0), 0, below.coerceAtLeast(0)))
+    }
+
     /** BottomSheetBehavior: no layout, no insets. */
     private fun offset(top: Int) {
         stage.childTop = top
@@ -192,6 +200,23 @@ class MovedRootInsetsTest {
         assertEquals("back", nothing, atRest())
         // Half under the bar it keeps what it has, as a plain view in a list does.
         move(140 downTo -100 step 20, ::compose)
+        assertEquals("half under the bar", nothing, atRest())
+        assertEquals(400f to 200f, root.viewportDpForTest)
+    }
+
+    /** The first insets of Compose come after the layout of the root, and no other layout follows while the list scrolls. */
+    @Test
+    fun aCardInAComposeListThatGivesInsetsByPlaceHearsNothingAtEightPixelsAFrame() {
+        for (start in listOf(160, 48)) {
+            if (start == 160) show(top = start, height = 400, pageDp = 200f)
+            composeByPlace(start)
+            assertEquals("at rest at $start", nothing, atRest())
+            move(start - 8 downTo -440 step 8, ::composeByPlace)
+            assertEquals("above the window, from $start", nothing, atRest())
+            move(-432..start step 8, ::composeByPlace)
+            assertEquals("back at $start", nothing, atRest())
+        }
+        move(40 downTo -96 step 8, ::composeByPlace)
         assertEquals("half under the bar", nothing, atRest())
         assertEquals(400f to 200f, root.viewportDpForTest)
     }
