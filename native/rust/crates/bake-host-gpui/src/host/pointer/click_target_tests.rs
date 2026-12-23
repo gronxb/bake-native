@@ -6,6 +6,7 @@ use bake_core::press::Press;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
 
+use crate::element::release_primary;
 use crate::host::BakeDesktopHost;
 
 type Point = (f32, f32);
@@ -205,14 +206,18 @@ fn a_press_that_got_no_click_does_not_change_a_later_one() {
 
 #[test]
 fn one_press_makes_one_click() {
+    // `handle_click` without a press is a whole click at its point. So the window asks for a press
+    // first, and this goes through what the window calls for each release.
     let mut host = row();
-    assert_eq!(press(&mut host, &[LEFT]), ["press@left"]);
-    assert_eq!(host.doc.input.press, Press::Idle, "the click used the press up");
-    // A release without a press of its own. With the old press it would click the row.
-    host.handle_pointer_up(RIGHT.0, RIGHT.1);
-    assert_eq!(host.doc.input.press, Press::Idle);
-    host.handle_click(RIGHT.0, RIGHT.1);
-    assert_eq!(events(&host), ["press@left", "press@right"], "a whole click at its own point");
+    let origin = std::cell::RefCell::new(Some(LEFT));
+    down(&mut host, LEFT);
+    release_primary(&mut host, &origin, LEFT.0, LEFT.1, false);
+    assert_eq!(events(&host), ["press@left"]);
+    for again in [LEFT, RIGHT] {
+        release_primary(&mut host, &origin, again.0, again.1, false);
+        assert_eq!(events(&host), ["press@left"], "a second release at {again:?}");
+        assert_eq!(host.doc.input.press, Press::Idle);
+    }
 }
 
 #[test]

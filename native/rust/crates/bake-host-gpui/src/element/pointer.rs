@@ -66,6 +66,21 @@ pub(super) fn route_mouse_move(m: MouseMove) -> MouseMoveRoute {
     }
 }
 
+/// The primary button went up at `(x, y)`: pointerup, and a click if its press began on the page.
+/// `drag_origin` holds that press until here, so one press makes one click.
+pub(crate) fn release_primary(
+    host: &mut BakeDesktopHost,
+    drag_origin: &RefCell<Option<(f32, f32)>>,
+    x: f32,
+    y: f32,
+    clamp_non_negative_y: bool,
+) -> bool {
+    let pressed = drag_origin.borrow_mut().take().is_some();
+    let changed = host.handle_mouse_release(x, y);
+    let clicked = pressed && (!clamp_non_negative_y || y >= 0.0) && host.handle_click(x, y);
+    changed || clicked
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn register_pointer_handlers(
     host: &Rc<RefCell<BakeDesktopHost>>,
@@ -223,13 +238,9 @@ pub(super) fn register_pointer_handlers(
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
-            let start = drag_up.borrow_mut().take();
             let (changed, pending_select) = {
                 let mut h = host_up.borrow_mut();
-                let mut changed = h.handle_mouse_release(x, y);
-                if start.is_some() && (!clamp_non_negative_y || y >= 0.0) && h.handle_click(x, y) {
-                    changed = true;
-                }
+                let changed = release_primary(&mut h, &drag_up, x, y, clamp_non_negative_y);
                 (changed, h.take_pending_select_menu())
             };
             if changed {
