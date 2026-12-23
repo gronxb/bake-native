@@ -322,9 +322,10 @@ export interface BakeConfig {
   permissions?: BakePermissionsConfig;
   /**
    * The languages the app ships, as BCP 47 tags (`['en', 'ko']`); the first is the default.
-   * `bake build` bakes a first screen per locale (`frame.<tag>.baked`), each host opens the
-   * one matching the user's preferred languages, and the bundle reads it with `locale()` from
-   * `@bake-native/core`. Without it the app has one locale, `en`. Right-to-left locales are
+   * `bake build` bakes first screens in the first tag only. The bundle reads the current tag with
+   * `locale()` from `@bake-native/core`: on the web it follows the user's languages; on iOS,
+   * Android, macOS and Windows it is always the first tag (issue #693).
+   * Without it the app has one locale, `en`. Right-to-left locales are
    * supported on every target (web, iOS, macOS, Android, and Windows). An explicit list selects FormatJS data for
    * statically referenced Intl APIs. On Android, iOS, macOS and Windows the build fetches
    * and caches the SDK for used Hermes extensions. Web loads polyfills for missing APIs
