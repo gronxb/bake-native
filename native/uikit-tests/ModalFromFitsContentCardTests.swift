@@ -31,7 +31,7 @@ final class ModalFromFitsContentCardTests: XCTestCase {
     root.ignoresSafeArea = true
     root.fitsContent = fitsContent
     // As in the guide: the host gives the container the height that the root reports.
-    root.onContentHeight = { [root] height in
+    root.onContentHeight = { [weak root = self.root] height in
       card.frame.size.height = height
       root?.frame = card.bounds
     }
