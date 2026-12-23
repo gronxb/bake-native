@@ -236,10 +236,11 @@ for (const [where, a, b, at] of [
 // A declaration the author wrote is checked before anything takes it out of the stylesheet.
 const OVERRIDDEN = `.a {\n  border: 1px dashed red;\n  border: 1px solid red;\n}\n`;
 for (const [what, vite] of [
-  ['a minifier', { build: { cssMinify: true } }],
-  ['Lightning CSS', { css: { transformer: 'lightningcss' } }],
+  ['a minifier removes', { build: { cssMinify: true } }],
+  ['no tool removes', {}],
+  ['Lightning CSS removes', { css: { transformer: 'lightningcss' } }],
   [
-    'a plugin that runs last',
+    'a plugin that runs last removes',
     {
       plugins: [
         {
@@ -250,7 +251,7 @@ for (const [what, vite] of [
     },
   ],
 ] as const)
-  test(`a rule that ${what} removes is reported`, async () => {
+  test(`an overridden rule that ${what} is reported`, async () => {
     const root = project(
       'react',
       { 'src/a.css': `@import './b.css';\n`, 'src/b.css': OVERRIDDEN },
