@@ -91,6 +91,30 @@ impl OverlayStack {
         self.entries.iter().rev().find(|e| e.trap).map(|e| e.node)
     }
 
+    /// The layer that `node` is in: the nearest open one.
+    pub(crate) unsafe fn layer_of(&self, mut node: *mut Node) -> Option<*mut Node> {
+        while !node.is_null() {
+            if self.is_open(node) {
+                return Some(node);
+            }
+            node = (*node).parent;
+        }
+        None
+    }
+
+    /// The controls that may have the focus while a layer traps it, in the order of the tab key:
+    /// those of the trapping layer, then those of each layer above it. `None` without such a layer.
+    pub(crate) unsafe fn focus_order(&self) -> Option<Vec<*mut Node>> {
+        let trap = self.entries.iter().rposition(|e| e.trap)?;
+        let mut order = Vec::new();
+        for entry in &self.entries[trap..] {
+            // A layer can be a descendant of another one. Each control counts for its own layer.
+            let controls = crate::events::collect_focus_order(entry.node);
+            order.extend(controls.into_iter().filter(|&n| self.layer_of(n) == Some(entry.node)));
+        }
+        Some(order)
+    }
+
     pub fn top_modal(&self) -> Option<*mut Node> {
         self.top_blocker().map(|e| e.node)
     }

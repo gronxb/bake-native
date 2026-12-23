@@ -167,7 +167,7 @@ impl DocCore {
     pub(super) unsafe fn resolve_overlay_focus(&mut self) -> bool {
         let Some(opener) = self.overlays.pending_focus.take() else { return false };
         let root = self.overlays.focus_scope().unwrap_or(self.root);
-        let live = crate::events::collect_focus_order(root);
+        let live = self.overlays.focus_order().unwrap_or_else(|| crate::events::collect_focus_order(root));
         let last = self.overlays.entries.iter().find(|e| e.node == root).map(|e| e.last_focus);
         let target = [Some(opener), last, live.first().copied()].into_iter().flatten()
             .find(|n| live.contains(n)).unwrap_or_default();
@@ -180,23 +180,29 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// The person works in a layer that stays open when `closing` goes, such as an overlay above
-    /// a modal. The opener of `closing` must not take the focus away from there.
-    unsafe fn focus_is_in_another_layer(&self, closing: *const Node) -> bool {
+    /// Whether the focus moves when `closing` goes. It does when it is inside, also when a layer
+    /// that closed before in this change gave it to a control in here. It does too when nothing
+    /// else has it and `closing` trapped it. Another layer that stays open keeps it.
+    unsafe fn focus_leaves_with(&self, closing: *mut Node) -> bool {
+        if let Some(next) = self.overlays.pending_focus.filter(|n| !n.is_null()) {
+            return contains_node(closing, next);
+        }
         let focused = self.input.focused;
-        !focused.is_null()
-            && !contains_node(closing, focused)
-            && self.overlays.entries.iter().any(|e| contains_node(e.node, focused))
+        contains_node(closing, focused)
+            || self.overlays.focus_scope() == Some(closing) && self.overlays.layer_of(focused).is_none()
     }
 
-    pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
-        if node.is_null() {
-            return;
-        }
-        let was_in_window = self.overlays.in_window(node);
+    /// Take `node` out of the top layer and give its focus back.
+    pub(super) unsafe fn close_layer(&mut self, node: *mut Node) {
         let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
-        let restore = self.overlays.focus_scope() == Some(node) && !self.focus_is_in_another_layer(node);
+        let restore = self.focus_leaves_with(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
+            // A layer that was opened from in here has no opener any more. Take that of this one.
+            for entry in &mut self.overlays.entries {
+                if contains_node(node, entry.prev_focus) {
+                    entry.prev_focus = prev_focus;
+                }
+            }
             self.dirty_ranks();
             if explicit {
                 if restore { self.overlays.pending_focus = Some(prev_focus); }
@@ -206,6 +212,14 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.place_layers();
         self.layout_state.invalidate();
+    }
+
+    pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
+        if node.is_null() {
+            return;
+        }
+        let was_in_window = self.overlays.in_window(node);
+        self.close_layer(node);
         if !(*node).removed {
             (*node).element_state = (*node)
                 .element_state
