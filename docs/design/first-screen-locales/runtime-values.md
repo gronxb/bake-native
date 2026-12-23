@@ -17,13 +17,21 @@ We will refuse the read at bake time and name both ways out: a default in the co
 |---|---|
 | Time: `Date.now()`, `Date()`, `new Date()` without arguments, `performance.now()` | `Date.now()`, `new Date()` |
 | Randomness: `Math.random()`, `crypto.getRandomValues()`, `crypto.randomUUID()` | the call |
-| Locale: every `Intl` member, `toLocaleString` / `toLocaleDateString` / `toLocaleTimeString`, `localeCompare`, `toLocaleUpperCase` / `toLocaleLowerCase` | `Intl.NumberFormat`, the method |
+| Locale (compared, see below): every `Intl` member except `Locale` and `getCanonicalLocales`, `toLocaleString` / `toLocaleDateString` / `toLocaleTimeString`, `localeCompare`, `toLocaleUpperCase` / `toLocaleLowerCase` | `Intl.NumberFormat`, the method |
 | Host: `host.props`, a native member, `hasNative()`, `Reflect.ownKeys(native)`, `alert()` | `host.props.name`, `native.X.y` |
 | Window: `Dimensions.get()` (and `useWindowDimensions()`), `PixelRatio.get()` / `getPixelSizeForLayoutSize()` / `roundToNearestPixel()`; not `StyleSheet.hairlineWidth` | `Dimensions.get('window')`, `PixelRatio.get()` |
 
 Effects, events and timers do not run in the bake and may read anything.
-Strong mode (`compiler.strong`) also traps module initialization and props presence checks (`packages/core/first-screen-bake.test.ts:100`).
-It adds date parsing without a portable time zone, `new Date()` with local calendar fields and the local-time `Date` getters (`packages/core/bake-prelude.js:104-143`).
+Strong mode (`compiler.strong`) also traps props presence checks.
+
+Two groups are compared, not refused at the read (`packages/cli/src/first-screen-samples.ts`), the same in every renderer:
+
+- time and randomness read while a module loads;
+- the build machine's language (the locale row) and time zone, wherever they are read. The time zone is read by `new Date()` with local calendar fields, date parsing without a zone and the local-time `Date` getters, setters and `toString()` methods.
+
+The build evaluates the app again with other values, only when there was such a read. A different first screen is an error that names the read.
+
+A control evaluation with the same values comes first. Code that only tests a condition, such as one date or one year, can go unnoticed.
 
 A checked bake is `bake build --bake`, `bake package`, a native React build or Strong mode (`packages/core/cli/main.ts:93,214`, `packages/core/src/build.ts:2612-2630`).
 Its layout preview (`previewCommit`, `packages/core/src/build.ts:405-449`) sets `__bakeBaking` and runs `packages/core/bake-prelude.js`.

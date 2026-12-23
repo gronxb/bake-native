@@ -27,10 +27,10 @@ test('without a read nothing is evaluated again', () => {
   );
 });
 
-test('a value that is not on the screen costs the control and one evaluation', () => {
+test('a value that is not on the screen costs the control and one evaluation per other value', () => {
   const { result, samples } = run([CLOCK, RANDOM, CLOCK], () => 'a');
   assert.deepEqual(result, { screen: 'same' });
-  assert.deepEqual(samples, [{}, { value: true }]);
+  assert.deepEqual(samples, [{}, { value: 1 }, { value: 2 }]);
 });
 
 test('only the read that reached the screen is named', () => {

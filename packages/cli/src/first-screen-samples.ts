@@ -5,7 +5,7 @@
 // `open`. The screen is then evaluated again with other samples. The same bytes: the value is not on
 // the screen. Other bytes: one read at a time is changed, to name the ones that are.
 //
-// Limit: code that acts only on one exact value (a certain date) can look the same with every sample.
+// Limit: code that only tests a condition (a holiday, a certain year) can look the same with every sample.
 
 /** A read whose value can be changed. `kind`: `zone` follows the UTC offset, `value` any other sample. */
 export interface OpenRead {
@@ -17,7 +17,8 @@ export interface OpenRead {
 
 /** What an evaluation changes. No `only`: every read of that kind. `zone`: minutes east of UTC. */
 export interface Sample {
-  value?: boolean;
+  /** Which of the other values: 1 or 2. */
+  value?: number;
   zone?: number;
   only?: string;
 }
@@ -40,7 +41,7 @@ export function compareSamples(reads: OpenRead[], first: string, evaluate: (samp
   for (const kind of ['value', 'zone'] as const) {
     const mine = places.filter((r) => r.kind === kind);
     if (!mine.length) continue;
-    const samples: Sample[] = kind === 'value' ? [{ value: true }] : ZONES.map((zone) => ({ zone }));
+    const samples: Sample[] = kind === 'value' ? [{ value: 1 }, { value: 2 }] : ZONES.map((zone) => ({ zone }));
     const changing = samples.filter((sample) => evaluate(sample) !== first);
     if (!changing.length) continue;
     const alone = mine.filter((r) => changing.some((sample) => evaluate({ ...sample, only: readKey(r) }) !== first));

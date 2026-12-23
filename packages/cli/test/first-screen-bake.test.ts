@@ -140,7 +140,8 @@ test('each screen is baked from its own entry and held to the same reads', () =>
     'bake.config.ts':
       "export default { targets: ['mac'], screens: { home: { entry: './src/screens/Home.tsx', default: true }, about: { entry: './src/screens/About.tsx' } } };",
     'src/screens/Home.tsx': 'export default function Home() {\n  return <bake-text>Home</bake-text>;\n}\n',
-    'src/screens/About.tsx': 'export default function About() {\n  return <bake-text>{String(Date.now())}</bake-text>;\n}\n',
+    'src/screens/About.tsx':
+      'export default function About() {\n  return <bake-text>{String(Date.now())}</bake-text>;\n}\n',
   });
   assert.equal(r.ok, false, JSON.stringify(r.diagnostics));
   assert.deepEqual(r.reads, [['src/screens/About.tsx', 2, 'the first render reads Date.now()']]);

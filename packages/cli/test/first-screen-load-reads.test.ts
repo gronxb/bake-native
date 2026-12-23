@@ -146,6 +146,20 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
     assert.deepEqual([even, odd], [false, false]);
   }, 60_000);
 
+  // Conditions with the same answer at both ends: a weekend, a season, one of three test groups.
+  test.each([
+    ['new Date()', '[0, 6].includes(new Date().getUTCDay())'],
+    ['new Date()', '[5, 6, 7].includes(new Date().getUTCMonth())'],
+    ['Math.random()', 'Math.floor(Math.random() * 3) === 1'],
+  ])(
+    '%s at the top level is refused when the screen shows a condition of it: %s',
+    async (name, code) => {
+      const r = await build({ [file]: app(`const value = ${code};`, 'value') });
+      assert.deepEqual(r.reads, [[file, 1, `the first render reads ${name}`]], r.text);
+    },
+    60_000,
+  );
+
   test('local time of a fixed date in a render: refused when shown, not when hidden', async () => {
     const [hidden, shown] = await Promise.all([
       build({ [file]: app('', 'typeof new Date(0).getHours()') }),

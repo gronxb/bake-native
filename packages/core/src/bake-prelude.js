@@ -8,6 +8,8 @@
 // the bake with the list (a FirstScreenReads error whose message is `FirstScreenReads: <JSON>`),
 // which `bake build` turns into one error per place: the app's file, line and column, the line of
 // code, the value, the component path and the fix (first-screen-report.ts).
+// Reads of the time zone and the language, and any read while a module loads, are not refused at
+// once: the build evaluates the screen again with other samples and refuses those that change it.
 //
 // The fix: draw the first screen with a default and read the value after the first render
 // (a root component parameter default for the host's props, a state's initial value set from an
@@ -44,19 +46,25 @@
   const sample = globalThis.__bakeSample ?? {};
   let count = 0;
 
-  /** Records an open read. True when this evaluation gives it the other value. */
+  /** Records an open read. True when this evaluation gives it another value. */
   function openRead(what, kind) {
     const stack = String(new Error().stack ?? '');
     open.push({ what, stack, kind, ...(loading && { load: true }) });
-    const changed = kind === 'zone' ? sample.zone !== undefined : sample.value === true;
+    const changed = kind === 'zone' ? sample.zone !== undefined : sample.value !== undefined;
     return changed && (sample.only === undefined || sample.only === `${what}\n${stack}`);
   }
 
   // Every part of the two moments differs: year, month, day, weekday, hour, minute, half of the day.
-  const MOMENTS = [Date.UTC(2001, 1, 3, 4, 5, 6, 7), Date.UTC(2038, 10, 28, 17, 48, 59, 958)];
-  const pick = (what, values) => values[openRead(what, 'value') ? 1 : 0];
-  // Near 0 and near 1. Never the same twice: a loop that looks for an unused value must end.
-  const random = (what) => pick(what, [1e-4, 0.9998]) + (count = (count + 1) % 1e6) * 1e-10;
+  // A winter Saturday, an autumn Friday and a summer Wednesday.
+  const MOMENTS = [
+    Date.UTC(2001, 1, 3, 4, 5, 6, 7),
+    Date.UTC(2038, 10, 26, 17, 48, 59, 958),
+    Date.UTC(2031, 6, 16, 12, 30, 33, 500),
+  ];
+  /** The answer of this evaluation: the first one, or that of `sample.value` (1 or 2). */
+  const pick = (what, values) => values[openRead(what, 'value') ? Math.min(sample.value, values.length - 1) : 0];
+  // Near 0, near 1 and between. Never the same twice: a loop that looks for an unused value must end.
+  const random = (what) => pick(what, [1e-4, 0.9998, 0.5]) + (count = (count + 1) % 1e6) * 1e-10;
 
   // Counted like `random`, for the same reason.
   const uuid = (head) => head + (count = (count + 1) % 1e6).toString(16).padStart(12, '0');
@@ -138,7 +146,7 @@
       if (had) put(owner, key, { ...had, value }, () => Object.defineProperty(owner, key, had));
       else add(owner, key, value);
     };
-    // `other`: the two answers of a read while a module loads. In a render the read is refused.
+    // `other`: the answers of a read while a module loads. In a render the read is refused.
     const standIn = (what, value, other) =>
       function () {
         const answer = loading && other ? pick(what, other) : (recordRead(what), value);
