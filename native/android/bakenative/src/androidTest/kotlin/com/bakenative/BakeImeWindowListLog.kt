@@ -8,18 +8,18 @@ import android.view.WindowManager.LayoutParams
 import android.widget.EditText
 import org.junit.Test
 
+internal fun ImeTestScreen.list(state: String) {
+    SystemClock.sleep(1000)
+    val dump = shell("dumpsys window windows")
+    val entry = Regex(" Window\\{(\\S+) [^}]*\\}:")
+    val windows = entry.findAll(dump).associate { it.value to dump.substring(it.range.last + 1).substringBefore("Requested w=") }
+        .filter { (name, text) -> "com.bakenative.test" in name || BakeImeWindow.TITLE in name || "package=com.bakenative.test" in text }
+        .map { (name, text) -> "${name.trim()} ${Regex("ty=\\w+").find(text)?.value} ${Regex("sim=\\{[^}]*\\}").find(text)?.value}" }
+    Log.i("ImeDiag", "windows, $state, keyboard=${keyboardIsShown()}: ${windows.size} $windows")
+}
+
 /** Only a log: which windows of this app the system has in each state, with name and type. No statement is checked. */
 class BakeImeWindowListLog {
-    private fun ImeTestScreen.list(state: String) {
-        SystemClock.sleep(1000)
-        val dump = shell("dumpsys window windows")
-        val entry = Regex(" Window\\{(\\S+) [^}]*\\}:")
-        val windows = entry.findAll(dump).associate { it.value to dump.substring(it.range.last + 1).substringBefore("Requested w=") }
-            .filter { (name, text) -> "com.bakenative.test" in name || BakeImeWindow.TITLE in name || "package=com.bakenative.test" in text }
-            .map { (name, text) -> "${name.trim()} ${Regex("ty=\\w+").find(text)?.value} ${Regex("sim=\\{[^}]*\\}").find(text)?.value}" }
-        Log.i("ImeDiag", "windows, $state, keyboard=${keyboardIsShown()}: ${windows.size} $windows")
-    }
-
     @Test
     fun theWindowsInEachState() {
         for ((mode, name) in ImeTestScreen.MODES) {
