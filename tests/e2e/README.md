@@ -176,6 +176,22 @@ puts the old one back, also after a failure or a stop signal such as Ctrl+C. Whe
 closed or the process is killed, the test's speed can stay in use; the next run's start check
 repairs it.
 
+### What apksim cannot prove
+
+`apksim` runs Android apps without an emulator. Use it first for: the app starts, layout, fonts, page
+content, touches, and which field has the focus. For the rows below, use an emulator or a phone.
+Seen with `apksim` 0.1.0; compared with an API 34 emulator.
+
+| Not proven by `apksim` | What it does |
+| --- | --- |
+| Live switch to dark mode | The app stays light |
+| Exact colors of images | The starter logo is blue; on the emulator it is orange |
+| On-screen keyboard | It draws none. The field has the focus, but stays where the keyboard would cover it |
+| Typing through a keyboard | `input text` hands the text straight to the field; no keyboard app takes part |
+| Frame times and speed | It has no `gfxinfo`, and the app runs on the computer's processor |
+| System bars | Not drawn by default; `--system-bars` draws stand-ins |
+| Programs started on the device | `app_process` is not supported, and `adb shell` takes single commands only |
+
 ### Desktop hosts
 
 | Variable | Meaning |
