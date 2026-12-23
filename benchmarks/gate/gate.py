@@ -15,7 +15,8 @@ UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
 def parse(kind, text):
     """{row: ns}"""
     if kind == "scale":
-        return {m[1]: float(m[2]) for m in re.finditer(r"(\S+x \w+) ns/commit p50=(\d+)", text)}
+        found = re.finditer(r"(\S+x \w+) ns/commit (?:p50=([\d.]+)|refused)", text)
+        return {m[1]: float(m[2]) if m[2] else None for m in found}  # None: a commit of the batch did nothing
     if kind == "perf":
         found = re.finditer(r"(?m)^(.*?): median ([\d.]+)(ns|µs|ms)/op", text)
         return {re.sub(r"^test \S+ \.\.\. ", "", m[1]): float(m[2]) * UNIT[m[3]] for m in found}
@@ -78,9 +79,12 @@ def rows_of(pairs):
     rnd, found = random.Random(1), {}
     for row in pairs[0][0]:
         a, b = [p[0][row] for p in pairs], [p[1][row] for p in pairs]
+        if None in a + b:
+            found[row] = {"refused": [sum(v is None for v in side) for side in (a, b)]}
+            continue
         found[row] = {"base": st.median(a), "other": st.median(b)}
-        if min(a + b) == 0 or st.median(a) < 100:
-            continue  # a few steps of the clock: no percentage
+        if min(a + b) == 0:
+            continue  # the clock did not move: no percentage
         d = [(y / x - 1) * 100 for x, y in zip(a, b)]
         boot = sorted(st.median(rnd.choices(d, k=len(d))) for _ in range(10000))
         found[row] |= {"change": st.median(d), "low": boot[250], "high": boot[9749]}
@@ -88,7 +92,11 @@ def rows_of(pairs):
 
 
 def line(row, n, control=None):
-    text = f"{row}: {n['base']:.0f} -> {n['other']:.0f} ns"
+    if "refused" in n:
+        return f"{row}: refused, a commit did no work in {n['refused'][0]} and {n['refused'][1]} runs: cannot answer"
+    text = f"{row}: {n['base']:.1f} -> {n['other']:.1f} ns"
+    if row.endswith("Ms"):  # start-up: a percentage of a short start says little
+        text = f"{row}: {n['base'] / 1e6:.2f} -> {n['other'] / 1e6:.2f} ms, {(n['other'] - n['base']) / 1e6:+.2f} ms"
     if "change" not in n:
         return f"{text}, too short for the clock: cannot answer"
     width = n["high"] - n["low"]

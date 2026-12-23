@@ -31,14 +31,14 @@ machine, one after the other. A second run needs a new results folder; the scrip
 
 ## What each number means
 
-All numbers are nanoseconds, lower is better.
+All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 
 | Program | Row | One sample |
 | --- | --- | --- |
 | `scale` | `<scale>x first` | first commit of a scroll view with 24 rows of 1 to 4 texts |
-| | `<scale>x text` | commit after one text in a box of fixed size changed |
+| | `<scale>x text` | one text in a box of fixed size changes, and the commit |
 | | `<scale>x padding` | commit after the padding of one row changed, so layout runs |
-| | `<scale>x scroll` | commit after the scroll offset changed |
+| | `<scale>x scroll` | the scroll offset changes, and the commit moves a box that follows an anchor in the list |
 | `perf` | the five rows of `bake-core/src/doc/perf.rs` | median per operation, printed by the test itself |
 | `ios` | `all` | background change on 40 paragraphs of five texts, one commit |
 | | `one` | the same on one paragraph; 400 commits are timed together, the number is per commit |
@@ -46,7 +46,13 @@ All numbers are nanoseconds, lower is better.
 | `start` | `<renderer> firstCommitMs` | the host's own time of the first commit, one cold start |
 | | `<renderer> processHydratedMs` | age of the process when the app can be used, one cold start |
 
-`scale` takes the p50 of 1,000 commits, `ios` the median of 4,000 samples (`one`: 400).
+`scale` takes the p50 of 1,000 samples. A sample of `first` and `padding` is one commit; the change before it is not
+timed. One commit of `text` or `scroll` is too short for the clock (steps of about 42 ns), so a sample is 1,000 or 20
+changes with their commits, and the number is per commit. Each change has another value than the one before. The
+program counts the commits that wrote something to the host and refuses the row if one did not. A scroll without an
+anchored box gives the core nothing to do, so there is no time to compare for it.
+
+`ios` takes the median of 4,000 samples (`one`: 400).
 
 ## Reading the result
 
@@ -55,8 +61,7 @@ All numbers are nanoseconds, lower is better.
 - The change is the median of the change within each pair. In brackets: the 95 % range from a bootstrap over the
   pairs with a fixed seed. The limit is 3 % for the change.
 - If the range of the control is wider than 3 points, the row says "cannot answer". That is not a pass.
-- Rows below 100 ns are a few steps of the clock and get no percentage: also "cannot answer". On an M-series Mac
-  this is so for `text` and `scroll` of `scale`.
+- Start-up also gives the difference in milliseconds.
 - The number of pairs may change after the control, but not after the first comparison.
 
 Every run is kept in `<results>/<program>-<mode>.jsonl` with exit code, load and output.

@@ -9,6 +9,16 @@ use bake_host::MockHostConfig;
 use std::ptr::null_mut;
 use std::time::Instant;
 
+/// Commits in one sample. `text` and `scroll` need several for 100 us together: the clock moves in steps of
+/// about 42 ns.
+fn batch(case: &str) -> usize {
+    match case {
+        "text" => 1000,
+        "scroll" => 20,
+        _ => 1,
+    }
+}
+
 fn scene(scale: f32, mut seed: u32) -> (Box<Doc<MockHostConfig>>, Vec<*mut Node>) {
     unsafe {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
@@ -77,33 +87,70 @@ fn commit_scenes() {
         for scale in [1.0, 2.625, 3.0] {
             for case in ["first", "text", "padding", "scroll"] {
                 let (mut doc, mut nodes) = scene(scale, 493);
+                if case == "scroll" {
+                    // Without a box that follows an anchor, a scroll gives the core nothing to do.
+                    doc.set_stylesheet(
+                        "anchor",
+                        ".anchor { anchor-name: --a } .tip { position: fixed; top: anchor(--a bottom); left: 3px; width: 9px; height: 9px }");
+                    doc.set_class_list(nodes[3], "cell anchor");
+                    let (tip, root) = (doc.create_baked_node(Tag::View), doc.root);
+                    doc.set_class_list(tip, "tip");
+                    doc.insert_node(root, tip, null_mut());
+                }
                 doc.commit(390.0, 844.0);
+                let batch = batch(case);
+                // Commits that wrote something to the host. In a batch each one must.
+                let mut worked = 0;
                 let mut ns = Vec::new();
+                let mut alt = false;
                 for i in 0..1100 {
-                    let alt = i % 2 == 0;
-                    doc.host.calls.clear();
-                    match case {
-                        "first" => (doc, nodes) = scene(scale, 493),
-                        "text" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
-                        "padding" => doc.set_style(
-                            nodes[2],
-                            StyleKey::PaddingLeft,
-                            if alt { 5.3 } else { 6.7 },
-                            UNIT_POINT,
-                        ),
-                        _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
-                    }
-                    let start = Instant::now();
-                    // Android sends the current scale on each commit.
-                    doc.dpr = std::hint::black_box(scale);
-                    std::hint::black_box(doc.commit(390.0, 844.0));
-                    let elapsed = start.elapsed().as_nanos();
+                    let mut change = |doc: &mut Box<Doc<MockHostConfig>>, nodes: &mut Vec<*mut Node>| {
+                        alt = !alt;
+                        doc.host.calls.clear();
+                        match case {
+                            "first" => (*doc, *nodes) = scene(scale, 493),
+                            "text" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
+                            "padding" => doc.set_style(
+                                nodes[2],
+                                StyleKey::PaddingLeft,
+                                if alt { 5.3 } else { 6.7 },
+                                UNIT_POINT,
+                            ),
+                            _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
+                        }
+                    };
+                    let commit = |doc: &mut Box<Doc<MockHostConfig>>| {
+                        // Android sends the current scale on each commit.
+                        doc.dpr = std::hint::black_box(scale);
+                        std::hint::black_box(doc.commit(390.0, 844.0));
+                    };
+                    let elapsed = if batch == 1 {
+                        change(&mut doc, &mut nodes);
+                        let start = Instant::now();
+                        commit(&mut doc);
+                        start.elapsed()
+                    } else {
+                        let start = Instant::now();
+                        for _ in 0..batch {
+                            change(&mut doc, &mut nodes);
+                            commit(&mut doc);
+                            worked += usize::from(!doc.host.calls.is_empty());
+                        }
+                        start.elapsed()
+                    };
                     if i >= 100 {
-                        ns.push(elapsed);
+                        ns.push(elapsed.as_nanos() as f64 / batch as f64);
                     }
                 }
-                ns.sort_unstable();
-                println!("{scale}x {case} ns/commit p50={} p95={} p99={}", ns[500], ns[950], ns[990]);
+                if batch > 1 && worked != 1100 * batch {
+                    println!("{scale}x {case} ns/commit refused: {worked} of {} commits did work", 1100 * batch);
+                    continue;
+                }
+                ns.sort_by(f64::total_cmp);
+                println!(
+                    "{scale}x {case} ns/commit p50={:.1} p95={:.1} p99={:.1} sample={:.0}ns",
+                    ns[500], ns[950], ns[990], ns[500] * batch as f64
+                );
             }
         }
     }
