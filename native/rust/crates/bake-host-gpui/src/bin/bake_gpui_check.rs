@@ -488,7 +488,7 @@ fn main() {
 
     let mut host = BakeDesktopHost::new(width, height, dpr);
     if let Some(font) = &font_family {
-        host.set_default_font_family(Some(font.clone()), true);
+        host.set_default_font_family(Some(font.clone()));
     }
     host.set_environment(dark, dpr, false, "en-US");
     host.set_font_scale(bake_host_gpui::font_scale::resolve_font_scale(font_scale));

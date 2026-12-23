@@ -1,16 +1,19 @@
 //! Native form control painting (Progress, Meter, Toggle, Checkbox, Radio,
 //! TextInput, TextArea) for `BakeGpuiRootElement`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use bake_core::controls::ControlKind;
 use gpui::{
-    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, FontWeight, Hsla,
+    App, BorderStyle, Bounds, BoxShadow, ContentMask, Corners, Edges, Hsla,
     PathBuilder, Pixels, SharedString, TextRun, Window, point, px, quad, rgba, size,
 };
 
 use crate::host::field_lines;
 use crate::scene::PaintRecord;
 
-use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
+use super::geometry::{argb_to_hsla, inset_bounds};
 
 pub(super) struct ControlPaintParams<'a> {
     pub rec: &'a PaintRecord,
@@ -20,7 +23,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub has_bg: bool,
     pub has_border: bool,
     pub default_font: Option<&'a str>,
-    pub single_face_font: bool,
+    pub app_fonts: &'a Rc<RefCell<crate::fonts::AppFontRegistry>>,
     pub kind: ControlKind,
     pub fraction: f32,
     pub accent: Option<u32>,
@@ -265,11 +268,7 @@ fn paint_text_control(
     if let Some(fam) = p.default_font {
         font.family = SharedString::from(fam.to_owned());
     }
-    font.weight = if p.single_face_font {
-        FontWeight::NORMAL
-    } else {
-        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
-    };
+    font.weight = p.app_fonts.borrow().gpui_weight(font.family.as_ref(), p.font_weight, false);
     font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let align_x = |line_w: f32| -> Pixels {
         let inner_w: f32 = inner.size.width.into();

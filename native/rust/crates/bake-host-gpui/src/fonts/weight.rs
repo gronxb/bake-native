@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use bake_text::FontFaceSet;
+use bake_text::faces::used_weight;
 use gpui::FontWeight;
 
 use crate::element::font_weight_for_gpui_family;
@@ -13,18 +14,23 @@ use crate::element::font_weight_for_gpui_family;
 pub(super) struct WeightCache(RefCell<HashMap<String, HashMap<(u16, bool), FontWeight>>>);
 
 impl WeightCache {
+    /// For a family the app declares, the weight of the face that CSS Fonts 4 picks; any other
+    /// family is GPUI's to match.
     pub fn get(&self, faces: &FontFaceSet, family: &str, weight: u16, italic: bool) -> FontWeight {
         if let Some(known) = self.0.borrow().get(family).and_then(|styles| styles.get(&(weight, italic))) {
             return *known;
         }
-        let _ = faces;
-        let answer = font_weight_for_gpui_family(weight, family);
+        let answer = match faces.match_family(family, f32::from(weight), italic, 100.0).first() {
+            Some(face) => gpui_weight_of_face(used_weight(face, f32::from(weight))),
+            None => font_weight_for_gpui_family(weight, family),
+        };
         self.0.borrow_mut().entry(family.to_owned()).or_default().insert((weight, italic), answer);
         answer
     }
 }
 
-#[cfg(test)]
+/// GPUI reads the weight of a CoreText face from its traits, where a medium face is 530, and for
+/// 500 it would prefer a regular one.
 fn gpui_weight_of_face(weight: f32) -> FontWeight {
     FontWeight(if cfg!(target_os = "macos") && weight == 500.0 { 530.0 } else { weight })
 }
