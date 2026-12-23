@@ -104,6 +104,7 @@ function makeApp(files: Record<string, string>, folder: string | null = 'public'
   if (folder) {
     put(root, `${folder}/note.txt`, 'hello');
     put(root, `${folder}/robots.txt`, 'User-agent: *\n');
+    put(root, `${folder}/favicon.ico`, 'icon');
     put(root, `${folder}/.well-known/assetlinks.json`, '[]');
     copyFileSync(PICTURE, join(root, folder, 'pic.png'));
   }
@@ -235,6 +236,11 @@ for (const [name, files] of Object.entries(SOURCES)) {
       assert.deepEqual(await look(await serve(out)), ALL_SHOWN);
       assert.equal(readFileSync(join(out, 'robots.txt'), 'utf8'), 'User-agent: *\n');
       assert.equal(readFileSync(join(out, '.well-known/assetlinks.json'), 'utf8'), '[]');
+      assert.equal(readFileSync(join(out, 'favicon.ico'), 'utf8'), 'icon');
+      // Served from a subfolder, CSS and imports still find their file. An address written in
+      // JavaScript starts at the root of the site and does not.
+      const inSubfolder = { imported: 512, image: 0, css: 200, note: '404 missing' };
+      assert.deepEqual(await look(await serve(out, '/shop/')), inSubfolder);
     }, 180_000);
 
     test('bake dev: the page finds the same files', async () => {
@@ -243,14 +249,10 @@ for (const [name, files] of Object.entries(SOURCES)) {
       assert.deepEqual(await look(url), ALL_SHOWN);
       assert.equal(await (await fetch(new URL('/robots.txt', url))).text(), 'User-agent: *\n');
       assert.equal(await (await fetch(new URL('/.well-known/assetlinks.json', url))).text(), '[]');
+      assert.equal(await (await fetch(new URL('/favicon.ico', url))).text(), 'icon');
     }, 180_000);
   });
 }
-
-test('in a subfolder, CSS and imports find their file; an address written in JavaScript does not', async () => {
-  const { out } = await buildOk(makeApp(SOURCES.react!));
-  assert.deepEqual(await look(await serve(out, '/shop/')), { imported: 512, image: 0, css: 200, note: '404 missing' });
-}, 180_000);
 
 describe("the app's own vite.publicDir", () => {
   const config = (publicDir: string) => ({
@@ -341,10 +343,4 @@ test('bake dev serves a public file added, changed and removed while it runs', a
   rmSync(join(root, 'public/late.txt'));
   await event('build');
   assert.equal(await get('/late.txt'), '404');
-}, 180_000);
-
-test('bake dev serves public/favicon.ico as the build does', async () => {
-  const { url, event } = await dev(makeApp({ ...SMALL, 'public/favicon.ico': 'icon' }));
-  assert.equal((await event('build')).ok, true);
-  assert.equal(await (await fetch(new URL('/favicon.ico', url))).text(), 'icon');
 }, 180_000);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { describe, test } from 'vitest';
-import { mergeViteConfig, validateViteConfig } from '../src/config.ts';
+import { mergeViteConfig, resolvePublicDir, validateViteConfig } from '../src/config.ts';
 import { MANAGED_VITE_BUILD_KEYS } from '../src/types.ts';
 
 describe('validateViteConfig', () => {
@@ -54,5 +55,22 @@ describe('mergeViteConfig', () => {
     assert.equal(merged.configFile, false);
     assert.deepEqual(merged.define, { __USER__: '1', __SHARED__: '"base"' });
     assert.deepEqual(merged.plugins, [basePlugin, userPlugin]);
+  });
+});
+
+describe('resolvePublicDir', () => {
+  const root = resolve('/work/app');
+
+  test('is public/ in the app folder unless the app names another one', () => {
+    assert.equal(resolvePublicDir(root), resolve(root, 'public'));
+    assert.equal(resolvePublicDir(root, {}), resolve(root, 'public'));
+    assert.equal(resolvePublicDir(root, { publicDir: 'static' }), resolve(root, 'static'));
+    assert.equal(resolvePublicDir(root, { publicDir: '../shared' }), resolve('/work/shared'));
+    assert.equal(resolvePublicDir(root, { publicDir: resolve('/files') }), resolve('/files'));
+  });
+
+  test('is off for the values that turn it off in Vite', () => {
+    assert.equal(resolvePublicDir(root, { publicDir: false }), false);
+    assert.equal(resolvePublicDir(root, { publicDir: '' }), false);
   });
 });

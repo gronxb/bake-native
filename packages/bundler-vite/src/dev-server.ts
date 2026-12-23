@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
 import type { InlineConfig } from 'vite';
 import type { DevModuleWalkResult, HotSendStats, WebDevServerParams, WebDevServerSession } from './types.ts';
 
@@ -44,6 +46,7 @@ export function createWebDevServerConfig(params: WebDevServerParams): InlineConf
 
   return {
     root: params.root,
+    publicDir: params.publicDir,
     base: '/',
     configFile: false,
     envDir: false,
@@ -171,6 +174,12 @@ export function createWebDevSession(server: any): WebDevServerSession {
     },
     emitFileChange(file) {
       server.watcher.emit('change', file);
+    },
+    updatePublicFile(file) {
+      const { publicDir } = server.config;
+      if (!publicDir || !normalize(file).startsWith(join(publicDir, sep))) return false;
+      server.watcher.emit(existsSync(file) ? 'add' : 'unlink', file);
+      return true;
     },
     reload() {
       const env = clientEnv();
