@@ -32,6 +32,8 @@ import { isControlLabel } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
+import { svgLeftOut } from './svg-left-out.js';
+import { svgLoadHandlers, watchSvgLoads } from './svg-text-notice.js';
 
 export { composeBakeTransformMatrix };
 
@@ -39,13 +41,12 @@ export { composeBakeTransformMatrix };
 // even when the field has no handler of its own.
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
+// Only a `bake dev` bundle downloads an SVG again, not a test or a tool that runs this module.
+const IS_DEV_BUNDLE = typeof __BAKE_DEV__ !== 'undefined' && __BAKE_DEV__;
+
 function defaultHandlers(rec) {
-  if (
-    rec.type === 'swiftui-button' ||
-    isControlLabel(rec) ||
-    isCheckableRec(rec)
-  )
-    return EVENT_TO_MASK.click;
+  if (IS_DEV_BUNDLE && svgLoadHandlers(rec)) return svgLoadHandlers(rec);
+  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
 }
 
@@ -274,6 +275,7 @@ export function createSignalSession(bn, opts = {}) {
 
   function materializeSubtree(rec, parentRec, beforeRec) {
     if (subtrees.isChildType(rec.type)) {
+      if (svgLeftOut(rec.type)) return;
       throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {
@@ -606,7 +608,8 @@ export function createSignalSession(bn, opts = {}) {
           }
         } else {
           const nextProps = c.props || {};
-          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
+          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true')
+            ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
@@ -747,7 +750,9 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
-    dispatchFromNative: overlayClose.dispatch,
+    dispatchFromNative: IS_DEV_BUNDLE
+      ? watchSvgLoads(overlayClose.dispatch, (key) => byKey.get(key))
+      : overlayClose.dispatch,
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
