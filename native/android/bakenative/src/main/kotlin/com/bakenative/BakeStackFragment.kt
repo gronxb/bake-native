@@ -70,8 +70,19 @@ internal open class BakeStackFragment : Fragment() {
     private var syncPosted = false
     private val main = Handler(Looper.getMainLooper())
 
-    /** The host hid or showed the Fragment around the root, or a Fragment further up. */
+    /** The host hid or showed a Fragment or a view around this stack. */
     var onHidden: () -> Unit = {}
+
+    /**
+     * False while a Fragment or a view around this stack is hidden. The outermost view does not count: it is the one
+     * of the window, and the system hides it while the activity is stopped.
+     */
+    val isInView: Boolean
+        get() = !isHidden && generateSequence<View>(view) { it.parent as? View }
+            .all { it.visibility == View.VISIBLE || it.parent !is View }
+
+    /** [isInView] at the last [measure]. */
+    private var wasInView = true
 
     /** False for a tab that is not selected. It leaves Back alone. */
     var isSelected = true
@@ -174,7 +185,13 @@ internal open class BakeStackFragment : Fragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View =
-        BakeView(requireContext()).apply {
+        object : BakeView(requireContext()) {
+            /** Also called when only the window comes or goes, which changes nothing here. */
+            override fun onVisibilityAggregated(isVisible: Boolean) {
+                super.onVisibilityAggregated(isVisible)
+                if (wasInView != isInView) sync()
+            }
+        }.apply {
             id = viewId
             // Until a page is in it, the content under this empty view gets the touches.
             passesPointerThrough = true
@@ -218,10 +235,7 @@ internal open class BakeStackFragment : Fragment() {
     }
 
     /** AndroidX also calls this when the host hides a Fragment further up. */
-    override fun onHiddenChanged(hidden: Boolean) {
-        sync()
-        onHidden()
-    }
+    override fun onHiddenChanged(hidden: Boolean) = sync()
 
     override fun onPrimaryNavigationFragmentChanged(isPrimaryNavigationFragment: Boolean) = sync()
 
@@ -278,7 +292,8 @@ internal open class BakeStackFragment : Fragment() {
         for (mark in marks) for (i in now.indices) mark.entries[i] = minOf(mark.entries[i], now[i])
         val grew = marks.size < count
         while (marks.size < count) marks.add(Mark(++pushes, now.clone()))
-        isOpen = count > 0 && !isHidden && now.indices.all { now[it] <= marks[count - 1].entries[it] }
+        wasInView = isInView
+        isOpen = count > 0 && wasInView && now.indices.all { now[it] <= marks[count - 1].entries[it] }
         return grew
     }
 
@@ -286,6 +301,7 @@ internal open class BakeStackFragment : Fragment() {
         if (syncing || !attachedToRuntime || !isAdded) return
         syncing = true
         val wasOpen = isOpen
+        val before = wasInView
         val pages = marks.size
         val grew = measure()
         try {
@@ -295,7 +311,7 @@ internal open class BakeStackFragment : Fragment() {
             val done = when {
                 top === this -> !mayTake(current, grew) || takePrimary()
                 current !== this -> true
-                staysPrimary && (marks.isEmpty() || (top == null && !isHidden)) -> true
+                staysPrimary && (marks.isEmpty() || (top == null && wasInView)) -> true
                 else -> setPrimary(manager, successor(manager))
             }
             // The manager is running a transaction. After saved state `onStart` does it.
@@ -304,6 +320,7 @@ internal open class BakeStackFragment : Fragment() {
         } finally {
             syncing = false
         }
+        if (before != wasInView) onHidden()
         if (pages != marks.size || wasOpen != isOpen) syncOthers(activity)
     }
 

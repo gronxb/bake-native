@@ -52,7 +52,7 @@ internal class BakeTabStacks(
             active != null &&
             initialTab != null &&
             active != initialTab &&
-            tabs[active]?.host?.isHidden != true &&
+            tabs[active]?.host?.isInView != false &&
             !canPopActive()
     }
 
