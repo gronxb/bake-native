@@ -1,0 +1,291 @@
+package com.bakenative
+
+import android.content.Context
+import android.graphics.Insets
+import android.os.SystemClock
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.WindowInsets
+import android.widget.FrameLayout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
+import java.time.Duration
+
+/**
+ * A root that something else moves, with no new size: a scrolling list, a bottom sheet, a screen that
+ * slides in. Nothing reaches the page while it moves. At rest it hears at most once of the bars that
+ * cover it, and only when its edge lies on the window's edge or a bar no longer touches it.
+ *
+ * The window is 800 x 1400 px (400 x 700 dp) with a status bar of 48 px and a navigation bar of 96 px.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [34],
+    qualifiers = "w400dp-h700dp-xhdpi",
+    shadows = [ShadowNativeRoot::class],
+    instrumentedPackages = ["com.bakenative"],
+)
+class MovedRootInsetsTest {
+    /** Keeps its child where it was last put, as a list, a sheet or Compose does in a layout of its own. */
+    private class Stage(context: Context) : FrameLayout(context) {
+        var childTop = 0
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val child = getChildAt(0) ?: return
+            child.layout(0, childTop, child.measuredWidth, childTop + child.measuredHeight)
+        }
+    }
+
+    private val controller = Robolectric.buildActivity(PlainActivity::class.java).setup()
+    private val activity = controller.get()
+    private val looper = shadowOf(activity.mainLooper)
+    private val stage = Stage(activity)
+    private val slot = FrameLayout(activity)
+    private lateinit var root: BakeNativeRootView
+    private val bars = WindowInsets.Builder()
+        .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 48, 0, 0))
+        .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 96))
+        .build()
+
+    /** Shows a root of [height] px at [top], and checks the page it starts with. */
+    private fun show(top: Int, height: Int, pageDp: Float) {
+        NativeCalls.reset()
+        BakeNativeRootView.skipNativeInitForTest = true
+        root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.nativeHandle = 1L
+        root.hermesStarted = true
+        slot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        stage.childTop = top
+        stage.addView(slot, FrameLayout.LayoutParams(MATCH_PARENT, height))
+        stage.setOnApplyWindowInsetsListener { _, _ -> bars }
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(FRAME)
+        activity.setContentView(stage)
+        stage.dispatchApplyWindowInsets(bars)
+        frames(5)
+        assertEquals("height of the window", 1400, root.rootView.height)
+        assertEquals("place of the root", top, placeOfRoot())
+        assertEquals(400f to pageDp, root.viewportDpForTest)
+        NativeCalls.take()
+    }
+
+    private fun placeOfRoot() = IntArray(2).also { root.getLocationInWindow(it) }[1]
+
+    private fun frames(count: Int) = repeat(count) { looper.idleFor(FRAME) }
+
+    // --- who moves the root ----------------------------------------------------------------------
+
+    /**
+     * Compose, for a list, `offset`, `AnimatedVisibility` or a new sibling: it lays its holder out at
+     * the new place and dispatches insets to the view when that place changed. The view itself keeps
+     * its bounds, so it gets no layout.
+     */
+    private fun compose(top: Int) {
+        stage.childTop = top
+        slot.layout(0, top, slot.width, top + slot.height)
+        root.dispatchApplyWindowInsets(bars)
+    }
+
+    /** BottomSheetBehavior: no layout, no insets. */
+    private fun offset(top: Int) {
+        stage.childTop = top
+        slot.offsetTopAndBottom(top - slot.top)
+    }
+
+    /** A ScrollView: no layout, no insets, and the bounds of its children stay. */
+    private fun scroll(top: Int) = stage.scrollTo(0, stage.childTop - top)
+
+    private fun move(places: Iterable<Int>, to: (Int) -> Unit) {
+        for (place in places) {
+            to(place)
+            frames(1)
+            assertEquals("place of the root", place, placeOfRoot())
+            assertEquals("while it moves, at $place", emptyList<String>(), NativeCalls.take())
+        }
+    }
+
+    private fun atRest(): List<String> {
+        frames(REST_FRAMES)
+        return NativeCalls.take()
+    }
+
+    private fun once(pageDp: Float): List<String> {
+        val size = "400.0 x $pageDp"
+        return listOf("commit $size", "resize $size", "safeArea $size")
+    }
+
+    private val nothing = emptyList<String>()
+
+    @After
+    fun tearDown() {
+        root.nativeHandle = 0L
+        root.destroy()
+        controller.pause().stop().destroy()
+        NativeCalls.reset()
+    }
+
+    // --- lists -----------------------------------------------------------------------------------
+
+    @Test
+    fun aCardInAComposeListHearsNothingWhileItPassesTheBarInBothDirections() {
+        show(top = 160, height = 400, pageDp = 200f)
+        move(140 downTo -440 step 20, ::compose)
+        assertEquals("above the window", nothing, atRest())
+        move(-420..160 step 20, ::compose)
+        assertEquals("back", nothing, atRest())
+        // Half under the bar it keeps what it has, as a plain view in a list does.
+        move(140 downTo -100 step 20, ::compose)
+        assertEquals("half under the bar", nothing, atRest())
+        assertEquals(400f to 200f, root.viewportDpForTest)
+    }
+
+    @Test
+    fun aCardInAListOfPlainViewsHearsNothingInBothDirections() {
+        show(top = 160, height = 400, pageDp = 200f)
+        move(140 downTo -440 step 20, ::scroll)
+        assertEquals("above the window", nothing, atRest())
+        move(-420..160 step 20, ::scroll)
+        assertEquals("back", nothing, atRest())
+        move(140 downTo -100 step 20, ::scroll)
+        assertEquals("half under the bar", nothing, atRest())
+        assertEquals(400f to 200f, root.viewportDpForTest)
+    }
+
+    @Test
+    fun theFirstCardOfAListIsRightAtTheTopAndAwayFromIt() {
+        show(top = 0, height = 400, pageDp = 176f)
+        // Away and back without a rest between.
+        move((-20 downTo -300 step 20) + (-280..0 step 20), ::compose)
+        assertEquals("away and back", nothing, atRest())
+        move(-20 downTo -500 step 20, ::compose)
+        assertEquals("above the window", once(200f), atRest())
+        move(-480..0 step 20, ::compose)
+        assertEquals("at the top again", once(176f), atRest())
+    }
+
+    @Test
+    fun aMovementSoSlowThatThePlaceRepeatsHearsNothingOffTheWindowsEdge() {
+        show(top = 60, height = 400, pageDp = 200f)
+        // Places are whole pixels: a third of a pixel a frame shows the same place three times.
+        move((59 downTo 20).flatMap { place -> List(3) { place } }, ::compose)
+        assertEquals(nothing, atRest())
+        assertEquals(400f to 200f, root.viewportDpForTest)
+    }
+
+    // --- sheets ----------------------------------------------------------------------------------
+
+    @Test
+    fun aBottomSheetIsClearOfTheStatusBarAtFullHeightAndGivesTheSpaceBack() {
+        // The end of the sheet lies below the window, so the navigation bar covers its page all the time.
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 0 step 40, ::offset)
+        assertEquals("full height", once(628f), atRest())
+        move(40..800 step 40, ::offset)
+        assertEquals("collapsed", once(652f), atRest())
+    }
+
+    @Test
+    fun aSheetThatIsDraggedWithPausesCommitsOnlyWhereItsBarsReallyChange() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        val stops = listOf(400, 20, 0, 30, 0, 400, 20, 800)
+        val sent = mutableListOf<Pair<Int, Int>>()
+        var place = 800
+        for (stop in stops) {
+            val step = if (stop < place) -10 else 10
+            move(IntProgression.fromClosedRange(place + step, stop, step), ::offset)
+            place = stop
+            sent.add(stop to atRest().count { it.startsWith("commit") })
+        }
+        // At 30 the bar still covers a part of the sheet, so it keeps what it had at 0.
+        assertEquals(listOf(400 to 0, 20 to 0, 0 to 1, 30 to 0, 0 to 0, 400 to 1, 20 to 0, 800 to 0), sent)
+        assertEquals(400f to 652f, root.viewportDpForTest)
+    }
+
+    // --- screens that slide in, and cards that are pushed down -------------------------------------
+
+    @Test
+    fun aFullScreenRootThatComposeSlidesInHearsOfItsBarsOnce() {
+        show(top = 1400, height = 1400, pageDp = 700f)
+        move(1360 downTo 0 step 40, ::compose)
+        assertEquals(once(628f), atRest())
+    }
+
+    @Test
+    fun aCardFirstPlacedUnderTheBarGivesTheSpaceBackWhenComposePushesItDown() {
+        show(top = 0, height = 400, pageDp = 176f)
+        move(listOf(240), ::compose)
+        assertEquals(once(200f), atRest())
+    }
+
+    @Test
+    fun aCardFirstPlacedUnderTheBarGivesTheSpaceBackWhenAPlainLayoutPushesItDown() {
+        show(top = 0, height = 400, pageDp = 176f)
+        stage.childTop = 240
+        stage.requestLayout()
+        val sent = atRest()
+        assertEquals("place of the root", 240, placeOfRoot())
+        assertEquals(once(200f), sent)
+    }
+
+    // --- the frame callback ------------------------------------------------------------------------
+
+    /** Whether something waits for the next frame. */
+    private fun waitsForAFrame(): Boolean {
+        val next = looper.nextScheduledTaskTime
+        return next != Duration.ZERO && next.toMillis() <= SystemClock.uptimeMillis() + FRAME.toMillis()
+    }
+
+    private fun startMoving() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        assertFalse("idle before it moves", waitsForAFrame())
+        move(760 downTo 400 step 40, ::offset)
+        assertTrue("the root waits for its rest", waitsForAFrame())
+    }
+
+    @Test
+    fun noFrameIsAskedForAtRest() {
+        startMoving()
+        atRest()
+        assertFalse(waitsForAFrame())
+    }
+
+    @Test
+    fun noFrameIsAskedForAfterTheRootIsDetachedWhileItMoves() {
+        startMoving()
+        slot.removeView(root)
+        assertEquals("destroyed on detach", 0L, root.nativeHandle)
+        assertEquals(nothing, atRest())
+        assertFalse(waitsForAFrame())
+    }
+
+    @Test
+    fun noFrameIsAskedForAfterTheRootIsDestroyedWhileItMoves() {
+        startMoving()
+        root.destroy()
+        for (place in 360 downTo 0 step 40) {
+            offset(place)
+            frames(1)
+        }
+        assertEquals(nothing, atRest())
+        assertFalse(waitsForAFrame())
+    }
+
+    private companion object {
+        val FRAME: Duration = Duration.ofMillis(16)
+
+        /** Two frames at the same place are rest; the rest is applied in one more, and one shows a repeat. */
+        const val REST_FRAMES = 5
+    }
+}
