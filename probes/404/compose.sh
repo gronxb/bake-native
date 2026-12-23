@@ -10,7 +10,7 @@ R=native/android/bakenative/build/test-results/testDebugUnitTest
 BRANCH="$(git rev-parse HEAD)"
 code=0
 LOGS="$(mktemp -d)"
-echo "gradle logs: $LOGS"
+echo "gradle logs and reports: $LOGS"
 run() {
   echo "== $1"
   rm -rf "$R"
@@ -18,7 +18,10 @@ run() {
   shift
   sh native/android/gradlew --project-dir native/android --continue :bakenative:testDebugUnitTest \
     "$@" >"$LOGS/$name.log" 2>&1 || { code=1; tail -n 60 "$LOGS/$name.log"; }
-  grep -ho 'PROBE .*' "$R"/*.xml || { code=1; echo "no result"; }
+  # The next part replaces the reports of this one, so they are kept in a folder of its own.
+  mkdir -p "$LOGS/$name"
+  cp "$R"/*.xml "$LOGS/$name/" 2>/dev/null || true
+  grep -ho 'PROBE .*' "$LOGS/$name"/*.xml || { code=1; echo "no result"; }
 }
 SCROLL=com.bakenative.ScrolledCardInsetsProbe
 STACK=com.bakenative.BakeScreenStackTest
