@@ -323,6 +323,56 @@ class BakeImeWindowTest {
         assertTrue("only the page's field can have one now", open.all { (it.layoutParams as LayoutParams).token === decor.windowToken })
     }
 
+    private fun openFloatingSheet(root: BakeNativeRootView) {
+        val panel = BakeModalView(activity)
+        val field = BakeTextInput(activity)
+        panel.addView(field)
+        panel.applyFrame(0, 0, 400, 300)
+        root.presentOrUpdateSheetDialog(panel)
+        shadowOf(Looper.getMainLooper()).idle()
+        val window = root.sheetState.dialog!!.window!!
+        assertTrue(window.isFloating)
+        window.decorView.layout(0, 0, 400, 300)
+        field.layout(0, 0, 200, 40)
+        noInsets(window.decorView)
+        assertTrue(field.requestFocus())
+        window.decorView.viewTreeObserver.dispatchOnGlobalLayout()
+        decor.viewTreeObserver.dispatchOnGlobalLayout()
+    }
+
+    @Test
+    fun aKeyboardThatWasOpenForThePageStaysItsOwnUnderAFloatingSheet() {
+        val root = root()
+        root.field.requestFocus()
+        tell(500)
+        openFloatingSheet(root)
+        assertEquals("the keyboard is still open", listOf("didShow" to 300), events)
+        assertEquals("only the page's window", 1, added)
+        // Its height changes, then it goes for a moment, as it can when the sheet's field takes it over.
+        for (visible in listOf(540, 800, 500)) tell(visible)
+        assertEquals(listOf("didShow" to 260, "didHide" to 0, "didShow" to 300), events.drop(1))
+        events.clear()
+        root.dismissSheetDialog(notifyJs = false)
+        assertEquals("the sheet has gone, the keyboard has not", emptyList<Any>(), events)
+        assertTrue(root.isOpen())
+        repeat(2) { tell(800) }
+        assertEquals(listOf("didHide" to 0), events)
+        assertFalse(root.isOpen())
+    }
+
+    @Test
+    fun aFieldInAFloatingSheetReportsNothingAndThePageReportsAgainAfterIt() {
+        val root = root()
+        root.field.requestFocus()
+        openFloatingSheet(root)
+        assertEquals("no window while nobody would be told", emptyList<View>(), open)
+        assertFalse(root.isOpen())
+        root.dismissSheetDialog(notifyJs = false)
+        assertEquals(emptyList<Any>(), events)
+        for (visible in listOf(800, 500, 800)) tell(visible)
+        assertEquals(listOf("didShow" to 300, "didHide" to 0), events)
+    }
+
     @Test
     @Config(sdk = [30])
     fun fromAndroid11OnThereIsNone() {
