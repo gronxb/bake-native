@@ -45,7 +45,8 @@ class ScrollBench(private val activity: Activity) :
         activity.window.decorView.postDelayed({
             val scrolling = scrollable(activity.window.decorView)
             val inner = scrolling.lastOrNull { it is ScrollingView }
-            val outer = scrolling.filter { it !is ScrollingView }
+            // The document can scroll by its own margin. It holds the two pages, and is not one of them.
+            val outer = scrolling.filter { it !is ScrollingView && scrollable(it).none { inside -> inside !== it && inside !is ScrollingView } }
             if (inner == null || outer.size != 2) return@postDelayed Log.i(TAG, "FAILED not a list and two pages: $scrolling").let {}
             list = inner
             page = outer[0]
@@ -117,8 +118,7 @@ class ScrollBench(private val activity: Activity) :
                     for ((i, part) in PARTS.withIndex()) Log.i(TAG, "RAN ${part.first} = ${counted[i].toDouble() / FRAMES}")
                     Log.i(TAG, "RAN frame = ${(counted[0] + counted[1] + counted[2]).toDouble() / FRAMES}")
                     Log.i(TAG, "RAN main thread = ${counted[3].toDouble() / FRAMES}")
-                    timeSticky()
-                    Log.i(TAG, "BENCH done")
+                    if (timeSticky()) Log.i(TAG, "BENCH done")
                 }
             }
             thread.quitSafely()
@@ -126,7 +126,7 @@ class ScrollBench(private val activity: Activity) :
     }
 
     /** Moves each page alone, without drawing: a scrolled page places its sticky header at once. The median of [BLOCKS] blocks, taken in turns. */
-    private fun timeSticky() {
+    private fun timeSticky(): Boolean {
         val pages = listOf("sticky slanted" to page, "sticky ordinary" to ordinary)
         val times = List(pages.size) { LongArray(BLOCKS) }
         val ran = LongArray(pages.size)
@@ -144,6 +144,10 @@ class ScrollBench(private val activity: Activity) :
             Log.i(TAG, "BENCH ${named.first} = ${times[i].sorted()[BLOCKS / 2] / 1e3 / CALLS}")
             Log.i(TAG, "RAN ${named.first} = ${ran[i].toDouble() / BLOCKS / CALLS}")
         }
+        // The slanted header gets a matrix in every call, an ordinary one never. Else the names above are wrong.
+        val right = ran[0] == BLOCKS.toLong() * CALLS && ran[1] == 0L && pages.all { it.second.scrollY != 0 }
+        if (!right) Log.i(TAG, "FAILED the sticky headers got ${ran[0]} and ${ran[1]} matrices")
+        return right
     }
 
     private fun scrollable(view: View): List<ViewGroup> {

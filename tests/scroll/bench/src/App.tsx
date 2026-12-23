@@ -44,7 +44,7 @@ export default function App() {
           itemHeight={64}
           keyExtractor={keyOf}
           renderItem={renderRow}
-          style={{ height: 480 }}
+          style={{ height: 480, flexShrink: 0 }}
         />
         <View className="tail">
           <Text className="note">The page scrolls past this block.</Text>
