@@ -185,7 +185,7 @@ npx bake view gen native/badge-view/BadgeView.native.ts
 
 Edit the platform files alongside the spec. Regenerating the binding overwrites generated code.
 
-If your view shows children, reordering its keyed children takes the focus from a text field in a child that changes position. Its text stays. This holds on iOS, Android, macOS and Windows.
+If your view shows children, a text field in a keyed child can lose focus on iOS and Android when you reorder the children. Its text stays.
 
 ### Register a view in an existing host [#host-registration]
 

@@ -119,9 +119,11 @@ Give each card a width. This renders every child, so use it for short rows.
 ## Keep state with the item [#keep-state-with-the-item]
 
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
-A row can show different items as you scroll.
+A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
-Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can create such a row again: a text field in it loses focus and any unsaved text. Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
+Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
+
+Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
 
 ## List props [#list-props]
 
@@ -143,7 +145,7 @@ Larger `overscan` values can keep more rows in memory.
 }} />
 
 <Accordions type="single">
-<Accordion title="Customize row keys and reuse">
+<Accordion title="Customize row keys and reuse in React and Octane">
 
 Use `keyExtractor` to identify each item when a row component is remounted.
 
@@ -158,21 +160,18 @@ Use `keyExtractor` to identify each item when a row component is remounted.
 
 This example uses unique names. For real contacts, use a stable ID string as the key.
 
-Pass `recycleItems` to keep a row component mounted across items. This bypasses `keyExtractor`.
+Pass `recycleItems` to keep a row component mounted across items. Changing the item key then leaves the row mounted.
 
 Use `recycleViews={false}` on a page-scrolling list to recreate native views when the item changes.
 
 </Accordion>
-<Accordion title="Use a native recycler with a custom renderer entry">
+<Accordion title="Use a native recycler with a custom Octane renderer">
 
-For a custom signal host, import `List` from `@bake-native/react/signal`.
-Pass `data`, `itemHeight` and `renderItem`. Use `poolSize` to limit the number of reusable row slots.
-
-In Octane, import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
+Import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
 Call the adapter's `list({ data, itemHeight, poolSize, renderSlot })`.
 Each `renderSlot(indexSignal, data, slotIndex)` receives a changing row index and a fixed slot index.
 
-Both pools default to 20 slots, capped at the number of items.
+The pool defaults to 20 slots, capped at the number of items.
 
 </Accordion>
 </Accordions>

@@ -88,6 +88,7 @@ export const EVENT_TO_MASK = {
   error: HANDLER_LOAD,
   animationend: HANDLER_ANIMATION,
   transitionend: HANDLER_TRANSITION,
+  requestclose: HANDLER_DISMISS,
   close: HANDLER_DISMISS,
   cancel: HANDLER_DISMISS,
   dismiss: HANDLER_DISMISS,
@@ -593,8 +594,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             return;
           }
           if (top.kind === 'overlay') {
-            // React Native's Modal: the request goes to onRequestClose (React's `requestclose`,
-            // Octane's `close`) and the modal stays on the stack until the app hides it.
+            // A controlled Modal stays on the stack until the app hides it.
             const rec = nodes.get(top.id);
             if (!rec || rec.destroyed || !rec.parent || !rec.modalOpen) {
               closeStack.pop();
