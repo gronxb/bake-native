@@ -2930,7 +2930,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   queuePanel: {
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderWidth: 1,

@@ -40,7 +40,7 @@ import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
 import { probeNativePrefetches } from './build-prefetch.ts';
-import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
+import { hasInteractiveNode, hasWheelNode, interactionWakeError, interactionWheelWarning } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
@@ -400,6 +400,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       baked.filter(([, p]) => p && !hasInteractiveNode(p.mockBn?._root)).map(([name]) => name),
     );
     if (err) throw err;
+    const wheel = interactionWheelWarning(
+      target,
+      baked.filter(([, p]) => p && hasWheelNode(p.mockBn?._root)).map(([name]) => name),
+    );
+    if (wheel) sourceWarnings.push(wheel);
   }
   const prefetches = await probeNativePrefetches(
     {

@@ -83,7 +83,7 @@ impl BakePrepaintState {
         cx: &mut App,
     ) -> Self {
         let mut views = HashMap::new();
-        if !host.views.is_empty() {
+        if !host.views().is_empty() {
             for rec in &scene.records {
                 let Some(mut element) = host.view_element(rec) else { continue };
                 let bounds = rec.world_aabb();
