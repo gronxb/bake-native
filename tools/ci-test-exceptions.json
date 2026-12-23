@@ -346,6 +346,13 @@
       "issue": 649
     },
     {
+      "file": "tests/fail-closed/first-frame.test.ts",
+      "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
+      "reason": "needs a native build: bake_headless",
+      "error": "bake_headless ENOENT",
+      "issue": 649
+    },
+    {
       "file": "tests/fail-closed/renderer-first-screen.test.ts",
       "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
       "reason": "the build no longer reports an empty first screen",
