@@ -75,6 +75,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         released: Default::default(),
         vm: Rc::new(vm),
         host: host_ref.clone(),
+        cuts: Default::default(),
     };
     let Ok(sink) = JniAndroidSink::new(env, view_host, services.clone()) else {
         return 0;

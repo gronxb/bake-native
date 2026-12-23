@@ -22,6 +22,7 @@ mod shaping;
 mod tests;
 pub use boxes::InlineBoxPaint;
 use shaping::Advances;
+pub use shaping::RunDirection;
 
 pub(super) unsafe fn is_paragraph(n: &Node) -> bool {
     n.kind == Tag::Text
@@ -529,7 +530,7 @@ pub(super) unsafe fn measure_inline_str(
     let i = &n.computed.inherited;
     let numeric = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
     // The other measure calls do not take a direction and read the text from left to right.
-    let directed = m.run_advances.filter(|_| rtl).and_then(|shape| shaping::shape_part(n, text, rtl, shape));
+    let directed = m.run_advances.filter(|_| rtl).and_then(|shape| shaping::shape_run(n, text, RunDirection::One { rtl }, shape));
     let base = if let Some(widths) = directed {
         widths.iter().sum::<f32>()
     } else {

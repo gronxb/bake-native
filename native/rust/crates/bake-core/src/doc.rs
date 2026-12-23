@@ -15,7 +15,7 @@ mod host_content;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::PaintFragment;
+pub use inline_text::{PaintFragment, RunDirection};
 mod keyboard;
 pub use keyboard::KeyboardFrame;
 mod layout_dump;
@@ -147,8 +147,9 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
     }
 }
 
-/// Shape one inline run into logical advances in UTF-16 order, before letter spacing.
-pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, bool, u8) -> Option<Vec<f32>>;
+/// Shape one inline run into logical advances in UTF-16 order, before letter spacing. Each part of
+/// the text is shaped on its own, in its direction.
+pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u8) -> Option<Vec<f32>>;
 
 /// Tree state and operations shared by all native hosts.
 pub struct DocCore {

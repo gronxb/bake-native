@@ -9,7 +9,7 @@ export const callbacks = {
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
     ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
-    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI)[F'],
+    ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['applyListPrepend', '(Landroid/view/View;II)V'],

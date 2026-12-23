@@ -319,9 +319,14 @@ fn a_text_is_one_host_measurement_whatever_directions_it_has() {
             ("mixed, left to right", "p", "", "ab 120 ", ["אב", "אבגד"], " cd 45"),
         ] {
             let mut m = mixed(class, span_class);
-            m.doc.run_advances = Some(|_, text, _, _, _, _, _| {
+            m.doc.run_advances = Some(|_, text, _, _, _, direction, _| {
                 MEASURED.set(MEASURED.get() + 1);
-                Some(vec![8.; text.encode_utf16().count()])
+                let units = text.encode_utf16().count();
+                ALLOCATIONS.set(Some(0));
+                let end = direction.parts(units).last().map(|(end, _)| end);
+                assert_eq!(ALLOCATIONS.replace(None), Some(0), "the cut points allocate");
+                assert_eq!(end, Some(units));
+                Some(vec![8.; units])
             });
             let last = *(*m.p).children.last().unwrap();
             m.doc.set_text(m.lead, lead);

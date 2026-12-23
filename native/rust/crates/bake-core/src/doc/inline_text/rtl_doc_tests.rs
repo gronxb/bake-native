@@ -124,7 +124,7 @@ fn a_hebrew_line_cut_after_a_space_keeps_the_gap_before_the_ellipsis() {
 }
 
 thread_local! {
-    /// The text and the direction of each call of `directed_advances`.
+    /// The text and the direction of each part that `directed_advances` shaped.
     static MEASURED: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -134,9 +134,18 @@ fn is_hebrew(c: char) -> bool {
 
 /// 8px for each character shaped in its own direction and 10px in the other one, as kerning can
 /// give another width there.
-fn directed_advances(_: &[String], text: &str, _: f32, _: u16, _: bool, rtl: bool, _: u8) -> Option<Vec<f32>> {
-    MEASURED.with_borrow_mut(|calls| calls.push((text.to_owned(), rtl)));
-    Some(text.chars().map(|c| if c == ' ' || is_hebrew(c) == rtl { 8. } else { 10. }).collect())
+fn directed_advances(
+    _: &[String], text: &str, _: f32, _: u16, _: bool, direction: RunDirection<'_>, _: u8,
+) -> Option<Vec<f32>> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let (mut widths, mut start) = (vec![], 0);
+    for (end, rtl) in direction.parts(units.len()) {
+        let part = String::from_utf16(&units[start..end]).unwrap();
+        widths.extend(part.chars().map(|c| if c == ' ' || is_hebrew(c) == rtl { 8. } else { 10. }));
+        MEASURED.with_borrow_mut(|parts| parts.push((part, rtl)));
+        start = end;
+    }
+    Some(widths)
 }
 
 /// A host that is not told the direction: 10px for a Hebrew character.
@@ -153,7 +162,7 @@ fn every_part_is_measured_in_the_direction_it_is_drawn_in() {
             ("p", "ab שלום 12 ", "גד", &[("ab ", false), ("שלום ", true), ("12", false), (" ", true), ("גד", true)][..]),
             ("p rtl", "אב 120 ", "גד RTL", &[("אב ", true), ("120", false), (" ", true), ("גד ", true), ("RTL", false)][..]),
             ("p rtl", "ab ", "cd", &[("ab ", false), ("cd", false)][..]),
-            // In one direction a run is one call.
+            // In one direction a run is one part.
             ("p", "ab 12 ", "cd", &[("ab 12 ", false), ("cd", false)][..]),
         ] {
             MEASURED.take();

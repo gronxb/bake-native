@@ -137,31 +137,71 @@ internal class BakeTextMeasurer(
     fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
         lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
 
-    // Return logical advances indexed by UTF-16, including zero-width continuation units.
+    // Kept between the calls of runAdvances and only grown.
+    private var advanceChars = CharArray(64)
+    private var advances = FloatArray(64)
+
+    /**
+     * Logical advances indexed by UTF-16, including zero-width continuation units. The array is the same
+     * one in the next call and can be longer than [text].
+     *
+     * [parts] is null for a text in one direction ([rtl]). Else it has the end of each part, times two,
+     * plus one when the part is drawn from right to left; the last part ends with the text. The core
+     * decides the parts, and each is shaped on its own, as it is drawn.
+     */
     fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,
+        parts: IntArray? = null,
     ): FloatArray {
+        val length = text.length
+        if (advances.size < length) {
+            advanceChars = CharArray(max(length, advances.size * 2))
+            advances = FloatArray(advanceChars.size)
+        }
+        text.toCharArray(advanceChars, 0, 0, length)
         val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
-        val chars = text.toCharArray()
-        val widths = FloatArray(chars.size)
+        // Fonts by character range are found for each character, so they are the same for the whole text as for
+        // its parts. Only an icon character decides about the font of all the text it is in.
+        val facePerPart = parts != null && resolved == null && BakeTextLayoutMath.firstPrivateUseCodePoint(text) >= 0
+        var face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
         paint.textSize = size * density
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
-        fun shape(start: Int, end: Int, face: Typeface) {
-            paint.typeface = face
-            paint.getTextRunAdvances(chars, start, end - start, start, end - start, rtl, widths, start)
-        }
         try {
-            val runs = resolved?.runs
-            if (runs.isNullOrEmpty()) {
-                shape(0, chars.size, resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic))
-            } else {
-                for (run in runs) shape(run.start, run.end, run.typeface)
+            var start = 0
+            var index = 0
+            while (start < length) {
+                var end = length
+                var partRtl = rtl
+                if (parts != null) {
+                    val part = parts[index++]
+                    end = part ushr 1
+                    partRtl = part and 1 != 0
+                }
+                if (facePerPart) face = BakeTypefaceCache.getForText(text.substring(start, end), weight, italic)
+                shapePart(start, end, partRtl, face, resolved?.runs)
+                start = end
             }
         } finally {
             paint.fontFeatureSettings = null
         }
-        for (i in widths.indices) widths[i] /= density
-        return widths
+        for (i in 0 until length) advances[i] /= density
+        return advances
+    }
+
+    private fun shapePart(start: Int, end: Int, rtl: Boolean, face: Typeface, runs: List<BakeFontRun>?) {
+        if (runs.isNullOrEmpty()) {
+            paint.typeface = face
+            paint.getTextRunAdvances(advanceChars, start, end - start, start, end - start, rtl, advances, start)
+            return
+        }
+        for (i in runs.indices) {
+            val run = runs[i]
+            val from = max(start, run.start)
+            val count = min(end, run.end) - from
+            if (count <= 0) continue
+            paint.typeface = run.typeface
+            paint.getTextRunAdvances(advanceChars, from, count, from, count, rtl, advances, from)
+        }
     }
 
     fun measureStyled(
