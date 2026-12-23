@@ -1,8 +1,9 @@
-.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 0.875rem; line-height: 20px; display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-.field { height: 36px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
-.area { height: 54px; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
-.mirror { margin: 0; }
-.done { height: 36px; border-radius: 6px; background-color: #2563eb; color: #ffffff; }
-
-.actions { flex-direction: row; flex-wrap: wrap; gap: 6px; }
-.btn { align-items: center; justify-content: center; padding: 4px 12px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 6px; background-color: rgba(127, 127, 127, 0.16); font-size: 0.875rem; }
+.page { position: relative; height: 100dvh; background-color: #ffffff; color: #111827; font-size: 14px; }
+.btn { position: absolute; width: 84px; height: 40px; align-items: center; justify-content: center; background-color: #e5e7eb; border-radius: 6px; }
+.marker { position: absolute; left: 8px; top: 104px; width: 200px; height: 32px; font-size: 13px; }
+.slot { position: absolute; left: 8px; top: 144px; width: 240px; height: 72px; }
+.field { width: 240px; height: 36px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
+.area { width: 240px; height: 72px; padding: 6px 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
+.blinker { position: absolute; left: 260px; top: 144px; width: 40px; height: 40px; }
+.scroll { position: absolute; left: 8px; top: 228px; width: 340px; height: 160px; background-color: #f3f4f6; }
+.row { height: 32px; line-height: 32px; padding: 0 8px; }
