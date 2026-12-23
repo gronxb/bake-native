@@ -412,12 +412,12 @@ class BakeImeDeviceTest {
                 // The page's own field may have the focus again after the dialog, with a window of its own until it is left.
                 if (name == "dialog") screen.main { screen.hostField.requestFocus() }
                 SystemClock.sleep(500)
-                screen.hasWindows("$name: afterwards", ImeTestScreen.ACTIVITY.takeIf { name != "finish" })
+                screen.hasWindowsNow("$name: afterwards", ImeTestScreen.ACTIVITY.takeIf { name != "finish" })
             } finally {
                 if (!screen.activity.isDestroyed) screen.close()
             }
             SystemClock.sleep(500)
-            screen.hasWindows("$name: after the activity")
+            screen.hasWindowsNow("$name: after the activity")
             assertEquals(name, emptyList<String>(), screen.leakWarnings())
         }
     }

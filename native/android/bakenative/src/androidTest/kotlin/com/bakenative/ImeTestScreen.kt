@@ -227,6 +227,13 @@ internal class ImeTestScreen(
         assertEquals("$state: windows", right, now)
     }
 
+    /** The same with one look and no wait: a window that goes late is a fault too. */
+    fun hasWindowsNow(state: String, vararg expected: String?) {
+        val now = windows()
+        Log.i(TAG, "windows, $state: $now")
+        assertEquals("$state: windows", expected.filterNotNull().sorted(), now)
+    }
+
     /** The extra window, where one belongs: below Android 11, with adjustNothing, while a field of ours on the page has the focus. */
     val extraOfPage get() = EXTRA.takeIf { Build.VERSION.SDK_INT < 30 && softInputMode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING }
 
