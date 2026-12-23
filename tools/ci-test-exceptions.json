@@ -181,12 +181,6 @@
       "issue": 542
     },
     {
-      "file": "tests/e2e/streaming-chat/streaming-chat.test.ts",
-      "test": "streaming-chat cross-platform E2E (Desktop GPUI + Web/Mobile parity) > desktop (bake-host-gpui): IME, cursor/selection, fetch, SSE streaming, async HTTP images, a11y, and CSS transforms",
-      "reason": "needs a native build: bake_gpui_check",
-      "issue": 649
-    },
-    {
       "file": "tests/e2e/verify.test.ts",
       "test": "the repository verifier runs app E2E and reports first-screen regressions",
       "reason": "its app uses <main>, which the build refuses since #235",
@@ -337,20 +331,6 @@
       "reason": "product bug: the error has no id and no place",
       "error": "<swiftui-carousel> is not supported",
       "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/css-rules.test.ts",
-      "test": "the Hermes globals match native-support.json",
-      "reason": "needs a native build: bake_gpui_check",
-      "error": "bake_gpui_check binary not found",
-      "issue": 649
-    },
-    {
-      "file": "tests/fail-closed/first-frame.test.ts",
-      "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
-      "reason": "needs a native build: bake_headless",
-      "error": "bake_headless ENOENT",
-      "issue": 649
     },
     {
       "file": "tests/fail-closed/renderer-first-screen.test.ts",
