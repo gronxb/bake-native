@@ -79,7 +79,7 @@ Pass the directory containing `app.hbc` and `manifest.json`. Create a new view i
 All loaders accept `initialSize: CGSize?` and `deferHermes: Bool`.
 By default, a valid snapshot can appear before Hermes starts. Without a usable snapshot, the root starts Hermes immediately.
 
-`loadBundle(baked:bundle:)` knows no bundle folder. A root loaded only that way has no bundled fonts, `app.css` or assets.
+`loadBundle(baked:bundle:)` knows no bundle folder, so it reads no fonts, `app.css` or asset files. Styles inside the snapshot still apply.
 
 ### Configure the root
 
@@ -146,44 +146,77 @@ A bundle's [custom fonts](/docs/guides/styling-and-controls#fonts) belong to its
 <Tab value="UIKit">
 
 ```swift
+import BakeNativeKit
+import UIKit
+
 final class ReceiptBadge: UILabel {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     guard let root = BakeNativeRootView.root(of: self) else { return }
-    font = root.font(family: "Brand", size: 16, weight: .bold)
+    font = root.font(family: "Brand", size: 16, weight: .bold, italic: true)
       ?? .systemFont(ofSize: 16, weight: .bold)
   }
 }
 
-BakeNativeCustomViewRegistry.shared.register(name: "ReceiptBadge") { ReceiptBadge() }
-```
-
-Ask in `didMoveToWindow`. In `init` the view is not in a root yet.
-
-</Tab>
-<Tab value="SwiftUI">
-
-Pass the root to your view and turn its `UIFont` into a `Font`:
-
-```swift
-struct ReceiptTotal: View {
-  let root: BakeNativeRootView
-
-  var body: some View {
-    let font = root.font(family: "Brand", size: 16, weight: .bold)
-    Text("$42.00")
-      .font(font.map { Font($0 as CTFont) } ?? .system(size: 16, weight: .bold))
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    BakeNativeCustomViewRegistry.shared.register(name: "ReceiptBadge") { ReceiptBadge() }
+    return true
   }
 }
 ```
 
-The size is fixed. Scale it yourself to follow the user's text size.
+</Tab>
+<Tab value="SwiftUI">
+
+A registered `UIView` finds the root, gets the font and shows your SwiftUI view:
+
+```swift
+import BakeNativeKit
+import SwiftUI
+import UIKit
+
+struct ReceiptAmount: View {
+  let font: UIFont?
+
+  var body: some View {
+    Text("$42.00")
+      .font(font.map { Font($0 as CTFont) } ?? .system(size: 16, weight: .bold))
+  }
+}
+
+final class ReceiptAmountView: UIView {
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard subviews.isEmpty, let root = BakeNativeRootView.root(of: self) else { return }
+    let font = root.font(family: "Brand", size: 16, weight: .bold, italic: true)
+    let content = UIHostingConfiguration { ReceiptAmount(font: font) }
+      .margins(.all, 0)
+      .makeContentView()
+    content.frame = bounds
+    content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(content)
+  }
+}
+```
+
+Register `ReceiptAmountView` at launch, as in the UIKit tab.
+
+For SwiftUI outside the page, call `root.font` after `loadBundle` and then create the view. A font that arrives later does not redraw it.
 
 </Tab>
 </Tabs>
 
-- **Name:** `family` is the name in `@font-face`, or the family, full or PostScript name inside a font file. The bundle's fonts come first, then the installed ones.
-- **Weight:** Without `weight`, a family is regular. A full or PostScript name such as `Brand-Bold` keeps its own weight.
+Ask in `didMoveToWindow`. In `init` the view is not in a root yet. The size is fixed, so scale it yourself to follow the user's text size.
+
+- **Name:** `family` is the name in `@font-face`, or the family, full or PostScript name inside a TTF or OTF file. The bundle's fonts come first, then the installed ones. In CSS, use the `@font-face` name, as on the web. This method takes the names inside a file too, because it replaces `UIFont(name:)`. So does `family` in the SwiftUI `font` modifier.
+- **Weight:** You get the closest face the family has. Bold is never faked: with only a regular file, `.bold` returns regular, not `nil`. Without `weight`, a family is regular and a name such as `Brand-Bold` keeps its own weight. A `weight` that you pass replaces it.
+- **Italic:** `italic: true` picks the italic face. If the family has none, the upright face is slanted.
+- **Variable font:** Use `family: "Brand", weight: .bold`. `Brand-Bold` is found only when it is a file of its own.
 - **No font:** The result is `nil` when no such font exists, and for the bundle's fonts before loading and after `destroy()`.
 - **Live reload:** The page's views are made again. Ask again for a font that you keep outside the page.
 
