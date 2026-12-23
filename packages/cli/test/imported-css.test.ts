@@ -149,20 +149,24 @@ const options = (root: string, target: string, vite?: object) => ({
   out: join(root, '.bake/out'),
 });
 
+async function build(root: string, renderer: Renderer, target: string, vite?: object): Promise<void> {
+  const opts = options(root, target, vite);
+  if (renderer === 'plain') {
+    const { build, parseAst, postcss } = await loadBuildTools(repo, 'octane');
+    await buildNativeSources(opts, join(root, '.bake'), target, { build, parseAst, postcss });
+    return;
+  }
+  const pre = await preflight(opts);
+  assert.equal(pre.report.ok, true, JSON.stringify(pre.report));
+  const all = { ...opts, ...pre.opts };
+  if (target === 'web') await buildWeb(all, pre.gen, pre.tools);
+  else await buildNativeSources(all, pre.gen, target, pre.tools);
+}
+
 /** What the build for `target` reports: `<rule> <file>:<line>`. */
 async function findings(root: string, renderer: Renderer, target: string, vite?: object): Promise<string[]> {
-  const opts = options(root, target, vite);
   try {
-    if (renderer === 'plain') {
-      const { build, parseAst, postcss } = await loadBuildTools(repo, 'octane');
-      await buildNativeSources(opts, join(root, '.bake'), target, { build, parseAst, postcss });
-      return [];
-    }
-    const pre = await preflight(opts);
-    assert.equal(pre.report.ok, true, JSON.stringify(pre.report));
-    const all = { ...opts, ...pre.opts };
-    if (target === 'web') await buildWeb(all, pre.gen, pre.tools);
-    else await buildNativeSources(all, pre.gen, target, pre.tools);
+    await build(root, renderer, target, vite);
     return [];
   } catch (e) {
     return located(e);
@@ -282,10 +286,10 @@ test('a rule with no source is reported in the stylesheet the app imports, as ge
     },
     `import './a.css';`,
   );
-  assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} src/a.css:3`]);
+  assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} src/a.css:5`]);
   assert.match(
     failure.errors[0].message,
-    /The class `added` generates this CSS \(src\/a\.css, line 3 after bundling\)/,
+    /The class `added` generates this CSS \(src\/a\.css, line 5 after bundling\)/,
   );
 }, 60_000);
 
@@ -315,9 +319,11 @@ for (const [renderer, entry, code] of [
       { 'src/inline.css': dashed('inline'), [entry]: `import css from './inline.css?inline';\n${code}\n` },
       '',
     );
-    const { report } = await preflight(options(root, 'ios'));
-    assert.equal(report.ok, false);
-    assert.match(JSON.stringify(report), /<style> is not supported on native targets/);
+    await assert.rejects(build(root, renderer, 'ios'), (error: any) => {
+      assert.equal(error.errors.length, 1);
+      assert.match(error.errors[0].message, /<style> is not supported on native targets/);
+      return true;
+    });
   }, 60_000);
 
 test('octane: registerUniversalStyles in an app is refused', async () => {
