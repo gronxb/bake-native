@@ -1,0 +1,172 @@
+package com.bakenative
+
+import android.app.Dialog
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager.LayoutParams
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * A floating sheet over the page, with the real keyboard. The system moves the sheet above the keyboard and tells its
+ * window nothing below Android 11. So a field in it reports nothing there, but a keyboard that was open for the page
+ * stays open for it until it really closes. Newer versions only log (tag ImeDevice).
+ */
+class BakeImeSheetDeviceTest {
+    private val modes = listOf(
+        LayoutParams.SOFT_INPUT_ADJUST_NOTHING, LayoutParams.SOFT_INPUT_ADJUST_PAN, LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+    )
+    private val api = Build.VERSION.SDK_INT
+
+    private class Told(val shown: Boolean, val open: Boolean, val height: Int, val events: List<String>) {
+        override fun toString() = "keyboard=$shown told: open=$open height=$height events=$events"
+    }
+
+    /** Waits until nothing moves, and says what the system shows and what the page was told since the last call. */
+    private fun ImeTestScreen.told(name: String): Told {
+        SystemClock.sleep(1500)
+        val shown = keyboardIsShown()
+        val told = read { Told(shown, isOpen(), height(), events.map { it.first }.filter { it != "move" }).also { events.clear() } }
+        Log.i(ImeTestScreen.TAG, "api=$api sheet $name: $told")
+        return told
+    }
+
+    private fun Told.closedOnce(name: String) {
+        assertEquals("$name: $this", false to 0, open to height)
+        assertEquals("$name: $this", 1 to 0, events.count { it == "didHide" } to events.count { it == "didShow" })
+    }
+
+    /**
+     * The same steps with a plain Android page and a plain dialog, and nothing of this library: is the keyboard still there
+     * when the dialog has the focus, before its field has? InputMethodManagerService of Android 9 and 10 hides it for a
+     * window that names no state for it and has no text editor in focus.
+     */
+    private fun plainKeyboardStays(mode: Int): Boolean {
+        val screen = ImeTestScreen(mode)
+        try {
+            val page = EditText(screen.activity)
+            screen.main { screen.activity.setContentView(FrameLayout(screen.activity).apply { addView(page) }) }
+            assertEquals("nothing of ours is left", 0, screen.extraWindows())
+            screen.openKeyboard(page)
+            val field = EditText(screen.activity)
+            val dialog = screen.read {
+                Dialog(screen.activity).apply {
+                    requestWindowFeature(Window.FEATURE_NO_TITLE)
+                    // As in the sheet of ours, the field does not take the focus by itself.
+                    val content = FrameLayout(screen.activity).apply {
+                        isFocusableInTouchMode = true
+                        addView(field, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, 500))
+                    }
+                    setContentView(content)
+                    window!!.run {
+                        setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                        setGravity(Gravity.BOTTOM)
+                        setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    show()
+                }
+            }
+            screen.waitFor("the plain dialog has the focus") { field.hasWindowFocus() && field.width > 0 }
+            SystemClock.sleep(1500)
+            val stays = screen.keyboardIsShown()
+            val hasFocus = screen.read { field.hasFocus() }
+            screen.openKeyboard(field)
+            Log.i(ImeTestScreen.TAG, "api=$api plain page mode=$mode: keyboard=$stays when the dialog is there, its field has the focus=$hasFocus, then shown again")
+            assertEquals("the field has no focus yet", false, hasFocus)
+            screen.main { dialog.dismiss() }
+            return stays
+        } finally {
+            screen.close()
+        }
+    }
+
+    private fun takeover(close: String, action: (ImeTestScreen, BakeTextInput) -> Unit) {
+        everyCase(modes) { mode ->
+            val name = "takeover mode=$mode $close"
+            val plainStays = plainKeyboardStays(mode)
+            val screen = ImeTestScreen(mode)
+            try {
+                screen.openKeyboard(screen.field)
+                val page = screen.told("$name, page field")
+                assertTrue("$name: $page", page.shown && page.open)
+                val field = screen.openInDialog(sheet = true)
+                val opened = screen.told("$name, sheet is there")
+                if (api < 30) {
+                    assertEquals("$name: as on a plain page: $opened", plainStays, opened.shown)
+                    assertEquals("$name: $opened", opened.shown, opened.open)
+                    assertEquals("$name: $opened", if (opened.shown) emptyList() else listOf("willHide", "didHide"), opened.events)
+                }
+                screen.openKeyboard(field)
+                val sheet = screen.told("$name, sheet field")
+                if (api < 30) {
+                    assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
+                    assertEquals("$name: the page's height stays", page.height, sheet.height)
+                    assertEquals("$name: $sheet", if (opened.shown) emptyList() else listOf("willShow", "didShow"), sheet.events)
+                }
+                action(screen, field)
+                val after = screen.told("$name, afterwards")
+                if (api >= 30) return@everyCase
+                assertEquals("$name: $after", after.shown, after.open)
+                if (after.shown) {
+                    // The page's field has the focus again and can keep the keyboard.
+                    screen.back()
+                    screen.told("$name, then Back").closedOnce(name)
+                } else {
+                    after.closedOnce(name)
+                }
+            } finally {
+                screen.close()
+            }
+        }
+    }
+
+    @Test
+    fun theSheetFieldTakesOverAndClosesItsKeyboard() = takeover("hide") { screen, field ->
+        screen.main {
+            screen.activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(field.windowToken, 0)
+        }
+    }
+
+    @Test
+    fun theSheetFieldTakesOverAndBackClosesTheKeyboard() = takeover("Back") { screen, _ -> screen.back() }
+
+    @Test
+    fun theSheetFieldTakesOverAndTheSheetIsDismissed() = takeover("dismiss") { screen, _ ->
+        screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
+    }
+
+    @Test
+    fun afterASheetFieldThePageFieldReportsAgain() {
+        everyCase(modes) { mode ->
+            val name = "sheet first mode=$mode"
+            val screen = ImeTestScreen(mode)
+            try {
+                screen.openKeyboard(screen.openInDialog(sheet = true))
+                val sheet = screen.told("$name, sheet field")
+                if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events)
+                screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
+                val dismissed = screen.told("$name, dismissed")
+                if (api < 30) {
+                    assertEquals("$name: $dismissed", dismissed.shown, dismissed.open)
+                    assertTrue("$name: $dismissed", dismissed.events.count { it == "didHide" } <= 1)
+                }
+                screen.openKeyboard(screen.field)
+                val page = screen.told("$name, page field")
+                if (api < 30) assertTrue("$name: $page", page.shown && page.open)
+                screen.back()
+                val closed = screen.told("$name, closed")
+                if (api < 30) closed.closedOnce(name)
+            } finally {
+                screen.close()
+            }
+        }
+    }
+}
