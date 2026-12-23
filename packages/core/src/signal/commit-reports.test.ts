@@ -1,0 +1,179 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { createLater, deferReports } from './commit-reports.js';
+import { createMockHost } from './mock-host.js';
+import { createSignalSession } from './signal-driver.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/** Two text fields. `inCommit` runs once inside the next commit, as the reports of iOS do. */
+function open() {
+  const microtasks: (() => void)[] = [];
+  vi.stubGlobal('queueMicrotask', (work: () => void) => microtasks.push(work));
+  const bn = createMockHost();
+  const log: string[] = [];
+  const page = { inCommit: null as null | (() => void), on: {} as Record<string, () => void> };
+  const commit = bn.commit;
+  bn.commit = () => {
+    const result = commit();
+    const work = page.inCommit;
+    page.inCommit = null;
+    work?.();
+    return result;
+  };
+  const session = createSignalSession(bn);
+  const element = (id: number) => ({ id });
+  const names: string[] = [];
+  const root = {
+    dispatchEvent(id: number) {
+      log.push(names[id]);
+      page.on[names[id]]?.();
+    },
+  };
+  const batch = (commands: object[]) => {
+    session.applyBatch({ commands }, root, element);
+    log.push('commit');
+  };
+  const listen = (id: number, type: string) => {
+    names.push(type + ' ' + id);
+    return { op: 'event', id, type, listener: { id: names.length - 1 } };
+  };
+  batch(
+    [1, 2].flatMap((id) => [
+      { op: 'create', id, type: 'TextInput' },
+      { op: 'insert', id, parent: null },
+      ...['focus', 'blur', 'input', 'change', 'press'].map((type) => listen(id, type)),
+    ]),
+  );
+  const drain = () => {
+    while (microtasks.length) microtasks.shift()!();
+  };
+  const key = (id: number) => session.getHandle(id)._key;
+  // As `JsiBridge::dispatchEvent`: each event empties the microtask queue, wherever it arrives.
+  const sendKey = (at: number, type: string, extra = '') => {
+    session.dispatchFromNative(root, element, null, at, type, 0, extra);
+    drain();
+  };
+  drain();
+  log.length = 0;
+  return { session, page, log, batch, drain, key, sendKey, send: (id: number, type: string) => sendKey(key(id), type) };
+}
+const style = (id: number) => ({ op: 'update', id, props: { style: { opacity: 0.5 } } });
+
+test('the reports of a commit arrive after it, in the order of the host', () => {
+  const { page, log, batch, drain, send } = open();
+  page.inCommit = () => {
+    for (const type of ['input', 'change', 'blur']) send(1, type);
+    send(2, 'focus');
+    expect(log).toEqual([]);
+  };
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['commit', 'input 1', 'change 1', 'blur 1', 'focus 2']);
+});
+
+test('a report that waits still waits when the next commit starts first', () => {
+  const { page, log, batch, drain, send } = open();
+  page.inCommit = () => send(1, 'blur');
+  batch([style(1)]);
+  page.inCommit = () => send(2, 'focus');
+  batch([style(2)]);
+  expect(log).toEqual(['commit', 'commit']);
+  drain();
+  expect(log).toEqual(['commit', 'commit', 'blur 1', 'focus 2']);
+});
+
+test('a report outside a commit arrives at once', () => {
+  const { log, send } = open();
+  send(1, 'focus');
+  send(1, 'blur');
+  expect(log).toEqual(['focus 1', 'blur 1']);
+});
+
+test('a report from a handler comes after the reports that wait', () => {
+  const { page, log, batch, drain, send } = open();
+  page.on['blur 1'] = () => send(1, 'input');
+  page.inCommit = () => {
+    send(1, 'blur');
+    send(2, 'focus');
+  };
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['commit', 'blur 1', 'focus 2', 'input 1']);
+});
+
+test('a handler that throws does not stop the reports after it', () => {
+  const { page, log, batch, drain, send } = open();
+  page.on['blur 1'] = () => {
+    throw new Error('app');
+  };
+  page.inCommit = () => {
+    send(1, 'blur');
+    send(2, 'focus');
+  };
+  batch([style(1)]);
+  expect(drain).toThrow('app');
+  drain();
+  expect(log).toEqual(['commit', 'blur 1', 'focus 2']);
+});
+
+test('a report for a node that the same commit or the next one removed is dropped', () => {
+  for (const next of [false, true]) {
+    const { page, log, batch, drain, key, sendKey } = open();
+    const first = key(1);
+    page.inCommit = () => sendKey(first, 'blur');
+    if (next) batch([style(1)]);
+    batch([
+      { op: 'remove', id: 1, parent: null },
+      { op: 'destroy', id: 1 },
+    ]);
+    drain();
+    expect(log.filter((entry) => entry !== 'commit')).toEqual([]);
+  }
+});
+
+test('the focus listener hears null, after the commit, when the focused field is removed', () => {
+  const { session, page, log, batch, drain, key, send, sendKey } = open();
+  session.setFocusChangeListener((id: number | null) => log.push('focused ' + id));
+  send(1, 'focus');
+  log.length = 0;
+  const first = key(1);
+  page.inCommit = () => sendKey(first, 'blur');
+  batch([
+    { op: 'remove', id: 1, parent: null },
+    { op: 'destroy', id: 1 },
+  ]);
+  drain();
+  expect(log).toEqual(['commit', 'focused null']);
+  expect(session.activeElementId).toBe(null);
+});
+
+test('a field that takes the focus in the same commit is what the focus listener hears', () => {
+  const { session, page, log, batch, drain, send } = open();
+  session.setFocusChangeListener((id: number | null) => log.push('focused ' + id));
+  send(1, 'focus');
+  log.length = 0;
+  page.inCommit = () => send(2, 'focus');
+  batch([
+    { op: 'remove', id: 1, parent: null },
+    { op: 'destroy', id: 1 },
+  ]);
+  drain();
+  expect(log.filter((entry) => entry.startsWith('focused')).at(-1)).toBe('focused 2');
+});
+
+test('a report does not reach a new node that has got the key of the removed one', () => {
+  const later = createLater();
+  const byKey = new Map([[7, { name: 'old' }]]);
+  const heard: string[] = [];
+  const dispatch = deferReports(later, byKey, (...args: unknown[]) => heard.push(byKey.get(args[3] as number)!.name));
+  const microtasks: (() => void)[] = [];
+  vi.stubGlobal('queueMicrotask', (work: () => void) => microtasks.push(work));
+  later.enter();
+  dispatch(null, null, null, 7, 'blur', 0, '', null);
+  byKey.set(7, { name: 'new' });
+  later.leave();
+  for (const work of microtasks) work();
+  expect(heard).toEqual([]);
+  dispatch(null, null, null, 7, 'blur', 0, '', null);
+  expect(heard).toEqual(['new']);
+});

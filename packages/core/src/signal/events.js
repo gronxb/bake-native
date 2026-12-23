@@ -157,7 +157,7 @@ function watchViewportChange(listener) {
   };
 }
 
-export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit) {
+export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later) {
   const layoutListeners = new Set();
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
@@ -174,7 +174,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let reportedFocusedId = null;
   // Like Chromium, show programmatic focus until the first pointer interaction.
   let focusVisible = true;
-  // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
+  // Told each time a focus or blur from the host, or a removal, moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
   let eventScopeDepth = 0;
@@ -740,8 +740,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
       activeElementId = targetRec.id;
-      // The host did it: a tap, or a command of ours. The core takes note and sends no new command,
-      // or an answer to each report would keep the focus moving forever.
+      // The host did it. A new command as the answer to each report would keep the focus moving forever.
       if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, true);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
@@ -1201,6 +1200,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return activeElementId;
     },
     set activeElementId(v) {
+      if (v == null && activeElementId != null) later.push(() => focusChangeListener?.(activeElementId));
       activeElementId = v;
     },
     api: {

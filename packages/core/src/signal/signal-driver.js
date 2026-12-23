@@ -23,6 +23,7 @@ import { createPropertyWriter, collectText, resetHandleProps } from './propertie
 import { createNodeStore } from './node-store.js';
 import { createElementCommands } from './element-commands.js';
 import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
+import { createLater, deferReports } from './commit-reports.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
@@ -175,10 +176,10 @@ export function createSignalSession(bn, opts = {}) {
     (rec, open, props) => overlayClose.modal(rec, open, props),
     () => nodes.get(events.activeElementId)?.handle,
   );
-  const scheduler = createCommitScheduler(bn, (key) => events.schedulePostBatchFlush(key));
+  const later = createLater();
+  const scheduler = createCommitScheduler(bn, (key) => events.schedulePostBatchFlush(key), later);
   const { scheduleDirectCommit, hasPendingChanges } = scheduler;
-
-  const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
+  const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later);
   const overlayClose = bindOverlayClose(events);
   const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
 
@@ -763,7 +764,7 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
-    dispatchFromNative: overlayClose.dispatch,
+    dispatchFromNative: deferReports(later, byKey, overlayClose.dispatch),
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();

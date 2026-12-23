@@ -1,6 +1,6 @@
 // Direct host writes wait for the renderer's reset, while imperative writes request a microtask.
 // A synchronous commit consumes both so the queued task does not commit a second time.
-export function createCommitScheduler(bn, schedulePostBatchFlush) {
+export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
   let inBatch = false;
   let pending = false;
   let dirty = false;
@@ -9,7 +9,12 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
     pending = false;
     dirty = false;
     if (typeof bn.commit !== 'function') return;
-    return bn.commit()?.focusKey;
+    later.enter();
+    try {
+      return bn.commit()?.focusKey;
+    } finally {
+      later.leave();
+    }
   }
 
   function flushPending() {
@@ -39,10 +44,12 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
     applyBatch(batch, writeBatch) {
       let focusKey;
       inBatch = true;
+      later.enter();
       try {
         if (writeBatch(batch)) focusKey = flush();
       } finally {
         inBatch = false;
+        later.leave();
       }
       // Layout and modal focus wait until the renderer has activated new event listeners.
       schedulePostBatchFlush(focusKey);
@@ -50,6 +57,7 @@ export function createCommitScheduler(bn, schedulePostBatchFlush) {
     dispose() {
       pending = false;
       dirty = false;
+      later.dispose();
     },
   };
 }
