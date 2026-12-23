@@ -283,6 +283,52 @@ class MovedRootInsetsTest {
         assertEquals(once(200f), sent)
     }
 
+    // --- a root that comes back after it left the window while it moved -----------------------------
+
+    /**
+     * Takes the root out of the window and puts it back at [top]. Today the detach destroys the root, so
+     * this gives back what a root that outlives it (#739) still has: its document and its bars.
+     */
+    private fun leaveAndComeBackAlive(top: Int) {
+        val held = root.windowBars
+        slot.removeView(root)
+        root.nativeHandle = 1L
+        root.windowBars = held
+        stage.childTop = top
+        slot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    /** Without what the page hears of leaving the window and coming back. */
+    private fun atRestInTheWindow() = atRest().filterNot { it.startsWith("__bake") }
+
+    @Test
+    fun aRootThatComesBackAfterItLeftWhileMovingStillHearsOfItsBars() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 600)
+        assertEquals("back, where no bar changes", nothing, atRestInTheWindow())
+        assertEquals("place of the root", 600, placeOfRoot())
+        move(560 downTo 0 step 40, ::offset)
+        assertEquals("full height", once(628f), atRest())
+    }
+
+    @Test
+    fun aRootThatComesBackAtAnotherPlaceHearsOnceOfTheBarsThere() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 0)
+        assertEquals(once(628f), atRestInTheWindow())
+        assertFalse(waitsForAFrame())
+    }
+
+    /** It rested when it left, so only its place tells that something changed. */
+    @Test
+    fun aRootThatLeftAtRestHearsOnceOfTheBarsAtItsNewPlace() {
+        show(top = 0, height = 400, pageDp = 176f)
+        leaveAndComeBackAlive(top = 240)
+        assertEquals(once(200f), atRestInTheWindow())
+    }
+
     // --- the keyboard ------------------------------------------------------------------------------
 
     /**
