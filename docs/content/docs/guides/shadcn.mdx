@@ -117,6 +117,8 @@ Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) 
 
 Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake check` and every native build with an error.
 
+These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
+
 For a Tailwind class, the error prints one line. Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
 
 ```ts title="bake.config.ts"
@@ -129,7 +131,7 @@ css: {
 },
 ```
 
-`--tw-brightness` is the line for `brightness-95`. Other filter classes print their own.
+`--tw-brightness` is the line for `brightness-95`. Other filter classes print their own, such as `--tw-drop-shadow` for `drop-shadow-sm`.
 
 For a rule you write yourself, the error prints no line. Wrap the rule instead. This works the same in React and Octane.
 
@@ -138,6 +140,25 @@ For a rule you write yourself, the error prints no line. Wrap the rule instead. 
   .dim { filter: brightness(0.95); }
 }
 ```
+
+Use the class on any element.
+
+<FrameworkTabs label="Class">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+<view className="dim" />
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+<view class="dim" />
+```
+
+</FrameworkTab>
+</FrameworkTabs>
 
 An inline `style` prints no line either. Move its `filter` to a Tailwind class or to a wrapped rule.
 
