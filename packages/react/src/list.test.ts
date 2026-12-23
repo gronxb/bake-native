@@ -243,13 +243,13 @@ test('a scroll renders the slot that takes a new row, not the List or the slots 
   );
   assert.equal(listRenders, 0);
 
-  // A taller viewport needs more slots: the List renders them.
+  // A taller viewport needs more slots: the List renders them, and the rows it shows stay as they are.
   calls.length = 0;
   scroll({ y: 4000, height: 120 });
   assert.ok(listRenders > 0);
   assert.deepEqual(
     (calls as any).toSorted((a: number, b: number) => a - b),
-    Array.from({ length: 11 }, (_, i) => 97 + i),
+    [97, 98, 104, 105, 106, 107],
   );
 });
 

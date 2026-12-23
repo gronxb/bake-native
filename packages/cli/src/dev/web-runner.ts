@@ -449,15 +449,16 @@ export async function createWebRunner(
         }
         if (structural) devSession!.invalidateAll();
         let { errors, ids } = await walk();
-        // The control baseline is in its layer while a stylesheet of the app has a layer of its own.
+        // The default stylesheets are in their layer while one of the app has a layer of its own.
         const baseline = web.baseline!;
         baseline.keep(ids);
-        if (!errors.length && baseline.stale() && baseline.controls) {
-          const inv = devSession!.invalidateModuleById(baseline.controls);
-          if (inv.invalidated) {
-            if (inv.file) held.add(inv.file);
-            ({ errors, ids } = await walk());
-          }
+        if (!errors.length) {
+          const again = baseline
+            .stale()
+            .map((id) => devSession!.invalidateModuleById(id))
+            .filter((inv) => inv.invalidated);
+          for (const inv of again) if (inv.file) held.add(inv.file);
+          if (again.length) ({ errors, ids } = await walk());
         }
         const found = failClosed(web.ledger!.of(ids), opts.root);
         // A finding says more than the error the bundler stopped at (an import that did not resolve).
