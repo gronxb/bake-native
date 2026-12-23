@@ -1,25 +1,20 @@
 package com.bakenative
 
-import android.icu.text.CompactDecimalFormat
 import android.icu.text.DateFormat
 import android.icu.text.DateTimePatternGenerator
-import android.icu.text.DecimalFormat
-import android.icu.text.MeasureFormat
 import android.icu.text.NumberFormat
 import android.icu.text.NumberingSystem
 import android.icu.text.RuleBasedCollator
 import android.icu.text.SimpleDateFormat
 import android.icu.lang.UCharacter
 import android.icu.util.Calendar
-import android.icu.util.Currency
-import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.os.Build
+import com.bakenative.newer.Numbers31
 import com.bakenative.newer.Numbers37
 import java.io.ByteArrayOutputStream
-import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.text.AttributedCharacterIterator
@@ -235,23 +230,40 @@ internal object BakeNativeIntl {
         val r = Request(request)
         val tag = r.str()
         val skeleton = r.str()
-        val x = r.num()
+        // ICU shows the sign bit of a NaN: "-NaN".
+        val x = r.num().let { if (it.isNaN()) Double.NaN else it }
         val out = Answer()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            val f = synchronized(numberFormats) {
-                numberFormats.getOrPut("$tag\u0000$skeleton") { Numbers37.formatter(skeleton, locale(tag)) }
+        val key = "$tag\u0000$skeleton"
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN -> {
+                val f = synchronized(numberFormats) {
+                    numberFormats.getOrPut(key) { Numbers37.formatter(skeleton, locale(tag)) }
+                }
+                parts(Numbers37.format(f, x), out) { attrs -> numberType(attrs, x) }
             }
-            parts(Numbers37.format(f, x), out) { attrs -> numberType(attrs, x) }
-        } else {
-            synchronized(numberFormats) {
-                val f = numberFormats.getOrPut("$tag\u0000$skeleton") { Api29.formatter(locale(tag), skeleton) } as Api29.Formatter
-                Api29.format(f, x, out)
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                val f = synchronized(numberFormats) {
+                    numberFormats.getOrPut(key) {
+                        Numbers31.formatter(NumberOptions.read(skeleton), locale(tag)) { checkNotNull(unitOf(it)) }
+                    }
+                }
+                val percentUnit = "measure-unit/concentr-percent" in skeleton
+                parts(Numbers31.format(f, x), out) { attrs ->
+                    numberType(attrs, x).let { if (percentUnit && it == "percentSign") "unit" else it }
+                }
+            }
+            else -> synchronized(numberFormats) {
+                val f = numberFormats.getOrPut(key) {
+                    OlderNumberFormat(locale(tag), NumberOptions.read(skeleton), ::unitOf)
+                } as OlderNumberFormat
+                val parts = f.format(x)
+                for (i in parts.types.indices) out.part(parts.types[i], parts.texts[i])
             }
         }
         out
     }
 
-    private fun numberType(attrs: Set<AttributedCharacterIterator.Attribute>, x: Double): String {
+    internal fun numberType(attrs: Set<AttributedCharacterIterator.Attribute>, x: Double): String {
         // The most specific field wins: a group separator is also inside the integer.
         val order = listOf(
             NumberFormat.Field.GROUPING_SEPARATOR to "group",
@@ -275,77 +287,10 @@ internal object BakeNativeIntl {
         return "literal"
     }
 
-    /**
-     * Before API 37, NumberFormatter.forSkeleton is unavailable. Its tokens configure the older
-     * formatters (DecimalFormat, CompactDecimalFormat, MeasureFormat). Sign display and the
-     * unit-width variants of currencies are not available there.
-     */
-    private object Api29 {
-        class Formatter(val number: NumberFormat, val unit: MeasureUnit?, val per: MeasureUnit?, val measure: MeasureFormat?)
-
-        fun formatter(loc: ULocale, skeleton: String): Formatter {
-            val tokens = skeleton.split(' ').filter { it.isNotEmpty() }
-            val currency = tokens.firstOrNull { it.startsWith("currency/") }?.removePrefix("currency/")
-            val compact = tokens.firstOrNull { it.startsWith("compact-") }
-            val nf: NumberFormat = when {
-                compact != null -> CompactDecimalFormat.getInstance(loc, if (compact == "compact-long") CompactDecimalFormat.CompactStyle.LONG else CompactDecimalFormat.CompactStyle.SHORT)
-                currency != null -> NumberFormat.getInstance(loc, when {
-                    "unit-width-iso-code" in tokens -> NumberFormat.ISOCURRENCYSTYLE
-                    "unit-width-full-name" in tokens -> NumberFormat.PLURALCURRENCYSTYLE
-                    "sign-accounting" in tokens -> NumberFormat.ACCOUNTINGCURRENCYSTYLE
-                    else -> NumberFormat.CURRENCYSTYLE
-                }).apply { this.currency = Currency.getInstance(currency) }
-                "percent" in tokens -> NumberFormat.getPercentInstance(loc)
-                "scientific" in tokens || "engineering" in tokens -> NumberFormat.getScientificInstance(loc)
-                else -> NumberFormat.getNumberInstance(loc)
-            }
-            for (t in tokens) {
-                when {
-                    t == "group-off" -> nf.isGroupingUsed = false
-                    t == "precision-integer" -> { nf.minimumFractionDigits = 0; nf.maximumFractionDigits = 0 }
-                    t.startsWith(".") -> {
-                        nf.minimumFractionDigits = t.count { it == '0' }
-                        nf.maximumFractionDigits = t.length - 1
-                    }
-                    t.startsWith("@") -> (nf as? DecimalFormat)?.apply {
-                        setSignificantDigitsUsed(true)
-                        minimumSignificantDigits = t.count { it == '@' }
-                        maximumSignificantDigits = t.length
-                    }
-                    t.startsWith("integer-width/+") -> nf.minimumIntegerDigits = t.length - "integer-width/+".length
-                    t == "rounding-mode-half-up" -> nf.roundingMode = BigDecimal.ROUND_HALF_UP
-                }
-            }
-            val unit = tokens.firstOrNull { it.startsWith("measure-unit/") }?.let { unitOf(it.removePrefix("measure-unit/")) }
-            val per = tokens.firstOrNull { it.startsWith("per-measure-unit/") }?.let { unitOf(it.removePrefix("per-measure-unit/")) }
-            val measure = unit?.let {
-                val width = when {
-                    "unit-width-narrow" in tokens -> MeasureFormat.FormatWidth.NARROW
-                    "unit-width-full-name" in tokens -> MeasureFormat.FormatWidth.WIDE
-                    else -> MeasureFormat.FormatWidth.SHORT
-                }
-                MeasureFormat.getInstance(loc, width, nf)
-            }
-            return Formatter(nf, unit, per, measure)
-        }
-
-        /** `type-subtype` (the skeleton's measure unit) as a MeasureUnit. */
-        private fun unitOf(id: String): MeasureUnit? {
-            val type = id.substringBefore('-')
-            val subtype = id.substringAfter('-')
-            return MeasureUnit.getAvailable(type).firstOrNull { it.subtype == subtype }
-        }
-
-        fun format(f: Formatter, x: Double, out: Answer) {
-            val m = f.measure
-            if (m != null && f.unit != null) {
-                val text = if (f.per != null) m.formatMeasurePerUnit(Measure(x, f.unit), f.per, StringBuilder(), java.text.FieldPosition(0)).toString()
-                    else m.format(Measure(x, f.unit))
-                out.part("literal", text)
-                return
-            }
-            parts(f.number.formatToCharacterIterator(x), out) { attrs -> numberType(attrs, x) }
-        }
+    /** `type-subtype` (the skeleton's measure unit) as a MeasureUnit; null when this Android version has no such unit. */
+    private fun unitOf(id: String): MeasureUnit? {
+        val subtype = id.substringAfter('-')
+        return MeasureUnit.getAvailable(id.substringBefore('-')).firstOrNull { it.subtype == subtype }
     }
 
     // ---- Collation and case mapping

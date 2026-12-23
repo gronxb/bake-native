@@ -1,0 +1,283 @@
+package com.bakenative
+
+import android.icu.text.CompactDecimalFormat
+import android.icu.text.DecimalFormat
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
+import android.icu.util.Currency
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.icu.util.ULocale
+import com.bakenative.NumberOptions.Notation
+import com.bakenative.NumberOptions.Sign
+import com.bakenative.NumberOptions.Width
+import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
+import java.text.CharacterIterator
+import java.text.FieldPosition
+
+/**
+ * API 28 to 30: Android's older formatters each know one option, such as the currency or the compact notation, and
+ * leave out the rest. So the formatter of the style writes what stands around the number, once per sign, and the
+ * number in its notation is put in the place of the digits.
+ */
+internal class OlderNumberFormat(private val locale: ULocale, private val o: NumberOptions, unitOf: (String) -> MeasureUnit?) {
+    private val perUnit = o.perUnit?.let(unitOf)
+    /** ICU 60 has no unit "percent", and ICU 66 leaves its short sign out. The percent format has the sign. */
+    private val percentUnit: Boolean
+    private val unit: MeasureUnit?
+    init {
+        val found = o.unit?.let(unitOf)
+        percentUnit = o.unit == "concentr-percent" && perUnit == null && (found == null || o.width != Width.FULL_NAME)
+        unit = if (percentUnit) null else found
+    }
+    /** The sign is a unit in Chromium when the number is compact. */
+    private val percentType = if (percentUnit || (o.percent && o.compact)) "unit" else "percentSign"
+    private val named = unit != null || (o.currency != null && o.width == Width.FULL_NAME)
+    private val plain = !named && !percentUnit && o.notation == Notation.STANDARD
+    private val style = style().also(::setDigits)
+    private val symbols = style.decimalFormatSymbols
+    private val decimal by lazy { decimal().also(::setDigits) }
+    private val exponent by lazy { decimal().apply { isGroupingUsed = false } }
+    private val compact by lazy { CompactDecimalFormat.getInstance(locale, compactStyle()).also(::setDigits) }
+    private val around = arrayOfNulls<NumberParts>(3)
+    private val names = HashMap<Int, (BigDecimal) -> Pair<String, String>>()
+
+    fun format(x: Double): NumberParts {
+        // One formatter knows all of these options.
+        if (plain && o.sign == Sign.AUTO) return parts(style, x, x)
+        val number = when {
+            x.isNaN() -> NumberParts().apply { add("nan", symbols.naN) }
+            x.isInfinite() -> NumberParts().apply { add("infinity", symbols.infinity) }
+            else -> number(x)
+        }
+        val value = number.shownValue()
+        val negative = x < 0 || (x == 0.0 && 1 / x < 0)
+        val sign = when (o.sign) {
+            Sign.AUTO -> if (negative) MINUS else NO_SIGN
+            Sign.NEVER -> NO_SIGN
+            Sign.ALWAYS -> if (negative) MINUS else PLUS
+            Sign.EXCEPT_ZERO -> if (x.isNaN() || value?.signum() == 0) NO_SIGN else if (negative) MINUS else PLUS
+        }
+        val around = around[sign] ?: around(sign).also { this.around[sign] = it }
+        val out = NumberParts()
+        out.addAll(around, 0, around.firstDigits)
+        out.addAll(number)
+        out.addAll(around, around.lastDigits + 1)
+        // The sign stands at the number, inside the unit: "시속 -5킬로미터".
+        return if (named) named(out, value?.scaleByPowerOfTen(number.exponent) ?: NO_VALUE) else out
+    }
+
+    /** What the style writes around a number with this sign. */
+    private fun around(sign: Int): NumberParts {
+        // Without the digit options: ICU cannot read back the pattern of some of them.
+        val f = style()
+        val symbols = f.decimalFormatSymbols
+        f.applyPattern(signed(f.toPattern(), sign))
+        f.decimalFormatSymbols = symbols
+        return parts(f, 1.0, if (sign == MINUS) -1.0 else 1.0)
+    }
+
+    /** [number] inside the unit or the currency's name, in the plural form of [value]. */
+    private fun named(number: NumberParts, value: BigDecimal): NumberParts {
+        val fraction = maxOf(0, value.scale())
+        val (digits, text) = names.getOrPut(fraction) { name(fraction) }(value)
+        val type = if (unit != null) "unit" else "currency"
+        val out = NumberParts()
+        val at = text.indexOf(digits)
+        // Arabic says "two days" in one word.
+        if (at < 0) return out.apply { addTrimmed(type, text) }
+        out.addTrimmed(type, text.substring(0, at))
+        out.addAll(number)
+        out.addTrimmed(type, text.substring(at + digits.length))
+        return out
+    }
+
+    /** Formats a value with this many fraction digits: the digits, and the text with the unit or name. */
+    private fun name(fraction: Int): (BigDecimal) -> Pair<String, String> {
+        val digits = decimal().also { setFraction(it, fraction) }
+        if (unit == null) {
+            val f = NumberFormat.getInstance(locale, NumberFormat.PLURALCURRENCYSTYLE) as DecimalFormat
+            f.currency = Currency.getInstance(o.currency)
+            setFraction(f, fraction)
+            return { digits.format(it) to f.format(it) }
+        }
+        val width = when (o.width) {
+            Width.NARROW -> MeasureFormat.FormatWidth.NARROW
+            Width.FULL_NAME -> MeasureFormat.FormatWidth.WIDE
+            else -> MeasureFormat.FormatWidth.SHORT
+        }
+        val f = MeasureFormat.getInstance(locale, width, digits)
+        return {
+            val measure = Measure(it, unit)
+            digits.format(it) to if (perUnit == null) f.formatMeasures(measure)
+            else f.formatMeasurePerUnit(measure, perUnit, StringBuilder(), FieldPosition(0)).toString()
+        }
+    }
+
+    /** The digits of [x] in the notation, without a sign. */
+    private fun number(x: Double): NumberParts {
+        var v = BigDecimal.valueOf(Math.abs(x))
+        if (o.percent) v = v.movePointRight(2)
+        if (v.signum() == 0) v = BigDecimal.ZERO
+        return when (o.notation) {
+            Notation.STANDARD -> parts(decimal, v, 1.0)
+            Notation.SCIENTIFIC -> power(v, 1)
+            Notation.ENGINEERING -> power(v, 3)
+            else -> compact(v)
+        }
+    }
+
+    /** [v] as a number below 10^[step] and an exponent that is a multiple of [step]. */
+    private fun power(v: BigDecimal, step: Int): NumberParts {
+        var e = if (v.signum() == 0) 0 else Math.floorDiv(v.precision() - v.scale() - 1, step) * step
+        var out = parts(decimal, v.scaleByPowerOfTen(-e), 1.0)
+        // 9.9996 rounds to 10.
+        if (checkNotNull(out.shownValue()) >= BigDecimal.TEN.pow(step)) {
+            e += step
+            out = parts(decimal, v.scaleByPowerOfTen(-e), 1.0)
+        }
+        out.exponent = e
+        out.add("exponentSeparator", symbols.exponentSeparator)
+        val digits = parts(exponent, e, e.toDouble())
+        for (i in digits.types.indices) out.add(
+            when (digits.types[i]) {
+                "minusSign" -> "exponentMinusSign"
+                "integer" -> "exponentInteger"
+                else -> digits.types[i]
+            },
+            digits.texts[i],
+        )
+        return out
+    }
+
+    /** ICU has no public field for the word of a compact number here, so its digits are found in the text. */
+    private fun compact(v: BigDecimal): NumberParts {
+        val text = compact.format(halfUp(v))
+        val out = NumberParts()
+        val start = text.indexOfFirst(Character::isDigit)
+        if (start < 0) return out.apply { addTrimmed("compact", text) }
+        val end = text.indexOfLast(Character::isDigit) + 1
+        out.addTrimmed("compact", text.substring(0, start))
+        var type = "integer"
+        var from = start
+        for (i in start until end) {
+            if (Character.isDigit(text[i])) continue
+            out.add(type, text.substring(from, i))
+            val point = text[i] == symbols.decimalSeparator
+            if (point) type = "fraction"
+            out.add(if (point) "decimal" else "group", text[i].toString())
+            from = i + 1
+        }
+        out.add(type, text.substring(from, end))
+        out.addTrimmed("compact", text.substring(end))
+        return out
+    }
+
+    /** Without digit options, a compact number ignores the rounding mode: 12.5 would be 12, not 13. */
+    private fun halfUp(v: BigDecimal): BigDecimal {
+        if (o.minimumDigits >= 0 || v.signum() == 0 || v.stripTrailingZeros().unscaledValue().toLong() % 5 != 0L) return v
+        val whole = CompactDecimalFormat.getInstance(locale, compactStyle())
+        whole.maximumFractionDigits = 0
+        whole.roundingMode = BigDecimal.ROUND_DOWN
+        return v.round(MathContext(maxOf(2, whole.format(v).count(Character::isDigit)), RoundingMode.HALF_UP))
+    }
+
+    private fun parts(format: NumberFormat, value: Any, x: Double): NumberParts {
+        val out = NumberParts()
+        val it = format.formatToCharacterIterator(value)
+        val text = StringBuilder()
+        var c = it.first()
+        while (c != CharacterIterator.DONE) {
+            val limit = it.runLimit
+            val type = BakeNativeIntl.numberType(it.attributes.keys, x)
+            text.setLength(0)
+            while (it.index < limit) {
+                text.append(c)
+                c = it.next()
+            }
+            // A sign can have a direction mark beside it.
+            if (type.endsWith("Sign")) out.addTrimmed(if (type == "percentSign") percentType else type, text.toString())
+            else out.add(type, text.toString())
+        }
+        return out
+    }
+
+    // ---- The formatters
+
+    private fun decimal() = NumberFormat.getInstance(locale, NumberFormat.NUMBERSTYLE) as DecimalFormat
+
+    /** The formatter that knows the style and the default sign. A unit or a name is written by [name]. */
+    private fun style(): DecimalFormat {
+        val code = if (named) null else o.currency
+        val f = when {
+            // A compact amount has no accounting form in ICU 61 and later: "-$12M".
+            code != null -> NumberFormat.getInstance(
+                locale,
+                if (o.accounting && !o.compact) NumberFormat.ACCOUNTINGCURRENCYSTYLE else NumberFormat.CURRENCYSTYLE,
+            ) as DecimalFormat
+            o.percent || percentUnit -> NumberFormat.getPercentInstance(locale) as DecimalFormat
+            else -> decimal()
+        }
+        if (code != null) {
+            val currency = Currency.getInstance(code)
+            f.currency = currency
+            if (o.width != Width.SHORT) f.decimalFormatSymbols = f.decimalFormatSymbols.also {
+                it.currency = currency
+                it.currencySymbol =
+                    if (o.width == Width.ISO_CODE) code else currency.getName(locale, NARROW_SYMBOL_NAME, BooleanArray(1))
+            }
+        }
+        return f
+    }
+
+    private fun setDigits(f: DecimalFormat) {
+        f.roundingMode = BigDecimal.ROUND_HALF_UP
+        f.minimumIntegerDigits = o.minimumIntegerDigits
+        if (!o.grouping) f.isGroupingUsed = false
+        if (o.minimumDigits < 0) return
+        if (o.significant) {
+            f.setSignificantDigitsUsed(true)
+            f.maximumSignificantDigits = o.maximumDigits
+            f.minimumSignificantDigits = o.minimumDigits
+        } else {
+            f.maximumFractionDigits = o.maximumDigits
+            f.minimumFractionDigits = o.minimumDigits
+        }
+    }
+
+    private fun setFraction(f: DecimalFormat, digits: Int) {
+        f.maximumFractionDigits = digits
+        f.minimumFractionDigits = digits
+    }
+
+    private fun compactStyle() =
+        // A long compact amount is a short one in ICU 61 and later: "$12M", not "$12 million".
+        if (o.notation == Notation.COMPACT_LONG && (o.currency == null || named)) CompactDecimalFormat.CompactStyle.LONG
+        else CompactDecimalFormat.CompactStyle.SHORT
+
+    internal companion object {
+        const val NO_SIGN = 0
+        const val MINUS = 1
+        const val PLUS = 2
+
+        /** Infinity takes the plural form "other". */
+        private val NO_VALUE = BigDecimal("100.5")
+
+        /** Currency.NARROW_SYMBOL_NAME, a public constant from API 30; getName already takes its value in ICU 60. */
+        private const val NARROW_SYMBOL_NAME = 3
+
+        /** A locale's `positive;negative` number pattern as the one pattern for this sign. */
+        fun signed(pattern: String, sign: Int): String {
+            val positive = pattern.substringBefore(';')
+            val negative = pattern.substringAfter(';', "-$positive")
+            return when {
+                sign == NO_SIGN -> positive
+                sign == MINUS -> negative
+                '-' in negative -> negative.replace('-', '+')
+                else -> "+$positive"
+            }
+        }
+    }
+}
