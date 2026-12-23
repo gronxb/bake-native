@@ -20,7 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * A text longer than its field (#844). The expected scroll is what Chromium 159 does: an edit, a caret move and the
- * focus show the caret; a value of the app and another size leave the scroll; a line shows its start without the focus.
+ * focus show the caret; a tap, a value of the app and another size leave the scroll; a line shows its start without
+ * the focus.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -175,6 +176,71 @@ class TextFieldScrollTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun aTapLeavesTheScrollAndTheNextKeyShowsTheCaret() {
+        for (focused in listOf(true, false)) {
+            for (part in 0..2) {
+                // The first and the last line in view are cut. The tap goes to the first, a whole one and the last.
+                val area = mount(multiline = true, lines, focused)
+                val layout = checkNotNull(area.layout)
+                val view = area.height - area.extendedPaddingTop - area.extendedPaddingBottom
+                val from = layout.getLineTop(2) + layout.getLineBottom(0) / 2
+                val last = layout.getLineForVertical(from + view - 1)
+                assertTrue("line $last is whole", layout.getLineBottom(last) > from + view)
+                area.scrollTo(0, from)
+                area.tap(area.width / 2f, area.extendedPaddingTop + listOf(2, view / 2, view - 2)[part].toFloat())
+                val line = listOf(2, layout.getLineForVertical(from + view / 2), last)[part]
+                assertEquals("focused $focused, part $part", line, layout.getLineForOffset(area.selectionEnd))
+                assertEquals("focused $focused, part $part", 0 to from, area.scroll)
+                area.type("5")
+                val expected = (1..9).joinToString("\n") { if (it == line + 1) "${it}5" else "$it" }
+                assertEquals(expected, area.text.toString())
+                assertCaretInView(area)
+            }
+        }
+    }
+
+    @Test
+    fun aTapLeavesTheScrollOfOneLine() {
+        val field = mount(multiline = false)
+        field.type(digits)
+        val from = field.scrollX / 2
+        val view = field.width - field.compoundPaddingLeft - field.compoundPaddingRight
+        for (x in listOf(2, view / 2, view - 2)) {
+            field.scrollTo(from, 0)
+            val under = checkNotNull(field.layout).getOffsetForHorizontal(0, (from + x).toFloat())
+            field.tap(field.compoundPaddingLeft + x.toFloat(), field.height / 2f)
+            assertEquals("x $x", under, field.selectionEnd)
+            assertEquals("x $x", from to 0, field.scroll)
+            SystemClock.sleep(1000)
+        }
+    }
+
+    @Test
+    fun aTapBelowTheTextGoesToTheLastLine() {
+        val area = mount(multiline = true, "12\n34")
+        val y = area.height - 7f
+        assertTrue(checkNotNull(area.layout).height + area.extendedPaddingTop < y)
+        area.tap(150f, y)
+        assertEquals(5, area.selectionEnd)
+        SystemClock.sleep(1000)
+        area.tap(area.compoundPaddingLeft + 1f, y)
+        assertEquals(3, area.selectionEnd)
+        assertEquals(0 to 0, area.scroll)
+    }
+
+    @Test
+    fun twoTapsAfterTypingManyLinesEndOnTheLastLine() {
+        // tests/e2e/scenarios/text-onchange/long-text.e2e.ts
+        val area = mount(multiline = true)
+        area.type(lines + "0")
+        area.tap(area.width / 4f, 16f)
+        SystemClock.sleep(1000)
+        area.tap(area.width * 3 / 4f, area.height - 9f)
+        area.type("5")
+        assertEquals(lines + "05", area.text.toString())
     }
 
     @Test
