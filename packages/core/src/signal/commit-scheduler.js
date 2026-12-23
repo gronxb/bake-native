@@ -9,20 +9,25 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
     pending = false;
     dirty = false;
     if (typeof bn.commit !== 'function') return;
+    return bn.commit()?.focusKey;
+  }
+
+  /** A commit without a batch. `applyBatch` has its own pair around the writes and the commit. */
+  function flushAlone() {
     later.enter();
     try {
-      return bn.commit()?.focusKey;
+      return flush();
     } finally {
       later.leave();
     }
   }
 
   function flushPending() {
-    if (pending) flush();
+    if (pending) flushAlone();
   }
 
   function commitDirect() {
-    schedulePostBatchFlush(flush());
+    schedulePostBatchFlush(flushAlone());
   }
 
   return {

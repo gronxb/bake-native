@@ -255,3 +255,52 @@ test('a report does not reach a new node that has got the key of the removed one
   dispatch(null, null, null, 7, 'blur', 0, '', null);
   expect(heard).toEqual(['new']);
 });
+
+test('a commit without a batch holds its reports back too', () => {
+  const { session, page, log, batch, drain, send } = open();
+  const commits = {
+    direct: () => session.commitDirect(),
+    // An imperative write: the commit runs in a microtask.
+    microtask: () => {
+      session.scheduleDirectCommit();
+      drain();
+    },
+  };
+  for (const [name, commit] of Object.entries(commits)) {
+    log.length = 0;
+    page.inCommit = () => {
+      send(1, 'blur');
+      log.push('end of ' + name);
+    };
+    commit();
+    drain();
+    expect(log).toEqual(['end of ' + name, 'blur 1']);
+  }
+  // Each `enter` had its `leave`: a later batch still holds its reports back, and they arrive.
+  log.length = 0;
+  page.inCommit = () => send(2, 'focus');
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['commit', 'focus 2']);
+});
+
+test('a batch whose writes throw ends once, and later events arrive', () => {
+  const { bn, page, log, batch, drain, send } = open();
+  const { style: write } = bn;
+  bn.style = () => {
+    send(1, 'blur');
+    throw new Error('host');
+  };
+  expect(() => batch([style(1)])).toThrow('host');
+  expect(log).toEqual([]);
+  drain();
+  // Without a `leave` this one would wait for ever.
+  expect(log).toEqual(['blur 1']);
+  bn.style = write;
+  send(1, 'focus');
+  // With a second `leave` the next commit would not hold its report back.
+  page.inCommit = () => send(2, 'focus');
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['blur 1', 'focus 1', 'commit', 'focus 2']);
+});
