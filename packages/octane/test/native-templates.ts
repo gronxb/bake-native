@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { build as viteBuild } from 'vite';
 import { compile } from 'octane/compiler';
+import { pureModules } from '../../cli/src/build-plugins.ts';
 import { lowerViews } from '../compiler/lower-views.ts';
 
 const here = join(import.meta.dirname, '../src');
@@ -35,6 +36,8 @@ export async function buildNativeTemplates(target: string, entries: string[]) {
           return { code: compiled.code, map: null };
         },
       },
+      // As in an app's build, a module that no target branch uses leaves nothing behind.
+      pureModules(here),
     ],
     build: {
       write: false,

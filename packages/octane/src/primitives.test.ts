@@ -448,8 +448,10 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
-      'ui/native-header',
-      'ui/css-tab-bar',
+      // As ui/header.tsrx and ui/tab-bar.tsrx pick them.
+      ...(target === 'ios' || target === 'android'
+        ? ['ui/native-header', 'ui/native-tab-bar']
+        : ['ui/css-header', 'ui/css-tab-bar']),
       'ui/slider',
       'ui/elements',
     ]);
