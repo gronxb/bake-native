@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# focus-loop.sh <adb serial>   from the repository root, with this branch's example app installed. API 28 and 34, about 70 s.
-# Issue 638: does one handler that moves the focus twice hang the app? Each button is pressed in a fresh app, in React and Octane.
+# focus-loop.sh <adb serial>   from the repository root, with this branch's example app installed. API 28 and 34, about 40 s.
+# Issue 638: does one handler that moves the focus twice hang the app? Each button is pressed in a fresh app.
+# React only: an Octane TextInput takes no ref yet (issue 512), so an Octane app cannot do this.
 # "Focus A" is the control and must answer. Expected as in Chromium: "+a -a" for "A then blur", "+a -a +b" for "A then B".
 set -eu
 A="adb -s $1"; P=com.bakenative.examples.brownfield; code=0
 dump() { $A shell rm -f /sdcard/fl.xml; timeout 12 $A shell uiautomator dump /sdcard/fl.xml >/dev/null 2>&1 || true; $A shell cat /sdcard/fl.xml 2>/dev/null || true; }
-for screen in react/focus-loop octane/focus-loop; do
+for screen in react/focus-loop; do
   while IFS='|' read -r name expected; do
     $A shell am force-stop $P </dev/null; $A logcat -c </dev/null
     $A shell am start -W -n $P/.CatalogActivity --es open $screen </dev/null >/dev/null; sleep 3
