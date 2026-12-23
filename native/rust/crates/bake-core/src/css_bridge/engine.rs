@@ -550,4 +550,12 @@ mod tests {
         assert!(engine.lint_inline_style("--other: 3px;").is_none());
         assert!(engine.lint_inline_style("filter: none;").is_none());
     }
+
+    // Red on purpose: the development check does not see that a stylesheet's filter reads the variable (#574, #626).
+    #[test]
+    fn lint_inline_style_refuses_a_run_time_variable_that_makes_a_filter_draw() {
+        let mut engine = CssEngine::<DefaultCssBackend>::new();
+        engine.add_stylesheet("@keyframes enter { from { opacity: 0; filter: blur(var(--tw-enter-blur, 0)); } }");
+        assert!(engine.lint_inline_style("--tw-enter-blur: 3px;").is_some());
+    }
 }
