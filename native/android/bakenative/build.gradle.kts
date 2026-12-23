@@ -50,8 +50,6 @@ dependencies {
 
 // A failed test prints its message (expected and actual), not only its line.
 tasks.withType<Test>().configureEach {
-    // Robolectric keeps the resources of every Android version it has loaded. Gradle's 512 MB are too few for all tests.
-    maxHeapSize = "2g"
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
