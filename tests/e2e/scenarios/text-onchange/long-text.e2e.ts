@@ -21,6 +21,8 @@ for (const id of ['text-onchange', 'text-onchange-react'] as const) {
       await typeFocused(field, '7', { browser, desktop, device });
       await expect(field).toHaveValue(long + '7');
       const box = await atRest(field);
+      // The caret is at the end already, so this shows where the tap lands, not that it came: without it, the
+      // test would still pass.
       await screen.tapAt({ x: box.x + box.width - 12, y: box.y + box.height / 2 });
       await typeFocused(field, '8', { browser, desktop, device });
       await expect(field).toHaveValue(long + '78');
@@ -39,9 +41,10 @@ for (const id of ['text-onchange', 'text-onchange-react'] as const) {
       await typeFocused(area, '0', { browser, desktop, device });
       await expect(area).toHaveValue(lines + '0');
       const box = await atRest(area);
-      // Right of the text: first the caret goes to a line at the top, then to the last one.
-      await screen.tapAt({ x: box.x + box.width / 2, y: box.y + 16 });
-      await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height - 16 });
+      // Right of the text: first the caret goes to a line at the top, then to the last one. The taps are half
+      // the field apart, too far for a double tap (Android counts one within 100 dp).
+      await screen.tapAt({ x: box.x + box.width / 4, y: box.y + 16 });
+      await screen.tapAt({ x: box.x + (box.width * 3) / 4, y: box.y + box.height - 16 });
       await typeFocused(area, '5', { browser, desktop, device });
       await expect(area).toHaveValue(lines + '05');
     },
