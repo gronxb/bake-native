@@ -193,6 +193,15 @@ fn another_button_during_the_press_takes_it_over() {
 }
 
 #[test]
+fn a_press_that_got_no_click_does_not_change_a_later_one() {
+    let mut host = row();
+    down(&mut host, LEFT);
+    host.handle_pointer_up(EMPTY.0, EMPTY.1);
+    host.handle_click(RIGHT.0, RIGHT.1);
+    assert_eq!(events(&host), ["press@right"]);
+}
+
+#[test]
 fn a_secondary_button_alone_clicks_nothing_and_leaves_the_next_click_alone() {
     let mut host = row();
     host.handle_secondary_button(LEFT.0, LEFT.1, true);

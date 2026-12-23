@@ -38,11 +38,12 @@ impl BakeDesktopHost {
     }
 
     /// Route the click of a mouse release at logical `(x, y)`. It goes to the nearest common
-    /// ancestor of the pressed and the released node. Without a press before it, it is a whole
-    /// click at that point.
+    /// ancestor of the pressed and the released node. Without a press released at that point, it is
+    /// a whole click there.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
-        let start = self.press_start.take();
+        let start = self.press_start.take().filter(|s| s.released == Some((x, y)));
         let press = std::mem::take(&mut self.doc.input.press);
+        let press = if start.is_some() { press } else { Press::Idle };
         let outside = self.doc.overlays.take_outside();
         match self.click_route(x, y) {
             ClickRoute::DismissSheet(sheet) => {

@@ -24,6 +24,8 @@ use super::pointer_stream::{PointerRecipient, pointer_recipient};
 /// What the click of a primary press needs to know about its start, besides the pressed node.
 pub(super) struct PressStart {
     origin: (f32, f32),
+    /// Where it was released. A click at another point is not the click of this press.
+    released: Option<(f32, f32)>,
     /// The open Modal that kept the press from the page, by its show.
     show: Option<u64>,
     /// The bar button or tab under the press.
@@ -372,7 +374,13 @@ impl BakeDesktopHost {
         let id = id_of(hit);
         self.doc.overlays.begin_outside(hit);
         self.doc.input.press.down(id);
-        self.press_start = Some(PressStart { origin: (x, y), show: self.modal_show(), chrome, dragged: false });
+        self.press_start = Some(PressStart {
+            origin: (x, y),
+            released: None,
+            show: self.modal_show(),
+            chrome,
+            dragged: false,
+        });
         let over = self.nearest_pointer_node(hit);
         changed |= self.report_pointer_over(over, x, y, false).unwrap_or(false);
         if let Some(id) = id {
@@ -566,6 +574,7 @@ impl BakeDesktopHost {
         // The click goes by the node released here: a listener below may cover or move it.
         self.doc.input.press.up(id_of(hit));
         if let Some(press) = &mut self.press_start {
+            press.released = Some((x, y));
             press.dragged |= is_drag(press.origin, (x, y));
         }
         let prev_active = self.doc.input.active;
