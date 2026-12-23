@@ -31,15 +31,13 @@ final class StoppedScrollTests: XCTestCase {
 
   private var coasting: [UIScrollView] = []
 
-  override func setUp() {
-    super.setUp()
+  override func setUp() async throws {
     BakeCoasting.isCoasting = { [weak self] scroller in self?.coasting.contains { $0 === scroller } ?? false }
   }
 
-  override func tearDown() {
+  override func tearDown() async throws {
     BakeCoasting.isCoasting = { $0.isDecelerating }
     coasting = []
-    super.tearDown()
   }
 
   private let at = CGPoint(x: 20, y: 20)
