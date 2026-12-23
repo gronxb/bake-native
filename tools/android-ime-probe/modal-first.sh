@@ -11,7 +11,7 @@ set -eu
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/modal-first; mkdir -p $O
 need_normal_scales
 save_scales
-restore() { $A shell settings delete global bakenative_draw_log >/dev/null; restore_scales; }
+restore() { $A shell settings delete global bakenative_draw_log >/dev/null || true; restore_scales; }
 trap restore EXIT
 $A shell settings put global bakenative_draw_log 1; $A shell settings put secure show_ime_with_hard_keyboard 1
 place() { $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true; $A shell cat /sdcard/kb.xml | node tools/android-ime-probe/modal-first.mjs place "$1"; }

@@ -21,7 +21,7 @@ $A install -r build/ime-probe/probe.apk >/dev/null
 before=$($A shell settings get secure default_input_method | tr -d '\r')
 scale() { set_scales "$1" 1 "$1"; }
 save_scales
-trap 'restore_scales; $A shell ime set "$before" >/dev/null; $A shell ime disable $I/.Compose >/dev/null' EXIT
+trap '$A shell ime set "$before" >/dev/null || true; $A shell ime disable $I/.Compose >/dev/null || true; restore_scales' EXIT
 $A shell settings put secure show_ime_with_hard_keyboard 1
 $A shell ime enable $I/.Compose >/dev/null; $A shell ime set $I/.Compose >/dev/null
 keys=$(($($A shell wm density | tail -1 | grep -o '[0-9]*') * 240 / 160))
