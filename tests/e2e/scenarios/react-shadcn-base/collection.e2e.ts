@@ -12,19 +12,37 @@ async function reveal(screen: Fixtures['screen'], target: Locator) {
   }
 }
 
-/** Where the toast of a save is. A device can answer after its 5 seconds are over: then a new save shows it again. */
-async function toastBox({ platform, screen }: Pick<Fixtures, 'platform' | 'screen'>) {
-  const toast = screen.getByText('Brief saved');
+const TOAST_MS = 5000;
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+/** Saves the brief. The toast must be there from `shown` until `TOAST_MS` after `from`, on a slow device too. */
+async function saveBrief({ platform, screen }: Pick<Fixtures, 'platform' | 'screen'>) {
+  const from = Date.now();
+  await screen.getByRole('button', 'Save brief').tap();
+  // The web toast slides in for half a second.
+  if (isWeb(platform)) await pause(800);
+  return { from, shown: Date.now() + 2000 };
+}
+
+/**
+ * Where the toast of `saved` is, and the save that showed it. No toast while it must be there is a failure.
+ * Only a device that looks after the toast's time is over gets a new save.
+ */
+async function toastBox(on: Pick<Fixtures, 'platform' | 'screen'>, saved: { from: number; shown: number }) {
+  const toast = on.screen.getByText('Brief saved');
   for (let saves = 3; ; saves--) {
-    // The web toast slides in for half a second.
-    if (isWeb(platform)) await new Promise((done) => setTimeout(done, 800));
-    try {
-      await expect(toast).toBeVisible({ timeout: 5000 });
-      return (await toast.boundingBox())!;
-    } catch (error) {
-      if (saves === 0) throw error;
+    for (let ended = 0; ended < saved.from + TOAST_MS; await pause(100)) {
+      const began = Date.now();
+      if (await toast.isVisible()) {
+        const box = await toast.boundingBox().catch(() => null);
+        if (box) return { box, saved };
+      }
+      ended = Date.now();
+      const late = ended >= saved.from + TOAST_MS;
+      expect(late || began < saved.shown, 'the save shows its toast for 5 seconds').toBe(true);
     }
-    await screen.getByRole('button', 'Save brief').tap();
+    if (saves === 0) throw new Error('This device never looks within 5 seconds of a save.');
+    saved = await saveBrief(on);
   }
 }
 
@@ -41,9 +59,9 @@ test('Studio kit saves a brief and announces the draft', options, async ({ app, 
   if (!isMobile(platform)) await expect(screen.getByRole('switch', 'Notify reviewers')).not.toBeChecked();
   const save = screen.getByRole('button', 'Save brief');
   if (!isWeb(platform)) await reveal(screen, save);
-  await save.tap();
+  const saved = await saveBrief({ platform, screen });
   // The toast closes by itself, so look for it first.
-  await toastBox({ platform, screen });
+  await toastBox({ platform, screen }, saved);
   if (!isWeb(platform)) await reveal(screen, screen.getByText('Saved Orbit refresh'));
   await expect(screen.getByText('Saved Orbit refresh')).toBeVisible(wait);
 });
@@ -63,21 +81,17 @@ test(
     const pageBefore = await save.boundingBox();
     // A full swipe on a phone would take the button that shows the scroll off the screen.
     const from = { x: pageBefore!.x + pageBefore!.width / 2, y: pageBefore!.y + pageBefore!.height / 2 };
-    const saved = Date.now();
-    await save.tap();
-    const toastBefore = await toastBox({ platform, screen });
+    const saved = await saveBrief({ platform, screen });
+    const before = await toastBox({ platform, screen }, saved);
     if (isMobile(platform))
       await screen.swipe({ from, to: { ...from, y: from.y - pageBefore!.width / 3 }, duration: 350 });
     else await screen.swipe({ direction: 'down' });
-    // Only a slow device may find the toast gone here: it stays for 5 seconds.
-    const there = await screen.getByText('Brief saved').isVisible();
-    expect(there || Date.now() - saved >= 5000, 'the toast is still there after the scroll').toBe(true);
-    const toastAfter = await toastBox({ platform, screen });
+    const after = await toastBox({ platform, screen }, { ...before.saved, shown: 0 });
     await expect(screen.getByText('Brief saved')).not.toBeVisible(wait);
-    expect(Date.now() - saved, 'the toast stays for 5 seconds').toBeGreaterThanOrEqual(5000);
+    expect(Date.now() - after.saved.from, 'the toast stays for 5 seconds').toBeGreaterThanOrEqual(TOAST_MS);
     const pageAfter = await save.boundingBox();
     expect(pageBefore!.y - pageAfter!.y, 'the page scrolled').toBeGreaterThan(20);
-    expect(Math.abs(toastAfter.y - toastBefore.y), 'the toast moved').toBeLessThanOrEqual(2);
+    expect(Math.abs(after.box.y - before.box.y), 'the toast moved').toBeLessThanOrEqual(2);
   },
 );
 
