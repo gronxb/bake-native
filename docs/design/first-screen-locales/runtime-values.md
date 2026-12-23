@@ -39,9 +39,9 @@ A control evaluation with the same values comes first. Two things can go unnotic
 - a value that changes only on a day with a clock change. The compared zones are UTC, −11:30 and +14:00, and none of them changes its clock.
 
 Every native `bake build` and `bake package` is a checked bake, unless `bake.config.ts` sets `bake: false` (`packages/cli/cli/main.ts:448`).
-`bake check` runs the same checks (`packages/cli/src/build.ts:841`). A round of `bake dev` does not (`packages/cli/src/dev/round.ts:34`).
+`bake check` runs the same checks (`packages/cli/src/build.ts:841`). In `bake dev`, a native React app is checked too, except in a patch round. An Octane app is not (`packages/cli/src/dev/round.ts:34`).
 
-Its layout preview (`previewCommit`, `packages/cli/src/build-preview.ts:23`) sets `__bakeBaking` and runs `packages/core/src/bake-prelude.js`.
+The layout preview of a checked bake (`previewCommit`, `packages/cli/src/build-preview.ts:23`) sets `__bakeBaking` and runs `packages/core/src/bake-prelude.js`.
 
 Each read records its stack and returns a stand-in, so one bake finds every read; the render then throws `FirstScreenReads`.
 The build maps each stack through the source map to the app's file, one error per place, locales listed once:
@@ -79,7 +79,7 @@ export function App({ orderId = 0 }) @{
 | Device first render | gets `{}`: the defaults; the host's props follow after the first commit as `root.render(App, props)`; `host.props` stays for effects and events; input taken before JS ran is replayed only when adoption made no view | `packages/core/src/host-runtime.js:836-840`, `native/rust/crates/bake-core/src/events.rs:35` |
 | Root props check | a destructured key without a default fails at its line; a key read whole that no default covers fails at the read; renderer-internal reads are ignored | `packages/compiler/src/fail-closed/markup.ts:81` `rootPropParams`, `packages/cli/src/first-screen-report.ts:196` |
 | `bake: false` | the app (its bundle) has no first screen; its first render gets the host's props; not props-checked; `screens` entries can set it per screen | `packages/cli/src/build-bundle.ts:88` `bakeExcluded` |
-| `bake: false` rejected | a native React screen and Strong mode always bake and check | `packages/cli/src/build.ts:509-526` |
+| `bake: false` rejected | a native React screen always bakes and checks; Strong mode does in every build but `bake dev` | `packages/cli/src/build.ts:509-526` |
 | Examples | `video` takes `src` as a parameter default; `brownfield-embed` sets `bake: false` (its screen is the host's `variant`) | `examples/video/src/App.tsrx:27`, `examples/brownfield-embed/bake.config.ts:5` |
 | Mismatch | a first commit that differs from the first screen is the error `first-screen-mismatch` | no producer in this repo |
 
