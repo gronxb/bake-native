@@ -19,7 +19,7 @@ import {
   tsconfigPathsPlugin,
   appViews,
 } from './build-bundle.ts';
-import { checkStyles } from './build-sources.ts';
+import { checkStyles } from './css-check.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
@@ -106,9 +106,9 @@ export function webPlugins(
         }
         // Vite's intermediate asset references have no extension. Lint the resolved
         // relative URLs, leaving the actual web output to Vite.
-        const marked = [...styles.bundled]
-          .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
-          .join('\n');
+        for (const sheet of styles.sheets.values())
+          sheet.css = sheet.css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref));
+        const marked = [...styles.sheets.values()].map((sheet) => markSource(sheet.name, sheet.css)).join('\n');
         if (process.env.BAKE_WEB_SKIP_CSS_LINT !== '1') {
           checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
         }
