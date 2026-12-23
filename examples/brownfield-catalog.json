@@ -1023,28 +1023,6 @@
       }
     },
     {
-      "id": "no-touch",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 76,
-      "title": "No touch",
-      "description": "State updates with nobody touching the screen: from onLayout, from a timer and from a finished fetch (tools/android-ime-probe/no-touch.sh). Not for main.",
-      "example": "tests/no-touch/react",
-      "bundle": "no-touch"
-    },
-    {
-      "id": "no-touch",
-      "renderer": "octane",
-      "category": "layout",
-      "section": "screen",
-      "order": 77,
-      "title": "No touch",
-      "description": "State updates with nobody touching the screen: from onLayout, from a timer and from a finished fetch (tools/android-ime-probe/no-touch.sh). Not for main.",
-      "example": "tests/no-touch/octane",
-      "bundle": "no-touch"
-    },
-    {
       "id": "heading-button",
       "renderer": "octane",
       "category": "a11y",
@@ -1054,17 +1032,6 @@
       "description": "A button inside a heading is a button that assistive technology finds and presses (tests/e2e/scenarios/heading-button)",
       "example": "tests/heading-button",
       "bundle": "heading-button"
-    },
-    {
-      "id": "no-touch-plain",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 79,
-      "title": "No touch, plain JavaScript",
-      "description": "State updates with nobody touching the screen: from onLayout, from a timer and from a finished fetch (tools/android-ime-probe/no-touch.sh). Not for main.",
-      "example": "tests/no-touch/plain",
-      "bundle": "no-touch-plain"
     },
     {
       "id": "keyboard-plain",

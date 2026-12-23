@@ -29,12 +29,6 @@ const FIELDS = [
 /** px kept between the focused field and the keyboard: the toolbar (44) and a margin. */
 const BOTTOM_OFFSET = 64;
 
-/** What the page is told, for tools/android-ime-probe/host-dialog.sh. */
-function log(event: string) {
-  const { state, height, visible } = KeyboardController.state();
-  console.log(`KB ${event} ${state} height=${Math.round(height)} visible=${visible}`);
-}
-
 export default function App() {
   const kb = useKeyboardState();
   const { target } = useFocusedInput();
@@ -44,18 +38,13 @@ export default function App() {
   const [sent, setSent] = useState('');
   useKeyboardHandler({
     onStart: () => {
-      log('start');
       const hiding = KeyboardController.state().state === 'willHide';
       setPhases((p) => ({ ...p, starts: p.starts + 1, hides: p.hides + (hiding ? 1 : 0) }));
     },
     onMove: () => {
-      log('move');
       if (!phases.animated) setPhases((p) => ({ ...p, animated: true }));
     },
-    onEnd: () => {
-      log('end');
-      setPhases((p) => ({ ...p, ends: p.ends + 1 }));
-    },
+    onEnd: () => setPhases((p) => ({ ...p, ends: p.ends + 1 })),
   });
   useFocusedInputHandler({ onChangeText: ({ text }) => setTyped(text) });
   // Each field's element: the focused one is found by identity (a DOM node, or a native handle).
