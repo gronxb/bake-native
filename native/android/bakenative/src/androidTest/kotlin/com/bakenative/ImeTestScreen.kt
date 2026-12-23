@@ -104,6 +104,21 @@ internal class ImeTestScreen(softInputMode: Int) {
         waitForKeyboard(true)
     }
 
+    /** A text field of ours in a dialog of the root: one that fills the screen, or a sheet that floats at its bottom. */
+    fun openInDialog(sheet: Boolean): BakeTextInput {
+        lateinit var target: BakeTextInput
+        main {
+            val panel = BakeModalView(activity)
+            target = BakeTextInput(activity)
+            panel.addView(target)
+            panel.applyFrame(0, 0, root.width, if (sheet) 500 else decor.height)
+            target.applyFrame(0, 0, 400, 120)
+            if (sheet) root.presentOrUpdateSheetDialog(panel) else root.presentOrUpdateModalDialog(panel, 0)
+        }
+        waitFor("the dialog has the focus") { target.hasWindowFocus() && target.width > 0 }
+        return target
+    }
+
     /** Where the keyboard starts on the screen, from the list of windows that accessibility services get. */
     fun keyboardTop(): Int {
         val automation = instrumentation.uiAutomation

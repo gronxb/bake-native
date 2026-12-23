@@ -388,6 +388,41 @@ class BakeImeBelow30Test {
         }
     }
 
+    /** The system tells a floating sheet nothing, but it still tells the page behind. */
+    @Test
+    fun aFloatingSheetKeepsTheKeyboardOfThePageUntilItCloses() {
+        for (resizes in listOf(false, true)) for (wasOpen in listOf(true, false)) {
+            val name = "resizes=$resizes wasOpen=$wasOpen"
+            events.clear()
+            val root = root()
+            fun keyboard(open: Boolean) = tell(decor, system = if (open && resizes) 300 else BAR, visible = if (open) 500 else 800 - BAR)
+            keyboard(wasOpen)
+            laidOut()
+            val before = if (wasOpen) listOf("didShow" to 300) else emptyList()
+            assertEquals(name, before, events)
+            val panel = BakeModalView(activity)
+            panel.applyFrame(0, 0, 400, 300)
+            root.presentOrUpdateSheetDialog(panel)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(root.sheetState.dialog!!.window!!.isFloating)
+            windowFocus(false)
+            keyboard(true)
+            repeat(2) { laidOut() }
+            laidOut(root.sheetState.dialog!!.window!!.decorView)
+            assertEquals("$name: the sheet's keyboard", before, events)
+            assertEquals(name, wasOpen, root.isOpen())
+            keyboard(false)
+            repeat(2) { laidOut() }
+            root.dismissSheetDialog(notifyJs = false)
+            windowFocus(true)
+            laidOut()
+            assertEquals("$name: closed", if (wasOpen) before + ("didHide" to 0) else before, events)
+            assertFalse(name, root.isOpen())
+            root.destroy()
+            decor.removeView(root)
+        }
+    }
+
     /** The other path: from Android 11 on the insets report, and nothing of this file runs. */
     @Test
     @Config(sdk = [30])
