@@ -120,11 +120,17 @@ impl<T: Copy + Eq> PressIntent<T> {
         }
     }
 
-    /// `target` is about to be freed: nothing may name it again.
-    pub fn remove(&mut self, target: T) {
-        if self.owner() == Some(target) {
-            self.state = State::Idle;
+    /// `target` is about to be freed: nothing may name it again. `heir`, the node it was in, gets
+    /// the end of a press that was shown: a pressable often swaps its content while it is pressed.
+    pub fn remove(&mut self, target: T, heir: Option<T>) {
+        if self.owner() != Some(target) {
+            return;
         }
+        self.disown();
+        self.state = match (self.state, heir) {
+            (State::Dropped { due, .. }, Some(heir)) => State::Dropped { target: heir, due },
+            _ => State::Idle,
+        };
     }
 
     /// The target now stands for something else, such as another row of a list. The touch can no

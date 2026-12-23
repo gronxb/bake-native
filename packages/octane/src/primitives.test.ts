@@ -690,7 +690,8 @@ for (const target of ['windows', 'web']) {
           assert.equal(host.style, undefined);
           assert.equal(host.class ?? host.className, target === 'web' ? 'bake-pressable ' + className : className);
         }
-        for (const name of eventNames) {
+        const presses = Component === Pressable && target !== 'web' ? ['onPressIn', 'onPressOut'] : [];
+        for (const name of [...eventNames, ...presses]) {
           const listener = commands
             .slice()
             .reverse()
@@ -709,20 +710,52 @@ for (const target of ['windows', 'web']) {
   });
 }
 
-test('native Pressable hands off only the long presses claimed by this host', async () => {
+test('native Pressable follows the press that shows, not the finger', async () => {
   const { Pressable } = await loadPrimitives('android', 'components');
   const { commands, root } = createTestRoot();
   vi.useFakeTimers();
   try {
     const seen = [];
-    root.render(Pressable, { onLongPress: () => seen.push('long'), delayLongPress: 40 });
-    const down = commands.find((c) => c.op === 'event' && c.type === 'onPointerDown').listener.id;
-    root.dispatchEvent(down, { __bakeCoreLongPress: true });
-    vi.advanceTimersByTime(80);
-    assert.deepEqual(seen, []);
-    root.dispatchEvent(down, {});
-    vi.advanceTimersByTime(40);
-    assert.deepEqual(seen, ['long']);
+    const props = {
+      onPointerDown: () => seen.push('down'),
+      onPressIn: () => seen.push('in'),
+      onPressOut: () => seen.push('out'),
+      onPress: () => seen.push('press'),
+      onLongPress: () => seen.push('long'),
+      delayLongPress: 140,
+      style: ({ pressed }) => ({ opacity: pressed ? 0.5 : 1 }),
+    };
+    root.render(Pressable, props);
+    const fire = (type, payload = {}) => {
+      const event = commands.findLast((c) => c.op === 'event' && c.type === type);
+      root.dispatchEvent(event.listener.id, payload);
+    };
+    const opacity = () => commands.findLast((c) => c.props?.style?.opacity !== undefined).props.style.opacity;
+    fire('onPointerDown');
+    vi.advanceTimersByTime(600);
+    assert.deepEqual(seen.splice(0), ['down']);
+    // A quick tap in something that scrolls: the click comes before the look ends.
+    fire('onPressIn', { heldMs: 40 });
+    assert.equal(opacity(), 0.5);
+    fire('onClick');
+    vi.advanceTimersByTime(600);
+    fire('onPressOut', { heldMs: 40 });
+    assert.equal(opacity(), 1);
+    assert.deepEqual(seen.splice(0), ['in', 'press', 'out']);
+    // The long press counts from the touch, not from the look.
+    fire('onPressIn', { heldMs: 100 });
+    vi.advanceTimersByTime(39);
+    assert.deepEqual(seen.splice(0), ['in']);
+    vi.advanceTimersByTime(1);
+    fire('onPressOut', { heldMs: 200 });
+    fire('onClick');
+    assert.deepEqual(seen.splice(0), ['long', 'out'], 'a long press is no click');
+    // Disabled by its own handler: the look still goes.
+    fire('onPressIn', { heldMs: 0 });
+    root.render(Pressable, { ...props, disabled: true });
+    fire('onPressOut', { heldMs: 10 });
+    assert.deepEqual(seen.splice(0), ['in', 'out']);
+    assert.equal(opacity(), 1);
   } finally {
     root.unmount();
     vi.useRealTimers();

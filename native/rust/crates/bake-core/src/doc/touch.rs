@@ -5,6 +5,8 @@ use crate::press_intent::{Landing, PressChange};
 /// What only the host can know about a touch that landed.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TouchFacts {
+    /// A mouse or trackpad pointer: it never waits.
+    pub mouse: bool,
     /// It stopped a scroll that coasted from a finger, in the page or in the app around it.
     pub stopped_scroll: bool,
     /// A native scroll view around the touched surface can scroll: one of the app around the root,
@@ -12,13 +14,18 @@ pub struct TouchFacts {
     pub host_can_scroll: bool,
 }
 
-/// `press` names nodes to notify after the commit. `outside` is the overlay an outside tap reached.
+/// What the host does next, in this order: commit, `pressout` at `leave`, `pressin` at `enter`,
+/// `pressoutside` at `outside`. A null node is nothing to do.
 #[derive(Clone, Copy, Debug)]
 pub struct TouchChange {
     /// A stylesheet tests `:active` here: commit now.
     pub commit: bool,
-    pub press: PressChange<*mut Node>,
+    pub leave: *mut Node,
+    pub enter: *mut Node,
+    /// The overlay an outside tap reached.
     pub outside: *mut Node,
+    /// Someone wants to know about this press, so the host has to follow the finger.
+    pub wanted: bool,
 }
 
 impl DocCore {
@@ -28,12 +35,15 @@ impl DocCore {
         let hit = self.touch_hit(x, y, surface);
         let landing = if facts.stopped_scroll {
             Landing::StoppedScroll
-        } else if self.can_scroll_under(hit, facts.host_can_scroll) {
+        } else if !facts.mouse && self.can_scroll_under(hit, facts.host_can_scroll) {
             Landing::Scrollable
         } else {
             Landing::Still
         };
-        self.land(hit, now, landing)
+        let change = self.land(hit, now, landing);
+        let wanted = landing != Landing::StoppedScroll
+            && (self.css.tests_active(hit) || !press_listener(hit).is_null());
+        TouchChange { wanted, ..change }
     }
 
     /// The finger left without a scroll or a drag.
@@ -119,7 +129,18 @@ impl DocCore {
         // immediate commits only; the live state must exist for that listener's restyle.
         let commit = last != next && (self.css.tests_active(last) || self.css.tests_active(next));
         self.input.set_active(next);
-        TouchChange { commit, press, outside: std::ptr::null_mut() }
+        let leave = press.ended.filter(|_| std::mem::take(&mut self.input.press_told));
+        let enter = press.started.map(|node| press_listener(node)).filter(|node| !node.is_null());
+        if press.started.is_some() {
+            self.input.press_told = enter.is_some();
+        }
+        TouchChange {
+            commit,
+            leave: leave.unwrap_or_default(),
+            enter: enter.unwrap_or_default(),
+            outside: std::ptr::null_mut(),
+            wanted: false,
+        }
     }
 
     /// Whether a drag on `hit` could scroll something around it. `touch-action` limits every
@@ -161,6 +182,14 @@ impl DocCore {
             self.input.set_active(active);
         }
     }
+}
+
+/// The nearest node at or around `node` that listens for `pressin` or `pressout`.
+unsafe fn press_listener(mut node: *mut Node) -> *mut Node {
+    while !node.is_null() && (*node).handlers & crate::style_keys::HANDLER_PRESS_STATE == 0 {
+        node = (*node).parent;
+    }
+    node
 }
 
 /// The nearest list slot around `node` and the row it shows.

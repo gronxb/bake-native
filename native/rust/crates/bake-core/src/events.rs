@@ -48,6 +48,8 @@ pub struct InputState {
     pub pointer_capture: *mut Node,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
     pub(crate) press: crate::press_intent::PressIntent<*mut Node>,
+    /// Someone was told that the press shows, so its end is owed too.
+    pub(crate) press_told: bool,
     /// The list slot the touch landed in and the row it showed then.
     pub(crate) pressed_row: Option<(*mut Node, u32)>,
 }
@@ -55,7 +57,7 @@ pub struct InputState {
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
-        self.press.remove(node);
+        self.press.remove(node, (!(*node).parent.is_null()).then_some((*node).parent));
         if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
             self.pressed_row = None;
         }

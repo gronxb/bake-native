@@ -3,14 +3,16 @@
 mod support;
 use bake_core::doc::TouchFacts;
 use bake_core::node::Node;
+use bake_core::style_keys::HANDLER_PRESS_STATE;
 use bake_core::tags::Tag;
 use bake_css::ElementState;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
-const AT_REST: TouchFacts = TouchFacts { stopped_scroll: false, host_can_scroll: false };
-const STOPPED: TouchFacts = TouchFacts { stopped_scroll: true, host_can_scroll: false };
-const IN_HOST_SCROLLER: TouchFacts = TouchFacts { stopped_scroll: false, host_can_scroll: true };
+const AT_REST: TouchFacts = TouchFacts { mouse: false, stopped_scroll: false, host_can_scroll: false };
+const STOPPED: TouchFacts = TouchFacts { stopped_scroll: true, ..AT_REST };
+const IN_HOST_SCROLLER: TouchFacts = TouchFacts { host_can_scroll: true, ..AT_REST };
+const MOUSE: TouchFacts = TouchFacts { mouse: true, ..AT_REST };
 
 const CSS: &str = "
     body { margin: 0 }
@@ -24,6 +26,9 @@ const CSS: &str = "
 unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, class: &str) -> *mut Node {
     let node = doc.create_node(tag);
     doc.set_class_list(node, class);
+    if class.starts_with("tall") || class.starts_with("short") {
+        doc.set_handlers(node, HANDLER_PRESS_STATE);
+    }
     doc.insert_node(parent, node, null_mut());
     node
 }
@@ -40,23 +45,25 @@ unsafe fn active(node: *mut Node) -> bool {
 }
 
 unsafe fn assert_waits(doc: &mut MockDoc, node: *mut Node, facts: TouchFacts) {
-    assert!(!doc.touch_down(10., 10., 1, 1000, facts).commit);
+    let down = doc.touch_down(10., 10., 1, 1000, facts);
+    assert!(!down.commit && down.enter.is_null() && down.wanted);
     assert!(!active(node));
     assert_eq!(doc.touch_deadline(), Some(1100));
     let shown = doc.touch_tick(1100);
-    assert_eq!((shown.commit, shown.press.started), (true, Some(node)));
+    assert_eq!((shown.commit, shown.enter), (true, node));
     assert!(active(node));
-    doc.touch_cancel();
+    let ended = doc.touch_cancel();
+    assert_eq!((ended.commit, ended.leave), (true, node));
     assert!(!active(node));
 }
 
 unsafe fn assert_at_once(doc: &mut MockDoc, node: *mut Node, facts: TouchFacts) {
     let shown = doc.touch_down(10., 10., 1, 1000, facts);
-    assert_eq!((shown.commit, shown.press.started), (true, Some(node)));
+    assert_eq!((shown.commit, shown.enter), (true, node));
     assert!(active(node));
     assert_eq!(doc.touch_deadline(), None);
     let lifted = doc.touch_lift(10., 10., 1010);
-    assert_eq!((lifted.press.lifted, lifted.press.ended), (Some(node), Some(node)));
+    assert_eq!((lifted.commit, lifted.leave), (true, node));
     assert!(!active(node));
     assert_eq!(doc.touch_deadline(), None);
 }
@@ -73,6 +80,7 @@ fn the_look_waits_only_where_the_content_can_scroll() {
             assert_eq!(doc.hit_test(10., 10.), node);
             if waits {
                 assert_waits(&mut doc, node, AT_REST);
+                assert_at_once(&mut doc, node, MOUSE);
             } else {
                 assert_at_once(&mut doc, node, AT_REST);
             }
@@ -140,11 +148,11 @@ fn a_touch_that_stopped_a_fling_is_no_press_for_any_part_of_the_page() {
         let node = add(&mut doc, scroll, Tag::View, "tall");
         doc.commit(320., 640.);
         let down = doc.touch_down(10., 10., 1, 1000, STOPPED);
-        assert!(!down.commit && down.press.started.is_none());
+        assert!(!down.commit && down.enter.is_null() && !down.wanted);
         assert_eq!(doc.touch_deadline(), None);
-        assert!(doc.touch_tick(3000).press.started.is_none());
+        assert!(doc.touch_tick(3000).enter.is_null());
         let up = doc.touch_lift(10., 10., 3000);
-        assert!(up.press.lifted.is_none() && up.outside.is_null() && !active(node));
+        assert!(up.enter.is_null() && up.leave.is_null() && up.outside.is_null() && !active(node));
         assert_waits(&mut doc, node, AT_REST);
     }
 }
@@ -187,6 +195,59 @@ fn a_page_that_scrolls_behind_a_modal_does_not_delay_the_modal() {
 }
 
 #[test]
+fn a_quick_tap_tells_the_start_at_lift_and_the_end_with_the_look() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::View, "scroll");
+        let node = add(&mut doc, scroll, Tag::View, "tall");
+        doc.commit(320., 640.);
+        doc.touch_down(10., 10., 1, 1000, AT_REST);
+        let lift = doc.touch_lift(10., 10., 1040);
+        assert_eq!((lift.commit, lift.enter, lift.leave), (true, node, null_mut()));
+        assert!(active(node));
+        let next = doc.touch_down(10., 10., 1, 1100, MOUSE);
+        assert_eq!((next.leave, next.enter), (node, node), "a second tap ends the first look first");
+        assert!(active(node));
+        assert_eq!(doc.touch_lift(10., 10., 1130).leave, node);
+        assert!(!active(node));
+    }
+}
+
+/// A pressable that shows other content while it is pressed keeps its press.
+#[test]
+fn a_pressable_whose_pressed_content_is_replaced_still_hears_the_end() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let button = add(&mut doc, root, Tag::View, "short");
+        let label = add(&mut doc, button, Tag::View, "");
+        doc.load_stylesheet(".label { width: 200px; height: 60px }");
+        doc.set_class_list(label, "label");
+        doc.commit(320., 640.);
+        assert_eq!(doc.hit_test(10., 10.), label);
+        assert_eq!(doc.touch_down(10., 10., 1, 1000, AT_REST).enter, button);
+        doc.remove_node(button, label);
+        assert_eq!(doc.touch_lift(10., 10., 1400).leave, button);
+    }
+}
+
+#[test]
+fn a_press_no_one_asked_about_tells_no_one() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let node = add(&mut doc, root, Tag::View, "");
+        doc.load_stylesheet(".plain { width: 200px; height: 60px }");
+        doc.set_class_list(node, "plain");
+        doc.commit(320., 640.);
+        let down = doc.touch_down(10., 10., 1, 1000, AT_REST);
+        assert!(!down.commit && !down.wanted && down.enter.is_null());
+        assert!(doc.touch_lift(10., 10., 1010).leave.is_null());
+    }
+}
+
+#[test]
 fn a_node_removed_while_the_look_waits_leaves_no_wake_up() {
     unsafe {
         for quick_tap in [false, true] {
@@ -201,8 +262,8 @@ fn a_node_removed_while_the_look_waits_leaves_no_wake_up() {
             }
             doc.remove_node(scroll, node);
             assert_eq!(doc.touch_deadline(), None);
-            let late = doc.touch_tick(5000).press;
-            assert!(late.started.is_none() && late.ended.is_none() && late.lifted.is_none());
+            let late = doc.touch_tick(5000);
+            assert!(late.enter.is_null() && late.leave.is_null());
             assert!(doc.input.active.is_null());
         }
     }
@@ -225,8 +286,9 @@ fn a_list_slot_that_got_another_row_is_not_pressed() {
             doc.set_list_slot_layout(slot, None, 0., 0.);
             doc.set_list_slot_layout(slot, Some(row), 0., 0.);
             assert_eq!(doc.touch_deadline(), presses.then_some(1100));
-            assert_eq!(doc.touch_tick(1100).press.started, presses.then_some(slot));
-            assert_eq!(doc.touch_lift(10., 10., 1400).press.lifted, presses.then_some(slot));
+            let slot = if presses { slot } else { null_mut() };
+            assert_eq!(doc.touch_tick(1100).enter, slot);
+            assert_eq!(doc.touch_lift(10., 10., 1400).leave, slot);
         }
     }
 }

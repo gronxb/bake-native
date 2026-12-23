@@ -107,6 +107,8 @@ export function Pressable(props) @{
   const wrappedPress = wrapPressHandler(props.onPress, isDisabled);
   const onClick = host.onClick || wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
     ? (e) => {
+        // The finger is gone, also where the pressed look stays a moment longer.
+        cancelLongPress();
         if (longPressedRef.current) {
           longPressedRef.current = false;
           return;
@@ -115,55 +117,72 @@ export function Pressable(props) @{
         wrappedPress?.(e);
       }
     : undefined;
-  const onPointerDown = (e) => {
+  // `heldMs`: how long the finger was down before the press showed.
+  const begin = (e, heldMs) => {
     cancelLongPress();
     longPressedRef.current = false;
-    if (!isDisabled) setPressed(true);
-    // A migrated host marks pointerdown only when it owns the deadline and activation.
-    if (!isDisabled && typeof props.onLongPress === 'function' && (WEB || e?.__bakeCoreLongPress !== true)) {
-      const pressEv = {
-        type: 'press',
-        nativeEvent: {
-          locationX: e?.offsetX,
-          locationY: e?.offsetY,
-          pageX: e?.pageX,
-          pageY: e?.pageY,
-          timestamp: e?.timeStamp ?? Date.now(),
-        },
-      };
-      longPressTimerRef.current = setTimeout(() => {
+    if (isDisabled) return;
+    setPressed(true);
+    if (typeof props.onLongPress !== 'function') return;
+    const pressEv = {
+      type: 'press',
+      nativeEvent: {
+        locationX: e?.offsetX,
+        locationY: e?.offsetY,
+        pageX: e?.pageX,
+        pageY: e?.pageY,
+        timestamp: e?.timeStamp ?? Date.now(),
+      },
+    };
+    longPressTimerRef.current = setTimeout(
+      () => {
         longPressTimerRef.current = null;
         longPressedRef.current = true;
         props.onLongPress?.(pressEv);
-      }, delayLongPress);
-    }
-    host.onPointerDown?.(e);
-    if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+      },
+      Math.max(0, delayLongPress - heldMs),
+    );
   };
-  const onPointerUp = (e) => {
-    cancelLongPress();
-    setPressed(false);
-    host.onPointerUp?.(e);
-    if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
-  };
-  const cancelPointer = () => {
+  const end = () => {
     cancelLongPress();
     setPressed(false);
   };
-  const handlers = {
-    ...host,
-    onClick,
-    onPointerDown,
-    onPointerUp,
-    onPointerCancel: (e) => {
-      cancelPointer();
-      host.onPointerCancel?.(e);
-    },
-    onPointerLeave: (e) => {
-      cancelPointer();
-      host.onPointerLeave?.(e);
-    },
-  };
+  const handlers = WEB
+    ? {
+        ...host,
+        onClick,
+        onPointerDown: (e) => {
+          begin(e, 0);
+          host.onPointerDown?.(e);
+          if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
+        },
+        onPointerUp: (e) => {
+          end();
+          host.onPointerUp?.(e);
+          if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
+        },
+        onPointerCancel: (e) => {
+          end();
+          host.onPointerCancel?.(e);
+        },
+        onPointerLeave: (e) => {
+          end();
+          host.onPointerLeave?.(e);
+        },
+      }
+    : {
+        ...host,
+        onClick,
+        onPressIn: isDisabled ? undefined : (e) => {
+          begin(e, e.heldMs);
+          props.onPressIn?.(e);
+        },
+        // Also while disabled: a press that began before still ends.
+        onPressOut: (e) => {
+          end();
+          props.onPressOut?.(e);
+        },
+      };
   @if (WEB) {
     <button
       {...handlers}

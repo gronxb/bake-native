@@ -73,6 +73,25 @@ fn outside_a_scroller_the_look_follows_the_finger_without_a_wake_up() {
     assert_eq!(press.deadline(), None);
 }
 
+#[test]
+fn the_node_around_a_removed_one_gets_the_end_of_a_press_that_was_shown() {
+    let mut press = PressIntent::default();
+    press.down(Some(1), 1000, Landing::Still);
+    press.remove(1, Some(9));
+    assert_eq!(press.shown(), None);
+    assert_eq!(press.lift(1300), ended(9), "no click: the pressed node is gone");
+    press.down(Some(1), 2000, Landing::Scrollable);
+    press.lift(2040);
+    press.remove(1, Some(9));
+    assert_eq!(press.tick(2190), ended(9));
+    press.down(Some(1), 3000, Landing::Scrollable);
+    press.remove(1, Some(9));
+    assert_eq!((press.deadline(), press.lift(3050)), (None, NONE), "nothing was shown");
+}
+
+/// Stands for the node around target 1.
+const AROUND: u8 = 9;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
     Down(u8, Landing),
@@ -81,6 +100,8 @@ enum Step {
     /// Scroll start, drag, second finger, system cancel or a closed root.
     Cancel,
     Remove,
+    /// The pressed node goes, the one around it stays.
+    Swap,
     Disown,
 }
 
@@ -191,11 +212,24 @@ fn replay(steps: &[Step]) {
                 assert_eq!(press.deadline(), None, "{at}: a wake-up left over");
             }
             Step::Remove => {
-                press.remove(1);
+                press.remove(1, None);
                 model.removed = Some(1);
                 if model.look.is_some_and(|(target, _)| target == 1) {
                     model.look = None;
                     model.look_ends = None;
+                }
+                if let Some(touch) = &mut model.touch {
+                    touch.presses &= touch.target != 1;
+                }
+            }
+            Step::Swap => {
+                press.remove(1, Some(AROUND));
+                model.removed = Some(1);
+                if let Some((target, _)) = &mut model.look
+                    && *target == 1
+                {
+                    *target = AROUND;
+                    assert_eq!(press.shown(), None, "{at}");
                 }
                 if let Some(touch) = &mut model.touch {
                     touch.presses &= touch.target != 1;
@@ -209,7 +243,8 @@ fn replay(steps: &[Step]) {
                 }
             }
         }
-        if *step != Step::Disown && !steps[..index.min(steps.len())].contains(&Step::Disown) {
+        let past = &steps[..steps.len().min(index + 1)];
+        if !past.contains(&Step::Disown) && !past.contains(&Step::Swap) {
             assert_eq!(press.shown(), model.look.map(|(target, _)| target), "{at}: shown");
         }
     }
@@ -219,7 +254,7 @@ fn replay(steps: &[Step]) {
 /// Every order of six steps, so each case also has every history before it.
 #[test]
 fn no_order_of_events_leaves_a_press_or_adds_a_click() {
-    const STEPS: [Step; 10] = [
+    const STEPS: [Step; 11] = [
         Step::Down(1, Landing::Still),
         Step::Down(1, Landing::Scrollable),
         Step::Down(2, Landing::Scrollable),
@@ -229,6 +264,7 @@ fn no_order_of_events_leaves_a_press_or_adds_a_click() {
         Step::Lift,
         Step::Cancel,
         Step::Remove,
+        Step::Swap,
         Step::Disown,
     ];
     let mut steps = [STEPS[0]; 6];
