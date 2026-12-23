@@ -1191,7 +1191,7 @@
       "order": 997,
       "title": "Keyboard, plain form",
       "description": "Test branch only: a form in a ScrollView that does not follow the keyboard (tools/android-ime-probe/typing.sh)",
-      "example": "tests/keyboard-plain",
+      "example": "tests/keyboard-plain/react",
       "bundle": "keyboard-plain"
     },
     {
@@ -1202,7 +1202,7 @@
       "order": 998,
       "title": "Field width",
       "description": "Test branch only: text fields whose width comes from their font",
-      "example": "tests/field-width",
+      "example": "tests/field-width/react",
       "bundle": "field-width"
     },
     {
