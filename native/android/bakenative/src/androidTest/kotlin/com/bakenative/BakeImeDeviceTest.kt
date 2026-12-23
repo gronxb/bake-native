@@ -63,20 +63,56 @@ class BakeImeDeviceTest {
 
     /** The plain case, three times with each mode: the page is told the part that the keyboard covers, and that it has gone. */
     @Test
-    fun openingAndClosingTheKeyboardIsTold() = everyCase(modes) { mode ->
+    fun openingAndClosingTheKeyboardIsTold() = openAndClose("plain")
+
+    /** The root ends at the end of the screen. A page that sets nothing keeps to the safe area, so the part behind the bar does not count. */
+    @Test
+    fun aPageBehindTheBarIsToldThePartAboveTheBar() = openAndClose("behind the bar, safe area", toTheEnd = true)
+
+    /** The same root, but the page uses all of it: the keyboard covers the bar's height more. */
+    @Test
+    fun aPageThatIgnoresTheSafeAreaIsToldThePartBehindTheBarToo() = openAndClose("behind the bar, all of it", toTheEnd = true, ignores = true)
+
+    @Test
+    fun aPageWithAHiddenBarIsToldAllOfTheKeyboard() = withoutTheFullScreenMessage {
+        openAndClose("hidden bar", toTheEnd = true, ignores = true, hidden = true)
+    }
+
+    private fun ImeTestScreen.rootEnd(): Int {
+        val at = IntArray(2)
+        root.getLocationOnScreen(at)
+        return at[1] + root.height
+    }
+
+    @Suppress("DEPRECATION")
+    private fun ImeTestScreen.goBehindTheBar(ignores: Boolean, hidden: Boolean) {
+        val behind = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        val away = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        main {
+            root.ignoresSafeArea = ignores
+            decor.systemUiVisibility = if (hidden) behind or away else behind
+        }
+        waitFor("the page ends at the end of the screen, hidden bar=$hidden") {
+            rootEnd() == decor.height && (decor.rootWindowInsets.systemWindowInsetBottom == 0) == hidden
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openAndClose(kind: String, toTheEnd: Boolean = false, ignores: Boolean = false, hidden: Boolean = false) = everyCase(modes) { mode ->
         val screen = ImeTestScreen(mode)
         try {
+            if (toTheEnd) screen.goBehindTheBar(ignores, hidden)
             repeat(3) { round ->
-                val name = "plain mode=$mode round=$round"
+                val name = "$kind mode=$mode round=$round"
                 screen.main { screen.events.clear() }
                 screen.openKeyboard(screen.field)
                 val keyboardTop = screen.keyboardTop()
-                val at = IntArray(2)
-                val covered = screen.read {
-                    screen.root.getLocationOnScreen(at)
-                    maxOf(0, at[1] + screen.root.height - keyboardTop)
-                }
-                note("$name open: covered=$covered height=${screen.read { screen.height() }} events=${screen.read { screen.events.toList() }}")
+                val (rootEnd, screenEnd, bar) = screen.read { Triple(screen.rootEnd(), screen.decor.height, screen.decor.rootWindowInsets.stableInsetBottom) }
+                val pageEnd = if (ignores) rootEnd else minOf(rootEnd, screenEnd - bar)
+                val covered = maxOf(0, pageEnd - keyboardTop)
+                note("$name open: root to $rootEnd, page to $pageEnd, screen to $screenEnd, bar=$bar, keyboard from $keyboardTop, covered=$covered height=${screen.read { screen.height() }} events=${screen.read { screen.events.toList() }}")
+                // With adjustResize the window decides whether the root keeps its height, so that is only logged.
+                if (toTheEnd && mode != LayoutParams.SOFT_INPUT_ADJUST_RESIZE) assertEquals("$name: the root's end", screenEnd, rootEnd)
                 assertTrue("$name: open", screen.read { screen.isOpen() })
                 assertEquals("$name: covered", "didShow" to covered, screen.read { screen.events.last() })
                 screen.back()
@@ -321,12 +357,17 @@ class BakeImeDeviceTest {
                 fun state(): String {
                     // The window of the test before can still be in the list for a moment.
                     val end = SystemClock.uptimeMillis() + 5000
-                    var windows: List<String>
+                    // Not the line of its WindowStateAnimator, which ends the same way.
+                    val entry = Regex(" Window\\{(\\S+) [^}]*ImeTestActivity\\}:")
+                    var windows: Set<String>
+                    var dump: String
                     do {
-                        windows = screen.shell("dumpsys window windows").split("ImeTestActivity}:").drop(1)
+                        dump = screen.shell("dumpsys window windows")
+                        windows = entry.findAll(dump).map { it.groupValues[1] }.toSet()
                     } while (windows.size != 1 && SystemClock.uptimeMillis() < end)
+                    note("immersive mode=$mode lines of the test in the system's list: ${dump.lines().map { it.trim() }.filter { it.endsWith("ImeTestActivity}:") }}")
                     assertEquals("windows of the test in the system's list", 1, windows.size)
-                    val system = windows.single().substringAfter("mAttrs=", "").substringBefore("Requested w=")
+                    val system = dump.split(entry).last().substringAfter("mAttrs=", "").substringBefore("Requested w=")
                     assertTrue("the system lists the attributes", system.isNotEmpty())
                     return system.replace(Regex("\\s+"), " ") + screen.read {
                         val own = screen.activity.window.attributes

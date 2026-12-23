@@ -4,12 +4,15 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Build
 import android.os.Debug
+import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager.LayoutParams
 import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /**
@@ -83,6 +86,48 @@ class BakeImeAllocationTest {
                 root.destroy()
                 activity.finish()
             }
+        }
+    }
+
+    /**
+     * The same with adjustNothing, where the extra window is asked, and with the real keyboard. Promised is 0 for a layout of
+     * the page's window and for the reading. A layout of the extra window itself is only measured and logged: it comes when the
+     * keyboard opens or changes, and once for each size of a dragged split. The follow-up PR "loop over the pages of the
+     * keyboard window without an iterator" makes that one 0 too, and asserts it here.
+     */
+    @Test
+    fun aLayoutOfThePageAllocatesNothingWithTheExtraWindow() {
+        assumeTrue("from Android 11 on there is no extra window", Build.VERSION.SDK_INT < 30)
+        val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        try {
+            screen.main { assertTrue(screen.field.requestFocus()) }
+            screen.waitFor("the extra window is laid out") { BakeImeWindow.of(screen.decor)?.view?.isLaidOut == true }
+            SystemClock.sleep(500)
+            val wrong = ArrayList<String>()
+            fun measure(state: String, isOpen: Boolean) = screen.main {
+                val extra = checkNotNull(BakeImeWindow.of(screen.decor)) { "$state: no extra window" }
+                val view = checkNotNull(extra.view) { "$state: the extra window has gone" }
+                val watcher = checkNotNull(screen.root.devState.imeWatcher)
+                assertEquals(state, isOpen, screen.root.imeBottomInsetPx > 0)
+                val events = screen.events.size
+                val layouts = listOf(
+                    Triple("the page's window", true, Runnable(watcher::onGlobalLayout)),
+                    Triple("the extra window", false, Runnable(extra::onGlobalLayout)),
+                    Triple("only the reading", true, Runnable { watcher.onLayoutOf(view) }),
+                )
+                for ((name, isPromised, layout) in layouts) {
+                    val used = bytes("adjustNothing, $state, $name", layout)
+                    if (isPromised && used != 0) wrong += "$state, $name: $used bytes in $CALLS calls"
+                }
+                assertTrue("$state: the extra window is still there", extra.view === view && view.isAttachedToWindow)
+                assertEquals("$state: nothing was told", events, screen.events.size)
+            }
+            measure("closed, a field has the focus", isOpen = false)
+            screen.openKeyboard(screen.field)
+            measure("open", isOpen = true)
+            assertEquals("", wrong.joinToString("\n"))
+        } finally {
+            screen.close()
         }
     }
 
