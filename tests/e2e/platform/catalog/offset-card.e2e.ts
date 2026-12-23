@@ -87,3 +87,32 @@ test(
     );
   },
 );
+
+test(
+  "a dark fixed layer stays in an offset Brownfield card and leaves taps on the host's own views alone",
+  {
+    tags: scenarioTags('offset-card-react'),
+    ...only(['ios', 'android'], 'the native views around the card exist only in the iOS and Android host apps'),
+  },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    const scale = await cssScale(platform, device);
+    await screen.getByRole('button', 'Show dark layer').tap();
+    const layer = screen.getByTestId('offset-card-layer');
+    await expect(layer).toBeVisible();
+    const before = cssBox(await layer.boundingBox(), scale);
+    expect(before.width, 'the layer is as wide as the card').toBeCloseTo(280, 0);
+    expect(before.height, 'the layer is as high as the card').toBeCloseTo(360, 0);
+
+    // The host's button is outside the card. Its tap must scroll the host and not close the layer.
+    const button = await screen.getByRole('button', 'Scroll native host').boundingBox();
+    await screen.tapAt({ x: button.x + button.width / 2, y: button.y + button.height / 2 });
+    await expect
+      .poll(async () => before.y - cssBox(await layer.boundingBox(), scale).y, { message: 'the host scrolled' })
+      .toBeGreaterThan(40);
+    await expect(layer).toBeVisible();
+
+    await layer.tap();
+    await expect(layer).toBeHidden();
+  },
+);

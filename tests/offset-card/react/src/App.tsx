@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
+import './styles.css';
 
 type Rect = { x: number; y: number; width: number; height: number };
 
@@ -14,6 +15,7 @@ export default function App() {
   const [measured, setMeasured] = useState<Rect | null>(null);
   const [cover, setCover] = useState<Rect | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  const [layerOpen, setLayerOpen] = useState(false);
 
   useLayoutEffect(() => {
     targetRef.current?.measureInWindow((x, y, width, height) => setMeasured({ x, y, width, height }));
@@ -60,21 +62,38 @@ export default function App() {
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
-      <Pressable
-        testID="offset-card-overlay-btn"
-        accessibilityLabel="Toggle overlay"
-        style={{
-          width: 140,
-          height: 30,
-          paddingHorizontal: 8,
-          justifyContent: 'center',
-          backgroundColor: '#f1f5f9',
-          borderRadius: 6,
-        }}
-        onPress={() => setOverlayOpen((v) => !v)}
-      >
-        <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          testID="offset-card-overlay-btn"
+          accessibilityLabel="Toggle overlay"
+          style={{
+            width: 140,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setOverlayOpen((v) => !v)}
+        >
+          <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
+        </Pressable>
+        <Pressable
+          testID="offset-card-layer-btn"
+          accessibilityLabel="Show dark layer"
+          style={{
+            width: 100,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setLayerOpen(true)}
+        >
+          <Text>Dark layer</Text>
+        </Pressable>
+      </View>
       <ScrollView
         testID="offset-card-scroll"
         style={{
@@ -91,6 +110,15 @@ export default function App() {
         <Text style={{ height: 32 }}>Card row 4</Text>
         <Text style={{ height: 32 }}>Card row 5</Text>
       </ScrollView>
+
+      {layerOpen ? (
+        <Pressable
+          testID="offset-card-layer"
+          accessibilityLabel="Close dark layer"
+          onPress={() => setLayerOpen(false)}
+          className="dark-layer"
+        />
+      ) : null}
 
       <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
         <View

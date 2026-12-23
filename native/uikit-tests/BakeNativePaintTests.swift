@@ -260,11 +260,17 @@ final class BakeNativePaintTests: XCTestCase {
 
   func testFixedScrimKeepsCoreOrderWhenMiddleSiblingAppearsAndMoves() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let owner = UIViewController()
+    // The root is the whole page below a 40 pt bar, so its scrim dims the bar too.
+    owner.additionalSafeAreaInsets.top = 40
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
     // Match the 320×480 core viewport regardless of the simulator's top inset.
     root.ignoresSafeArea = true
-    window.addSubview(root)
-    defer { root.destroy() }
+    owner.view.addSubview(root)
+    defer { root.destroy(); window.isHidden = true }
     let scrim = try add("scrim", to: root)
     let high = try add("high", to: root)
     let low = try add("low", to: root)
