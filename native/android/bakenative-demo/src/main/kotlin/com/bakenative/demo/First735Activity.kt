@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Choreographer
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -55,6 +56,7 @@ class First735Activity : FragmentActivity() {
         const val TOP_DP = 120
         const val CARD_DP = 200
         const val WATCH_MS = 1500L
+        const val RESIZED_FRAMES = 20
         val HOSTS = listOf(
             Host("FrameLayout with a margin") { frame(it) },
             Host("Compose Column") { stage -> compose(stage) { InColumn() } },
@@ -94,7 +96,7 @@ class First735Activity : FragmentActivity() {
     }
 
     private fun run(index: Int) {
-        val host = HOSTS.getOrNull(index) ?: return finishSheet()
+        val host = HOSTS.getOrNull(index) ?: return resizeSheet()
         pictures.clear()
         root = null
         Probe735.reset()
@@ -226,6 +228,58 @@ class First735Activity : FragmentActivity() {
             },
         )
         stage.addView(coordinator, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    // --- a sheet whose host animates its height ----------------------------------------------------
+
+    /**
+     * A Material sheet that stands on the lower edge of the window and grows by 12 px in each of 20
+     * frames. Only the navigation bar covers it, with the same part in every frame.
+     */
+    private fun resizeSheet() {
+        val coordinator = CoordinatorLayout(this)
+        val sheet = FrameLayout(this)
+        val start = px(300)
+        sheet.addView(newRoot(start), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val params = CoordinatorLayout.LayoutParams(MATCH_PARENT, start)
+        params.behavior = BottomSheetBehavior<View>().apply { state = BottomSheetBehavior.STATE_EXPANDED }
+        coordinator.addView(sheet, params)
+        stage.addView(coordinator, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val frames = ArrayList<String>()
+        val counts = ArrayList<Int>()
+        fun note() {
+            counts.add(Probe735.commits.size)
+            frames.add(
+                "at ${root?.let { view -> IntArray(2).also(view::getLocationInWindow)[1] }} px: " +
+                    "${Probe735.commits.size} commits, ${Probe735.told}",
+            )
+            Probe735.reset()
+        }
+        // A callback runs before the layout of its frame, so it reads what the frame before it did.
+        val grow = object : Choreographer.FrameCallback {
+            var frame = 0
+
+            override fun doFrame(now: Long) {
+                if (frame > 0) note()
+                if (frame++ == RESIZED_FRAMES) return
+                sheet.layoutParams = sheet.layoutParams.apply { height = start + 12 * frame }
+                Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        main.postDelayed({
+            Probe735.reset()
+            Choreographer.getInstance().postFrameCallback(grow)
+        }, WATCH_MS)
+        main.postDelayed({
+            val line = "Sheet resized in ${frames.size} frames: commits in each $counts; afterwards " +
+                "${Probe735.commits.size} commits, ${Probe735.told}; first ${frames.take(2)}; last ${frames.takeLast(1)}"
+            lines.add(if (frames.size == RESIZED_FRAMES) line else "FAULT: $line")
+            Log.i(TAG, "RESULT ${lines.last()}")
+            frames.forEachIndexed { index, text -> Log.i(TAG, "RESIZED ${index + 1} $text") }
+            root = null
+            stage.removeAllViews()
+            finishSheet()
+        }, WATCH_MS * 2)
     }
 
     // --- the sheet -------------------------------------------------------------------------------

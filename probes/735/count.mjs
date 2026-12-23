@@ -16,11 +16,11 @@ edit(
   '= withDeferredListSync { nativeCommit(h, wDp, hDp, dpr) }',
   '= withDeferredListSync { Probe735.committed(this, hDp); nativeCommit(h, wDp, hDp, dpr) }',
 );
-edit('BakeViewportPublisher.kt', 'viewportRequests.resizesSent++', 'viewportRequests.resizesSent++; Probe735.resizes++');
+edit('BakeViewportPublisher.kt', 'viewportRequests.resizesSent++', 'viewportRequests.resizesSent++; Probe735.resized(this)');
 edit(
   'BakeViewportPublisher.kt',
   'publishViewportAfterNativeCall() else sendEvent("safeArea", null)',
-  'publishViewportAfterNativeCall() else { Probe735.safeAreas++; sendEvent("safeArea", null) }',
+  'publishViewportAfterNativeCall() else { Probe735.safeArea(this); sendEvent("safeArea", null) }',
 );
 edit(
   'BakeRootInputAndIme.kt',
@@ -36,6 +36,22 @@ writeFileSync(
 object Probe735 {
     var resizes = 0
     var safeAreas = 0
+    /** What the page is told, with the values it reads then. */
+    val told = ArrayList<String>()
+
+    private fun values(root: BakeNativeRootView) =
+        "page \${root.viewportHDp} dp, insets \${root.windowSafeTopPx}/\${root.windowSafeBottomPx} px"
+
+    internal fun resized(root: BakeNativeRootView) {
+        resizes++
+        told.add("resize " + values(root))
+    }
+
+    internal fun safeArea(root: BakeNativeRootView) {
+        safeAreas++
+        told.add("safeArea " + values(root))
+    }
+
     /** Top of the root in the window and height of the page (dp) at each commit. */
     val commits = ArrayList<Pair<Int, Float>>()
 
@@ -59,6 +75,7 @@ object Probe735 {
         keyboard.clear()
         resizes = 0
         safeAreas = 0
+        told.clear()
         commits.clear()
     }
 

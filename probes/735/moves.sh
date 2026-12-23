@@ -8,7 +8,8 @@
 # fix-0.png      bottom sheet, bottom sheet with mount(), Compose offset slide
 # fix-1.png      AnimatedVisibility slide, graphicsLayer slide, Compose card that is pushed down
 # fix-2.png      Compose list, list of plain views, plain card that is pushed down
-# fix-first.png  the insets in the first pictures of a card, in eight hosts
+# fix-first.png  the insets in the first pictures of a card, in eight hosts, and the commits of a
+#                sheet that is resized in 20 frames
 #
 # On an emulator, which has a real keyboard:
 # fix-3.png      the keyboard: opened on a sheet at rest, with its slide, and with two slow slides
@@ -16,7 +17,8 @@
 # SIDES="old fix" SHEETS=first sh probes/735/moves.sh <name>   some sides and sheets only
 #
 # Sides: main; a, with the insets of #722; old, the change for #735 before it checked a place before
-# the draw; fix, the change for #735.
+# the draw; twice, the one that read the bars in the layout and again before the draw; fix, the change
+# for #735.
 #
 # "main" is ecc1099fd (#654), whose rules for insets are those of main. So Rust is built once.
 # A sheet without system bars, with a FAULT or without DONE ends this script with an error.
@@ -29,6 +31,7 @@ OUT="${2:-$(mktemp -d)}"
 MAIN=ecc1099fd
 A=752223306435eaf72e96fc8a58a624f6ce929669
 OLD=ac1450d0df39eb4c5e19917eda75669d0942cd4b
+TWICE=384aa75b3e5dc65ae94e0aca22dfb1978f056b5b
 SRC=native/android/bakenative/src/main
 ASSETS=native/android/bakenative-demo/src/main/assets
 APK=native/android/bakenative-demo/build/outputs/apk/debug/bakenative-demo-debug.apk
@@ -121,6 +124,7 @@ for side in $SIDES; do
     main) sources "$MAIN" ;;
     a) sources "$A" ;;
     old) sources "$OLD" ;;
+    twice) sources "$TWICE" ;;
     fix) sources HEAD ;;
     *) echo "unknown side $side"; exit 1 ;;
   esac
