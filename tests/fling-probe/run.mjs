@@ -1,13 +1,14 @@
 // Probe for #711: node tests/fling-probe/run.mjs <main|branch> [--serial <id>] [--apk <file>] [--soon] [case ...]
 // --apk installs that file first, so the machine with the device needs no build.
 // The same touches on every build: a fling, a tap while it still moves, a tap after the rest.
+// --fling <command>: a device shell command that flings the content up, in place of `input swipe`.
 // --soon: a fling that ends by itself, then one tap 100 to 200 ms after the content stopped. It must press.
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { serial: { type: 'string' }, apk: { type: 'string' }, soon: { type: 'boolean' } },
+  options: { serial: { type: 'string' }, apk: { type: 'string' }, soon: { type: 'boolean' }, fling: { type: 'string' } },
 });
 const { serial, apk, soon } = values;
 const [build, ...only] = positionals;
@@ -83,7 +84,7 @@ async function run(name, input) {
   return touches(text);
 }
 
-const FLING = `input swipe ${x} ${y(0.8)} ${x} ${y(0.3)} 100`;
+const FLING = values.fling ?? `input swipe ${x} ${y(0.8)} ${x} ${y(0.3)} 100`;
 const TAP = `input tap ${x} ${y(0.5)}`;
 
 function stopped(name, [fling, stop, rest, extra]) {

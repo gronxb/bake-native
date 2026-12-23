@@ -20,6 +20,9 @@ const device = (...args) =>
 const FLING = { command: 'swipe', input: { from: { x: 200, y: 680 }, to: { x: 200, y: 280 } } };
 const PULL = { command: 'swipe', input: { from: { x: 200, y: 280 }, to: { x: 200, y: 680 } } };
 const TAP = { command: 'press', input: { x: 200, y: 450 } };
+// Without fitsContent the root's own page has 16 pt to scroll and the app's view stands at -59: the
+// content runs back to that edge, in pixels, wherever it was touched.
+const EDGE = { hostpage: (16 - 59) * 3 };
 const pause = (durationMs) => ({ command: 'wait', input: { kind: 'duration', durationMs } });
 
 function touches(text) {
@@ -95,7 +98,7 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octa
         skip = `the content was at rest: ${stop.frames} y=${stop.y} still=${stop.still}`;
       else if (rest.still < 500) skip = `only ${rest.still} ms of rest`;
       else {
-        ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && (values.bounce || Math.abs(rest.y - stop.y) < 100);
+        ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && (values.bounce || (name in EDGE ? rest.y === EDGE[name] : Math.abs(rest.y - stop.y) < 100));
         text =
           `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y}, later y=${rest.y} ` +
           `${count(stop)} (${times(stop)}) [${stop.match}] | rest: ${rest.still} ms still ${count(rest)} (${times(rest)}) [${rest.match}]`;
