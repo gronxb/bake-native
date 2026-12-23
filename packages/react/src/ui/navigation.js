@@ -1,5 +1,5 @@
 import { createElement as h, Fragment } from 'react';
-import { headerHeights, headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
+import { headerHeights, headerIcons, tabIcon, tabIconPath, tabLabel } from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
@@ -143,7 +143,6 @@ function CssTabBar(p) {
       { className: 'bake-ui-tabbar' + suffix, role: 'tablist', style: { backgroundColor: p.backgroundColor } },
       (p.tabs ?? []).map((t) => {
         const selected = t.id === p.selected;
-        const icon = tabIcon(t);
         const color = selected ? (p.tintColor ?? '#007aff') : (p.inactiveTintColor ?? '#8e8e93');
         const select = !t.disabled && p.onSelect ? () => p.onSelect(t.id, { reselect: selected }) : undefined;
         return h(
@@ -163,7 +162,7 @@ function CssTabBar(p) {
           h(
             'svg',
             { className: 'bake-ui-tab-icon', width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
-            h('path', { d: (selected ? icon.selectedIconPath : undefined) ?? icon.iconPath ?? '', fill: color }),
+            h('path', { d: tabIconPath(t, selected), fill: color }),
           ),
           labeled && h(web ? 'span' : 'bake-text', { className: 'bake-ui-tab-label' }, tabLabel(t)),
           t.badge != null &&

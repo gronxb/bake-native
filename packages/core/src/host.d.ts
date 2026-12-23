@@ -495,6 +495,7 @@ export declare const headerIcons: Record<string, any>;
 export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
+export declare function tabIconPath(tab: unknown, selected: boolean): string;
 export declare function tabLabel(item: unknown): any;
 export declare function padding(args: any): any;
 export declare function frame(args: any): any;

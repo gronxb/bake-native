@@ -6,7 +6,7 @@
 "bake-native": minor
 ---
 
-**Breaking change.** `<Header>` and `<TabBar>` on macOS and Windows are now drawn with the same CSS as on the web, so their titles, icons, colors and spacing match. Four things that worked there no longer do:
+**Breaking change.** `<Header>` and `<TabBar>` on macOS and Windows are now drawn with the same CSS as on the web, so their titles, icons, colors and spacing match. Three things that worked there no longer do:
 
 - **A `transparent` header does not turn white by itself.** Its title and buttons had turned white; now they keep their normal colors, as on the web. Add two lines to a header over dark content:
 
@@ -20,6 +20,5 @@
 
 - **A large title does not shrink when the page scrolls.** A header with `largeTitle` stays 56 px high. There is no replacement; leave out `largeTitle` for a header of 44 px.
 - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
-- **On macOS, the `systemImage` of a tab is drawn only for the symbols of `TAB_ICONS`**, as on web, Windows and Android. For another icon, give the tab its own artwork: `icon: { sf: 'bookmark', path: 'M6 3h12v18l-6-4-6 4z' }`.
 
-Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off. A tab's `systemImage` can now be one of the header's icon names on web and Windows too, as on macOS.

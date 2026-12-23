@@ -1,5 +1,5 @@
 import { Box, Label, TabList } from './bindings.tsrx';
-import { tabIcon, tabLabel } from '@bake-native/core/host';
+import { tabIconPath, tabLabel } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
 // @bake-native/octane/ui's CSS tab bar (web, macOS and Windows; ui/tab-bar.tsrx picks it). A module
@@ -42,7 +42,7 @@ export function CssTabBar(props) @{
         >
           <svg class="bake-ui-tab-icon" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
             <path
-              d={t.id === props.selected ? (tabIcon(t).selectedIconPath ?? tabIcon(t).iconPath ?? '') : (tabIcon(t).iconPath ?? '')}
+              d={tabIconPath(t, t.id === props.selected)}
               fill={t.id === props.selected ? tint : idle}
             ></path>
           </svg>
