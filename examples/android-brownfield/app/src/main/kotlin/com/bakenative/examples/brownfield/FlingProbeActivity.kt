@@ -26,13 +26,25 @@ class FlingProbeActivity : ComponentActivity() {
     // The scroll position of the last frames, newest last, and when it last changed.
     private val frames = ArrayDeque<Int>()
     private var movedAt = 0L
+    private var moving = false
+    private var resting = 0
 
     private val frame = object : Choreographer.FrameCallback {
         override fun doFrame(nanos: Long) {
             val at = position(top)
             if (frames.isNotEmpty() && frames.last() != at) {
                 movedAt = SystemClock.uptimeMillis()
+                moving = true
                 Log.i(TAG, "FRAME t=$movedAt y=$at")
+            }
+            // Four frames without a move after one with a move: at rest.
+            if (moving && frames.isNotEmpty() && frames.last() == at) {
+                if (++resting == 4) {
+                    moving = false
+                    Log.i(TAG, "REST y=$at")
+                }
+            } else {
+                resting = 0
             }
             frames.addLast(at)
             if (frames.size > 3) frames.removeFirst()

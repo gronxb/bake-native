@@ -1,14 +1,15 @@
-// Probe for #711: node tests/fling-probe/run.mjs <main|branch> [--serial <id>] [--apk <file>] [case ...]
+// Probe for #711: node tests/fling-probe/run.mjs <main|branch> [--serial <id>] [--apk <file>] [--soon] [case ...]
 // --apk installs that file first, so the machine with the device needs no build.
 // The same touches on every build: a fling, a tap while it still moves, a tap after the rest.
+// --soon: a fling that ends by itself, then one tap 100 to 200 ms after the content stopped. It must press.
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { serial: { type: 'string' }, apk: { type: 'string' } },
+  options: { serial: { type: 'string' }, apk: { type: 'string' }, soon: { type: 'boolean' } },
 });
-const { serial, apk } = values;
+const { serial, apk, soon } = values;
 const [build, ...only] = positionals;
 if (build !== 'main' && build !== 'branch') throw new Error('Say which build this is: main or branch');
 const unknown = only.filter((name) => !['page', 'nested', 'list', 'host'].includes(name));
@@ -66,37 +67,62 @@ console.log(
     scales.map((s) => `${s}=${adb('shell', 'settings', 'get', 'global', s).trim()}`).join(' '),
 );
 
+/** Starts the page and sends `input`, one shell command, so that the gaps are as short as the device can. */
+async function run(name, input) {
+  adb('logcat', '-c');
+  adb('shell', 'am', 'start', '-W', '-S', '-n', `${PKG}/.FlingProbeActivity`, '--es', 'case', name);
+  await sleep(2500);
+  adb('shell', input);
+  const text = log();
+  if (!text.includes('LOADED')) throw new Error(`${name}: the page did not open\n${text}`);
+  return touches(text);
+}
+
+const FLING = `input swipe ${x} ${y(0.8)} ${x} ${y(0.3)} 100`;
+const TAP = `input tap ${x} ${y(0.5)}`;
+
+function stopped(name, [fling, stop, rest, extra]) {
+  const moving = stop && new Set([...stop.frames, stop.y]).size >= 3 && stop.still < 50;
+  if (!rest || extra) return { skip: 'wrong number of touches' };
+  if (!moving) return { skip: `the content was at rest: ${stop.frames} y=${stop.y}` };
+  if (rest.still < 500) return { skip: `only ${rest.still} ms of rest` };
+  // The touch itself may bring the scroll up to date once.
+  const stops = stop.moved.length <= 1;
+  return {
+    ok: count(stop) === STOP && count(rest) === REST && stops,
+    text:
+      `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y} ` +
+      `moved after: ${stop.moved.join(',') || 'no'} ${count(stop)} (${times(stop)}) | ` +
+      `rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`,
+  };
+}
+
+function soonAfter(name, [fling, tap, extra]) {
+  if (!tap || extra) return { skip: 'wrong number of touches' };
+  if (fling.moved.length < 10) return { skip: 'the content did not coast' };
+  if (tap.still < 100 || tap.still > 200) return { skip: `the tap came ${tap.still} ms after the last move` };
+  return {
+    ok: count(tap) === REST,
+    text: `fling to y=${tap.y} in ${fling.moved.length} frames | tap ${tap.still} ms after the last move ${count(tap)} (${times(tap)})`,
+  };
+}
+
 let bad = 0;
 for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
   let valid = 0;
   for (let tries = 0; valid < RUNS && tries < RUNS * 3; tries++) {
-    adb('logcat', '-c');
-    adb('shell', 'am', 'start', '-W', '-S', '-n', `${PKG}/.FlingProbeActivity`, '--es', 'case', name);
-    await sleep(2500);
-    // One shell call, so that the tap follows the lift as fast as the device can.
-    adb(
-      'shell',
-      `input swipe ${x} ${y(0.8)} ${x} ${y(0.3)} 100; input tap ${x} ${y(0.5)}; sleep 1.5; input tap ${x} ${y(0.5)}; sleep 1`,
-    );
-    const text = log();
-    if (!text.includes('LOADED')) throw new Error(`${name}: the page did not open\n${text}`);
-    const [fling, stop, rest, extra] = touches(text);
-    const moving = stop && new Set([...stop.frames, stop.y]).size >= 3 && stop.still < 50;
-    if (!rest || extra || !moving || rest.still < 500) {
-      console.log(
-        `${name}: not counted, ${!rest || extra ? 'wrong number of touches' : !moving ? `the content was at rest: ${stop.frames} y=${stop.y}` : `only ${rest.still} ms of rest`}`,
-      );
+    // The page says REST about 65 ms after the last move.
+    const wait = `logcat -T 1 -m 1 -e REST -s FlingProbe:I > /dev/null`;
+    const result = soon
+      ? soonAfter(name, await run(name, `${FLING}; ${wait}; ${TAP}; sleep 1`))
+      : stopped(name, await run(name, `${FLING}; ${TAP}; sleep 1.5; ${TAP}; sleep 1`));
+    if (result.skip) {
+      console.log(`${name}: not counted, ${result.skip}`);
       continue;
     }
     valid++;
-    const stops = new Set(stop.moved.slice(1)).size === 0;
-    const ok = count(stop) === STOP && count(rest) === REST && stops;
-    if (!ok) bad++;
-    console.log(
-      `${name} ${valid} ${ok ? 'as wanted' : 'BUG'} | fling ${count(fling)} | ` +
-        `stop: frames ${stop.frames.join(',')} touch y=${stop.y} moved after: ${stop.moved.join(',') || 'no'} ${count(stop)} (${times(stop)}) | ` +
-        `rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`,
-    );
+    if (!result.ok) bad++;
+    console.log(`${name} ${valid} ${result.ok ? 'as wanted' : 'BUG'} | ${result.text}`);
   }
   if (valid < RUNS) {
     bad++;
