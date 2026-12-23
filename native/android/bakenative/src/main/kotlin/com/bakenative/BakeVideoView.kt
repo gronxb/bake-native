@@ -186,6 +186,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         val ended = isEnded
         videoView.seekTo(placeMs)
         isEnded = ended
+        emitMediaEvent("loadedmetadata")
         if (plays) {
             videoView.start()
             startTimeUpdates()
