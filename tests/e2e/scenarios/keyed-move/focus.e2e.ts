@@ -15,11 +15,12 @@ for (const id of ['keyed-move', 'keyed-move-react'] as const) {
       const field = screen.getByRole('textbox', 'Note A');
       await field.tap();
       await expect(screen.getByTestId('state')).toHaveText('Order ABC focus 1 blur 0');
-      await field.pressSequentially('az');
+      // A real word: iOS marks a misspelled one, the next tap selects it, and the next letter replaces it.
+      await field.pressSequentially('quiz');
       await expectRows(screen, 'BCA');
       await expect(field).toBeFocused();
       await field.pressSequentially('b');
-      await expect(field).toHaveValue('azb');
+      await expect(field).toHaveValue('quizb');
       await expect(screen.getByTestId('state')).toHaveText('Order BCA focus 1 blur 0');
     },
   );
