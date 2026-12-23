@@ -89,9 +89,11 @@ internal class ImeQuestion {
         moves = true
     }
 
-    /** A window that has gone does not answer, and no other window has to answer for it. */
-    fun gone(window: Any) {
-        if (this.window === window) close()
+    /** A window that has gone does not answer. True when it was asked: then somebody has to read again. */
+    fun gone(window: Any): Boolean {
+        val wasAsked = this.window === window
+        if (wasAsked) close()
+        return wasAsked
     }
 
     /** The windows are not watched any more. */

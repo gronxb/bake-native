@@ -78,8 +78,14 @@ internal class ImePhone(private val case: ImeCase) {
     val controller = visibleActivity()
     private val decor = controller.get().window.decorView as ViewGroup
     private val told = HashMap<View, ImeScreen>()
+    private val extras = HashSet<View>()
+
+    /** The host can change it, and the page's window hears of that like of a new size. */
+    var mode = case.mode
+        private set
+    private var toldMode = mode
     private var toAnswer: View? = null
-    private var posted: Runnable? = null
+    private val posted = LinkedHashSet<Runnable>()
     private var isInLayout = false
     var now = case.states.first()
         private set
@@ -113,7 +119,7 @@ internal class ImePhone(private val case: ImeCase) {
             animationsAreOn = { false }
             // Until the windows are attached and laid out by Robolectric, nothing covers them.
             visibleBottom = VisibleBottom { decor.height }
-            post = { _, action -> posted = action }
+            post = { _, action -> posted += action }
             layOutAgain = {
                 if (it === decor && extra() != null) assertFalse("asked from inside a layout", isInLayout)
                 asked++
@@ -140,33 +146,43 @@ internal class ImePhone(private val case: ImeCase) {
         repeat(2) { frame() }
     }
 
-    fun extra() = BakeImeWindow.of(decor)?.view
+    /** How many different extra windows there were. */
+    val extrasSeen get() = extras.size
+
+    fun extra() = BakeImeWindow.of(decor)?.view?.also { extras += it }
 
     fun windows() = listOfNotNull(decor, extra())
 
     /** Read, View.getWindowVisibleDisplayFrame: the display frame of now, less the visible insets of the last message. */
     private fun visibleEnd(window: View): Int {
         val last = told.getOrPut(window) { now }
-        return if (window === decor) now.pageEnd - last.pageVisibleInset(case.mode) else now.extraEnd - last.extraVisibleInset
+        return if (window === decor) now.pageEnd - last.pageVisibleInset(toldMode) else now.extraEnd - last.extraVisibleInset
     }
 
     fun tell(window: View) {
+        if (window !in told) settle()
         told[window] = now
+        if (window === decor) toldMode = mode
         apply(window, now)
     }
 
     /** The extra window comes and goes with the focus. Robolectric lays its windows out with its own sizes, so they get the last ones again. */
     fun focus(on: Boolean) {
         if (on) field.requestFocus() else field.clearFocus()
+        settle()
+        extra()?.let(::layOut)
+    }
+
+    /** Robolectric adds a new window to the screen. */
+    private fun settle() {
         shadowOf(Looper.getMainLooper()).idle()
         for (window in windows()) apply(window, told.getOrPut(window) { now })
-        extra()?.let(::layOut)
     }
 
     private fun apply(window: View, now: ImeScreen) {
         val isPage = window === decor
         val top = if (isPage) now.pageTop else 0
-        insets(window, if (isPage) now.pageSystemInset(case.mode) else 0, if (isPage) now.pageStable else now.extraStable)
+        insets(window, if (isPage) now.pageSystemInset(toldMode) else 0, if (isPage) now.pageStable else now.extraStable)
         ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(window, "mAttachInfo"), "mWindowTop", top)
         window.layout(0, 0, if (isPage) now.width else 1, (if (isPage) now.pageEnd else now.extraEnd) - top)
         if (isPage) root.layout(0, 0, now.width, now.pageEnd - top)
@@ -182,16 +198,20 @@ internal class ImePhone(private val case: ImeCase) {
         isInLayout = false
     }
 
-    val hasPosted get() = posted != null
+    /** The question to the window with the page is on its way. */
+    val hasPosted get() = posted.any { it is BakeImeHostLayout }
+
+    /** A dialog of the host takes the focus of the page's window, or gives it back. */
+    fun windowFocus(has: Boolean) = ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(decor, "mAttachInfo"), "mHasWindowFocus", has)
 
     /** Without the layout that a View asks for with new ones. */
     fun setDecorParams(params: LayoutParams) = ReflectionHelpers.setField(View::class.java, decor, "mLayoutParams", params)
 
     /** The main thread comes to what was posted. */
     fun runPosted() {
-        val action = posted ?: return
-        posted = null
-        action.run()
+        val actions = posted.toList()
+        posted.clear()
+        actions.forEach(Runnable::run)
     }
 
     /** Something lays the windows out. A window that asked for it gets what the system has by then. */
@@ -206,6 +226,8 @@ internal class ImePhone(private val case: ImeCase) {
         runPosted()
         val window = toAnswer?.takeIf { it in windows() } ?: return null
         toAnswer = null
+        // Measured: with its attributes the system also takes the host's mode again.
+        if (window === decor) mode = controller.get().window.attributes.softInputMode and LayoutParams.SOFT_INPUT_MASK_ADJUST
         if (window !== decor || !pageStaysBehind) tell(window)
         return window
     }
@@ -215,10 +237,11 @@ internal class ImePhone(private val case: ImeCase) {
 
     /** The windows that the system still has to tell something, because their size or an inset has changed. */
     fun behind() = windows().filter { window ->
-        val last = told.getOrPut(window) { now }
+        // A new one has heard nothing at all.
+        val last = told[window] ?: return@filter true
         if (window === decor) {
-            last.width != now.width || last.pageTop != now.pageTop || last.pageEnd != now.pageEnd || last.pageStable != now.pageStable ||
-                last.pageVisibleInset(case.mode) != now.pageVisibleInset(case.mode) || last.pageSystemInset(case.mode) != now.pageSystemInset(case.mode)
+            toldMode != mode || last.width != now.width || last.pageTop != now.pageTop || last.pageEnd != now.pageEnd || last.pageStable != now.pageStable ||
+                last.pageVisibleInset(toldMode) != now.pageVisibleInset(mode) || last.pageSystemInset(toldMode) != now.pageSystemInset(mode)
         } else {
             last.extraEnd != now.extraEnd || last.extraStable != now.extraStable || last.extraVisibleInset != now.extraVisibleInset
         }
@@ -234,6 +257,19 @@ internal class ImePhone(private val case: ImeCase) {
         }
     }
 
+    fun changeMode(to: Int) {
+        mode = to
+        controller.get().window.setSoftInputMode(to)
+    }
+
+    /**
+     * Measured, also without a view of ours: when a view appears or goes in a window that was added without a mode, Android 9
+     * takes adjustPan again. The host's attributes keep the mode that was set later.
+     */
+    fun systemForgetsTheMode() {
+        mode = LayoutParams.SOFT_INPUT_ADJUST_PAN
+    }
+
     fun tellAll() = windows().forEach(::tell)
 
     fun systemHas(screen: ImeScreen) {
@@ -245,20 +281,25 @@ internal class ImePhone(private val case: ImeCase) {
         controller.pause().stop().destroy()
     }
 
-    private fun insets(window: View, system: Int, stable: Int) {
-        val none = ClassParameter.from(Boolean::class.javaPrimitiveType, false)
-        @Suppress("DEPRECATION")
-        val insets = if (Build.VERSION.SDK_INT >= 29) {
-            WindowInsets.Builder().setSystemWindowInsets(Insets.of(0, 0, 0, system)).setStableInsets(Insets.of(0, 0, 0, stable)).build()
-        } else {
-            // Android 9 has no builder.
-            ReflectionHelpers.callConstructor(
-                WindowInsets::class.java, ClassParameter.from(Rect::class.java, Rect(0, 0, 0, system)),
-                ClassParameter.from(Rect::class.java, null), ClassParameter.from(Rect::class.java, Rect(0, 0, 0, stable)), none, none,
-                ClassParameter.from(DisplayCutout::class.java, null),
-            )
-        }
-        val attachInfo = ReflectionHelpers.getField<Any>(window, "mAttachInfo")
-        ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(attachInfo, "mViewRootImpl"), "mLastWindowInsets", insets)
+    private fun insets(window: View, system: Int, stable: Int) =
+        tellWindow(window, insetsBelow30(Rect(0, 0, 0, system), Rect(0, 0, 0, stable)))
+}
+
+@Suppress("DEPRECATION")
+internal fun insetsBelow30(system: Rect, stable: Rect, cutout: DisplayCutout? = null): WindowInsets {
+    if (Build.VERSION.SDK_INT >= 29) {
+        return WindowInsets.Builder().setSystemWindowInsets(Insets.of(system)).setStableInsets(Insets.of(stable)).setDisplayCutout(cutout).build()
     }
+    // Android 9 has no builder.
+    val none = ClassParameter.from(Boolean::class.javaPrimitiveType, false)
+    return ReflectionHelpers.callConstructor(
+        WindowInsets::class.java, ClassParameter.from(Rect::class.java, system), ClassParameter.from(Rect::class.java, null),
+        ClassParameter.from(Rect::class.java, stable), none, none, ClassParameter.from(DisplayCutout::class.java, cutout),
+    )
+}
+
+/** What the system told the window of [view] last, or null when it has told it nothing. */
+internal fun tellWindow(view: View, insets: WindowInsets?) {
+    val attachInfo = ReflectionHelpers.getField<Any>(view, "mAttachInfo")
+    ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(attachInfo, "mViewRootImpl"), "mLastWindowInsets", insets)
 }

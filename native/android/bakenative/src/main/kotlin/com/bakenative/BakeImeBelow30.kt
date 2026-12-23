@@ -167,7 +167,16 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
 
     override fun onViewDetachedFromWindow(v: View) = stop()
 
-    override fun onGlobalLayout() = onLayoutOf(view.rootView)
+    override fun onGlobalLayout() {
+        // The host can change the mode at any time, and the page's own window can hear of that first.
+        imeWindow?.followMode()
+        onLayoutOf(view.rootView)
+    }
+
+    /** Not at once: the extra window closes from inside its own layout, or while the focus moves. */
+    fun readLater() = root.imeState.below30.post(view, reading)
+
+    private val reading = Runnable { if (isWatching && isOnTop) root.reportImeBelow30(laidOut = null) }
 
     /** [window] is the one with the page or dialog, or the extra one on top of it. */
     fun onLayoutOf(window: View) {
@@ -207,8 +216,10 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     }
     val imeWindow = BakeImeWindow.of(window)
     // Without a text editor no keyboard comes up, but an open one still has to be seen leaving. While another
-    // window has the focus, for example a dialog of the host, the keyboard can be there for its field.
-    if (imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true) return 0
+    // window has the focus, for example a dialog of the host, the keyboard can be there for its field. With adjustNothing
+    // this window hears of that one only while its bar is hidden.
+    val canHear = !window.hasWindowFocus() && (systemPx < stablePx || imeWindow?.isToldNothing() != true)
+    if (imeBottomInsetPx == 0 && !canHear && window.findFocus()?.onCheckIsTextEditor() != true) return 0
     // Its first layout comes here again.
     if (imeWindow?.isPending == true) return imeBottomInsetPx
     window.getLocationOnScreen(state.location)

@@ -311,6 +311,7 @@ private fun BakeNativeRootView.updateModalViewport(
     wPx: Int,
     hPx: Int,
     insets: WindowInsets?,
+    window: WindowInsets?,
     forceSyncCommit: Boolean = false,
 ) {
     val h = nativeHandle
@@ -318,8 +319,8 @@ private fun BakeNativeRootView.updateModalViewport(
     val wDp = wPx.toFloat() / density
     val hDp = hPx.toFloat() / density
     val insPx = when {
-        insets != null -> extractSafeAreaInsetsPx(insets)
-        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
+        insets != null -> extractSafeAreaInsetsPx(insets, window)
+        else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let { extractSafeAreaInsetsPx(it, it) }
             ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
     }
     val topDp = insPx[0].toFloat() / density
@@ -434,7 +435,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 lastModalInsets = insets
                 val wPx = if (v.width > 0) v.width else act.window?.decorView?.width ?: this@presentOrUpdateModalDialog.width
                 val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: this@presentOrUpdateModalDialog.height
-                updateModalViewport(wPx, hPx, insets)
+                updateModalViewport(wPx, hPx, insets, v.rootWindowInsets)
                 applyImeWindowInsets(insets)
                 insets
             }
@@ -444,7 +445,8 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 addOnAttachStateChangeListener(BakeImeWatcher(this@presentOrUpdateModalDialog, this))
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
+                val window = v.rootWindowInsets
+                updateModalViewport(v.width, v.height, window ?: lastModalInsets, window)
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
@@ -520,7 +522,8 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
         if (seedW > 0 && seedH > 0) {
-            updateModalViewport(seedW, seedH, decor?.rootWindowInsets, forceSyncCommit = true)
+            val window = decor?.rootWindowInsets
+            updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
         }
         newDialog.show()
         newContainer.requestApplyInsets()
