@@ -23,6 +23,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
 import { makeVariant, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -753,6 +754,7 @@ let macBin;
 function macHost() {
   if (macBin) return macBin;
   const pkg = join(here, 'mac');
+  if (!existsSync(pkg)) throw new Error(missingMessage(PARITY5_MAC));
   const scratch = join(out, 'mac-build');
   if (!flag('--no-build'))
     run('swift', ['build', '--package-path', pkg, '--scratch-path', scratch], { stdio: 'inherit' });
@@ -771,6 +773,7 @@ async function main() {
   const platform = opt('--platform');
   if (!['mac', 'ios'].includes(platform))
     throw new Error('--platform mac|ios (android: tests/e2e/a11y/android.e2e.ts on the e2e runner)');
+  if (platform === 'mac') macHost();
   const only = opt('--only')?.split(',').filter(Boolean);
   const variants = only ?? HOST_VARIANTS.filter((v) => !SKIP[platform]?.includes(v));
   const dump = platform === 'mac' ? macDump : (await import('./a11y-hosts-mobile.ts')).iosDump;

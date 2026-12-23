@@ -9,11 +9,12 @@
 // macOS: tests/e2e/parity5/mac Parity5Mac --serve with examples/showcase/dist/mac
 // (tests/e2e/clock/build.ts); iOS: examples/ios-brownfield with the showcase installed
 // (-BakeE2EOpen showcase).
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { simulatorStart, windowsApp } from '@bake-native/testing';
+import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const e2e = resolve(here, '..');
@@ -26,6 +27,7 @@ const { values: o } = parseArgs({
     exe: { type: 'string', default: join(e2e, '.e2e/parity5/mac-build/debug/Parity5Mac') },
   },
 });
+if (o.target === 'macos' && !existsSync(o.exe)) throw new Error(missingMessage(PARITY5_MAC));
 const seconds = Number(o.seconds);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
