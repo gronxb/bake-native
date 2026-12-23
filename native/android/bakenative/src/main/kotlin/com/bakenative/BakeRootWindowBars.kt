@@ -4,22 +4,27 @@ import android.view.View
 import android.view.WindowInsets
 import kotlin.math.max
 
-/** The bars of the window and the part of them that reached the root, as of the last dispatch. */
-internal class BakeWindowBars(val windowPx: IntArray, val givenPx: IntArray, var fresh: Boolean) {
+/**
+ * The bars of the window and the part of them that reached the root, as of the last dispatch. [reportedPx] are the
+ * bars that the window itself reports. A host can give more, and then its larger value counts in [windowPx].
+ */
+internal class BakeWindowBars(
+    val windowPx: IntArray, val reportedPx: IntArray, val givenPx: IntArray, var fresh: Boolean,
+) {
     /** Nothing here can cover a root. */
     val none = windowPx.all { it <= 0 }
 }
 
 private fun BakeNativeRootView.readWindowBars(insets: WindowInsets): BakeWindowBars {
     val given = extractSafeAreaInsetsPx(insets)
-    val window = extractSafeAreaInsetsPx(rootWindowInsets)
-    for (side in window.indices) window[side] = max(window[side], given[side])
+    val reported = extractSafeAreaInsetsPx(rootWindowInsets)
+    val window = IntArray(reported.size) { max(reported[it], given[it]) }
     val old = windowBars
     // Compose gives other insets at every place of a movement, so they count as new only without one.
-    val new = old == null || !window.contentEquals(old.windowPx) ||
+    val new = old == null || !reported.contentEquals(old.reportedPx) ||
         (!given.contentEquals(old.givenPx) && placeWatch.placement.restsAt(laidOutPlaceInWindow()))
     // Until a layout or a drawn frame has seen them.
-    return BakeWindowBars(window, given, fresh = new || old?.fresh == true)
+    return BakeWindowBars(window, reported, given, fresh = new || old?.fresh == true)
 }
 
 /**

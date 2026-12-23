@@ -354,7 +354,9 @@ class MovedRootInsetsTest {
     @Test
     fun aCorrectionBeforeTheDrawNeverCancelsTheDraw() {
         show(top = 800, height = 1400, pageDp = 652f)
-        root.windowBars = BakeWindowBars(intArrayOf(0, 0, 48, 0), intArrayOf(0, 0, 48, 0), fresh = false)
+        root.windowBars = BakeWindowBars(
+            windowPx = intArrayOf(0, 0, 48, 0), reportedPx = intArrayOf(0, 0, 48, 0), givenPx = intArrayOf(0, 0, 48, 0), fresh = false,
+        )
         val top = placeOf(0, 0)
         root.placeWatch.placement.readsAtOnce(top, root.width, root.height, 800, 1400, newBars = true)
         assertTrue(root.placeWatch.onPreDraw())
@@ -409,6 +411,7 @@ class MovedRootInsetsTest {
         move(760 downTo 400 step 40, ::offset)
         bars = WindowInsets.Builder(bars)
             .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        setViewRootWindowInsets(root, bars)
         stage.dispatchApplyWindowInsets(bars)
         frames(1)
         assertEquals(once(676f), NativeCalls.take())
