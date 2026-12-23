@@ -48,6 +48,9 @@ internal class ImeBelow30State {
     var overlapPx = 0
     var motion: BakeImeMotion? = null
 
+    /** The keyboard was open for the page when the floating sheet came, so the page is told until the sheet has gone. */
+    var pageKeepsKeyboard = false
+
     /** A movement ended before its last report. */
     var isUnsettled = false
 }
@@ -65,7 +68,7 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
     val isWatching: Boolean get() = observed != null
 
     /** The dialog on top has the keyboard, else the root. */
-    val isOnTop: Boolean get() = view === (root.imeOverlay() ?: root)
+    val isOnTop: Boolean get() = view === root.imeOwnerBelow30()
 
     fun contains(other: View): Boolean {
         var at: Any? = other
@@ -110,9 +113,23 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
     }
 }
 
+/** The system moves a floating sheet above the keyboard and tells its window nothing. */
+internal fun BakeNativeRootView.isFloatingSheetOnTop(): Boolean =
+    sheetState.dialog?.window?.isFloating == true && imeOverlay() === sheetState.container
+
+/**
+ * The view whose window says how far the keyboard reaches, or null when none can: a field in a floating sheet reports
+ * nothing. But the page heard of a keyboard that was open before the sheet came, and hears of it until it closes.
+ */
+internal fun BakeNativeRootView.imeOwnerBelow30(): View? = when {
+    !isFloatingSheetOnTop() -> imeOverlay() ?: this
+    imeState.below30.pageKeepsKeyboard -> this
+    else -> null
+}
+
 /** The keyboard over the root's window, or over the dialog on top of it. */
 internal fun BakeNativeRootView.readImeBelow30(): Int {
-    val view = imeOverlay() ?: this
+    val view = imeOwnerBelow30() ?: return 0
     val insets = view.rootWindowInsets ?: return 0
     val window = view.rootView
     @Suppress("DEPRECATION")

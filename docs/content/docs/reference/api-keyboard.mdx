@@ -153,6 +153,10 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
   A floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
 
+On Android 9 and 10, a field in a floating sheet does not report the keyboard. The system moves the sheet above it.
+
+If the keyboard was already open for a field of your page, it stays reported as open until it closes. Its height is the part that covers the page.
+
 On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothing"` has four more limits. The keyboard is reported as closed in these cases:
 
 - The field is in an Android `PopupWindow` of your host app.

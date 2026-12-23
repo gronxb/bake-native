@@ -702,7 +702,10 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         sheetView.translationY = 0f
         container.addView(sheetView)
     }
-    if (!dlg.isShowing) dlg.show()
+    if (!dlg.isShowing) {
+        imeState.below30.pageKeepsKeyboard = imeBottomInsetPx > 0
+        dlg.show()
+    }
     container.requestLayout()
 }
 
