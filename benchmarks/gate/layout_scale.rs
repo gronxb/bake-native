@@ -106,7 +106,6 @@ fn commit_scenes() {
                 for i in 0..1100 {
                     let mut change = |doc: &mut Box<Doc<MockHostConfig>>, nodes: &mut Vec<*mut Node>| {
                         alt = !alt;
-                        doc.host.calls.clear();
                         match case {
                             "first" => (*doc, *nodes) = scene(scale, 493),
                             "text" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
@@ -118,6 +117,8 @@ fn commit_scenes() {
                             ),
                             _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
                         }
+                        // What the change itself wrote is not work of the commit.
+                        doc.host.calls.clear();
                     };
                     let commit = |doc: &mut Box<Doc<MockHostConfig>>| {
                         // Android sends the current scale on each commit.

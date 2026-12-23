@@ -49,7 +49,8 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 `scale` takes the p50 of 1,000 samples. A sample of `first` and `padding` is one commit; the change before it is not
 timed. One commit of `text` or `scroll` is too short for the clock (steps of about 42 ns), so a sample is 1,000 or 20
 changes with their commits, and the number is per commit. Each change has another value than the one before. The
-program counts the commits that wrote something to the host and refuses the row if one did not. A scroll without an
+program counts the commits that wrote something to the host and refuses the row if one did not; what the change
+itself wrote does not count. A scroll without an
 anchored box gives the core nothing to do, so there is no time to compare for it.
 
 `ios` takes the median of 4,000 samples (`one`: 400).
