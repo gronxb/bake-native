@@ -3,18 +3,25 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const ROWS = ['bind', 'measure', 'draw', 'frame', 'main thread'];
+export const ROWS = ['bind', 'measure', 'draw', 'frame', 'main thread', 'sticky slanted', 'sticky ordinary'];
 const DECIDING = ['frame', 'main thread'];
 const PAIRS = 40;
 const LOW = 14; // the 14th smallest to the 14th largest of 40: at least 95 % by the binomial distribution
 const LIMIT = 3;
 
-/** The µs of each row in the log of one process, undefined while it still runs. */
+/** The µs of each row in the log of one process, and in `ran` how often the changed code ran in it. Undefined while it still runs. */
 export function parse(log) {
   if (/^FAILED|FATAL EXCEPTION/m.test(log)) throw new Error(log.trim());
   if (!/^BENCH done/m.test(log)) return undefined;
-  const found = Object.fromEntries([...log.matchAll(/^BENCH (.+) = ([\d.E-]+)/gm)].map((m) => [m[1], Number(m[2])]));
-  for (const row of ROWS) if (!(found[row] > 0)) throw new Error(`no time for "${row}": ${log.trim()}`);
+  const read = (word) =>
+    Object.fromEntries(
+      [...log.matchAll(new RegExp(`^${word} (.+) = ([\\d.E-]+)`, 'gm'))].map((m) => [m[1], Number(m[2])]),
+    );
+  const found = { ...read('BENCH'), ran: read('RAN') };
+  for (const row of ROWS) {
+    if (!(found[row] > 0)) throw new Error(`no time for "${row}": ${log.trim()}`);
+    if (!(found.ran[row] >= 0)) throw new Error(`no count for "${row}": ${log.trim()}`);
+  }
   return found;
 }
 
@@ -25,18 +32,25 @@ export function compare(pairs, row) {
   return { median: (d[PAIRS / 2 - 1] + d[PAIRS / 2]) / 2, low: d[LOW - 1], high: d[PAIRS - LOW] };
 }
 
+/** The least times the changed code ran in a row, for the base and the other side. */
+export const ran = (pairs, row) => [0, 1].map((side) => Math.min(...pairs.map((pair) => pair[side].ran[row])));
+const covered = (pairs, row) => ran(pairs, row).every((times) => times > 0);
+
 export const steady = (c) => c.high - c.low <= LIMIT && Math.abs(c.median) <= 1;
 
-/** Exit status after the control: the rows that decide must be able to answer. */
-export const controlStatus = (control) => (DECIDING.every((row) => steady(compare(control, row))) ? 0 : 2);
+/** Exit status after the control: the rows that decide must be able to answer, and the changed code must run in them. */
+export const controlStatus = (control) =>
+  DECIDING.every((row) => covered(control, row) && steady(compare(control, row))) ? 0 : 2;
 
 /** The answer of each row, and the exit status of the whole. */
 export function judge(control, change) {
   const answers = ROWS.map((row) => {
+    if (!covered(control, row) || !covered(change, row)) return 'not covered';
     if (!steady(compare(control, row))) return 'cannot answer';
     return compare(change, row).median > LIMIT ? 'TOO SLOW' : 'ok';
   });
-  const status = controlStatus(control) || (answers.includes('TOO SLOW') ? 1 : 0);
+  const decided = DECIDING.every((row) => ['ok', 'TOO SLOW'].includes(answers[ROWS.indexOf(row)]));
+  const status = !decided ? 2 : answers.includes('TOO SLOW') ? 1 : 0;
   return { answers, status };
 }
 
@@ -80,27 +94,35 @@ async function main([serial, folder]) {
   };
   const table = (pairs, name, answers) => {
     console.log(
-      `\nAPI ${api}, ${PAIRS} pairs\n| Row | base, µs | ${name}, % [95 %] | Answer |\n| --- | --- | --- | --- |`,
+      `\nAPI ${api}, ${PAIRS} pairs\n| Row | base, µs | ${name}, % [95 %] | Changed code ran, base / ${name} | Answer |\n| --- | --- | --- | --- | --- |`,
     );
     ROWS.forEach((row, i) => {
       const base = pairs.map(([b]) => b[row]).toSorted((a, b) => a - b)[PAIRS / 2];
       const c = compare(pairs, row);
       const range = `${c.median.toFixed(2)} [${c.low.toFixed(2)}, ${c.high.toFixed(2)}]`;
       console.log(
-        `| ${row} | ${base.toFixed(1)} | ${range} | ${answers?.[i] ?? (steady(c) ? 'steady' : 'cannot answer')} |`,
+        `| ${row} | ${base.toFixed(1)} | ${range} | ${ran(pairs, row)
+          .map((times) => times.toFixed(1))
+          .join(
+            ' / ',
+          )} | ${answers?.[i] ?? (!covered(pairs, row) ? 'not covered' : steady(c) ? 'steady' : 'cannot answer')} |`,
       );
     });
   };
   const control = await campaign('control');
   table(control, 'control');
   if (controlStatus(control)) {
-    console.log('CANNOT ANSWER: the same build differs too much from itself');
+    console.log(
+      'CANNOT ANSWER: in "frame" or "main thread" the same build differs too much from itself, or the changed code never ran',
+    );
     return 2;
   }
   const change = await campaign('head');
   const { answers, status } = judge(control, change);
   table(change, 'head', answers);
-  console.log(status ? 'TOO SLOW' : 'WITHIN THE LIMIT');
+  console.log(
+    ['WITHIN THE LIMIT', 'TOO SLOW', 'CANNOT ANSWER: the changed code never ran in a row that decides'][status],
+  );
   return status;
 }
 

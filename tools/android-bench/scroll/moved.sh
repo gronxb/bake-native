@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # moved.sh <adb serial> <folder with base.apk, control.apk and head.apk>   Scrolling without a finger and without momentum: the page
 # tests/scroll/bench of the example app, moved from code. ScrollBench.kt calls scrollBy on the list in every frame by half a row, and moves the
-# page around it, whose header is sticky and slanted. Each build has its own application ID, so all three are installed at once. control.apk is
+# page around it, whose header is sticky and slanted, and a second page with an ordinary sticky header. Each build has its own application ID, so all three are installed at once. control.apk is
 # base.apk with another ID. Needs API 29 or later, because the base does not install below.
 #
 # Fixed before the first run: 40 pairs of base against control, then 40 pairs of base against head, alternating which build goes first. One
@@ -9,8 +9,12 @@
 #   bind, measure, draw   the time of a frame in scrollBy, in measuring and layout, and in recording what is drawn (Android's FrameMetrics)
 #   frame                 the three together
 #   main thread           CPU time of the main thread for each frame, also outside these parts
+#   sticky slanted        one scrollTo of the page, timed alone after the frames: its header is drawn with a matrix
+#   sticky ordinary       the same without a matrix, as on a normal page
+# Each row also says how often the changed code ran, for each side: per frame, or per scrollTo. Where it never ran the row says "not covered"
+# and gives no verdict. The builds count it at the same places, one addition each time.
 # A row cannot answer when base against control has a 95 % range wider than 3 points or a median beyond 1 %. TOO SLOW is a median above 3 %.
-# "frame" and "main thread" both have to answer. A single part that cannot answer is only printed, as "frame" has it too; one that answers counts.
+# "frame" and "main thread" both have to answer, else the run ends after base against control and says so. A single part that cannot answer is only printed, as "frame" has it too; one that answers counts.
 # About 20 minutes for the control and 20 for the comparison. Exit status: 0 within the limit, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
 set -eu
 [ $# = 2 ] && [ -f "$2/base.apk" ] && [ -f "$2/control.apk" ] && [ -f "$2/head.apk" ] || { sed -n 2p "$0"; exit 1; }
