@@ -127,9 +127,18 @@ describe('what the build can follow', () => {
     assert.deepEqual(check([[LUXON, code]], { locales: true }), { errors: [], warnings: [] });
   });
 
-  test('a range on a known formatter is an error in a library too, with and without locales', () => {
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])('a range on a known formatter stops app code only, locales %s, strict %s', (locales, strict) => {
     const code = "console.log(new Intl.DateTimeFormat('ko').formatRange(1, 2));";
-    for (const locales of [false, true]) assert.equal(check([[LUXON, code]], { locales }).errors.length, 1);
+    assert.deepEqual(check([[LUXON, code]], { locales, strict }), { errors: [], warnings: [] });
+    const app = check([['src/App.tsx', code]], { locales, strict });
+    assert.equal(app.errors.length, 1);
+    assert.match(app.errors[0].message, /formatRange/);
+    assert.deepEqual(app.warnings, []);
   });
 
   test.each([

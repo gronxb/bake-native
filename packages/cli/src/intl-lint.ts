@@ -44,7 +44,10 @@ export function intlFindings(
       ...intlUses(program)
         .filter(({ name }) => !linked || !isExtension(name))
         .map(({ name, start }) => found(start, intlMessage(name, target))),
-      ...ranges.map(({ name, start }) => found(start, intlRangeMessage(name, target))),
+      // In a library the device error names the method: nobody can change the call here.
+      ...ranges
+        .map(({ name, start }) => found(start, intlRangeMessage(name, target)))
+        .filter(({ file }) => !packageOf(file)),
     ],
     hidden: [
       ...unknown.map(({ start }) => ({ ...where(start), kind: 'member' as const })),
@@ -66,7 +69,9 @@ function packageOf(file: string): string | undefined {
  * | | app code | a library |
  * |---|---|---|
  * | `Intl` itself | error; with `locales`, which add every member, a note | one warning, or errors with `strict` |
- * | a range method of an unknown object | warning at the line | nothing: most such objects are no formatter |
+ * | a range method of an unknown object | warning at the line | nothing |
+ *
+ * A range method of a known formatter is an error in app code and nothing in a library, see intlFindings.
  */
 export function judgeHiddenIntl(
   hidden: HiddenIntl[],
