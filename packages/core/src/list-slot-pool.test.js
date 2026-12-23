@@ -367,6 +367,25 @@ test('a scroll between preparing and committing wins and keeps the rows that sta
   assert.equal(kept, rows.length - 1);
 });
 
+test('back at the top between preparing and committing, the list renders again in order', () => {
+  for (const y of [120, 200, 1200]) {
+    const l = list(many(40));
+    l.scroll(y);
+    l.state.data = [{ id: 'new' }, ...l.state.data];
+    const next = l.pool.prepare(l.state.data, l.pool.capacity, (item) => item.id);
+    const again = l.pool.scroll(0, 0, l.state.height, ROW, 1);
+    l.pool.commit(next);
+    l.state.view = next;
+    if (again) l.draw();
+    const rows = l.state.view.slots.map((slot) => l.state.view.row(slot));
+    assert.deepEqual(
+      rows,
+      rows.map((_, i) => i),
+      'from ' + y,
+    );
+  }
+});
+
 test('equal keys: every row is shown once and unchanged data keeps every slot', () => {
   const l = list(items('a', 'a', 'b', 'a'));
   const { slots } = l.state.view;

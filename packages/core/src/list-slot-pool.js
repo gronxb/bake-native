@@ -183,7 +183,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   }
 
   /** True when the List has to render: the viewport needs more slots, or the window came back to
-   * the first row with its slots out of order. */
+   * the first row, where a view that is prepared but not committed can have its slots out of order. */
   function scroll(y, top, height, itemHeight, overscan) {
     const { current } = state;
     const next = virtualPool(height, itemHeight, overscan, capacity);
@@ -202,7 +202,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
       const id = virtualSlotRow(0, row - current.turn, slots.length);
       show(slots[id], virtualSlotRow(start, id + current.turn, slots.length));
     }
-    return outOfOrder(current);
+    return start === 0 && (current.turn !== 0 || shown !== 0);
   }
 
   return {
