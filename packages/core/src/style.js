@@ -294,7 +294,7 @@ export function createStyleEngine(checked) {
   function convert(kind, flat) {
     const text = kind.name === 'Text';
     const defaults = kind.defaults;
-    const result = defaults === undefined ? {} : { ...defaults };
+    const result = {};
     const names = Object.keys(flat);
     let hasShadow = false;
     for (let i = 0; i < names.length; i++) {
@@ -318,8 +318,6 @@ export function createStyleEngine(checked) {
       }
       switch (rule.write) {
         case AS_IS:
-          // The place of a name decides what wins over a default.
-          if (defaults !== undefined && name in result) delete result[name];
           result[name] = value;
           break;
         case FLEX:
@@ -371,8 +369,9 @@ export function createStyleEngine(checked) {
         result.boxShadow = `${ox}px ${oy}px ${blur}px ${color}`;
       }
     }
+    const all = defaults === undefined ? result : addDeclarations({ ...defaults }, result);
     // On native the encoder does this (signal/style-keys.js).
-    return native ? result : inSourceOrder(result);
+    return native ? all : inSourceOrder(all);
   }
 
   function sheetHostStyle(kind, style) {

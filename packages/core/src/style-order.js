@@ -29,7 +29,7 @@ SHORTHANDS.flex = [['flexGrow', 'flexShrink', 'flexBasis'], 0];
 // What no table above can split: a shorthand of unlike values, and a logical side, which is another
 // physical side in right-to-left text. Its family keeps the source order.
 const WHOLE =
-  /^(?:border(?:Top|Right|Bottom|Left)?|background|font|outline|flexFlow|place(?:Items|Content|Self)|textDecoration|listStyle|transition|animation|columns|columnRule|mask|scroll(?:Margin|Padding)|grid(?:Template|Area|Row|Column)?)$|(?:Inline|Block|^inline|^block)(?:[A-Z]|$)/;
+  /^(?:border(?:Top|Right|Bottom|Left)?|background|font|outline|flexFlow|place(?:Items|Content|Self)|textDecoration|listStyle|transition|animation|columns|columnRule|mask|scroll(?:Margin|Padding)|grid(?:Template|Area|Row|Column)?)$|^border(?:Start|End)|(?:Inline|Block|^inline|^block)(?:[A-Z]|$)/;
 
 // The sides of a box that a name can set, each once for left-to-right and once for right-to-left text: a
 // logical start is the left side in one and the right side in the other, so it never meets a logical end.
@@ -45,14 +45,12 @@ const BOX =
   /^(padding|margin|scrollPadding|scrollMargin|inset|border)(Top|Right|Bottom|Left|Vertical|Horizontal|(?:Inline|Block)(?:Start|End)?|)(Width|Color|Style|)$/;
 const CORNER = /^border(Top|Bottom|Start|End)(Left|Right|Start|End)Radius$/;
 
-// The same for a name that is not a side of a box.
+// The same for a name that is not a side of a box. `flexFlow` and `gridArea` set their whole family.
 const PARTS = {
   overflowInline: ['overflowX'],
   overflowBlock: ['overflowY'],
-  flexFlow: ['flexDirection', 'flexWrap'],
   gridRow: ['gridRowStart', 'gridRowEnd'],
   gridColumn: ['gridColumnStart', 'gridColumnEnd'],
-  gridArea: ['gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd'],
   gridTemplate: ['gridTemplateRows', 'gridTemplateColumns', 'gridTemplateAreas'],
   inlineSize: ['width'],
   blockSize: ['height'],
@@ -147,17 +145,27 @@ const groups = new WeakMap();
 function groupsOf(style) {
   let known = groups.get(style);
   if (known === undefined) {
-    known = { all: 0, twice: 0, short: 0 };
+    let all = 0;
+    let twice = 0;
+    let short = 0;
     for (const name in style) {
       const own = describe(name);
       if (own === null) continue;
-      known.twice |= known.all & own.mask;
-      known.all |= own.mask;
-      if (own.short) known.short |= own.mask;
+      twice |= all & own.mask;
+      all |= own.mask;
+      if (own.short) short |= own.mask;
     }
+    known = { all, twice, short };
     if (Object.isFrozen(style)) groups.set(style, known);
   }
   return known;
+}
+
+/** The names of `style`, or only those in front of `end`. */
+function namesOf(style, end) {
+  const names = Object.keys(style);
+  if (end) names.length = names.indexOf(end);
+  return names;
 }
 
 /**
@@ -166,16 +174,15 @@ function groupsOf(style) {
  */
 export function overlapsStyle(style, written, before) {
   const own = describe(written);
-  if (own === null) return false;
-  const { all, short } = groupsOf(style);
-  // Most styles end here: no other name of the group, or no shorthand among them.
-  if ((own.mask & (own.short ? all : short)) === 0) return false;
-  const names = Object.keys(style);
-  if (before) names.length = names.indexOf(written);
-  return names.some((name) => {
-    const other = name === written ? null : describe(name);
-    return other !== null && share(own, other) && isSet(style[name]);
-  });
+  return (
+    own !== null &&
+    // Most styles end here: no other name of the group, or no shorthand among them.
+    (own.mask & groupsOf(style)[own.short ? 'all' : 'short']) !== 0 &&
+    namesOf(style, before && written).some((name) => {
+      const other = name === written ? null : describe(name);
+      return other !== null && share(own, other) && isSet(style[name]);
+    })
+  );
 }
 
 /** The values between the top-level spaces of a CSS text. */
@@ -282,8 +289,6 @@ export function webSourceOrder(style) {
     if (describe(name)?.short && isSet(ordered[name]) && overlapsStyle(ordered, name))
       families.add(describe(name).family);
   }
-  if (families.size === 0) return ordered;
-  const out = { ...ordered };
   for (const family of families) {
     const names = Object.keys(ordered).filter((name) => describe(name)?.family === family && isSet(ordered[name]));
     const text = (name) => ordered[name] + (typeof ordered[name] === 'number' && !UNITLESS.test(name) ? 'px' : '');
@@ -291,7 +296,8 @@ export function webSourceOrder(style) {
       .map((name) => `${name}:${text(name)}`)
       .join(';')
       .replaceAll('*/', '')}*/`;
-    for (const name of names) out[name] = text(name) + mark;
+    // Not an object of the caller: it is a copy when the order differs.
+    for (const name of names) ordered[name] = text(name) + mark;
   }
-  return out;
+  return ordered;
 }

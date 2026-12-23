@@ -25,7 +25,7 @@ both text directions; the limit is horizontal writing.
 The element model keeps one value for each longhand, as CSSOM does, and expands what is written to it.
 The expected value is what the same element shows when it gets every declaration in source order. The
 driver runs the update as React and Octane do: names that are gone are removed, then each value that
-changed is written.
+changed is written. It also counts a delete of a name that is not there, a cost that the work bound cannot see.
 
 Limits: values that are set (the encoder's oracle covers blank and invalid ones), one family of
 properties at a time with an unrelated and a custom property, and up to 5 declarations before and after.
@@ -261,6 +261,26 @@ function styleOf(list: Declaration[], form: History['form']) {
   return api.webSourceOrder(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first }));
 }
 
+/**
+ * What writing the numbers of `list` one by one costs beyond the writes. A delete is one step for the work
+ * bound, whatever it does, but in V8 a delete of a name that is not there costs more than the write.
+ */
+function needlessDeletes(list: Declaration[]): string[] {
+  const needless: string[] = [];
+  const style = new Proxy<Record<string, unknown>>(
+    {},
+    {
+      deleteProperty(own, name) {
+        if (!(name in own)) needless.push(String(name));
+        return Reflect.deleteProperty(own, name);
+      },
+    },
+  );
+  for (const [name, value] of list)
+    if (/^(padding|margin|flex)/.test(name) && typeof value === 'number') api.addLonghands(style, name, value);
+  return needless;
+}
+
 const ids = fc.array(fc.nat({ max: 9 }), { maxLength: 5 });
 const history = fc.record({
   family: fc.constantFrom(...Object.keys(FAMILIES)),
@@ -348,19 +368,26 @@ oracleProperty<History, Element>({
       update(element, {}, before, h.rtl);
       update(element, before, after, h.rtl);
       observe('element', element);
+      observe('needless deletes', needlessDeletes(declarations(h, h.after)));
     } catch (error) {
       observe('element', { error: String(error) });
     }
   },
   check: (_, trace, expected) =>
-    differs('element', 'style-order-update', trace, [{ checkpoint: 'element', value: expected }]) ?? pass,
+    differs('element', 'style-order-update', trace, [
+      { checkpoint: 'element', value: expected },
+      { checkpoint: 'needless deletes', value: [] },
+    ]) ?? pass,
   calibrations: [
     {
       name: 'a change of the shorthand alone covers the later longhand',
       law: 'style-order-update',
       history: { constructed: 'padding: padding 16, then paddingTop 4, from padding 16' },
       corrupt: (trace: readonly Observation[]) =>
-        trace.map(({ checkpoint, value }) => ({ checkpoint, value: { ...(value as Element), 'padding-top': '16px' } })),
+        trace.map(({ checkpoint, value }) => ({
+          checkpoint,
+          value: checkpoint === 'element' ? { ...(value as Element), 'padding-top': '16px' } : value,
+        })),
     },
   ],
 });
