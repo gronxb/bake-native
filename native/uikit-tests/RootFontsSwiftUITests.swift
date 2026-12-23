@@ -48,7 +48,7 @@ final class RootFontsSwiftUITests: XCTestCase {
     )
   }
 
-  /// The innermost modifier counts, as it does without the bundle font.
+  /// The number counts, wherever `.bold()` stands. Two of these pairs have `.bold()` inside it.
   func testBoldAndAWeightAroundAndInsideASystemFont() throws {
     let files = ["Geist.ttf": try FontFileFixtures.core("Geist-Variable")]
     let system = #"{"$type":"font","size":40}"#
@@ -65,6 +65,89 @@ final class RootFontsSwiftUITests: XCTestCase {
     }
   }
 
+  /// `font({ size, weight })` has its weight in the font itself, not in a modifier around it.
+  func testBoldAndAWeightAroundASystemFontWithAWeight() throws {
+    let files = ["Geist.ttf": try FontFileFixtures.core("Geist-Variable")]
+    let system = #"{"$type":"font","size":40,"weight":"light"}"#
+    for outer in [bold, weight("bold"), weight("medium")] {
+      let expected = try pixels(files, text: [system], around: [outer])
+      XCTAssertTrue(try pixels(files, text: [system], around: [font, outer]) == expected, outer)
+    }
+  }
+
+  /// Every weight with `.bold()` around and inside it, as plain SwiftUI draws the font.
+  func testWeightAndBoldOfASystemFontAreThoseOfSwiftUI() throws {
+    try assertAsSwiftUI(#"{"$type":"font","size":40}"#, .system(size: 40))
+  }
+
+  func testWeightAndBoldOfAnInstalledFontAreThoseOfSwiftUI() throws {
+    try assertAsSwiftUI(#"{"$type":"font","family":"Helvetica Neue","size":40}"#, .custom("Helvetica Neue", size: 40))
+  }
+
+  /// SwiftUI draws the four registered Geist files with the same faces.
+  func testWeightAndBoldOfABundleFont() throws {
+    let files = [
+      "regular.ttf": try FontFileFixtures.geist("Geist-Regular"), "medium.ttf": try FontFileFixtures.geist("Geist-Medium"),
+      "semibold.ttf": try FontFileFixtures.geist("Geist-SemiBold"), "bold.ttf": try FontFileFixtures.geist("Geist-Bold"),
+    ]
+    for (name, number, boldInside) in [
+      ("light", "regular", "bold"), ("medium", "medium", "bold"), ("semibold", "semibold", "semibold"),
+      ("bold", "bold", "bold"), ("heavy", "bold", "bold"), ("black", "bold", "bold"),
+    ] {
+      let onFont = ##"{"$type":"font","family":"Geist","size":40,"weight":"\##(name)"}"##
+      let around = try pixels(files, text: [geist(number)]), inside = try pixels(files, text: [geist(boldInside)])
+      XCTAssertTrue(try pixels(files, text: [font, weight(name)]) == around, "\(name) alone")
+      XCTAssertTrue(try pixels(files, text: [font, weight(name), bold]) == around, "bold around \(name)")
+      XCTAssertTrue(try pixels(files, text: [onFont, bold]) == around, "bold around a font with \(name)")
+      XCTAssertTrue(try pixels(files, text: [bold, weight(name), font]) == inside, "bold inside \(name)")
+      XCTAssertTrue(try pixels(files, text: [bold, onFont]) == inside, "bold inside a font with \(name)")
+    }
+  }
+
+  /// SwiftUI makes a variable `CTFont` again for `.bold()` and loses its size. The bundle's font keeps it.
+  func testAVariableFontKeepsItsSize() throws {
+    let files = ["Geist.ttf": try FontFileFixtures.core("Geist-Variable")]
+    let height = try image(files, text: [font]).size.height
+    for text in [[font, bold], [bold, font], [font, weight("light"), bold], [bold, weight("light"), font]] {
+      XCTAssertEqual(try image(files, text: text).size.height, height, accuracy: 1, "\(text)")
+    }
+  }
+
+  private func weight(_ name: String) -> String { ##"{"$type":"font","weight":"\##(name)"}"## }
+
+  private func geist(_ weight: String) -> String { ##"{"$type":"font","family":"Geist","size":40,"weight":"\##(weight)"}"## }
+
+  private func assertAsSwiftUI(_ json: String, _ font: Font, line: UInt = #line) throws {
+    let files = ["Geist.ttf": try FontFileFixtures.core("Geist-Variable")]
+    // The type is erased, so these are the modifiers of a view and not those of `Text`.
+    let text = AnyView(Text("WiWiWi").font(font)), boldText = AnyView(text.bold())
+    func check(_ modifiers: [String], _ view: some View, _ name: String) throws {
+      let expected = try width(view)
+      XCTAssertEqual(try image(files, text: [json] + modifiers).size.width, expected, accuracy: 0.01, name, line: line)
+      XCTAssertEqual(
+        try image(files, text: [json], around: [self.font] + modifiers).size.width, expected, accuracy: 0.01,
+        "\(name), inside a bundle font", line: line
+      )
+    }
+    XCTAssertNotEqual(try width(text), try width(boldText), "SETUP: regular and bold are equally wide", line: line)
+    try check([], text, "plain")
+    try check([bold], boldText, "bold")
+    let weights: [(String, Font.Weight)] = [
+      ("light", .light), ("medium", .medium), ("semibold", .semibold), ("bold", .bold), ("heavy", .heavy), ("black", .black),
+    ]
+    for (name, value) in weights {
+      try check([weight(name)], text.fontWeight(value), name)
+      try check([bold, weight(name)], AnyView(boldText.fontWeight(value)), "bold inside \(name)")
+      try check([weight(name), bold], AnyView(AnyView(text.fontWeight(value)).bold()), "bold around \(name)")
+    }
+  }
+
+  private func width(_ view: some View) throws -> CGFloat {
+    let renderer = ImageRenderer(content: view.fixedSize())
+    renderer.scale = 2
+    return try XCTUnwrap(renderer.uiImage, "SwiftUI drew nothing").size.width
+  }
+
   private func assertBold(_ files: [String: Data], line: UInt = #line) throws {
     let regular = try pixels(files, text: [font])
     let expected = try pixels(files, text: [boldFont])
@@ -77,6 +160,10 @@ final class RootFontsSwiftUITests: XCTestCase {
 
   /// A SwiftUI text in a root whose bundle has `files` in its `fonts/` folder, inside a stack with modifiers.
   private func pixels(_ files: [String: Data], text: [String], around: [String] = []) throws -> Data {
+    try XCTUnwrap(try image(files, text: text, around: around).pngData())
+  }
+
+  private func image(_ files: [String: Data], text: [String], around: [String] = []) throws -> UIImage {
     let manager = FileManager.default
     let dir = manager.temporaryDirectory.appendingPathComponent("bn-swiftui-fonts-\(UUID().uuidString)")
     try manager.createDirectory(at: dir.appendingPathComponent("fonts"), withIntermediateDirectories: true)
@@ -100,7 +187,7 @@ final class RootFontsSwiftUITests: XCTestCase {
     let host = try XCTUnwrap(find(BakeSwiftUIHostView.self, in: root), "The bundle showed no SwiftUI host")
     let renderer = ImageRenderer(content: SUIHostContent(model: host.model).fixedSize())
     renderer.scale = 2
-    return try XCTUnwrap(renderer.uiImage?.pngData(), "SwiftUI drew nothing")
+    return try XCTUnwrap(renderer.uiImage, "SwiftUI drew nothing")
   }
 
   private func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {

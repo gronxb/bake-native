@@ -5,34 +5,18 @@ import SwiftUI
 // among them. So a font of the root's bundle is chosen here, with the weight and style that `.bold()`,
 // `.italic()` and `.fontWeight()` ask for anywhere around or inside it. The environment carries both.
 
-/// The weight and style that modifiers around a view ask for. The innermost one counts.
+/// The weight and style that modifiers around a view ask for.
 struct SUIFontTraits: Equatable {
-  /// SwiftUI can draw the system font differently for `.bold()` and `.fontWeight(.bold)`.
-  enum Weight: Equatable {
-    case bold
-    case css(Int)
-  }
-
-  var weight: Weight?
+  var weight = SUIFontWeightRule()
   var italic = false
 
-  /// For a bundle font, where bold is 700 as in CSS.
-  var cssWeight: Int? {
-    switch weight {
-    case .bold: 700
-    case let .css(value): value
-    case nil: nil
-    }
-  }
-
   /// For a font that SwiftUI finds itself.
-  func apply(to font: Font) -> Font {
-    let weighted = switch weight {
-    case .bold: font.bold()
-    case let .css(value): font.weight(Self.weight(css: value))
-    case nil: font
-    }
-    return italic ? weighted.italic() : weighted
+  func apply(to font: Font, _ kind: SUIFontWeightRule.Kind) -> Font {
+    let resolved = weight.resolved(for: kind)
+    var styled = font
+    if let number = resolved.number { styled = styled.weight(Self.weight(css: number)) }
+    if resolved.bold { styled = styled.bold() }
+    return italic ? styled.italic() : styled
   }
 
   static func cssWeight(_ name: String) -> Int {
@@ -69,18 +53,19 @@ struct SUIFontTraits: Equatable {
 /// The font around a view, from the outermost bundle font inwards.
 enum SUIFontRequest {
   /// At the user's text size.
-  case bundle(BakeRootFonts, family: String, weight: Int?, size: CGFloat)
+  case bundle(BakeRootFonts, family: String, size: CGFloat)
   /// A font that SwiftUI finds itself, inside a bundle font.
-  case other(Font)
+  case other(Font, SUIFontWeightRule.Kind)
 
   @MainActor func font(_ traits: SUIFontTraits) -> Font? {
     switch self {
-    case let .bundle(fonts, family, weight, size):
+    case let .bundle(fonts, family, size):
+      let weight = traits.weight.resolved(for: .bundle).number
       return fonts.current
-        .bundleFont(named: family, size: size, weight: traits.cssWeight ?? weight, italic: traits.italic)
+        .bundleFont(named: family, size: size, weight: weight, italic: traits.italic)
         .map { Font($0) }
-    case let .other(font):
-      return traits.apply(to: font)
+    case let .other(font, kind):
+      return traits.apply(to: font, kind)
     }
   }
 }
@@ -118,9 +103,16 @@ private extension View {
 struct SUIBundleFont: ViewModifier {
   let fonts: BakeRootFonts
   let family: String
+  /// A CSS weight that comes with the font. It is a numeric weight at this place.
   let weight: Int?
   @ScaledMetric private var size: CGFloat
-  @Environment(\.suiFontTraits) private var traits
+  @Environment(\.suiFontTraits) private var outer
+
+  private var traits: SUIFontTraits {
+    var traits = outer
+    if let weight { traits.weight.addNumber(weight) }
+    return traits
+  }
 
   init(fonts: BakeRootFonts, family: String, weight: Int?, size: CGFloat) {
     self.fonts = fonts
@@ -130,8 +122,10 @@ struct SUIBundleFont: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let request = SUIFontRequest.bundle(fonts, family: family, weight: weight, size: size)
-    content.environment(\.suiFontRequest, request).requestedFont(request, traits)
+    let request = SUIFontRequest.bundle(fonts, family: family, size: size)
+    content.environment(\.suiFontTraits, traits)
+      .environment(\.suiFontRequest, request)
+      .requestedFont(request, traits)
   }
 }
 
@@ -149,9 +143,9 @@ struct SUIFontTrait: ViewModifier {
   private var traits: SUIFontTraits {
     var traits = outer
     switch trait {
-    case .bold: traits.weight = .bold
+    case .bold: traits.weight.addBold()
     case .italic: traits.italic = true
-    case let .weight(name): traits.weight = .css(SUIFontTraits.cssWeight(name))
+    case let .weight(name): traits.weight.addNumber(SUIFontTraits.cssWeight(name))
     }
     return traits
   }
@@ -173,25 +167,27 @@ struct SUIFontTrait: ViewModifier {
 /// A font that SwiftUI finds itself. Inside a bundle font it gets the weight and style that were taken away there.
 struct SUIOtherFont: ViewModifier {
   let font: Font
-  /// A CSS weight that comes with the font and counts before those around it.
+  var kind = SUIFontWeightRule.Kind.system
+  /// A CSS weight that comes with the font. It is a numeric weight at this place.
   var weight: Int?
   @Environment(\.suiFontTraits) private var outer
   @Environment(\.suiFontRequest) private var request
 
   private var traits: SUIFontTraits {
     var traits = outer
-    if let weight { traits.weight = .css(weight) }
+    if let weight { traits.weight.addNumber(weight) }
     return traits
   }
 
   @ViewBuilder func body(content: Content) -> some View {
-    if request == nil {
-      content.font(font)
+    let inner = content.environment(\.suiFontTraits, traits)
+    if request != nil {
+      let request = SUIFontRequest.other(font, kind)
+      inner.environment(\.suiFontRequest, request).requestedFont(request, traits)
+    } else if let weight {
+      inner.fontWeight(SUIFontTraits.weight(css: weight)).font(font)
     } else {
-      let request = SUIFontRequest.other(font)
-      content.environment(\.suiFontTraits, traits)
-        .environment(\.suiFontRequest, request)
-        .requestedFont(request, traits)
+      inner.font(font)
     }
   }
 }

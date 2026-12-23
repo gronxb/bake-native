@@ -142,6 +142,29 @@ final class RootFontsTests: XCTestCase {
     XCTAssertEqual(width(two), width(one) * 2, accuracy: 0.5, "the Hebrew of the root's own bundle")
   }
 
+  /// An app may delete an old update while it runs. The next update is a folder of its own.
+  func testTheNextUpdateKeepsItsDefaultFontWhenTheOldOneIsDeleted() throws {
+    let system = try changedAlone(try bundle(font: nil, css: "system-ui"))
+    BakeNativeRootView.setDefaultFontFamily("Geist Mono")
+    let mono = try FontFileFixtures.geist("GeistMono-Regular")
+    let old = try bundle(font: mono, css: "system-ui")
+    let next = try bundle(font: try FontFileFixtures.doubledWidths(mono), css: "system-ui")
+    let oldAlone = try changedAlone(old), nextAlone = try changedAlone(next)
+    XCTAssertNotEqual(oldAlone, system, "SETUP: the old default font looks like the system's")
+    XCTAssertEqual(nextAlone.size.width, oldAlone.size.width * 2, accuracy: 1, "SETUP: the next default font is not twice as wide")
+
+    let one = load(old)
+    defer { one.destroy() }
+    try FileManager.default.removeItem(at: old)
+    let two = load(next)
+    defer { two.destroy() }
+    two.sendEvent("change")
+    XCTAssertEqual(try look(two), nextAlone)
+    // The root that is still open keeps the font it loaded.
+    one.sendEvent("change")
+    XCTAssertEqual(try look(one), oldAlone)
+  }
+
   /// What happens today: `:root` has `font-family: Times`, as in Chromium, so the default family is not asked.
   func testTextWithoutAFontFamilyIsTimesAlsoWithADefaultFamily() throws {
     BakeNativeRootView.setDefaultFontFamily("Geist Mono")
@@ -245,7 +268,10 @@ final class RootFontsTests: XCTestCase {
     let dir = files.temporaryDirectory.appendingPathComponent("bn-root-fonts-\(UUID().uuidString)")
     let fonts = dir.appendingPathComponent("fonts")
     try files.createDirectory(at: fonts, withIntermediateDirectories: true)
-    addTeardownBlock { try FileManager.default.removeItem(at: dir) }
+    addTeardownBlock {
+      // A test can delete its bundle itself.
+      if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
+    }
     try font?.write(to: fonts.appendingPathComponent("face.ttf"))
     for (name, data) in others { try data.write(to: fonts.appendingPathComponent(name)) }
     let manifest = font == nil ? "{}" : """
