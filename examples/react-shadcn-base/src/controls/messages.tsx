@@ -6,7 +6,7 @@ import { panel, type Part } from './parts';
 export const Avatar = panel('flex flex-row size-9 items-center justify-center overflow-hidden rounded-full');
 export const AvatarFallback = panel('flex flex-row size-full items-center justify-center rounded-full');
 export const CodeBlock = panel('rounded-xl border p-3'),
-  CodeBlockContent = panel('text-sm');
+  CodeBlockContent = panel('font-mono text-sm');
 const Scroll = createContext<{ viewport: ScrollViewHandle | null } | null>(null);
 export function MessageScrollerProvider({ children }: Part) {
   const state = useRef<{ viewport: ScrollViewHandle | null }>({ viewport: null });

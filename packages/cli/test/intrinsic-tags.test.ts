@@ -32,7 +32,7 @@ for (const target of ['ios', 'web']) {
   });
 
   test(`${target} reports primitive selectors in shared stylesheets and scoped styles only`, () => {
-    const css = cssSources(root, target === 'web').check.transform.handler;
+    const css = cssSources(root, [], target === 'web').check.transform.handler;
     const sheet = join(root, 'src', 'theme.css');
     for (const tag of SUPPORT.elements.authoring) {
       assert.throws(() => css(`${tag} {}`, sheet), {
@@ -90,7 +90,7 @@ test('a symlinked app root recognizes resolved Vite module IDs for markup and CS
     const transform = builtInViews(target, lowerViews, { root }).transform.handler;
     const result = transform(source('<view><text>Home</text></view>'), realpathSync(app));
     assert.ok(result?.code.includes(target === 'web' ? '<span>Home</span>' : '<bake-text>Home</bake-text>'));
-    const css = cssSources(root, target === 'web').check.transform.handler;
+    const css = cssSources(root, [], target === 'web').check.transform.handler;
     assert.throws(() => css('view {}', realpathSync(sheet)), /use a class selector/);
   }
 });
