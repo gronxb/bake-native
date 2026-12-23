@@ -92,6 +92,8 @@ class CheckoutActivity : ComponentActivity() {
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
 
+If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root.
+
 </Tab>
 <Tab value="Jetpack Compose">
 
