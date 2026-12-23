@@ -72,6 +72,40 @@ extension BakeNativeRootView {
     }
   }
 
+  /// Moves a fixed view that is hoisted above the scrim to a new core index and leaves it in the
+  /// container. False when it is not such a view, or goes behind the scrim, back into the page.
+  func moveHoistedFixedSibling(_ child: UIView, to index: Int, in parent: UIView) -> Bool {
+    guard activeFixedScrimOriginalParent === parent,
+          (parent as? BakeView)?.plainSubviewCount != nil,
+          index > activeFixedScrimOriginalIndex,
+          let container = fixedOverlayContainer, child.superview === container,
+          let old = hoistedFixedForegroundViews.firstIndex(where: { $0.view === child }) else { return false }
+    var entry = hoistedFixedForegroundViews.remove(at: old)
+    for i in old..<hoistedFixedForegroundViews.count {
+      hoistedFixedForegroundViews[i].originalIndex -= 1
+    }
+    // `index` counts the other children only, as the slots do now.
+    let slot = hoistedFixedForegroundViews.firstIndex { $0.originalIndex >= index } ?? hoistedFixedForegroundViews.count
+    for i in slot..<hoistedFixedForegroundViews.count {
+      hoistedFixedForegroundViews[i].originalIndex += 1
+    }
+    entry.originalIndex = index
+    hoistedFixedForegroundViews.insert(entry, at: slot)
+    // The scrim is the container's first subview.
+    container.insertSubview(child, at: slot + 1)
+    return true
+  }
+
+  func hoistedFixedParent(of child: UIView) -> UIView? {
+    guard let parent = activeFixedScrimOriginalParent, isHoistedFixed(child, from: parent) else { return nil }
+    return parent
+  }
+
+  func isHoistedFixed(_ child: UIView, from parent: UIView) -> Bool {
+    activeFixedScrimOriginalParent === parent
+      && (child === activeFixedScrimView || hoistedFixedForegroundViews.contains { $0.view === child })
+  }
+
   private func restoreFixedSubviews() {
     if let scrim = activeFixedScrimView {
       if let savedBg = savedWrapperScrimBg {

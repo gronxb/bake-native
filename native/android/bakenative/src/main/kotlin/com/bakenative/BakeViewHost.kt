@@ -131,6 +131,9 @@ class BakeViewHost(
     @Volatile
     var viewsCreated: Int = 0
         internal set
+
+    /** Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`. */
+    internal val missingViewTypes: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var tabBarViewCount: Int = 0
     internal var headerViewCount: Int = 0
 

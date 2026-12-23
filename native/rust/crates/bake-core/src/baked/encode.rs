@@ -5,7 +5,15 @@ fn align4(n: usize) -> usize {
     (n + 3) & !3
 }
 
+/// A node row has 16 bits for this field. A cut number would load as another view or style range.
+fn row_u16(value: u32, field: &str) -> u16 {
+    u16::try_from(value).unwrap_or_else(|_| panic!("baked {field} {value} does not fit in 16 bits"))
+}
+
 /// Binary `.baked` writer (used by pre-baking tools and Rust<->JS byte-identity cross-check tests).
+///
+/// # Panics
+/// When a custom type id or a node's style count does not fit its 16-bit field.
 pub fn encode_baked_from_doc(
     doc: &DocCore,
     css_source: &str,
@@ -70,7 +78,7 @@ pub fn encode_baked_from_doc(
                 styles.push((e.key, e.unit, e.value));
             }
         }
-        let style_count = (styles.len() as u32 - first_style) as u16;
+        let style_count = row_u16(styles.len() as u32 - first_style, "style count");
 
         let (text_offset, text_len) = match &(*node).text {
             Some(s) => push_str(strings, s),
@@ -108,7 +116,7 @@ pub fn encode_baked_from_doc(
             parent: parent_row,
             first_style,
             style_count,
-            custom_type_id: ((*node).custom_type_id() & 0xFFFF) as u16,
+            custom_type_id: row_u16((*node).custom_type_id(), "custom type"),
             text_offset,
             text_len,
             float_first,
