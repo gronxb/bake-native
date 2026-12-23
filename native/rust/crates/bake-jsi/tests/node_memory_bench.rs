@@ -10,6 +10,9 @@
 //!   Mac. The factor is an assumption. On a device the limit is one frame, 16.7 ms.
 //! - Over a limit: measure the variant with one number for all removed nodes in the same way.
 //!
+//! Both builds run without the search of the mock host for an old parent at each insertion. No view
+//! changes its parent here, and the search would make a screen slow and so hide the cost of the fix.
+//!
 //! `count` prints the living nodes after 20, 50 and 100 closed screens.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::doc::Doc;
@@ -110,6 +113,7 @@ fn main_part(
             }
             // The recorded calls of the mock host are no part of the work.
             unsafe { (*doc).host.calls.clear() };
+            unsafe { (*doc).host.views.retain(|_, view| !view.released) };
             let start = Instant::now();
             run(step);
             start.elapsed().as_secs_f64() * 1000.
