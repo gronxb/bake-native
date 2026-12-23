@@ -18,3 +18,5 @@ A font size or line height with a unit no longer becomes `NaNrem`, a text `flex`
 **Breaking change.** A style value can no longer contain `!important`. The build and a development bundle refuse it in React and Octane, in custom properties too. A server wrote it into the HTML, where it applied, and React's client ignored it. Put the declaration into a class.
 
 A text for `padding`, `margin`, `inset`, `gap`, `flex`, `overflow`, `borderRadius` or the border width, style and color now stays one value, and one that is not valid CSS sets nothing: `{ paddingTop: 4, padding: 'wide' }` keeps the top padding of 4. Before, each side got a part of the text. On the web, a text that becomes invalid leaves the old value there, as on a plain `<div>`. In React too, a `var()` can stand next to a side of its own, such as `{ padding: 'var(--gap)', paddingTop: 4 }`: the later one wins. On the web, a change of one of the two no longer resets the other.
+
+On the web, a changed number for `flex` costs about 0.2 microseconds more per element in the browser. It is written as the whole `flex` text now, not as `flexGrow` alone, so a refused text after it keeps the number.

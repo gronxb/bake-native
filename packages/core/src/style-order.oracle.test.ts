@@ -373,7 +373,7 @@ function converted(style: Record<string, unknown>) {
   const out: Record<string, unknown> = {};
   for (const name in style)
     if (name === 'flex' || AXIS.test(name)) api.addWhole(out, name, style[name]);
-    else out[name] = style[name];
+    else api.addDeclarations(out, { [name]: style[name] });
   return out;
 }
 

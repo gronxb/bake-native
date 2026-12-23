@@ -114,9 +114,11 @@ const cssText = (name: string, value: unknown) =>
 /**
  * The longhands that an element has after the declarations of `style`, one after another. A text stays one value in
  * the style. Its sides are the ones of CSS Box 4. Three flex values are
- * grow, shrink and basis; `flex` says what any other flex text of the history stands for.
+ * grow, shrink and basis; `flex` says what any other flex text of the history stands for. The encoder has a slot for
+ * one number, so `native` reads a single grow factor as bake-core does: its basis is 0px (style_map.rs), not the
+ * 0% of CSS.
  */
-function shown(style: Style | undefined, flex: Record<string, Style> = {}) {
+function shown(style: Style | undefined, flex: Record<string, Style> = {}, native = false) {
   const out: Style = {};
   const set = (name: string, value: unknown) => {
     delete out[name];
@@ -126,6 +128,8 @@ function shown(style: Style | undefined, flex: Record<string, Style> = {}) {
     const value = cssText(name, written);
     const parts = name === 'flex' ? longhands : name === 'margin' || name === 'padding' ? boxSides(name) : [];
     if (parts.length === 0) set(name, written);
+    else if (native && name === 'flex' && /^[\d.]+(px)?$/.test(String(value)))
+      [String(parseFloat(value as string)), '1', '0px'].forEach((part, i) => set(parts[i], part));
     else if (name === 'flex' && flex[value as string] && !flex[value as string].flex)
       for (const [part, own] of Object.entries(flex[value as string])) set(part, own);
     else if (name === 'flex' && /^\S+ \S+ \S+$/.test(String(value)))
@@ -421,7 +425,7 @@ const flexShapes = [
   'no flex',
 ];
 // The forms of a text that each need a history of their own.
-const flexForms = ['auto', 'function', 'exponent'];
+const flexForms = ['auto', 'function', 'exponent', 'grow'];
 flexShapes.push(...flexForms.map((form) => `text ${form}`));
 oracleProperty({
   id: 'style-flex',
@@ -430,7 +434,7 @@ oracleProperty({
     statement:
       'For every supported flex shorthand, the grow, shrink and basis triple respects later overrides and defaults.',
     authority: contract + ', packages/react/src/primitives.test.ts (flex column defaults)',
-    limits: 'Defaults supplied by styleKind, before layout.',
+    limits: 'Defaults supplied by styleKind, before layout. In both builds, web and native, of the React path.',
   },
   work: { ratio: 1.01 },
   histories: shapes(
@@ -456,6 +460,7 @@ oracleProperty({
       const own = shown({ ...parts, ...overrides });
       return {
         host: { ...defaults, ...own },
+        native: { ...defaults, ...own },
         octane: own,
         // The place of a declaration decides what wins, so the later one stands behind.
         last: Object.keys(overrides).at(-1) ?? Object.keys(parts).at(-1),
@@ -471,6 +476,7 @@ oracleProperty({
     const last = Object.keys(host).at(-1);
     return {
       host,
+      native: host,
       octane,
       last,
       absent: defaults,
@@ -488,8 +494,14 @@ oracleProperty({
         const kind = styleKind('View', original);
         const texts = text === undefined ? {} : { [text]: flexTexts[form](n)[1] };
         const host = shown(hostStyle(kind, { ...earlier, flex, ...overrides }), texts);
+        const app = onTarget('ios', () => engine(false));
         return {
           host,
+          native: shown(
+            app.hostStyle(app.styleKind('View', original), { ...earlier, flex, ...overrides }),
+            texts,
+            true,
+          ),
           octane: shown(octaneStyle({ ...earlier, flex, ...overrides }), texts),
           last: Object.keys(host).at(-1),
           replaced: shown(hostStyle(styleKind('View', { flexShrink: 9 }), { flex }), texts).flexShrink,
@@ -501,10 +513,16 @@ oracleProperty({
     );
   },
   check: check('flex'),
-  calibrations: calibration('flex', 'zero', 'zero still shrinks', (v) => ({
-    ...v,
-    host: { ...(v.host as Style), flexShrink: '1' },
-  })),
+  calibrations: [
+    ...calibration('flex', 'zero', 'zero still shrinks', (v) => ({
+      ...v,
+      host: { ...(v.host as Style), flexShrink: '1' },
+    })),
+    ...calibration('flex', 'text grow', 'one grow factor of a text gets the basis of a number', (v) => ({
+      ...v,
+      native: { ...(v.native as Style), flexBasis: '0px' },
+    })),
+  ],
 });
 
 // Vary a sheet independently from the patch. The fresh object has never been

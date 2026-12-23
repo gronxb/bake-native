@@ -110,7 +110,7 @@ const bitsOf = (family, name) =>
 
 const described = new Map();
 
-/** `{ name, family, sets, values, sides, mask, short }` of a property as it is written, or null when nothing else sets its side. */
+/** `{ name, family, sets, values, sides, mask, short, axis }` of a property as it is written, or null when nothing else sets its side. */
 function describe(written) {
   let known = described.get(written);
   if (known !== undefined) return known;
@@ -129,7 +129,9 @@ function describe(written) {
       const sides = sidesOf(name, whole);
       // `padding-left` is a second name of `paddingLeft`, so it can meet it as a shorthand can.
       const short = values >= 0 || whole || camel !== written;
-      known = { name: camel, family: own, sets, values, sides, mask: bitsOf(own, name), short };
+      // `gridRowGap` takes one value too, but it is a name in CSS and sets one side.
+      const axis = values === 1 && sets.length > 1;
+      known = { name: camel, family: own, sets, values, sides, mask: bitsOf(own, name), short, axis };
       break;
     }
   }
@@ -251,30 +253,28 @@ export function addLonghands(style, name, value) {
  * the browser refuses leaves the value there. Two forms are not CSS. A number for flex becomes the CSS text, and
  * an axis its two sides.
  */
-export function addWhole(style, name, value) {
-  const own = describe(name);
-  if (own.values === 1) for (const side of own.sets) put(style, side, value);
+export function addWhole(style, name, value, own = describe(name)) {
+  if (own.axis) for (const side of own.sets) put(style, side, value);
   else if (own.values === 0 && typeof value === 'number') {
     const [grow, shrink, basis] = longhandValues(own, value);
     put(style, name, `${grow} ${shrink} ${basis === 0 ? '0px' : basis}`);
   } else put(style, name, value);
 }
 
-/** The shorthands of `style` that set a side of another name, for the encoder (`before`) only of a name in front. */
-function meeting(style, before) {
+/** Whether two names of one group are there, one of them a shorthand. Most styles have none. */
+function canMeet(style) {
   const { twice, short } = groupsOf(style);
-  if ((twice & short) === 0) return null;
-  let found = null;
-  for (const name in style) {
-    if (!describe(name)?.short || !isSet(style[name])) continue;
-    if (before && isList(style[name])) continue;
-    if (overlapsStyle(style, name, before)) (found ??= new Set()).add(name);
-  }
-  return found;
+  return (twice & short) !== 0;
 }
 
 function splitShorthands(style, before) {
-  const split = meeting(style, before);
+  if (!canMeet(style)) return style;
+  let split = null;
+  for (const name in style) {
+    if (!describe(name)?.short || !isSet(style[name])) continue;
+    if (before && isList(style[name])) continue;
+    if (overlapsStyle(style, name, before)) (split ??= new Set()).add(name);
+  }
   if (split === null) return style;
   const out = {};
   for (const written in style) {
@@ -305,7 +305,8 @@ export const encoderOrder = (style) => splitShorthands(style, true);
 const COMMENT = /\/\*.*\*\/$/s;
 /** The value without the comment that `webSourceOrder` wrote. */
 export const unmarked = (value) => (typeof value === 'string' ? value.replace(COMMENT, '') : value);
-const UNITLESS = /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid.*|columns|animationIterationCount)$/;
+const UNITLESS =
+  /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid(?!.*Gap$).*|columns|animationIterationCount)$/;
 
 /**
  * For a renderer on the web. When one name of a family changes, the browser needs the whole family again, in
@@ -314,32 +315,46 @@ const UNITLESS = /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid.*|colu
  * text is valid, and one that it refuses leaves the value of the same name there.
  */
 export function webSourceOrder(style) {
-  const shorts = meeting(style, false);
-  // Most styles end here.
-  if (shorts === null) return style;
-  const families = new Set();
-  for (const name of shorts) families.add(describe(name).family);
-  const out = {};
+  if (!canMeet(style)) return style;
+  let names = Object.keys(style);
+  let owns = names.map(describe);
   const marks = {};
-  for (const written in style) {
-    const own = describe(written);
-    if (own === null || !families.has(own.family)) out[written] = style[written];
-    // A name without a value would remove a side that another name sets.
-    else if (isSet(style[written])) {
-      // Without the comment that an earlier call wrote: a component can merge a style that has one.
-      addWhole(out, written, unmarked(style[written]));
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    if (!own?.short || own.family in marks || !isSet(style[names[i]])) continue;
+    for (let j = 0; j < names.length; j++) {
+      if (j !== i && owns[j] !== null && share(own, owns[j]) && isSet(style[names[j]])) marks[own.family] = '';
     }
   }
-  for (const name in out) {
-    const family = describe(name)?.family;
-    if (!families.has(family)) continue;
-    if (typeof out[name] === 'number' && !UNITLESS.test(describe(name).name)) out[name] += 'px';
-    marks[family] = (marks[family] === undefined ? '' : marks[family] + ';') + name + ':' + out[name];
+  const out = {};
+  let axis = false;
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    const value = style[names[i]];
+    if (own === null || !(own.family in marks)) out[names[i]] = value;
+    // A name without a value would remove a side that another name sets.
+    else if (isSet(value)) {
+      // Without the comment that an earlier call wrote: a component can merge a style that has one.
+      addWhole(out, names[i], unmarked(value), own);
+      axis ||= own.axis;
+      continue;
+    }
+    owns[i] = null;
   }
-  for (const name in out) {
-    const mark = marks[describe(name)?.family];
-    if (mark !== undefined) out[name] += '/*' + mark.replaceAll('*/', '') + '*/';
+  // An axis is two names now.
+  if (axis) {
+    names = Object.keys(out);
+    owns = names.map(describe);
   }
+  for (let i = 0; i < names.length; i++) {
+    const own = owns[i];
+    if (own === null || !(own.family in marks)) continue;
+    const name = names[i];
+    if (typeof out[name] === 'number' && !UNITLESS.test(own.name)) out[name] += 'px';
+    marks[own.family] += (marks[own.family] && ';') + name + ':' + out[name];
+  }
+  for (const family in marks) marks[family] = '/*' + marks[family].replaceAll('*/', '') + '*/';
+  for (let i = 0; i < names.length; i++) if (owns[i]?.family in marks) out[names[i]] += marks[owns[i].family];
   return out;
 }
 
