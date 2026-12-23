@@ -2,6 +2,7 @@
 //! the released node, at any distance. Each case names what Chromium 159 and WebKit 27.2 do with
 //! the same steps (#820).
 use bake_core::node::Node;
+use bake_core::press::Press;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
 
@@ -200,6 +201,18 @@ fn a_press_that_got_no_click_does_not_change_a_later_one() {
     host.handle_pointer_up(EMPTY.0, EMPTY.1);
     host.handle_click(RIGHT.0, RIGHT.1);
     assert_eq!(events(&host), ["press@right"]);
+}
+
+#[test]
+fn one_press_makes_one_click() {
+    let mut host = row();
+    assert_eq!(press(&mut host, &[LEFT]), ["press@left"]);
+    assert_eq!(host.doc.input.press, Press::Idle, "the click used the press up");
+    // A release without a press of its own. With the old press it would click the row.
+    host.handle_pointer_up(RIGHT.0, RIGHT.1);
+    assert_eq!(host.doc.input.press, Press::Idle);
+    host.handle_click(RIGHT.0, RIGHT.1);
+    assert_eq!(events(&host), ["press@left", "press@right"], "a whole click at its own point");
 }
 
 #[test]
