@@ -85,6 +85,8 @@ export const SCENARIOS = {
   'keyboard-react': scenario('react/keyboard', animated),
   'text-onchange': scenario('octane/text-onchange'),
   'text-onchange-react': scenario('react/text-onchange'),
+  'list-insert': scenario('octane/list-insert'),
+  'list-insert-react': scenario('react/list-insert'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
