@@ -72,6 +72,11 @@
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustNothing" />
+        <!-- Probe for #711, not for a release. -->
+        <activity
+            android:name=".FlingProbeActivity"
+            android:theme="@style/Theme.Brownfield.NativeScreen"
+            android:exported="true" />
         <!-- Developer settings (appearance, metrics strip toggle, embedded outlines). -->
         <activity
             android:name=".SettingsActivity"
