@@ -1,7 +1,7 @@
 //! The number may rise too often, never too seldom. A generated series of changes keeps the answers
 //! a host would keep and compares each with a fresh search after every step.
 use super::*;
-use crate::style_keys::UNIT_PERCENT;
+use crate::style_keys::{UNIT_PERCENT, UNIT_UNSET};
 use bake_host::MockHostConfig;
 use std::ptr::null_mut;
 
@@ -26,6 +26,7 @@ const SHEET: &str = "
     .part { position: absolute; top: 0; left: 0; width: 100%; height: 80% }
     .half { position: absolute; top: 0; left: 0; width: 390px; height: 500px }
     .low { position: absolute; top: 20px; left: 0; width: 390px; height: 844px }
+    .flow { position: relative; flex: none; width: 390px; height: 844px } .gap { flex: none; height: 100px }
     .black { background: #000 } .white { background: #fff } .veil { background: rgba(0, 0, 0, 0.5) }
     .photo { background: url(photo.png) }
     .is-dark { color-scheme: dark } .is-light { color-scheme: light } .is-normal { color-scheme: normal }
@@ -64,7 +65,7 @@ impl Rng {
 
     fn classes(&mut self) -> String {
         [
-            self.pick(&["fill", "fill", "part", "part", "half", "low", ""]),
+            self.pick(&["fill", "fill", "part", "part", "half", "low", "flow", "flow", "gap", ""]),
             self.pick(&["", "", "black", "white", "veil", "photo"]),
             self.pick(&["", "", "", "is-dark", "is-light", "is-normal"]),
             self.pick(&["", "", "", "", "gone", "unseen"]),
@@ -148,7 +149,7 @@ impl World {
 
     unsafe fn step(&mut self) -> &'static str {
         let node = if self.nodes.is_empty() { null_mut() } else { self.rng.pick(&self.nodes) };
-        match self.rng.below(20) {
+        match self.rng.below(22) {
             _ if node.is_null() => self.add(),
             0 | 1 if self.nodes.len() < 12 => self.add(),
             2 | 3 => {
@@ -215,6 +216,21 @@ impl World {
                 }
                 "motion"
             }
+            18 | 19 => {
+                let (key, values): (_, &[f64]) = self.rng.pick(&[
+                    (StyleKey::Width, &[390., 100.][..]),
+                    (StyleKey::Height, &[844., 844., 500., 0.][..]),
+                    (StyleKey::Order, &[-1., 1.][..]),
+                    (StyleKey::ZIndex, &[-1., 5.][..]),
+                ]);
+                if self.rng.below(4) == 0 {
+                    self.doc.set_style(node, key, 0., UNIT_UNSET);
+                } else {
+                    let value = self.rng.pick(values);
+                    self.doc.set_style(node, key, value, UNIT_POINT);
+                }
+                "inline size or order"
+            }
             _ => {
                 self.commit();
                 "commit"
@@ -277,6 +293,115 @@ fn a_kept_answer_is_the_answer_of_a_fresh_search() {
 fn every_signal_is_needed() {
     let idle: Vec<_> = ALL.into_iter().filter(|&s| first_wrong(0..SEEDS, Some(s)).is_none()).collect();
     assert_eq!(idle, [], "nobody misses these signals");
+}
+
+/// Each way a box that did not fill the page becomes the one that does, or stops being it. The
+/// answer turns round every time, so a number that stays is a wrong bar on the screen.
+#[test]
+fn a_box_that_starts_or_stops_filling_the_page_raises_the_number() {
+    /// Page, a gap of 100px in the flow, the black box, a white page after it.
+    struct Boxes {
+        page: *mut Node,
+        gap: *mut Node,
+        black: *mut Node,
+    }
+    type Change = unsafe fn(&mut TestDoc, &Boxes);
+    unsafe {
+        let cases: [(&str, &str, bool, Change); 13] = [
+            ("a new box in front of the others", "gone", true, |doc, b| {
+                let new = doc.create_node(Tag::View);
+                doc.set_class_list(new, "fill black");
+                doc.insert_node(b.page, new, b.gap);
+            }),
+            ("a box moved here from another parent", "gone", true, |doc, b| {
+                let (other, new) = (doc.create_node(Tag::View), doc.create_node(Tag::View));
+                doc.set_class_list(new, "fill black");
+                doc.insert_node(b.gap, other, null_mut());
+                doc.insert_node(other, new, null_mut());
+                doc.commit(390., 844.);
+                doc.insert_node(b.page, new, b.gap);
+            }),
+            ("removed", "fill black", false, |doc, b| doc.remove_node(b.page, b.black)),
+            ("behind the white page in the tree", "fill black", false, |doc, b| {
+                doc.insert_node(b.page, b.black, null_mut());
+            }),
+            ("order", "flow black", true, |doc, b| doc.set_style(b.black, StyleKey::Order, -1., UNIT_POINT)),
+            ("position", "flow black", true, |doc, b| doc.set_class_list(b.black, "fill black")),
+            ("top", "low black", true, |doc, b| doc.set_class_list(b.black, "fill black")),
+            ("a gap above it that goes", "flow black", true, |doc, b| doc.set_class_list(b.gap, "gone")),
+            ("size", "half black", true, |doc, b| doc.set_style(b.black, StyleKey::Height, 844., UNIT_POINT)),
+            ("display", "fill black gone", true, |doc, b| doc.set_class_list(b.black, "fill black")),
+            ("visibility", "fill black", false, |doc, b| doc.set_class_list(b.black, "fill black unseen")),
+            ("a background that starts", "fill", true, |doc, b| doc.set_class_list(b.black, "fill black")),
+            ("a background that ends", "fill black", false, |doc, b| doc.set_class_list(b.black, "fill")),
+        ];
+        for (what, class, becomes_dark, change) in cases {
+            let mut doc = new_doc();
+            doc.load_stylesheet(SHEET);
+            let mut add = |parent: Option<*mut Node>, class: &str| {
+                let node = doc.create_node(Tag::View);
+                doc.set_class_list(node, class);
+                let parent = parent.unwrap_or(doc.root);
+                doc.insert_node(parent, node, null_mut());
+                node
+            };
+            let page = add(None, "fill");
+            let boxes = Boxes { page, gap: add(Some(page), "gap"), black: add(Some(page), class) };
+            add(Some(page), "fill white");
+            doc.commit(390., 844.);
+            for asked in [null_mut(), page] {
+                assert_eq!(doc.page_look(asked, 0).page_is_dark, !becomes_dark, "{what}: before");
+            }
+            let before = version(&doc);
+            change(&mut doc, &boxes);
+            doc.commit(390., 844.);
+            assert_ne!(version(&doc), before, "{what}");
+            for asked in [null_mut(), page] {
+                assert_eq!(doc.page_look(asked, 0).page_is_dark, becomes_dark, "{what}: after");
+            }
+        }
+    }
+}
+
+/// The root gets another size, as in a card or after a rotation: a box that was too small fills it.
+#[test]
+fn a_root_of_another_size_raises_the_number() {
+    unsafe {
+        let mut doc = new_doc();
+        doc.load_stylesheet(SHEET);
+        for class in ["half black", "part white"] {
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, class);
+            doc.insert_node(doc.root, node, null_mut());
+        }
+        doc.commit(390., 844.);
+        assert!(!doc.page_look(null_mut(), 0).page_is_dark, "500px of 844px are a card");
+        let before = version(&doc);
+        doc.commit(390., 600.);
+        assert_ne!(version(&doc), before);
+        assert!(doc.page_look(null_mut(), 0).page_is_dark, "500px of 600px are the page");
+    }
+}
+
+/// The search goes by the order in the tree, where the first page of a stack comes first. So a
+/// `z-index` changes no answer, and the number may stay.
+#[test]
+fn a_z_index_changes_no_answer() {
+    unsafe {
+        let mut doc = new_doc();
+        doc.load_stylesheet(SHEET);
+        let [_, black] = ["fill white", "fill black"].map(|class| {
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, class);
+            doc.insert_node(doc.root, node, null_mut());
+            node
+        });
+        for z in [0., 5., -1.] {
+            doc.set_style(black, StyleKey::ZIndex, z, UNIT_POINT);
+            doc.commit(390., 844.);
+            assert!(!doc.page_look(null_mut(), 0).page_is_dark, "z-index {z}");
+        }
+    }
 }
 
 /// A page with a list that grows and a text under it, and a host that asked about both pages.

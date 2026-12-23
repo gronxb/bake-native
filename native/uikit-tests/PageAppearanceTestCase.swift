@@ -106,11 +106,15 @@ class PageAppearanceTestCase: XCTestCase {
 
   /// The colours UIKit draws `title` with in the bar (a large title has two labels).
   func titleColors(_ title: String, in screen: Screen, line: UInt = #line) throws -> [UIColor] {
+    titleColors(title, in: screen.nav.navigationBar, line: line)
+  }
+
+  func titleColors(_ title: String, in bar: UINavigationBar, line: UInt = #line) -> [UIColor] {
     func labels(in view: UIView) -> [UILabel] {
       if let label = view as? UILabel { return label.text == title ? [label] : [] }
       return view.subviews.flatMap { labels(in: $0) }
     }
-    let found = labels(in: screen.nav.navigationBar)
+    let found = labels(in: bar)
     XCTAssertFalse(found.isEmpty, "no label \"\(title)\" in the navigation bar", line: line)
     return found.map { $0.textColor.resolvedColor(with: $0.traitCollection) }
   }
