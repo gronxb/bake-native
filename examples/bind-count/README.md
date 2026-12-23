@@ -8,8 +8,8 @@ A measurement for iOS. `BindCountTests.swift` steps through this page with the r
 - `FocusPageTests` hides or removes a focused field and logs when the page's `onBlur` runs.
 
 ```sh
-(cd examples/bind-count && node ../../packages/cli/bin/bake.js build --target ios)
-(cd examples/bind-count/react && node ../../../packages/cli/bin/bake.js build --target ios)
+(cd examples/bind-count && node ../../packages/cli/dist/bake.js build --target ios)
+(cd examples/bind-count/react && node ../../../packages/cli/dist/bake.js build --target ios)
 ```
 
 Then run the test classes `BindCountTests` and `FocusPageTests`, and keep the lines that start with `BINDS` or `FIELD`.
