@@ -1,5 +1,6 @@
 #if canImport(UIKit)
 @testable import BakeNativeKit
+import CoreText
 import UIKit
 import XCTest
 
@@ -8,12 +9,12 @@ import XCTest
 final class RootFontLookupTests: XCTestCase {
   /// A view of the app that draws with the font of its root.
   private final class Badge: UIView {
-    var family = "Shared Face"
+    static var made: [Badge] = []
     private(set) var font: UIFont?
 
     override func didMoveToWindow() {
       super.didMoveToWindow()
-      font = BakeNativeRootView.root(of: self)?.font(family: family, size: 20)
+      font = BakeNativeRootView.root(of: self)?.font(family: "Shared Face", size: 20)
     }
   }
 
@@ -32,7 +33,7 @@ final class RootFontLookupTests: XCTestCase {
     let regular = try XCTUnwrap(root.font(family: "Shared Face", size: 40))
     let bold = try XCTUnwrap(root.font(family: "Shared Face", size: 40, weight: .bold))
     XCTAssertNotEqual(
-      FontFileFixtures.width("WiWiWi", regular), FontFileFixtures.width("WiWiWi", bold), accuracy: 0.5,
+      FontFileFixtures.width("WiWiWi", regular as CTFont), FontFileFixtures.width("WiWiWi", bold as CTFont), accuracy: 0.5,
       "bold has the letters of regular"
     )
 
@@ -43,10 +44,11 @@ final class RootFontLookupTests: XCTestCase {
 
   func testANativeViewOfTheAppReachesItsRoot() throws {
     let name = "RootFontBadge"
-    var made: [Badge] = []
+    Badge.made = []
+    defer { Badge.made = [] }
     BakeNativeCustomViewRegistry.shared.register(name: name) {
       let badge = Badge()
-      made.append(badge)
+      Badge.made.append(badge)
       return badge
     }
     defer { BakeNativeCustomViewRegistry.shared.unregister(name: name) }
@@ -69,14 +71,14 @@ final class RootFontLookupTests: XCTestCase {
       __bn.commit();
     """), in: root)
 
-    XCTAssertEqual(made.count, 2, "SETUP: one view in the page and one in the modal")
-    for (badge, place) in zip(made, ["page", "modal"]) {
+    XCTAssertEqual(Badge.made.count, 2, "SETUP: one view in the page and one in the modal")
+    for (badge, place) in zip(Badge.made, ["page", "modal"]) {
       XCTAssertTrue(BakeNativeRootView.root(of: badge) === root, place)
       let label = UILabel()
       badge.addSubview(label)
       XCTAssertTrue(BakeNativeRootView.root(of: label) === root, "a view inside the \(place)'s view")
     }
-    XCTAssertEqual(made.first?.font?.familyName, "Geist", "the view got no font of the bundle when it was shown")
+    XCTAssertEqual(Badge.made.first?.font?.familyName, "Geist", "the view got no font of the bundle when it was shown")
     XCTAssertNil(BakeNativeRootView.root(of: window))
   }
 
