@@ -22,7 +22,7 @@ function Styled({ name, note, look }: Props & { look: Look }) {
       style={({ pressed }) =>
         !pressed
           ? null
-          : look === 'opacity'
+          : ((globalThis as unknown as { seen: boolean }).seen = true) && look === 'opacity'
             ? { opacity: 0.6 }
             : look === 'z-index'
               ? { zIndex: 2 }
@@ -37,6 +37,7 @@ function Styled({ name, note, look }: Props & { look: Look }) {
 /** The look comes from the press-in handler, at once or `wait` ms later. */
 function FromHandler({ name, note, wait }: Props & { wait: number }) {
   const [on, setOn] = useState(false);
+  if (on) (globalThis as unknown as { seen: boolean }).seen = true;
   return (
     <Pressable
       className="button"
@@ -85,7 +86,11 @@ export default function App() {
   const [last, setLast] = useState('none');
   const [faded, setFaded] = useState(false);
   const [blurs, setBlurs] = useState(0);
+  const [held, setHeld] = useState<string[]>([]);
   const note = (name: string, event: Event) => {
+    const g = globalThis as unknown as { t0: number; seen: boolean };
+    if (event === 'in') { g.t0 = Date.now(); g.seen = false; }
+    if (event === 'out') { const ms = Date.now() - g.t0; const seen = g.seen; setHeld((all) => [...all, `${ms}${seen ? 'L' : '-'}`]); }
     setLast(name);
     setCounts((all) => {
       const one = all[name] ?? none;
@@ -101,6 +106,7 @@ export default function App() {
       <Text className="list" testID="list">
         {list.join(', ')}
       </Text>
+      <Text className="list" testID="held" onPress={() => setHeld([])}>{`held ${held.join(' ')}`}</Text>
       <ScrollView className="field-scroll">
         <View style={faded ? { opacity: 0.9 } : null}>
           <TextInput
