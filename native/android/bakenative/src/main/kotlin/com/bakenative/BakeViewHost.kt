@@ -46,6 +46,8 @@ class BakeViewHost(
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
     )
     internal val mainHandler = Handler(Looper.getMainLooper())
+    /** Those whose node lives. A root that ends does not release its nodes one by one. */
+    internal val webViews = HashSet<BakeWebView>()
     internal val timerRunnables = HashMap<Int, Runnable>()
     internal val rafCallbacks = HashMap<Int, Choreographer.FrameCallback>()
     internal val netPool = Executors.newCachedThreadPool()
