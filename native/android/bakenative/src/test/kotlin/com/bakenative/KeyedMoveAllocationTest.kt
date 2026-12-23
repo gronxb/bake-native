@@ -19,6 +19,7 @@ import java.lang.management.ManagementFactory
  * bare Android calls of a move are measured in the same way, and the host may not add a byte to them.
  * The compiler can remove an allocation inside those methods in one of the two loops, so fewer bytes
  * are fine, and the lowest of some rounds counts. An object of ours is in every round.
+ * One more object is therefore looked for in the host's own number, not in Android's.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -97,9 +98,10 @@ class KeyedMoveAllocationTest {
             val android = bytesPerMove(focused, sameParent, Mover.ANDROID)
             val ours = bytesPerMove(focused, sameParent, Mover.HOST)
             val more = bytesPerMove(focused, sameParent, Mover.HOST_AND_ONE_OBJECT)
-            println("keyed move, sameParent=$sameParent focused=$focused: Android $android B, host $ours B, host and one object $more B")
-            assertTrue("The host adds ${ours - android} B to one move, focused=$focused", ours <= android)
-            assertTrue("One object of 16 B in each move must be seen, focused=$focused", more > android)
+            val measured = "sameParent=$sameParent focused=$focused: Android $android B, host $ours B, host and one object $more B"
+            println("keyed move, $measured")
+            assertTrue("The host adds ${ours - android} B to one move, $measured", ours <= android)
+            assertTrue("One object of 16 B in each move must be seen, $measured", more >= ours + 16)
         }
     }
 
