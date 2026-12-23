@@ -56,6 +56,15 @@ abstract class StackTestBase {
 
         fun start() = controller.start().resume().visible()
 
+        /** The app leaves the screen and returns. The system also hides the view of the window meanwhile. */
+        fun background(meanwhile: () -> Unit = {}) {
+            controller.pause().stop()
+            activity.window.decorView.visibility = View.INVISIBLE
+            meanwhile()
+            controller.start().resume()
+            activity.window.decorView.visibility = View.VISIBLE
+        }
+
         fun stopAndSaveState() = Bundle().also {
             controller.pause().stop().saveInstanceState(it)
             assertTrue("SETUP: the state is not saved", manager.isStateSaved)
