@@ -13,6 +13,7 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
     private var open = false
     private var listening = false
+    private val onFrame = Runnable { runIfOpen() }
 
     init {
         view.addOnAttachStateChangeListener(this)
@@ -29,20 +30,29 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     }
 
     /**
-     * The top view asks for the frame, because `invalidate()` does not start one for a view that is
-     * hidden or has no size. The host's own views are not measured again.
+     * A view on the screen asks for a frame only. A list attaches its rows again and again while it
+     * scrolls, and a layout pass of the window calls every layout listener, also the one that finds the
+     * keyboard on Android 9 and 10. For a hidden view or one without a size, the top view asks for a layout.
      */
     private fun listen() {
         if (!listening) {
             listening = true
             view.viewTreeObserver.addOnPreDrawListener(this)
         }
-        view.rootView.requestLayout()
+        if (view.isShown && view.width > 0 && view.height > 0) {
+            view.postOnAnimation(onFrame)
+        } else {
+            view.rootView.requestLayout()
+        }
+    }
+
+    // Without a size it waits for the frame of the engine, which lays it out.
+    private fun runIfOpen() {
+        if (open && view.width > 0 && view.height > 0) run()
     }
 
     override fun onPreDraw(): Boolean {
-        // Without a size it waits for the frame of the engine, which lays it out.
-        if (open && view.width > 0 && view.height > 0) run()
+        runIfOpen()
         return true
     }
 
