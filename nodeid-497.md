@@ -18,7 +18,7 @@ Paths: `R` = `native/rust/crates`, `K` = `native/android/bakenative/src/main/kot
 
 | Place | Type | Why it is right on 32 bit |
 |---|---|---|
-| `R/bake-host/src/types.rs:92-104` | `NodeId(u64)`, private field | Size checked at compile time (`:94`); no conversion to a smaller number exists |
+| `R/bake-host/src/types.rs:92-104` | `NodeId(u64)`, private field | Size checked at compile time (`:94`); no conversion to a smaller number exists. Before this PR it was `NodeId(pub usize)`, and here the generation was lost |
 | `R/bake-core/src/layout.rs:29-38` | `taffy::NodeId` to and from `NodeId` | taffy's own ID is a `u64`; both directions go through `u64`. taffy also has `From<NodeId> for usize`; a search for such a conversion of `layout_id` found none |
 | `R/bake-core/src/node.rs:128` | `layout_id: taffy::NodeId` | `u64` inside |
 | `R/bake-core/src/host_compat.rs:71-80` | `NodeId` | Native hosts: the ID as above. Old C table only: it holds an address, see "Node key" |
@@ -37,7 +37,7 @@ Paths: `R` = `native/rust/crates`, `K` = `native/android/bakenative/src/main/kot
 | `K/BakeViewHostEvents.kt:176-188`, `BakeWidgetHandlers.kt`, `BakeRootBindings.kt`, `BakeRootLifecycleAndDev.kt:177,197`, `BakeViewHostViews.kt:85,93,118,129`, `BakeViewHostContent.kt:284,289` | `Long`, called `nodePtr` | The name is old, the value is the ID. No `toInt()` on it |
 | `K/BakeViewHostEvents.kt:182`, `BakeViewHostViews.kt:40` (`nodeViews`) | `Long and NODE_KEY_MASK` | Drops the upper 16 bits of the generation, the same on 64 bit. One slot has one live node, so two live nodes never share an entry |
 | `K/BakeNativeRootView.kt:477,479,493-498` | `Long` in JNI | `jlong` is 64 bits on every ABI |
-| `R/bake-host-android/src/host_jni/jni_events.rs:76,140`, `jni_geometry.rs:138,154,175,194,224,245`, `node_ops.rs:10` | `jlong`, then `as u64` | Every use goes through `node_by_id`; before this PR the ID passed through `usize` here |
+| `R/bake-host-android/src/host_jni/jni_events.rs:76,140`, `jni_geometry.rs:138,154,175,194,224,245`, `node_ops.rs:10` | `jlong`, then `as u64` | Every use goes through `node_by_id`. These functions were 64 bit before too; the ID they got back was already cut |
 | `jni_events.rs:32-33` with `K/BakeNativeRootView.kt:146-149` | `(id << 1) \| changed` in a `jlong`, `ushr 1` | Only the top bit of the generation is lost, the same on 64 bit: it needs 2^31 reuses of one slot |
 | `jni_events.rs:39-41,106`, `instance.rs:48` | `Option<u64>` | |
 | `jni_events.rs:362,371,388`, `K/BakeViewHost.kt:379` (`onMotionEnd`) | `u64`, `as i64`, `Long` | `as i64` keeps all 64 bits |
