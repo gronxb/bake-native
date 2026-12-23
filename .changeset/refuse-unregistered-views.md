@@ -1,7 +1,7 @@
 ---
-"@bake-native/compiler": major
-"@bake-native/codegen": major
-"bake-native": major
+"@bake-native/compiler": minor
+"@bake-native/codegen": minor
+"bake-native": minor
 "@bake-native/core": patch
 "@bake-native/react": patch
 "@bake-native/octane": patch
