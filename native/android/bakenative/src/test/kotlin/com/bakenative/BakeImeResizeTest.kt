@@ -65,7 +65,7 @@ class BakeImeResizeTest {
                 visibleBottom = VisibleBottom {
                     reads++
                     if (it === decor) beforeDecorAnswers?.invoke()
-                    now.height - visibleInset(it)
+                    frameEnd(it, now) - visibleInset(it)
                 }
                 layOutAgain = {
                     asked++
@@ -92,18 +92,25 @@ class BakeImeResizeTest {
 
         private fun extra() = BakeImeWindow.of(decor)?.view
 
-        /** PhoneWindowManager: only a window with adjustNothing is not told of the keyboard. The extra window never has that mode. */
+        /**
+         * PhoneWindowManager.layoutWindowLw of Android 9: a window with FLAG_LAYOUT_IN_SCREEN and without
+         * FLAG_LAYOUT_INSET_DECOR gets the restricted screen, which ends above the bar. So the bar is no inset of the extra one.
+         */
+        private fun frameEnd(window: View, screen: Screen) = if (window === decor) screen.height else screen.height - screen.bar
+
+        /** Only a window with adjustNothing is not told of the keyboard. The extra window never has that mode. */
         private fun visibleInset(window: View): Int {
             val screen = told.getValue(window)
-            val hears = window !== decor || case.mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            return if (hears) maxOf(screen.keyboard, screen.bar) else screen.bar
+            if (window !== decor) return maxOf(screen.keyboard - screen.bar, 0)
+            return if (case.mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING) maxOf(screen.keyboard, screen.bar) else screen.bar
         }
 
         private fun tell(window: View) {
             told[window] = now
-            val resizes = window === decor && case.mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            insets(window, system = if (resizes) maxOf(now.keyboard, now.bar) else now.bar, stable = now.bar)
-            window.layout(0, 0, if (window === decor) now.width else 1, now.height)
+            val resizes = window !== decor || case.mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            val stable = if (window === decor) now.bar else 0
+            insets(window, system = if (resizes) maxOf(visibleInset(window), stable) else stable, stable = stable)
+            window.layout(0, 0, if (window === decor) now.width else 1, frameEnd(window, now))
             if (window === decor) root.layout(0, 0, now.width, now.height)
         }
 
@@ -257,6 +264,25 @@ class BakeImeResizeTest {
             assertEquals(case.name, emptyList<Any>(), phone.events)
             phone.close()
         }
+    }
+
+    /** Nothing turns and nothing is split. The page here goes behind the bar, so an open keyboard of the bar's height would show. */
+    @Test
+    fun aPlainOpeningAndClosingIsToldInEachMode() {
+        val closed = Screen("closed", 1080, 2400, 126, 0)
+        val open = closed.copy(name = "open", keyboard = 867)
+        val wrong = cases(keyboard = false).filter { "half" in it.name }.mapNotNull { case ->
+            val phone = Phone(Case(case.name, case.mode, listOf(closed), case.extraFirst))
+            repeat(2) {
+                phone.becomes(open)
+                phone.becomes(closed)
+            }
+            val isOpen = phone.root.imeBottomInsetPx
+            phone.close()
+            val right = listOf("didShow" to 867, "didHide" to 0, "didShow" to 867, "didHide" to 0)
+            "${case.name.substringBefore(",")}, ${case.extraFirst}: ${phone.events}, inset $isOpen".takeIf { phone.events != right || isOpen != 0 }
+        }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     private fun cases(keyboard: Boolean): List<Case> {
