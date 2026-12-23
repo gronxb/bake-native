@@ -41,7 +41,7 @@ pub const INPUT_TARGETS: [&str; 4] = ["windows", "mac", "ios", "android"];
 
 /// Targets whose host does not draw `filter: blur()` / `drop-shadow()` on every OS version it
 /// supports (now empty: every host draws them across all supported OS versions, including Android
-/// API 29–30 via `bake-core::paint_effects` software rasterization).
+/// API 28–30 via `bake-core::paint_effects` software rasterization).
 pub const EFFECTS_PENDING_TARGETS: [&str; 0] = [];
 
 /// Native targets that do not lay out `direction: rtl` yet (now empty: every native text backend
@@ -52,11 +52,11 @@ pub const RTL_PENDING_TARGETS: [&str; 0] = [];
 pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 0] = [];
 
 /// The Android API level where `RenderEffect` was introduced (`filter: blur()` / `drop-shadow()`
-/// are now software-rasterized via `bake-core::paint_effects` on every supported API level, 29+).
+/// are now software-rasterized via `bake-core::paint_effects` on every supported API level, 28+).
 pub const ANDROID_RENDER_EFFECT_SDK: u32 = 31;
 
 /// The Android host's own minSdk: an app's minSdk when its bake.config.ts does not set one.
-pub const ANDROID_DEFAULT_MIN_SDK: u32 = 29;
+pub const ANDROID_DEFAULT_MIN_SDK: u32 = 28;
 
 /// Whether rule `id` holds on `target` for an Android app whose minSdk is `android_min_sdk`.
 pub fn rule_applies(_id: &str, _target: Option<&str>, _android_min_sdk: u32) -> bool {
@@ -455,7 +455,7 @@ mod tests {
     fn rule_targets_match_the_lint() {
         assert!(EFFECTS_PENDING_TARGETS.is_empty());
         assert!(RTL_PENDING_TARGETS.is_empty());
-        // Drawn by every host now (Android API 29+ and Windows included).
+        // Drawn by every host now (Android API 28+ and Windows included).
         for (prop, value) in [
             ("filter", "blur(2px)"),
             ("filter", "brightness(0.5) drop-shadow(0 1px 2px red)"),

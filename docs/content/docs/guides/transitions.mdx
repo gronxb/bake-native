@@ -72,7 +72,7 @@ Each template accepts only the `context` fields listed in its section below. Dis
 
 ### `default` [#default]
 
-Platform-native push and pop. Uses UIKit's standard slide on iOS, Android 13+ horizontal slide with fade on API 33+, and cross-zoom on API 29–32.
+Platform-native push and pop. Uses UIKit's standard slide on iOS, Android 13+ horizontal slide with fade on API 33+, and cross-zoom on API 28–32.
 
 **Allowed `context`:** `postpone`.
 
@@ -93,7 +93,7 @@ router.push('/detail/$id', {
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="transitionDefaultAndroid" caption="default on Android: Android 13+ slide with fade (API 29–32 cross-zoom)." />
+<TeaserVideo video="transitionDefaultAndroid" caption="default on Android: Android 13+ slide with fade (API 28–32 cross-zoom)." />
 
 </Tab>
 </Tabs>
@@ -412,7 +412,7 @@ router.push('/detail/$id', {
 
 ## Shared-element `zoom` [#zoom]
 
-`zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 29+**.
+`zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 28+**.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -422,7 +422,7 @@ router.push('/detail/$id', {
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
+<TeaserVideo video="galleryAndroid" caption="zoom on Android API 28+: shared-element expand and back return over the grid." />
 
 </Tab>
 </Tabs>

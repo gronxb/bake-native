@@ -507,13 +507,32 @@ test('AAR: manifest entries that break the host merge', () => {
     'manifest-component',
     'manifest-override',
     'manifest-permission',
-    'min-sdk',
     'provider-authority',
   ]);
   assert.ok(r.warnings.some((w) => w.code === 'manifest-meta-data'));
   assert.deepEqual(r.contents.authorities, [
     '${applicationId}.files',
     '${applicationId}.com.bakenative.example.norrow.files',
+  ]);
+});
+
+test('AAR: the lowest Android version is reported, and compared only with an app that is known', () => {
+  const needs = (api: number) =>
+    checkAar(aar({ 'AndroidManifest.xml': MANIFEST(`<uses-sdk android:minSdkVersion="${api}" />`) }), pkg());
+  // MANIFEST has a <uses-sdk> of its own; the highest one counts.
+  assert.deepEqual(codes(needs(31)), []);
+  assert.equal(needs(31).contents.minSdk, 31);
+  const alpha = {
+    ...ip('Alpha', []),
+    aar: { so: [], authorities: [], namespace: null, kotlinModules: [], minSdk: 29 },
+  };
+  const unknown = integrateThirdParty([alpha]);
+  assert.deepEqual([unknown.ok, unknown.notes], [true, ['Alpha needs a host app with minSdk 29 or higher']]);
+  assert.equal(integrateThirdParty([alpha], { minSdk: 29 }).ok, true);
+  assert.equal(integrateThirdParty([alpha], { minSdk: 28, platforms: ['ios'] }).ok, true);
+  const refused = integrateThirdParty([alpha], { minSdk: 28 });
+  assert.deepEqual(refused.errors, [
+    "Alpha needs Android API 29, but the host app's minSdk is 28: Android's manifest merger refuses it. Raise the host's minSdk or build Alpha with minSdk 28",
   ]);
 });
 
