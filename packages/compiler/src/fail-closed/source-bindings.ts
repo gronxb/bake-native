@@ -7,8 +7,8 @@ export const propName = (node: any) => (node.computed && node.key.type !== 'Lite
 
 // Imports and constants resolve where the expression is declared. A prop, destructured
 // parameter or local mutable binding shadows an outer constant even before its first use.
-// The bundler writes a file's own constants as `var`, so a `var` that gets one value is a constant too.
-export function bindings(program: any) {
+// The bundler writes a file's own constants as `var`: in `bundled` code, a `var` that gets one value is a constant too.
+export function bindings(program: any, { bundled = false } = {}) {
   const frames = new WeakMap();
   const frame = (parent: any) => ({ parent, names: new Map(), resolved: null });
   const root = frame(null);
@@ -49,7 +49,7 @@ export function bindings(program: any) {
         for (const name of patternNames(d.id)) {
           if (!isVar)
             defined.names.set(name, node.kind === 'const' && d.id.type === 'Identifier' ? { value: d.init } : null);
-          else defined.names.set(name, defined.names.has(name) ? null : { assigned: [] });
+          else defined.names.set(name, !bundled || defined.names.has(name) ? null : { assigned: [] });
         }
         if (isVar && d.init) writes.push({ local: defined, target: d.id, value: d.init });
       }

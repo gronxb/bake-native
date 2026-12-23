@@ -137,6 +137,9 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       assert.equal(styleCss(expr(`{ width: ${value} }`)), css('width'), value);
     }
     assert.equal(styleCss(expr('{ "--gap": on ? "3px" : undefined }')), 'x { --gap: 3px }');
+    // The bundler writes `undefined` as `void 0`.
+    assert.equal(styleCss(expr('{ "--gap": on ? "3px" : void 0 }')), 'x { --gap: 3px }');
+    assert.equal(styleCss(expr('{ width: void 0 }')), 'x { width: initial }');
     // No unknown value: the property is checked by name.
     assert.equal(
       styleCss(expr('{ width: undefined, transform: [{ scale: n }] }')),

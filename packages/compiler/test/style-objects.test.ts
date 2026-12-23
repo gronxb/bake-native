@@ -4,6 +4,7 @@ import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
 import { refineLine } from '../src/fail-closed/escape-hatch.ts';
 import { markupIssues } from '../src/fail-closed/markup.ts';
+import { bindings } from '../src/fail-closed/source-bindings.ts';
 
 const CONSTANTS = `const styles = { a: { userSelect: 'none' }, b: { width: 3 } };
 const base = { userSelect: 'none' };
@@ -122,6 +123,12 @@ universalValue(plan, [styles.a, 'x']);`;
     ])
       assert.ok(!follows(declared), declared);
     assert.ok(follows("var one = { userSelect: 'none' }; function other(one) { one = {}; }\n"), 'another variable');
+  });
+
+  test('in source code, which React checks, a `var` is not followed', () => {
+    const program = parseAst("var one = 'div'; const two = 'div';");
+    assert.deepEqual([...bindings(program).values.keys()], ['two']);
+    assert.deepEqual([...bindings(program, { bundled: true }).values.keys()], ['one', 'two']);
   });
 
   test('a name in an inner scope hides the constant', () => {

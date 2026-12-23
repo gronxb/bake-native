@@ -270,10 +270,14 @@ function valueBranches(node: any): any[] {
   return [n];
 }
 
+/** `undefined`, which the bundler writes as `void 0`. */
+const isUndefined = (n: any): boolean =>
+  (n.type === 'Identifier' && n.name === 'undefined') || (n.type === 'UnaryExpression' && n.operator === 'void');
+
 /** The declaration for one value of a custom property, or null when the value leaves it unset. */
 function customPropDecl(name: string, n: any): string | null {
   n = unwrapExpr(n);
-  if (!n) return null;
+  if (!n || isUndefined(n)) return null;
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
     const v = lit(n);
     if (v === null || v === '') return null;
@@ -286,7 +290,6 @@ function customPropDecl(name: string, n: any): string | null {
     return `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
   }
   if (n.type === 'Identifier') {
-    if (n.name === 'undefined') return null;
     if (n.name === 'NaN' || n.name === 'Infinity') return `${name}: ${encodeInvalidInlineCssVar(n.name)}`;
     return `${name}: ${UNKNOWN_VALUE}`;
   }
@@ -372,7 +375,7 @@ const isKnown = (n: any): boolean =>
   n.type === 'ObjectExpression' ||
   n.type === 'ArrayExpression' ||
   FUNCTION_TYPES.has(n.type) ||
-  (n.type === 'Identifier' && n.name === 'undefined');
+  isUndefined(n);
 
 /** The declarations for one value of the style property `rawKey` (`name` in CSS). */
 function propertyDecls(rawKey: string, name: string, node: any): string[] {

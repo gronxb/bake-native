@@ -348,7 +348,7 @@ export function markupIssues(
   const rowMembers = new WeakMap<any, any[]>();
   let scope: any;
   const follow = (expr: any, expandArrays = true): any[] =>
-    alternatives(expr, (scope ??= bindings(program)), { calls: styleSheetCalls, expandArrays });
+    alternatives(expr, (scope ??= bindings(program, { bundled: true })), { calls: styleSheetCalls, expandArrays });
   const valueOf = (expr: any): any[] => follow(expr, false);
   const addStyle = (slot: any): void => {
     const values = rowMembers.get(slot) ?? [slot];
@@ -363,8 +363,8 @@ export function markupIssues(
     for (const val of rowMembers.get(slot) ?? [slot]) {
       for (const finding of inlineStyleIssues(val, { resolve: valueOf })) {
         // A style reached by name has its own place in the source. One in the slot is looked up from its element.
-        const inSlot = finding.start >= val.start && finding.start < val.end;
-        out.push(inSlot ? { ...finding, tag, nth } : finding);
+        const byName = finding.start < val.start || finding.start >= val.end;
+        out.push(byName ? finding : { ...finding, tag, nth });
       }
     }
   };
