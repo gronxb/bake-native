@@ -114,7 +114,7 @@ Replace the field and both preview labels with this uncontrolled field, and remo
 | `defaultValue` | `string` | The starting text of an uncontrolled field. Omit `value` so the field keeps later edits. |
 | `onChangeText` | `(text: string) => void` | Receives the whole text after each edit. |
 | `onSubmitEditing` | `({ text }) => void` | Runs when the user presses the return key in a single-line field. |
-| `onFocus`, `onBlur` | `() => void` | Run when editing starts and when focus leaves. |
+| `onFocus`, `onBlur` | `() => void` | Run when editing starts and when focus leaves. A field that you hide sends `onBlur`; a field that you remove from the screen does not. |
 
 ### Appearance [#appearance]
 

@@ -1,6 +1,6 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
-import { octaneStyle } from './style.js';
+import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
@@ -51,7 +51,7 @@ const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
 
 function scrollAreaStyle(style) {
   if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
-  return { position: 'relative', overflowY: 'auto', ...style };
+  return withDefaults({ position: 'relative', overflowY: 'auto' }, style);
 }
 
 function assignRef(ref, value) {
@@ -268,13 +268,13 @@ export function BakeList(props) @{
     inverted,
   });
   const initialPool = props.initialCount ?? props.poolSize ?? 24;
-  const [poolSize, setPoolSize] = useState(initialPool);
+  const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   const scrollIndexSeq = useRef(0);
   const style = octaneStyle(props.style);
   const useNativeList = !WEB && style != null;
-  const win = useMemo(() => createListSlotPool(poolSize), [useNativeList]);
+  const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
@@ -354,7 +354,7 @@ export function BakeList(props) @{
   const update = () => {
     const v = view.current;
     if (!(v.height > 0)) return;
-    if (win.scroll(v.y, top.current, v.height, h, overscan)) setPoolSize(win.capacity);
+    if (win.scroll(v.y, top.current, v.height, h, overscan)) renderWindow(bump);
   };
 
   useLayoutEffect(() => {
@@ -528,11 +528,12 @@ export function BakeList(props) @{
     const tl = timelineRef.current;
     timelineContentH = tl.contentHeight();
     const range = tl.slotRange(initialPool);
+    const keys = tl.slotKeys(range, keyExtractor, recycleItems);
     for (let i = range.start; i < range.end; i++) {
       timelineRows.push({
         index: i,
         top: tl.rowTop(i),
-        key: tl.slotKey(i, range.start, keyExtractor, recycleItems),
+        key: keys[i - range.start],
       });
     }
   }
@@ -601,7 +602,7 @@ export function BakeList(props) @{
       role="list"
       class={className}
       style={scrollInside ? scrollAreaStyle(style) : { position: 'relative', height: n * h + 'px' }}
-      data-bake-virtual={h + ' ' + n + ' ' + poolSize + ' ' + overscan}
+      data-bake-virtual={h + ' ' + n + ' ' + slotWindow.capacity + ' ' + overscan}
       onLayout={(e) => {
         top.current = listPageTop(e, view.current.y);
         update();

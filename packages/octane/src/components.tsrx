@@ -11,6 +11,7 @@ import {
   viewRefCallback,
   webSpinnerStyle,
   writtenStyle,
+  inSourceOrder,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
@@ -33,6 +34,7 @@ import {
   octaneStyle,
   wrapNativeLayoutHandler,
   wrapPressHandler,
+  withDefaults,
 } from './style.js';
 import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
@@ -454,7 +456,7 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={{ ...webSpinnerStyle(dim), ...style }}
+        style={withDefaults(webSpinnerStyle(dim), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
@@ -500,8 +502,8 @@ export function Modal(props) @{
     [{ backgroundColor: options.color }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
-  const style = {
-    ...baseStyle,
+  // The app's margin and padding win over the reset, as on every other view.
+  const style = withDefaults({ margin: 0, padding: 0 }, baseStyle, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -513,13 +515,11 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    margin: 0,
-    padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
     ...(WEB
       ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
       : {}),
-  };
+  });
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
@@ -645,8 +645,7 @@ export function defineCustomView(spec) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;

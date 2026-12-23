@@ -102,7 +102,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
             }
             std::ptr::null_mut()
         } else {
-            let node = inst.doc.node_by_id(node_id as u64);
+            let node = super::node_ops::live_node(&inst.doc, node_id);
             if node.is_null() {
                 return 0;
             }

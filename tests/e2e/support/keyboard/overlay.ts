@@ -1,5 +1,6 @@
 import type { Device } from '@e2e-dev/mobile';
 import { expect, type Locator } from 'e2e';
+import { measuredKeyboard } from './frame.ts';
 
 export async function overlayPosition(input: Locator, action: Locator) {
   const field = await input.boundingBox();
@@ -15,10 +16,8 @@ export async function expectRaisedOverlay(
   action: Locator,
   before: Awaited<ReturnType<typeof overlayPosition>>,
 ) {
-  const { keyboard } = await device.unstable_raw.client.capture.snapshot();
-  if (keyboard?.kind !== 'visible' && keyboard?.kind !== 'derived') {
-    throw new Error('Expected a measured software keyboard, got ' + JSON.stringify(keyboard));
-  }
+  const snapshot = await device.unstable_raw.client.capture.snapshot();
+  const keyboard = measuredKeyboard(device, snapshot.keyboard);
   const { field, button } = await overlayPosition(input, action);
   const lift = before.field.y - field.y;
   expect(lift, 'input moves up with the keyboard').toBeGreaterThan(field.height);

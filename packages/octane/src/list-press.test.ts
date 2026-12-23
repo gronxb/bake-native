@@ -25,7 +25,7 @@ async function loadApp() {
           itemHeight={40}
           initialCount={3}
           recycleItems={props.recycleItems}
-          style={{ height: 120 }}
+          style={props.ownHeight ? { height: 120 } : undefined}
           keyExtractor={(name) => name}
           renderItem={({ item }) => <Row item={item} log={props.log} />}
         />
@@ -39,7 +39,7 @@ async function loadApp() {
 }
 
 describe.each([false, true])('recycleItems %s', (recycleItems) => {
-  async function setup() {
+  async function setup(ownHeight = true) {
     const App = await loadApp();
     const bn = createMockHost();
     const session = createSignalSession(bn);
@@ -53,12 +53,17 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
       session.applyBatch({ commands: batch }, root, elementFn);
     };
     const show = async (data: string[]) => {
-      root.render(App, { data, recycleItems, log });
+      root.render(App, { data, recycleItems, ownHeight, log });
       await settle();
     };
     await show(names);
     const list = bn.root().children[0].children[0];
-    const button = () => list.children[0].children[0];
+    // The row that was pressed, where its slot is now, or the first slot of a list with its own height.
+    const find = (node: any): any => {
+      if (node.children[0]?.text === 'row 0') return node;
+      for (const child of node.children) if (find(child)) return find(child);
+    };
+    const button = () => (ownHeight ? list.children[0].children[0] : find(list));
     const send = async (node: any, type: string, value = 0) => {
       session.dispatchFromNative(root, elementFn, null, bn.key(node), type, value, null);
       await settle();
@@ -94,6 +99,28 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
       assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
       await send(button(), 'pressout');
       assert.deepEqual(log, []);
+    } finally {
+      root.unmount();
+    }
+  });
+
+  // With `recycleItems` a slot keeps its place, so it gets another row here too.
+  test('a new row above, in a list that scrolls with its page', async () => {
+    const { root, show, settle, button, send, log, looksPressed } = await setup(false);
+    try {
+      const pressed = button();
+      await show(['first', ...names]);
+      await settle();
+      if (recycleItems) {
+        assert.deepEqual(log.splice(0), ['out row 0', 'out page']);
+        return;
+      }
+      assert.equal(button(), pressed, 'the row keeps its views');
+      assert.equal(looksPressed(), true, 'and its press');
+      assert.deepEqual(log, []);
+      await send(button(), 'pressout');
+      assert.deepEqual(log, ['out row 0', 'out page']);
+      assert.equal(looksPressed(), false);
     } finally {
       root.unmount();
     }

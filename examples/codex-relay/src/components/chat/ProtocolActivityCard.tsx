@@ -218,7 +218,7 @@ export function ProtocolActivityCard({ message }: { message: ChatMessage }) {
             {isInputRequest ? (
               <>
                 {userInputPrompt ? (
-                  <ThemedText type="code" style={styles.inputPrompt}>
+                  <ThemedText className="whitespace-pre-wrap" type="code" style={styles.inputPrompt}>
                     {userInputPrompt}
                   </ThemedText>
                 ) : null}
@@ -287,7 +287,7 @@ function FileChangeAccordion({
   const entries = fileChangeEntries(message);
   if (entries.length === 0) {
     return (
-      <ThemedText
+      <ThemedText className="whitespace-pre-wrap"
         type="code"
         themeColor="textSecondary"
         style={[styles.fileChangePath, styles.fileChangeEmpty]}
@@ -405,6 +405,7 @@ function InlinePatchPreview({ patch }: { patch: string | undefined }) {
             ]}
           >
             <Text
+              className="whitespace-pre-wrap"
               selectable
               style={[
                 styles.inlinePatchText,
@@ -549,7 +550,7 @@ function ActivityDetailSheet({
                     </ThemedText>
                   ) : null}
                 </View>
-                <ThemedText
+                <ThemedText className="whitespace-pre-wrap"
                   selectable
                   type="code"
                   style={[
@@ -1691,6 +1692,8 @@ const styles = StyleSheet.create({
   inlinePatchEmpty: {
     backgroundColor: "rgba(5, 8, 13, 0.52)",
     borderTopColor: "rgba(255, 255, 255, 0.07)",
+    borderWidth: 0,
+    borderStyle: "solid",
     borderTopWidth: StyleSheet.hairlineWidth,
     fontSize: 11,
     lineHeight: 15,
@@ -1794,6 +1797,7 @@ const styles = StyleSheet.create({
   },
   sectionBody: {
     borderRadius: 10,
+    borderStyle: "solid",
     borderWidth: 1,
     fontSize: 13,
     fontFamily: Fonts.mono,

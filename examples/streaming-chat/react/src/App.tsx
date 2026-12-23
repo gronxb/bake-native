@@ -354,7 +354,7 @@ export function App() {
             <Text className="thread-item-meta">{t.model}</Text>
           </Pressable>
         ))}
-        <Pressable className="btn" testID="sync-threads" onPress={() => loadThreads()}>
+        <Pressable className="btn old-font" testID="sync-threads" onPress={() => loadThreads()}>
           Refresh
         </Pressable>
       </View>
@@ -363,7 +363,7 @@ export function App() {
         <View accessibilityRole="banner" className="topbar">
           <View className="topbar-left">
             <Pressable
-              className="btn"
+              className="btn old-font"
               testID="toggle-sidebar"
               accessibilityLabel="Toggle sidebar"
               accessibilityState={{ expanded: sidebarOpen }}
@@ -377,7 +377,7 @@ export function App() {
           </View>
           <View className="status-pill" accessibilityRole="status" testID="stream-status">
             <View className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'} testID="stream-spinner" />
-            <Text>{status}</Text>
+            <Text style={{ fontSize: 14 }}>{status}</Text>
           </View>
         </View>
 
@@ -445,12 +445,12 @@ export function App() {
               }}
             />
             {streaming ? (
-              <Pressable className="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
+              <Pressable className="btn btn-stop old-font" testID="stop-btn" onPress={() => stopStream()}>
                 Stop
               </Pressable>
             ) : (
               <Pressable
-                className={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
+                className={draft.trim() ? 'btn btn-send btn-send-ready old-font' : 'btn btn-send old-font'}
                 testID="send-btn"
                 accessibilityHint="Send prompt to assistant"
                 onPress={() => sendPrompt()}
@@ -460,8 +460,12 @@ export function App() {
             )}
           </View>
           <View className="composer-meta">
-            <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
-            <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
+            <Text testID="char-count" style={{ fontSize: 14 }}>
+              {String(draft.length) + ' chars'}
+            </Text>
+            <Text testID="loaded-images" style={{ fontSize: 14 }}>
+              {'Images loaded: ' + String(loadedUrls.length)}
+            </Text>
           </View>
         </KeyboardStickyView>
       </View>

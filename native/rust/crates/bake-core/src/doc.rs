@@ -13,6 +13,7 @@ mod dump_paints;
 mod font_metrics;
 mod host_apply;
 mod host_content;
+mod child_order;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
@@ -25,6 +26,7 @@ mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
+mod parked_views;
 pub use overlays::HostOverlayEntry;
 mod paint;
 mod display_list;
@@ -163,6 +165,8 @@ pub struct DocCore {
     pub layout_runs: u64,
     pub paint_records: u64,
     paint_scratch: Vec<(*mut Node, i32, usize)>,
+    /// Nodes moved since the last commit, each with the node whose view holds theirs.
+    parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
@@ -235,6 +239,7 @@ impl DocCore {
             layout_runs: 0,
             paint_records: 0,
             paint_scratch: Vec::new(),
+            parked: Vec::new(),
             hooks,
             run_advances: None,
             styled_measure: None,

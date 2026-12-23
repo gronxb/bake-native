@@ -341,9 +341,9 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
           join(appDir, 'intrinsics.tsx'),
           `import { Slider, Svg, WebView } from '@bake-native/octane';
            const screen = <view><pressable ref={v => v?.setOpacity(1)}><text numberOfLines={1}>ok</text></pressable>
-             <svg><svg-text x={1}>label</svg-text></svg><webview uri="about:blank" onLoad={() => {}} />
+             <svg><path d="M0 0" /></svg><webview uri="about:blank" onLoad={() => {}} />
              <Slider /><Svg /><WebView uri="about:blank" /></view>;
-           // @ts-expect-error SVG coordinates belong to svg-text.
+           // @ts-expect-error SVG coordinates do not belong to text.
            const badText = <text x={1} />;
            // @ts-expect-error The public property is uri.
            const badView = <WebView sourceUrl="about:blank" />;`,

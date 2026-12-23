@@ -9,7 +9,7 @@ import { List, Pressable, Text } from './index.js';
 const names = Array.from({ length: 100 }, (_, index) => 'row ' + index);
 
 describe.each([false, true])('recycleItems %s', (recycleItems) => {
-  function setup() {
+  function setup(ownHeight = true) {
     const bn = createMockHost();
     const renderer = nativeHost(bn);
     const log: string[] = [];
@@ -23,7 +23,7 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
             itemHeight: 40,
             initialCount: 3,
             recycleItems,
-            style: { height: 120 },
+            style: ownHeight ? { height: 120 } : undefined,
             keyExtractor: (name: string) => name,
             renderItem: ({ item }: any) =>
               h(
@@ -40,7 +40,12 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
       );
     show(names);
     const list = bn.root().children[0].children[0];
-    const button = () => list.children[0].children[0];
+    // The row that was pressed, where its slot is now, or the first slot of a list with its own height.
+    const find = (node: any): any => {
+      if (node.children[0]?.text === 'row 0') return node;
+      for (const child of node.children) if (find(child)) return find(child);
+    };
+    const button = () => (ownHeight ? list.children[0].children[0] : find(list));
     const send = (node: any, type: string, value = 0) => renderer.dispatch(bn.key(node), type, value);
     const looksPressed = () => button().styles.get(STYLE_KEY.opacity)?.value === 0.5;
     send(button(), 'pressin');
@@ -68,6 +73,24 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
     assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
     send(button(), 'pressout');
     assert.deepEqual(log, []);
+  });
+
+  // With `recycleItems` a slot keeps its place, so it gets another row here too.
+  test('a new row above, in a list that scrolls with its page', async () => {
+    const { show, button, send, log, looksPressed } = setup(false);
+    const pressed = button();
+    show(['first', ...names]);
+    await Promise.resolve();
+    if (recycleItems) {
+      assert.deepEqual(log.splice(0), ['out row 0', 'out page']);
+      return;
+    }
+    assert.equal(button(), pressed, 'the row keeps its views');
+    assert.equal(looksPressed(), true, 'and its press');
+    assert.deepEqual(log, []);
+    send(button(), 'pressout');
+    assert.deepEqual(log, ['out row 0', 'out page']);
+    assert.equal(looksPressed(), false);
   });
 
   test('new data that keeps the row there keeps its press', () => {
