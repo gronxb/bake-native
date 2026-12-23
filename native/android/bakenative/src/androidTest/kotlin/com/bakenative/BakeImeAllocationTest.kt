@@ -128,6 +128,14 @@ class BakeImeAllocationTest {
                 screen.openKeyboard(screen.field)
                 measure("open", isOpen = true)
                 screen.hasWindows("allocation, mode $mode, open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
+                // The page is still told about the keyboard under a sheet that came while it was open.
+                val inSheet = screen.openInDialog(sheet = true)
+                screen.waitForKeyboard(false)
+                screen.waitUntilQuiet()
+                measure("closed, under a sheet", isOpen = false)
+                screen.openKeyboard(inSheet)
+                screen.waitUntilQuiet()
+                measure("open, under a sheet", isOpen = true)
                 assertEquals("", wrong.joinToString("\n"))
             } finally {
                 screen.close()

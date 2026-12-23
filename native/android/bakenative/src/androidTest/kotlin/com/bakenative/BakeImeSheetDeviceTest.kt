@@ -12,6 +12,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -154,16 +155,21 @@ class BakeImeSheetDeviceTest {
 
     @Test
     fun afterASheetFieldThePageFieldReportsAgain() {
-        everyCase(modes) { mode ->
-            val name = "sheet first mode=$mode"
+        everyCase(modes.flatMap { listOf(it to true, it to false) }) { (mode, focused) ->
+            val name = "sheet first mode=$mode, the page's field has the focus=$focused"
             val screen = ImeTestScreen(mode)
             try {
+                if (focused) screen.main { assertTrue(screen.field.requestFocus()) }
+                assertFalse("$name: no keyboard when the sheet comes", screen.keyboardIsShown())
+                val extraOfFocus = screen.extraOfPage.takeIf { focused }
+                screen.hasWindows("$name, before", ImeTestScreen.ACTIVITY, extraOfFocus)
                 screen.openKeyboard(screen.openInDialog(sheet = true))
                 val sheet = screen.told("$name, sheet field")
                 screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
                 if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events)
                 screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
                 val dismissed = screen.told("$name, dismissed")
+                screen.hasWindows("$name, dismissed", ImeTestScreen.ACTIVITY, extraOfFocus)
                 if (api < 30) {
                     assertEquals("$name: $dismissed", dismissed.shown, dismissed.open)
                     assertTrue("$name: $dismissed", dismissed.events.count { it == "didHide" } <= 1)

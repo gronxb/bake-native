@@ -220,6 +220,7 @@ internal class ImeTestScreen(
         val end = SystemClock.uptimeMillis() + 5000
         var now = windows()
         while (now != right && SystemClock.uptimeMillis() < end) {
+            Log.i(TAG, "windows, $state, not yet: $now")
             SystemClock.sleep(100)
             now = windows()
         }
