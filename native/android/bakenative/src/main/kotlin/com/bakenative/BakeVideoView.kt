@@ -52,7 +52,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
 
         override fun onWindowVisibilityChanged(visibility: Int) {
             // The last moment at which the player answers when a screen covers the video.
-            if (visibility != VISIBLE) keepPlace()
+            if (visibility != VISIBLE) if (isPrepared) keepPlace() else placeMs = 0
             super.onWindowVisibilityChanged(visibility)
         }
     }
