@@ -356,6 +356,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: `${SUPPORT_DOCS}#attributes`,
   },
   {
+    id: 'custom-view-points',
+    category: 'markup',
+    severity: 'error',
+    summary: 'Disallow `points` on an app-registered custom view',
+    why: 'Only the built-in Chart takes `points`; the native view would never get the data.',
+    fix: 'Pass the data in `customPayload` and read it there in the native view.',
+    docs: `${SUPPORT_DOCS}#attributes`,
+  },
+  {
     id: 'list-variable-height',
     category: 'markup',
     severity: 'error',

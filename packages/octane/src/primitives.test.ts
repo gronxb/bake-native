@@ -746,7 +746,7 @@ test('native BottomSheet mounts only while presented', async () => {
     assert.equal(modal.props.style.justifyContent, 'flex-end');
     const dialog = commands.find((c) => c.op === 'create' && c.type === 'bake-container' && c.props.role === 'dialog');
     assert.equal(dialog.props.class, 'bake-ui-sheet');
-    const close = commands.find((c) => c.id === modal.id && c.type === 'onClose');
+    const close = commands.find((c) => c.id === modal.id && c.type === 'onRequestClose');
     root.dispatchEvent(close.listener.id, {});
     const pressOutside = commands.find((c) => c.id === modal.id && c.type === 'onPressOutside');
     root.dispatchEvent(pressOutside.listener.id, {});
