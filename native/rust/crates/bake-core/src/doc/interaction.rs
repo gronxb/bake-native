@@ -316,6 +316,22 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// The host moved the focus: a tap, or a command of ours that it has played by now. Sends the host
+    /// nothing. `input.host_focused` is what the host did, `input.focused` what the app wants. While a
+    /// wish waits for its view the two differ, and a report does not undo the wish.
+    pub unsafe fn focus_reported(&mut self, node: *mut Node, focused: bool) {
+        let input = &mut self.input;
+        let waits = input.focused != input.host_focused;
+        input.host_focused = match focused {
+            true => node,
+            false if input.host_focused == node => std::ptr::null_mut(),
+            false => return, // Late: the focus is elsewhere already.
+        };
+        if !waits {
+            input.set_focus(input.host_focused, false);
+        }
+    }
+
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
         build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
     }

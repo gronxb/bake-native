@@ -5,24 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
-import { addModules, appCustomViewUnits, removeModule } from '@bake-native/codegen';
+import { addModules, removeModule } from '@bake-native/codegen';
 import { linkModules } from '../src/build-modules.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 
+// Equal names and type numbers: packages/codegen/test/custom-view-names.test.ts.
 for (const target of ['ios', 'android']) {
-  test(`${target} rejects different custom view names that would overwrite the same factory`, () => {
-    const view = (name: string) => ({
-      name,
-      module: name,
-      files: [{ path: `${name}.${target === 'ios' ? 'swift' : 'kt'}`, text: `class ${name}` }],
-    });
-    const link = (...names: string[]) => appCustomViewUnits(target, names.map(view));
-    assert.throws(() => link('NewView', 'DarkTab'), /DarkTab.*NewView.*43700/);
-    assert.throws(() => link('Badge8755'), /CameraView.*Badge8755.*51575/);
-    assert.doesNotThrow(() => link('NewView', 'NewView', 'CameraView'));
-  });
-
   test(`${target} registers app-owned and installed views only in greenfield hosts and preserves built-ins`, async () => {
     const root = mkdtempSync(join(tmpdir(), 'bake-views-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
