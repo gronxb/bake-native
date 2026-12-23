@@ -31,7 +31,15 @@ export { canvasDependencies, guardCanvasOperations } from './canvas-dependencies
 
 export { mixColors, parseColor, serializeColor, type Color } from './css/color.ts';
 export { checkStylesheets, LOWERED_CSS, type OutsideCss } from './css/check.ts';
-export { mayRegisterStylesheet, runtimeStylesheetIssues } from './css/runtime-stylesheet.ts';
+export {
+  mayRegisterStylesheet,
+  runtimeStylesheetMessage,
+  SESSION_FUNCTION,
+  STYLESHEET_FUNCTIONS,
+  stylesheetLinks,
+  type StylesheetLinks,
+  type ValueOrigin,
+} from './css/runtime-stylesheet.ts';
 export type { BundledSheet } from './css/sheet-origin.ts';
 export { settleBaselineLayer, usesCascadeLayers } from './css/layers.ts';
 export { lowerCss, type CssLintFinding, type LowerCssOptions } from './css/lower.ts';

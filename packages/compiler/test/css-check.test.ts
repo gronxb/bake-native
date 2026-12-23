@@ -5,7 +5,7 @@ import { parseSync } from '@tsrx/oxc/parser';
 import { describe, test } from 'vitest';
 import { checkStylesheets, type OutsideCss, type StylesheetCheck } from '../src/css/check.ts';
 import { lowerCss } from '../src/css/lower.ts';
-import { mayRegisterStylesheet, runtimeStylesheetIssues } from '../src/css/runtime-stylesheet.ts';
+import { mayRegisterStylesheet, stylesheetLinks } from '../src/css/runtime-stylesheet.ts';
 import { composedRule, sheetOrigin, type BundledSheet } from '../src/css/sheet-origin.ts';
 import { markSource } from '../src/css/utils.ts';
 
@@ -125,7 +125,9 @@ describe('checkStylesheets', () => {
       }),
     );
   };
-  const run = (files: Record<string, string>, more: Partial<StylesheetCheck> = {}) => {
+  const run = (files: Record<string, string>, more: Partial<StylesheetCheck> = {}) =>
+    check(files, more).map((d) => `${d.file}:${d.line}`);
+  const check = (files: Record<string, string>, more: Partial<StylesheetCheck> = {}) => {
     const sheets = Object.entries(files).map(([name, css]) => bundle(name, [{ from: name, css }]));
     return checkStylesheets({
       postcss,
@@ -142,7 +144,7 @@ describe('checkStylesheets', () => {
       display: (path) => path.replaceAll('\\', '/').replace(/^.*\/app\//, ''),
       use: () => null,
       ...more,
-    }).findings.map((d) => `${d.file}:${d.line}`);
+    }).findings;
   };
 
   // The same rule with and without a layer: a layer makes the stylesheet go through lowering.
@@ -166,6 +168,18 @@ describe('checkStylesheets', () => {
           'app.css:1',
         ]);
       });
+      test("a later plugin's rule is reported next to a rule of the app that breaks the same rule", () => {
+        const files = { 'a.css': `${layer}.a { width: bad; }` };
+        const shipped = `${layer}.a { width: bad; }\n.z { width: bad; }`;
+        assert.deepEqual(run(files, { marked: shipped }), [`src/a.css:${line}`, `app.css:${layer ? 1 : 2}`]);
+      });
+      test('a rule a minifier merged or rewrote is reported once', () => {
+        const files = { 'a.css': `${layer}.a > .b { width: bad; }\n.c { width: bad; }` };
+        assert.deepEqual(run(files, { marked: `${layer}.a>.b,.c { width: bad; }` }), [
+          `src/a.css:${line}`,
+          `src/a.css:${line + 1}`,
+        ]);
+      });
       test('a variable is known in the stylesheet and outside it', () => {
         const outside = (css: string) => ({ outside: [{ file: 'src/App.tsrx', line: 7, css }] });
         assert.deepEqual(run({ 'a.css': `${layer}.a { width: var(--x); }` }, outside(':root { --x: bad; }')), [
@@ -178,20 +192,104 @@ describe('checkStylesheets', () => {
     });
 });
 
-describe('runtimeStylesheetIssues', () => {
-  const issues = (code: string) =>
-    mayRegisterStylesheet(code) ? runtimeStylesheetIssues(parseSync('a.js', code).program).map((i) => i.subject) : [];
+describe('stylesheetLinks', () => {
+  const uses = (code: string) =>
+    mayRegisterStylesheet(code)
+      ? stylesheetLinks(parseSync('a.js', code).program).uses.map(
+          (u) => `${u.subject} < ${u.from.name} of ${u.from.source}`,
+        )
+      : [];
+  const RENDERER = '@bake-native/octane/renderer';
+  const RUNTIME = '@bake-native/core/host-runtime';
+  const HOST = '@bake-native/core/host';
+  const register = `registerUniversalStyles < registerUniversalStyles of ${RENDERER}`;
+  const send = `sendStyles < sendStyles of ${RUNTIME}`;
+  const add = `addStylesheet < createSignalSession of ${HOST}`;
 
   test.each([
-    [`import { registerUniversalStyles as add } from '@bake-native/octane/renderer';`, ['registerUniversalStyles']],
+    ['a renamed import', `import { registerUniversalStyles as add } from '${RENDERER}';`, [register]],
+    ['a namespace', `import * as r from '${RENDERER}';\nr.registerUniversalStyles('x', []);`, [register]],
+    ['a namespace, by string', `import * as r from '${RENDERER}';\nr['registerUniversalStyles']('x', []);`, [register]],
+    ['a re-export', `export { registerUniversalStyles } from '${RENDERER}';`, [register]],
+    ['import() destructured', `const { sendStyles } = await import('${RUNTIME}');`, [send]],
+    ['import() assigned later', `let m;\nm = await import(\`${RUNTIME}\`);\nm.sendStyles('x', []);`, [send]],
+    ['import().then(({ … }) => …)', `import('${RUNTIME}').then(({ sendStyles: s }) => s('x', []));`, [send]],
+    ['import().then((m) => …)', `import('${RUNTIME}').then((m) => m.sendStyles('x', []));`, [send]],
+    ['require()', `require('${RUNTIME}').sendStyles('x', []);`, [send]],
+    ['a use before its declaration', `function f() { m.sendStyles(); }\nconst m = await import('${RUNTIME}');`, [send]],
     [
-      `import * as r from '@bake-native/octane/renderer';\nr.registerUniversalStyles('x', []);`,
-      ['registerUniversalStyles'],
+      'an import from a file of the app',
+      `import { sendStyles } from './barrel.js';`,
+      ['sendStyles < sendStyles of ./barrel.js'],
     ],
-    [`import { sendStyles } from '@bake-native/core/host-runtime';`, ['sendStyles']],
-    [`export { registerUniversalStyles } from '@bake-native/octane/renderer';`, ['registerUniversalStyles']],
-    [`import { s } from '@bake-native/core/host';\ns['addStylesheet'](css);`, ['addStylesheet']],
-    [`import { View } from '@bake-native/react';\nview.addStyle(css);`, []],
-    [`import { page } from 'pdf';\npage.addStylesheet(css);`, []],
-  ])('%s', (code, expected) => assert.deepEqual(issues(code), expected));
+    [
+      'a session',
+      `import { createSignalSession } from '${HOST}';\nconst s = createSignalSession(bn);\ns['addStylesheet'](css);`,
+      [add],
+    ],
+    [
+      'a session, destructured',
+      `import * as host from '${HOST}';\nconst { addStylesheet } = host.createSignalSession(bn);`,
+      [add],
+    ],
+    [
+      'a session of another file',
+      `import { session } from './session.js';\nsession.addStylesheet(css);`,
+      ['addStylesheet < session of ./session.js'],
+    ],
+    ['the host', `globalThis.__bn.stylesheet(css);`, ['stylesheet < __bn of null']],
+    [
+      'the host, kept in a variable',
+      `const bn = globalThis.__bn;\nbn?.stylesheet(css);`,
+      ['stylesheet < __bn of null'],
+    ],
+  ])('%s is followed', (_, code, expected) => assert.deepEqual(uses(code), expected));
+
+  test.each([
+    ['a name of the app', `import { View } from '@bake-native/react';\nfunction sendStyles() {}\nsendStyles();`],
+    [
+      'an object of the app next to a BakeNative import',
+      `import { View } from '@bake-native/react';\nconst editor = new Editor();\neditor.addStylesheet(css);`,
+    ],
+    [
+      'a parameter that hides the session',
+      `import { createSignalSession } from '${HOST}';\nconst s = createSignalSession(bn);\nconst f = (s) => s.addStylesheet(css);`,
+    ],
+    [
+      'a block that hides the session',
+      `import { createSignalSession } from '${HOST}';\nconst s = createSignalSession(bn);\n{ const s = map(); s.addStylesheet(css); }`,
+    ],
+    ['a type import', `import type { sendStyles } from './types.ts';`],
+    ['a local __bn', `function f(__bn) { __bn.stylesheet(css); }`],
+    ['a value that refers to itself', `import '${HOST}';\nconst a = b.addStylesheet, b = a;`],
+  ])('%s is not', (_, code) => {
+    const { program } = parseSync('a.ts', code);
+    assert.deepEqual(stylesheetLinks(program).uses, []);
+  });
+
+  test('what a file passes on: re-exports, imported names, sessions it made and export *', () => {
+    const { exports, stars } = stylesheetLinks(
+      parseSync(
+        'a.js',
+        `export * from './all.js';
+export { a as b } from './named.js';
+export * as ns from './ns.js';
+import { c } from './c.js';
+export { c as d };
+import { createSignalSession } from '${HOST}';
+export const session = createSignalSession(bn);
+export default session;
+export const own = 1;`,
+      ).program,
+    );
+    assert.deepEqual(stars, ['./all.js']);
+    assert.deepEqual(Object.fromEntries(exports), {
+      b: { source: './named.js', name: 'a' },
+      ns: { source: './ns.js', name: '*' },
+      d: { source: './c.js', name: 'c' },
+      session: { source: HOST, name: 'createSignalSession' },
+      default: { source: HOST, name: 'createSignalSession' },
+      own: null,
+    });
+  });
 });

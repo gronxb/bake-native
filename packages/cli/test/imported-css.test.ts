@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
 import { buildNativeSources } from '../src/build-sources.ts';
@@ -326,15 +326,72 @@ for (const [renderer, entry, code] of [
     });
   }, 60_000);
 
-test('octane: registerUniversalStyles in an app is refused', async () => {
+// Neither may the app hand it to the engine itself, whichever way it gets hold of BakeNative's function.
+test('a stylesheet the app adds while it runs is refused, also through other files', async () => {
   const root = project(
     'octane',
-    { 'src/inline.css': dashed('inline') },
-    `import css from './inline.css?inline';
-import { registerUniversalStyles } from '@bake-native/octane/renderer';
-registerUniversalStyles('x', [{ id: 'x', css }]);`,
+    {
+      'src/inline.css': dashed('inline'),
+      'src/barrel.js': `export * from '@bake-native/core/host-runtime';\n`,
+      'src/outer.js': `export * from './barrel.js';\n`,
+      'src/session.js': `import { createSignalSession } from '@bake-native/core/host';\nexport const session = createSignalSession(globalThis.__bn);\n`,
+      'src/editor.js': `export const editor = { addStylesheet() {} };\nexport function sendStyles() {}\n`,
+      'src/import.js': `import { registerUniversalStyles } from '@bake-native/octane/renderer';\nregisterUniversalStyles('x', []);\n`,
+      'src/dynamic.js': `export async function add() {\n  const { sendStyles } = await import('@bake-native/core/host-runtime');\n  sendStyles('x', []);\n}\n`,
+      'src/named.js': `\n\nimport { sendStyles } from './outer.js';\nsendStyles('x', []);\n`,
+      'src/namespace.js': `import * as all from './barrel.js';\n\n\nall['sendStyles']('x', []);\n`,
+      'src/stored.js': `import { session } from './session.js';\nsession.addStylesheet('');\n`,
+      'src/host.js': `globalThis.__bn.stylesheet('');\n`,
+      'src/foreign.js': `import { View } from '@bake-native/octane';
+import { editor, sendStyles } from './editor.js';
+editor.addStylesheet(View);
+sendStyles();\n`,
+    },
+    ['import', 'dynamic', 'named', 'namespace', 'stored', 'host', 'foreign']
+      .map((n) => `import './${n}.js';`)
+      .join('\n'),
   );
-  assert.deepEqual(await findings(root, 'octane', 'ios'), ['css-runtime-stylesheet src/all.js:2']);
+  assert.deepEqual(await findings(root, 'octane', 'ios'), [
+    'css-runtime-stylesheet src/dynamic.js:2',
+    'css-runtime-stylesheet src/host.js:1',
+    'css-runtime-stylesheet src/import.js:1',
+    'css-runtime-stylesheet src/named.js:3',
+    'css-runtime-stylesheet src/namespace.js:4',
+    'css-runtime-stylesheet src/stored.js:2',
+  ]);
+}, 60_000);
+
+// The check turns the bundler's CSS source maps on. The rest of the app's `css` options stay.
+test("the app's own css options still apply", async () => {
+  const root = project(
+    'react',
+    { 'src/a.module.css': '.card { color: red; }\n', 'src/b.css': `@import './c.css';\n`, 'src/c.css': dashed('c') },
+    `import a from './a.module.css';\nimport './b.css';\nglobalThis.a = a;`,
+  );
+  const seen: string[] = [];
+  const vite = {
+    css: {
+      devSourcemap: false,
+      modules: { generateScopedName: 'mine-[local]' },
+      postcss: {
+        plugins: [
+          { postcssPlugin: 'sees', Once: (sheet: any) => void seen.push(basename(sheet.source.input.file ?? '')) },
+        ],
+      },
+    },
+    plugins: [
+      {
+        name: 'look',
+        transform: {
+          filter: { id: /module\.css$/ },
+          handler: (code: string) => void seen.push(/mine-card/.exec(code)?.[0] ?? ''),
+        },
+      },
+    ],
+  };
+  assert.deepEqual(await findings(root, 'react', 'ios', vite), [`${DASHED} src/c.css:3`]);
+  assert.ok(seen.includes('b.css'), "the app's PostCSS plugin ran");
+  assert.ok(seen.includes('mine-card'), "the app's class names are used");
 }, 60_000);
 
 test('the CSS reload of bake dev reports what the build reports, until the file is fixed', async () => {

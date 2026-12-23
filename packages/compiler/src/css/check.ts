@@ -47,25 +47,48 @@ export function checkStylesheets(check: StylesheetCheck) {
   // A variable set outside changes what the stylesheet's own rules mean.
   const variables = outside.filter((s) => /--[\w-]+\s*:/.test(s.css));
   const lowering = lower(marked, variables);
-  const checked = written ?? sheets;
-  const parts = checked.map((sheet) => markSource(sheet.name, sheet.css));
-  const whole = parts.every((part) => marked.includes(part));
-  const bundled = whole ? lowering : lower(parts.join('\n'), variables);
-
-  let findings: any[];
-  if (bundled.lowered) {
-    const together = outside.length ? lint([{ file: LOWERED_CSS, line: 1, css: bundled.css }, ...outside]) : [];
-    findings = [...bundled.findings, ...together.filter((d) => d.file !== LOWERED_CSS)];
-  } else {
-    findings = lint([...checked.map(({ name, css }) => ({ file: name, line: 1, css })), ...outside]);
-  }
+  const inspect = (list: BundledSheet[], extra: OutsideCss[]): { whole: boolean; findings: any[] } => {
+    const parts = list.map((sheet) => markSource(sheet.name, sheet.css));
+    const whole = parts.every((part) => marked.includes(part));
+    const bundled = whole ? lowering : lower(parts.join('\n'), variables);
+    if (!bundled.lowered)
+      return { whole, findings: lint([...list.map(({ name, css }) => ({ file: name, line: 1, css })), ...extra]) };
+    const together = extra.length ? lint([{ file: LOWERED_CSS, line: 1, css: bundled.css }, ...extra]) : [];
+    return { whole, findings: [...bundled.findings, ...together.filter((d) => d.file !== LOWERED_CSS)] };
+  };
+  const { whole, findings } = inspect(written ?? sheets, outside);
   if (!whole) {
-    // What a later plugin wrote. A finding the bundled sheets have too is already reported there.
-    const known = new Set(findings.map((d) => d.id));
-    const shipped = lowering.lowered ? lowering.findings : lint([{ file: LOWERED_CSS, line: 1, css: lowering.css }]);
-    findings.push(...shipped.filter((d) => !known.has(d.id)));
+    // What only the shipped stylesheet has: a later plugin wrote it.
+    const bundled = written ? inspect(sheets, []).findings : findings;
+    const shipped = lowering.lowered
+      ? lowering.findings
+      : lint([{ file: LOWERED_CSS, line: 1, css: lowering.css }, ...variables]).filter((d) => d.file === LOWERED_CSS);
+    const texts = new Map([...sheets, { name: LOWERED_CSS, css: lowering.css }].map(({ name, css }) => [name, css]));
+    const place = placeOf(check.postcss, texts);
+    const known = new Set(bundled.flatMap(place));
+    const reported = new Set(findings.map(({ id }) => id));
+    findings.push(
+      ...(written ? bundled.filter(({ id }) => !reported.has(id)) : []),
+      ...shipped.filter((d) => place(d).some((at) => !known.has(at))),
+    );
   }
   return { lowering, findings: findings.map(locate) };
+}
+
+/**
+ * What a finding is about: its rule, property and each selector it applies to. A minifier merges
+ * rules and rewrites values, so lines and values do not tell two findings apart.
+ */
+function placeOf(postcss: any, texts: Map<string, string>) {
+  return (d: any): string[] => {
+    const css = texts.get(d.file);
+    const node = d.selector === undefined && css !== undefined ? nodeAt(postcss, css, d.line, d.column) : null;
+    const selector: string = d.selector ?? (node?.type === 'decl' ? node.parent : node)?.selector ?? '';
+    const property = /^`([^`:]+)/.exec(d.message)?.[1] ?? '';
+    return postcss.list
+      .comma(selector || '-')
+      .map((one: string) => `${d.id} ${property} ${one.replace(/\s+/g, ' ').replace(/ ?([>+~]) ?/g, '$1')}`);
+  };
 }
 
 /** A finding in a bundled sheet, at the place its CSS is written. */
