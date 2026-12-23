@@ -1,8 +1,9 @@
 //! What the app wants and what the host reports about the focus (#638).
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::doc::Doc;
-use bake_core::node::Node;
+use bake_core::node::{Node, DIRTY_STYLE};
 use bake_core::tags::Tag;
+use bake_css::ElementState;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
@@ -106,5 +107,20 @@ fn a_tap_is_known_without_a_command_and_the_next_wish_leaves_the_right_field() {
         assert_eq!(commands(&mut doc, a), []);
         doc.focus_node(a, false);
         assert_eq!(commands(&mut doc, a), [('b', false), ('a', true)]);
+    }
+}
+
+#[test]
+fn a_repeated_report_makes_no_style_dirty_and_the_focus_ring_stays() {
+    unsafe {
+        let (mut doc, a, _) = fields();
+        doc.focus_reported(a, true);
+        assert_ne!((*a).dirty & DIRTY_STYLE, 0, "the first report does change the style");
+        doc.commit(320., 480.);
+        assert_eq!((*a).dirty & DIRTY_STYLE, 0);
+        doc.focus_reported(a, true);
+        assert_eq!((*a).dirty & DIRTY_STYLE, 0);
+        assert!(doc.input.focus_visible);
+        assert!((*a).element_state.contains(ElementState::FOCUS.union(ElementState::FOCUS_VISIBLE)));
     }
 }
