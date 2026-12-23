@@ -10,13 +10,14 @@ function Row({ row, count, insert }) @{
   }, []);
   <View class="row">
     <Text class="name" testID={'row-' + row}>{'Row ' + row}</Text>
-    <TextInput class="field" accessibilityLabel={'Note ' + row} onChangeText={(text) => { if (text.endsWith('z')) insert(); }} />
+    <TextInput class="field" accessibilityLabel={'Note ' + row} onChangeText={(text) => { if (/(z|글)$/i.test(text)) insert(); }} />
   </View>
 }
 
 // The Octane version of ../../react/src/App.tsx.
 export function App() @{
   const [rows, setRows] = useState(first);
+  const [own, setOwn] = useState(false);
   const [seen, setSeen] = useState('');
   const mounts = useRef([0, 0]);
   const count = (by) => {
@@ -30,9 +31,15 @@ export function App() @{
 
   <View class="page">
     <Pressable class="btn" accessibilityLabel="Start again" onPress={() => setRows(first)}><Text>Start again</Text></Pressable>
-    <Text testID="state">{'Order ' + rows.join('')}</Text>
+    <Pressable class="btn" accessibilityLabel="Own height" onPress={() => setOwn(true)}><Text>Own height</Text></Pressable>
+    <Text testID="state">{(own ? 'Own order ' : 'Order ') + rows.join('')}</Text>
     <Text testID="seen">{seen}</Text>
-    <List data={rows} keyExtractor={(row) => row} itemHeight={44}
-      renderItem={({ item }) => <Row row={item} count={count} insert={insert} />} />
+    @if (own) {
+      <List style={{ height: 220 }} data={rows} keyExtractor={(row) => row} itemHeight={44}
+        renderItem={({ item }) => <Row row={item} count={count} insert={insert} />} />
+    } @else {
+      <List data={rows} keyExtractor={(row) => row} itemHeight={44}
+        renderItem={({ item }) => <Row row={item} count={count} insert={insert} />} />
+    }
   </View>
 }
