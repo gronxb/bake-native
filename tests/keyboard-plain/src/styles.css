@@ -1,0 +1,10 @@
+.screen { background: #f8fafc; color: #0f172a; display: flex; flex-direction: column; height: 100vh; }
+/* As high as the top of examples/keyboard, so that Company is in the lower half here too. */
+.top { display: flex; flex-direction: column; gap: 6px; height: 250px; padding: 14px 16px 10px; background: #ffffff; border-bottom: 1px solid #e2e8f0; }
+.title { font-size: 20px; font-weight: 700; }
+.control { align-self: flex-start; padding: 6px 12px; border-radius: 8px; border: 1px solid #cbd5e1; }
+.form { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+.label { font-size: 13px; font-weight: 600; color: #475569; }
+.input { height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #cbd5e1; background: #ffffff; color: #0f172a; font-size: 16px; }
+.notes { height: 96px; padding: 10px 12px; }

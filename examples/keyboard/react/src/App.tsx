@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View, type ScrollViewHandle } from '@bake-native/react';
+import { Pressable, Text, View } from '@bake-native/react';
 import { useRef, useState } from 'react';
 import {
   KeyboardAwareScrollView,
@@ -35,9 +35,7 @@ function log(event: string) {
   console.log(`KB ${event} ${state} height=${Math.round(height)} visible=${visible}`);
 }
 
-/** `plain` is for tools/android-ime-probe/typing.sh: a ScrollView that does not follow the keyboard, and a button that scrolls it to its end. */
-export default function App({ plain = false }: { plain?: boolean }) {
-  const form = useRef<ScrollViewHandle>(null);
+export default function App() {
   const kb = useKeyboardState();
   const { target } = useFocusedInput();
   const [phases, setPhases] = useState({ starts: 0, animated: false, ends: 0, hides: 0 });
@@ -68,36 +66,6 @@ export default function App({ plain = false }: { plain?: boolean }) {
   };
   const focused = target ? ([...refs.current].find(([, el]) => el === target)?.[0] ?? 'other') : 'none';
 
-  const fields = (
-    <>
-      {FIELDS.map((f) => (
-        <View className="field" key={f.id}>
-          <Text className="label">{f.label}</Text>
-          <TextInput
-            className="input"
-            ref={bind(f.id)}
-            testID={`field-${f.id}`}
-            accessibilityLabel={f.label}
-            keyboardType={'keyboardType' in f ? f.keyboardType : undefined}
-            returnKeyType={f.hint}
-            placeholder={f.label}
-          />
-        </View>
-      ))}
-      <View className="field">
-        <Text className="label">Notes</Text>
-        <TextInput
-          multiline={true}
-          className="input notes"
-          ref={bind('notes')}
-          testID="field-notes"
-          accessibilityLabel="Notes"
-          placeholder="Notes"
-        />
-      </View>
-      <Text className="hint">The focused field stays above the keyboard and its toolbar.</Text>
-    </>
-  );
   return (
     <View className="screen">
       <View className="top" testID="keyboard-header">
@@ -139,17 +107,6 @@ export default function App({ plain = false }: { plain?: boolean }) {
           >
             <Text>Dismiss</Text>
           </Pressable>
-          {plain && (
-            <Pressable
-              className="control"
-              testID="scroll-end"
-              onPressIn={(e) => (e as Event).preventDefault()}
-              onPress={() => form.current?.scrollToEnd({ animated: false })}
-              accessibilityLabel="End"
-            >
-              <Text>End</Text>
-            </Pressable>
-          )}
         </View>
         {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}
         <TextInput
@@ -164,15 +121,34 @@ export default function App({ plain = false }: { plain?: boolean }) {
         />
         <Text className="readout" testID="kb-sent">{`Sent: ${sent}`}</Text>
       </View>
-      {plain ? (
-        <ScrollView ref={form} testID="form-scroll">
-          <View className="form">{fields}</View>
-        </ScrollView>
-      ) : (
-        <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClassName="form">
-          {fields}
-        </KeyboardAwareScrollView>
-      )}
+      <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClassName="form">
+        {FIELDS.map((f) => (
+          <View className="field" key={f.id}>
+            <Text className="label">{f.label}</Text>
+            <TextInput
+              className="input"
+              ref={bind(f.id)}
+              testID={`field-${f.id}`}
+              accessibilityLabel={f.label}
+              keyboardType={'keyboardType' in f ? f.keyboardType : undefined}
+              returnKeyType={f.hint}
+              placeholder={f.label}
+            />
+          </View>
+        ))}
+        <View className="field">
+          <Text className="label">Notes</Text>
+          <TextInput
+            multiline={true}
+            className="input notes"
+            ref={bind('notes')}
+            testID="field-notes"
+            accessibilityLabel="Notes"
+            placeholder="Notes"
+          />
+        </View>
+        <Text className="hint">The focused field stays above the keyboard and its toolbar.</Text>
+      </KeyboardAwareScrollView>
       <KeyboardToolbar
         content={
           <Text className="toolbar-label" testID="toolbar-label">
