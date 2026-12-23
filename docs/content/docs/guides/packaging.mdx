@@ -125,9 +125,9 @@ Use `isolated` only for relocated Java or Kotlin packages, renamed shared object
 Swift modules and Objective-C classes must be shared.
 
 Replace the AAR names and host version with your actual inputs.
-The first check examines one feature. The second checks whether the features fit in one host: the versions of shared libraries and, with `--min-sdk`, the Android version.
+The first check examines one feature. The second checks whether the features fit in one host.
 
-`--min-sdk` comes with the next release: leave it out with version 0.12.0.
+`--min-sdk` and the printed Android versions come with the next release. With version 0.12.0, leave the option out.
 
 ```npm
 npx bake package check checkout.aar
