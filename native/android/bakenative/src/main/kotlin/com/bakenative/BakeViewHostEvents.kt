@@ -26,7 +26,7 @@ internal fun mapViewPointToAncestorPxInto(
     outPts[1] = localY
     var cur: View = v
     while (cur !== ancestor) {
-        val anim = BakeStickyHelper.activeAnimationMatrix(cur) ?: cur.animationMatrix
+        val anim = BakeStickyHelper.animationMatrix(cur)
         if (anim != null && !anim.isIdentity) {
             anim.mapPoints(outPts)
         }

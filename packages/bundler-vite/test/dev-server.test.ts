@@ -22,6 +22,7 @@ describe('createWebDevServerConfig', () => {
     const cfg = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: true,
       define: { __BAKE_TARGET__: '"web"' },
@@ -37,6 +38,7 @@ describe('createWebDevServerConfig', () => {
       },
     });
     assert.equal(cfg.server?.middlewareMode, true);
+    assert.equal(cfg.publicDir, '/app/public');
     assert.equal(cfg.server?.watch, null);
     const hmr = cfg.server?.hmr as any;
     assert.equal(hmr.server, httpServer);
@@ -72,6 +74,7 @@ describe('createWebDevServerConfig', () => {
     const octaneCfg = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: false,
       define: {},
@@ -88,6 +91,7 @@ describe('createWebDevServerConfig', () => {
     const reactNoRefresh = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: true,
       define: {},

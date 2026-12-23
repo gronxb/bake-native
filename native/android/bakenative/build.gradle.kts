@@ -35,7 +35,7 @@ androidComponents {
 
 dependencies {
     api("androidx.fragment:fragment:1.8.9")
-    api("androidx.transition:transition:1.6.0")
+    api("androidx.transition:transition:1.7.2")
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.zxing.core)

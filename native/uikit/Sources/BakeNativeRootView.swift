@@ -571,6 +571,7 @@ public final class BakeNativeRootView: UIView {
       }
       bake_native_style_free(host.styleContext)
       host.styleContext = nil
+      host.fonts.close()
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()
       host.handlerBindings.removeAll()
