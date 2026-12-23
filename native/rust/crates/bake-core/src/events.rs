@@ -41,6 +41,8 @@ pub fn can_replay_pre_hermes(views_created: i32) -> bool {
 pub struct InputState {
     pub hovered: *mut Node,
     pub active: *mut Node,
+    /// What the primary button went down on, until the click. A node that leaves the tree is forgotten.
+    pub pressed: *mut Node,
     pub focused: *mut Node,
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
@@ -58,6 +60,9 @@ impl InputState {
         if self.active == node {
             // The parent chain is still intact during detach. Clear it before losing the hit.
             self.set_active(std::ptr::null_mut());
+        }
+        if self.pressed == node {
+            self.pressed = std::ptr::null_mut();
         }
         if self.host_focused == node {
             self.host_focused = std::ptr::null_mut();
@@ -107,6 +112,36 @@ impl InputState {
             mark_dirty(target, DIRTY_STYLE);
         }
         (prev, target)
+    }
+
+    /// The page moves `node` to another place. As in Chromium, a press inside it then makes no click.
+    pub(crate) unsafe fn forget_press_in(&mut self, node: *mut Node) {
+        let mut pressed = self.pressed;
+        while !pressed.is_null() {
+            if pressed == node {
+                self.pressed = std::ptr::null_mut();
+                return;
+            }
+            pressed = (*pressed).parent;
+        }
+    }
+
+    /// What the click of a release on `released` goes to: the nearest common ancestor of it and the pressed node
+    /// (UI Events, `click`). The page can move between the two, so the released node may never have been pressed.
+    /// Null means no click, also when the pressed node has left the tree meanwhile, as in Chromium.
+    pub unsafe fn take_click_target(&mut self, released: *mut Node) -> *mut Node {
+        let mut target = std::mem::replace(&mut self.pressed, std::ptr::null_mut());
+        while !target.is_null() {
+            let mut node = released;
+            while !node.is_null() {
+                if node == target {
+                    return target;
+                }
+                node = (*node).parent;
+            }
+            target = (*target).parent;
+        }
+        target
     }
 
     pub unsafe fn set_hover(&mut self, target: *mut Node) {

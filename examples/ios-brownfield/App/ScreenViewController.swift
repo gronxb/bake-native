@@ -275,6 +275,8 @@ final class ScreenViewController: UIViewController {
     #if DEBUG
     if E2E.open != nil {
       installParity5Hooks()
+    } else if E2E.report {
+      reportAfterHydration()
     }
     #endif
     if holdHydrationOverride == true || E2E.hydration == "manual" {
@@ -331,6 +333,7 @@ final class ScreenViewController: UIViewController {
       "innerScrollSeq": innerScrollSeq,
       // The bundle file the baked first screen came from (tests/e2e/locales/locales.e2e.ts).
       "bundleFrame": m.bakedFrameFile,
+      "bundle": bundleDir.lastPathComponent,
     ]
     // How far adopting the baked first screen moved a view (tests/e2e/locales, react-shadcn).
     if m.firstCommitShift >= 0 { payload["firstCommitShift"] = m.firstCommitShift }
@@ -342,6 +345,18 @@ final class ScreenViewController: UIViewController {
       let tmp = e2eDocsDir().appending(path: "bake-e2e.json.tmp")
       try? data.write(to: tmp, options: .atomic)
       _ = try? FileManager.default.replaceItemAt(url, withItemAt: tmp)
+    }
+  }
+
+  /// The report of a screen opened from the catalog (tests/e2e/first-frame/stale-snapshot.e2e.ts). It waits
+  /// half a second, so the write is not in the frames that test records.
+  private func reportAfterHydration() {
+    let prevOnHydrated = rootView.onHydrated
+    rootView.onHydrated = { [weak self] m in
+      prevOnHydrated?(m)
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        self?.writeE2EState(phase: m.bakedLoaded ? "adopted" : "mounted")
+      }
     }
   }
 
