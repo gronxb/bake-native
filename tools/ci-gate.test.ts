@@ -151,6 +151,7 @@ test('a draft skips the macOS jobs and cannot pass; every other run needs them',
     [pr('ready_for_review', false), MACOS, true],
     [{ name: 'push' }, MACOS, true],
     [{ name: 'workflow_dispatch' }, MACOS, true],
+    [{ name: 'schedule' }, MACOS, true],
   ] as const) {
     const run = runWorkflow(event)!;
     assert.deepEqual([run.macos, run.passed], [macos, passed], JSON.stringify(event));
@@ -163,6 +164,9 @@ test('a draft skips the macOS jobs and cannot pass; every other run needs them',
   const none = { hermes: 'false', signal_engine_and_rust: 'false', apple_host: 'false' };
   assert.deepEqual(runWorkflow(pr('synchronize', false), none)!.passed, true);
   assert.deepEqual(runWorkflow(pr('synchronize', true), none)!.passed, false);
+  // Main after a merge train that passed the macOS jobs on the same files.
+  const main = runWorkflow({ name: 'push' }, none)!;
+  assert.deepEqual([main.macos, main.passed], [[], true]);
 });
 
 test('fails on a job it does not know', () => {

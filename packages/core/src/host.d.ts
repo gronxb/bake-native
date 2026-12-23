@@ -154,6 +154,13 @@ export declare function customViewBindings(spec: {
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function svgTextIssue(
+  tag: string,
+  isText?: boolean,
+): { id: string; subject: string; message: string } | undefined;
+export declare function svgHasText(xml: string): boolean;
+export declare function svgDataSource(uri: string): string | undefined;
+export declare function svgImageTextMessage(name: string): string;
 export declare function valueChecked(tag: string, name: string): boolean;
 export declare function validateInlineCssVarValue(
   name: string,
