@@ -162,6 +162,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
             + ".next { position: absolute; top: 0; left: 0; width: 390px; height: 700px; "
             + "background-color: \(pushedIsDark ? "#000000" : "#ffffff") }"
           let screen = try makeScreen(css, systemDark: startsDark, header: "")
+          screen.root.installScreenStack(in: screen.vc)
           let page = try screen.addPage(className: "next")
           await screen.settle()
           let header = BakeHeaderView(frame: .zero)

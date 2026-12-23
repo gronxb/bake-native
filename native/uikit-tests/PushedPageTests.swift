@@ -15,6 +15,8 @@ final class PushedPageTests: PageAppearanceTestCase {
   private func push(
     _ className: String, title: String = "Next", on screen: Screen, animated: Bool = false
   ) async throws -> BakePageController {
+    // The stack is what refreshes an open page after a commit, as in an app.
+    if screen.root.screenStack == nil { screen.root.installScreenStack(in: screen.vc) }
     let page = try screen.addPage(className: "page " + className)
     let header = BakeHeaderView(frame: .zero)
     header.applyPayload("{\"title\":\"\(title)\"}")
