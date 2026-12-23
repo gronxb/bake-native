@@ -52,27 +52,18 @@ fn effect_frames_keep_the_same_style_and_allocation_count() {
         for words in d.host.paint.values_mut() {
             words.reserve(64);
         }
-        let mut baseline = None;
+
         for frame in 1..40 {
             d.host.calls.clear();
             ALLOCATIONS.set(Some(0));
             d.tick_motion_and_flush(f64::from(frame) * 20.);
             let count = ALLOCATIONS.replace(None).unwrap();
-            assert_eq!(count, *baseline.get_or_insert(count), "frame {frame}");
+            assert_eq!(count, 0, "frame {frame} allocated while 200 effects were running");
             for (&v, &original) in rows.iter().zip(&initial) {
                 assert_eq!(address(v), original, "style was replaced on frame {frame}");
                 assert!(std::sync::Arc::strong_count((*v).css_computed.as_ref().unwrap()) == 1);
             }
         }
-        assert_eq!(
-            baseline,
-            Some(2),
-            "one active-node vector and one touched-node vector"
-        );
-        eprintln!(
-            "100 shadow and filter rows: {} allocations per frame",
-            baseline.unwrap()
-        );
         d.tick_motion_and_flush(800.);
         d.host.calls.clear();
         ALLOCATIONS.set(Some(0));
