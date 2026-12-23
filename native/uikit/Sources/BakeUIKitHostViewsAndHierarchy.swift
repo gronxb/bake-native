@@ -376,6 +376,7 @@ extension BakeUIKitHost {
   }
 
   func removeChild(parent: UIView, child: UIView) {
+    BakeTextInput.endFocusEvent(in: child)
     let key = ObjectIdentifier(child)
     if let sui = portalHosts.removeValue(forKey: key)?.host {
       sui.removePortalChild(child)
