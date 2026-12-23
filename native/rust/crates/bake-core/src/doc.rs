@@ -193,6 +193,8 @@ pub struct DocCore {
     pub external_header: bool,
     pub external_tabbar: bool,
     pub live_nodes: u32,
+    /// Removed nodes that still have a handle in JavaScript. A part of `live_nodes`.
+    pub waiting_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
@@ -262,6 +264,7 @@ impl DocCore {
             external_header: false,
             external_tabbar: false,
             live_nodes: 0,
+            waiting_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),

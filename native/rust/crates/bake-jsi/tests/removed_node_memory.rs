@@ -3,7 +3,6 @@
 //! or when it knows how much native memory its objects hold.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::doc::Doc;
-use bake_core::node::Node;
 use bake_host::MockHostConfig;
 use bake_jsi::{BakeRuntime, JsiEnvC};
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -107,72 +106,49 @@ fn closed_screens_do_not_pile_up() {
     );
 }
 
-/// Hydration makes further handles of living nodes.
+/// An open screen is no reason to collect, whatever the number of its handles.
 #[test]
-fn a_second_handle_does_not_count_the_node_again() {
-    let mut app = App::start();
-    app.run("open(10)");
-    let before = app.external_bytes();
-    app.run("var again = []; for (var i = 0; i < 20; i++) again.push(__bn.bakedNode(i % 10));");
-    app.run(
-        "if (again.some(function (h) { return !h; })) throw new Error('SETUP: no second handle');",
-    );
-    assert_eq!(app.external_bytes(), before);
-    // Without the second handles, the first ones still count.
-    app.run("again = null;");
-    app.rt.collect_garbage();
-    app.nodes_after_idle(1);
-    assert!(app.external_bytes() >= size_of::<Node>());
-}
-
-/// JavaScript drops all handles but the one of the screen here. The other nodes stay in the tree but no
-/// longer count, so Hermes knows less than there is, never more.
-#[test]
-fn an_attached_node_without_a_handle_only_lowers_the_number() {
-    let mut app = App::start();
-    app.rt.collect_garbage();
-    let before = app.external_bytes();
-    let one = bake_core::layout::NODE_NATIVE_BYTES;
-    app.run("open(100)");
-    assert_eq!(
-        app.external_bytes() - before,
-        100 * one,
-        "every created node counts"
-    );
-    app.run("handles = null");
-    app.rt.collect_garbage();
-    assert_eq!(app.nodes_after_idle(1), 101, "the tree keeps its nodes");
-    assert_eq!(
-        app.external_bytes() - before,
-        one,
-        "only the screen has a handle"
-    );
-    // The removed screen gives back the rest.
-    app.run("close()");
-    app.rt.collect_garbage();
-    assert_eq!(app.nodes_after_idle(1), 1);
-    assert_eq!(app.external_bytes(), before);
-}
-
-#[test]
-fn hermes_knows_the_native_size_of_the_nodes() {
+fn an_open_screen_reports_nothing() {
     let mut app = App::start();
     app.rt.collect_garbage();
     let before = app.external_bytes();
     app.run(&format!("open({SCREEN})"));
-    let reported = app.external_bytes().saturating_sub(before);
-    let nodes = SCREEN as usize * size_of::<Node>();
-    // The node alone is the lower bound. Its entry in the layout engine comes on top.
-    assert!(
-        reported >= nodes,
-        "{reported} bytes reported for at least {nodes}"
-    );
-    app.run("close()");
+    app.run("var again = []; for (var i = 0; i < 20; i++) again.push(__bn.bakedNode(i % 10));");
+    assert_eq!(app.external_bytes(), before);
+    app.run("again = handles = null");
     app.rt.collect_garbage();
-    app.nodes_after_idle(1);
-    let left = app.external_bytes().saturating_sub(before);
-    assert!(
-        left < size_of::<Node>(),
-        "{left} bytes still reported after the screen is gone"
-    );
+    assert_eq!(app.nodes_after_idle(1), SCREEN + 1);
+    assert_eq!(app.external_bytes(), before);
+}
+
+/// The number goes up once with the screen and down again when its nodes are free.
+#[test]
+fn hermes_knows_the_native_size_of_the_waiting_nodes() {
+    let mut app = App::start();
+    app.rt.collect_garbage();
+    let before = app.external_bytes();
+    let one = bake_core::layout::NODE_NATIVE_BYTES;
+    app.run("open(100); var kept = handles[5];");
+    app.run("close()");
+    assert_eq!(app.external_bytes() - before, 100 * one);
+    // A commit frees the nodes that Hermes gave back, and reports the rest.
+    app.rt.collect_garbage();
+    assert_eq!(app.nodes_after_idle(2), 2, "the root and the kept node");
+    app.run("__bn.commit()");
+    assert_eq!(app.external_bytes() - before, one, "the kept node waits");
+    app.run("kept = null");
+    app.rt.collect_garbage();
+    assert_eq!(app.nodes_after_idle(1), 1);
+    app.run("__bn.commit()");
+    assert_eq!(app.external_bytes(), before);
+}
+
+/// A move to another parent is no removal.
+#[test]
+fn a_node_that_moves_does_not_wait() {
+    let app = App::start();
+    let before = app.external_bytes();
+    app.run("open(10)");
+    app.run("__bn.insert(__bn.root(), handles[3], null); __bn.commit();");
+    assert_eq!(app.external_bytes(), before);
 }

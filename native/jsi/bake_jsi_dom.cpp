@@ -1,5 +1,6 @@
 #include "bake_jsi_internal.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -347,11 +348,19 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       });
 
   bind("commit", 0,
-      [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit](
-          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+      [doc = ctx.doc, env_ctx = ctx.env_ctx, on_commit = ctx.on_commit,
+       report_waiting = ctx.report_waiting, reported = size_t{0}](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) mutable -> jsi::Value {
         bake_commit_stats stats{};
         bake_node *focus = nullptr;
         bool motion = doc.ops->commit_current(doc.ctx, &stats, &focus) != 0;
+        // Most commits remove and free nothing, so they stop at this comparison. Hermes refuses a number
+        // above its heap limit, and long before that it collects anyway.
+        size_t waiting = std::min(bake_jsi_core_waiting_bytes(doc.ctx), size_t{64} << 20);
+        if (waiting != reported) {
+          report_waiting(waiting);
+          reported = waiting;
+        }
         // A canvas frame or inline accessibility change can require a host
         // refresh without layout or a packed view mutation. Idle commits stay silent.
         if (on_commit && (stats.nodes_visited || stats.host_calls || stats.layout_ms > 0.0 || motion)) {

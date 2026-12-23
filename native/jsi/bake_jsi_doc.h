@@ -41,8 +41,8 @@ void bake_jsi_core_init_viewport(void *, float, float);
 uint8_t bake_jsi_core_is_live(void *, bake_node *);
 bake_node *bake_jsi_core_root(void *);
 float bake_jsi_core_font_scale(void *);
-// The native memory of one node, the same for every node.
-size_t bake_jsi_core_node_bytes(void);
+// The native memory of the removed nodes that wait until Hermes frees their handles.
+size_t bake_jsi_core_waiting_bytes(void *);
 bake_node *bake_jsi_core_create(void *, uint8_t);
 bake_node *bake_jsi_core_create_custom(void *, uint32_t);
 uint32_t bake_jsi_core_register_custom(void *, const uint8_t *, size_t);

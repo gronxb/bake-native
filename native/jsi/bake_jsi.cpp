@@ -60,10 +60,6 @@ void JsiBridge::ensureBakedIndex() {
 jsi::Object JsiBridge::makeNodeHandle(bake_node *node, bool is_root) {
   jsi::Object handle(rt_);
   handle.setNativeState(rt_, std::make_shared<detail::BakeNodeState>(node, is_root, finalizer_stats_));
-  // Hermes sees only this small object. A removed node is freed when Hermes collects it, so say
-  // how much native memory waits for that (#547). Only `create` and `createCustom` come here, once
-  // for each node. A further handle of a living node comes from retainNodeHandle and reports nothing.
-  if (!is_root) handle.setExternalMemoryPressure(rt_, bake_jsi_core_node_bytes());
   return handle;
 }
 
@@ -373,8 +369,16 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             return jsi::Value(true);
           }));
 
+  // Hermes sees only the small handles of removed nodes. One number says how much native memory waits
+  // for them, so that it collects in time (#547). The root's handle carries it: that one stays, while a
+  // handle of the closed screen can be freed before the others and would take the number with it.
+  auto report_waiting = [this](size_t bytes) {
+    getOrCreateRootHandle();
+    root_handle_->setExternalMemoryPressure(rt_, bytes);
+  };
   detail::installDomBindings(
-      rt_, bnObj, detail::DomBindingsContext{doc_, env_.ctx, env_.on_commit, env_.root_window_origin});
+      rt_, bnObj,
+      detail::DomBindingsContext{doc_, env_.ctx, env_.on_commit, env_.root_window_origin, report_waiting});
 
   detail::HostBridgeContext host_ctx;
   host_ctx.env = env_;

@@ -153,8 +153,10 @@ pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn bake_jsi_core_node_bytes() -> usize {
-    bake_core::layout::NODE_NATIVE_BYTES
+pub unsafe extern "C" fn bake_jsi_core_waiting_bytes(ctx: Ctx) -> usize {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| {
+        d.waiting_nodes as usize * bake_core::layout::NODE_NATIVE_BYTES
+    })
 }
 
 #[unsafe(no_mangle)]

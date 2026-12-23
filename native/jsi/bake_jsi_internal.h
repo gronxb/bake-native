@@ -50,6 +50,7 @@ struct DomBindingsContext {
   void *env_ctx = nullptr;
   void (*on_commit)(void *, const bake_commit_stats &) = nullptr;
   void (*root_window_origin)(void *, float *, float *) = nullptr;
+  std::function<void(size_t)> report_waiting;
 };
 
 struct HostBridgeContext {

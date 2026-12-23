@@ -201,7 +201,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).list_slot_binding = crate::node::ListSlotBinding::Default;
 
         (*node).parent = std::ptr::null_mut();
-        (*node).removed = true;
+        if !std::mem::replace(&mut (*node).removed, true) {
+            self.waiting_nodes += 1;
+        }
         if !(*node).view.is_null() {
             self.host.release_view(H::view_from_raw((*node).view));
             (*node).view = std::ptr::null_mut();
@@ -269,7 +271,9 @@ impl<H: NativeHostConfig> Doc<H> {
 
     unsafe fn free_node_main_thread(&mut self, node: *mut Node) {
         // Never-mounted handles reach the release queue without a tree detach.
-        if !(*node).removed {
+        if (*node).removed {
+            self.waiting_nodes = self.waiting_nodes.saturating_sub(1);
+        } else {
             self.clear_node_references(node);
         }
         // JS can release an unmounted parent while keeping its children alive.
