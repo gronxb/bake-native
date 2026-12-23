@@ -23,7 +23,9 @@ export default defineConfig({
 
 List distinct BCP 47 tags, default first. Omitting `locales` gives you English. Your app supplies the translations.
 
-Each target opens in the first of the user's languages that is in this list, else in the first tag. The writing direction follows that language, never the device.
+Each target opens in the first of the user's languages that is in this list, else in the first tag. `ko` also matches `ko-KR`.
+
+The writing direction follows that language, never the device. Without a right-to-left language in `locales`, the app is laid out left to right on every device.
 
 <Callout type="info">
   First screens are baked in the first tag only. In another language, the app shows its first screen when JavaScript has rendered it.
@@ -37,7 +39,7 @@ export const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello';
 
 Import `greeting` from `./greeting` and render it in your heading. [Run the app](/docs/quick-start#run-the-counter) with Korean as the first language of the device or browser, and look for **안녕하세요**.
 
-[setLocale](/docs/reference/api-locale#set-locale) saves the user's own choice for the next launch. It needs a `name` in your `package.json`: with more than one language, `bake build` stops without one.
+[setLocale](/docs/reference/api-locale#set-locale) saves the user's own choice for the next launch. Native apps save it under the `name` in your `package.json`: with more than one language, `bake build` for a native target stops without one.
 
 Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames).
 

@@ -99,19 +99,22 @@ Add these two buttons inside the `<View>`, below **Show language**:
 <Pressable onPress={() => setLocale(null)}><Text>Follow device</Text></Pressable>
 ```
 
-1. Press **Use Korean next launch**. Close the app and open it again, or reload the page. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.
-2. Press **Follow device** and open it again. The user's own languages apply again.
+1. Press **Use Korean next launch**. Quit the app completely and open it again, or reload the page. On a phone, swipe it away from the recent apps. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.
+2. Press **Follow device**, then quit and open the app again. The user's own languages apply again.
+
+In a host app, the choice counts from the next launch of the host app. Opening only the BakeNative screen again keeps the old language.
 
 A native app saves the choice under the `name` in your `package.json`:
 
-- Two BakeNative apps with the same name inside one host app share the choice.
+- Two BakeNative apps with the same name inside one host app share the choice. On macOS and Windows, separate apps with the same name share it too.
 - Renaming the package forgets it.
+- With more than one language, `bake build` for a native target stops without a `name`.
 
-On the web the choice is in local storage. If storage is blocked, it lasts for the current page only.
+On the web the choice is in local storage. If storage is blocked, nothing is saved, and the next page load follows the browser's languages.
 
 ## Give the language from the host app [#host-language]
 
-An app that embeds a BakeNative screen can choose the language itself. Set it before you load the bundle:
+An app that embeds a BakeNative screen can choose the language itself. Set it before you load the bundle from its directory or from the app's assets. The loaders that take bytecode or snapshot data directly ignore it, because they do not read your `locales`.
 
 <Tabs items={['iOS', 'Android', 'Desktop']}>
 <Tab value="iOS">
@@ -130,10 +133,11 @@ root.language = "ko" // [!code ++]
 </Tab>
 <Tab value="Desktop">
 
-```rust title="src/main.rs"
+```rust title="macos/src/main.rs or windows/src/main.rs"
 run_desktop_window(DesktopAppConfig {
+    // Keep your other fields here.
     language: Some("ko".into()), // [!code ++]
-    ..config
+    ..Default::default()
 })
 ```
 

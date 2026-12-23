@@ -160,7 +160,7 @@ export function setLocale(tag) {
     if (tag === null) globalThis.localStorage?.removeItem(WEB_KEY);
     else globalThis.localStorage?.setItem(WEB_KEY, tag);
   } catch {
-    // Storage blocked: the choice lasts for this page only.
+    // Storage blocked: nothing is saved.
   }
 }
 
