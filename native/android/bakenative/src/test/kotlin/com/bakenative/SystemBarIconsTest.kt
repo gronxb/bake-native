@@ -200,12 +200,17 @@ class SystemBarIconsTest {
         assertEquals("white page", "status dark, navigation dark", icons(modalWindow()))
     }
 
+    /** The window of a sheet dims the page, and Android paints its bars black when it is as tall as the root. */
     @Test
-    fun aSheetHasTheIconsOfThePage() {
+    fun aSheetWithAWindowOfItsOwnKeepsWhiteIcons() {
         setIcons(activity.window, darkStatus = true, darkNavigation = true)
-        root.presentOrUpdateSheetDialog(content)
-        rest()
-        assertEquals("sheet", "status dark, navigation dark", icons(sheetWindow()))
+        for (height in listOf(100f, 300f)) {
+            root.host.batchRegistry.commit { root.host.batchRegistry.setFrame(2L, 0f, 0f, 200f, height) }
+            root.presentOrUpdateSheetDialog(content)
+            rest()
+            assertEquals("floating at $height", height < root.height, sheetWindow().isFloating)
+            assertEquals("sheet of $height", "status white, navigation white", icons(sheetWindow()))
+        }
     }
 
     private companion object {

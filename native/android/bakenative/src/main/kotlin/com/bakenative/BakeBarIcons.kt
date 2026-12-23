@@ -52,12 +52,11 @@ internal object BakeBarIcons {
     }
 }
 
-/** An open modal or sheet covers the bars, so its window decides about their icons. */
-internal fun BakeNativeRootView.syncDialogBarIcons() {
-    val modal = modalState.dialog?.window
-    val sheet = sheetState.dialog?.window
-    if (modal == null && sheet == null) return
-    val icons = BakeBarIcons.of(hostActivity()?.window ?: return)
-    modal?.let { BakeBarIcons.set(it, icons) }
-    sheet?.let { BakeBarIcons.set(it, icons) }
+/**
+ * An open modal covers the bars, so its window decides about their icons. The window of a sheet keeps
+ * Android's white ones: it dims the page, or Android paints its bars black when it is as tall as the root.
+ */
+internal fun BakeNativeRootView.syncModalBarIcons() {
+    val modal = modalState.dialog?.window ?: return
+    BakeBarIcons.set(modal, BakeBarIcons.of(hostActivity()?.window ?: return))
 }
