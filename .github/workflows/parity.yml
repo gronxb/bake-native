@@ -312,7 +312,11 @@ jobs:
   hermes:
     name: Hermes (macOS)
     needs: plan
+<<<<<<< HEAD
     if: needs.plan.outputs.hermes == 'true' && github.event.pull_request.draft != true
+=======
+    if: false # side branch: no macOS runner
+>>>>>>> 35553244d (ci: a dry run without macOS runners, with 2 GB for the Kotlin tests)
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:
@@ -350,12 +354,16 @@ jobs:
   signal-engine-and-rust:
     name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: [plan, hermes]
+<<<<<<< HEAD
     if: >-
       always() && !cancelled() &&
       github.event.pull_request.draft != true &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.signal_engine_and_rust == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+=======
+    if: false # side branch: no macOS runner
+>>>>>>> 35553244d (ci: a dry run without macOS runners, with 2 GB for the Kotlin tests)
     runs-on: xcode-27
     timeout-minutes: 60
     steps:
@@ -421,12 +429,16 @@ jobs:
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
     needs: [plan, hermes]
+<<<<<<< HEAD
     if: >-
       always() && !cancelled() &&
       github.event.pull_request.draft != true &&
       needs.plan.result == 'success' &&
       needs.plan.outputs.apple_host == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+=======
+    if: false # side branch: no macOS runner
+>>>>>>> 35553244d (ci: a dry run without macOS runners, with 2 GB for the Kotlin tests)
     runs-on: xcode-27
     timeout-minutes: 60
     env:
