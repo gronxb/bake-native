@@ -160,18 +160,24 @@ impl BakeDesktopHost {
         true
     }
 
-    /// Up or Down in the field `node`.
+    /// Up or Down in the field `node`. The column is the caret's, also where the move begins at the other end of a
+    /// selection.
     pub(super) fn move_caret_line(&mut self, node: *mut Node, down: bool, extend: bool) {
         let Some((value, edit)) = self.edit_state(node) else {
             return;
         };
         edit.clamp_to(&value);
         let (cursor, goal_x) = (edit.cursor, edit.view.goal_x());
+        let from = if extend {
+            cursor
+        } else {
+            edit.line_move_start(&value, down, cfg!(target_os = "macos"))
+        };
         let next = unsafe {
             self.with_field(node, |shown, lines, _| {
-                let from = shown.of_value(cursor);
-                let x = goal_x.unwrap_or_else(|| lines.caret(from).x);
-                (shown.to_value(lines.vertical(from, x, down)), x)
+                let x = goal_x.unwrap_or_else(|| lines.caret(shown.of_value(cursor)).x);
+                let at = lines.vertical(shown.of_value(from), x, down);
+                (shown.to_value(at), x)
             })
         };
         if let (Some((at, x)), Some((value, edit))) = (next, self.edit_state(node)) {

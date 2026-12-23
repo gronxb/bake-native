@@ -186,6 +186,17 @@ impl TextEditState {
         a.min(c)..a.max(c)
     }
 
+    /// Where Up or Down without Shift begins. With `mac`, Up begins at the start of the selection and Down at its end,
+    /// as in Chromium on macOS. Elsewhere both begin at the caret.
+    pub fn line_move_start(&self, text: &str, down: bool, mac: bool) -> usize {
+        let selected = self.selection_range(text);
+        match (mac, down) {
+            (false, _) => self.cursor,
+            (true, false) => selected.start,
+            (true, true) => selected.end,
+        }
+    }
+
     pub fn is_reversed(&self) -> bool {
         self.cursor < self.anchor
     }
@@ -425,5 +436,24 @@ impl TextEditState {
         self.composition = None;
         self.view.caret_moved();
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn up_and_down_begin_at_the_caret_or_on_macos_at_that_side_of_the_selection() {
+        let text = "abcdef\nabcdef";
+        for (anchor, cursor) in [(2, 9), (9, 2), (5, 5)] {
+            let mut edit = TextEditState::at_end(text);
+            edit.set_selection(text, anchor, cursor);
+            for down in [false, true] {
+                assert_eq!(edit.line_move_start(text, down, false), cursor);
+            }
+            assert_eq!(edit.line_move_start(text, false, true), anchor.min(cursor));
+            assert_eq!(edit.line_move_start(text, true, true), anchor.max(cursor));
+        }
     }
 }
