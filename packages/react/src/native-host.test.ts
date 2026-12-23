@@ -483,6 +483,14 @@ test('React reconciler forwards disabled/checked alongside aria-disabled/aria-ch
   }
 });
 
+test('CustomView refuses points and names customPayload', () => {
+  const app = nativeHost(createMockHost());
+  assert.throws(
+    () => app.render(React.createElement(CustomView, { customTypeId: 201, points: [1, 2] })),
+    /`points` on an app-registered custom view .*customPayload/,
+  );
+});
+
 test('CustomView creates customTypeId node, syncs customPayload, and delivers custom native events via onCustomEvent', () => {
   const bn = createMockHost();
   const renderer = nativeHost(bn);

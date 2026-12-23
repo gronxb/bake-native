@@ -220,9 +220,14 @@ test('hiding a visible Modal calls hideOverlay once', () => {
 
 test('only the built-in Chart forwards top-level points to the chart host', () => {
   const points = [1, 2, 3, 4];
-  const custom = mount('bake-custom', { customTypeId: 100, points, customPayload: { points } });
+  const custom = mount('bake-custom', { customTypeId: 100, customPayload: { points } });
   assert.equal(custom.node.floats, null);
   assert.deepEqual(JSON.parse(custom.node.customPayload), { points });
+  // Plain JavaScript and every renderer write through here: the prop is an error, never dropped.
+  const refused = /`points` on an app-registered custom view .* Instead: `customPayload=/;
+  assert.throws(() => mount('bake-custom', { customTypeId: 100, points }), refused);
+  assert.throws(() => custom.update({ customTypeId: 100, points }), refused);
+  assert.doesNotThrow(() => mount('bake-custom', { customTypeId: 100, points: undefined }));
   const chart = mount('bake-chart', { points });
   assert.equal(chart.node.customTypeId, 1);
   assert.deepEqual(chart.node.floats, new Float32Array(points));

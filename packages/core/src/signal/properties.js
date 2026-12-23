@@ -4,6 +4,7 @@ import { getStyleOverlay } from '../direct-style.js';
 import {
   TAG_ID,
   CUSTOM_TYPE,
+  CUSTOM_VIEW_POINTS,
   STYLE_KEY,
   UNIT_AUTO,
   UNIT_POINT,
@@ -479,6 +480,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     }
 
     // App-registered custom view payload (`customTypeId >= 100`)
+    if (IS_DEV && rec.customTypeId >= 100 && props.points != null) {
+      const { what, why, instead } = CUSTOM_VIEW_POINTS;
+      throw new Error(`BakeNative fail-closed: ${what} is not supported: ${why}. Instead: ${instead}.`);
+    }
     if (rec.customTypeId >= 100 && props.customPayload !== undefined && typeof bn.customPayload === 'function') {
       const payloadStr =
         typeof props.customPayload === 'string'

@@ -580,6 +580,7 @@ export function CustomView(props) @{
       data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
+      points={props.points}
       onCustomEvent={props.onCustomEvent}
     >{props.children}</bake-custom>
   }
