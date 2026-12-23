@@ -1,5 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { hold } from '../../support/hold.ts';
 import { isMobile, tapsAtPoint } from '../../support/platform.ts';
 
 test(
@@ -10,7 +11,7 @@ test(
     await expect(screen.getByText('Press widths 0/0')).toBeVisible();
     // Held for longer than the 100 ms a press waits in content that scrolls, so the button is active before
     // the release. A quicker tap sends onPress at the release and onPressOut after it.
-    await screen.getByRole('button', 'Probe active').longPress({ duration: 300 });
+    await hold(screen, platform, screen.getByRole('button', 'Probe active'), 300);
     await expect(screen.getByText('Press widths 208/144')).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
     // A tap at the center starts outside the new :active box. The original target still

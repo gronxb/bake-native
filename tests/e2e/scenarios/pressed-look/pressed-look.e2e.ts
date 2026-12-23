@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { hold } from '../../support/hold.ts';
 
 // tests/pressed-look: a look that changes the paint order while the finger is down. A host that takes
 // the pressed view out of its window to give it the new place ends the touch there: iOS then sent no
@@ -18,7 +19,7 @@ for (const id of ['pressed-look', 'pressed-look-react'] as const) {
           for (const look of LOOKS) {
             const button = screen.getByTestId(`${where} ${look}`);
             if (way === 'tap') await button.tap();
-            else await button.longPress({ duration: 300 });
+            else await hold(screen, platform, button, 300);
           }
           // Press-in, press and press-out of every button at once, so a failure names each look that loses one.
           await expect(screen.getByTestId('list')).toHaveText(LOOKS.map((look) => `${where} ${look} 1/1/1`).join(', '));
