@@ -1,0 +1,194 @@
+package com.bakenative
+
+import android.graphics.Color
+import android.os.Build
+import android.os.Looper
+import android.view.View
+import android.view.Window
+import android.view.WindowInsetsController
+import android.widget.FrameLayout
+import androidx.activity.ComponentActivity
+import com.bakenative.batch.HostNodeKind
+import java.time.Duration
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * The icons of the status bar and the navigation bar. Android draws them white unless the front window
+ * asks for dark ones, so each window of ours must ask: a white page or Modal would hide them.
+ */
+@Suppress("DEPRECATION")
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [28, 29, 34],
+    qualifiers = "xhdpi",
+    shadows = [ShadowRootWithFirstScreen::class],
+    instrumentedPackages = ["com.bakenative"],
+)
+class SystemBarIconsTest {
+    private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    private val activity = controller.get()
+    private lateinit var root: BakeNativeRootView
+    private lateinit var content: View
+
+    @Before
+    fun setUp() {
+        activity.actionBar?.hide()
+        BakeNativeRootView.skipNativeInitForTest = true
+        root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.nativeHandle = 1L
+        // The root is smaller than the window and not at its top.
+        val page = FrameLayout(activity)
+        page.addView(root, FrameLayout.LayoutParams(420, 260).apply { topMargin = 60 })
+        activity.setContentView(page)
+        val views = root.host.batchRegistry
+        views.commit {
+            views.createView(2L, HostNodeKind.View, 0)
+            views.insertChild(1L, 2L, 0)
+            views.setFrame(2L, 0f, 0f, 200f, 100f)
+        }
+        content = views.lookup(2L)!!
+        rest()
+    }
+
+    @After
+    fun tearDown() {
+        root.dismissSheetDialog(notifyJs = false)
+        ShadowRootWithModal.show(root, null)
+        ShadowRootWithModal.reset()
+        root.nativeHandle = 0L
+        root.destroy()
+        controller.pause().stop().destroy()
+    }
+
+    private fun rest() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+
+    /** What the host's own code does. */
+    private fun setIcons(window: Window, darkStatus: Boolean, darkNavigation: Boolean) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bits = (if (darkStatus) STATUS_30 else 0) or (if (darkNavigation) NAVIGATION_30 else 0)
+            window.insetsController!!.setSystemBarsAppearance(bits, STATUS_30 or NAVIGATION_30)
+        } else {
+            val decor = window.decorView
+            val other = decor.systemUiVisibility and (STATUS_23 or NAVIGATION_26).inv()
+            decor.systemUiVisibility = other or
+                (if (darkStatus) STATUS_23 else 0) or (if (darkNavigation) NAVIGATION_26 else 0)
+        }
+    }
+
+    private fun icons(window: Window): String {
+        val status: Boolean
+        val navigation: Boolean
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bits = window.insetsController!!.systemBarsAppearance
+            status = bits and STATUS_30 != 0
+            navigation = bits and NAVIGATION_30 != 0
+        } else {
+            val bits = window.decorView.systemUiVisibility
+            status = bits and STATUS_23 != 0
+            navigation = bits and NAVIGATION_26 != 0
+        }
+        return "status ${if (status) "dark" else "white"}, navigation ${if (navigation) "dark" else "white"}"
+    }
+
+    private fun modalWindow(): Window {
+        val window = root.modalState.dialog?.window
+        assertNotNull("the modal has a window of its own", window)
+        return window!!
+    }
+
+    private fun sheetWindow(): Window {
+        val window = root.sheetState.dialog?.window
+        assertNotNull("the sheet has a window of its own", window)
+        return window!!
+    }
+
+    @Test
+    fun aRootThatOwnsTheWindowGivesAWhitePageDarkIconsAndADarkPageWhiteOnes() {
+        val window = activity.window
+        setIcons(window, darkStatus = false, darkNavigation = true)
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.WHITE)
+        assertEquals("white page", "status dark, navigation dark", icons(window))
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        assertEquals("black page", "status white, navigation white", icons(window))
+        root.syncsHostWindowChrome = false
+        assertEquals("the host's own again", "status white, navigation dark", icons(window))
+    }
+
+    /** On Android 9 and 10 one number holds the icons and the layout behind the bars. */
+    @Test
+    @Config(sdk = [28, 29])
+    fun theOtherFlagsOfTheWindowStay() {
+        val decor = activity.window.decorView
+        val hosts = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        decor.systemUiVisibility = hosts
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.WHITE)
+        assertEquals("white page", hosts or STATUS_23 or NAVIGATION_26, decor.systemUiVisibility)
+        root.syncsHostWindowChrome = false
+        assertEquals("the host's own again", hosts, decor.systemUiVisibility)
+    }
+
+    @Test
+    fun anEmbeddedRootLeavesTheIconsOfTheHostAlone() {
+        val window = activity.window
+        setIcons(window, darkStatus = true, darkNavigation = false)
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        ShadowRootWithModal.show(root, content)
+        rest()
+        ShadowRootWithModal.show(root, null)
+        rest()
+        assertEquals("status dark, navigation white", icons(window))
+    }
+
+    @Test
+    fun aModalHasTheIconsOfThePage() {
+        for ((darkStatus, darkNavigation) in listOf(true to true, true to false, false to true, false to false)) {
+            setIcons(activity.window, darkStatus, darkNavigation)
+            ShadowRootWithModal.show(root, content)
+            rest()
+            assertEquals("modal", icons(activity.window), icons(modalWindow()))
+            ShadowRootWithModal.show(root, null)
+            rest()
+        }
+    }
+
+    @Test
+    fun anOpenModalFollowsThePage() {
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        ShadowRootWithModal.show(root, content)
+        rest()
+        assertEquals("black page", "status white, navigation white", icons(modalWindow()))
+        root.syncSystemBarsToPageBackground(Color.WHITE)
+        assertEquals("white page", "status dark, navigation dark", icons(modalWindow()))
+    }
+
+    @Test
+    fun aSheetHasTheIconsOfThePage() {
+        setIcons(activity.window, darkStatus = true, darkNavigation = true)
+        root.presentOrUpdateSheetDialog(content)
+        rest()
+        assertEquals("sheet", "status dark, navigation dark", icons(sheetWindow()))
+    }
+
+    private companion object {
+        const val STATUS_23 = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        const val NAVIGATION_26 = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        const val STATUS_30 = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        const val NAVIGATION_30 = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+    }
+}
