@@ -147,7 +147,9 @@ Larger `overscan` values can keep more rows in memory.
 <Accordions type="single">
 <Accordion title="Customize row keys and reuse in React and Octane">
 
-Use `keyExtractor` to identify each item when a row component is remounted.
+Use `keyExtractor` to tell the rows apart. When you add, remove or move rows, a row whose key stays in the rendered window keeps its focus and typed text.
+
+This applies to lists that scroll with the page and to every list on the web. On iOS, Android, macOS and Windows, a list with its own height still remounts its rows when their positions change.
 
 ```tsx
 <List

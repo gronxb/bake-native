@@ -259,7 +259,10 @@ type PrepareListWindow = <T>(
   keyExtractor?: (item: T, index: number) => string,
   recycleItems?: boolean,
 ) => ListWindow<T>;
-export declare function createListSlotPool(capacity: number): {
+export declare function createListSlotPool(
+  capacity: number,
+  hostBinds?: boolean,
+): {
   readonly capacity: number;
   prepare: PrepareListWindow;
   commit(view: ListWindow): void;
