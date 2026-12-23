@@ -27,6 +27,9 @@ The expected value is what the same element shows when it gets every declaration
 driver runs the update as React and Octane do: names that are gone are removed, then each value that
 changed is written. It also counts a delete of a name that is not there, a cost that the work bound cannot see.
 
+React's `style` takes only physical names, with numbers and percentages for lengths. The longhands of such
+a style are complete, so React writes the merged style as it is, without the comment. Octane takes every name.
+
 Limits: values that are set (the encoder's oracle covers blank and invalid ones), one family of
 properties at a time with an unrelated and a custom property, and up to 5 declarations before and after.
 */
@@ -38,6 +41,7 @@ const globals = globalThis as { __BAKE_TARGET__?: string };
 const target = globals.__BAKE_TARGET__;
 globals.__BAKE_TARGET__ = 'web';
 const api: any = await import('./style-order.js').catch((error: unknown) => ({ error }));
+const { validateStyleProperty } = await import('./style.js');
 if (target === undefined) delete globals.__BAKE_TARGET__;
 else globals.__BAKE_TARGET__ = target;
 
@@ -57,6 +61,8 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['paddingBottom', 'var(--q)'],
   ],
   margin: [
+    ['margin', 0],
+    ['margin', 1],
     ['margin', '1px 2px'],
     ['margin', 'calc(1px + 2px) 3px'],
     ['marginHorizontal', 'auto'],
@@ -72,10 +78,11 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['WebkitMarginAfter', 3],
     ['WebkitMarginEnd', 4],
   ],
-  // Numbers only: React gives an element the merged style as it is.
+  // What React takes too.
   numbers: [
     ['padding', 0],
     ['padding', 16],
+    ['padding', '10%'],
     ['paddingVertical', 8],
     ['paddingTop', 4],
     ['paddingLeft', 5],
@@ -237,13 +244,29 @@ const declarations = ({ family }: History, ids: number[]): Declaration[] => {
   return [['opacity', 1], ['--row-gap', 3], ['scrollMarginTop', NOT_READ], ...ids.map((id) => pool[id % pool.length])];
 };
 
+/**
+ * Whether React's `style` takes the declarations of the family, before and after. It throws for any other
+ * name or value. One renderer writes both styles of an element.
+ */
+function reactTakes({ family, before, after }: History): boolean {
+  const pool = FAMILIES[family];
+  try {
+    for (const id of [...before, ...after]) validateStyleProperty(...pool[id % pool.length], 'View');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The style as the app writes it: a name that is written again in one object keeps its place there. */
 function parts(list: Declaration[], form: History['form']): Record<string, unknown>[] {
   if (form === 'array' || form === 'merge') return list.map((declaration) => Object.fromEntries([declaration]));
   const names = list.map(([name]) => name);
   return [Object.fromEntries(list.filter(([name], i) => names.lastIndexOf(name) === i))];
 }
-function styleOf(list: Declaration[], form: History['form']) {
+function styleOf(h: History, ids: number[]) {
+  const { form } = h;
+  const list = declarations(h, ids);
   const [first, ...rest] = parts(list, form);
   // A style in a template: the build writes it as it is when no name sets a side of a name before it.
   if (form === 'template') {
@@ -256,7 +279,7 @@ function styleOf(list: Declaration[], form: History['form']) {
   }
   if (form === 'merge') {
     const merged = api.mergeStyle(first, ...rest, undefined, false);
-    return list.every(([, value]) => typeof value !== 'string') ? merged : api.webSourceOrder(merged);
+    return reactTakes(h) ? merged : api.webSourceOrder(merged);
   }
   return api.webSourceOrder(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first }));
 }
@@ -311,7 +334,8 @@ const pairs = Object.entries(FAMILIES).flatMap(([family, pool]) =>
   ),
 );
 
-// The same names before and after, with another value for one of them: only that one is written.
+// The same names before and after, with another value for one of them: only that one is written. Written
+// as one style, and as entries of an array that a renderer merges.
 const changes = Object.entries(FAMILIES).flatMap(([family, pool]) =>
   pool.flatMap((a, i) =>
     pool.flatMap((from, k) =>
@@ -320,17 +344,19 @@ const changes = Object.entries(FAMILIES).flatMap(([family, pool]) =>
         : pool.flatMap((b, j) =>
             b[0] === a[0]
               ? []
-              : [true, false].map((first) => ({
-                  name: `${family}: ${a[0]} from ${from[1]} to ${a[1]} ${first ? 'before' : 'after'} ${b.join(' ')}`,
-                  enters: [family],
-                  build: (): History => ({
-                    family,
-                    before: first ? [k, j] : [j, k],
-                    after: first ? [i, j] : [j, i],
-                    form: family === 'numbers' ? 'merge' : 'object',
-                    rtl: i > j,
-                  }),
-                })),
+              : [true, false].flatMap((first) =>
+                  (['object', 'merge'] as const).map((form) => ({
+                    name: `${family}: ${a[0]} from ${from[1]} to ${a[1]} ${first ? 'before' : 'after'} ${b.join(' ')}${form === 'merge' ? ', merged' : ''}`,
+                    enters: [family],
+                    build: (): History => ({
+                      family,
+                      before: first ? [k, j] : [j, k],
+                      after: first ? [i, j] : [j, i],
+                      form,
+                      rtl: i > j,
+                    }),
+                  })),
+                ),
           ),
     ),
   ),
@@ -343,7 +369,8 @@ oracleProperty<History, Element>({
     statement:
       'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another.',
     authority: 'CSS Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23',
-    limits: 'A renderer update on an element, with set values of one family of properties at a time.',
+    limits:
+      'A renderer update on an element, with set values of one family of properties at a time. React takes only physical names, with numbers and percentages for lengths, so its style needs no family comment.',
   },
   histories: {
     arbitrary: history,
@@ -362,8 +389,8 @@ oracleProperty<History, Element>({
   },
   driver(h, observe) {
     try {
-      const before = styleOf(declarations(h, h.before), h.form);
-      const after = styleOf(declarations(h, h.after), h.form);
+      const before = styleOf(h, h.before);
+      const after = styleOf(h, h.after);
       const element: Element = {};
       update(element, {}, before, h.rtl);
       update(element, before, after, h.rtl);
