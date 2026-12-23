@@ -3,10 +3,8 @@ package com.bakenative
 import android.content.res.AssetManager
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.fonts.Font
-import android.graphics.fonts.FontFamily
-import android.graphics.fonts.FontStyle
 import android.os.Build
+import com.bakenative.newer.Fonts29
 import java.io.File
 
 internal object BakeTypefaceCache {
@@ -106,57 +104,21 @@ internal object BakeTypefaceCache {
             return
         }
         if (Build.VERSION.SDK_INT >= 29) {
-            try {
-                fun buildFamily(files: List<File>, isPrimary: Boolean): FontFamily? {
-                    var b: FontFamily.Builder? = null
-                    val seenStyles = HashSet<Long>()
-                    for (f in files) {
-                        val font = Font.Builder(f).build()
-                        val st = font.style
-                        val styleKey = (st.weight.toLong() shl 8) or st.slant.toLong()
-                        if (!seenStyles.add(styleKey)) continue
-                        if (isPrimary) {
-                            if (st.weight >= 600) customHasBoldFace = true
-                            if (st.slant != FontStyle.FONT_SLANT_UPRIGHT) customHasItalicFace = true
-                        }
-                        b = if (b == null) FontFamily.Builder(font) else b.addFont(font)
-                    }
-                    return b?.build()
-                }
-                val primary = buildFamily(primaryFiles, isPrimary = true)
-                if (primary != null) {
-                    val tb = Typeface.CustomFallbackBuilder(primary)
-                    for ((fam, files) in registeredFiles) {
-                        if (fam == primaryName || files.isEmpty()) continue
-                        buildFamily(files, isPrimary = false)?.let { tb.addCustomFallback(it) }
-                    }
-                    customBaseTypeface = tb.build()
-                    return
-                }
-            } catch (_: Throwable) {
+            val base = Fonts29.base(primaryFiles, fallbackFiles())
+            customHasBoldFace = base.hasBold
+            customHasItalicFace = base.hasItalic
+            base.typeface?.let {
+                customBaseTypeface = it
+                return
             }
         }
         customBaseTypeface = runCatching { Typeface.createFromFile(primaryFiles.first()) }.getOrNull()
     }
 
+    /** The files of every registered family but the default one: the faces a missing glyph falls back to. */
     @Synchronized
-    fun addFallbackFamiliesTo(tb: Typeface.CustomFallbackBuilder) {
-        if (Build.VERSION.SDK_INT < 29) return
-        val primaryName = defaultFamily
-        for ((fam, files) in registeredFiles) {
-            if (fam == primaryName || files.isEmpty()) continue
-            var b: FontFamily.Builder? = null
-            val seenStyles = HashSet<Long>()
-            for (f in files) {
-                val font = runCatching { Font.Builder(f).build() }.getOrNull() ?: continue
-                val st = font.style
-                val styleKey = (st.weight.toLong() shl 8) or st.slant.toLong()
-                if (!seenStyles.add(styleKey)) continue
-                b = if (b == null) FontFamily.Builder(font) else b.addFont(font)
-            }
-            b?.build()?.let { tb.addCustomFallback(it) }
-        }
-    }
+    fun fallbackFiles(): List<List<File>> =
+        registeredFiles.filter { (family, files) -> family != defaultFamily && files.isNotEmpty() }.values.map { it.toList() }
 
     @Synchronized
     fun get(
