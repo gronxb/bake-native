@@ -172,13 +172,16 @@ export function extractOctaneResumablePlan(
   (function scan(node: any) {
     if (!node || typeof node !== 'object') return;
     if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
-      if (isCallTo(node.init, 'universalPlan') && node.init.arguments.length >= 2) {
-        const planLit = evalLiteralNode(node.init.arguments[1]);
-        if (planLit.ok) plans.set(node.id.name, { plan: planLit.value, receiver: node.init.callee.object?.name });
-      } else if (isCallTo(node.init, 'defineUniversalComponent') && node.init.arguments.length >= 2) {
-        const fn = node.init.arguments[1];
+      // The entry's `App.App ?? App.default ?? …` holds the component itself once it is inlined.
+      let init = node.init;
+      while (init.type === 'LogicalExpression' && init.operator === '??') init = init.left;
+      if (isCallTo(init, 'universalPlan') && init.arguments.length >= 2) {
+        const planLit = evalLiteralNode(init.arguments[1]);
+        if (planLit.ok) plans.set(node.id.name, { plan: planLit.value, receiver: init.callee.object?.name });
+      } else if (isCallTo(init, 'defineUniversalComponent') && init.arguments.length >= 2) {
+        const fn = init.arguments[1];
         if (fn && (fn.type === 'FunctionExpression' || fn.type === 'ArrowFunctionExpression')) {
-          componentFns.push({ fn, receiver: node.init.callee.object?.name });
+          componentFns.push({ fn, receiver: init.callee.object?.name });
         }
       }
     }

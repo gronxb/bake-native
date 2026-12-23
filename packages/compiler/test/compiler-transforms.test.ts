@@ -145,6 +145,11 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
     assert.ok(plan);
     assert.equal(plan.stateCount, 1);
     assert.equal(plan.handlers.length, 1);
+    // An app shown only by the entry is inlined into the expression that picks the component.
+    const inlined = entry
+      .replace('const App =', 'const C =')
+      .replace(/\}\);\s*$/, '}) ?? void 0 ?? __resolveRegisteredScreen()?.Component;');
+    assert.equal(extractOctaneResumablePlan(inlined, parseAst, bakedRoot)?.handlers.length, 1);
     assert.equal(chunkManifest({ 'app-main': 'chunks/app-main-12345678.hbc' }), '__bnChunk.m={"app-main":"12345678"};');
 
     const boot = buildResumableQrlBootShell('RUNTIME;', plan, { 'app-main': 'chunks/app-main-12345678.hbc' });
@@ -170,15 +175,27 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
 
   test('routed bindings require View wrappers and the matching Custom subtype', () => {
     const plan = { kind: 'host', type: 'bake-chart', slot: -1, bindings: [['onPress', 0]] as [string, number][] };
-    const chart = { kind: TAG_ID.Custom, customTypeId: CUSTOM_TYPE.Chart, text: '', handlers: HANDLER_PRESS, children: [] };
+    const chart = {
+      kind: TAG_ID.Custom,
+      customTypeId: CUSTOM_TYPE.Chart,
+      text: '',
+      handlers: HANDLER_PRESS,
+      children: [],
+    };
     const wrap = (child: any) => ({ kind: TAG_ID.View, text: '', handlers: 0, children: [child] });
     const root = wrap(wrap(wrap(chart)));
     assert.deepEqual(matchBakedBindings(plan, root, () => false, true)?.eventBindings, [{ bakedIdx: 2, slotIdx: 0 }]);
     for (const type of ['bake-view-video', 'div', 'bake-custom']) {
-      assert.equal(matchBakedBindings({ ...plan, type }, root, () => false, true), null);
+      assert.equal(
+        matchBakedBindings({ ...plan, type }, root, () => false, true),
+        null,
+      );
     }
     root.children[0].kind = TAG_ID.Text;
-    assert.equal(matchBakedBindings(plan, root, () => false, true), null);
+    assert.equal(
+      matchBakedBindings(plan, root, () => false, true),
+      null,
+    );
   });
 
   test('matchBakedBindings handles fragments, contiguous independent slots, and rejects tag mismatches', () => {
