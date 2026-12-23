@@ -154,6 +154,19 @@ test('a day with a daylight-saving change on the build machine gives the same lo
   assert.equal(utc.reads.filter((what) => what.startsWith('Date parsing')).length, texts.length * 2);
 });
 
+test('a date text that names its moment is no read of the time zone', () => {
+  baking(() => {
+    assert.equal(new Date('2026-03-08').getTime(), Date.UTC(2026, 2, 8));
+    assert.equal(new Date('2026-03').getTime(), Date.UTC(2026, 2));
+    assert.equal(new Date('2026-03-08T02:30Z').getTime(), Date.UTC(2026, 2, 8, 2, 30));
+    assert.equal(new Date('2026-03-08T02:30+09:00').getTime(), Date.UTC(2026, 2, 7, 17, 30));
+    assert.equal(Date.parse('2026-03-08T02:30:15.250-05:00'), Date.UTC(2026, 2, 8, 7, 30, 15, 250));
+    assert.equal(Date.parse('Sun, 08 Mar 2026 02:30:00 GMT'), Date.UTC(2026, 2, 8, 2, 30));
+  });
+  throwIfRead();
+  assert.deepEqual(takeOpenReads(), []);
+});
+
 test('collation and case mapping are reads too, answered in code point order and plain case', () => {
   const compare = String.prototype.localeCompare;
   baking(() => {
