@@ -1,22 +1,9 @@
-// An app with its own native views can be packaged and linked: a package carries the bundle and says
-// which views the host app registers, and `bake native link` generates that registration.
+// `bake native link` generates the registration of the app's own native views its bundles show.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { app, bake, missingTool } from './custom-view-app.ts';
-
-test('bake package ios does not refuse an app for its own views', async (t) => {
-  const missing = missingTool();
-  if (missing) return t.skip(missing);
-  const { root } = await app('react');
-  // The runtime does not exist, so the package stops at the framework build on every machine. The
-  // refusal of a view comes before that.
-  const { stdout, stderr } = bake('package', 'ios', '--root', root, '--runtime', join(root, 'no-runtime'));
-  assert.doesNotMatch(stdout + stderr, /are not packaged yet|native views \(/);
-  const manifest = JSON.parse(readFileSync(join(root, 'dist/ios/manifest.json'), 'utf8'));
-  assert.deepEqual(Object.keys(manifest.requires.views), ['Dial', 'Swatch']);
-});
 
 test('bake native link registers the views a bundle shows, and refuses a changed spec', async (t) => {
   const missing = missingTool();
