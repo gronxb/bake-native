@@ -32,6 +32,17 @@ import XCTest
     window.isHidden = true
   }
 
+  /// What the user sees. The path is on the Mac's own disk.
+  func savePicture(_ name: String) throws {
+    let file = FileManager.default.temporaryDirectory
+      .appendingPathComponent("first-heights-\(name.replacingOccurrences(of: " ", with: "-")).png")
+    let picture = UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in
+      window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+    }
+    try picture.write(to: file)
+    print("PICTURE \(file.path)")
+  }
+
   func send(_ step: String) { root.sendEvent("bindStep", payload: step) }
 
   /// The lines that `work` logs.
@@ -117,6 +128,7 @@ import XCTest
       if frame.laidOut { frames.append(frame) }
       try await Task.sleep(nanoseconds: 17_000_000)
     }
+    if step == "mount" { try page.savePicture(name) }
     let count = page.lines { page.send("report") }.last ?? "BINDS none"
     let errors = page.log[start...].filter { $0.hasPrefix("Uncaught") }
     print("\(count) | \(name) | first frame: \(text(frames.first)) | last: \(text(frames.last)) | errors=\(errors)")

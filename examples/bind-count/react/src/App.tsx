@@ -4,10 +4,13 @@ import { count, first, heard, height, label, listen, next, nextField, rendered }
 
 type Item = { key: string; version: number };
 
+// Neighbours differ, so a picture shows where a row ends.
+const color = (key: string) => ['#fca5a5', '#86efac', '#93c5fd'][Number(key.split('-').pop()) % 3];
+
 const row = (dynamic: boolean) =>
   function Row({ item }: { item: Item }) {
     return (
-      <View testID={label(item)} style={{ height: height(item.key, dynamic) }}>
+      <View testID={label(item)} style={{ height: height(item.key, dynamic), backgroundColor: color(item.key) }}>
         <Text>{label(item)}</Text>
       </View>
     );
