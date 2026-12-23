@@ -25,7 +25,7 @@ export interface PathRule {
 export interface PathClassification {
   signalEngineAndRust: boolean;
   appleHost: boolean;
-  reason: string | null;
+  reason: string;
 }
 
 /** The files that changed since a job last passed, or why it must run whatever changed. */
@@ -47,12 +47,11 @@ export interface ActionsCacheEntry {
  * `hermes`, `signal-engine-and-rust`, and `apple-host` in `.github/workflows/macos.yml` and
  * `tools/check.ts`.
  *
- * Fail-closed invariant:
- * - Unknown/unclassified paths under `native/**` (except `native/android/**`) run BOTH
- *   `signal-engine-and-rust` and `apple-host`.
- * - Unknown/unclassified paths under `packages/**` and `tools/**` run `signal-engine-and-rust`.
- * - Paths outside `native/**`, `packages/**`, and `tools/**` (`examples/**`, `tests/**`,
- *   `docs/**`, `.changeset/**`, `registry/**`, etc.) skip unless explicitly listed below.
+ * Fail-closed invariant: a path that no rule names runs a job.
+ * - Unknown paths under `packages/**` and `tools/**` run `signal-engine-and-rust`.
+ * - Every other unknown path runs BOTH jobs, also a new folder or file at the root.
+ * - Only paths that a rule names as not read by a macOS job skip. `tools/ci-macos-files.test.ts` compares the
+ *   rules with the files that the jobs' tests read.
  */
 export const PARITY_MACOS_RULES: readonly PathRule[] = [
   // Markdown documentation anywhere in the repository is never executed by macOS jobs.
@@ -125,9 +124,16 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: true,
     reason: 'shared parity5 font fixtures',
   },
+  // Fixtures that the Rust and the Swift tests read, and the CLI files behind the Apple framework build.
+  {
+    test: /^(?:tests\/fixtures\/|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'fixture or CLI module used by both macOS jobs',
+  },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/(?:src|test)\/xcframework\.(?:ts|test\.ts)$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
@@ -141,14 +147,14 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Conformance runner, bench builder, globals-audit, and Studio WASM builder run by `signal-engine`.
   {
-    test: /^(?:tools\/bench-build\.ts$|tools\/conformance\/|tools\/globals-audit(?:\.ts$|\/)|docs\/scripts\/build-studio-wasm\.ts$)/,
+    test: /^(?:tools\/bench-build\.ts$|tools\/conformance\/|tools\/globals-audit(?:\.ts$|\/))/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'Hermes conformance / bench / Studio WASM tooling',
+    reason: 'Hermes conformance / bench tooling',
   },
   // Fixtures, headless tests, and examples executed by `signal-engine` / `rust`.
   {
-    test: /^(?:tests\/conformance\/|tests\/fail-closed\/css\/|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base)\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration)\/|registry\/modules\/crypto\/)/,
+    test: /^(?:tests\/conformance\/|tests\/native-programs\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base)\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'signal-engine / Rust test fixture or example',
@@ -160,23 +166,31 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
-  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (the native React host tests).
+  // The docs site: `signal-engine` builds it for the Bake Inspector test, and `bake-wasm` loads the committed
+  // samples. Its pages, pictures and videos are built and checked on Linux.
   {
-    test: /^packages\/react\/src\/(?:primitives\.css$|native-reconciler\.js$|native-host\.test\.ts$|renderer(?:\.node)?\.js$)/,
+    test: /^docs\/(?:src\/|scripts\/|public\/studio\/|[^/]+\.(?:json|jsonc|ts)$)/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'React native signal / default stylesheet',
+    reason: 'docs site code / Studio samples',
   },
-  // CLI tests and native-bundle / Hermes / desktop-build modules executed by `signal-engine`.
+  // The tests of these packages that `signal-engine` runs.
   {
-    test: /^packages\/cli\/(?:templates\/|test\/(?:first-screen-bake|lazy-chunks|resumable|formatjs-resumable|vite-config|native-dev)\.test\.ts$|src\/(?:build|build-bundle|build-checks|build-css|build-frames|build-hermes|build-hmr|build-modules|build-native|build-plugins|build-prefetch(?:-template|-vm)?|build-sources|build-tools|bundle-files|compat|compiler|config|desktop-[^/]+|fail-closed-plugins|native-bundle|native-chunks|native-hmr-[^/]+|plugin|toolchain|vite-config)\.ts$)/,
+    test: /^packages\/(?:react\/src\/native-host|cli\/test\/(?:first-screen-bake|lazy-chunks|resumable|formatjs-resumable|vite-config|native-dev))\.test\.ts$/,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'CLI native / Hermes / desktop build modules',
+    reason: 'package test run by signal-engine',
+  },
+  // `signal-engine` builds and runs apps with the whole CLI, for native and the web, and the React package.
+  {
+    test: /^packages\/(?:react\/|screens\/|cli\/(?!licenses\/))(?!.*\.test\.ts$)/,
+    signalEngineAndRust: true,
+    appleHost: false,
+    reason: 'React / screens / CLI, used by the native program tests',
   },
   // Explicit safe-to-skip list for proven non-macOS `packages/**` paths (covered by Linux jobs).
   {
-    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|screens|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|react\/src\/|cli\/(?:cli\/|licenses\/|src\/(?:(?:devtools|symbolication)\/|(?:build-web|build-web-prefetch|web-favicon|web-preview|dev-web-client|dev-web-waiting|migrate-[^/]+|baked-inspect[^/]*|baked-style-format|mobile-android[^/]*|aar-check|android-runtime|terminal|notices|third-party|devices|dev-report|dev-shortcuts|dev-symbolicate|first-screen-report)\.ts$)))/,
+    test: /^packages\/(?:(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|testing|testing-react|testing-octane|toolchain-(?:linux-x64|win32-x64|darwin-x64))\/|cli\/licenses\/)/,
     signalEngineAndRust: false,
     appleHost: false,
     reason: 'proven non-macOS package path (tested on Linux)',
@@ -195,26 +209,18 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'unit test not executed by macOS parity jobs',
   },
-  // Fail-closed catch-alls:
-  // - Unknown `native/**` (outside `native/android/**`) runs BOTH `signal-engine-and-rust` and `apple-host`.
-  // - Unknown `packages/**` and `tools/**` run `signal-engine-and-rust`.
+  // Folders and root files that no macOS job reads, apart from the paths named above.
   {
-    test: /^native\//,
-    signalEngineAndRust: true,
-    appleHost: true,
-    reason: 'unclassified native/ path (fail closed)',
+    test: /^(?:(?:\.agents|\.changeset|\.claude|\.github|\.styleseed|benchmarks|docs|examples|registry|tests)\/|(?:\.gitattributes|\.gitignore|\.mcp\.json|\.oxfmtrc\.json|\.oxlintrc\.json|LICENSE|nx\.json|project\.json|skills-lock\.json|vitest\.oracle\.config\.ts)$)/,
+    signalEngineAndRust: false,
+    appleHost: false,
+    reason: 'not read by a macOS job',
   },
   {
-    test: /^packages\//,
+    test: /^(?:packages|tools)\//,
     signalEngineAndRust: true,
     appleHost: false,
-    reason: 'unclassified packages/ path (fail closed)',
-  },
-  {
-    test: /^tools\//,
-    signalEngineAndRust: true,
-    appleHost: false,
-    reason: 'unclassified tools/ path (fail closed)',
+    reason: 'unclassified packages/ or tools/ path (fail closed)',
   },
 ];
 
@@ -235,7 +241,7 @@ export function classifyParityPath(filePath: string): PathClassification {
       };
     }
   }
-  return { signalEngineAndRust: false, appleHost: false, reason: null };
+  return { signalEngineAndRust: true, appleHost: true, reason: 'unclassified path (fail closed)' };
 }
 
 /**
