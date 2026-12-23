@@ -101,6 +101,21 @@ Edit the existing `--primary` variable in `src/styles.css`. The starter maps thi
 
 Use the default button variant to see the primary color. The secondary variant uses `--secondary` instead.
 
+## Color a text field
+
+A new shadcn app gives every `TextInput` the text color of the theme and a transparent background.
+
+If typed text stays black in the dark theme, your app was created before this rule. Add it to the `@layer base` block:
+
+```css title="src/styles.css"
+.bake-textinput {
+  color: inherit;
+  background-color: transparent;
+}
+```
+
+Your own classes still win, for example `text-red-500` or `bg-muted`.
+
 ## Check additional components [#overlays]
 
 ```npm
