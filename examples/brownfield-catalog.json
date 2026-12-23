@@ -353,28 +353,6 @@
       "bundle": "ui"
     },
     {
-      "id": "field-width",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 998,
-      "title": "Field width",
-      "description": "Test branch only: text fields whose width comes from their font",
-      "example": "tests/field-width",
-      "bundle": "field-width"
-    },
-    {
-      "id": "scroll-bench",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 999,
-      "title": "Scroll bench",
-      "description": "Test branch only: a list that is moved from code",
-      "example": "tests/scroll/bench",
-      "bundle": "scroll-bench"
-    },
-    {
       "id": "scroll",
       "renderer": "react",
       "category": "layout",
@@ -1173,11 +1151,33 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "field-width",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 998,
+      "title": "Field width",
+      "description": "Test branch only: text fields whose width comes from their font",
+      "example": "tests/field-width",
+      "bundle": "field-width"
+    },
+    {
+      "id": "scroll-bench",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 999,
+      "title": "Scroll bench",
+      "description": "Test branch only: a list that is moved from code",
+      "example": "tests/scroll/bench",
+      "bundle": "scroll-bench"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 1000,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
