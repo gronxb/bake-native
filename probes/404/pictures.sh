@@ -4,7 +4,10 @@
 #   BAKE_HERMES_ARTIFACTS=… ANDROID_NDK_ROOT=… sh probes/404/pictures.sh <apksim name> [output folder]
 #
 # first-load.png     the first screen at a known size and at the root's own size, and the difference
-# header-after.png   header and page top at four places, with the insets of #722
+# height.png         cards without a height at first: wrap_content in a scroll view, a host that sets
+#                    the height from the content, and GONE at first; against a known size
+# header-after.png   top and bottom of a page with its own header at four places, and after
+#                    the platform action bar went away and came back, with the insets of #722
 # header-before.png  the same with the sources before them
 # live-*.png         one of those cases as the device shows it, with its real status bar
 #
@@ -13,7 +16,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 NAME="${1:?name of an existing apksim instance}"
 OUT="${2:-$(mktemp -d)}"
-BEFORE=3d609bb2674fae61f3917b4bd967febbff551674
+BEFORE=e605d17484ef6ae0d90309ea30180ed9897af7a6
 SRC=native/android/bakenative/src/main
 ASSETS=native/android/bakenative-demo/src/main/assets
 APK=native/android/bakenative-demo/build/outputs/apk/debug/bakenative-demo-debug.apk
@@ -68,11 +71,12 @@ step rust sh native/android/bakenative/build-rust.sh
 
 app after
 show first-load 45 --es page first-load
-show header-after 40 --es page header --es side after
+show height 45 --es page height
+show header-after 45 --es page header --es side after
 show live-after 10 --es page header --es only 1
 
 git checkout "$BEFORE" -- "$SRC"
 app before
-show header-before 40 --es page header --es side before
+show header-before 45 --es page header --es side before
 show live-before 10 --es page header --es only 1
 echo "done: every sheet must begin with DONE"

@@ -11,7 +11,7 @@ const ROWS = Array.from({ length: 30 }, (_, i) => ({ id: String(i), name: 'Row '
 /** A list, a text field and a native view that needs a real Android layout for its own children. */
 export default function App() {
   return (
-    <View style={{ padding: 8, gap: 8, backgroundColor: '#e0f2fe' }}>
+    <View nativeID="card" style={{ padding: 8, gap: 8, backgroundColor: '#e0f2fe' }}>
       <Text style={{ fontSize: 16, fontWeight: '700' }}>First screen</Text>
       <List
         data={ROWS}
