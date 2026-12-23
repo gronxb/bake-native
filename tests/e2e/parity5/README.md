@@ -123,6 +123,55 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
   under "platform controls"; any other amount is a difference
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
+- text fields: what the field shows (its value, else its placeholder) and its lines
+- exact boxes (`geometry`): every rect, clip and transform of the dump equals Chromium's, without a
+  tolerance. The report also counts per cell the boxes that are off by more than 0.5 px (they block
+  closing an issue) and by less (`geometry.boxes`: `over` and `under`). Both fail the cell
+
+A line count (`lines`) is the number of lines the Rust core laid out. A host never changes it. A host
+that breaks lines itself adds `drawnLines`, the lines of the layout it drew with. When the two differ,
+the cell fails with `drawn lines`, whatever Chromium has. They are not compared where `lines` is 0 or
+`null`.
+
+| Target | Text | Who breaks the lines that are drawn | `drawnLines` |
+| --- | --- | --- | --- |
+| Android | plain text and paragraphs with inline children | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | field value | the host, again (`EditText`) | yes |
+| Android | field placeholder | the host, again | no: Android keeps that layout private |
+| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
+| iOS | justified text, paragraphs with inline children | the host, again (`UILabel`) | no: it has no line count |
+| iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
+| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | plain text | the host, again (while painting) | yes |
+| macOS, Windows | text fields | the host, at line feeds only | yes |
+| macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |
+
+Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
+for a box whose text is in several text views. Where a host breaks the lines again and gives
+no `drawnLines`, the result says "lines not compared" with the nodes (`structure.linesNotCompared`), and
+`report.ts` and `recheck.ts` give the number of such cells per platform. That is no pass of the line
+check, and it does not make the cell fail. Only the pixels can show a wrong break there. The pixels of
+text fields are masked, so in an iOS field or an Android placeholder nothing shows it.
+On macOS and Windows the painters count the lines they draw, on screen and again behind a backdrop blur.
+When the two counts differ, `drawnLines` is the one that is not the core's. Only a host built with the Cargo
+feature `layout-dump` (`build.ts` turns it on) records this. In an app the code is not there.
+
+A host that leaves a text out says so with `notDrawn` and the reason. The core's lines are still compared with
+Chromium's, and `structure.textCoverage` lists the texts that no pixel shows:
+
+| List | The text | Verdict |
+| --- | --- | --- |
+| `clipped` | not drawn, and Chromium does not show it either (an ancestor clips it, or it is transparent) | right |
+| `outside` | not drawn, beside or below the captured window | no proof that it is right |
+| `outsidePicture` | beside or below the captured window, drawn or not | its lines are compared, its pixels are not |
+| `hidden` | Chromium clips it or makes it invisible, drawn or not: for example the rest of an inner scroller | its lines are compared, its pixels are not |
+
+A text that the host left out and Chromium shows in the window fails the cell with `text not drawn`.
+
+An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
+counts the lines laid out in the inline-block. `null` means that no count applies; a
+failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
+fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.
 
 ### Matching host elements
 
@@ -991,7 +1040,7 @@ instance ran (4 s per `wm` command after a few hours, 17 s per `screencap`).
   context, every `<bundle>/fonts/*.ttf` registered as "Bake Parity Sans" for the process
   (`BakeText.registerFont`), hydration held (`BakeNativeView.hydration = NEVER`, then `hydrate()`).
 - Dump: the core's `inspect {"query":"layout"}` joined by host id with where each `NodeView` is
-  on screen (`BakeNativeView.documentRect`), the line count of the text as the host lays it out and
+  on screen (`BakeNativeView.documentRect`), and
   the font files its glyphs resolved to (`textInfo`: `TextRunShaper`, a registered font by its
   family name).
 - Pixels: `adb exec-out screencap`, cropped to the page (`page` in the dump: the view below the
