@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { difference, loggedTests, partSteps, passedTests, type Step } from './ci-trial.ts';
+import { difference, loggedTests, partSteps, passedTests, stepReport, type Step } from './ci-trial.ts';
 
 const cargo = (...args: string[]): Step => ({ label: args.join(' '), cmd: 'cargo', args });
 const node = (...args: string[]): Step => ({ label: args.join(' '), cmd: 'node', args });
@@ -82,4 +82,22 @@ test('reads the names of the tests that passed, with their crate and file', () =
 test('compares lists of names from job logs, a name that ran twice as two', () => {
   assert.deepEqual(loggedTests('2026-01-01T00:00:00Z RAN-TEST rust a b c\nother'), ['rust a b c']);
   assert.deepEqual(difference(['a', 'a', 'b'], ['a', 'c']), { lost: ['a', 'b'], added: ['c'] });
+});
+
+test('a step whose output cannot be read fails alone, with the reason and the output', () => {
+  const step = cargo('test', '-p', 'bake-css');
+  const good = stepReport('rust', step, { status: 0, seconds: '1.0', output });
+  assert.equal(good.ok, true);
+  assert.equal(good.lines[0], 'STEP ok 1.0 s  rust: test -p bake-css');
+  assert.equal(loggedTests(good.lines.join('\n')).length, 3);
+
+  const odd = stepReport('rust', step, {
+    status: 0,
+    seconds: '1.0',
+    output: output.replace('test one ... ok\n', 'test one ... noise ok\n'),
+  });
+  assert.equal(odd.ok, false);
+  assert.equal(odd.lines[0], 'STEP FAILED 1.0 s  rust: test -p bake-css');
+  assert.match(odd.lines.join('\n'), /read 2 test names, the output counts 3 passed[\s\S]*test one \.\.\. noise ok/);
+  assert.deepEqual(loggedTests(odd.lines.join('\n')), []);
 });

@@ -119,6 +119,40 @@ export function difference(before: readonly string[], after: readonly string[]):
   return { lost: [...left].flatMap(([n, c]) => Array<string>(c).fill(n)).sort(), added: added.sort() };
 }
 
+/** What the log says about a finished step. Output that cannot be read fails this step, never the whole stage. */
+export function stepReport(
+  stage: Stage,
+  step: Step,
+  ran: { status: number | null; seconds: string; output: string; error?: string },
+): { ok: boolean; lines: string[] } {
+  const { status, seconds, output } = ran;
+  const head = (result: string) => [
+    `STEP ${result} ${seconds} s  ${stage}: ${step.label}`,
+    `  $ ${step.cmd} ${step.args.join(' ')}`,
+  ];
+  const failed = (why?: string) => ({
+    ok: false,
+    lines: [...head('FAILED'), ...(why ? [why] : []), output.slice(-60_000)],
+  });
+  if (status !== 0) return failed(ran.error);
+  if (step.cmd !== 'cargo' || step.args[0] !== 'test') return { ok: true, lines: head('ok') };
+  let names: string[];
+  try {
+    names = passedTests(output);
+  } catch (e) {
+    return failed(e instanceof Error ? e.message : String(e));
+  }
+  return {
+    ok: true,
+    lines: [
+      ...head('ok'),
+      ...names.map((n) => `${RAN}${stage} ${n}`),
+      ...output.split('\n').filter((l) => /^\s*Finished /.test(l)),
+      `TESTS ${names.length} passed  ${stage}: ${step.label}`,
+    ],
+  };
+}
+
 function run(part: Part, stage: Stage): void {
   const repo = resolve(fileURLToPath(import.meta.url), '../..');
   const dir = mkdtempSync(join(tmpdir(), 'bake-ci-trial-'));
@@ -137,17 +171,9 @@ function run(part: Part, stage: Stage): void {
     const seconds = ((performance.now() - from) / 1000).toFixed(1);
     closeSync(fd);
     const output = readFileSync(file, 'utf8');
-    console.log(`STEP ${r.status === 0 ? 'ok' : 'FAILED'} ${seconds} s  ${stage}: ${s.label}`);
-    console.log(`  $ ${s.cmd} ${s.args.join(' ')}`);
-    if (r.status !== 0) {
-      failed++;
-      console.log(r.error?.message ?? output.slice(-60_000));
-    } else if (s.cmd === 'cargo' && s.args[0] === 'test') {
-      const names = passedTests(output);
-      for (const n of names) console.log(`${RAN}${stage} ${n}`);
-      for (const l of output.split('\n').filter((l) => /^\s*Finished /.test(l))) console.log(l);
-      console.log(`TESTS ${names.length} passed  ${stage}: ${s.label}`);
-    }
+    const report = stepReport(stage, s, { status: r.status, seconds, output, error: r.error?.message });
+    console.log(report.lines.join('\n'));
+    if (!report.ok) failed++;
   }
   rmSync(dir, { recursive: true, force: true });
   // Every step runs, also after a failure: one trial shows all that is wrong.
