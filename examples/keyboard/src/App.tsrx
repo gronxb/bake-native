@@ -48,7 +48,6 @@ export function App() @{
   const [typed, setTyped] = useState('');
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState('');
-  const end = useRef(null);
   useKeyboardHandler({
     onStart: () => {
       const hiding = KeyboardController.state().state === 'willHide';
@@ -78,7 +77,6 @@ export function App() @{
         <Pressable class="control" testID="focus-next" onPressIn={(e) => (e as Event).preventDefault()} onPress={() => KeyboardController.setFocusTo('next')}><Text>{'Next'}</Text></Pressable>
         <Pressable class="control" testID="dismiss" onPress={() => KeyboardController.dismiss()}><Text>{'Dismiss'}</Text></Pressable>
         {/* Test branch only, for tools/android-ime-probe/typing.sh: a drag closes the keyboard, a scroll from code does not. */}
-        <Pressable class="control" testID="scroll-end" onPressIn={(e) => (e as Event).preventDefault()} onPress={() => end.current?.scrollIntoView({ block: 'end' })}><Text>{'End'}</Text></Pressable>
       </View>
       {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}
       <TextInput
@@ -100,7 +98,7 @@ export function App() @{
         <Text class="label">{'Notes'}</Text>
         <TextInput multiline={true} class="input notes" onFocus={() => register('notes')} testID="field-notes" accessibilityLabel="Notes" placeholder="Notes" />
       </View>
-      <View ref={end}><Text class="hint">{'The focused field stays above the keyboard and its toolbar.'}</Text></View>
+      <Text class="hint">{'The focused field stays above the keyboard and its toolbar.'}</Text>
     </ScrollView>
   </View>
 }

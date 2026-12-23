@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run.sh <adb serial>   from the repository root after build.sh. CASES="nothing,lynx pan" runs only those. Writes build/ime-probe/<case>.txt, about 15 s per case.
+# run.sh <adb serial>   from the repository root after build.sh. A floating sheet in each mode: CASES="nothing,sheet pan,sheet resize,sheet". CASES="nothing,lynx pan" runs only those. Writes build/ime-probe/<case>.txt, about 15 s per case.
 set -eu
 A="adb -s $1"; P=com.bakenative.imeprobe; cd build/ime-probe
 $A install -r probe.apk >/dev/null
