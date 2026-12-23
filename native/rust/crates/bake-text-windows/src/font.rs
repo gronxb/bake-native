@@ -1,6 +1,7 @@
 //! CSS font matching on DirectWrite collections: family list → `IDWriteFont` (custom collection
 //! first, then the system one), with the generic families Chromium uses on Windows.
 
+use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces};
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::core::{BOOL, Interface, PCWSTR};
 
@@ -207,6 +208,40 @@ fn generic(name: &str) -> Option<&'static str> {
 
 /// Default when no family in the list is installed (Chromium's standard font on Windows).
 pub const DEFAULT_FAMILY: &str = "Times New Roman";
+
+/// [`find`] in the app's own font files: CSS Fonts 4 picks among them, as for `@font-face`.
+/// (DirectWrite takes the nearest weight, which the system's fonts keep.)
+pub fn find_app(collection: &IDWriteFontCollection, family: &str, weight: i64, italic: bool) -> Option<Font> {
+    let name = wide(family);
+    unsafe {
+        let mut index = 0;
+        let mut exists = BOOL(0);
+        collection.FindFamilyName(PCWSTR(name.as_ptr()), &mut index, &mut exists).ok()?;
+        if !exists.as_bool() {
+            return None;
+        }
+        let family = collection.GetFontFamily(index).ok()?;
+        // A family also lists the styles DirectWrite can simulate.
+        let fonts: Vec<IDWriteFont> = (0..family.GetFontCount())
+            .filter_map(|i| family.GetFont(i).ok())
+            .filter(|f| f.GetSimulations() == DWRITE_FONT_SIMULATIONS_NONE)
+            .collect();
+        let faces: Vec<FaceDescriptors> = fonts
+            .iter()
+            .map(|f| {
+                let weight = f.GetWeight().0 as f32;
+                let slant = match f.GetStyle() {
+                    DWRITE_FONT_STYLE_ITALIC => FaceSlant::Italic,
+                    DWRITE_FONT_STYLE_OBLIQUE => FaceSlant::Oblique,
+                    _ => FaceSlant::Upright,
+                };
+                FaceDescriptors { stretch: (100.0, 100.0), slant, weight: (weight, weight) }
+            })
+            .collect();
+        let first = *match_faces(&faces, weight as f32, italic, 100.0).first()?;
+        Font::from_font(fonts[first].clone(), name, collection.clone(), weight, italic).ok()
+    }
+}
 
 pub fn find(collection: &IDWriteFontCollection, family: &str, weight: i64, italic: bool) -> Option<Font> {
     let name = wide(family);
