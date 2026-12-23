@@ -6,4 +6,13 @@
 "bake-native": minor
 ---
 
-Breaking change for native apps. Replace HTML popovers and dialogs with controlled Overlay and Modal components. Use backdropColor for the scrim and BackHandler for panel close requests. A visible Modal locks background scrolling automatically.
+**Breaking change.** Native builds refuse the HTML `popover` and `popovertarget` attributes, `<dialog>`, `showPopover()`, `showModal()` and `CloseWatcher`. Keep the open state in your app and use `Modal` or `Overlay` from `@bake-native/react` or `@bake-native/octane`.
+
+```diff
+- <dialog ref={dialog}>…</dialog>
+- dialog.current.showModal();
++ <Modal visible={open} onRequestClose={() => setOpen(false)}>…</Modal>
++ setOpen(true);
+```
+
+Use `backdropColor` for the scrim. For a panel that is not a `Modal`, handle Back with `BackHandler`. A visible `Modal` locks background scrolling.
