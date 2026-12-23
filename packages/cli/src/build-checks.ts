@@ -22,7 +22,14 @@ import {
 import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
-import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
+import {
+  HERMES_TARGETS,
+  intlMessage,
+  intlRangeMessage,
+  intlReport,
+  intlUnknownMessage,
+  intlUses,
+} from '@bake-native/compiler';
 import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
@@ -66,9 +73,15 @@ export function intlLint(
   extensions = false,
 ): BuildFinding[] {
   if (!HERMES_TARGETS.has(target)) return [];
-  return intlUses(program)
-    .filter(({ name }) => !extensions || !isExtension(name))
-    .map(({ name, start }) => ({ ...where(start), id: 'intl-unsupported', message: intlMessage(name, target) }));
+  const { unknown, ranges } = intlReport(program);
+  const found = (start: number, message: string) => ({ ...where(start), id: 'intl-unsupported', message });
+  return [
+    ...intlUses(program)
+      .filter(({ name }) => !extensions || !isExtension(name))
+      .map(({ name, start }) => found(start, intlMessage(name, target))),
+    ...(extensions ? [] : unknown.map(({ start }) => found(start, intlUnknownMessage(target)))),
+    ...ranges.map(({ name, start }) => found(start, intlRangeMessage(name, target))),
+  ];
 }
 
 /**

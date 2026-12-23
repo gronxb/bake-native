@@ -164,7 +164,15 @@ export {
   type InteractionBakedNode,
 } from './interaction-wake.ts';
 
-export { HERMES_INTL, HERMES_TARGETS, INTL_INSTEAD, intlMessage, intlUses } from './intl.ts';
+export {
+  HERMES_INTL,
+  HERMES_TARGETS,
+  INTL_INSTEAD,
+  intlMessage,
+  intlRangeMessage,
+  intlUnknownMessage,
+} from './intl.ts';
+export { intlReport, intlUses } from './intl-uses.ts';
 
 export {
   pageListIssues,

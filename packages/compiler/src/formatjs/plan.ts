@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { intlUses } from '../intl.ts';
+import { intlReport } from '../intl-uses.ts';
 
 // Keep the four built-in APIs and their prototype methods on the OS implementation.
 const extensions = [
@@ -53,8 +53,10 @@ export function localeCandidates(tag: string): string[] {
 
 // Read the final chunks, including lazy chunks, after the bundler eliminated unused imports.
 export function intlPlan(programs: any[], locales: string[]): IntlPlan | undefined {
-  const used = new Set(programs.flatMap((p) => intlUses(p)).map((u) => u.name));
-  const apis = extensions.filter((name) => used.has(name));
+  const reports = programs.map(intlReport);
+  const used = new Set(reports.flatMap((r) => r.members).map((u) => u.name));
+  const all = reports.some((r) => r.unknown.length);
+  const apis = extensions.filter((name) => all || used.has(name));
   if (apis.length) return { version, locales: Intl.getCanonicalLocales(locales), apis };
 }
 

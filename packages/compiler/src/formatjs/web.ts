@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { intlUses, HERMES_INTL } from '../intl.ts';
+import { HERMES_INTL } from '../intl.ts';
+import { intlUses } from '../intl-uses.ts';
 import { compilerRoot, readCompilerJson } from '../package-root.ts';
 import { isExtension, localeCandidates } from './plan.ts';
 import { webPackages } from './web-assets.ts';

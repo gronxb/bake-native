@@ -1,7 +1,3 @@
-import { isFeatureTestPosition } from './fail-closed/binding-utils.ts';
-import { deadBranches, walkLive } from './fail-closed/dead-branches.ts';
-import { freeReferences, staticPropName } from './fail-closed/scope.ts';
-
 // The Intl of every Hermes target (iOS, macOS, Android, Windows): the members lib/VM/JSLib/Intl.cpp
 // defines. iOS and macOS format through Foundation, Android and Windows through the platform's ICU
 // (docs/design/hermes-intl.md). The web has the browser's whole Intl and is not checked.
@@ -32,90 +28,21 @@ export function intlMessage(name: string, target: string): string {
   );
 }
 
-const GLOBALS = new Set(['globalThis', 'global', 'self', 'window']);
+const MISSING = Object.keys(INTL_INSTEAD).map((m) => `Intl.${m}`);
 
-/**
- * Finds global Intl members in a transformed program, excluding Hermes built-ins by default:
- * `Intl.PluralRules`, `Intl['Segmenter']`, `const { ListFormat } = Intl`, and `const i = Intl; i.PluralRules`.
- * Feature detection (`typeof Intl.PluralRules`, `'Segmenter' in Intl`, and positive polarity guards
- * like `if (typeof Intl.PluralRules !== 'undefined')`) and dead template branches are respected.
- * Returns { name, start } per finding, `name` being the member.
- */
-export function intlUses(program: any, includeBuiltins = false): { name: string; start: number }[] {
-  const found: { name: string; start: number }[] = [];
-  const dead = deadBranches(program);
-  const scopes = new WeakMap<any, Set<string> | undefined>();
-  const guardedPaths = new WeakMap<any, Set<string>>();
-  const freeRefs = freeReferences(program, undefined, scopes, guardedPaths);
-  const free = new Set(freeRefs.filter((r) => !r.member).map((r) => r.node.start));
-
-  const constBindings = new Map<Set<string>, Map<string, any>>();
-  walkLive(
-    program,
-    (n, parent) => {
-      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && parent?.kind === 'const') {
-        const s = scopes.get(n.id);
-        if (!s) return;
-        if (!constBindings.has(s)) constBindings.set(s, new Map());
-        constBindings.get(s)!.set(n.id.name, n.init);
-      }
-    },
-    dead,
+/** The diagnostic text where `Intl` goes somewhere the build cannot follow and no locales are set. */
+export function intlUnknownMessage(target: string): string {
+  return (
+    `The build cannot tell which \`Intl\` member is read here, and ${target} has no ${MISSING.slice(0, -1).join(', ')} or ${MISSING.at(-1)}. ` +
+    `Set \`locales\` in bake.config.ts to add all of them, or name the member where \`Intl\` is used, such as \`Intl.NumberFormat\` (intl-unsupported).`
   );
+}
 
-  const resolve = (node: any): any => {
-    let cur = node;
-    const seen = new Set<any>();
-    while (cur?.type === 'Identifier' && !seen.has(cur)) {
-      seen.add(cur);
-      const s = scopes.get(cur);
-      const next = s ? constBindings.get(s)?.get(cur.name) : undefined;
-      if (!next) break;
-      cur = next;
-    }
-    return cur;
-  };
-
-  // `Intl`, `globalThis.Intl` (`global`, `self`, `window`), or a `const` alias of `Intl`.
-  const isIntl = (rawNode: any): boolean => {
-    const node = resolve(rawNode);
-    return (
-      (node?.type === 'Identifier' && node.name === 'Intl' && free.has(node.start)) ||
-      (node?.type === 'MemberExpression' &&
-        !node.computed &&
-        node.property?.name === 'Intl' &&
-        node.object?.type === 'Identifier' &&
-        GLOBALS.has(node.object.name) &&
-        free.has(node.object.start))
-    );
-  };
-
-  const isGuarded = (node: any, parent: any, name: string): boolean => {
-    if (isFeatureTestPosition(node, parent)) return true;
-    if (guardedPaths.get(node)?.has(`Intl.${name}`)) return true;
-    return false;
-  };
-
-  walkLive(
-    program,
-    (node, parent) => {
-      if (node.type === 'MemberExpression' && isIntl(node.object)) {
-        const name = staticPropName(node.property, node.computed);
-        if (name && (includeBuiltins || !HERMES_INTL.has(name)) && !isGuarded(node, parent, name)) {
-          found.push({ name, start: node.property.start });
-        }
-      }
-      if (node.type === 'VariableDeclarator' && isIntl(node.init) && node.id?.type === 'ObjectPattern') {
-        for (const p of node.id.properties) {
-          if (p.type !== 'Property' || p.value?.type === 'AssignmentPattern') continue;
-          const name = staticPropName(p.key, p.computed);
-          if (name && (includeBuiltins || !HERMES_INTL.has(name)) && !guardedPaths.get(node)?.has(`Intl.${name}`)) {
-            found.push({ name, start: p.key.start });
-          }
-        }
-      }
-    },
-    dead,
+/** The diagnostic text for `DateTimeFormat.formatRange` and the other range methods. */
+export function intlRangeMessage(name: string, target: string): string {
+  const method = name.split('.')[1];
+  return (
+    `\`Intl.${name}\` is not supported on ${target}, and \`locales\` does not add it. ` +
+    `Instead: format both ends with \`format\` and join them, or test \`typeof formatter.${method} === 'function'\` first (intl-unsupported).`
   );
-  return found;
 }
