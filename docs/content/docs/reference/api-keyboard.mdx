@@ -153,9 +153,10 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
   A floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
 
-On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothing"` has three more limits. The keyboard is reported as closed in these cases:
+On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothing"` has four more limits. The keyboard is reported as closed in these cases:
 
 - The field is in an Android `PopupWindow` of your host app.
+- The field is in a dialog of your host app, and none of your fields had focus when the dialog opened. With `adjustResize` or `adjustPan`, the keyboard is reported.
 - Your host app changes the mode to `adjustNothing` while a field already has focus. The next focus change corrects it.
 - The user moves to a field inside a `WebView` that already has focus. Android 11 and newer report this keyboard as open, with its height.
 

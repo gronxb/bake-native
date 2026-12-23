@@ -121,10 +121,11 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     val stablePx = insets.stableInsetBottom
     val state = imeState.below30
     val imeWindow = BakeImeWindow.of(window)
-    // Without a text editor no keyboard comes up, but an open one still has to be seen leaving.
+    // Without a text editor no keyboard comes up, but an open one still has to be seen leaving. While another
+    // window has the focus, for example a dialog of the host, the keyboard can be there for its field.
     val visiblePx = when {
         systemPx > stablePx -> 0
-        imeBottomInsetPx == 0 && window.findFocus()?.onCheckIsTextEditor() != true -> return 0
+        imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true -> return 0
         imeWindow?.isPending == true -> return imeBottomInsetPx
         else -> state.visibleBottom.of(imeWindow?.view ?: window)
     }
