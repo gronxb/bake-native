@@ -58,7 +58,7 @@ import {
   checkLicense,
   chosenLicenses,
   LICENSES,
-  mplProblems,
+  componentProblems,
   parseLicense,
   read,
   repo,
@@ -477,7 +477,7 @@ function hermesComponents(where, problems, notes, strict) {
 }
 
 /** The Rust standard library every Rust binary links: its own notice from the compiler's sysroot. */
-function rustStd(where) {
+export function rustStd(where) {
   const sysroot = run('rustc', ['--print', 'sysroot']).trim();
   const version = run('rustc', ['--version'])
     .trim()
@@ -581,7 +581,7 @@ function toolchainInventory(key, strict) {
 // ------------------------------------------------------------------------------------------ the runtime in an app
 
 /** BakeNative itself: an app output that contains its runtime reproduces its Apache-2.0 notice. */
-function bakeNativeComponent(where) {
+export function bakeNativeComponent(where) {
   return {
     name: 'BakeNative',
     version: compat['@bake-native/core'],
@@ -693,15 +693,7 @@ export function runtimeInventory(
     ...(kind !== 'apple' || triples.includes('aarch64-apple-darwin') ? [hostIconsComponent(at)] : []),
     ...(kind === 'windows' ? [vcRuntimeComponent(at, dlls)] : []),
   ];
-  for (const c of components) {
-    if (!c.license) problems.push(`${c.name} ${c.version ?? ''}: no license declared`);
-    else {
-      const verdict = checkLicense(c.license, SCOPED[c.name]?.license);
-      if (!verdict.ok) problems.push(`${c.name} ${c.version ?? ''} (${c.license}): ${verdict.why}`);
-    }
-    if (!c.texts.some((t) => t.text.trim())) problems.push(`${c.name} ${c.version ?? ''}: no license text found`);
-  }
-  problems.push(...mplProblems(components, sourceMissing));
+  problems.push(...componentProblems(components, sourceMissing));
   return { components: sortComponents(components), problems };
 }
 
@@ -772,19 +764,7 @@ export function inventory(nameOrKey, { strict = true } = {}) {
           `${name}: ${file} ships in the tarball and is not declared (packages/cli/src/notices.ts ASSETS: its source, license and license text)`,
         );
   }
-  for (const c of components) {
-    const scoped = SCOPED[c.name]?.license;
-    if (!c.license) problems.push(`${name}: ${c.name} ${c.version ?? ''}: no license declared`);
-    else {
-      const verdict = checkLicense(c.license, scoped);
-      if (!verdict.ok) problems.push(`${name}: ${c.name} ${c.version ?? ''} (${c.license}): ${verdict.why}`);
-    }
-    if (!c.texts.some((t) => t.text.trim()))
-      problems.push(
-        `${name}: ${c.name} ${c.version ?? ''}: no license text found (a LICENSE file in its source, or tools/release/licenses/)`,
-      );
-  }
-  problems.push(...mplProblems(components, sourceMissing).map((p) => `${name}: ${p}`));
+  problems.push(...componentProblems(components, sourceMissing).map((p) => `${name}: ${p}`));
   sortComponents(components);
   return { name, version: pkg.version, key, components, problems, notes };
 }
