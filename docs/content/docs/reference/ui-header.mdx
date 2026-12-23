@@ -84,7 +84,7 @@ export function App() @{
 | Prop | Type | Default | What it does |
 | --- | --- | --- | --- |
 | `title` | `string` | none | The screen name in the bar. |
-| `subtitle` | `string` | none | A second line under the title. macOS, Windows and web hide it when `largeTitle` is on. |
+| `subtitle` | `string` | none | A second line under the title. With `largeTitle` on, only Android and iOS 26 or later show it. |
 | `leftItems`, `rightItems` | `HeaderItem[]` | `[]` | The action buttons on each side. |
 | `onItemPress` | `(id: string) => void` | none | Receives the `id` of the pressed action. |
 | `backTitle` | `string` | none | The back button text for the next screen in an iOS navigation stack. |
@@ -95,7 +95,7 @@ export function App() @{
 | `shadowVisible` | `boolean` | `true` | Set `false` to remove the separator line. |
 | `hidden` | `boolean` | `false` | Hides the bar. |
 
-[Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/ui#header-tabbar), give each screen its own `Header`.
+[Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/router), give each screen its own `Header`.
 
 ### Large title [#large-title]
 
@@ -144,7 +144,7 @@ iOS draws every SF Symbol name in `systemImage`. Android, macOS, Windows and web
 
 For these four targets, the build stops at any other name and says which file it is in. Use a name from the set, or pass a `title` without `systemImage`.
 
-The build cannot check a name that comes from data. macOS, Windows and web then show the action’s `title`, so always pass a `title` too.
+The build cannot check a name that comes from data. All four then show the action’s `title`, so always pass a `title` too.
 
 <Cards>
   <Card title="TabBar" href="/docs/reference/ui-tab-bar" description="Switch between top-level screens from the bottom bar." />
