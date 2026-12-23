@@ -132,7 +132,7 @@ function Eta({ lost }: { lost: boolean }) {
             <Text>{lastSeen}</Text>
           </Text>
           <Pressable accessibilityRole="button" className="btn btn-sm" onPress={relocate}>
-            <Text>Refresh location</Text>
+            <Text style={{ fontSize: 14 }}>Refresh location</Text>
           </Pressable>
         </View>
       )}
@@ -178,7 +178,7 @@ function Tracking({ track }: { track: string }) {
           </View>
           <CourierMap />
           <Pressable accessibilityRole="button" className="btn btn-primary btn-block" onPress={() => trackOrder()}>
-            <Text>Track live</Text>
+            <Text style={{ fontSize: 14 }}>Track live</Text>
           </Pressable>
         </View>
       );
@@ -208,12 +208,12 @@ export function Orders({ onOpen, onShop }: { onOpen: (p: Product) => void; onSho
           </View>
           {(track === 'live' || track === 'lost') && (
             <Pressable accessibilityRole="button" className="btn" onPress={stopTracking}>
-              <Text>Stop tracking</Text>
+              <Text style={{ fontSize: 14 }}>Stop tracking</Text>
             </Pressable>
           )}
           {track === 'delivered' && (
             <Pressable accessibilityRole="button" className="btn" onPress={onShop}>
-              <Text>Back to the shop</Text>
+              <Text style={{ fontSize: 14 }}>Back to the shop</Text>
             </Pressable>
           )}
         </View>
@@ -239,7 +239,7 @@ export function Orders({ onOpen, onShop }: { onOpen: (p: Product) => void; onSho
                   className="btn btn-sm"
                   onPress={() => onOpen(POPULAR.find((p: Product) => p.art === o.art) ?? POPULAR[0])}
                 >
-                  <Text>View item</Text>
+                  <Text style={{ fontSize: 14 }}>View item</Text>
                 </Pressable>
               </View>
             ),

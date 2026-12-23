@@ -102,19 +102,25 @@ export function App() @{
 On iOS, the header's text follows the page, not the system's light or dark mode. The first rule that applies decides:
 
 1. `titleColor` and `tintColor` always win.
-2. With an opaque `backgroundColor`, the text follows that color.
-3. With an opaque page color, the text follows the page. A box that fills the page comes first, then `html`, then `body`. A partly transparent color on `html` or `body` counts as it is painted: mixed with the white or near black behind it.
-4. Otherwise `color-scheme` decides. Without one the page is light, also when the system is dark. Gradients and images belong here, and so does a partly transparent color of a box inside the page.
+2. With an opaque `backgroundColor`, the text follows that color. With a partly transparent one, rule 4 applies.
+3. The first layer with a background decides: a box that fills the page, then `html`, then `body`. If its color is opaque, the text follows it. A partly transparent color on `html` or `body` is first mixed with the white or near black behind it.
+4. If that layer is a gradient, an image or a partly transparent box, `color-scheme` decides. Without one, the text follows the system's mode.
+5. If no layer has a background, the page is white, or near black with `:root { color-scheme: dark }`. The text follows that color, also when the system is dark.
 
-A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count.
+A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count. Of boxes next to each other, the first one with a background counts, whatever their `z-index` is.
 
-A page without a background is painted white, or near black with `:root { color-scheme: dark }`. Setting `color-scheme` on a box inside the page does not change this, as in a browser.
+`light dark` on `:root` makes such a page near black in a dark system. Setting `color-scheme` on a box inside the page does not change the color behind it, as in a browser. To choose the colors yourself, set a background:
 
-In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons. The host can also [let the page style its bar](/docs/reference/swift-api#system-bars).
+```css title="src/styles.css"
+:root { color-scheme: light dark; }
+body { background-color: light-dark(#fff, #111); } /* [!code ++] */
+```
 
-On Android, macOS and Windows, the default colors follow the system's light or dark mode, not the page. On macOS and Windows a `transparent` header has white text in both modes unless you set `titleColor` and `tintColor`.
+In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
 
-On the web, the title takes the page's text color.
+The host can also [let the page style its bar](/docs/reference/swift-api#system-bars).
+
+On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. On macOS and Windows a `transparent` header has white text in both modes unless you set `titleColor` and `tintColor`.
 
 ### Header actions [#items]
 

@@ -43,6 +43,7 @@ extension BakeUIKitHost {
     let second = args.dropFirst().first as? String
     let spec = method == "showAlert" ? BakeAlertSpec.parse(rawJSON: raw) : nil
     let alert = UIAlertController(title: spec?.title, message: spec == nil ? raw : spec?.message, preferredStyle: .alert)
+    if let rootView = rootView as? BakeNativeRootView { alert.overrideUserInterfaceStyle = rootView.presentedStyle }
     dialogs[reqId] = PresentedDialog(id: spec == nil ? nil : second, controller: alert, presenter: presenter)
 
     // UIKit may deliver an action while the controller is still dismissing.

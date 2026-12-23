@@ -142,6 +142,7 @@ impl DocCore {
         let prev = if self.is_connected(opener) { opener } else { self.input.focused };
         let before = self.overlays.focus_scope();
         self.overlays.show_modal(node, prev);
+        self.page_look_touched(node, page_look::Signal::Overlay);
         self.configure_overlay(node, before);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
@@ -171,6 +172,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
         let restore = self.overlays.focus_scope() == Some(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
+            self.page_look_touched(node, page_look::Signal::Overlay);
             self.dirty_ranks();
             if explicit {
                 if restore { self.overlays.pending_focus = Some(prev_focus); }
@@ -197,6 +199,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if let CloseAction::DismissNode { node, restore_focus } = action {
             self.layout_state.invalidate();
             if !node.is_null() && !(*node).removed {
+                self.page_look_touched(node, page_look::Signal::Overlay);
                 (*node).element_state = (*node)
                     .element_state
                         .without(bake_css::ElementState::MODAL);

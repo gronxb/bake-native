@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import {
   assignmentProblems,
@@ -20,6 +20,11 @@ import {
 
 const VITEST = '/repo/node_modules/vitest/vitest.mjs';
 const vitestStep = (...args: string[]) => ({ cmd: 'node', args: [VITEST, 'run', ...args] });
+/** What the `vitest run` commands of a workflow name, over continued lines. */
+const workflowFilters = (yml: string) =>
+  [...yml.replace(/\\\r?\n\s*/g, ' ').matchAll(/\bvitest run\b([^\n]*)/g)].flatMap(
+    ([, args]) => testFilters(vitestStep(...args!.trim().split(/\s+/))) ?? [],
+  );
 const JOBS: CiJob[] = [
   { name: 'rules', platform: 'linux', stages: ['a'], native: [] },
   { name: 'mac', platform: 'darwin', stages: ['b'], native: [/^native\/ios\//] },
@@ -148,6 +153,14 @@ describe('a run', () => {
     assert.deepEqual(runProblems([F], [{ file: F, failed: true, tests: [] }], [known(F, WHOLE_FILE)]), []);
   });
 
+  test('fails when a listed test fails for another reason', () => {
+    const failed = [
+      { file: F, failed: true, tests: [{ name: 's > t', status: 'failed' as const, error: 'Error: no row 3' }] },
+    ];
+    assert.deepEqual(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no row' }]), []);
+    assert.match(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no column' }]).join(), /another reason/);
+  });
+
   test('fails when a listed test passes, is skipped or is gone', () => {
     assert.match(runProblems([F], result('passed'), [known(F, 's > t')]).join(), /passes now/);
     assert.match(runProblems([F], result('passed'), [known(F, WHOLE_FILE)]).join(), /passes now/);
@@ -198,5 +211,28 @@ describe('a run', () => {
   test('every slow file exists', () => {
     for (const file of Object.keys(SLOW_FILES))
       assert.ok(existsSync(new URL('../' + file, import.meta.url)), `${file}: remove it from SLOW_FILES`);
+  });
+});
+
+// Only the unit job reads the list. Another workflow that names a listed test fails for a known reason.
+describe('workflows that start Vitest themselves', () => {
+  test('their filters are read over continued lines, without options', () => {
+    assert.deepEqual(
+      workflowFilters('run: pnpm exec vitest run a.test.ts --maxWorkers=2 \\\n    tools/x\n  - run: ls'),
+      ['a.test.ts', 'tools/x'],
+    );
+  });
+
+  test('they run no test of the exceptions list', () => {
+    const root = new URL('../', import.meta.url);
+    const { failing }: Exceptions = JSON.parse(readFileSync(new URL('tools/ci-test-exceptions.json', root), 'utf8'));
+    const workflows = new URL('.github/workflows/', root);
+    const clashes = readdirSync(workflows).flatMap((workflow) => {
+      const filters = workflowFilters(readFileSync(new URL(workflow, workflows), 'utf8'));
+      return failing
+        .filter(({ file }) => filters.some((filter) => file.includes(filter)))
+        .map(({ file, test: name }) => `${workflow}: ${file} > ${name}`);
+    });
+    assert.deepEqual(clashes, []);
   });
 });

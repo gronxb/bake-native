@@ -8,16 +8,12 @@ extension BakeNativeRootView {
 
   func restoreSavedSystemChrome() {
     unregisterWindowTraitObserver()
+    setDarkTraits(false)
     guard let saved = savedSystemChrome else { return }
     savedSystemChrome = nil
     guard let vc = saved.viewController ?? hostViewController() else { return }
     if saved.didMutateVcBackgroundColor {
       vc.view.backgroundColor = saved.vcBackgroundColor
-    }
-    if saved.didMutateOverrideUserInterfaceStyle,
-       vc.overrideUserInterfaceStyle != saved.overrideUserInterfaceStyle
-    {
-      vc.overrideUserInterfaceStyle = saved.overrideUserInterfaceStyle
     }
     if !isHostingExternalHeader {
       BakeHostBar.giveBack(vc.navigationItem)
@@ -63,8 +59,8 @@ extension BakeNativeRootView {
     chromeSyncSuspended = true
     invalidateSystemBarCache()
     if animated, let vc = hostViewController(), let tc = vc.transitionCoordinator {
-      // Restore shared UINavigationBar properties immediately while keeping per-VC
-      // overrideUserInterfaceStyle and navigationItem appearances intact during the transition so
+      // Restore shared UINavigationBar properties immediately while keeping this view's style
+      // and the navigationItem appearances intact during the transition so
       // interactive swipe-back cross-fades cleanly without a seam or title flash.
       if savedSystemChrome != nil || savedNavBar != nil, let nav = vc.navigationController {
         BakeHostBar.setTint(nil, on: nav.navigationBar)
@@ -294,7 +290,7 @@ extension BakeNativeRootView {
     let item = vc.navigationItem
     let hostKeepsItsBar = !syncsHostSystemChrome && !spec.stylesBar && BakeHostBar.isStyled(item, in: bar)
     let style = hostKeepsItsBar ? .system : pageStyle
-    let tint = spec.tintColor ?? hostTint(of: bar)
+    let tint = spec.tintColor ?? hostTint(of: bar, over: pageStyle)
     item.title = spec.title
     if #available(iOS 26.0, *) {
       let subtitle = spec.subtitle
@@ -407,6 +403,7 @@ extension BakeNativeRootView {
     lastSystemBarBg = nil
     lastSystemBarStyle = nil
     systemBarSyncedWithVC = false
+    barLooks.readHostBarAgain()
   }
 
   func schedulePostCommitChromeSync() {

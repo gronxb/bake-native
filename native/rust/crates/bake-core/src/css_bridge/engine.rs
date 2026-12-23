@@ -11,6 +11,7 @@ use super::backend::{CssBackend, CssBackendResolver, DefaultCssBackend};
 use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
 use super::scope::{Built, ScopeEntry, StyleContext};
 use crate::node::Node;
+use crate::page_appearance::named_scheme;
 use crate::style::Dim;
 
 /// One author stylesheet, in cascade order. A keyed sheet (`CssEngine::set_stylesheet`) is
@@ -427,17 +428,17 @@ impl<B: CssBackend> CssEngine<B> {
     }
 
     /// Whether a gradient or an image of html or body shows behind the page (body's not under an
-    /// opaque html), and the page's used `color-scheme`.
-    pub(crate) fn page_image_and_scheme(&self) -> (bool, ColorScheme) {
+    /// opaque html), and the `color-scheme` html names.
+    pub(crate) fn page_image_and_scheme(&self) -> (bool, Option<ColorScheme>) {
         if self.sheets.is_empty() {
-            return (false, ColorScheme::Light);
+            return (false, None);
         }
         self.with_resolver(|r| {
             let html = r.html_style();
             let html_is_opaque = html.background_color.is_some_and(|c| rgba_to_argb(c) >> 24 == 0xff);
             let has_image = html.bg.background_image.is_some()
                 || (!html_is_opaque && r.body_style().bg.background_image.is_some());
-            (has_image, html.color_scheme)
+            (has_image, named_scheme(html, None))
         })
     }
 

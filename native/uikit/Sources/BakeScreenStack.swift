@@ -46,23 +46,31 @@ final class BakePageController: UIViewController {
   }
 
   func syncBackground() {
-    guard let root, let doc = root.doc, let pageView else { return }
-    let argb = root.pageBackground(of: pageView, in: doc)
-    if let argb, argb == backgroundArgb { return }
+    if let root, let pageView { show(root.pageArgb(of: pageView), in: root) }
+  }
+
+  // iOS 26 blurs the page under the bar into this color, and the title stands on it.
+  private func show(_ argb: UInt32, in root: BakeNativeRootView) {
+    if argb == 0 {
+      let hosts = root.backgroundColor ?? .systemBackground
+      if view.backgroundColor != hosts { view.backgroundColor = hosts }
+    } else if argb != backgroundArgb {
+      view.backgroundColor = bakeColor(argb)
+    }
     backgroundArgb = argb
-    view.backgroundColor = argb.map(bakeColor) ?? root.backgroundColor
   }
 
   // UIKit animates the two navigation items, including an interactive pop that reverses.
   func syncHeader() {
     guard let root else { return }
-    syncBackground()
     let next = root.findHeaderView(in: viewport)
-    let style = root.barStyle(over: pageView, spec: next?.spec)
-    pageIsDark = root.pageIsDark(pageView)
-    let statusBarStyle: UIStatusBarStyle =
-      root.statusBarIsDark(over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar)
-      ? .lightContent : .darkContent
+    let look = root.barLook(
+      over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
+    )
+    let style = look.style
+    pageIsDark = look.pageIsDark
+    show(look.pageArgb, in: root)
+    let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
     if statusBarStyle != statusStyle {
       statusStyle = statusBarStyle
       setNeedsStatusBarAppearanceUpdate()
@@ -87,7 +95,7 @@ final class BakePageController: UIViewController {
       navigationItem.largeTitleDisplayMode = .automatic
       let hostKeepsItsBar = !root.syncsHostSystemChrome && BakeHostBar.isStyled(navigationItem, in: bar)
       BakeNativeRootView.setPlainBar(
-        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar), on: navigationItem
+        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
       )
     }
     if navigationController?.topViewController === self {
@@ -109,6 +117,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    root?.barLooks.readHostBarAgain()
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }
@@ -124,7 +133,7 @@ final class BakePageController: UIViewController {
     if isMovingFromParent { updateBar(nil, animated: animated) }
   }
 
-  // The root under this page is out of the window and does not hear of the system's switch.
+  /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
     if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {

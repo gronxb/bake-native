@@ -209,7 +209,7 @@ export default function App() {
     <>
       <bake-container className={clipDark ? 'page page-dark' : 'page'} onKeyDown={activateButton}>
         <pressable testID="stack-open" className="stack-action" onPress={() => setStackOpen(true)}>
-          <text>Open stack</text>
+          <text style={{ fontSize: 14 }}>Open stack</text>
         </pressable>
         <modal
           visible={stackOpen}
@@ -220,16 +220,18 @@ export default function App() {
           style={{ alignItems: 'center', justifyContent: 'center' }}
         >
           <view style={{ width: 220, backgroundColor: 'white', padding: 12, gap: 10 }}>
-            <text testID="stack-count">{'Outside ' + outside}</text>
+            <text testID="stack-count" style={{ fontSize: 14 }}>
+              {'Outside ' + outside}
+            </text>
             <pressable testID="stack-next" className="stack-action" onPress={() => setStage(stage + 1)}>
-              <text>{stage === 0 ? 'Show lower' : 'Tie levels'}</text>
+              <text style={{ fontSize: 14 }}>{stage === 0 ? 'Show lower' : 'Tie levels'}</text>
             </pressable>
             <scroll-view testID="stack-scroll" style={{ height: 90, flexGrow: 0 }} onScroll={() => setScrolled(true)}>
               <view style={{ height: 320, flexShrink: 0, backgroundColor: '#164c90' }}>
-                <text style={{ color: 'white' }}>Inner content</text>
+                <text style={{ color: 'white', fontSize: 14 }}>Inner content</text>
               </view>
             </scroll-view>
-            <text>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
+            <text style={{ fontSize: 14 }}>{scrolled ? 'Inner scrolled' : 'Inner ready'}</text>
             <view style={{ position: 'relative', width: 192, height: 40 }}>
               <pressable
                 testID="hit-right"
@@ -245,7 +247,7 @@ export default function App() {
                 }}
                 onPress={() => setTarget('Right pressed')}
               >
-                <text>Right</text>
+                <text style={{ fontSize: 14 }}>Right</text>
               </pressable>
               <pressable
                 testID="hit-left"
@@ -261,16 +263,18 @@ export default function App() {
                 }}
                 onPress={() => setTarget('Left pressed')}
               >
-                <text>Left</text>
+                <text style={{ fontSize: 14 }}>Left</text>
               </pressable>
               <pressable
                 style={{ position: 'absolute', left: 0, width: 192, height: 40 }}
                 onPress={() => setTarget('Behind pressed')}
               />
             </view>
-            <text testID="hit-result">{target}</text>
+            <text testID="hit-result" style={{ fontSize: 14 }}>
+              {target}
+            </text>
             <pressable testID="stack-close" className="stack-action" onPress={() => setStackOpen(false)}>
-              <text>Close stack</text>
+              <text style={{ fontSize: 14 }}>Close stack</text>
             </pressable>
           </view>
         </modal>
@@ -282,22 +286,22 @@ export default function App() {
           style={{ alignItems: 'center', justifyContent: 'center' }}
         >
           <pressable testID="stack-detach" className="stack-action" style={{ padding: 24 }} onPress={() => setStage(0)}>
-            <text>Detach layer</text>
+            <text style={{ fontSize: 14 }}>Detach layer</text>
           </pressable>
         </modal>
         <Overlay visible={stackOpen} level={4}>
           <View style={{ position: 'absolute', top: 40, left: 12, backgroundColor: 'white' }}>
-            <Text>Floating layer</Text>
+            <Text style={{ fontSize: 14 }}>Floating layer</Text>
           </View>
         </Overlay>
         <View className="clip-menu-row">
           <View className="clip-menu-host" testID="clip-menu-host">
             <Pressable testID="clip-menu-open" className="b" onPress={() => setClipOpen(true)}>
-              <Text>Open clipped menu</Text>
+              <Text style={{ fontSize: 14 }}>Open clipped menu</Text>
             </Pressable>
             <Overlay visible={clipOpen} level={1}>
               <View className="clip-menu-card" testID="clip-menu-card">
-                <Text style={{ color: 'white' }}>Anchored menu header</Text>
+                <Text style={{ color: 'white', fontSize: 14 }}>Anchored menu header</Text>
                 <Pressable
                   testID="clip-menu-item"
                   className="clip-menu-btn"
@@ -306,23 +310,27 @@ export default function App() {
                     setClipOpen(false);
                   }}
                 >
-                  <Text>Clipped menu action</Text>
+                  <Text style={{ fontSize: 14 }}>Clipped menu action</Text>
                 </Pressable>
               </View>
             </Overlay>
           </View>
-          <Text testID="clip-menu-result">{clipPicked}</Text>
+          <Text style={{ fontSize: 14 }} testID="clip-menu-result">
+            {clipPicked}
+          </Text>
           <Pressable testID="clip-theme-toggle" className="b" onPress={() => setClipDark(!clipDark)}>
-            <Text>{clipDark ? 'Dark' : 'Light'}</Text>
+            <Text style={{ fontSize: 14 }}>{clipDark ? 'Dark' : 'Light'}</Text>
           </Pressable>
         </View>
         <Overlay visible={clipOpen} level={2} backdropColor="rgba(0, 0, 0, 0.15)">
           <View className="clip-upper-chip" testID="clip-upper-chip">
-            <Text>Upper backdrop chip</Text>
+            <Text style={{ fontSize: 14 }}>Upper backdrop chip</Text>
           </View>
         </Overlay>
         <View className="meta">
-          <Text testID="focus-line">{'focus: ' + focus}</Text>
+          <Text style={{ fontSize: 14 }} testID="focus-line">
+            {'focus: ' + focus}
+          </Text>
           <bake-container role="status" aria-live="polite" data-testid="live-status">
             {status}
           </bake-container>
@@ -337,7 +345,7 @@ export default function App() {
             role="button"
             tabIndex={0}
           >
-            <Text>Open dialog</Text>
+            <Text style={{ fontSize: 14 }}>Open dialog</Text>
           </bake-container>
           <bake-container
             className="b"
@@ -356,7 +364,7 @@ export default function App() {
             role="button"
             tabIndex={0}
           >
-            <Text>Actions</Text>
+            <Text style={{ fontSize: 14 }}>Actions</Text>
           </bake-container>
           <bake-container
             className="b"
@@ -367,7 +375,7 @@ export default function App() {
             role="button"
             tabIndex={0}
           >
-            <Text>Details</Text>
+            <Text style={{ fontSize: 14 }}>Details</Text>
           </bake-container>
         </View>
         {details && (
@@ -412,7 +420,7 @@ export default function App() {
               <View className={size === s ? 'radio-dot radio-dot-on' : 'radio-dot'} aria-hidden="true">
                 <View className={size === s ? 'radio-core radio-core-on' : 'radio-core'} />
               </View>
-              <Text>{s}</Text>
+              <Text style={{ fontSize: 14 }}>{s}</Text>
             </Pressable>
           ))}
         </View>
@@ -489,7 +497,7 @@ export default function App() {
                 onClick={t.disabled ? undefined : () => selectTab(t.id, false)}
                 onKeyDown={t.disabled ? undefined : (e) => onTabKeyDown(t.id, e)}
               >
-                <Text>{t.id}</Text>
+                <Text style={{ fontSize: 14 }}>{t.id}</Text>
               </bake-container>
             ))}
           </View>
@@ -533,32 +541,34 @@ export default function App() {
         </bake-container>
         <View className="table" role="table" accessibilityLabel="People">
           <View className="tr" role="row">
-            <Text className="cell" role="columnheader">
+            <Text className="cell" style={{ fontSize: 14 }} role="columnheader">
               Name
             </Text>
-            <Text className="cell" role="columnheader">
+            <Text className="cell" style={{ fontSize: 14 }} role="columnheader">
               Role
             </Text>
           </View>
           <View className="tr" role="row">
-            <Text className="cell" role="cell">
+            <Text className="cell" style={{ fontSize: 14 }} role="cell">
               Kai
             </Text>
-            <Text className="cell" role="cell">
+            <Text className="cell" style={{ fontSize: 14 }} role="cell">
               Owner
             </Text>
           </View>
         </View>
-        <Text testID="picked-line">{'picked: ' + (day ? 'November ' + day : 'none')}</Text>
+        <Text style={{ fontSize: 14 }} testID="picked-line">
+          {'picked: ' + (day ? 'November ' + day : 'none')}
+        </Text>
         <View className="cal" role="grid" accessibilityLabel="November 2026">
           <View className="tr7" role="row">
-            <Text className="cell" role="columnheader" accessibilityLabel="Sunday">
+            <Text className="cell" style={{ fontSize: 14 }} role="columnheader" accessibilityLabel="Sunday">
               Su
             </Text>
-            <Text className="cell" role="columnheader" accessibilityLabel="Monday">
+            <Text className="cell" style={{ fontSize: 14 }} role="columnheader" accessibilityLabel="Monday">
               Mo
             </Text>
-            <Text className="cell" role="columnheader" accessibilityLabel="Tuesday">
+            <Text className="cell" style={{ fontSize: 14 }} role="columnheader" accessibilityLabel="Tuesday">
               Tu
             </Text>
           </View>
@@ -573,7 +583,7 @@ export default function App() {
                   setStatus('Picked: November 1');
                 }}
               >
-                <Text>1</Text>
+                <Text style={{ fontSize: 14 }}>1</Text>
               </Pressable>
             </View>
             <View className="day" role="gridcell" aria-selected={day === 2 ? 'true' : 'false'}>
@@ -585,7 +595,7 @@ export default function App() {
                   setStatus('Picked: November 2');
                 }}
               >
-                <Text>2</Text>
+                <Text style={{ fontSize: 14 }}>2</Text>
               </Pressable>
             </View>
           </View>
@@ -599,8 +609,10 @@ export default function App() {
       {open && (
         <bake-container className="scrim" onKeyDown={activateButton}>
           <bake-container className="dialog" role="dialog" aria-modal="true" aria-label="Invite" ref={content}>
-            <Text>Invite a teammate</Text>
-            <Text testID="dialog-focus-line">{'dialog focus: ' + focus}</Text>
+            <Text style={{ fontSize: 14 }}>Invite a teammate</Text>
+            <Text style={{ fontSize: 14 }} testID="dialog-focus-line">
+              {'dialog focus: ' + focus}
+            </Text>
             <bake-container
               className="b"
               onFocus={() => setFocus('Cancel')}
@@ -611,10 +623,10 @@ export default function App() {
               role="button"
               tabIndex={0}
             >
-              <Text>Cancel</Text>
+              <Text style={{ fontSize: 14 }}>Cancel</Text>
             </bake-container>
             <bake-container className="b aria-disabled" aria-disabled="true" role="button" tabIndex={-1}>
-              <Text>Archive</Text>
+              <Text style={{ fontSize: 14 }}>Archive</Text>
             </bake-container>
             <bake-container
               className="b"
@@ -626,7 +638,7 @@ export default function App() {
               role="button"
               tabIndex={0}
             >
-              <Text>Send</Text>
+              <Text style={{ fontSize: 14 }}>Send</Text>
             </bake-container>
           </bake-container>
         </bake-container>

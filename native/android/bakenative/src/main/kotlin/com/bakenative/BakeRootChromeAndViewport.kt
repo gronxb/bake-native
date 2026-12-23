@@ -10,7 +10,8 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.WindowInsets
-import android.view.WindowInsetsController
+import com.bakenative.newer.Insets29
+import com.bakenative.newer.Insets30
 import java.lang.ref.WeakReference
 import kotlin.math.max
 
@@ -57,9 +58,7 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.navigationBarColor = saved.navigationBarColor
     }
     if (Build.VERSION.SDK_INT >= 30 && saved.hasSystemBarsAppearance) {
-        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        win.insetsController?.setSystemBarsAppearance(saved.systemBarsAppearance and mask, mask)
+        Insets30.setLightBars(win, saved.systemBarsAppearance)
     }
 }
 
@@ -125,7 +124,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     if (bg == lastSyncedWindowChromeBg && savedWindowChrome != null) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
-        val controller = if (Build.VERSION.SDK_INT >= 30) win.insetsController else null
+        val hasController = Build.VERSION.SDK_INT >= 30 && Insets30.hasBarsController(win)
         val existingBg = win.decorView.background
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
@@ -134,12 +133,8 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
             decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
             statusBarColor = win.statusBarColor,
             navigationBarColor = win.navigationBarColor,
-            systemBarsAppearance = if (Build.VERSION.SDK_INT >= 30 && controller != null) {
-                controller.systemBarsAppearance
-            } else {
-                0
-            },
-            hasSystemBarsAppearance = Build.VERSION.SDK_INT >= 30 && controller != null,
+            systemBarsAppearance = if (Build.VERSION.SDK_INT >= 30) Insets30.barsAppearance(win) else 0,
+            hasSystemBarsAppearance = hasController,
         )
     }
     lastSyncedWindowChromeBg = bg
@@ -165,19 +160,13 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         win.navigationBarColor = bg
     }
     if (Build.VERSION.SDK_INT >= 30) {
-        val mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        val flags = if (isDark) 0 else mask
-        win.insetsController?.setSystemBarsAppearance(flags, mask)
+        Insets30.setLightBars(win, light = !isDark)
     }
 }
 
 internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
     if (insets == null) return intArrayOf(0, 0, 0, 0)
-    if (Build.VERSION.SDK_INT >= 30) {
-        val ins = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        return intArrayOf(ins.top, ins.right, ins.bottom, ins.left)
-    }
+    if (Build.VERSION.SDK_INT >= 30) return Insets30.safeArea(insets)
     @Suppress("DEPRECATION")
     val cutout = insets.displayCutout
     @Suppress("DEPRECATION")
@@ -267,7 +256,9 @@ private fun BakeNativeRootView.windowSafeAreaPx(insets: WindowInsets): IntArray 
         val pos = IntArray(2)
         getLocationInWindow(pos)
         val b = computeContainerInsetBounds(pos[0], pos[1], width, height, rootView.width, rootView.height)
-        insets.inset(b[0], b[1], b[2], b[3])
+        // Android 9 has no public WindowInsets.inset, and the one of AndroidX leaves the display cutout as it is.
+        if (Build.VERSION.SDK_INT < 29) return insetSafeAreaPx(extractSafeAreaInsetsPx(insets), b)
+        Insets29.inset(insets, b)
     } else {
         insets
     }
@@ -323,10 +314,23 @@ private fun BakeNativeRootView.updateMountedSafeArea() {
     }
 }
 
+/**
+ * The page is laid out only for new bounds, so it would keep the request that its new views make when
+ * they come inside a layout ([loadAtLaidOutSize]). Android runs a second layout for that request. A page
+ * that still holds it there would stop every later request of a native view below it.
+ *
+ * Not right after the load: without the request, that second layout would not run.
+ */
+private fun BakeNativeRootView.answerLayoutRequestOfPage() {
+    val page = pageScrollView
+    if (page.isLayoutRequested) page.layout(page.left, page.top, page.right, page.bottom)
+}
+
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     viewportRequests.layingOut = true
     updateMountedSafeArea()
     layoutRootChildren(w, h)
+    answerLayoutRequestOfPage()
     if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
     if (w > 0 && h > 0) {
         syncViewportForSize(w, h)
@@ -341,6 +345,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             }
         }
     }
+    loadAtLaidOutSize(w, h)
     viewportRequests.layingOut = false
     viewportRequests.heldWhileLayingOut = false
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {

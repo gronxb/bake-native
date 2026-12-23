@@ -72,7 +72,19 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: OpaquePointer?
+  var doc: OpaquePointer? {
+    didSet {
+      pageLookVersion = bake_native_doc_page_look_version(doc)
+      pageLooks = BakePageLooks()
+      barLooks = BakeBarLooks()
+    }
+  }
+  /// The document's own number, read in place (`bake_native_doc_page_look_version`).
+  private(set) var pageLookVersion: UnsafePointer<UInt64>?
+  var pageLooks = BakePageLooks()
+  var barLooks = BakeBarLooks()
+  /// Incremented only when the core is asked about a page (tests: zero on other commits).
+  var pageLookCalls = 0
   var runtime: OpaquePointer?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
@@ -256,12 +268,12 @@ public final class BakeNativeRootView: UIView {
     weak var viewController: UIViewController?
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
-    var overrideUserInterfaceStyle: UIUserInterfaceStyle
-    var didMutateOverrideUserInterfaceStyle: Bool
   }
 
   var savedNavBar: SavedNavBarState?
   var savedSystemChrome: SavedSystemChrome?
+  /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
+  var styleBeforeDarkPage: UIUserInterfaceStyle?
   var windowTraitObservation: AnyObject?
   weak var observedTraitWindow: UIWindow?
   var chromeSyncSuspended: Bool = false
@@ -281,6 +293,8 @@ public final class BakeNativeRootView: UIView {
   var chromeSyncScheduled: Bool = false
   var lastSystemBarBgArgb: UInt32?
   var lastSystemBarBg: UIColor?
+  /// The core's version and this view's color that the open pages were last painted for.
+  var openPagesShow: (version: UInt64, root: UIColor?)?
   /// The background this view gave itself; any other one is the host app's.
   var paintedBackground: UIColor?
   var lastSystemBarStyle: BakeBarStyle?
@@ -365,6 +379,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
@@ -564,6 +581,7 @@ public final class BakeNativeRootView: UIView {
       }
       bake_native_style_free(host.styleContext)
       host.styleContext = nil
+      host.fonts.close()
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()
       host.handlerBindings.removeAll()

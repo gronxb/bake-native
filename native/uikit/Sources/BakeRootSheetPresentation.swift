@@ -183,9 +183,7 @@ extension BakeNativeRootView {
       sheetView.bakeIsHoistedOverlay = true
     }
 
-    let front = screenStack?.frontPage?.pageView
-    let background = pageBackground(of: front, in: doc) ?? bake_native_doc_canvas_argb(doc)
-    sheetVC.follow(pageIsDark: pageIsDark(front), background: bakeColor(background))
+    sheetVC.follow(presentedStyle, background: presentedBackground)
     sheetVC.attach(view: sheetView, frame: rawFrame)
 
     if sheetVC.presentingViewController == nil && !sheetVC.isBeingPresented,

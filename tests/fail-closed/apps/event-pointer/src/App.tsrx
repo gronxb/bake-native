@@ -1,5 +1,6 @@
-// expect: event-onPointer
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container onPointerRawUpdate={() => {}}>Drag</bake-container>
+  <View onPointerRawUpdate={() => {}}>Drag</View>
 }

@@ -235,10 +235,9 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
   /// The color of the page under the sheet, shown where the sheet's content has none.
   private var pageBackground: UIColor = .systemBackground
 
-  /// The sheet is light or dark as the page is, not as the system is.
-  func follow(pageIsDark: Bool, background: UIColor) {
+  /// The sheet is light or dark as the page under it is, not as the system is.
+  func follow(_ style: UIUserInterfaceStyle, background: UIColor) {
     pageBackground = background
-    let style: UIUserInterfaceStyle = pageIsDark ? .dark : .light
     guard overrideUserInterfaceStyle != style else { return }
     overrideUserInterfaceStyle = style
     setNeedsStatusBarAppearanceUpdate()

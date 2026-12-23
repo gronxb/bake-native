@@ -15,11 +15,12 @@ impl DocCore {
     /// # Safety
     /// The root and registered nodes must be live and accessible on the document thread.
     pub unsafe fn node_by_id(&self, id: u64) -> *mut Node {
+        let id = crate::layout::layout_node_id(bake_host::NodeId::from_bits(id));
         std::iter::once(self.root).chain(self.nodes.iter().copied())
             .find(|&ptr| {
                 // SAFETY: the document owns its root and unregisters nodes before freeing them.
                 let n = unsafe { &*ptr };
-                !n.removed && u64::from(n.layout_id) == id
+                !n.removed && n.layout_id == id
             })
             .unwrap_or(std::ptr::null_mut())
     }
@@ -85,6 +86,9 @@ impl DocCore {
                 mark_dirty(node, DIRTY_STYLE | DIRTY_VISUAL);
             }
             return false;
+        }
+        if key == StyleKey::BackgroundColor {
+            self.page_look_touched(node, page_look::Signal::InlineBackground);
         }
         // Direct color-only fast path for live `<Text>` nodes: update computed color without
         // forcing DIRTY_STYLE so an immediately following `set_text` can push both color and text

@@ -333,3 +333,6 @@ body {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* The look before text without a font used the system font (#576). */
+.old-font { font-family: Times; }

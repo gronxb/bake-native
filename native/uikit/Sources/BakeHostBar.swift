@@ -35,6 +35,9 @@ enum BakeHostBar {
 
   private static let items = NSMapTable<UINavigationItem, Item>.weakToStrongObjects()
 
+  /// Rises when a page takes a bar's look over or gives it back: what was read of the bar is old.
+  private(set) static var changes = 0
+
   /// The record of `item`, with what the host set since our last change.
   private static func record(of item: UINavigationItem) -> Item {
     let current = appearances(item)
@@ -51,6 +54,7 @@ enum BakeHostBar {
     on item: UINavigationItem, standard: UINavigationBarAppearance, scrollEdge: UINavigationBarAppearance
   ) {
     let record = Self.record(of: item)
+    if items.object(forKey: item) == nil { changes += 1 }
     items.setObject(record, forKey: item)
     set(standard, .standard, on: item)
     set(scrollEdge, .scrollEdge, on: item)
@@ -63,6 +67,7 @@ enum BakeHostBar {
     let record = Self.record(of: item)
     for slot in Slot.allCases where record.ours[slot.rawValue] != nil { set(record.host[slot.rawValue], slot, on: item) }
     items.removeObject(forKey: item)
+    changes += 1
   }
 
   /// Whether the host app styled this screen's bar itself, on the screen's item or on the bar. A

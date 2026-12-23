@@ -195,7 +195,7 @@ typedef struct BakeCHostVTable {
   void (*set_opacity_direct)(void *, void *, float opacity);
   void (*set_list_config)(void *, void *, const BakeListConfig *);
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
-  void (*set_handlers)(void *, void *, uintptr_t node_id, uint32_t mask);
+  void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
@@ -375,15 +375,16 @@ uint32_t bake_native_doc_live_node_count(const BakeNativeDoc *doc);
 void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf8, size_t id_len);
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
-/* What the document paints behind everything, always opaque: its background, else the Canvas color
-   of its color-scheme. */
-uint32_t bake_native_doc_canvas_argb(const BakeNativeDoc *doc);
-/* The opaque color the app paints behind page (null: the document root), its own or the document's;
-   0 when it paints none and the Canvas color shows. */
-uint32_t bake_native_doc_page_background_argb(const BakeNativeDoc *doc, const bake_node *page);
-/* 1 when text over the top of page (null: the document root) needs light colors. header_argb is the
-   header's own background, 0 when it has none. */
-uint8_t  bake_native_doc_page_is_dark(const BakeNativeDoc *doc, const bake_node *page, uint32_t header_argb);
+/* Whether text over the top of page (null: the document root), and text in a bar over it, needs
+   light colors. bar_argb is the bar's own background, 0 when the page shows through.
+   page_argb: the opaque color the app paints behind the page, its own or the document's; 0 when it
+   paints none. Then canvas_argb shows, always opaque: the document's background, else the Canvas
+   color of its color-scheme. */
+typedef struct { bool page_is_dark; bool bar_is_dark; uint32_t page_argb; uint32_t canvas_argb; } bake_page_look;
+bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb);
+/* A number of this document that changes when an answer of bake_native_doc_page_look may have.
+   Valid until the document is freed: read it instead of asking again. */
+const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
 /* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
 void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
