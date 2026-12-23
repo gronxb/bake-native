@@ -662,6 +662,8 @@ const CLI = {
   },
 };
 
+// One build of three targets, so that a dependency of one target cannot reach another unseen.
+// A CI runner needs 46 to 62 s for it.
 test("bake build: a module's native dependencies reach the registration and the notices of the targets that use it", (t) => {
   const a = cliApp(t, CLI);
   const r = run(a.root, ['build', '--target', 'ios,android,windows']);
@@ -722,7 +724,7 @@ test("bake build: a module's native dependencies reach the registration and the 
     /purchases-ios|uniffi/,
     "each target lists its own host's",
   );
-});
+}, 180_000);
 
 test('bake build: a bundle that does not call the module links none of its native dependencies', (t) => {
   const a = cliApp(t, CLI, { calls: false });
@@ -742,6 +744,7 @@ test('bake build: a bundle that does not call the module links none of its nativ
   }
 });
 
+// Several builds: 43 to 56 s on a CI runner.
 test('bake build and bake check fail closed on a native dependency problem, at its line', (t) => {
   const a = cliApp(t, {
     ...CLI,
@@ -778,7 +781,7 @@ test('bake build and bake check fail closed on a native dependency problem, at i
     r.stderr,
     /swift-collections is declared from 1\.1\.0, and \.bake\/native\/ios\/Package\.resolved does not pin it/,
   );
-});
+}, 180_000);
 
 test("bake build: a SwiftPM `from` builds once the generated package's Package.resolved pins it", (t) => {
   const a = cliApp(t, {
