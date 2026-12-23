@@ -41,6 +41,7 @@ const B_HBC = join(here, '../../../examples/ios-brownfield/App/OctaneBundle/stal
 
 function launchArguments(platform: string, clearFrames: boolean): string[] {
   const flags: [string, string][] = [
+    ['BakeE2ETab', 'octane'],
     ['BakeE2ENoTransitions', '1'],
     ...(clearFrames ? [['BakeE2EClearFrames', '1'] as [string, string]] : []),
     ...(PAIRING_OFF ? [['BakeSnapshotPairing', 'off'] as [string, string]] : []),
