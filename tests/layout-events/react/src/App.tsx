@@ -227,12 +227,6 @@ export default function App() {
             <Text style={{ fontSize: 14 }}>Offset card target</Text>
           </Pressable>
         </View>
-        <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
-          <View style={{ height: 40, flexShrink: 0 }} />
-          <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
-          <View style={{ height: 120, flexShrink: 0 }} />
-        </ScrollView>
-        {showRemovable ? <View ref={miwRemovableRef} testID="miw-removable" style={{ width: 60, height: 18 }} /> : null}
         <Pressable
           accessibilityLabel="Scroll and remeasure"
           onPress={() => {
@@ -268,6 +262,13 @@ export default function App() {
         <Text testID="miw-detached-reading" style={{ fontSize: 14 }}>
           Detached {fmtRect(detachedRect)}
         </Text>
+        {/* Only measured, never looked at: below the readings, so those are on the screen of a small phone too. */}
+        <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
+          <View style={{ height: 40, flexShrink: 0 }} />
+          <View ref={miwScrollItemRef} testID="miw-scroll-item" style={{ width: 100, height: 24, flexShrink: 0 }} />
+          <View style={{ height: 120, flexShrink: 0 }} />
+        </ScrollView>
+        {showRemovable ? <View ref={miwRemovableRef} testID="miw-removable" style={{ width: 60, height: 18 }} /> : null}
       </View>
       {/* Taller than any test screen, so the page always scrolls: a touch shows its press differently where nothing does. */}
       <View style={{ height: 3000, flexShrink: 0 }} />
