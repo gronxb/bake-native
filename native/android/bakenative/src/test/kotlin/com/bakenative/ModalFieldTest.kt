@@ -78,6 +78,46 @@ internal class ModalFieldTest : OverlayFocusPage() {
         assertFalse(typed.isFocused)
     }
 
+    /** A floating layer takes the modal out of its dialog, into the page's window. */
+    private fun moveTheModalIntoThePage() {
+        ModalCore.inPage = true
+        js { batch.setFrame(ID_MODAL, 0f, 0f, 200f, 180f) }
+        assertSame(activity.window.decorView, view(ID_MODAL).rootView)
+    }
+
+    // The core only notes the focus that the user moves. It sends no command back.
+    @Test
+    fun theFieldTheUserTappedKeepsTheFocusWhenTheModalMoves() {
+        openModal(ID_MODAL, ID_OPENER, ID_CONFIRM) {
+            button(ID_CONFIRM, ID_MODAL, 0)
+            field(ID_FIELD, ID_MODAL, 1)
+        }
+        idle()
+        assertTrue(typed.requestFocus())
+        idle()
+        assertEquals(listOf("focus $ID_FIELD"), ModalCore.events)
+        ModalCore.events.clear()
+        moveTheModalIntoThePage()
+        assertSame(typed, typed.rootView.findFocus())
+        assertEquals(emptyList<String>(), ModalCore.events)
+    }
+
+    @Test
+    fun aFieldTheUserLeftDoesNotTakeTheFocusWhenTheModalMoves() {
+        type("abc")
+        val keyboard = recordKeyboard()
+        // The user taps outside the field.
+        dismissKeyboardForUserInteraction(view(ID_MODAL))
+        idle()
+        assertFalse(typed.isFocused)
+        assertEquals(listOf("change $ID_FIELD", "blur $ID_FIELD"), fieldEvents())
+        ModalCore.events.clear()
+        moveTheModalIntoThePage()
+        assertFalse(typed.isFocused)
+        assertEquals(emptyList<String>(), ModalCore.events)
+        assertFalse("no keyboard", true in keyboard)
+    }
+
     @Test
     fun aSyllableBeingComposedStaysWholeWhenTheModalMoves() = composeWhileTheModalMoves()
 
@@ -95,10 +135,7 @@ internal class ModalFieldTest : OverlayFocusPage() {
         assertEquals("\uD55C", typed.text.toString())
         ModalCore.events.clear()
 
-        // A floating layer takes the modal out of its dialog, into the page's window.
-        ModalCore.inPage = true
-        js { batch.setFrame(ID_MODAL, 0f, 0f, 200f, 180f) }
-        assertSame(activity.window.decorView, typed.rootView)
+        moveTheModalIntoThePage()
         assertSame("the field keeps the focus", typed, typed.rootView.findFocus())
         assertEquals("\uD55C", typed.text.toString())
         assertEquals(1, typed.selectionStart)
