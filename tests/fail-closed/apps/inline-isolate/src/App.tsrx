@@ -1,6 +1,7 @@
 // expect: css-inline-isolate
 // target: mac
 
+import { Text } from '@bake-native/octane';
 export function App() @{
-  <bake-text>שלום <bake-text dir="ltr">world</bake-text> עולם</bake-text>
+  <Text>שלום <Text dir="ltr">world</Text> עולם</Text>
 }

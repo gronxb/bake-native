@@ -384,7 +384,8 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
              .a2 { --f1: blur(2px); --f2: brightness(2); --f3: contrast(2); --f4: saturate(2); }
              .a3 { --f5: sepia(1); }
              .many { filter: var(--f1,) var(--f2,) var(--f3,) var(--f4,) var(--f5,); }"),
-        ["css-filter-function"]
+        // --f1 of .a1, the four of .a2 and --f5: each is named, the ones that change nothing are not.
+        ["css-filter-function"; 6]
     );
 
     // Supported ::placeholder + CSS Color 5 color-mix() (currentcolor + transparent or concrete color).

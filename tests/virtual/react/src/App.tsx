@@ -20,7 +20,7 @@ function Row({ item }: { item: { id: string } }) {
         setPresses(presses + 1);
       }}
     >
-      <Text>{item.id + ': ' + presses + ' from ' + mountedFor}</Text>
+      <Text style={{ fontSize: 14 }}>{item.id + ': ' + presses + ' from ' + mountedFor}</Text>
     </Pressable>
   );
 }

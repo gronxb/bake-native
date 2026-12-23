@@ -45,6 +45,7 @@ import { unavailableModules } from './build-checks.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
+import { errorLines, failureResult } from './build-errors.ts';
 import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
@@ -52,7 +53,7 @@ import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
 export { bakePrelude } from './build-hermes.ts';
-export { webPlugins, webModuleFindings } from './build-web.ts';
+export { webPlugins, webAppFindings } from './build-web.ts';
 export { bakeNativeCheckout } from './build-modules.ts';
 export type { NativeDevState, NativeDevResult } from './build-hmr.ts';
 
@@ -66,7 +67,7 @@ export {
 } from './build-bundle.ts';
 export { failClosed, throwErrors, type BuildFinding } from './build-checks.ts';
 
-interface TargetResult {
+export interface TargetResult {
   ok: boolean;
   ms: number;
   dir?: string;
@@ -327,18 +328,6 @@ export async function buildNativeDev(
   } finally {
     if (moved) process.chdir(cwd);
   }
-}
-
-export function errorLines(e: any): string[] {
-  const errs = e.errors?.length ? e.errors : [e];
-  return errs.map((er: any) => {
-    const loc = er.loc ?? er.location;
-    const path = er.id ?? loc?.file ?? '';
-    const file = path.startsWith('/') ? path.split('/').pop() : path; // project-relative paths stay whole
-    const where = loc?.line ? `${file}:${loc.line}:${(loc.column ?? 0) + 1}: ` : file ? `${file}: ` : '';
-    const msg = (er.message ?? er.text ?? String(er)).replace(/\u001b\[[0-9;]*m/g, '');
-    return `${where}error: ${msg.split('\n').slice(0, 6).join('\n')}`;
-  });
 }
 
 // ---------------------------------------------------------------- app packages
@@ -638,37 +627,6 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
       }
   }
   return { report, opts, tools, gen };
-}
-
-/** A target's result for the error `e` its build threw: the lines to print, and the findings by rule & category. */
-export function failureResult(e: any, ms: number): TargetResult {
-  const errors = (e.errors ?? [])
-    .filter((x: any) => x.rule)
-    .map((x: any) => ({
-      id: x.rule,
-      ...(x.category ? { category: x.category } : {}),
-      ...(x.severity ? { severity: x.severity } : {}),
-      ...(x.docs ? { docs: x.docs } : {}),
-      ...(x.subject !== undefined ? { subject: x.subject } : {}),
-      ...(x.importedVia ? { importedVia: x.importedVia } : {}),
-      file: x.loc?.file,
-      line: x.loc?.line,
-      column: (x.loc?.column ?? 0) + 1,
-      message: x.message,
-    }));
-  const byCategory: Record<string, number> = {};
-  const byRule: Record<string, number> = {};
-  for (const item of errors) {
-    if (item.category) byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
-    byRule[item.id] = (byRule[item.id] ?? 0) + 1;
-  }
-  return {
-    ok: false,
-    ms,
-    diagnostics: errorLines(e),
-    errors,
-    ...(errors.length ? { summary: { total: errors.length, byCategory, byRule } } : {}),
-  };
 }
 
 /** Builds every target of `opts`; returns the report (ok, per-target results, diagnostics). */

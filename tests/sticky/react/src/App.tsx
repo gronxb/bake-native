@@ -24,7 +24,7 @@ export default function App() {
   return (
     <View accessibilityRole="main" className="page">
       <View accessibilityRole="banner" className="bar" testID="bar">
-        <Text accessibilityRole="heading" className="title">
+        <Text accessibilityRole="heading" className="title sans">
           Sticky
         </Text>
       </View>
@@ -34,14 +34,14 @@ export default function App() {
         </Pressable>
       </View>
       <View className="card-tz" testID="card-tz">
-        <Text>TranslateZ card</Text>
+        <Text className="sans small">TranslateZ card</Text>
         <View className="card-tz-toast" testID="card-tz-toast">
           Fixed in translateZ card
         </View>
       </View>
       {GROUPS.map((g) => (
         <View className="group" key={g}>
-          <Text accessibilityRole="heading" className="group-head">
+          <Text accessibilityRole="heading" className="group-head sans">
             {'Group ' + g}
           </Text>
           {ROWS.map((r) => (

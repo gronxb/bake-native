@@ -6,12 +6,14 @@ describe('createWebBuildConfig', () => {
   test('configures React automatic JSX and dedupes react packages', () => {
     const cfg = createWebBuildConfig({
       root: '/tmp/gen',
+      publicDir: '/app/public',
       outDir: '/tmp/dist/web',
       isReact: true,
       plugins: [{ name: 'p1' }],
       define: { __BAKE_TARGET__: '"web"' },
     });
     assert.equal(cfg.root, '/tmp/gen');
+    assert.equal(cfg.publicDir, '/app/public');
     assert.equal(cfg.base, './');
     assert.equal(cfg.configFile, false);
     assert.deepEqual(cfg.resolve?.dedupe, ['react', 'react-dom']);
@@ -21,6 +23,7 @@ describe('createWebBuildConfig', () => {
     assert.equal(cfg.build?.sourcemap, 'hidden');
     const noMap = createWebBuildConfig({
       root: '/tmp/gen',
+      publicDir: '/app/public',
       outDir: '/tmp/dist/web',
       isReact: true,
       sourcemap: false,
@@ -33,6 +36,7 @@ describe('createWebBuildConfig', () => {
   test('configures Octane without React OXC JSX and prevents font inlining', () => {
     const cfg = createWebBuildConfig({
       root: '/tmp/gen',
+      publicDir: '/app/public',
       outDir: '/tmp/dist/web',
       isReact: false,
       plugins: [],
@@ -56,6 +60,7 @@ describe('createWebBuildConfig', () => {
       },
       {
         root: '/tmp/gen',
+        publicDir: '/app/public',
         outDir: '/tmp/out',
         isReact: true,
         plugins: [],

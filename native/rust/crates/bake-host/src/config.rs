@@ -43,8 +43,9 @@ pub trait NativeHostConfig {
     // -- Layout & Visual --
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
-    /// Hosts that can move attached children without losing focus accept
-    /// ordered insertions for existing children as well as new ones.
+    /// Hosts that can move attached children without losing focus accept an insertion of a child
+    /// that has a parent, without a removal before it. The view must stay in the window all along.
+    /// `index` counts the children of `parent` without it. An `index` past the end means last.
     fn can_move_children(&self) -> bool { false }
 
     /// Reserve final, aligned host storage. Legacy hosts consume the visual instead.

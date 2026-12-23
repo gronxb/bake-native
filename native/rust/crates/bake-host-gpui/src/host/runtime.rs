@@ -52,7 +52,6 @@ impl BakeDesktopHost {
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
-            views: HashMap::new(),
             synced_images: HashMap::new(),
             bundle_image_sizes: None,
             decoded_image_notified: HashMap::new(),
