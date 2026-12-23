@@ -1,7 +1,33 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { writeZip } from '../../packages/cli/src/build-android-package.ts';
 import { testLibrariesIn } from './published.ts';
+
+/** A zip of stored files. The CLI's writer needs built packages, and this test also runs before the build. */
+function writeZip(files: Record<string, Buffer | string>): Buffer {
+  const locals: Buffer[] = [];
+  const directory: Buffer[] = [];
+  let offset = 0;
+  for (const [file, content] of Object.entries(files)) {
+    const name = Buffer.from(file);
+    const data = Buffer.from(content);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt32LE(data.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    locals.push(local, name, data);
+    directory.push(entry, name);
+    offset += local.length + name.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(directory.length / 2, 10);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, ...directory, end]);
+}
 
 const jar = (name: string) => writeZip({ [name]: 'x' });
 const aar = (classes: Buffer) => writeZip({ 'classes.jar': classes, 'AndroidManifest.xml': '<manifest/>' });
