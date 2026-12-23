@@ -74,6 +74,26 @@ final class PushedPageTests: PageAppearanceTestCase {
     XCTAssertEqual(destination.view.backgroundColor, .purple)
   }
 
+  /// The host may give the root a color, or another one, while such a page is open. It shows at the
+  /// next commit, also when it is a color that has a value for light and one for dark.
+  func testAPageWithoutAColorFollowsTheHostsNewOne() async throws {
+    let screen = try makeScreen(Self.css, systemDark: false, header: "")
+    await screen.settle()
+    let page = try await push("clear", on: screen)
+    assertBehind(page, isDark: false, "calibration: the canvas")
+    let adaptive = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
+    for color in [UIColor.purple, .orange, adaptive] {
+      screen.root.backgroundColor = color
+      await screen.settle()
+      XCTAssertEqual(page.view.backgroundColor, color)
+    }
+    for dark in [true, false] {
+      await switchSystem(dark, on: screen)
+      let drawn = page.view.backgroundColor?.resolvedColor(with: page.view.traitCollection)
+      XCTAssertEqual(drawn, dark ? .black : .white, "system dark: \(dark)")
+    }
+  }
+
   func testAColorThatChangesWhileThePageIsOpen() async throws {
     let screen = try makeScreen("body { background-color: #ffffff } " + Self.css, systemDark: false, header: "")
     await screen.settle()
