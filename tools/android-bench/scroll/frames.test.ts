@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fling, isStill, observe, rows, vsyncs } from './frames.mjs';
+import { coasted, fling, isStill, observe, position, rows, vsyncs } from './frames.mjs';
 
 const MS = 1e6;
 const STEP = 1e9 / 60;
@@ -25,7 +25,7 @@ test('a missed frame is a longer step, wherever it is', () => {
   const lift = 100 * MS;
   const times = every(0, 1000 * MS);
   const longer = (list: number[]) =>
-    fling(list, lift)
+    fling(list, lift, 900 * MS)
       .map(([, elapsed]) => Math.round(elapsed! * 60))
       .filter((n) => n !== 1);
   expect(longer(times)).toEqual([]);
@@ -35,30 +35,71 @@ test('a missed frame is a longer step, wherever it is', () => {
   expect(longer(times.filter((t) => t < 550 * MS || t > 700 * MS))).toEqual([11]);
 });
 
-test('a list that stops at the lift makes the observation invalid', () => {
-  expect(() => fling(every(0, 100 * MS), 100 * MS)).toThrow('0 frames');
-  expect(() => fling(every(0, 400 * MS), 100 * MS)).toThrow('did not move on');
+test('a build that draws nothing gets the whole gap, and no repeat', () => {
+  const gaps = (times: number[]) => fling(times, 100 * MS, 900 * MS).map(([, elapsed]) => Math.round(elapsed! * 1000));
+  expect(gaps([90 * MS])).toEqual([810]);
+  expect(gaps([])).toEqual([800]);
+  expect(gaps([90 * MS, 300 * MS])).toEqual([210, 600]);
+  expect(() => fling([], 100 * MS, 500 * MS)).toThrow('before the measured time was over');
+});
+
+const ROW = 168;
+/** Rows as the page shows them, scrolled by `at` px. */
+const screen = (at: number, name = 'text') =>
+  Array.from({ length: 12 }, (_, i) => Math.floor(at / ROW) + i)
+    .map((n) => {
+      const top = 500 + n * ROW - at;
+      return `<node ${name}="Asset #${n + 1}" class="x" bounds="[40,${Math.max(500, top)}][900,${top + ROW}]" />`;
+    })
+    .join('');
+
+test('the position comes from whole rows, whatever row is cut off at the edge', () => {
+  for (const name of ['text', 'content-desc'])
+    for (const at of [0, 100, 168, 7130, 90_001])
+      expect(position(screen(at, name)) - position(screen(0, name))).toBe(at);
+  expect(() => position('<node text="Other page" bounds="[0,0][1,1]" />')).toThrow('0 rows');
+});
+
+test('only the position says whether the list coasted', () => {
+  const height = 2400;
+  // The finger moves 720 px, and 1200 px more have to follow. Every fourth swipe goes back.
+  expect(() => coasted(0, { from: 0, to: 1920, height })).not.toThrow();
+  expect(() => coasted(3, { from: 5000, to: 3080, height })).not.toThrow();
+  expect(() => coasted(0, { from: 0, to: 1919, height })).toThrow('swipe 1: the list did not coast: 1199 px');
+  expect(() => coasted(0, { from: 5000, to: 3000, height })).toThrow('did not coast');
+  expect(() => coasted(3, { from: 0, to: 9000, height })).toThrow('did not coast');
+  expect(() => coasted(0, { from: 0, to: undefined, height } as never)).toThrow('was not saved');
 });
 
 /** A phone with a list: a swipe that comes while the list moves only stops it, as on the device. */
-function phone({ momentum = 2500, prices = false, dead = -1 } = {}) {
+function phone({ momentum = 2500, prices = false, dead = -1, frozen = -1 } = {}) {
   let now = 50_000 * MS;
   let drawn: number[] = [];
   let until = 0;
   let count = 0;
+  let at = 10_000;
+  let blank = false;
   const run = (ms: number) => {
     const to = now + ms * MS;
-    for (let t = Math.ceil(now / STEP) * STEP; t < to; t += STEP) if (prices || t < until) drawn.push(t);
+    for (let t = Math.ceil(now / STEP) * STEP; t < to; t += STEP) if (prices || (t < until && !blank)) drawn.push(t);
     now = to;
   };
   const shell = (command: string) => {
     if (command.startsWith('input swipe')) {
       const moving = now < until;
+      const [, , , from, , to] = command.split(' ').map(Number) as [number, number, number, number, number, number];
       until = now + 60 * MS;
       run(60);
-      until = moving || count++ === dead ? 0 : now + momentum * MS;
+      const stops = moving || count === dead;
+      blank = count++ === frozen;
+      until = stops ? 0 : now + momentum * MS;
+      at += from - to + (stops ? 0 : Math.sign(from - to) * 3000);
       run(20);
       return `${now / 1e9} 1.0\n`;
+    }
+    if (command.startsWith('uiautomator')) {
+      run(2000);
+      return screen(at);
     }
     const before = now;
     run(40);
@@ -81,8 +122,14 @@ test('one swipe without momentum makes the whole observation invalid, also a war
   for (const dead of [0, 7, 11]) {
     const { shell, sleep } = phone({ dead });
     const swipes = await observe(shell, sleep, 1080, 2400);
-    expect(() => rows(swipes)).toThrow(`swipe ${dead + 1}: the list did not move on`);
+    expect(() => rows(swipes)).toThrow(`swipe ${dead + 1}: the list did not coast`);
   }
+});
+
+test('a list that coasts without a frame counts as a long gap of its build', async () => {
+  const { shell, sleep } = phone({ frozen: 7 });
+  const longest = Math.max(...rows(await observe(shell, sleep, 1080, 2400)).map(([, elapsed]) => elapsed!));
+  expect(longest).toBeGreaterThan(0.8);
 });
 
 test('a page that never stands still ends the run', async () => {

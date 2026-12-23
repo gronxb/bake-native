@@ -2,7 +2,8 @@
 //   frames.mjs <serial> <apk> <out.json>   writes [timestamp s, elapsed s, target interval s] for each frame, the input of the shared kit's
 //                                          scroll-adapter.mjs, and beside it out.raw.json with everything the device said
 //   frames.mjs replay <out.raw.json>...    judges saved observations again, without a device
-// Exit status: 0 done, 1 failed, 3 INVALID: a swipe did not leave the list moving, so the whole observation has to be repeated.
+// Exit status: 0 done, 1 failed, 3 INVALID: a swipe did not leave the list coasting, so the whole observation has to be repeated. Only the
+// list's position decides that, never a frame: a build that draws no frame while its list has to move is slow, and that is a result.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -18,6 +19,10 @@ const MEASURED_NS = 500e6;
 const STILL_NS = 300e6;
 const STILL_LIMIT_MS = 10_000;
 const FRAME_S = 1 / 60;
+/** The part of the screen's height that the finger moves over, down or up again. */
+const swipe = (n) => (n % 4 === 3 ? [0.35, 0.65] : [0.75, 0.45]);
+/** Of the screen's height. Android moves a list for about 0.8 s over such a way, so it still moves when the measured time ends. */
+const COAST = 0.5;
 
 export class Invalid extends Error {}
 
@@ -36,6 +41,33 @@ export function vsyncs(dump) {
   return [...times].sort((a, b) => a - b);
 }
 
+/**
+ * How far the list is scrolled, in px from an origin that never changes, by a `uiautomator dump`. All rows have the same height. The first and
+ * the last row on the screen may be cut off, so two rows between them count.
+ */
+export function position(xml) {
+  const tops = new Map();
+  for (const [node] of xml.matchAll(/<node [^>]*>/g)) {
+    const row = /(?:text|content-desc)="[^"]*Asset #(\d+)/.exec(node);
+    const top = /bounds="\[-?\d+,(-?\d+)\]/.exec(node);
+    if (row && top && !tops.has(Number(row[1]))) tops.set(Number(row[1]), Number(top[1]));
+  }
+  const rows = [...tops].toSorted(([a], [b]) => a - b).slice(1, -1);
+  if (rows.length < 2) throw new Error(`${tops.size} rows of the list are on the screen: its position is not known`);
+  const [[first, top], [last, bottom]] = [rows[0], rows.at(-1)];
+  return (first * (bottom - top)) / (last - first) - top;
+}
+
+/** Throws when the list did not go on by itself in the finger's direction. `from` and `to` are its positions at rest, before and after. */
+export function coasted(n, { from, to, height }) {
+  if (![from, to, height].every(Number.isFinite)) throw new Error(`swipe ${n + 1}: the list's position was not saved`);
+  const [start, end] = swipe(n);
+  const finger = (start - end) * height;
+  const coast = Math.sign(finger) * (to - from) - Math.abs(finger);
+  if (coast < COAST * height)
+    throw new Invalid(`swipe ${n + 1}: the list did not coast: ${Math.round(coast)} px beyond the finger's way`);
+}
+
 /** `now` has to be from before the dump: a frame drawn in between is in the dump then, and never missed. */
 export function isStill(times, now) {
   const last = times.at(-1) ?? 0;
@@ -45,31 +77,22 @@ export function isStill(times, now) {
 
 /**
  * The frames of one swipe for the time after the finger's lift, each with the time since the frame before. The first counts from the last
- * frame before that time and the last one is the first after it, so a long gap at either end is not lost.
+ * frame before that time and the last one is the first after it, so a long gap at either end is not lost. Without a frame before, the first
+ * counts from the lift, and without one after, the gap lasts until `read`, the time of the dump: the true gap is at least as long.
  */
-export function fling(times, lift) {
+export function fling(times, lift, read) {
   const end = lift + MEASURED_NS;
-  const after = times.findIndex((time) => time >= end);
-  if (after < 0) {
-    const drawn = times.filter((time) => time >= lift).length;
-    throw new Invalid(`the list did not move on for ${MEASURED_NS / 1e6} ms after the finger's lift: ${drawn} frames`);
-  }
-  const before = times.findLastIndex((time) => time < lift);
-  if (before < 0) throw new Invalid('no frame while the finger moved');
-  return times.slice(before + 1, after + 1).map((time, i) => [time / 1e9, (time - times[before + i]) / 1e9, FRAME_S]);
+  if (!(read >= end)) throw new Error('the frames were read before the measured time was over');
+  const inside = times.filter((time) => time >= lift && time < end);
+  const all = [times.findLast((time) => time < lift) ?? lift, ...inside, times.find((time) => time >= end) ?? read];
+  return all.slice(1).map((time, i) => [time / 1e9, (time - all[i]) / 1e9, FRAME_S]);
 }
 
-/** The adapter's rows of one observation: `swipes` is [{ lift, dump }], in ns and text. */
+/** The adapter's rows of one observation: `swipes` is [{ lift, read, dump, from, to, height }], in ns, text and px. */
 export function rows(swipes) {
   if (swipes.length !== SWIPES) throw new Error(`${swipes.length} swipes instead of ${SWIPES}`);
-  const flings = swipes.map(({ lift, dump }, n) => {
-    try {
-      return fling(vsyncs(dump), lift);
-    } catch (error) {
-      if (error instanceof Invalid) throw new Invalid(`swipe ${n + 1}: ${error.message}`);
-      throw error;
-    }
-  });
+  for (const [n, one] of swipes.entries()) coasted(n, one);
+  const flings = swipes.map(({ lift, read, dump }) => fling(vsyncs(dump), lift, read));
   const frames = flings.slice(WARM_UP).flat();
   const steps = frames.map(([, elapsed]) => elapsed).toSorted((a, b) => a - b);
   const usual = steps[steps.length >> 1];
@@ -92,20 +115,29 @@ export async function observe(shell, sleep, width, height) {
       if (isStill(vsyncs(dump), now)) return;
       await sleep(100);
     }
-    throw new Error(`before swipe ${n + 1} the list did not stand still within ${STILL_LIMIT_MS / 1000} s`);
+    throw new Error(
+      `${n === 0 ? 'before the first swipe' : `after swipe ${n}`} the list did not stand still within ${STILL_LIMIT_MS / 1000} s`,
+    );
   };
+  const where = () => position(shell('uiautomator dump /sdcard/scroll.xml >/dev/null 2>&1; cat /sdcard/scroll.xml'));
   const x = width >> 1;
   const swipes = [];
+  await standstill(0);
+  let from = where();
   for (let n = 0; n < SWIPES; n++) {
-    await standstill(n);
-    const [from, to] = n % 4 === 3 ? [0.35, 0.65] : [0.75, 0.45];
+    const [start, end] = swipe(n);
     // The time since boot right after the finger has left the screen: the clock of the frames, as an emulator never sleeps.
     const lift = uptime(
-      shell(`input swipe ${x} ${Math.round(height * from)} ${x} ${Math.round(height * to)} 60; cat /proc/uptime`),
+      shell(`input swipe ${x} ${Math.round(height * start)} ${x} ${Math.round(height * end)} 60; cat /proc/uptime`),
     );
     // Long enough to have the first frame after the measured time even when some are missing.
     await sleep(800);
-    swipes.push({ lift, dump: read().dump });
+    const { now, dump } = read();
+    // At rest again, and outside the measured time: reading the position takes about 2 s.
+    await standstill(n + 1);
+    const to = where();
+    swipes.push({ lift, read: now, dump, from, to, height });
+    from = to;
   }
   return swipes;
 }

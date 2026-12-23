@@ -8,9 +8,10 @@
 # adapter's own limits: at most 5 more missed frames in total, and a longer longest gap in at most 4 of the 6 pairs. When base against base
 # is outside them, this device cannot answer.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at
-# 60 Hz. Before each swipe no frame was drawn for 300 ms. A swipe that leaves the list standing makes the whole observation invalid: it is
-# repeated and counted, and the fourth invalid one of the whole run ends it.
-# About 75 s for each observation with its install: 15 minutes for the control, 15 for the comparison.
+# 60 Hz. Before each swipe no frame was drawn for 300 ms. A swipe after which the list did not coast makes the whole observation invalid: it is
+# repeated and counted, and the fourth invalid one of the whole run ends it. Only the list's position before and after the swipe decides that,
+# with at least half the screen's height beyond the finger's way. Missing frames never make a repeat: they count against their build.
+# About 100 s for each observation with its install, not measured since the position is read: 20 minutes for the control, 20 for the comparison.
 # OWN_IDS=1 for the apps of moved.sh, base.apk and head.apk, whose application IDs end in the name of the file.
 # Exit status: 0 no large loss, 1 PROFILE or a failed run, 2 CANNOT ANSWER.
 set -eu
