@@ -104,6 +104,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
  * animation of the keyboard nothing is said here: its last event reads the place itself.
  */
 internal fun BakeNativeRootView.reportKeyboardAtRest() {
+    if (Build.VERSION.SDK_INT < 30) return reportMovedRootBelow30()
     if (imeState.imeInsetsGate.isAnimating) return
     if (imeBottomInsetPx <= 0 && imeState.toldOverlapPx <= 0) return
     val overlap = computeImeOverlapPx()
