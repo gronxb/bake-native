@@ -100,12 +100,17 @@ export function lowerViews(
             callee.object.name === 'React' &&
             nameOf(callee.property) === 'createElement' &&
             !local.has('React'));
-        if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement')) {
-          if (refused) throw authoringError(refused, file, code, node.start);
-          throw new Error(
-            where(node) + `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
+        if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement'))
+          throw authoringError(
+            refused ?? {
+              id: 'element-create',
+              subject: tag.value,
+              message: `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
+            },
+            file,
+            code,
+            node.start,
           );
-        }
       }
     }
     if (node.type === 'JSXFragment') jsx = true;
