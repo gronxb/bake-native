@@ -322,6 +322,24 @@ final class PageAppearanceTests: XCTestCase {
     XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own)
   }
 
+  /// A look set on the bar itself is read on a system switch, also when the page stays dark in both.
+  func testALookTheHostSetsOnTheBarIsReadOnASystemSwitch() async throws {
+    let own = hostAppearance()
+    for header in [nil, ""] {
+      let title = header == nil ? "Host" : "Page"
+      let screen = try makeScreen(Self.darkPage, systemDark: false, header: header)
+      await screen.settle()
+      try assertTitle(title, in: screen, isDark: false, "dark page")
+      screen.nav.navigationBar.standardAppearance = own
+      screen.nav.navigationBar.scrollEdgeAppearance = own
+      screen.window.overrideUserInterfaceStyle = .dark
+      await screen.settle()
+      XCTAssertNil(screen.vc.navigationItem.standardAppearance, title)
+      for color in try titleColors(title, in: screen) { XCTAssertEqual(color, .yellow, title) }
+      screen.close()
+    }
+  }
+
   /// `syncsHostSystemChrome` asks for our styling, with and without a `<Header>`.
   func testAHostThatOptedInGetsThePagesBar() async throws {
     let own = hostAppearance()
@@ -441,6 +459,42 @@ final class PageAppearanceTests: XCTestCase {
       }
       await screen.settle()
       XCTAssertEqual(screen.root.preferredStatusBarStyle, .lightContent, what)
+      screen.close()
+    }
+  }
+
+  /// A navigation controller lower in the window, as in a split screen, has a bar the status bar is not over.
+  func testABarBelowTheTopOfTheWindowIsNotBehindTheStatusBar() async throws {
+    let white = hostAppearance(background: .white)
+    for header in [nil, ##","backgroundColor":"#ffffff""##] {
+      let screen = try makeScreen(Self.darkPage, systemDark: false, header: header) { vc, _ in
+        vc.navigationItem.standardAppearance = white
+        vc.navigationItem.scrollEdgeAppearance = white
+      }
+      let parent = UIViewController()
+      screen.window.rootViewController = parent
+      parent.addChild(screen.nav)
+      screen.nav.view.frame = CGRect(x: 0, y: 200, width: 390, height: 644)
+      parent.view.addSubview(screen.nav.view)
+      screen.nav.didMove(toParent: parent)
+      await screen.settle()
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, .lightContent, header ?? "the host's bar")
+      screen.close()
+    }
+  }
+
+  /// Opting in changes nothing while the page needs no look of its own: the host's bar is still there.
+  func testTheStatusBarTextFollowsADarkHostBarOverALightPage() async throws {
+    let black = hostAppearance(background: .black)
+    for optsIn in [false, true] {
+      let screen = try makeScreen(Self.lightPage, systemDark: false, header: nil) { vc, _ in
+        vc.navigationItem.standardAppearance = black
+        vc.navigationItem.scrollEdgeAppearance = black
+      }
+      screen.root.syncsHostSystemChrome = optsIn
+      await screen.settle()
+      XCTAssertEqual(screen.vc.navigationItem.standardAppearance, black, "opted in: \(optsIn)")
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, .lightContent, "opted in: \(optsIn)")
       screen.close()
     }
   }

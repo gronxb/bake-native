@@ -140,6 +140,26 @@ fn the_first_page_answers_for_the_root() {
     }
 }
 
+/// A router's page box paints nothing itself, so its first page shows the body. The page pushed over
+/// it stays in the document until the pop is done, and is on a screen of its own all that time.
+#[test]
+fn a_page_on_its_own_screen_does_not_answer_for_the_root() {
+    let css = format!("body {{ background: #fff }} .page {{ {FILL} }} .dark {{ background: #000 }}");
+    unsafe {
+        let mut doc = page(false, &css);
+        let root = doc.root;
+        let first = add(&mut doc, root, "page");
+        let pushed = add(&mut doc, root, "page");
+        add(&mut doc, pushed, "page dark");
+        doc.commit(390.0, 844.0);
+        assert!(is_dark(&doc), "calibration: without the mark the pushed page answers");
+        doc.set_on_own_screen(pushed);
+        assert!(!is_dark(&doc));
+        assert!(!doc.page_is_dark(first, 0));
+        assert!(doc.page_is_dark(pushed, 0), "its own answer stays");
+    }
+}
+
 #[test]
 fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
     let css = format!(
