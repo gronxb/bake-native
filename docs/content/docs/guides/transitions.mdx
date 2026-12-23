@@ -417,12 +417,12 @@ router.push('/detail/$id', {
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
+<TeaserVideo video="gallery" caption="zoom on iOS 18+ in the brownfield example's gallery: expand from a grid tile and drag from the left edge to return." />
 
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
+<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+ in the brownfield example's gallery: shared-element expand and back return over the grid." />
 
 </Tab>
 </Tabs>
@@ -609,24 +609,58 @@ Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guid
 
 When a destination screen loads a remote image, set `postpone: true` on `push`. Call `startPostponedEnterTransition()` from `@bake-native/screens` once it settles. Native hosts enforce a 3-second timeout so a failed load never freezes navigation.
 
+This example changes the gallery above. First give each entry in `src/photos.ts` a `remoteUrl`, the address of its full-size image. The address here is a placeholder:
+
+```ts
+{ id: 'coast', src: coast, remoteUrl: 'https://example.com/coast.jpg' }, // [!code ++]
+```
+
+Then load that image on the photo screen:
+
 <FrameworkTabs label="Postpone async zoom">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { Image, Pressable, View } from '@bake-native/react';
+import { Header } from '@bake-native/react/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+import { photos } from './photos';
 
-function open(id: string) {
-  router.push('/photo/$id', {
-    params: { id },
-    transition: {
-      template: 'zoom',
-      context: {
-        sourceId: id,
-        destinationId: 'expanded-photo',
-        postpone: true, // [!code ++]
+function Library() {
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: {
+        template: 'zoom',
+        context: {
+          sourceId: id,
+          destinationId: 'expanded-photo',
+          postpone: true, // [!code ++]
+        },
       },
-    },
-  });
+    });
+  }
+
+  return (
+    <View accessibilityRole="main">
+      <Header title="Library" transparent />
+      <View className="library">
+        {photos.map((photo) => (
+          <Pressable key={photo.id} onPress={() => open(photo.id)}>
+            <Image
+              nativeID={photo.id}
+              className="thumbnail"
+              source={photo.src}
+              alt=""
+            />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) {
@@ -637,7 +671,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
       <Image
         nativeID="expanded-photo"
         className="full-photo"
-        source={{ uri: photo.remoteUrl }}
+        source={{ uri: photo.remoteUrl }} // [!code ++]
         alt={photo.id}
         onLoad={() => startPostponedEnterTransition()} // [!code ++]
         onError={() => startPostponedEnterTransition()} // [!code ++]
@@ -645,26 +679,59 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     </View>
   );
 }
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
 ```
 
 </FrameworkTab>
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { Image, Pressable, View } from '@bake-native/octane';
+import { Header } from '@bake-native/octane/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
 import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+import { photos } from './photos';
 
-function open(id: string) {
-  router.push('/photo/$id', {
-    params: { id },
-    transition: {
-      template: 'zoom',
-      context: {
-        sourceId: id,
-        destinationId: 'expanded-photo',
-        postpone: true, // [!code ++]
+function Library() @{
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: {
+        template: 'zoom',
+        context: {
+          sourceId: id,
+          destinationId: 'expanded-photo',
+          postpone: true, // [!code ++]
+        },
       },
-    },
-  });
+    });
+  }
+
+  <View accessibilityRole="main">
+    <Header title="Library" transparent />
+    <View class="library">
+      @for (const photo of photos; key photo.id) {
+        <Pressable onPress={() => open(photo.id)}>
+          <Image
+            nativeID={photo.id}
+            class="thumbnail"
+            source={photo.src}
+            alt=""
+          />
+        </Pressable>
+      }
+    </View>
+  </View>
 }
 
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
@@ -674,12 +741,21 @@ function Photo({ route }: RouteProps<'/photo/$id'>) @{
     <Image
       nativeID="expanded-photo"
       class="full-photo"
-      source={{ uri: photo.remoteUrl }}
+      source={{ uri: photo.remoteUrl }} // [!code ++]
       alt={photo.id}
       onLoad={() => startPostponedEnterTransition()} // [!code ++]
       onError={() => startPostponedEnterTransition()} // [!code ++]
     />
   </View>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
 }
 ```
 

@@ -16,7 +16,8 @@ const PAGE_FILES: Record<string, Record<string, 'asset' | ByFramework>> = {
       page,
       {
         'coast.png': 'asset',
-        'photos.ts': () => `import src from './coast.png';\nexport const photos = [{ id: 'coast', src }];\n`,
+        'photos.ts': () =>
+          `import src from './coast.png';\nexport const photos = [{ id: 'coast', src, remoteUrl: 'https://example.com/coast.jpg' }];\n`,
       },
     ]),
   ),
@@ -92,7 +93,6 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'guides/screens.mdx', first: '[', reason: 'a route list, no component' },
   { page: 'guides/shadcn.mdx', first: '<Button', reason: 'needs the installed shadcn button' },
   { page: 'guides/styling-and-controls.mdx', first: 'useEffect(', reason: 'lines of a component body' },
-  { page: 'guides/transitions.mdx', first: 'import { startPostponed', reason: 'lines to add to the example above it' },
   { page: 'guides/web-apis.mdx', first: 'useEffect(', reason: 'lines of a component body' },
   { page: 'reference/api-locale.mdx', first: 'import { dir', reason: 'one import line' },
   { page: 'reference/api-measure-text.mdx', first: 'import { measureText }', reason: 'lines to change in the example' },
