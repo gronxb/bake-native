@@ -48,8 +48,16 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     setCopies((n) => n + 1);
     router.push('/photo/$id', { params: route.params });
   }
+  // Test only (#782): the page that replaces this one has another name and another color.
+  const second = route.params.id === 'second';
+  function replace(replaceAnimation: 'pop' | 'push') {
+    router.replace('/photo/$id', {
+      params: { id: second ? 'coast' : 'second' },
+      transition: { template: 'slideFromRight', context: { duration: 1000 }, replaceAnimation },
+    });
+  }
   return (
-    <View accessibilityRole="main" className="page">
+    <View accessibilityRole="main" className="page" style={{ backgroundColor: second ? '#ffd9a8' : '#f2f7fc' }}>
       <Image
         nativeID="full"
         className="photo"
@@ -61,6 +69,12 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
       <Text accessibilityRole="heading" className="heading">
         {'Photo ' + route.params.id}
       </Text>
+      <Pressable className="action" onPress={() => replace('pop')}>
+        Replace as pop
+      </Pressable>
+      <Pressable className="action" onPress={() => replace('push')}>
+        Replace as push
+      </Pressable>
       <Pressable className="action" onPress={openAgain}>
         {'Open again (' + copies + ')'}
       </Pressable>

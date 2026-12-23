@@ -77,5 +77,9 @@
             android:name=".SettingsActivity"
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density" />
+        <!-- Test only (#782). -->
+        <activity
+            android:name=".Kept782Activity"
+            android:exported="true" />
     </application>
 </manifest>
