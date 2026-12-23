@@ -134,6 +134,8 @@ If images are missing, check the asset prefix and copy the entire bundle again.
 
   While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
 
+  A Material `BottomSheetBehavior` created in code opens its sheet right below the status bar. A sheet as tall as the window then ends below the window. Attach it in XML with `app:layout_behavior` and `app:paddingTopSystemWindowInsets="true"` to let the sheet reach the top.
+
   `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>

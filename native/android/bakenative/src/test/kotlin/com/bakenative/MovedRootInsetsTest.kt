@@ -40,9 +40,14 @@ class MovedRootInsetsTest {
     private class Stage(context: Context) : FrameLayout(context) {
         var childTop = 0
 
+        /** BottomSheetBehavior lays its sheet out at the top in every layout, then moves it to its place. */
+        var laysOutAtTheTopFirst = false
+
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val child = getChildAt(0) ?: return
-            child.layout(0, childTop, child.measuredWidth, childTop + child.measuredHeight)
+            val top = if (laysOutAtTheTopFirst) 0 else childTop
+            child.layout(0, top, child.measuredWidth, top + child.measuredHeight)
+            child.offsetTopAndBottom(childTop - top)
         }
     }
 
@@ -68,7 +73,10 @@ class MovedRootInsetsTest {
         .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard))
         .build()
 
-    /** Shows a root of [height] px at [top], and checks the page it starts with. */
+    /** The height of the page (dp) in every frame that was drawn. */
+    private val pictures = mutableListOf<Float>()
+
+    /** Shows a root of [height] px at [top], and checks the page it starts with, from its first picture on. */
     private fun show(top: Int, height: Int, pageDp: Float) {
         NativeCalls.reset()
         BakeNativeRootView.skipNativeInitForTest = true
@@ -86,8 +94,11 @@ class MovedRootInsetsTest {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         activity.setContentView(stage)
+        // Added after the listener of the root, so it sees what the frame shows.
+        stage.viewTreeObserver.addOnPreDrawListener { pictures.add(root.viewportDpForTest.second) }
         stage.dispatchApplyWindowInsets(bars)
         frames(5)
+        assertEquals("pages in the first pictures", listOf(pageDp), pictures.distinct())
         assertEquals("height of the window", 1400, root.rootView.height)
         assertEquals("place of the root", top, placeOfRoot())
         assertEquals(400f to pageDp, root.viewportDpForTest)
@@ -235,6 +246,28 @@ class MovedRootInsetsTest {
         assertEquals(once(652f), atRest())
     }
 
+    @Test
+    fun aSheetThatItsHostMovesInItsFirstLayoutIsRightInItsFirstPicture() {
+        stage.laysOutAtTheTopFirst = true
+        show(top = 800, height = 1400, pageDp = 652f)
+        assertFalse("waits for a rest", waitsForAFrame())
+    }
+
+    /** The same layout runs again for new bars, when the root was already shown. */
+    @Test
+    fun aSheetThatItsHostMovesInALaterLayoutNeverShowsTheInsetsOfTheTop() {
+        stage.laysOutAtTheTopFirst = true
+        show(top = 800, height = 1400, pageDp = 652f)
+        pictures.clear()
+        bars = WindowInsets.Builder(bars)
+            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        stage.dispatchApplyWindowInsets(bars)
+        stage.requestLayout()
+        frames(REST_FRAMES)
+        assertEquals("place of the root", 800, placeOfRoot())
+        assertEquals(listOf(676f), pictures.distinct())
+    }
+
     /** The size of the page stays, so only `env(safe-area-inset-*)` changes. The order is the same. */
     @Test
     fun anEdgeToEdgeRootHearsOfItsBarsInTheSameOrder() {
@@ -281,6 +314,63 @@ class MovedRootInsetsTest {
         val sent = atRest()
         assertEquals("place of the root", 240, placeOfRoot())
         assertEquals(once(200f), sent)
+    }
+
+    // --- a root that comes back after it left the window while it moved -----------------------------
+
+    /**
+     * Takes the root out of the window and puts it back at [top]. Today the detach destroys the root, so
+     * this gives back what a root that outlives it (#739) still has: its document and its bars.
+     */
+    private fun leaveAndComeBackAlive(top: Int) {
+        val held = root.windowBars
+        slot.removeView(root)
+        root.nativeHandle = 1L
+        root.windowBars = held
+        stage.childTop = top
+        slot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    /** Without what the page hears of leaving the window and coming back. */
+    private fun atRestInTheWindow() = atRest().filterNot { it.startsWith("__bake") }
+
+    @Test
+    fun aRootThatComesBackAfterItLeftWhileMovingStillHearsOfItsBars() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 600)
+        assertEquals("back, where no bar changes", nothing, atRestInTheWindow())
+        assertEquals("place of the root", 600, placeOfRoot())
+        move(560 downTo 0 step 40, ::offset)
+        assertEquals("full height", once(628f), atRest())
+    }
+
+    @Test
+    fun aRootThatComesBackAtAnotherPlaceHearsOnceOfTheBarsThere() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 0)
+        assertEquals(once(628f), atRestInTheWindow())
+        assertFalse(waitsForAFrame())
+    }
+
+    @Test
+    fun aRootThatComesBackAtTheSamePlaceHearsNothingAndNoticesTheNextMovement() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 400)
+        assertEquals("back", nothing, atRestInTheWindow())
+        assertFalse(waitsForAFrame())
+        move(360 downTo 0 step 40, ::offset)
+        assertEquals("full height", once(628f), atRest())
+    }
+
+    /** It rested when it left, so only its place tells that something changed. */
+    @Test
+    fun aRootThatLeftAtRestHearsOnceOfTheBarsAtItsNewPlace() {
+        show(top = 0, height = 400, pageDp = 176f)
+        leaveAndComeBackAlive(top = 240)
+        assertEquals(once(200f), atRestInTheWindow())
     }
 
     // --- the keyboard ------------------------------------------------------------------------------

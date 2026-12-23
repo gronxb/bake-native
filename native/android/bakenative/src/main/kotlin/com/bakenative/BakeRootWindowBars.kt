@@ -99,10 +99,13 @@ internal fun BakeNativeRootView.updateSafeAreaForLayout() {
     viewportRequests.safeArea = true
 }
 
-/**
- * The insets of a root that rests after something else moved it. One commit at most, then `resize`
- * and `safeArea`. Runs in a frame callback, outside every layout.
- */
+/** The insets of a root whose host moved it after the layout that read them. Runs right before the draw. */
+internal fun BakeNativeRootView.takeSafeAreaBeforeDraw(place: Long) {
+    val bars = windowBars ?: return
+    if (width > 0 && height > 0) takeSafeAreaOutsideLayout(barsOverRootPx(bars, place))
+}
+
+/** The insets of a root that rests after something else moved it. Runs in a frame callback. */
 internal fun BakeNativeRootView.takeSafeAreaAtRest(place: Long) {
     val bars = windowBars ?: return
     val window = rootView
@@ -111,6 +114,11 @@ internal fun BakeNativeRootView.takeSafeAreaAtRest(place: Long) {
         coveredPx = barsOverRootPx(bars, place), heldPx = currentWindowSafeAreaPx(),
         xOf(place), yOf(place), width, height, window.width, window.height,
     )
+    takeSafeAreaOutsideLayout(safePx)
+}
+
+/** One commit at most, then `resize` and `safeArea`. */
+private fun BakeNativeRootView.takeSafeAreaOutsideLayout(safePx: IntArray) {
     if (safePx.contentEquals(currentWindowSafeAreaPx())) return
     arrangeChrome {
         updateWindowSafeArea(safePx)

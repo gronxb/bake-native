@@ -10,8 +10,8 @@ internal fun yOf(place: Long): Int = place.toInt()
 /**
  * Tells a root that something else moves (a list, a sheet, a sliding screen) from one that rests.
  *
- * The first place, a new size and new bars are read at once. A root of which only the place changed
- * moves until it has the same place in two frames in a row.
+ * The first place, a new size and new bars are read at once, and checked before that frame is drawn. A
+ * root of which only the place changed moves until it has the same place in two frames in a row.
  */
 internal class BakeRootPlacement {
     private var place = NOWHERE
@@ -20,6 +20,10 @@ internal class BakeRootPlacement {
     private var height = 0
     private var windowWidth = 0
     private var windowHeight = 0
+
+    /** The place was read since the last drawn frame, so the host may have moved the root after it. */
+    var unchecked = false
+        private set
     var moves = false
         private set
 
@@ -35,12 +39,25 @@ internal class BakeRootPlacement {
         this.height = height
         this.windowWidth = windowWidth
         this.windowHeight = windowHeight
+        unchecked = true
+        return true
+    }
+
+    /**
+     * Asked before a frame is drawn: whether the root is drawn at another [place] than the one read for
+     * this frame. A Material sheet is laid out at the top of its window, then moved in the same layout.
+     */
+    fun wasReadElsewhere(place: Long): Boolean {
+        if (!unchecked) return false
+        unchecked = false
+        if (place == this.place) return false
+        this.place = place
         return true
     }
 
     /** True once, when a root that rested is at another [place]. A root without a first place never moves. */
     fun startsToMove(place: Long): Boolean {
-        if (moves || place == this.place || this.place == NOWHERE) return false
+        if (moves || unchecked || place == this.place || this.place == NOWHERE) return false
         moves = true
         lastFrame = NOWHERE
         return true
@@ -59,8 +76,23 @@ internal class BakeRootPlacement {
 
     fun restsAt(place: Long): Boolean = !moves && place == this.place
 
+    /**
+     * The root left the window, which ends a movement. Where it comes back is a new place for it, also
+     * when the numbers are the same: it keeps its page and takes its bars when it rests there.
+     */
+    fun leaves() {
+        // What no frame has shown is a first place again.
+        if (place != NOWHERE) place = if (unchecked) NOWHERE else LEFT
+        moves = false
+        unchecked = false
+        lastFrame = NOWHERE
+    }
+
     private companion object {
         const val NOWHERE = Long.MIN_VALUE
+
+        /** Differs from every real place, and from none. */
+        const val LEFT = Long.MIN_VALUE + 1
     }
 }
 
