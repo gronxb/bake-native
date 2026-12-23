@@ -111,6 +111,8 @@ Run this after adding a component. BakeNative checks each platform listed in `ba
 
 If a browser selector fails, review [web-only CSS rules](/docs/reference/config#css).
 
+Native targets draw no CSS `filter`. For a class such as `brightness-95`, the error prints the line to add to `css.webOnly`, which keeps the effect on web only.
+
 Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) in `bake.config.ts`.
 
 <Callout type="info" title="Design for touch">
