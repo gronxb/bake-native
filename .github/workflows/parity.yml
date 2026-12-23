@@ -16,7 +16,8 @@ name: CI
 #     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
 #   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
 #     and iOS Simulator xcodebuild test
-#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
+#   - catalog-bundles (ubuntu-latest): four shards bundle the catalog, every other example and the
+#     benchmark apps for their native targets
 #   - ci-gate (ubuntu-latest): one result for all of the above
 # A push to main skips the macOS jobs when a merge train passed them on the same files (`tools/ci-main-plan.ts`).
 # A draft pull request skips the macOS jobs, and its gate fails as "not complete". Marking it ready
@@ -76,7 +77,7 @@ jobs:
         run: node tools/ci-tests-cli.ts check
 
   catalog-bundles:
-    name: Catalog bundles (Linux, ${{ matrix.shard }}/4)
+    name: Example bundles (Linux, ${{ matrix.shard }}/4)
     needs: plan
     if: needs.plan.outputs.catalog_bundles == 'true'
     runs-on: ubuntu-latest
