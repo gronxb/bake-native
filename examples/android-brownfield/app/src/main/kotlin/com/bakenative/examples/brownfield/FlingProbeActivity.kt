@@ -16,7 +16,7 @@ import com.bakenative.BakeNativeRootView
 import kotlin.math.roundToInt
 
 /**
- * Probe for #711, not for a release. `--es case page|nested|list|host` opens one page of tests/fling-probe
+ * Probe for #711, not for a release. `--es case page|nested|list|host|octane` opens one page of tests/fling-probe
  * and logs, with the tag FlingProbe, the scroll position of every frame that moved and every touch.
  */
 class FlingProbeActivity : ComponentActivity() {

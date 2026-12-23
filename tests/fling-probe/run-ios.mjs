@@ -52,7 +52,7 @@ function run(name, steps) {
 }
 
 let bad = 0;
-for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
+for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octane']) {
   let valid = 0;
   let wait = 2500;
   for (let tries = 0; valid < RUNS && tries < RUNS * 4; tries++) {

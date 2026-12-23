@@ -4,7 +4,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../../.." && pwd); out=$1
 BAKE_RUST_SLICES=ios-sim sh "$repo/tools/build-rust-apple.sh"
 rm -rf "$here/App/Bundles"; mkdir -p "$here/App/Bundles" "$out"
-for page in page nested list; do
+for page in page nested list octane; do
   node "$repo/packages/cli/dist/bake.js" build --root "$here/../$page" --target ios
   cp -R "$here/../$page/dist/ios" "$here/App/Bundles/$page"
 done

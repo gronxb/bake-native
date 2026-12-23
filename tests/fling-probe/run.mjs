@@ -12,7 +12,7 @@ const { values, positionals } = parseArgs({
 const { serial, apk, soon } = values;
 const [build, ...only] = positionals;
 if (build !== 'main' && build !== 'branch') throw new Error('Say which build this is: main or branch');
-const unknown = only.filter((name) => !['page', 'nested', 'list', 'host'].includes(name));
+const unknown = only.filter((name) => !['page', 'nested', 'list', 'host', 'octane'].includes(name));
 if (unknown.length) throw new Error(`Unknown case: ${unknown.join(', ')}`);
 const PKG = 'com.bakenative.examples.brownfield';
 const RUNS = 5;
@@ -108,7 +108,7 @@ function soonAfter(name, [fling, tap, extra]) {
 }
 
 let bad = 0;
-for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
+for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octane']) {
   let valid = 0;
   for (let tries = 0; valid < RUNS && tries < RUNS * 3; tries++) {
     // The page says REST about 65 ms after the last move.
