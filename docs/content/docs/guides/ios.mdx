@@ -94,7 +94,7 @@ navigationController?.pushViewController(CheckoutViewController(), animated: tru
 </Tab>
 <Tab value="SwiftUI">
 
-Use `CheckoutScreen()` as a navigation destination or the content of a sheet.
+Use `CheckoutScreen()` as a navigation destination or the content of a sheet. A page that styles the bar itself needs [its own navigation controller](/docs/reference/swift-api#swiftui-bars).
 
 ```swift title="CheckoutScreen.swift"
 import SwiftUI
@@ -133,7 +133,9 @@ override func viewDidLoad() {
 }
 ```
 
-Push the controller onto a `UINavigationController`. Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
+Push the controller onto a `UINavigationController`. In SwiftUI, do not put this controller directly in a `NavigationStack`: [give it its own navigation controller](/docs/reference/swift-api#swiftui-bars).
+
+Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
 
 The bar then follows the page. For the status bar, return the page's style, and pass UIKit's question on to your screen.
 
