@@ -1,4 +1,4 @@
-import type { DesktopFixtures } from '@e2e-dev/desktop';
+import type { WindowsDesktopFixtures } from '@bake-native/testing/windows-engine';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
@@ -7,9 +7,9 @@ import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
-// The selected target contributes a device, a browser or a desktop.
+// The selected target contributes a device, a browser or a desktop. macOS has more on `desktop` than Windows; this is what both have.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
-  Partial<MobileFixtures & DesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
+  Partial<MobileFixtures & WindowsDesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
 
 export type ScenarioSpec = {
   category: string;
