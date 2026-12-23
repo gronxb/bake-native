@@ -43,7 +43,7 @@ npx bake package android --standalone --aab
 ```
 
 If the build reports a missing native library, check that your [runtime AAR](/docs/guides/binary-distribution#android-aar) contains every requested architecture.
-Set `BAKE_ANDROID_ABIS` to the comma-separated list you intend to ship.
+Set `BAKE_ANDROID_ABIS` to a comma-separated list of the [architectures](/docs/guides/binary-distribution#choose-the-architectures) you intend to ship.
 
 </Tab>
 <Tab value="Desktop">
@@ -66,6 +66,7 @@ npx bake build --target web
 ```
 
 Publish the contents of `dist/web/` to your static host. Open the site and check that its scripts and styles load.
+For files such as `robots.txt`, [use a public folder](/docs/guides/vite#serve-files-from-a-public-folder).
 
 </Tab>
 </Tabs>

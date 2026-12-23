@@ -2,10 +2,12 @@ package com.bakenative
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.newer.Text29
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -51,10 +53,12 @@ internal class BakeTextMeasurer(
         paint.textSize = fontSizeDp * density
         paint.typeface = face
         fun advance(start: Int, end: Int): Float {
-            val width = if (start == 0 && end == text.length && runs == null) {
-                lines.line(text, paint)?.getWidth(0, end)
-            } else null
-            val exact = width ?: paint.getRunAdvance(text, start, end, start, end, false, end)
+            val line = if (start == 0 && end == text.length && runs == null) lines.line(text, paint) else null
+            val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
+                Text29.width(line, end)
+            } else {
+                paint.getRunAdvance(text, start, end, start, end, false, end)
+            }
             return if (exact > 0f) exact else paint.measureText(text, start, end)
         }
         var widestPx = 0f
@@ -148,7 +152,7 @@ internal class BakeTextMeasurer(
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
         fun shape(start: Int, end: Int, face: Typeface) {
             paint.typeface = face
-            paint.getTextRunAdvances(chars, start, end - start, start, end - start, rtl, widths, start)
+            BakeAndroid9Calls.textRunAdvances(paint, chars, start, end, rtl, widths)
         }
         try {
             val runs = resolved?.runs

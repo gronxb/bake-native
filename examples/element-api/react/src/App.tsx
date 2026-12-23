@@ -1,6 +1,6 @@
 import { Modal, Pressable, Text, View } from '@bake-native/react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { LayoutRectangle, LayoutChangeEvent } from '@bake-native/react';
+import type { LayoutRectangle, LayoutChangeEvent, ViewRef } from '@bake-native/react';
 import '../../src/styles.css';
 import { place, focusDialog, readOffsets } from '../../src/floating.js';
 
@@ -15,7 +15,7 @@ export default function App() {
   const [themeStatus, setThemeStatus] = useState('theme: light');
   const [log, setLog] = useState('Open the dialog or a popover');
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
-  const probe = useRef<HTMLElement>(null);
+  const probe = useRef<ViewRef>(null);
   const themeProbe = useRef<HTMLElement>(null);
   const [boxes, setBoxes] = useState<Record<string, LayoutRectangle>>({});
   const measure =
@@ -107,13 +107,14 @@ export default function App() {
   const [heightExpanded, setHeightExpanded] = useState(false);
   const [heightStatus, setHeightStatus] = useState('idle');
   const sawIntermediate = useRef(false);
-  const heightProbe = useRef<HTMLElement>(null);
+  const heightProbe = useRef<ViewRef>(null);
   useLayoutEffect(() => {
     if (!showHeightDemo || heightStatus !== 'animating') return;
     // Native motion ticks can paint between layout notifications.
     const sample = () => {
-      const height = heightProbe.current?.getBoundingClientRect().height;
-      if (height != null && height > 44 && height < 156) sawIntermediate.current = true;
+      let height = 0;
+      heightProbe.current?.measureInWindow((_x, _y, _width, h) => (height = h));
+      if (height > 44 && height < 156) sawIntermediate.current = true;
       else frame = requestAnimationFrame(sample);
     };
     let frame = requestAnimationFrame(sample);
@@ -223,7 +224,7 @@ export default function App() {
             <View className="offset-stage" testID="offset-stage">
               <View className="offset-wrap" onLayout={measure('wrap')}>
                 <View className="offset-box" testID="offset-box" onLayout={measure('box')} nativeID="offset-box">
-                  <bake-container className="bounds" ref={probe} />
+                  <View className="bounds" ref={probe} />
                 </View>
               </View>
             </View>
@@ -247,9 +248,11 @@ export default function App() {
               testID="height-panel"
               onTransitionEnd={(event) => transitionEnded(event.propertyName)}
             >
-              <bake-container className="bounds" ref={heightProbe} />
+              <View className="bounds" ref={heightProbe} />
             </View>
-            <Text testID="height-sibling">{heightStatus}</Text>
+            <Text testID="height-sibling" style={{ fontSize: 14 }}>
+              {heightStatus}
+            </Text>
           </View>
         )}
       </View>

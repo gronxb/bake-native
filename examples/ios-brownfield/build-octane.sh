@@ -106,25 +106,11 @@ $embedded" ;; esac
   done < "$list"
 
   if [ -n "$testlist" ]; then
-    {
-      printf '['
-      echo "$EXAMPLES" | awk -F'|' 'NF >= 4 { gsub(/\\"/, "\"", $4); gsub(/"/, "\\\"", $3); gsub(/"/, "\\\"", $4);
-        printf "%s{\"name\":\"%s\",\"title\":\"%s\",\"subtitle\":\"%s\"}", (n++ ? "," : ""), $1, $3, $4 }'
-      printf ']\n'
-    } > "$dest/examples.json"
+    printf '%s\n' "$EXAMPLES" | node "$catalog" ios test-list --renderer "$renderer" > "$dest/examples.json"
   else
-    node "$catalog" ios json --renderer "$renderer" > "$dest/examples.json"
-    if [ "$renderer" = octane ] && [ -n "${BAKE_EXTRA_EXAMPLES:-}" ]; then
-      printf '%s\n' "$BAKE_EXTRA_EXAMPLES" | node -e '
-        const fs = require("fs");
-        const file = process.argv[1];
-        const list = JSON.parse(fs.readFileSync(file, "utf8"));
-        for (const l of fs.readFileSync(0, "utf8").split("\n")) {
-          const [name, , title, ...subtitle] = l.split("|");
-          if (name && title) list.push({ name, title, subtitle: subtitle.join("|"), section: "screen", bundle: name, edgeToEdge: false, promo: false });
-        }
-        fs.writeFileSync(file, JSON.stringify(list, null, 2) + "\n");' "$dest/examples.json"
-    fi
+    extra=""
+    [ "$renderer" = octane ] && extra="${BAKE_EXTRA_EXAMPLES:-}"
+    node "$catalog" ios json --renderer "$renderer" --extra "$extra" > "$dest/examples.json"
   fi
   printf '{"commit":"%s"}\n' "$commit" > "$dest/build.json"
   echo "$renderer bundles -> $dest"

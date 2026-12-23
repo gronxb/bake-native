@@ -1,6 +1,8 @@
 // make.ts --extra (extra-rows.ts): a fixture app as one more row of the Octane tab.
 //   node --test examples/android-brownfield/extra-rows.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +49,9 @@ test("extra rows follow the catalog's rows", () => {
   assert.deepEqual(after.slice(0, before.length), before);
   assert.deepEqual(after.at(-1), {
     name: 'registry-modules',
+    category: 'Apps',
+    categoryOrder: 0,
+    group: 'registry-modules',
     title: 'Registry modules',
     subtitle: 'app-info, store-review, secure-storage',
     section: 'screen',
@@ -56,4 +61,48 @@ test("extra rows follow the catalog's rows", () => {
   });
   // No --extra: the catalog as generated.
   assert.equal(withExtraRows(catalog, []), catalog);
+});
+
+/** The fields each app reads from a row without a default, from its source: name -> JSON type. */
+function requiredFields(platform) {
+  const read = (path) => readFileSync(resolve(root, 'examples', path), 'utf8');
+  const found =
+    platform === 'android'
+      ? read('android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/BrownfieldApp.kt').matchAll(
+          /\bo\.get(?<type>String|Int)\("(?<field>\w+)"\)/g,
+        )
+      : read('ios-brownfield/App/CatalogModel.swift')
+          .match(/struct Entry: Decodable[\s\S]*?\n {2}\}/)[0]
+          .matchAll(/^ {4}let (?<field>\w+): (?<type>String|Int)$/gm);
+  return Object.fromEntries(
+    [...found].map(({ groups }) => [groups.field, groups.type === 'Int' ? 'number' : 'string']),
+  );
+}
+
+test('a row outside the catalog has every field the apps require (one missing field removes every Octane row on iOS)', () => {
+  const cli = (args, input = '') =>
+    JSON.parse(
+      execFileSync(process.execPath, [resolve(root, 'examples/brownfield-catalog.ts'), 'ios', ...args], {
+        input,
+        encoding: 'utf8',
+      }),
+    );
+  const line = 'x|tests/x|A "title"|class="native" | more';
+  const extra = cli(['json', '--renderer', 'octane', '--extra', line + '\n']).at(-1);
+  const [listed, ...others] = cli(['test-list', '--renderer', 'octane'], 'x|tests/x|A "title"|say \\"hi\\"|mono\n\n');
+  assert.deepEqual(others, []);
+  assert.deepEqual([extra.title, extra.subtitle, extra.section], ['A "title"', 'class="native" | more', 'screen']);
+  assert.deepEqual([listed.title, listed.subtitle, listed.section], ['A "title"', 'say "hi"', undefined]);
+  const android = JSON.parse(withExtraRows('[]', parseExtras([REGISTRY], { root }).rows))[0];
+  for (const [platform, rows] of Object.entries({ android: [android], ios: [extra, listed] })) {
+    const required = requiredFields(platform);
+    assert.deepEqual(
+      Object.keys(required).sort(),
+      ['category', 'categoryOrder', 'group', 'name', 'subtitle', 'title'],
+      platform,
+    );
+    for (const row of rows)
+      for (const [field, type] of Object.entries(required))
+        assert.equal(typeof row[field], type, `${platform}: ${field}`);
+  }
 });

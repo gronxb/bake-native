@@ -14,6 +14,29 @@ import { markDeadBranches, walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
+/** What an app uses in place of `member` on the ref of a View, Text or Pressable. */
+function viewRefReplacement(member: string): string {
+  if (/^scroll/.test(member))
+    return 'read the offset in onScroll (event.currentTarget.scrollTop), and set it with scrollTo on a <ScrollView> ref';
+  if (/^getBoundingClientRect$|^getClientRects$/.test(member))
+    return 'call measureInWindow((x, y, width, height) => …) on the ref, or read the size in onLayout';
+  // measureInWindow includes transforms, and these sizes do not.
+  if (/^(offset|client)(Left|Top|Width|Height)$/.test(member))
+    return 'read the box in onLayout, or call measureInWindow((x, y, width, height) => …) on the ref for the painted box in the window';
+  return 'use a ViewRef method or branch on import.meta.env.BAKE_TARGET';
+}
+
+/** Calls `found` for each member that an assignment target writes, also inside a destructuring pattern. */
+function writtenMembers(target: any, found: (member: any) => void): void {
+  const node = unwrap(target);
+  if (node?.type === 'MemberExpression') found(node);
+  else if (node?.type === 'ArrayPattern') for (const item of node.elements) writtenMembers(item, found);
+  else if (node?.type === 'ObjectPattern')
+    for (const p of node.properties) writtenMembers(p.type === 'Property' ? p.value : p, found);
+  else if (node?.type === 'RestElement') writtenMembers(node.argument, found);
+  else if (node?.type === 'AssignmentPattern') writtenMembers(node.left, found);
+}
+
 export function elementRefIssues(
   program: any,
   dead: Set<any>,
@@ -69,7 +92,7 @@ export function elementRefIssues(
             'ViewRef member `.' + prop + '`',
             null,
             'a ViewRef exposes only ' + members.join(', '),
-            'use a ViewRef method or branch on import.meta.env.BAKE_TARGET',
+            viewRefReplacement(prop),
           ),
           start,
         });
@@ -94,6 +117,23 @@ export function elementRefIssues(
         'use JSX props and component state, a supported element API, or branch on import.meta.env.BAKE_TARGET',
       ),
       start,
+    });
+  }
+
+  // Reading an offset is fine. Hosts move the content only through scrollTo.
+  function checkScrollWrite(node: any): void {
+    const prop = staticPropName(node.property, node.computed);
+    if ((prop !== 'scrollTop' && prop !== 'scrollLeft') || origin(node.object) !== 'element') return;
+    out.push({
+      ...issue(
+        'element-scroll-write',
+        prop,
+        `writing \`.${prop}\` of an element`,
+        null,
+        'scroll offsets are read-only on native targets, so nothing scrolls',
+        `call scrollTo({ ${prop === 'scrollTop' ? 'top' : 'left'}: … }) on the element, or scrollTo on a <ScrollView> ref`,
+      ),
+      start: node.property.start,
     });
   }
 
@@ -152,6 +192,10 @@ export function elementRefIssues(
           }
         }
       }
+
+      if (node.type === 'AssignmentExpression' || node.type === 'ForOfStatement' || node.type === 'ForInStatement')
+        writtenMembers(node.left, checkScrollWrite);
+      else if (node.type === 'UpdateExpression') writtenMembers(node.argument, checkScrollWrite);
 
       if (node.type === 'MemberExpression') {
         const prop = staticPropName(node.property, node.computed);

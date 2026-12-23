@@ -72,11 +72,11 @@ pub(crate) trait HostExtras: NativeHostConfig {
         // The old event ABI takes a pointer. Native hosts get the stable generational
         // tree ID so the binding is independent of allocator addresses.
         let id = if self.legacy().is_some() {
-            node as usize
+            NodeId::from_bits(node as usize as u64)
         } else {
-            u64::from((*node).layout_id) as usize
+            crate::layout::host_node_id((*node).layout_id)
         };
-        self.set_handlers(Self::view_from_raw((*node).view), NodeId(id), mask);
+        self.set_handlers(Self::view_from_raw((*node).view), id, mask);
     }
 }
 impl<H: NativeHostConfig> HostExtras for H {}
@@ -211,7 +211,8 @@ impl NativeHostConfig for HostCallbacks {
     }
     fn set_handlers(&mut self, view: Self::View, node: NodeId, mask: u32) {
         if let Some(f) = self.set_handlers {
-            unsafe { f(self.ctx, view, node.0 as *mut Node, mask) }
+            // `bind_handlers` put the node pointer in here for this table, so it fits.
+            unsafe { f(self.ctx, view, node.bits() as usize as *mut Node, mask) }
         }
     }
     fn set_focus(&mut self, view: Self::View, focused: bool) {

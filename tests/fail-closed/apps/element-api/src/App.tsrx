@@ -1,6 +1,6 @@
-// expect: (none)
-// Element APIs build for native targets: element handles from refs, document.activeElement,
-// getComputedStyle (a supported subset) and the inert / autoFocus attributes.
+// expect: element-ref-member
+// A View ref is a ViewRef, not a DOM element: `view-ref-supported` has what it offers.
+import { View } from '@bake-native/octane';
 import { useRef, useState } from 'octane';
 
 export function App() @{
@@ -14,9 +14,9 @@ export function App() @{
     el.focus();
     setRect(r.width + 'x' + r.height + ' ' + el.offsetTop + ' ' + name + ' ' + focused);
   };
-  <bake-container>
-    <bake-container ref={box} tabIndex={-1}>{rect}</bake-container>
-    <bake-container inert={true}><bake-container>Hidden from focus</bake-container></bake-container>
-    <bake-container autoFocus={true} onClick={measure}>Measure</bake-container>
-  </bake-container>
+  <View>
+    <View ref={box} tabIndex={-1}>{rect}</View>
+    <View inert={true}><View>Hidden from focus</View></View>
+    <View autoFocus={true} onClick={measure}>Measure</View>
+  </View>
 }

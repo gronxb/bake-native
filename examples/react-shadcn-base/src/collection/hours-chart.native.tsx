@@ -12,7 +12,7 @@ export function HoursChart({ data }: { data: Hours }) {
       {data.map((row) => (
         <View key={row.day} className="flex flex-1 flex-col justify-end gap-1 text-center text-xs">
           <View className="rounded-t-md bg-chart-3" style={{ height: (row.hours / max) * 128 }} />
-          <Text>{row.day}</Text>
+          <Text style={{ fontSize: 14 }}>{row.day}</Text>
         </View>
       ))}
     </View>

@@ -295,7 +295,10 @@ test('direct spec import: tsc infers types without native/ in include, and bake 
   writeFileSync(hapticsSpecPath, originalHapticsSpec.replace('/* @__PURE__ */ ', ''));
   r = run(['check', '--root', root, '--target', 'windows']);
   assert.equal(r.status, 0, r.out);
-  writeFileSync(hapticsSpecPath, originalHapticsSpec);
+  // The registry spec opts into a no-op on Windows. The next two checks need a module without that option.
+  const strictHapticsSpec = originalHapticsSpec.replace(/, \{\s*unsupported: 'noop',\s*\}/, '');
+  assert.notEqual(strictHapticsSpec, originalHapticsSpec);
+  writeFileSync(hapticsSpecPath, strictHapticsSpec);
 
   // 4) An unguarded spec-imported call fails closed on windows at the exact line in src/App.tsx.
   writeFileSync(

@@ -165,3 +165,20 @@ test('document abort removes visibility listeners and prevents re-registration',
   for (const cb of hosts.get(VISIBILITY_EVENT)) cb('visible');
   assert.equal(count, 1);
 });
+
+test('stopImmediatePropagation stops the next ref listener on the same element', () => {
+  const { api, el } = handle();
+  const calls = [];
+  el.addEventListener('click', (event) => {
+    calls.push('first');
+    event.stopImmediatePropagation();
+  });
+  el.addEventListener('click', () => calls.push('second'));
+  api.runRefListeners(el.id, 'click', {
+    currentTarget: el,
+    stopImmediatePropagation() {
+      this.__immediate = true;
+    },
+  });
+  assert.deepEqual(calls, ['first']);
+});
