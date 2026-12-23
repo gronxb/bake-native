@@ -258,7 +258,9 @@ bake-image { width: 24px; height: 24px; }`,
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
 });
 
-test('React requires visible first-frame ink in an SVG', (t) => {
+// SVG text is refused (element-text), so this draws shapes. It keeps the name that the list of known
+// failures has (tools/ci-test-exceptions.json, #560): that list takes no new names.
+test('React requires visible first-frame ink alongside device-shaped SVG text', (t) => {
   const { root, build, source } = app(t, 'react');
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: white; }');
   const dot = '<circle cx="8" cy="12" r="6"/>';
