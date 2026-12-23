@@ -11,16 +11,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
+import com.bakenative.batch.AndroidBatchRegistry
 import com.bakenative.batch.HostNodeKind
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
@@ -82,12 +85,13 @@ private class ComposeWidget(context: Context) : FrameLayout(context) {
     instrumentedPackages = ["com.bakenative"],
 )
 class ComposeChildTest {
-    private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-    private val activity: Activity = controller.get()
+    private var controller: ActivityController<out Activity> =
+        Robolectric.buildActivity(ComponentActivity::class.java).setup()
+    private val activity: Activity get() = controller.get()
     private lateinit var root: BakeNativeRootView
     private lateinit var widget: ComposeWidget
 
-    private fun createRoot() {
+    private fun createRoot(createViews: (AndroidBatchRegistry, Int) -> Unit = ::createChild) {
         val typeId = BakeNativeCustomViewRegistry.typeIdFor(NAME)
         BakeNativeCustomViewRegistry.register(object : NativeView<ComposeWidget> {
             override fun definition() = ViewDefinition<ComposeWidget> {
@@ -105,15 +109,17 @@ class ComposeChildTest {
         root.nativeHandle = 1L
         ShadowRootWithFirstScreen.createViews = {
             val views = root.host.batchRegistry
-            views.commit {
-                views.createView(BOX, HostNodeKind.View, 0)
-                views.createView(CHILD, HostNodeKind.Custom, typeId)
-                views.insertChild(1L, BOX, 0)
-                views.insertChild(BOX, CHILD, 0)
-                views.setFrame(BOX, 0f, 0f, 200f, 100f)
-                views.setFrame(CHILD, 0f, 0f, 200f, 100f)
-            }
+            views.commit { createViews(views, typeId) }
         }
+    }
+
+    private fun createChild(views: AndroidBatchRegistry, typeId: Int) {
+        views.createView(BOX, HostNodeKind.View, 0)
+        views.createView(CHILD, HostNodeKind.Custom, typeId)
+        views.insertChild(1L, BOX, 0)
+        views.insertChild(BOX, CHILD, 0)
+        views.setFrame(BOX, 0f, 0f, 200f, 100f)
+        views.setFrame(CHILD, 0f, 0f, 200f, 100f)
     }
 
     private fun load() = root.loadBundle(ByteArray(1), ByteArray(1), 210f, 130f)
@@ -161,6 +167,38 @@ class ComposeChildTest {
         load()
         attach()
         assertDrawn("400 x 200, content 40")
+    }
+
+    @Test
+    fun aListThatLoadsBeforeItIsAttachedDrawsItsRow() {
+        createRoot { views, typeId ->
+            views.createView(BOX, HostNodeKind.List, 0)
+            views.createView(CHILD, HostNodeKind.Custom, typeId)
+            views.insertChild(1L, BOX, 0)
+            views.insertChild(BOX, CHILD, 0)
+            val list = views.lookup(BOX) as BakeRecyclerList
+            root.host.setListConfig(list, 1, 100f, false)
+            views.setFrame(BOX, 0f, 0f, 200f, 100f)
+            views.setFrame(CHILD, 0f, 0f, 200f, 100f)
+        }
+        load()
+        attach()
+        assertDrawn("400 x 200, content 40")
+    }
+
+    @Test
+    fun aScreenWithoutALifecycleOwnerNamesTheCause() {
+        controller.pause().stop().destroy()
+        controller = Robolectric.buildActivity(Activity::class.java).setup()
+        createRoot()
+        load()
+        val error = assertThrows(IllegalStateException::class.java) {
+            attach()
+            rest()
+        }
+        for (part in listOf(NAME, "Jetpack Compose", "no lifecycle owner", "ComponentActivity")) {
+            assertTrue("the error says $part: ${error.message}", error.message.orEmpty().contains(part))
+        }
     }
 
     @Test
