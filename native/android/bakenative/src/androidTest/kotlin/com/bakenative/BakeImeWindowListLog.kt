@@ -35,6 +35,8 @@ class BakeImeWindowListLog {
             page("the page's field") { screen ->
                 screen.main { screen.field.requestFocus() }
                 screen.list("$name, the page's field has the focus")
+                screen.main { screen.hostField.requestFocus() }
+                screen.list("$name, the page's field has lost the focus")
             }
             page("the host's field") { screen ->
                 screen.main { screen.hostField.requestFocus() }
@@ -64,6 +66,32 @@ class BakeImeWindowListLog {
                 screen.main { if (sheet) screen.root.dismissSheetDialog(notifyJs = false) else screen.root.dismissModalDialog(clearNativeViewport = false) }
                 screen.list("$name, sheet=$sheet has gone")
             }
+        }
+        theStepsOfNoWindowIsLeftBehind()
+    }
+
+    /** The steps and waits of BakeImeDeviceTest.noWindowIsLeftBehind, with the complete list after each. */
+    private fun theStepsOfNoWindowIsLeftBehind() {
+        val ends = listOf<Pair<String, (ImeTestScreen) -> Unit>>(
+            "blur" to { it.main { it.root.handleKeyboardModuleCallTyped("dismiss") } },
+            "detach" to { it.main { (it.root.parent as ViewGroup).removeView(it.root) } },
+            "dialog" to { it.main { it.root.dismissModalDialog(clearNativeViewport = false) } },
+            "finish" to { it.close() },
+        )
+        for ((name, end) in ends) {
+            val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            val target = if (name == "dialog") screen.openInDialog(sheet = false) else screen.field
+            screen.list("left behind, $name, before the keyboard")
+            screen.openKeyboard(target)
+            screen.list("left behind, $name, keyboard open")
+            end(screen)
+            screen.list("left behind, $name, after its end")
+            if (name == "dialog") {
+                screen.main { screen.hostField.requestFocus() }
+                screen.list("left behind, $name, then the host's field has the focus")
+            }
+            if (!screen.activity.isDestroyed) screen.close()
+            screen.list("left behind, $name, after the activity")
         }
     }
 }
