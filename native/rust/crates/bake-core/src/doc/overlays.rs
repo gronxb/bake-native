@@ -101,6 +101,10 @@ impl DocCore {
 
     /// Whether `node` is in a layer of the OS window (see [`TopLayerEntry::in_window`]).
     pub(super) unsafe fn is_in_window_layer(&self, mut node: *const Node) -> bool {
+        // The layers of the window are the upper end of the stack. Most pages have none.
+        if !self.overlays.entries.last().is_some_and(|e| e.in_window) {
+            return false;
+        }
         while !node.is_null() {
             if self.overlays.in_window(node) {
                 return true;

@@ -581,3 +581,43 @@ fn a_button_in_an_overlay_of_a_card_is_measured_from_the_window() {
         assert_eq!([rect.x, rect.y, rect.w, rect.h], [45., 300., 120., 40.]);
     }
 }
+
+/// A section with a modal and an overlay above it leaves in one call, or goes with the whole
+/// document, while both layers are open. The nodes are freed at once when JS holds none of them.
+#[test]
+fn a_subtree_with_a_modal_and_an_overlay_above_it_can_go_at_once() {
+    for (modal_first, freed, teardown) in
+        (0..8).map(|i| (i & 1 == 0, i & 2 == 0, i & 4 == 0))
+    {
+        unsafe {
+            let (mut doc, modal, overlay, button) = card_with_modal_and_overlay("2");
+            let section = (*modal).parent;
+            if !modal_first {
+                doc.insert_node(section, modal, null_mut());
+                doc.commit(300., 200.);
+            }
+            let order = if modal_first { [modal, overlay] } else { [overlay, modal] };
+            assert_eq!((*section).children, order);
+            assert_eq!([modal, overlay].map(|layer| layer_box(&doc, layer)), [WINDOW, WINDOW]);
+            let before = doc.live_nodes;
+            if freed {
+                for node in [section, modal, overlay, button] {
+                    bake_core::doc::Doc::release_node_async(node);
+                }
+            }
+            if teardown {
+                drop(doc);
+                if !freed {
+                    for node in [section, modal, overlay, button] {
+                        bake_core::doc::Doc::release_node_async(node);
+                    }
+                }
+                continue;
+            }
+            doc.remove_node(doc.root, section);
+            doc.commit(300., 200.);
+            let state = (doc.overlay_count(), doc.has_modal(), before - doc.live_nodes);
+            assert_eq!(state, (0, false, if freed { 4 } else { 0 }), "modal_first={modal_first} freed={freed}");
+        }
+    }
+}
