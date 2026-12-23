@@ -23,5 +23,13 @@
             android:name=".Parity5WebActivity"
             android:exported="true"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard" />
+        <activity
+            android:name=".Cost735Activity"
+            android:exported="true" />
+        <activity
+            android:name=".Moves735Activity"
+            android:exported="true"
+            android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing" />
     </application>
 </manifest>
