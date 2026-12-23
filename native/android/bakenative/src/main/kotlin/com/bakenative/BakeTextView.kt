@@ -15,6 +15,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
