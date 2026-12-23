@@ -105,4 +105,5 @@ jobs:
         with:
           name: android-abis
           path: out/
+          retention-days: 7
           if-no-files-found: error
