@@ -949,6 +949,13 @@ class BakeScreenStackTest {
         root.destroy()
     }
 
+    /** In the window: the header's content starts below the status bar, without a gap, and the page below the header. */
+    private fun assertHeaderBelowStatusBar(statusBar: Int, root: View, header: View, page: View) {
+        fun top(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[1]
+        assertEquals(maxOf(statusBar, top(root)), top(header) + header.paddingTop)
+        assertEquals(top(header) + header.height, top(page))
+    }
+
     @Test
     fun nonEdgeToEdgePerFragmentHeaderInsetsPageBelowHeaderWithoutClippingTabBar() {
         BakeNativeRootView.skipNativeInitForTest = true
@@ -1010,8 +1017,9 @@ class BakeScreenStackTest {
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 80, 0, 0))
             .build()
         root.onApplyWindowInsets(insets)
-        assertEquals(80, aboutInline.paddingTop)
-        assertEquals(beforeH + 80, aboutInline.height)
+        // The root lies below the action bar, so the status bar covers only a part of 80 px of it.
+        assertHeaderBelowStatusBar(80, root, aboutInline, about)
+        assertEquals(beforeH + aboutInline.paddingTop, aboutInline.height)
         assertEquals(aboutInline.height, about.top)
         assertEquals(aboutInline.height, root.chromeInsetsPx()[0])
         assertEquals(aboutContainer.height, about.bottom)
@@ -1089,7 +1097,7 @@ class BakeScreenStackTest {
         assertEquals(0, root.pageScrollView.top)
         val homeContainer = home.parent as BakePageContainer
         assertEquals("Home Fresh", homeContainer.headerView?.headerTitleText)
-        assertEquals(64, homeContainer.headerView?.paddingTop)
+        assertHeaderBelowStatusBar(64, root, requireNotNull(homeContainer.headerView), home)
 
         navStack.call("startPostponedEnterTransition", emptyList())
         main.idleFor(500, TimeUnit.MILLISECONDS)
