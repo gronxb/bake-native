@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
+import android.view.WindowManager.LayoutParams
 
 /**
  * How far the keyboard reaches into a window below API 30, in px from the window's bottom edge, or 0. The same
@@ -28,7 +29,11 @@ internal fun interface VisibleBottom {
     fun of(window: View): Int
 }
 
-/** Asks the system process, so it is not for every layout. */
+/**
+ * Asks the system process, so it is not for every layout. The answer is the window's display frame as the system has it
+ * now, less the insets that the window was told last. While the screen turns or is split the frame is already the new
+ * one, and the window still has its old size: the difference between the two looks like a keyboard.
+ */
 private class SystemVisibleBottom : VisibleBottom {
     private val frame = Rect()
 
@@ -51,8 +56,32 @@ internal class ImeBelow30State {
     /** The keyboard was open for the page when the floating sheet came, so the page is told until the sheet has gone. */
     var pageKeepsKeyboard = false
 
-    /** A movement ended before its last report. */
-    var isUnsettled = false
+    /** The last reading compares the visible frame with a size that can be older. See [SystemVisibleBottom]. */
+    var isUncertain = false
+
+    /** The last reading is the system inset, which comes in one message with the size. */
+    var isInset = false
+
+    /** The page was told that one. When the keyboard leaves the inset it has gone, and nothing has to be asked again. */
+    var wasInset = false
+
+    /** An uncertain change that was read before [layOutAgain], and the window it was read in. */
+    var askedPx = 0
+    var askedIn: View? = null
+    var askedToMove = true
+
+    /**
+     * Lays the window out once more with the frame and the insets that the system has by then. Only new attributes make
+     * the view root ask for them, so it gets its own again. A plain requestLayout() would keep the old ones.
+     */
+    var layOutAgain: (View) -> Unit = { window ->
+        (window.layoutParams as? LayoutParams)?.let { BakeImeWindow.windowManagerOf(window).updateViewLayout(window, it) }
+    }
+
+    fun forgetQuestion() {
+        askedIn = null
+        askedToMove = true
+    }
 }
 
 /**
@@ -87,16 +116,15 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
         imeWindow = BakeImeWindow.join(view.rootView, this)
         if (view !== root) root.devState.imeWatcher?.refresh()
         // The keyboard may have come or gone while nobody watched, and nothing has to lay out again.
-        if (view.isLaidOut && isOnTop) root.reportImeBelow30(animate = false)
+        if (view.isLaidOut && isOnTop) root.reportImeBelow30(afterLayout = false)
     }
 
     fun stop() {
         observed?.let { if (it.isAlive) it.removeOnGlobalLayoutListener(this) }
         observed = null
         root.imeState.below30.run {
-            if (motion?.isRunning != true) return@run
             motion?.stop()
-            isUnsettled = true
+            forgetQuestion()
         }
         // Closing it must not come back here.
         val left = imeWindow ?: return
@@ -127,8 +155,11 @@ internal fun BakeNativeRootView.imeOwnerBelow30(): View? = when {
     else -> null
 }
 
-/** The keyboard over the root's window, or over the dialog on top of it. */
+/** The keyboard over the root's window, or over the dialog on top of it. Says in [ImeBelow30State.isUncertain] how sure it is. */
 internal fun BakeNativeRootView.readImeBelow30(): Int {
+    val state = imeState.below30
+    state.isUncertain = false
+    state.isInset = false
     val view = imeOwnerBelow30() ?: return 0
     val insets = view.rootWindowInsets ?: return 0
     val window = view.rootView
@@ -136,34 +167,62 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     val systemPx = insets.systemWindowInsetBottom
     @Suppress("DEPRECATION")
     val stablePx = insets.stableInsetBottom
-    val state = imeState.below30
+    if (systemPx > stablePx) {
+        state.isInset = true
+        return systemPx
+    }
     val imeWindow = BakeImeWindow.of(window)
     // Without a text editor no keyboard comes up, but an open one still has to be seen leaving. While another
     // window has the focus, for example a dialog of the host, the keyboard can be there for its field.
-    val visiblePx = when {
-        systemPx > stablePx -> 0
-        imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true -> return 0
-        imeWindow?.isPending == true -> return imeBottomInsetPx
-        else -> state.visibleBottom.of(imeWindow?.view ?: window)
-    }
+    if (imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true) return 0
+    if (imeWindow?.isPending == true) return imeBottomInsetPx
+    val extra = imeWindow?.view
+    val visiblePx = state.visibleBottom.of(extra ?: window)
     window.getLocationOnScreen(state.location)
-    return imeBottomBelow30(systemPx, stablePx, state.location[1] + window.height, visiblePx)
+    val readPx = imeBottomBelow30(systemPx, stablePx, state.location[1] + window.height, visiblePx)
+    if (readPx == imeBottomInsetPx) return readPx
+    if (extra == null) {
+        state.isUncertain = readPx > 0 || !state.wasInset
+        return readPx
+    }
+    // Both windows have the same display frame. With adjustNothing the visible frame of this one ends at the system
+    // inset, so together they give the frame's end, and only what the extra window was told is left of the difference.
+    val frameBottomPx = state.visibleBottom.of(window) + systemPx
+    @Suppress("DEPRECATION")
+    val extraStablePx = extra.rootWindowInsets?.stableInsetBottom ?: stablePx
+    return imeBottomBelow30(0, extraStablePx, frameBottomPx, visiblePx)
 }
 
 /**
  * One movement for each change of the keyboard or of what it covers. [BakeNativeRootView.imeBottomInsetPx] has the
- * final height at once, so Back and `isVisible` do not wait for the movement.
+ * final height at once, so Back and `isVisible` do not wait for the movement. An uncertain change waits for one more
+ * layout of the window and counts when it is still the same there. Without [afterLayout] the page did not see the
+ * keyboard move, so it is told only the end.
  */
-internal fun BakeNativeRootView.reportImeBelow30(animate: Boolean = true) {
+internal fun BakeNativeRootView.reportImeBelow30(afterLayout: Boolean = true) {
     val state = imeState.below30
     val previousPx = imeBottomInsetPx
     val nextPx = readImeBelow30()
-    if (previousPx == 0 && nextPx == 0 && !state.isUnsettled) return
+    var animate = afterLayout
+    if (state.isUncertain) {
+        val window = (imeOwnerBelow30() ?: this).rootView
+        val isAnswer = afterLayout && state.askedPx == nextPx && state.askedIn === window
+        if (!isAnswer) {
+            if (!afterLayout) state.askedToMove = false
+            state.askedPx = nextPx
+            state.askedIn = window
+            return state.layOutAgain(window)
+        }
+        animate = state.askedToMove
+    }
+    state.forgetQuestion()
+    val isUnsettled = state.motion?.isUnsettled == true
+    if (previousPx == 0 && nextPx == 0 && !isUnsettled) return
     imeBottomInsetPx = nextPx
+    state.wasInset = state.isInset
     val overlap = computeImeOverlapPx()
-    if (nextPx == previousPx && overlap == state.overlapPx && !state.isUnsettled) return
+    if (nextPx == previousPx && overlap == state.overlapPx && !isUnsettled) return
     state.overlapPx = overlap
-    state.isUnsettled = false
     val motion = state.motion ?: BakeImeMotion(this).also { state.motion = it }
     // When only the root has moved, the keyboard has not, so it is told the new part at once.
     val moves = nextPx != previousPx || motion.isRunning

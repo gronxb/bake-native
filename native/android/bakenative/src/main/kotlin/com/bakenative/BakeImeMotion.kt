@@ -44,8 +44,9 @@ internal class ImeGlide {
  * The keyboard's movement below API 30, where the system tells only the final height. It has the time and the
  * curves of WindowInsetsAnimationCompat in AndroidX, and reports the same phases as [com.bakenative.newer.ImeAnimation30].
  * It does not follow the keyboard's own frames.
- * Unlike AndroidX, a change on the way cancels the running movement and starts from where that one is. AndroidX
- * starts from the last final height and lets the first animator run on, so its values can jump.
+ * A change on the way, also back, gives the running movement another aim. The page hears one start and one end, as from
+ * Android 11 on, where [ImeInsetsGate] keeps the phase open. AndroidX starts a second movement from the last final
+ * height and lets the first one run on, so its values can jump.
  */
 internal class BakeImeMotion(private val root: BakeNativeRootView) :
     AnimatorListenerAdapter(), ValueAnimator.AnimatorUpdateListener {
@@ -56,6 +57,12 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     var isRunning = false
         private set
 
+    /** The page heard a start and still waits for the end. */
+    private var isPhaseOpen = false
+
+    /** It waits, and nothing moves that would bring the end. */
+    val isUnsettled: Boolean get() = isPhaseOpen && !isRunning
+
     init {
         animator.addUpdateListener(this)
         animator.addListener(this)
@@ -65,7 +72,8 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         stop()
         this.open = open
         glide.aim(targetPx, open)
-        report(if (open) "willShow" else "willHide", DURATION_MS)
+        if (!isPhaseOpen) report(if (open) "willShow" else "willHide", DURATION_MS)
+        isPhaseOpen = true
         isRunning = true
         animator.interpolator = if (open) SHOW else HIDE
         animator.start()
@@ -76,10 +84,10 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         stop()
         this.open = open
         glide.settle(targetPx, open)
-        report(if (open) "didShow" else "didHide", 0)
+        end()
     }
 
-    /** Ends without a report. */
+    /** Stands still without a report. The next [start] or [settle] goes on with the same phase. */
     fun stop() {
         if (!isRunning) return
         isRunning = false
@@ -98,6 +106,11 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         if (!isRunning) return
         isRunning = false
         glide.at(1f)
+        end()
+    }
+
+    private fun end() {
+        isPhaseOpen = false
         report(if (open) "didShow" else "didHide", 0)
     }
 
