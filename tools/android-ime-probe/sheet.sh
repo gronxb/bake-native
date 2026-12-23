@@ -4,7 +4,9 @@
 # 2. Below API 30, the code before the fix: the page hears "closed" while the keyboard is open. This has to fail.
 # 3. This commit: the page's keyboard stays open under the sheet, closes once, and a page field reports again afterwards. About 4 min.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; O=build/ime-sheet/$L; mkdir -p "$O"; bad=0
+need_normal_scales
 api=$($A shell getprop ro.build.version.sdk | tr -d '\r'); echo "== API $api"
 CASES="nothing,sheet pan,sheet resize,sheet" OUT="../ime-sheet/$L" bash tools/android-ime-probe/run.sh "$1" >"$O/probe.txt"
 grep -E '^==|mInputShown|settled' "$O/probe.txt"; ! grep -q 'FAIL\|FATAL' "$O/probe.txt" || bad=1

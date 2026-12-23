@@ -6,7 +6,9 @@
 # Writes build/ime-compose/<label>-<app>.txt and .png, prints the verdicts and compares the two apps call by call.
 # The keyboard used before is set again at the end.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.imeprobe; B=com.bakenative.examples.brownfield; O=build/ime-compose; mkdir -p $O; code=0; WANT=한각나글한한한
+need_normal_scales
 $A install -r build/ime-probe/probe.apk >/dev/null
 before=$($A shell settings get secure default_input_method | tr -d '\r')
 trap '$A shell ime set "$before" >/dev/null; $A shell ime disable $P/.Compose >/dev/null' EXIT

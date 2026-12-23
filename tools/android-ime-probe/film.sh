@@ -14,11 +14,14 @@
 # The keyboard is the probe's: 240 dp of one dark colour, so its edge can be measured in each picture. The system moves every keyboard alike.
 # Writes build/ime-film/<label>.txt (every picture), the last films and traces beside it, and prints the tables.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; I=com.bakenative.imeprobe; O=build/ime-film; mkdir -p $O; F="node tools/android-ime-probe/film.mjs"
+need_normal_scales
 $A install -r build/ime-probe/probe.apk >/dev/null
 before=$($A shell settings get secure default_input_method | tr -d '\r')
-scale() { for s in animator_duration_scale window_animation_scale; do $A shell settings put global $s "$1"; done; }
-trap 'scale 1; $A shell ime set "$before" >/dev/null; $A shell ime disable $I/.Compose >/dev/null' EXIT
+scale() { set_scales "$1" 1 "$1"; }
+save_scales
+trap 'restore_scales; $A shell ime set "$before" >/dev/null; $A shell ime disable $I/.Compose >/dev/null' EXIT
 $A shell settings put secure show_ime_with_hard_keyboard 1
 $A shell ime enable $I/.Compose >/dev/null; $A shell ime set $I/.Compose >/dev/null
 keys=$(($($A shell wm density | tail -1 | grep -o '[0-9]*') * 240 / 160))

@@ -15,6 +15,7 @@
 # Exit status: 0 no large loss, 1 PROFILE or a failed run, 2 CANNOT ANSWER.
 set -eu
 [ $# = 3 ] && [ -f "$2" ] && [ -f "$3" ] || { sed -n 2p "$0"; exit 1; }
+. tools/android-ime-probe/scales.sh; A="adb -s $1"; need_normal_scales
 w() { command -v cygpath >/dev/null && cygpath -m "$1" || echo "$1"; }
 KIT=ca8f9279b2fee48394e2b66fc35390d98eb29ec6; O=build/android-scroll/$(date +%Y%m%d-%H%M%S)-$$; mkdir -p "$O"
 for f in scroll-adapter paired-runs; do git show $KIT:benchmarks/$f.mjs >"$O/$f.mjs"; done

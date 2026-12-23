@@ -4,7 +4,9 @@
 # Compare two labels of one API level: node tools/android-ime-probe/field-width.mjs compare build/field-width/<a>.txt build/field-width/<b>.txt
 # A release app on Android 9 gets a log line only for a blocked method. A debuggable one also gets one for each allowed method (light greylist).
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=${3:-com.bakenative.examples.brownfield}; O=build/field-width; mkdir -p $O
+need_normal_scales
 $A shell am force-stop $P; $A logcat -c
 $A shell am start -W -n $P/com.bakenative.examples.brownfield.CatalogActivity --es open react/field-width >/dev/null; sleep 5
 $A shell uiautomator dump /sdcard/fw.xml >/dev/null; $A shell cat /sdcard/fw.xml | node tools/android-ime-probe/field-width.mjs read >"$O/$L.txt"
