@@ -35,6 +35,12 @@ test('an incomplete color or rect cannot hide a mismatch', () => {
     expect(() => compareTrees(tree(sample), tree({ ...sample, color }))).toThrow(/color/);
   expect(() => compareTrees(tree(sample), tree({ ...sample, rect: [0, 0, 10] }))).toThrow(/rect/);
 });
+test('a layer over a text needs a measured box', () => {
+  const under = (rect: unknown) => tree({ ...sample, layers: [{ path: '1', rect, paints: true }] });
+  expect(() => compareTrees(tree(sample), under([0, 0, 10, 10]))).not.toThrow();
+  for (const rect of [undefined, [0, 0, 10], [0, 0, NaN, 10]])
+    expect(() => compareTrees(tree(sample), under(rect))).toThrow(/web 0\.layers/);
+});
 test('one unavailable line count differs, two agree', () => {
   const blank = { ...sample, text: '', lines: null };
   expect(compareTrees(tree(blank), tree(blank)).ok).toBe(true);

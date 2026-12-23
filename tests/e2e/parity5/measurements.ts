@@ -65,6 +65,10 @@ export function validateGeometry(tree: { nodes: NodeFields[]; scroll?: unknown; 
       if (!Array.isArray(node.occluders)) invalid(label + 'occluders');
       for (const rect of node.occluders) vector(rect, label + 'occluders');
     }
+    if (node.layers !== undefined) {
+      if (!Array.isArray(node.layers)) invalid(label + 'layers');
+      for (const layer of node.layers) vector(layer?.rect, label + 'layers');
+    }
     if (node.transform != null) vector(node.transform, label + 'transform', [6, 16]);
   }
 }
