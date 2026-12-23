@@ -109,7 +109,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
     /// `node` leaves the window. The views that wait in it, and that move elsewhere, must not.
     pub(super) unsafe fn vacate(&mut self, node: *mut Node) -> u32 {
-        if self.parked.is_empty() || !holds_parked(node) {
+        if !holds_parked(node) {
             return 0;
         }
         let (mut at, mut calls) = (0, 0);

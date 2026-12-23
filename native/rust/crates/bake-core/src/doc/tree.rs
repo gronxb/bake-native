@@ -104,7 +104,8 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
-        let calls = self.vacate(node) + self.detach_parked_view(node);
+        // Every node of a removed subtree comes here, and nearly always no view waits for a place.
+        let calls = if self.parked.is_empty() { 0 } else { self.vacate(node) + self.detach_parked_view(node) };
         let n = &mut *node;
         if !n.view_attached {
             return calls;
