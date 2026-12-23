@@ -7,7 +7,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const APP = 'com.bakenative.examples.brownfield';
+const CODE = 'com.bakenative.examples.brownfield';
+/** scroll.sh sets it for builds with an application ID of their own. */
+const APP = process.env.APP_ID || CODE;
 /** On the page all the time. Without it another screen is open, and the catalog's own list would scroll too. */
 const TITLE = 'RN Drop-in Markets';
 const WARM_UP = 4;
@@ -115,7 +117,7 @@ async function main([serial, apk, out]) {
   adb('install', '-r', apk);
   if (!shell(`cmd package compile -m speed -f ${APP}`).includes('Success')) throw new Error('not compiled');
   shell(`am force-stop ${APP}`);
-  shell(`am start -W -n ${APP}/.CatalogActivity --es open react/rn-migration`);
+  shell(`am start -W -n ${APP}/${CODE}.CatalogActivity --es open react/rn-migration`);
   await sleep(4000);
   if (!shell('uiautomator dump /sdcard/scroll.xml >/dev/null 2>&1; cat /sdcard/scroll.xml').includes(TITLE))
     throw new Error(`"${TITLE}" is not on the screen: is react/rn-migration in this app?`);
