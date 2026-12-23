@@ -2,8 +2,9 @@
 import { List, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useState } from 'react';
 
-// Typing "z" turns the order of the rows around. A List keeps its slots and mounts each row again in
-// the slot of its new place, so the field that the user types in leaves the window.
+// Typing "z" turns the order of the rows around. On the web each row keeps its slot. A native List with its own
+// height still mounts each row again in the slot of its new place (until the second half of #684), so there the
+// field that the user types in leaves the window.
 // After "Tap: turn" the next tap on a field does the same with no key before it. A hardware key and
 // `adb shell input` end Android's touch mode, and with it the state that #638 needs.
 export default function App() {
