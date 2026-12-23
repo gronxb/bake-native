@@ -3,8 +3,8 @@ package com.bakenative
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.widget.FrameLayout
 import com.bakenative.batch.HostNodeKind
 import java.lang.ref.WeakReference
 import org.junit.Assert.assertEquals
@@ -111,12 +111,12 @@ class NativeChildLayoutTest : NativeChildTest() {
     @Test
     fun aRequestWithoutAWindowIsAnsweredAfterTheNextAttach() {
         showAtRest()
-        val slot = root.parent as FrameLayout
-        slot.removeView(root)
+        val waiting = box
+        val parent = detach(waiting)
         widget.grow(80)
         rest()
         assertSeen("400 x 200, child 40, measures 0, layouts 0")
-        slot.addView(root)
+        parent.addView(waiting)
         rest()
         assertSeen("400 x 200, child 80, measures 1, layouts 1")
     }
@@ -327,13 +327,15 @@ class NativeChildLayoutTest : NativeChildTest() {
         attach()
         load()
         rest()
-        val slot = root.parent as FrameLayout
-        slot.removeView(root)
-        slot.addView(root)
+        val unsized = box
+        detach(unsized).addView(unsized)
         rest()
         val warnings = ShadowLog.getLogsForTag("BakeNative")
         assertEquals(1, warnings.count { it.msg.contains("The native view $NAME is 0 x 0 px") })
     }
+
+    /** Not the whole root: that one is destroyed when it leaves its window. */
+    private fun detach(view: View) = (view.parent as ViewGroup).also { it.removeView(view) }
 
     private fun createHolder() {
         views.createView(HOLDER, HostNodeKind.View, 0)
