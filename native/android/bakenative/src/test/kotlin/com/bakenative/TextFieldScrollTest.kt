@@ -230,6 +230,7 @@ class TextFieldScrollTest {
         val area = mount(multiline = true)
         area.type(lines)
         val atEnd = area.scroll
+        assertTrue("$atEnd", atEnd.second > 0)
         blur(area)
         assertEquals(atEnd, area.scroll)
         area.applyControlValue(lines + "\n" + lines, disabled = false)

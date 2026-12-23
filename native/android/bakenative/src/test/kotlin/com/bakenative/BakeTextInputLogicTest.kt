@@ -136,4 +136,12 @@ class BakeTextInputLogicTest {
             BakeTextInputLogic.resolveBorderVisualMode(0, 2f, 0xFF0000FF.toInt(), 0x200),
         )
     }
+
+    @Test
+    fun theScrollStaysInsideTheText() {
+        assertEquals(40, BakeTextInputLogic.keepScroll(40, start = 0, end = 200, view = 50))
+        assertEquals(150, BakeTextInputLogic.keepScroll(180, start = 0, end = 200, view = 50))
+        assertEquals(20, BakeTextInputLogic.keepScroll(5, start = 20, end = 200, view = 50))
+        assertEquals(0, BakeTextInputLogic.keepScroll(40, start = 0, end = 30, view = 50))
+    }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputFilter
@@ -20,6 +21,8 @@ import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.EditText
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -84,6 +87,10 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     private var frameR = 0
     private var frameB = 0
     private var suppressWatcher = false
+
+    /** An edit, a caret move or the focus asks once for the caret; nothing else moves the text under the user. */
+    private var revealsCaret = false
+    private var showsStart = false
     internal var lastCommittedValue = ""
     internal var isMultiline = multiline
     private var traits = BakeTextInputTraits(isMultiline = multiline)
@@ -126,6 +133,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 if (suppressWatcher) return
+                revealsCaret = true
                 handleAfterTextChanged(s)
             }
         })
@@ -272,6 +280,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
                 // InputConnection mid-keystroke when JS updates a controlled value inside
                 // onKeyDown, causing the IME's following ACTION_UP key event to be dropped.
                 val editable = text
+                if (editable.isNullOrEmpty()) showsStart = true
                 if (editable != null) {
                     BaseInputConnection.removeComposingSpans(editable)
                     editable.replace(0, editable.length, value)
@@ -306,6 +315,66 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
         )
         layout(l, t, r, b)
+    }
+
+    /**
+     * The core places a field with [applyFrame] before its style and its value, and no parent lays it out again.
+     * The request that these leave open would stop every scroll in [bringPointIntoView], so it ends here.
+     */
+    private fun settleLayout() {
+        if (!isLayoutRequested || width <= 0 || height <= 0) return
+        measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+        layout(left, top, right, bottom)
+    }
+
+    override fun onPreDraw(): Boolean {
+        settleLayout()
+        return super.onPreDraw()
+    }
+
+    override fun onSelectionChanged(selStart: Int, selEnd: Int) {
+        super.onSelectionChanged(selStart, selEnd)
+        if (!suppressWatcher) revealsCaret = true
+    }
+
+    override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(focused, direction, previouslyFocusedRect)
+        revealsCaret = focused
+        // A new measure makes TextView call onPreDraw, after the touch that gave the focus has placed the caret.
+        forceLayout()
+        settleLayout()
+    }
+
+    /** Scrolls as Chromium does: to the caret when asked, a line without the focus to its start, else it stays. */
+    override fun bringPointIntoView(offset: Int): Boolean {
+        val content = layout
+        if (suppressWatcher || content == null || isLayoutRequested || width <= 0 || height <= 0) return false
+        if (isFocused && revealsCaret) {
+            revealsCaret = false
+            showsStart = false
+            return super.bringPointIntoView(offset)
+        }
+        if (isMultiline) {
+            val view = height - extendedPaddingTop - extendedPaddingBottom
+            return moveTo(scrollX, BakeTextInputLogic.keepScroll(scrollY, 0, content.height, view))
+        }
+        val view = width - compoundPaddingLeft - compoundPaddingRight
+        val start = floor(content.getLineLeft(0)).toInt()
+        val end = ceil(content.getLineRight(0)).toInt()
+        if (!isFocused || showsStart || end - start <= view) {
+            showsStart = false
+            return super.bringPointIntoView(0)
+        }
+        return moveTo(BakeTextInputLogic.keepScroll(scrollX, start, end, view), scrollY)
+    }
+
+    private fun moveTo(x: Int, y: Int): Boolean {
+        if (x == scrollX && y == scrollY) return false
+        scrollTo(x, y)
+        return true
     }
 
     override fun onDraw(canvas: Canvas) {
