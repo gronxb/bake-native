@@ -17,7 +17,7 @@ test('a slow render of a plain useState field keeps a Korean word whole', async 
     }
     export function Field() @{
       const [value, setValue] = useState('');
-      <bake-textinput value={slow(value)} onChange={(e) => setValue(e.target.value)} />
+      <bake-textinput value={slow(value)} onInput={(e) => setValue(e.target.value)} />
     }`;
   const native = JSON.stringify(import.meta.resolve('octane/universal/native'));
   const code = compileNative(source, 'composed-text.tsrx').code.replace(/(["'])(?:bake:renderer|octane)\1/g, native);
@@ -30,7 +30,10 @@ test('a slow render of a plain useState field keeps a Korean word whole', async 
     {
       id: 'native',
       signal,
-      events: { classify: (name) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+      events: {
+        classify: (name) =>
+          /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+      },
       getPublicInstance: (_, id) => element(id),
       prepareBatch: (_, batch) => ({ apply: () => signal.applyBatch(batch, root, element), abort() {} }),
     },
