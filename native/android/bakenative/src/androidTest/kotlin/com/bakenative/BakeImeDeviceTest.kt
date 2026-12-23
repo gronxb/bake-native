@@ -256,6 +256,68 @@ class BakeImeDeviceTest {
         }
     }
 
+    /**
+     * To be sure of a change the host's window gets its own attributes again. A host without bars that keeps the screen on
+     * keeps all of it: what the system has for the window, what the window has itself, and the bars.
+     */
+    @Suppress("DEPRECATION")
+    @Test
+    fun anImmersiveHostKeepsItsFlagsAndBars() {
+        for (mode in listOf(LayoutParams.SOFT_INPUT_ADJUST_PAN, LayoutParams.SOFT_INPUT_ADJUST_RESIZE)) {
+            val screen = ImeTestScreen(mode)
+            try {
+                val bars = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                screen.main {
+                    screen.decor.systemUiVisibility = bars
+                    screen.root.keepScreenOn = true
+                }
+                screen.waitFor("the bars have gone") {
+                    screen.decor.rootWindowInsets.run { systemWindowInsetBottom == 0 && systemWindowInsetTop == 0 }
+                }
+                SystemClock.sleep(1000)
+                fun state(): String {
+                    val system = screen.shell("dumpsys window windows").substringAfter("ImeTestActivity}:", "").substringAfter("mAttrs=", "").substringBefore("Requested w=")
+                    assertTrue("the system lists the window", system.isNotEmpty())
+                    return system.replace(Regex("\\s+"), " ") + screen.read {
+                        val own = screen.activity.window.attributes
+                        " own flags=${own.flags} mode=${own.softInputMode} ui=${screen.decor.windowSystemUiVisibility} insets=" +
+                            screen.decor.rootWindowInsets.run { listOf(systemWindowInsetTop, systemWindowInsetBottom, stableInsetTop, stableInsetBottom) }
+                    }
+                }
+                var asked = 0
+                val ask = screen.root.imeState.below30.layOutAgain
+                screen.main {
+                    screen.root.imeState.below30.layOutAgain = { window ->
+                        asked++
+                        ask(window)
+                    }
+                }
+                fun askAndCompare(name: String): String {
+                    val before = state()
+                    screen.main { assertTrue(ask(screen.decor)) }
+                    SystemClock.sleep(1000)
+                    assertEquals("mode $mode, $name", before, state())
+                    return before
+                }
+                val closed = askAndCompare("closed")
+                note("immersive mode=$mode closed: $closed")
+                screen.openKeyboard(screen.field)
+                note("immersive mode=$mode open: ${askAndCompare("open")} asked=$asked events=${screen.read { screen.events.toList() }}")
+                screen.back()
+                screen.waitForKeyboard(false)
+                val phases = screen.read { screen.events.map { it.first }.filter { it != "move" } }
+                note("immersive mode=$mode closed again: asked=$asked phases=$phases")
+                assertEquals("mode $mode: as before the keyboard", closed, state())
+                if (api >= 30) continue
+                assertEquals("mode $mode", listOf("willShow", "didShow", "willHide", "didHide"), phases)
+                if (mode == LayoutParams.SOFT_INPUT_ADJUST_PAN) assertTrue("the window was asked", asked > 0)
+            } finally {
+                screen.close()
+            }
+        }
+    }
+
     /** Every way a page can end while its keyboard is open. */
     @Test
     fun noWindowIsLeftBehind() {
