@@ -3,6 +3,7 @@ package com.bakenative
 import android.content.Context
 import android.graphics.Insets
 import android.os.SystemClock
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowInsets
 import android.widget.FrameLayout
@@ -17,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 
 /**
@@ -44,15 +46,26 @@ class MovedRootInsetsTest {
         }
     }
 
+    private class Slot(context: Context) : FrameLayout(context) {
+        /** What a RecyclerView does with a row while it lays out: the row leaves its parent, not the window. */
+        fun takeOutAndPutBack(row: View) {
+            detachViewFromParent(row)
+            attachViewToParent(row, 0, row.layoutParams)
+        }
+    }
+
     private val controller = Robolectric.buildActivity(PlainActivity::class.java).setup()
     private val activity = controller.get()
     private val looper = shadowOf(activity.mainLooper)
     private val stage = Stage(activity)
-    private val slot = FrameLayout(activity)
+    private val slot = Slot(activity)
     private lateinit var root: BakeNativeRootView
-    private val bars = WindowInsets.Builder()
+    private var bars = bars(keyboard = 0)
+
+    private fun bars(keyboard: Int) = WindowInsets.Builder()
         .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 48, 0, 0))
         .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 96))
+        .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard))
         .build()
 
     /** Shows a root of [height] px at [top], and checks the page it starts with. */
@@ -237,6 +250,71 @@ class MovedRootInsetsTest {
         val sent = atRest()
         assertEquals("place of the root", 240, placeOfRoot())
         assertEquals(once(200f), sent)
+    }
+
+    // --- the keyboard ------------------------------------------------------------------------------
+
+    /**
+     * Moves a full-height root to the top of the window. A keyboard of 600 px opens after [before], and
+     * the rest of the movement is [after]. Returns what the page was told of it.
+     */
+    private fun keyboardDuringASlide(before: Iterable<Int>, after: Iterable<Int>): List<Double> {
+        before.forEach { offset(it); frames(1) }
+        bars = bars(keyboard = 600)
+        stage.dispatchApplyWindowInsets(bars)
+        after.forEach { offset(it); frames(1) }
+        frames(REST_FRAMES)
+        return NativeCalls.keyboard.toList()
+    }
+
+    // At rest the keyboard covers 600 px of the root, and the page ends 96 px above the root's end.
+    @Test
+    fun aKeyboardThatOpensWhileTheRootSlidesUpCoversWhatItCoversAtRest() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        val told = keyboardDuringASlide(760 downTo 400 step 40, 360 downTo 0 step 40)
+        assertTrue("too much during the slide: $told", told.first() > 252.0)
+        assertEquals("events $told", 2, told.size)
+        assertEquals(252.0, told.last(), 0.01)
+    }
+
+    @Test
+    fun aKeyboardThatOpensWhileTheRootSlidesDownCoversWhatItCoversAtRest() {
+        show(top = -400, height = 1400, pageDp = 676f)
+        val told = keyboardDuringASlide(-360..-200 step 40, -160..0 step 40)
+        assertTrue("too little during the slide: $told", told.first() < 252.0)
+        assertEquals("events $told", 2, told.size)
+        assertEquals(252.0, told.last(), 0.01)
+    }
+
+    // --- the listener that notices a movement --------------------------------------------------------
+
+    private fun drawListeners(): Int {
+        val listeners: Any = ReflectionHelpers.getField(stage.viewTreeObserver, "mOnPreDrawListeners") ?: return 0
+        return ReflectionHelpers.callInstanceMethod(listeners, "size")
+    }
+
+    @Test
+    fun aRootHasOneDrawListenerUntilItIsDestroyed() {
+        show(top = 160, height = 400, pageDp = 200f)
+        val withRoot = drawListeners()
+        slot.takeOutAndPutBack(root)
+        frames(3)
+        assertEquals("a row that is laid out again", withRoot, drawListeners())
+        root.destroy()
+        assertEquals("destroyed", withRoot - 1, drawListeners())
+    }
+
+    /** Leaving the window destroys the root for good, so a recycled card has nothing left to watch. */
+    @Test
+    fun aRootThatLeftTheWindowLeavesNoDrawListenerAlsoWhenItComesBack() {
+        show(top = 160, height = 400, pageDp = 200f)
+        val withRoot = drawListeners()
+        slot.removeView(root)
+        assertEquals("destroyed on detach", 0L, root.nativeHandle)
+        assertEquals("detached", withRoot - 1, drawListeners())
+        slot.addView(root, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        frames(3)
+        assertEquals("attached again", withRoot - 1, drawListeners())
     }
 
     // --- the frame callback ------------------------------------------------------------------------
