@@ -200,7 +200,7 @@ fn css_header_and_tab_bar_expose_banner_heading_buttons_and_fixed_tabs() {
     assert_eq!(title[0].heading_level, 1);
     let star = tree.find_by_role("button", Some("star"));
     assert_eq!(star.len(), 1, "the header's button");
-    assert_eq!(star[0].actions, ["invoke"]);
+    assert_eq!(star[0].actions, ["invoke", "focus"]);
     assert!(star[0].frame.w > 0.0 && star[0].frame.y < 100.0);
 
     let tabs = tree.find_by_role("tab", None);

@@ -109,7 +109,8 @@ fn a_css_header_is_a_banner_with_its_title_and_bar_buttons() {
     // Its badge is its hint: the value of a button is the state it is in.
     assert_eq!((star.hint.as_str(), star.value.as_str()), ("2", ""));
     assert_eq!(find(&tree, "button", "add").hint, "");
-    assert_eq!(star.actions, ["invoke"]);
+    // As every button: the bar is part of the page and takes the keyboard focus.
+    assert_eq!(star.actions, ["invoke", "focus"]);
     assert!(find(&tree, "button", "add").disabled);
     let back = find(&tree, "button", "Back");
     assert!(back.frame.x < title.frame.x && title.frame.x < star.frame.x);
