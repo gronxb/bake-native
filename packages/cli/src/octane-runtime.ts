@@ -1,7 +1,6 @@
 // Octane's hooks in plain modules of a native bundle.
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import MagicString from 'magic-string';
 
 /** The module a native bundle runs Octane from: its universal runtime and Bake's style registry. */
 export const RENDERER_REQUEST = 'bake:renderer';
@@ -15,15 +14,20 @@ const nameOf = (node: any): string => node.name ?? node.value;
  * `isChildrenBlock` and stay. No line moves, so the module needs no source map of its own.
  */
 export function useNativeRuntime(code: string, program: any, nativeNames: ReadonlySet<string>): string | null {
-  const out = new MagicString(code);
+  let out = '';
+  let at = 0;
+  const replace = (start: number, end: number, text: string) => {
+    out += code.slice(at, start) + text;
+    at = end;
+  };
   const native = JSON.stringify(RENDERER_REQUEST);
   for (const node of program.body) {
     if (node.source?.value !== 'octane') continue;
-    const toNative = () => out.overwrite(node.source.start, node.source.end, native);
+    const toNative = () => replace(node.source.start, node.source.end, native);
     if (node.type === 'ExportAllDeclaration') {
       // An explicit export takes the place of the same name from `*`.
       if (node.exported) toNative();
-      else out.appendLeft(node.end, `;export { ${[...nativeNames].join(', ')} } from ${native};`);
+      else replace(node.end, node.end, `;export { ${[...nativeNames].join(', ')} } from ${native};`);
       continue;
     }
     const specifiers: any[] = node.specifiers;
@@ -44,13 +48,13 @@ export function useNativeRuntime(code: string, program: any, nativeNames: Readon
     const list = (from: any[]) => from.map((s) => code.slice(s.start, s.end)).join(', ');
     const kept = specifiers.filter((s) => !moved.includes(s));
     const lines = '\n'.repeat(code.slice(node.start, node.end).split('\n').length - 1);
-    out.overwrite(
+    replace(
       node.start,
       node.end,
       `${keyword} { ${list(moved)} } from ${native};${keyword} { ${list(kept)} } from "octane";${lines}`,
     );
   }
-  return out.hasChanged() ? out.toString() : null;
+  return at ? out + code.slice(at) : null;
 }
 
 /** The names of the native runtime of the Octane that `id` imports. An app of another renderer has
