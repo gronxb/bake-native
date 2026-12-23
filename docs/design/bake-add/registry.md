@@ -69,7 +69,11 @@ The docs site deploys to Cloudflare (`docs/`, `pnpm deploy`); `predev` and `preb
 
 A merge to `main` deploys the site, so it serves only module versions whose `bake` range includes the BakeNative on npm, written in `registry/published.json`. The newest of them is `latest`; the others wait, and a module with none is left out (`docs/scripts/served-registry.ts`).
 
-The build does not ask npm. It stops with a message when that file or its version is missing, when an official module version has no `bake` range or `*`, or when a served module depends on one left out.
+The build does not ask npm. It stops with a message when:
+
+- that file or its version is missing;
+- an official module version has no `bake` range, or `*`;
+- a served module depends on one left out.
 
 After a release, check `npm view bake-native version`, then raise `bake` in `registry/published.json`. Merging that change serves the waiting versions.
 
