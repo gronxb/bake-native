@@ -20,8 +20,12 @@ __IOS_EDGE_TO_EDGE__
     view = rootView
   }
 
+  /// The status bar text follows the page, not the system's light or dark mode.
+  override var preferredStatusBarStyle: UIStatusBarStyle { rootView.preferredStatusBarStyle }
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    rootView.onPreferredChromeStyleChanged = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }
     rootView.installScreenStack(in: self)
     registerBakeViews()
     for module in bakeRegistryModules() {

@@ -248,16 +248,12 @@ public final class BakeNativeRootView: UIView {
   struct SavedNavBarState {
     var title: String?
     var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var tintColor: UIColor?
     var prefersLargeTitles: Bool
     var hidden: Bool
   }
 
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
-    var navBarTintColor: UIColor?
-    var hasSavedNavBarTint: Bool
-    var didMutateNavBarTint: Bool
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
     var overrideUserInterfaceStyle: UIUserInterfaceStyle

@@ -92,6 +92,29 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 | `trimMemory()` | Release detached views under memory pressure. |
 | `destroy()` | Dispose of the runtime and document when the view is retired. |
 
+### Follow the page in the system bars [#system-bars]
+
+| Property | When to use it |
+| --- | --- |
+| `preferredStatusBarStyle` | Read the status bar style that is readable over the page. |
+| `onPreferredChromeStyleChanged` | Run code when that style changes. |
+| `syncsHostSystemChrome` | Set `true` to let the page replace the look and tint your app gave the navigation bar. The default is `false`. |
+
+Return the root's style from the view controller that owns the status bar. The starter app already does this.
+
+```swift
+override var preferredStatusBarStyle: UIStatusBarStyle { root.preferredStatusBarStyle }
+
+override func viewDidLoad() {
+  super.viewDidLoad()
+  root.onPreferredChromeStyleChanged = { [weak self] in
+    self?.setNeedsStatusBarAppearanceUpdate()
+  }
+}
+```
+
+By default, a navigation bar your app styled keeps its look. A bar with only a `tintColor` keeps its button color, and its title follows the page. See the [header's default colors](/docs/reference/ui-header#default-colors).
+
 ## Read startup metrics [#bakenativemetrics]
 
 Read `root.metrics` or set `root.onHydrated` before loading. Both expose `BakeNativeMetrics`.

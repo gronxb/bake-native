@@ -21,9 +21,7 @@ extension BakeNativeRootView {
     }
     if !isHostingExternalHeader {
       BakeHostBar.giveBack(vc.navigationItem)
-    }
-    if saved.didMutateNavBarTint, let nav = vc.navigationController {
-      nav.navigationBar.tintColor = saved.navBarTintColor
+      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
     }
     if !isHostingExternalHeader, vc.contentScrollView(for: .top) === pageScrollView {
       vc.setContentScrollView(nil, for: .top)
@@ -53,7 +51,7 @@ extension BakeNativeRootView {
     item.rightBarButtonItems = nil
     BakeHostBar.giveBack(item)
     if let nav = vc.navigationController {
-      nav.navigationBar.tintColor = saved.tintColor
+      BakeHostBar.setTint(nil, on: nav.navigationBar)
       nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
       if nav.isNavigationBarHidden != saved.hidden {
         nav.setNavigationBarHidden(saved.hidden, animated: animated)
@@ -68,12 +66,10 @@ extension BakeNativeRootView {
       // Restore shared UINavigationBar properties immediately while keeping per-VC
       // overrideUserInterfaceStyle and navigationItem appearances intact during the transition so
       // interactive swipe-back cross-fades cleanly without a seam or title flash.
-      if let saved = savedSystemChrome, saved.didMutateNavBarTint, let nav = vc.navigationController {
-        nav.navigationBar.tintColor = saved.navBarTintColor
-        savedSystemChrome?.didMutateNavBarTint = false
+      if savedSystemChrome != nil || savedNavBar != nil, let nav = vc.navigationController {
+        BakeHostBar.setTint(nil, on: nav.navigationBar)
       }
       if let saved = savedNavBar, let nav = vc.navigationController {
-        nav.navigationBar.tintColor = saved.tintColor
         nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
         if nav.isNavigationBarHidden != saved.hidden {
           nav.setNavigationBarHidden(saved.hidden, animated: animated)
@@ -127,7 +123,7 @@ extension BakeNativeRootView {
   }
 
   private func makeBarItem(
-    _ it: BakeHeaderItem, header: BakeHeaderView, spec: BakeHeaderSpec, style: BakeBarStyle
+    _ it: BakeHeaderItem, header: BakeHeaderView, spec: BakeHeaderSpec, foreground: UIColor?
   ) -> UIBarButtonItem {
     let action = UIAction { [weak self, weak header] _ in
       guard let self, let header else { return }
@@ -143,7 +139,7 @@ extension BakeNativeRootView {
         b = UIBarButtonItem(title: it.title ?? it.id, primaryAction: action)
       }
       b.isEnabled = !it.disabled
-      b.tintColor = itemTint ?? style.foreground
+      b.tintColor = itemTint ?? foreground
       Self.keepTint(itemTint, on: b)
       if let badge = it.badge {
         b.badge = Int(badge).map { .count($0) } ?? .string(badge)
@@ -253,7 +249,6 @@ extension BakeNativeRootView {
       savedNavBar = SavedNavBarState(
         title: vc.navigationItem.title,
         largeDisplayMode: vc.navigationItem.largeTitleDisplayMode,
-        tintColor: nav.navigationBar.tintColor,
         prefersLargeTitles: nav.navigationBar.prefersLargeTitles,
         hidden: nav.isNavigationBarHidden
       )
@@ -281,7 +276,7 @@ extension BakeNativeRootView {
       applyHeader(spec, from: headerView, to: vc, in: nav.navigationBar, style: style)
     }
 
-    nav.navigationBar.tintColor = spec.tintColor ?? savedNavBar?.tintColor
+    BakeHostBar.setTint(spec.tintColor ?? syncedTint(style), on: nav.navigationBar)
     if nav.isNavigationBarHidden != spec.hidden {
       nav.setNavigationBarHidden(spec.hidden, animated: false)
       setNeedsLayout()
@@ -296,13 +291,9 @@ extension BakeNativeRootView {
     in bar: UINavigationBar?, style pageStyle: BakeBarStyle
   ) {
     let item = vc.navigationItem
-    let hasCustomAppearance = spec.transparent
-      || spec.backgroundColor != nil
-      || spec.blurEffect != nil
-      || !spec.shadowVisible
-      || spec.titleColor != nil
-    // A header that sets nothing leaves a bar the host styled to the host.
-    let style = !hasCustomAppearance && BakeHostBar.isStyled(item, in: bar) ? .system : pageStyle
+    let hostKeepsItsBar = !syncsHostSystemChrome && !spec.stylesBar && BakeHostBar.isStyled(item, in: bar)
+    let style = hostKeepsItsBar ? .system : pageStyle
+    let tint = spec.tintColor ?? hostTint(of: bar)
     item.title = spec.title
     if #available(iOS 26.0, *) {
       let subtitle = spec.subtitle
@@ -339,12 +330,13 @@ extension BakeNativeRootView {
     item.largeTitleDisplayMode = spec.largeTitle ? .always : .never
     item.backButtonTitle = spec.backTitle
     item.leftItemsSupplementBackButton = true
-    item.leftBarButtonItems = spec.leftItems.map { makeBarItem($0, header: headerView, spec: spec, style: style) }
+    let foreground = tint == nil ? style.foreground : nil
+    item.leftBarButtonItems = spec.leftItems.map { makeBarItem($0, header: headerView, spec: spec, foreground: foreground) }
     item.rightBarButtonItems = spec.rightItems.reversed().map {
-      makeBarItem($0, header: headerView, spec: spec, style: style)
+      makeBarItem($0, header: headerView, spec: spec, foreground: foreground)
     }
 
-    if hasCustomAppearance {
+    if spec.stylesBar {
       let a = UINavigationBarAppearance()
       if spec.transparent {
         a.configureWithTransparentBackground()
@@ -361,7 +353,7 @@ extension BakeNativeRootView {
       if !spec.shadowVisible || spec.transparent {
         a.shadowColor = .clear
       }
-      style.configureTextAndButtons(on: a, tint: spec.tintColor)
+      style.configureTextAndButtons(on: a, tint: tint)
       if let titleColor = spec.titleColor {
         a.titleTextAttributes[.foregroundColor] = titleColor
         a.largeTitleTextAttributes[.foregroundColor] = titleColor
@@ -374,13 +366,13 @@ extension BakeNativeRootView {
         if !spec.shadowVisible || style != .system {
           edge.shadowColor = .clear
         }
-        style.configureTextAndButtons(on: edge, tint: spec.tintColor)
+        style.configureTextAndButtons(on: edge, tint: tint)
         edge.titleTextAttributes = a.titleTextAttributes
         edge.largeTitleTextAttributes = a.largeTitleTextAttributes
         BakeHostBar.replace(on: item, standard: a, scrollEdge: edge)
       }
     } else {
-      Self.setPlainBar(style, tint: spec.tintColor, on: item)
+      Self.setPlainBar(style, tint: tint, on: item)
     }
   }
 

@@ -112,6 +112,31 @@ extension BakeNativeRootView {
     )
   }
 
+  /// Whether the status bar needs light text. It lies over the header's own background, or over an
+  /// opaque bar the host styled, or over the page.
+  func statusBarIsDark(
+    over page: UIView?, spec: BakeHeaderSpec?, on screen: UIViewController?, in pushBar: UINavigationBar?
+  ) -> Bool {
+    var color = spec?.ownBackground
+    if color == nil, !syncsHostSystemChrome, spec?.stylesBar != true, spec?.hidden != true,
+       let screen, let bar = pushBar ?? screen.navigationController?.navigationBar,
+       pushBar != nil || screen.navigationController?.isNavigationBarHidden == false
+    {
+      color = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
+    }
+    return pageIsDark(page, bar: color)
+  }
+
+  /// The buttons' color the host app chose, unless it opted in to ours.
+  func hostTint(of bar: UINavigationBar?) -> UIColor? {
+    syncsHostSystemChrome ? nil : BakeHostBar.hostTint(of: bar)
+  }
+
+  /// The tint a host that opted in gets on its shared bar.
+  func syncedTint(_ style: BakeBarStyle, barVisible: Bool = true) -> UIColor? {
+    syncsHostSystemChrome && style == .dark && barVisible ? .white : nil
+  }
+
   /// The parts all pages share follow the page in front.
   func syncSharedBarsToFrontPage() {
     let front = screenStack?.frontPage
@@ -119,9 +144,9 @@ extension BakeNativeRootView {
     if let tabBar = pinnedTabBar {
       tabBar.follow(pageIsDark: pageIsDark(page, bar: tabBar.barColor))
     }
-    let header = front.map { $0.appliedSpec } ?? observedHeaderView?.spec
-    let hosted = front != nil || isHostingExternalHeader
-    let isDark = pageIsDark(page, bar: hosted ? header?.ownBackground : nil)
+    let ownScreen = isContainerMounted ? nil : hostViewController().flatMap { isScreenOf($0) ? $0 : nil }
+    let header = front.map { $0.appliedSpec } ?? (isHostingExternalHeader ? observedHeaderView?.spec : nil)
+    let isDark = statusBarIsDark(over: page, spec: header, on: front ?? ownScreen, in: nil)
     let style: UIStatusBarStyle = isDark ? .lightContent : .darkContent
     if preferredStatusBarStyle != style {
       preferredStatusBarStyle = style
@@ -131,8 +156,13 @@ extension BakeNativeRootView {
 }
 
 extension BakeHeaderSpec {
-  /// The background the app gave the bar; a transparent header draws none.
-  var ownBackground: UIColor? { transparent ? nil : backgroundColor }
+  /// The background the app gave the bar; a transparent or hidden header draws none.
+  var ownBackground: UIColor? { transparent || hidden ? nil : backgroundColor }
+
+  /// Whether the header sets how the bar looks. One that does not leaves a bar the host styled alone.
+  var stylesBar: Bool {
+    transparent || backgroundColor != nil || blurEffect != nil || !shadowVisible || titleColor != nil
+  }
 }
 
 /// The keyboard of a text field follows the page the field is in.
@@ -147,7 +177,7 @@ func bakeKeyboardAppearance(for field: UIView) -> UIKeyboardAppearance {
   return .default
 }
 
-private func bakeArgb(_ color: UIColor) -> UInt32 {
+func bakeArgb(_ color: UIColor) -> UInt32 {
   var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
   guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return 0 }
   let byte = { (value: CGFloat) in UInt32((min(max(value, 0), 1) * 255).rounded()) }

@@ -13,6 +13,7 @@ import XCTest
 final class PageAppearanceTests: XCTestCase {
   private static let lightPage = "body { background-color: #f3f7f7 }"
   private static let darkPage = "body { background-color: #0b0e14 }"
+  private static let saveButton = #","rightItems":[{"id":"save","title":"Save"}]"#
 
   // MARK: - <Header>
 
@@ -238,9 +239,104 @@ final class PageAppearanceTests: XCTestCase {
       vc.overrideUserInterfaceStyle = .dark
     }
     await screen.settle()
+    XCTAssertEqual(screen.vc.overrideUserInterfaceStyle, .dark, "a light page leaves it")
     screen.root.removeFromSuperview()
     await screen.settle()
     XCTAssertEqual(screen.vc.overrideUserInterfaceStyle, .dark)
+  }
+
+  /// A light page needs no style on the host's controller, whose other views would turn light.
+  func testALightPageLeavesTheHostsOtherViewsDark() async throws {
+    let screen = try makeScreen(Self.lightPage, systemDark: true, header: nil)
+    let sibling = UIView()
+    screen.vc.view.addSubview(sibling)
+    await screen.settle()
+    XCTAssertEqual(screen.vc.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(sibling.traitCollection.userInterfaceStyle, .dark)
+  }
+
+  /// A tint alone colors the buttons and nothing else: the title still follows the page.
+  func testAHostThatOnlySetATintKeepsItsButtons() async throws {
+    let green = UIColor(red: 0, green: 1, blue: 0, alpha: 1)
+    for (page, systemDark, titleIsDark) in [(Self.darkPage, false, false), (Self.lightPage, true, true)] {
+      let screen = try makeScreen(page, systemDark: systemDark, header: Self.saveButton) { _, nav in
+        nav.navigationBar.tintColor = green
+      }
+      await screen.settle()
+      try assertTitle("Page", in: screen, isDark: titleIsDark, page)
+      for color in try titleColors("Save", in: screen) { XCTAssertEqual(color, green, page) }
+      let back = screen.vc.navigationItem.standardAppearance?.backButtonAppearance.normal.titleTextAttributes
+      XCTAssertEqual(back?[.foregroundColor] as? UIColor, green, page)
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, green, page)
+      screen.close()
+    }
+  }
+
+  func testEveryWayAHostStylesItsBarIsKept() async throws {
+    let yellow: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.yellow]
+    let ways: [(String, (UIViewController, UINavigationController) -> Void)] = [
+      ("titleTextAttributes", { $1.navigationBar.titleTextAttributes = yellow }),
+      ("largeTitleTextAttributes", { $1.navigationBar.largeTitleTextAttributes = yellow }),
+      ("barStyle", { $1.navigationBar.barStyle = .black }),
+      ("barTintColor", { $1.navigationBar.barTintColor = .purple }),
+      ("isTranslucent", { $1.navigationBar.isTranslucent = false }),
+      ("the bar's compactScrollEdge", { $1.navigationBar.compactScrollEdgeAppearance = UINavigationBarAppearance() }),
+      ("the item's compactScrollEdge", { vc, _ in
+        vc.navigationItem.compactScrollEdgeAppearance = UINavigationBarAppearance()
+      }),
+    ]
+    for (page, systemDark) in [(Self.darkPage, false), (Self.lightPage, true)] {
+      for (name, style) in ways {
+        let screen = try makeScreen(page, systemDark: systemDark, header: nil, prepare: style)
+        await screen.settle()
+        XCTAssertNil(screen.vc.navigationItem.standardAppearance, "\(name) over \(page)")
+        XCTAssertNil(screen.vc.navigationItem.scrollEdgeAppearance, "\(name) over \(page)")
+        screen.close()
+      }
+    }
+  }
+
+  /// A host may style the bar while the page is open, for example when its own theme changes.
+  func testALookTheHostSetsWhileThePageIsOpenIsKept() async throws {
+    let css = "body { background-color: #000000 } "
+      + "@media (prefers-color-scheme: dark) { body { background-color: #ffffff } }"
+    let own = hostAppearance()
+    let screen = try makeScreen(css, systemDark: false, header: nil)
+    await screen.settle()
+    try assertTitle("Host", in: screen, isDark: false, "dark page")
+    screen.vc.navigationItem.standardAppearance = own
+    for systemDark in [true, false] {
+      screen.window.overrideUserInterfaceStyle = systemDark ? .dark : .light
+      await screen.settle()
+      XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own, "system dark: \(systemDark)")
+      XCTAssertNil(screen.vc.navigationItem.scrollEdgeAppearance, "ours goes, system dark: \(systemDark)")
+    }
+    screen.root.removeFromSuperview()
+    await screen.settle()
+    XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own)
+  }
+
+  /// `syncsHostSystemChrome` asks for our styling, with and without a `<Header>`.
+  func testAHostThatOptedInGetsThePagesBar() async throws {
+    let own = hostAppearance()
+    for header in [nil, ""] {
+      let screen = try makeScreen(Self.darkPage, systemDark: false, header: header) { vc, nav in
+        nav.navigationBar.tintColor = .green
+        vc.navigationItem.standardAppearance = own
+        vc.navigationItem.scrollEdgeAppearance = own
+      }
+      screen.root.syncsHostSystemChrome = true
+      await screen.settle()
+      let title = header == nil ? "Host" : "Page"
+      try assertTitle(title, in: screen, isDark: false, "\(title), opted in")
+      XCTAssertNotEqual(screen.vc.navigationItem.standardAppearance, own, title)
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, .white, title)
+      screen.root.removeFromSuperview()
+      await screen.settle()
+      XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own, title)
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, .green, title)
+      screen.close()
+    }
   }
 
   /// What the page set earlier is not the host's: the bar goes on following the page after a
@@ -305,6 +401,26 @@ final class PageAppearanceTests: XCTestCase {
       XCTAssertEqual(screen.root.preferredStatusBarStyle, pageIsDark ? .lightContent : .darkContent, css)
       screen.close()
     }
+  }
+
+  /// The status bar lies over the bar: an opaque one decides, one the page shows through does not.
+  func testTheStatusBarTextFollowsAnOpaqueBarBehindIt() async throws {
+    let white = hostAppearance(background: .white)
+    for (page, barIsOpaque, style) in [
+      (Self.darkPage, true, UIStatusBarStyle.darkContent), (Self.darkPage, false, .lightContent),
+      (Self.lightPage, true, .darkContent),
+    ] {
+      let screen = try makeScreen(page, systemDark: false, header: nil) { vc, _ in
+        vc.navigationItem.standardAppearance = white
+        if barIsOpaque { vc.navigationItem.scrollEdgeAppearance = white }
+      }
+      await screen.settle()
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, style, "\(page), opaque at the top: \(barIsOpaque)")
+      screen.close()
+    }
+    let header = try makeScreen(Self.darkPage, systemDark: false, header: ##","backgroundColor":"#ffffff""##)
+    await header.settle()
+    XCTAssertEqual(header.root.preferredStatusBarStyle, .darkContent, "a white header")
   }
 
   func testTheTabBarFollowsThePage() async throws {
@@ -437,10 +553,10 @@ final class PageAppearanceTests: XCTestCase {
     return screen
   }
 
-  private func hostAppearance() -> UINavigationBarAppearance {
+  private func hostAppearance(background: UIColor = .purple) -> UINavigationBarAppearance {
     let own = UINavigationBarAppearance()
     own.configureWithOpaqueBackground()
-    own.backgroundColor = .purple
+    own.backgroundColor = background
     own.titleTextAttributes = [.foregroundColor: UIColor.yellow]
     return own
   }
