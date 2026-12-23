@@ -1,20 +1,18 @@
 #!/usr/bin/env node
 // Builds what pipeline.first-frame.config.ts runs on iOS: the brownfield app (Debug) with every
-// catalog example baked (BAKE_FRAME=1: each has its app.baked) plus a showcase copy whose app.hbc
-// is padded to about 10 MB (tools/perf/hbc-pad.ts, code that never runs), installed on
-// E2E_IOS_DEVICE.
+// catalog example baked (each has its frame.baked) plus a showcase copy whose bytecode is padded to
+// about 10 MB (tools/perf/hbc-pad.ts, code that never runs), installed on E2E_IOS_DEVICE.
 //   E2E_IOS_DEVICE=<udid> node tests/e2e/first-frame/build.ts [--pad-statements N]
 //   node tests/e2e/first-frame/build.ts --target mac   (macOS: the bundles and FirstFrameMac, no device)
-// Plus `stale`: an update that replaced app.hbc and not app.baked. Its app.hbc is examples/app opening
-// on another screen (Stats instead of Starter: build B), its app.baked the one baked from
+// Plus `stale`: an update that replaced app.hbc and not frame.baked. Its app.hbc is examples/app opening
+// on another screen (Stats instead of Starter: build B), its frame.baked the one baked from
 // examples/app itself (build A); first-frame/stale-snapshot.e2e.ts checks A's screen never shows.
-// And `stale-hbc`: build A's bundle (manifest.json, app.css, app.baked) with only app.hbc replaced
-// by build B's: its frame cache key (manifest.json's app.hbc sha) is build A's, so it shares
-// `app`'s cached frames; none of A's may show.
+// And `stale-hbc`: build A's bundle (manifest.json, app.css, frame.baked) with only its code
+// (app.hbc and chunks/) replaced by build B's; build A's screen may not show.
 // Build output: tests/e2e/.out/first-frame (git-ignored).
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { paddedApp } from '../../../tools/perf/hbc-pad.ts';
@@ -38,6 +36,13 @@ if (!mac && !udid)
 if (!mac && !o['no-install']) checkFreeSimulator(udid);
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { stdio: 'inherit', env });
 
+/** The bytecode of a bundle: app.hbc starts it, the app's own code is in chunks/. */
+const bytecodeMB = (bundle: string) =>
+  readdirSync(bundle, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.hbc'))
+    .reduce((sum, file) => sum + statSync(join(bundle, file)).size / 1e6, 0)
+    .toFixed(1);
+
 const padded = join(e2e, '.out/first-frame/padded-showcase');
 paddedApp({ from: join(repo, 'examples/showcase'), to: padded, statements: Number(o['pad-statements']) });
 // The example resolves its packages from the workspace: no link to a node_modules it lacks.
@@ -60,7 +65,7 @@ if (mac) {
     stale,
   };
   for (const [name, dir] of Object.entries(apps)) {
-    const root = dir.startsWith('/') ? dir : join(repo, dir);
+    const root = resolve(repo, dir);
     run('node', [
       join(repo, 'packages/cli/dist/bake.js'),
       'build',
@@ -73,10 +78,8 @@ if (mac) {
     ]);
     cpSync(join(root, 'dist/mac'), join(out, name), { recursive: true });
   }
-  // `stale-hbc` starts as build A (examples/app); assembleStale gives it B's app.hbc.
-  cpSync(join(out, 'app'), join(out, 'stale-hbc'), { recursive: true });
   assembleStale(out);
-  console.log(`padded app.hbc: ${(statSync(join(out, 'padded/app.hbc')).size / 1e6).toFixed(1)} MB`);
+  console.log(`padded bytecode: ${bytecodeMB(join(out, 'padded'))} MB`);
   run('swift', ['build', '--package-path', join(here, 'mac'), '--product', 'FirstFrameMac']);
   console.log(
     `host: ${execFileSync('swift', ['build', '--package-path', join(here, 'mac'), '--show-bin-path'], { encoding: 'utf8' }).trim()}/FirstFrameMac`,
@@ -86,18 +89,16 @@ if (mac) {
 const extra = [
   `padded|${padded.slice(repo.length + 1)}|Padded showcase (10 MB app.hbc)|The showcase with app.hbc padded by code that never runs`,
   `stale|${stale.slice(repo.length + 1)}|${STALE_ROWS.stale.title}|${STALE_ROWS.stale.subtitle}`,
-  // A build of examples/app; its app.hbc is replaced below (assembleStale).
+  // The catalog row; assembleStale makes its bundle below.
   `stale-hbc|examples/app|${STALE_ROWS['stale-hbc'].title}|${STALE_ROWS['stale-hbc'].subtitle}`,
 ].join('\n');
 run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
   ...process.env,
-  BAKE_FRAME: '1',
   BAKE_EXTRA_EXAMPLES: extra,
 });
-// The updates that replaced app.hbc only (stale-fixture.ts).
+// The updates that replaced one part only (stale-fixture.ts).
 assembleStale(join(repo, 'examples/ios-brownfield/App/OctaneBundle'));
-const hbc = join(repo, 'examples/ios-brownfield/App/OctaneBundle/padded/app.hbc');
-console.log(`padded app.hbc: ${(statSync(hbc).size / 1e6).toFixed(1)} MB`);
+console.log(`padded bytecode: ${bytecodeMB(join(repo, 'examples/ios-brownfield/App/OctaneBundle/padded'))} MB`);
 run('xcodebuild', [
   '-quiet',
   '-project',
