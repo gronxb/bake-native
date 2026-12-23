@@ -195,4 +195,65 @@ class BakePaintPlaceTest {
             assertEquals("$name: focus, scroll", listOf(false, 0), listOf(kept.focus, kept.scrolled))
         }
     }
+
+    private fun overlay(view: View) = ResolvedOverlaySlot().apply {
+        set(view, 0f, 0f, 600f, 50f, isModal = false, explicitLayer = true, trapFocus = false)
+    }
+
+    /**
+     * An open overlay is in a layer of its own, in the order of the overlay stack. Another place among
+     * its siblings leaves it there with its focus, and is the place it takes when the layer is gone.
+     */
+    @Test
+    fun aViewInTheOverlayLayerTakesItsNewPlaceWhenItIsLetDown() {
+        for ((name, parent) in parents()) {
+            val open = listOf(BakeView(activity), BakeView(activity))
+            val boxes = fill(parent, open[0]).toMutableList()
+            root.host.insertChild(parent, open[1], 3)
+            boxes.add(open[1])
+            val layer = BakeView(activity).also(root::addView)
+            val records = ArrayList<HoistedOverlayRecord>()
+            fun sync(vararg views: View) = reconcileOverlaySlice(
+                ArrayList(views.map(::overlay)), 0, views.size, layer, 0, records, ArrayList(), 1f, AndroidOverlayHostOps,
+            )
+            sync(open[0], open[1])
+            val field = EditText(activity).also { open[0].addView(it) }
+            place(field, 0, 40)
+            field.requestFocus()
+            // The two swap in the overlay stack. Open overlays are the last children in the core's order,
+            // whose index counts all four.
+            root.host.insertChild(parent, open[0], 3)
+            sync(open[1], open[0])
+            assertEquals("$name: the layer", listOf(3, 0), order(layer, boxes))
+            assertEquals("$name: the parent", listOf(1, 2), order(parent, boxes))
+            assertTrue("$name: focus", field.isFocused)
+            restoreHoistedOverlayList(records, layer)
+            assertEquals("$name: let down", listOf(1, 2, 3, 0), order(parent, boxes))
+            root.removeView(layer)
+            boxes.forEach { root.host.removeChild(parent, it) }
+        }
+    }
+
+    @Test
+    fun aViewBecomesStickyAndChangesPlaceInOneCommit() {
+        val scroll = BakeScroll(activity).also(root.pageScrollView::addView)
+        scroll.applyFrame(0, 0, 600, 400)
+        val boxes = fill(scroll, BakeView(activity))
+        BakeView(activity).also(scroll::addView).applyFrame(0, 150, 600, 5000)
+        scroll.scrollTo(0, 90)
+        for (stickyFirst in listOf(true, false)) {
+            val stick = {
+                root.host.applySticky(boxes[0], 1, 0f, 0f, 0f, 0f, 0f, 0f, 600f, 50f, 0f, 0f, 600f, 5000f)
+            }
+            if (stickyFirst) stick()
+            root.host.insertChild(scroll, boxes[0], 2)
+            if (!stickyFirst) stick()
+            assertEquals(listOf(1, 2, 0), order(scroll, boxes))
+            assertEquals("sticky first: $stickyFirst", 90f, boxes[0].translationY, 0.5f)
+            root.host.insertChild(scroll, boxes[0], 0)
+            BakeStickyHelper.setSticky(boxes[0], null)
+            assertEquals(listOf(0, 1, 2), order(scroll, boxes))
+            assertEquals(0f, boxes[0].translationY, 0.5f)
+        }
+    }
 }

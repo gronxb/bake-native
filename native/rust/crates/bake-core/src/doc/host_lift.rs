@@ -1,17 +1,20 @@
 //! Host view lifting, detaching, and tree-order attachment for CSS stacking contexts.
 use super::*;
+use crate::node::HostLayer;
 use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
 
 impl<H: NativeHostConfig> Doc<H> {
     /// Give `node` its new place among the views of `parent`. It stays in the window where the host
     /// can do that: a view that leaves it loses the running gesture, the focus and its scrolling.
-    unsafe fn change_place(&mut self, node: *mut Node, parent: *mut Node, top_layer: bool, stats: &mut CommitStats) {
+    unsafe fn change_place(&mut self, node: *mut Node, parent: *mut Node, stats: &mut CommitStats) {
         if !(*node).view_attached {
             return;
         }
-        // The top layer and fixed boxes may be in a layer of the host, which lets them down when they
-        // are removed: another parent, not another place.
-        let in_parent = !top_layer && (*node).computed.position != crate::sticky::POSITION_FIXED;
+        // Overlays and fixed boxes may be in a layer of the host, which lets them down when they are
+        // removed. Into or out of it is another parent, not another place. Among the open overlays the
+        // stack is the order, and the views stay where they are.
+        let (was, is) = ((*node).host_layer, self.host_layer(node));
+        let in_parent = was == is && is != HostLayer::Fixed;
         // The other kinds take children by slot, not in paint order.
         let ordered = (*parent).is_root
             || matches!((*parent).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL | VIEW_KIND_MODAL);
@@ -23,11 +26,21 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
+    unsafe fn host_layer(&self, node: *const Node) -> HostLayer {
+        if self.overlays.is_open(node) {
+            HostLayer::Overlay
+        } else if (*node).computed.position == crate::sticky::POSITION_FIXED {
+            HostLayer::Fixed
+        } else {
+            HostLayer::None
+        }
+    }
+
     unsafe fn change_place_of_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
                 if let Some((parent, _)) = (*child).applied.lifted {
-                    self.change_place(child, parent, self.overlays.is_open(child), stats);
+                    self.change_place(child, parent, stats);
                 }
                 self.change_place_of_lifted_descendants(child, stats);
             }
@@ -77,15 +90,13 @@ impl<H: NativeHostConfig> Doc<H> {
             (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) != 0) {
             let key = crate::paint_order::stack_key(node, parent, &self.overlays, (*node).computed.order);
             if (*node).stack_key != Some(key) {
-                let old = (*node).stack_key;
-                if old.is_some_and(|k| k.2 != key.2) {
+                if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
                     self.change_place_of_lifted_descendants(node, stats);
                 }
-                let top_layer = old.is_some_and(|k| k.0 >= crate::paint_order::TOP_LAYER)
-                    || key.0 >= crate::paint_order::TOP_LAYER;
-                self.change_place(node, parent, top_layer, stats);
+                self.change_place(node, parent, stats);
                 (*node).stack_key = Some(key);
             }
+            (*node).host_layer = self.host_layer(node);
         }
         if previous.map(|(p, _)| p) != lifted.map(|(p, _)| p) {
             stats.host_calls += self.detach_view(node);

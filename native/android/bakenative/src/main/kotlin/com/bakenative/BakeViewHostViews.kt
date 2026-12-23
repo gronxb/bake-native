@@ -157,6 +157,7 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         return
     }
     if (BakeHoistedOverlays.isHoisted(child)) {
+        BakeHoistedOverlays.moveWhileHoisted(child, index)
         return
     }
     val vg = parent as? ViewGroup ?: return

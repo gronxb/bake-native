@@ -8,13 +8,25 @@ import kotlin.math.roundToInt
 
 /** Tracks views currently hoisted into a host overlay or modal container so commit tree sync does not pull them back into clipping ancestors. */
 internal object BakeHoistedOverlays {
-    private val hoisted = WeakHashMap<View, Boolean>()
+    /** The place each got among its siblings while in the layer, or [KEPT]. */
+    private val hoisted = WeakHashMap<View, Int>()
+    const val KEPT = -1
 
-    fun isHoisted(view: View): Boolean = hoisted.isNotEmpty() && hoisted[view] == true
+    fun isHoisted(view: View): Boolean = hoisted.isNotEmpty() && hoisted.containsKey(view)
+
+    /**
+     * Another place for a view that is not among its siblings now. The overlay stack orders the layer,
+     * so the view stays there with its focus, and takes the place when it is let down.
+     */
+    fun moveWhileHoisted(view: View, index: Int) {
+        hoisted[view] = index
+    }
+
+    fun movedTo(view: View): Int = hoisted[view] ?: KEPT
 
     fun setHoisted(view: View, active: Boolean) {
         if (active) {
-            if (hoisted[view] != true) hoisted[view] = true
+            if (!hoisted.containsKey(view)) hoisted[view] = KEPT
         } else {
             if (hoisted.isNotEmpty()) hoisted.remove(view)
         }
@@ -101,6 +113,7 @@ internal interface OverlayHostOps {
     fun addChildAt(container: Any, child: Any, index: Int)
     fun bringToFront(child: Any)
     fun setHoisted(view: Any, active: Boolean)
+    fun movedTo(view: Any): Int = BakeHoistedOverlays.KEPT
     fun clearStickyOffset(view: Any)
     fun getA11y(view: Any): Int
     fun setA11y(view: Any, value: Int)
@@ -131,6 +144,7 @@ internal object AndroidOverlayHostOps : OverlayHostOps {
     override fun setHoisted(view: Any, active: Boolean) {
         BakeHoistedOverlays.setHoisted(view as View, active)
     }
+    override fun movedTo(view: Any): Int = BakeHoistedOverlays.movedTo(view as View)
     override fun clearStickyOffset(view: Any) {
         BakeStickyHelper.clearStickyOffset(view as View)
     }
@@ -368,6 +382,7 @@ internal fun restoreSingleHoistedOverlay(
     ops: OverlayHostOps = AndroidOverlayHostOps,
 ) {
     val v = rec.view
+    val moved = ops.movedTo(v)
     ops.setHoisted(v, false)
     if (rec.appliedA11y != rec.prevImportantForA11y) {
         ops.setA11y(v, rec.prevImportantForA11y)
@@ -377,7 +392,7 @@ internal fun restoreSingleHoistedOverlay(
         ops.removeFromParent(container, v)
         val origParent = rec.origParent
         if (origParent != null && ops.parentOf(v) == null) {
-            ops.addChildAt(origParent, v, rec.origIndex)
+            ops.addChildAt(origParent, v, if (moved == BakeHoistedOverlays.KEPT) rec.origIndex else moved)
             ops.reapplyFrameOnRestore(v)
         }
     }

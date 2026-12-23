@@ -60,6 +60,14 @@ pub enum ListSlotBinding {
     Bound { row: u32, offset: Option<(f32, f32)> },
 }
 
+/// Where a host may keep a view outside its parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HostLayer {
+    None,
+    Fixed,
+    Overlay,
+}
+
 pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
@@ -135,6 +143,8 @@ pub struct Node {
     /// Attached, and the host still has it at its old place in the paint order.
     pub(crate) place_changed: bool,
     pub(crate) stack_key: Option<(i32, bool, i32)>,
+    /// Of the place it has. The style and the overlay stack may be ahead of it.
+    pub(crate) host_layer: HostLayer,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
@@ -223,6 +233,7 @@ impl Node {
             paint_order_dirty: true,
             place_changed: false,
             stack_key: None,
+            host_layer: HostLayer::None,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
             refs: AtomicU32::new(initial_refs),

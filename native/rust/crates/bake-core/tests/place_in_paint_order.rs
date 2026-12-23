@@ -148,6 +148,58 @@ fn a_fixed_box_is_no_move() {
     }
 }
 
+/// Also when the box is fixed only before or only after the commit.
+#[test]
+fn a_box_that_becomes_fixed_or_stops_is_no_move() {
+    unsafe {
+        let (mut doc, around, nodes) = page(None, 3);
+        doc.load_stylesheet(&format!("{CSS} .fixed {{ position: fixed }}"));
+        for class in ["box fixed", "box", "box fixed", "box front", "box fixed", "box on"] {
+            doc.set_class_list(nodes[0], class);
+            let (inserted, removed) = commit(&mut doc);
+            assert_eq!(inserted, removed, "{class}");
+            assert_order(&doc, around, class);
+        }
+        // From fixed to relative the place was the same, so nothing was asked. The next change is a move.
+        doc.set_class_list(nodes[0], "box front");
+        assert_eq!(commit(&mut doc), (1, 0));
+        doc.set_class_list(nodes[0], "box fixed");
+        assert_eq!(commit(&mut doc), (1, 1));
+        doc.set_class_list(nodes[0], "box");
+        assert_eq!(commit(&mut doc), (1, 1));
+        assert_order(&doc, around, "static");
+    }
+}
+
+/// An overlay leaves and enters the host's layer when it opens and closes. While it is open, a change
+/// of the stack below it takes nothing out of a host that moves: a field in it keeps its focus. A host
+/// that does not move takes it out and puts it back. Both end in the same order.
+#[test]
+fn an_open_overlay_stays_when_the_one_below_closes() {
+    unsafe {
+        for parent in [None, Some(Tag::View), Some(Tag::ScrollView)] {
+            for moves in [true, false] {
+                let (mut doc, around, nodes) = page(parent, 3);
+                doc.host.moves_children = moves;
+                let what = format!("{parent:?}, moves: {moves}");
+                doc.show_modal(nodes[0]);
+                doc.show_modal(nodes[1]);
+                commit(&mut doc);
+                assert_order(&doc, around, &format!("{what}, both open"));
+                doc.hide_overlay(nodes[0]);
+                doc.host.calls.clear();
+                doc.commit(300., 400.);
+                assert_order(&doc, around, &format!("{what}, one open"));
+                assert_eq!(places(&doc, around, &nodes), [0, 2, 1], "{what}");
+                let upper = MockViewId((*nodes[1]).view as usize);
+                let out = doc.host.calls.iter()
+                    .any(|c| matches!(c, HostCall::RemoveChild { child, .. } if *child == upper));
+                assert_eq!(out, !moves, "{what}: the open overlay was taken out");
+            }
+        }
+    }
+}
+
 /// The host's children as positions in `nodes`.
 unsafe fn places(doc: &Doc, parent: *mut Node, nodes: &[*mut Node]) -> Vec<usize> {
     doc.host.views[&MockViewId((*parent).view as usize)].children.iter()

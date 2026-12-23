@@ -305,9 +305,10 @@ extension BakeUIKitHost {
       list.registerSlot(child, at: index)
       return
     }
-    if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
-      return
-    }
+    if child.bakeIsPinnedChrome { return }
+    // A view in a layer of the host is not among its siblings. Let it down first, as a removal does;
+    // the next pass over the layer lifts it again.
+    if child.bakeIsHoistedOverlay { removeChild(parent: parent, child: child) }
     let root = rootView as? BakeNativeRootView
     if child.superview != nil { root?.willRemoveFixedSibling(child, from: parent) }
     let index = root?.fixedParentInsertionIndex(index, in: parent) ?? index
@@ -368,7 +369,7 @@ extension BakeUIKitHost {
       return
     }
     (rootView as? BakeNativeRootView)?.willRemoveFixedSibling(child, from: parent)
-    // A paint-order move reuses the sticky constraint across detach and attach.
+    // A lifted view that only gets another place comes back at once, and keeps its constraint.
     if child.bakeIsHoistedOverlay && stickyPlacements[key] == nil {
       child.bakeIsFixedPosition = false
     }
