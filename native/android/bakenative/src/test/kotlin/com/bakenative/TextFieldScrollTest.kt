@@ -154,6 +154,30 @@ class TextFieldScrollTest {
     }
 
     @Test
+    fun aTapPutsTheCaretUnderTheFingerInAScrolledField() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline)
+            field.type(text)
+            val layout = checkNotNull(field.layout)
+            val room = maxOf(layout.getLineRight(0).toInt() - field.width, 0) to maxOf(layout.height - field.height, 0)
+            // The text scrolled to its end, middle and start; in each a tap at the end, middle and start of the field.
+            for (part in listOf(2, 1, 0)) {
+                for (x in listOf(field.width - 12f, field.width / 2f, 12f)) {
+                    field.scrollTo(room.first * part / 2, room.second * part / 2)
+                    val y = field.height / 2f
+                    val line = layout.getLineForVertical((y - field.extendedPaddingTop + field.scrollY).toInt())
+                    val under = layout.getOffsetForHorizontal(line, x - field.compoundPaddingLeft + field.scrollX)
+                    field.tap(x, y)
+                    assertEquals("multiline $multiline, part $part, x $x", under, field.selectionEnd)
+                    assertCaretInView(field)
+                    // The next tap is not the second one of a double tap.
+                    SystemClock.sleep(1000)
+                }
+            }
+        }
+    }
+
+    @Test
     fun aCaretInTheMiddleComesIntoView() {
         for ((multiline, text) in listOf(false to digits, true to lines)) {
             val field = mount(multiline, text)
