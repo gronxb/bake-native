@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import androidx.annotation.RequiresApi
 import com.bakenative.modules.PromiseHandle
 import com.bakenative.newer.Vibrator31
 import java.util.concurrent.atomic.AtomicBoolean
@@ -300,13 +301,23 @@ internal fun BakeViewHost.triggerHaptic(method: String) {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
         if (vibrator?.hasVibrator() == true) {
-            val effect = when (method) {
-                "selection" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                "notification" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
-                else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            }
-            vibrator.vibrate(effect)
+            vibrator.vibrate(if (Build.VERSION.SDK_INT >= 29) systemHaptic(method) else timedHaptic(method))
         }
-    } catch (_: Throwable) {
+    } catch (_: SecurityException) {
+        // The app has no VIBRATE permission.
     }
+}
+
+@RequiresApi(29)
+private fun systemHaptic(method: String): VibrationEffect = when (method) {
+    "selection" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+    "notification" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
+    else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+}
+
+/** Below API 29 an app cannot ask for the system's effects: short fixed times, two for a notification. */
+private fun timedHaptic(method: String): VibrationEffect = when (method) {
+    "selection" -> VibrationEffect.createOneShot(10, VibrationEffect.DEFAULT_AMPLITUDE)
+    "notification" -> VibrationEffect.createWaveform(longArrayOf(0, 30, 100, 30), -1)
+    else -> VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE)
 }
