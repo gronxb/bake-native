@@ -1,4 +1,4 @@
-/* Keep utilities unlayered so they override the primitive defaults on web. */
+/* The utilities are in no layer, so they override the preflight and your `@layer base` rules. */
 /* The preflight has a layer of its own: a production build joins blocks of one layer, and would move your
    `@layer base` rules in front of the conditional preflight, which resets them. */
 @layer theme, preflight, base;
@@ -89,6 +89,11 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+  /* Text fields. The preflight, which only the web loads, sets the same for `input` and `textarea`. */
+  .bake-textinput {
+    color: inherit;
+    background-color: transparent;
   }
   body {
     margin: 0;

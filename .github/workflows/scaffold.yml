@@ -24,8 +24,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/node-and-pnpm
 
+      # starter-fields.test.ts needs Chromium, which this job does not install. The `Unit Tests (Linux)`
+      # jobs of parity.yml run it.
       - name: Unit tests for scaffold check
-        run: pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
+        run: >-
+          pnpm exec vitest run tools/check-scaffold.test.ts packages/create-bake-app/test/
+          --exclude '**/starter-fields.test.ts'
 
       - name: Fetch prebuilt hermesc and build bake-css-lint from source
         id: toolchain

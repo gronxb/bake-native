@@ -737,7 +737,7 @@ export async function tryIncrementalNativeHmr(
   const platform = platformFiles(opts.root, target);
   const images = imageAssets(opts.root, target);
   const workers = nativeWorkersPlugin(opts.root, parseAst);
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const viewList = appViews(opts.root);
   const jsx = react?.reactChecks(opts.root, target, viewList);
   const hostCalls = react?.hostCalls;

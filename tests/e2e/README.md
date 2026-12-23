@@ -30,6 +30,10 @@ pnpm e2e:web --output .e2e/my-run/web                  # a report directory of y
 pnpm --filter @bake-native/e2e-tests exec e2e list --target ios   # what would run, no device
 ```
 
+A path on the command that matches no test (a misspelled folder, a file without its ending, a `file:line`
+without a test) ends the run with an error that names it, before any device or browser starts.
+A path whose tests are all for other platforms is not reported.
+
 Reports go to `tests/e2e/.e2e/` (`report.json`, `junit.xml` with `--reporter list,junit`,
 `perf-trace.json`, `perf-summary.md`, `results/` with screenshots and per-test `trace.md`, and
 `parity/` with visual diff artifacts). When several runs share one checkout, give each its own
@@ -175,6 +179,18 @@ A test that needs another speed runs only on an emulator and uses `withAnimation
 puts the old one back, also after a failure or a stop signal such as Ctrl+C. When the terminal is
 closed or the process is killed, the test's speed can stay in use; the next run's start check
 repairs it.
+
+### Android keyboard
+
+`agent-device` has a test keyboard that accepts text but shows no window, so a test of what the keyboard
+covers fails with it. A run on an Android emulator stops at the start when that keyboard is in use, and
+prints the commands that bring the real one back. Otherwise a `keyboard:` line names the keyboard.
+
+- Open every session with `--no-test-ime`. The option does not switch off a test keyboard that is
+  already on; closing the session does.
+- The start check does not see a device whose line says `NOT READ`.
+- On a local emulator without a session, the engine's own first open can switch the test keyboard on
+  after the check.
 
 ### What apksim cannot prove
 
