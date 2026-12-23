@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import org.junit.Assert.assertArrayEquals
@@ -15,6 +16,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowVibrator
+import org.robolectric.util.ReflectionHelpers
 
 /** `Haptics.*` of an app without its own Haptics module. Predefined effects are public from API 29. */
 @RunWith(RobolectricTestRunner::class)
@@ -53,15 +56,23 @@ class BakeHapticsTest {
         assertEquals(-1, vibrator.repeat)
     }
 
+    /** The one built-in effect played last. From API 31 Robolectric keeps it as a segment, not in `effectId`. */
+    private fun playedEffect(): Int {
+        if (Build.VERSION.SDK_INT < 31) return vibrator.effectId
+        val segments: List<Any> =
+            ReflectionHelpers.getStaticField(ShadowVibrator::class.java, "vibrationEffectSegments")
+        return ReflectionHelpers.callInstanceMethod(segments.single(), "getEffectId")
+    }
+
     @Test
     @Config(sdk = [29, 34])
     fun newerVersionsPlayTheEffectsOfTheSystem() {
         play("selection")
-        assertEquals(VibrationEffect.EFFECT_TICK, vibrator.effectId)
+        assertEquals(VibrationEffect.EFFECT_TICK, playedEffect())
         play("impact")
-        assertEquals(VibrationEffect.EFFECT_CLICK, vibrator.effectId)
+        assertEquals(VibrationEffect.EFFECT_CLICK, playedEffect())
         play("notification")
-        assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, vibrator.effectId)
+        assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, playedEffect())
     }
 
     private fun failing(error: RuntimeException) = object : ContextWrapper(activity) {
