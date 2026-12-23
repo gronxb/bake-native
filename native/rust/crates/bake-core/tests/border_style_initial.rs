@@ -26,7 +26,9 @@ unsafe fn append(doc: &mut Engine, parent: *mut Node) -> *mut Node {
 /// The box's height and the child's x, y, width and height in it.
 unsafe fn measure(css: &str, set: impl FnOnce(&mut Engine, *mut Node)) -> (f32, [f32; 4]) {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    doc.load_stylesheet(&format!(".box {{ width: 100px; {css} }} .child {{ height: 10px }}"));
+    doc.load_stylesheet(&format!(
+        ".box {{ width: 100px; {css} }} .child {{ height: 10px }}"
+    ));
     let root = doc.root;
     let outer = append(&mut doc, root);
     doc.set_class_list(outer, "box");
@@ -34,9 +36,13 @@ unsafe fn measure(css: &str, set: impl FnOnce(&mut Engine, *mut Node)) -> (f32, 
     let child = append(&mut doc, outer);
     doc.set_class_list(child, "child");
     doc.commit(320., 480.);
-    let frame = |node: *mut Node| doc.host.views[&MockViewId((*node).view as usize)].frame.unwrap();
+    let frame = |node: *mut Node| {
+        doc.host.views[&MockViewId((*node).view as usize)]
+            .frame
+            .unwrap()
+    };
     let c = frame(child);
-    (frame(outer).height, [c.x, c.y, c.width, c.height])
+    (frame(outer).h, [c.x, c.y, c.w, c.h])
 }
 
 fn check(css: &str, height: f32, child: [f32; 4]) {
@@ -58,14 +64,26 @@ fn a_width_without_a_style_is_no_border() {
 
 #[test]
 fn a_width_with_a_style_takes_its_space() {
-    check("border-width: 4px; border-style: solid", 18., [4., 4., 92., 10.]);
+    check(
+        "border-width: 4px; border-style: solid",
+        18.,
+        [4., 4., 92., 10.],
+    );
     check("border: 4px solid", 18., [4., 4., 92., 10.]);
 }
 
 #[test]
 fn each_side_has_its_own_style() {
-    check("border-width: 4px; border-top-style: solid", 14., [0., 4., 100., 10.]);
-    check("border-bottom-width: 4px; border-bottom-style: solid", 14., [0., 0., 100., 10.]);
+    check(
+        "border-width: 4px; border-top-style: solid",
+        14.,
+        [0., 4., 100., 10.],
+    );
+    check(
+        "border-bottom-width: 4px; border-bottom-style: solid",
+        14.,
+        [0., 0., 100., 10.],
+    );
     check(
         "border-width: 4px; border-style: solid; border-left-style: none",
         18.,
@@ -92,6 +110,9 @@ fn a_width_from_the_style_prop_is_no_border_either() {
     };
     unsafe {
         assert_eq!(measure("", width), (10., [0., 0., 100., 10.]));
-        assert_eq!(measure("border-style: solid", width), (18., [4., 4., 92., 10.]));
+        assert_eq!(
+            measure("border-style: solid", width),
+            (18., [4., 4., 92., 10.])
+        );
     }
 }
