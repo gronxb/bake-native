@@ -8,6 +8,7 @@
 
 mod support;
 use support::mock_doc;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use support::MockDoc as Doc;
 
 const WHITE: u32 = 0xffff_ffff;
@@ -60,6 +61,21 @@ fn a_partly_transparent_background_lies_over_the_canvas_color() {
         let css = |scheme: &str| format!(":root {{ {scheme} }} body {{ background: rgba(255, 0, 0, 0.2) }}");
         assert_eq!(canvas(false, Some(&css(""))), 0xffff_cccc);
         assert_eq!(canvas(false, Some(&css("color-scheme: dark"))), 0xff41_0e0e);
+    }
+}
+
+/// The root is a box over the body: `root_bg_argb` is its own color, the canvas shows both.
+#[test]
+fn a_partly_transparent_root_lies_over_the_body() {
+    unsafe {
+        for (css, want) in [("body { background: #0000ff }", 0xff33_00cc), ("body { margin: 0 }", 0xffff_cccc)] {
+            let mut doc = doc(false, Some(css));
+            let root = doc.root;
+            doc.set_style(root, StyleKey::BackgroundColor, 0x33ff_0000u32 as f64, UNIT_POINT);
+            doc.commit(390.0, 844.0);
+            assert_eq!(doc.canvas_argb(), want, "{css}");
+            assert_eq!(doc.root_bg_argb(), 0x33ff_0000, "{css}");
+        }
     }
 }
 

@@ -54,13 +54,11 @@ final class PageAppearanceTests: XCTestCase {
     }
   }
 
-  /// A gradient or a partly transparent colour is not a known surface, whatever its colours are.
-  func testColorSchemeDecidesOverAGradientOrATransparentBackground() async throws {
+  /// A gradient is not a known surface, whatever its colours are.
+  func testColorSchemeDecidesOverAGradient() async throws {
     let backgrounds = [
       "background-image: linear-gradient(#000000, #000000)",
       "background-image: linear-gradient(#ffffff, #ffffff)",
-      "background-color: rgba(0, 0, 0, 0.6)",
-      "background-color: rgba(255, 255, 255, 0.6)",
     ]
     for background in backgrounds {
       for pageIsDark in [false, true] {
@@ -68,6 +66,19 @@ final class PageAppearanceTests: XCTestCase {
         let screen = try makeScreen(css, systemDark: !pageIsDark, header: "")
         await screen.settle()
         try assertTitle("Page", in: screen, isDark: !pageIsDark, css)
+        screen.close()
+      }
+    }
+  }
+
+  /// The page is painted with the mixed colour, so that colour decides and not `color-scheme`.
+  func testAPartlyTransparentPageIsJudgedOnTheMixedColor() async throws {
+    for (background, titleIsDark) in [("rgba(0, 0, 0, 0.6)", false), ("rgba(255, 255, 255, 0.6)", true)] {
+      for scheme in ["light", "dark"] {
+        let css = ":root { color-scheme: \(scheme) } body { background-color: \(background) }"
+        let screen = try makeScreen(css, systemDark: titleIsDark, header: "")
+        await screen.settle()
+        try assertTitle("Page", in: screen, isDark: titleIsDark, css)
         screen.close()
       }
     }

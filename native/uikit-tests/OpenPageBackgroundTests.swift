@@ -66,6 +66,25 @@ final class OpenPageBackgroundTests: XCTestCase {
     XCTAssertEqual(screen.vc.view.backgroundColor, .systemBackground, "the host's view is the host's")
   }
 
+  /// The root is opaque, so nothing the host has behind it changes the page's colors.
+  func testAColorOfTheHostBehindTheRootDoesNotShowThrough() async throws {
+    let card = CGRect(x: 16, y: 300, width: 358, height: 240)
+    for (css, want) in [("", Self.white), ("body { background-color: rgba(0, 0, 0, 0.5) }", 0xff7f_7f7f)] {
+      let screen = try makeScreen(css, frame: card)
+      screen.vc.view.backgroundColor = .magenta
+      for systemDark in [false, true] {
+        await screen.switchSystem(dark: systemDark)
+        await screen.settle()
+        let painted = try XCTUnwrap(argb(screen.root.backgroundColor))
+        // 50% rounds to 7f or 80, depending on how the alpha was rounded.
+        XCTAssertLessThanOrEqual(abs(Int(painted & 0xff) - Int(want & 0xff)), 1, "\(css), system dark: \(systemDark)")
+        XCTAssertEqual(painted >> 24, 0xff, css)
+        XCTAssertEqual(screen.vc.view.backgroundColor, .magenta, "the host's view is the host's")
+      }
+      screen.close()
+    }
+  }
+
   // MARK: - Pushed pages
 
   /// The page in front, the one under it and the root's own, through several switches.

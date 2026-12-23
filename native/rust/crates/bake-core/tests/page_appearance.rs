@@ -48,8 +48,9 @@ fn a_known_surface_wins_over_color_scheme_and_nothing_else_does() {
         ("", None),
         ("background: #0b0e14;", Some(true)),
         ("background: #f3f7f7;", Some(false)),
-        ("background: rgba(0, 0, 0, 0.9);", None),
-        ("background: rgba(255, 255, 255, 0.9);", None),
+        // Mixed with the canvas behind it, as it is painted.
+        ("background: rgba(0, 0, 0, 0.9);", Some(true)),
+        ("background: rgba(255, 255, 255, 0.9);", Some(false)),
         ("background-image: linear-gradient(#000, #000);", None),
         ("background-image: linear-gradient(#fff, #fff);", None),
         ("background-image: radial-gradient(#000, #000);", None),
@@ -223,6 +224,63 @@ fn text_is_readable_on_the_color_painted_behind_each_page() {
         let node = add(&mut doc, root, "page picture");
         doc.commit(390.0, 844.0);
         assert_eq!(doc.page_background_argb(node), 0xff0b_0e14);
+    }
+}
+
+/// A partly transparent background of the document is painted over its canvas, and the text is judged
+/// on the result. In a box inside the page nobody has mixed it, so there `color-scheme` decides.
+#[test]
+fn a_partly_transparent_page_is_judged_on_the_color_it_is_painted_with() {
+    for system_dark in [false, true] {
+        for (scheme, declared, dark) in [
+            ("", "rgba(0, 0, 0, 0.9)", true),
+            ("", "rgba(0, 0, 0, 0.1)", false),
+            ("color-scheme: dark", "rgba(0, 0, 0, 0.1)", true),
+            ("color-scheme: dark", "rgba(255, 255, 255, 0.9)", false),
+        ] {
+            for element in ["html", "body"] {
+                let css = format!(":root {{ {scheme} }} {element} {{ background: {declared} }} .page {{ {FILL} }}");
+                let what = format!("{css} system dark: {system_dark}");
+                unsafe {
+                    let mut doc = page(system_dark, &css);
+                    let root = doc.root;
+                    let box_in_it = add(&mut doc, root, "page");
+                    doc.commit(390.0, 844.0);
+                    let painted = doc.canvas_argb();
+                    assert_eq!((painted & 0xff) < 0x80, dark, "{what}: painted {painted:x}");
+                    for node in [std::ptr::null_mut(), box_in_it] {
+                        assert_eq!(doc.page_is_dark(node, 0), dark, "{what}: painted {painted:x}");
+                        assert_eq!(doc.page_background_argb(node), painted, "{what}");
+                    }
+                }
+            }
+        }
+        unsafe {
+            let mut doc = page(system_dark, &format!(".page {{ {FILL} background: rgba(0, 0, 0, 0.9) }}"));
+            let root = doc.root;
+            let box_in_it = add(&mut doc, root, "page");
+            doc.commit(390.0, 844.0);
+            assert!(!doc.page_is_dark(box_in_it, 0), "a box inside the page stays unknown");
+        }
+    }
+}
+
+/// The root lies over the body, so a partly transparent root shows the body's color, not the canvas.
+#[test]
+fn a_partly_transparent_root_is_judged_over_the_body() {
+    unsafe {
+        for (body, dark) in [("background: #000", true), ("background: #fff", false), ("", false)] {
+            let mut doc = page(true, &format!("body {{ {body} }}"));
+            let root = doc.root;
+            doc.set_style(root, StyleKey::BackgroundColor, 0x33ff_0000u32 as f64, UNIT_POINT);
+            doc.commit(390.0, 844.0);
+            assert_eq!(is_dark(&doc), dark, "{body}: painted {:x}", doc.canvas_argb());
+        }
+        let mut doc = page(false, ":root { color-scheme: dark } body { background: linear-gradient(#000, #000) }");
+        let root = doc.root;
+        doc.set_style(root, StyleKey::BackgroundColor, 0xccff_ffffu32 as f64, UNIT_POINT);
+        doc.commit(390.0, 844.0);
+        assert!(is_dark(&doc), "over a picture it stays unknown, so the scheme decides");
     }
 }
 
