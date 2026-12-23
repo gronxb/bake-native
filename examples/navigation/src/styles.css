@@ -14,10 +14,4 @@ body { margin: 0; font-family: var(--font-sans, system-ui); background: #f2f2f7;
   body { background: #23272f; color: #f4eee8; }
   .row { background: #2b3138; border-bottom-color: rgba(255, 255, 255, 0.1); }
   .sub { color: #99a1b3; }
-
-  @supports not (-bake-native: true) {
-    /* The web header sets its sticky background and button tint inline. */
-    header[style*="sticky"] { background: rgba(35, 39, 47, 0.85) !important; border-bottom-color: rgba(255, 255, 255, 0.1) !important; }
-    header[style*="sticky"] button { color: #5eead4 !important; }
-  }
 }

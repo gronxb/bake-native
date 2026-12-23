@@ -13,8 +13,7 @@ use bake_core::a11y::{AxRole, effective_role};
 use bake_jsi::JsiValue;
 use gpui::CursorStyle;
 
-use crate::a11y::ChromeInvoke;
-use crate::scene::{collect_chrome_from_doc, compute_sheet_bounds, find_open_sheet_node};
+use crate::scene::{compute_sheet_bounds, find_open_sheet_node};
 mod scroll;
 mod click;
 
@@ -37,8 +36,6 @@ enum SheetHit {
 pub(super) enum ClickRoute {
     /// Outside the presented sheet: the click dismisses it.
     DismissSheet(*mut Node),
-    /// A bar button or tab of a painted header or tab bar.
-    Chrome(ChromeInvoke),
     Node { hit: *mut Node },
 }
 
@@ -170,7 +167,6 @@ impl BakeDesktopHost {
         };
         let mut keys = Vec::new();
         let mut cur = match self.click_route(vx, hit_y) {
-            ClickRoute::Chrome(invoke) => invoke.node_ptr as *mut Node,
             ClickRoute::DismissSheet(_) => std::ptr::null_mut(),
             ClickRoute::Node { hit } => hit,
         };

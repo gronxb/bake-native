@@ -238,3 +238,22 @@ test('Octane macOS Slider shares CssSlider outside and inside Host while iOS kee
   );
   assert.match(swiftUiSrc, /@else if \(MAC\) \{\s*<CssSlider\b/);
 });
+
+test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modules while iOS and Android keep native bars', () => {
+  const headerSrc = readFileSync(new URL('./header.tsrx', import.meta.url), 'utf8');
+  const cssHeaderSrc = readFileSync(new URL('./css-header.tsrx', import.meta.url), 'utf8');
+  const tabBarSrc = readFileSync(new URL('./tab-bar.tsrx', import.meta.url), 'utf8');
+  const cssTabBarSrc = readFileSync(new URL('./css-tab-bar.tsrx', import.meta.url), 'utf8');
+  for (const src of [headerSrc, tabBarSrc]) {
+    assert.match(src, /BAKE_TARGET === 'web'/);
+    assert.match(src, /BAKE_TARGET === 'mac'/);
+    assert.match(src, /BAKE_TARGET === 'windows'/);
+  }
+  assert.match(cssHeaderSrc, /import '@bake-native\/core\/ui\.css';/);
+  assert.match(cssHeaderSrc, /'bake-ui-header'/);
+  assert.match(cssHeaderSrc, /@if \(!props\.largeTitle && props\.subtitle\)/);
+  assert.match(cssHeaderSrc, /aria-level="1"/);
+  assert.match(cssHeaderSrc, /onActivateKey/);
+  assert.match(cssTabBarSrc, /tabindex=\{t\.disabled \? -1 : 0\}/);
+  assert.match(cssTabBarSrc, /onKeyDown=/);
+});

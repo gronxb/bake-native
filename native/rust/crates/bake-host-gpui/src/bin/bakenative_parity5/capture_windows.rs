@@ -3,10 +3,6 @@
 use std::ffi::c_void;
 use std::path::Path;
 
-pub fn sync_tab_toolbar(_tab_bar: &bake_host_gpui::TabBarPaint) -> Option<serde_json::Value> {
-    None
-}
-
 pub fn make_window_borderless(_width: f64, _height: f64) {}
 
 #[repr(C)]

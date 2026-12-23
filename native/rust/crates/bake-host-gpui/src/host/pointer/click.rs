@@ -1,4 +1,4 @@
-//! Resolve chrome and overlay hits before dispatching a click to page content.
+//! Resolve overlay hits before dispatching a click to page content.
 use super::*;
 
 impl BakeDesktopHost {
@@ -9,27 +9,6 @@ impl BakeDesktopHost {
                 SheetHit::Target(hit) => ClickRoute::Node { hit },
                 SheetHit::Backdrop(node) => ClickRoute::DismissSheet(node),
             };
-        }
-        let inside = |f: Frame| x >= f.x && y >= f.y && x < f.x + f.w && y < f.y + f.h;
-
-        if !self.doc.has_modal() {
-            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
-
-            for hdr in headers {
-                for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::header_item(hdr.node_ptr, item.id));
-                    }
-                }
-            }
-
-            for tb in tabbars {
-                for item in tb.items {
-                    if !item.disabled && inside(item.hit_bounds) {
-                        return ClickRoute::Chrome(ChromeInvoke::tab(tb.node_ptr, item.id));
-                    }
-                }
-            }
         }
 
         let hit = unsafe { self.doc.hit_test(x, y) };
@@ -49,7 +28,6 @@ impl BakeDesktopHost {
                 self.commit_current();
                 true
             }
-            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
             ClickRoute::Node { hit } => {
                 // Pointer-up listeners can replace the blocker before click dispatch.
                 if let Some(press) = press {

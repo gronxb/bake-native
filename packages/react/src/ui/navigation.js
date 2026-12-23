@@ -3,104 +3,107 @@ import { headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
+const css = web || target === 'mac' || target === 'windows';
+const cls = (...names) => names.filter(Boolean).join(' ');
+
+function activateOnKey(handler) {
+  return (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      handler();
+    }
+  };
+}
 
 function headerItems(items, p) {
   return items?.map((it) => {
     const path = headerIcons.icons[it.systemImage]?.path;
+    const press = !it.disabled && p.onItemPress ? () => p.onItemPress(it.id) : undefined;
+    const className = cls('bake-ui-header-item', path && 'bake-ui-header-item-icon', it.disabled && 'bake-ui-disabled');
+    const style = p.tintColor ? { color: p.tintColor } : undefined;
+    const label = path ? (it.title ?? it.id) : undefined;
+    const props = web
+      ? {
+          key: it.id,
+          type: 'button',
+          className,
+          disabled: it.disabled,
+          style,
+          'aria-label': label,
+          title: path ? it.title : undefined,
+          onClick: press,
+        }
+      : {
+          key: it.id,
+          className,
+          role: 'button',
+          tabIndex: it.disabled ? -1 : 0,
+          'aria-disabled': String(!!it.disabled),
+          'aria-label': label,
+          style,
+          onClick: press,
+          onKeyDown: press ? activateOnKey(press) : undefined,
+        };
     return h(
-      'button',
-      {
-        key: it.id,
-        disabled: it.disabled,
-        onClick: () => p.onItemPress?.(it.id),
-        'aria-label': path ? (it.title ?? it.id) : undefined,
-        title: path ? it.title : undefined,
-        style: {
-          font: 'inherit',
-          border: 0,
-          background: 'none',
-          color: p.tintColor ?? '#007aff',
-          cursor: it.disabled ? 'default' : 'pointer',
-          opacity: it.disabled ? 0.4 : 1,
-          position: 'relative',
-          display: 'inline-flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minWidth: '32px',
-          height: '32px',
-          padding: path ? 0 : '0 4px',
-        },
-      },
+      web ? 'button' : 'bake-container',
+      props,
       path
         ? h(
             'svg',
-            { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'currentColor', 'aria-hidden': true },
+            {
+              className: 'bake-ui-header-item-icon-svg',
+              width: 24,
+              height: 24,
+              viewBox: '0 0 24 24',
+              fill: 'currentColor',
+              'aria-hidden': 'true',
+            },
             h('path', { d: path }),
           )
-        : h('span', null, it.title ?? it.systemImage ?? it.id),
+        : h(web ? 'span' : 'bake-text', null, it.title ?? it.systemImage ?? it.id),
       it.badge != null &&
         it.badge !== '' &&
-        h(
-          'span',
-          {
-            style: {
-              position: 'absolute',
-              top: '-2px',
-              right: '-4px',
-              minWidth: '16px',
-              height: '16px',
-              padding: '0 4px',
-              boxSizing: 'border-box',
-              borderRadius: '8px',
-              background: '#ff3b30',
-              color: '#fff',
-              fontSize: '11px',
-              lineHeight: '16px',
-            },
-          },
-          String(it.badge),
-        ),
+        h(web ? 'span' : 'bake-text', { className: 'bake-ui-header-badge', 'aria-hidden': 'true' }, String(it.badge)),
     );
   });
 }
 
-function WebHeader(p) {
+function CssHeader(p) {
   if (p.hidden) return null;
+  const headerStyle =
+    (p.backgroundColor && !p.transparent) || p.titleColor
+      ? {
+          backgroundColor: p.transparent ? undefined : p.backgroundColor,
+          color: p.titleColor,
+        }
+      : undefined;
   return h(
-    'header',
+    web ? 'header' : 'bake-container',
     {
-      className: 'bake-ui-header',
-      style: {
-        position: p.transparent ? 'fixed' : 'sticky',
-        top: 0,
-        left: 0,
-        right: 0,
-        zIndex: 900,
-        display: 'flex',
-        alignItems: 'center',
-        gap: '8px',
-        padding: '10px 16px',
-        minHeight: '44px',
-        boxSizing: 'border-box',
-        background: p.transparent ? 'transparent' : p.backgroundColor,
-        backdropFilter: p.transparent ? 'none' : 'blur(20px)',
-        borderBottom: p.shadowVisible === false || p.transparent ? '0' : undefined,
-        color: p.titleColor,
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-      },
+      className: cls(
+        'bake-ui-header',
+        p.transparent && 'bake-ui-header-transparent',
+        (p.shadowVisible === false || p.transparent) && 'bake-ui-header-no-shadow',
+      ),
+      role: 'banner',
+      style: headerStyle,
     },
     headerItems(p.leftItems, p),
     h(
-      'div',
-      {
-        style: {
-          flex: 1,
-          fontSize: p.largeTitle ? '28px' : '17px',
-          fontWeight: p.largeTitle ? 700 : 600,
-          textAlign: p.largeTitle ? 'left' : 'center',
+      web ? 'div' : 'bake-container',
+      { className: 'bake-ui-header-title-wrap' },
+      h(
+        web ? 'div' : 'bake-text',
+        {
+          className: cls('bake-ui-header-title', p.largeTitle && 'bake-ui-header-title-large'),
+          role: 'heading',
+          'aria-level': 1,
         },
-      },
-      p.title,
+        p.title,
+      ),
+      !p.largeTitle && p.subtitle
+        ? h(web ? 'div' : 'bake-text', { className: 'bake-ui-header-subtitle' }, p.subtitle)
+        : null,
     ),
     headerItems(p.rightItems, p),
   );
@@ -127,7 +130,7 @@ function NativeHeader({
     onItemPress: onItemPress && ((e) => onItemPress(e.id)),
   });
 }
-export const Header = web ? WebHeader : NativeHeader;
+export const Header = css ? CssHeader : NativeHeader;
 
 function CssTabBar(p) {
   if (p.hidden) return null;
@@ -144,27 +147,30 @@ function CssTabBar(p) {
         const selected = t.id === p.selected;
         const icon = tabIcon(t);
         const color = selected ? (p.tintColor ?? '#007aff') : (p.inactiveTintColor ?? '#8e8e93');
+        const select = !t.disabled && p.onSelect ? () => p.onSelect(t.id, { reselect: selected }) : undefined;
         return h(
           web ? 'div' : 'bake-container',
           {
             key: t.id,
             className: 'bake-ui-tab' + (t.disabled ? ' bake-ui-disabled' : ''),
             role: 'tab',
+            tabIndex: t.disabled ? -1 : 0,
             'aria-selected': String(selected),
             'aria-disabled': String(!!t.disabled),
             'aria-label': tabLabel(t),
             style: { color },
-            onClick: !t.disabled && p.onSelect ? () => p.onSelect(t.id, { reselect: selected }) : undefined,
+            onClick: select,
+            onKeyDown: select ? activateOnKey(select) : undefined,
           },
           h(
             'svg',
-            { className: 'bake-ui-tab-icon', width: 24, height: 24, viewBox: '0 0 24 24' },
+            { className: 'bake-ui-tab-icon', width: 24, height: 24, viewBox: '0 0 24 24', 'aria-hidden': 'true' },
             h('path', { d: (selected ? icon.selectedIconPath : undefined) ?? icon.iconPath ?? '', fill: color }),
           ),
           labeled && h(web ? 'span' : 'bake-text', { className: 'bake-ui-tab-label' }, tabLabel(t)),
           t.badge != null &&
             t.badge !== '' &&
-            h(web ? 'span' : 'bake-text', { className: 'bake-ui-badge' }, String(t.badge)),
+            h(web ? 'span' : 'bake-text', { className: 'bake-ui-badge', 'aria-hidden': 'true' }, String(t.badge)),
         );
       }),
     ),
@@ -187,4 +193,4 @@ function NativeTabBar({ tabs = [], onSelect, selected, labeled = true, hidden = 
     onTabSelect: onSelect && ((e) => onSelect(e.id, { reselect: selected === e.id })),
   });
 }
-export const TabBar = web || target === 'windows' ? CssTabBar : NativeTabBar;
+export const TabBar = css ? CssTabBar : NativeTabBar;

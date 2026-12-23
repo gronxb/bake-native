@@ -16,7 +16,6 @@ import { bag$, refresh$, refreshNow, trackOrder } from './store.tsrx';
 // The first screen (DEFAULT_TAB) is baked at build time and drawn before JavaScript starts;
 // JavaScript then adopts it without creating a view. Keep it a constant.
 const DEFAULT_TAB = 'shop';
-const WEB = import.meta.env.BAKE_TARGET === 'web';
 let loadTimer = 0;
 /** Tabs already loaded this session: their skeleton shows on the first visit only. */
 const visited = new Set([DEFAULT_TAB]);
@@ -56,23 +55,19 @@ export function App() @{
     trackOrder(String(orderNo));
   };
 
-  // The header's buttons: SF Symbol names on native, titles on the web's stand-in header (and
-  // where a platform has no glyph for the name).
   // Refresh only where it shows something (Shop's "Updated…" line), disabled while it runs.
   const refreshing = refresh$.get() === 'loading';
-  const refresh = WEB ? { id: 'refresh', title: refreshing ? 'Refreshing…' : 'Refresh', disabled: refreshing }
-    : { id: 'refresh', title: 'Refresh', systemImage: 'arrow.clockwise', disabled: refreshing };
-  const bagItem = WEB ? { id: 'bag', title: count > 0 ? 'Bag (' + count + ')' : 'Bag' }
-    : { id: 'bag', title: 'Bag', systemImage: 'bag', badge: count > 0 ? count : undefined };
+  const refresh = { id: 'refresh', title: 'Refresh', systemImage: 'arrow.clockwise', disabled: refreshing };
+  const bagItem = { id: 'bag', title: 'Bag', systemImage: 'bag', badge: count > 0 ? count : undefined };
   const items = tab === 'shop' ? [refresh, bagItem] : [bagItem];
 
   <>
     <Header
       title={current.title}
       largeTitle
-      tintColor={WEB ? 'var(--text)' : undefined}
-      titleColor={WEB ? 'var(--text)' : undefined}
-      backgroundColor={WEB ? 'var(--bg)' : undefined}
+      tintColor="var(--text)"
+      titleColor="var(--text)"
+      backgroundColor="var(--bg)"
       shadowVisible={false}
       rightItems={items}
       onItemPress={(id) => (id === 'bag' ? setBagOpen(true) : refreshNow())}

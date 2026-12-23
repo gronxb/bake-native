@@ -141,10 +141,8 @@ for (const c of selected) {
             : null;
         if (check) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
         if (dump.errors?.length) failures.push(`host errors: ${dump.errors.slice(0, 2).join(' | ')}`);
-        // The native navigation bar (examples/navigation) takes the top of the window: the page's
-        // viewport is the client area under it.
-        const bar = dump.navigationBar?.frame;
-        const expectViewport: [number, number] = [SIZES[c.size][0], SIZES[c.size][1] - (bar ? bar[3] : 0)];
+        // Desktop renders <Header> and <TabBar> as shared CSS nodes inside the full root viewport.
+        const expectViewport: [number, number] = [SIZES[c.size][0], SIZES[c.size][1]];
         try {
           report = await expectParity({
             dir,

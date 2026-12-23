@@ -8,7 +8,7 @@ import { patternNames } from './scope.ts';
 export const HEADER_ICONS: Record<string, any> = /* @__PURE__ */ (() => readCoreJson('src/header-icons.json').icons)();
 
 /** Targets that draw any SF Symbol themselves. */
-const SF_TARGETS = new Set(['ios', 'mac']);
+const SF_TARGETS = new Set(['ios']);
 const ITEM_PROPS = new Set(['leftItems', 'rightItems']);
 
 /**

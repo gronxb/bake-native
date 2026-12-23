@@ -19,7 +19,8 @@ See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web AP
 <SupportTable
   columns={["What","Kind","Web","iOS","macOS","Android","Windows"]}
   rows={[
-    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✓","✓","✗"],
+    ["`<bake-header>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
+    ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✗","✓","✗"],
     ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✓","✗","✗"],
     ["Everything under \"Not supported\" below that is not in this table","all","✓","✗","✗","✗","✗"],
   ]}
@@ -40,7 +41,8 @@ Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are seriali
   rows={[
     ["`<title>`","Not drawn, as in browsers"],
     ["`<desc>`","Not drawn, as in browsers"],
-    ["`<bake-tabbar>`","only on iOS, macOS, Android"],
+    ["`<bake-header>`","only on iOS, Android"],
+    ["`<bake-tabbar>`","only on iOS, Android"],
     ["`<swiftui-*>`","only on iOS, macOS; `*` is one of `host`, `vstack`, `hstack`, `zstack`, `arrangementview`, `group`, `spacer`, `divider`, `scrollview`, `glasseffectcontainer`, `text`, `label`, `contentunavailableview`, `labeledcontent`, `link`, `image`, `progressview`, `button`, `toggle`, `slider`, `picker`, `textfield`, `securefield`, `menu`, `contextmenu`, `contextmenutrigger`, `contextmenuitems`, `contextmenupreview`, `form`, `list`, `section`, `swipeactions`, `swipeactiongroup`, `navigationstack`, `toolbaritem`, `bakeview`, `bottomsheet`, `tabview`, `tab` (any other is element-unknown)"],
   ]}
 />

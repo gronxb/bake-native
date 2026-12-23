@@ -83,13 +83,11 @@ pub unsafe fn build_scene_frame_split(
     page.backdrop.solid = true;
     page.skip_node = sheet.unwrap_or_default();
     paint::visit_children(&mut env, doc.root, page);
-    env.flush_chrome();
 
     if let Some(sheet) = sheet {
         let bounds = compute_sheet_bounds(sheet, vp);
         let frame = (*sheet).applied.frame.unwrap_or_default();
         env.overlay(sheet, (bounds.x - frame.x, bounds.y - frame.y), 0x3300_0000);
-        env.flush_chrome();
     }
     env.overlays(if include_modal_overlays { Layers::All } else { Layers::BelowModal });
     scene
@@ -120,7 +118,6 @@ struct VisitEnv<'a> {
     doc: &'a Doc,
     text_edits: &'a HashMap<u64, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
-    chrome_out: Vec<PaintRecord>,
     viewport: Frame,
     page_bg: u32,
 }
@@ -136,11 +133,7 @@ impl<'a> VisitEnv<'a> {
             (*doc.root).computed.background_color,
             if doc.dark_mode { 0xFF00_0000 } else { 0xFFFF_FFFF },
         );
-        Self { doc, text_edits, out, chrome_out: Vec::new(), viewport, page_bg }
-    }
-
-    fn flush_chrome(&mut self) {
-        self.out.append(&mut self.chrome_out);
+        Self { doc, text_edits, out, viewport, page_bg }
     }
 
     unsafe fn overlays(&mut self, layers: Layers) {
@@ -165,7 +158,6 @@ impl<'a> VisitEnv<'a> {
             let offset = lifted_parent_offset(entry.node, self.doc.root);
             self.overlay(entry.node, offset, 0);
         }
-        self.flush_chrome();
     }
 
     unsafe fn overlay(&mut self, node: *mut Node, (tx, ty): (f32, f32), backdrop: u32) {

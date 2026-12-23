@@ -279,11 +279,9 @@ export function hostMatchesCore(a11y, host) {
   return problems;
 }
 
-/** Web stand-ins for platform UI the native host draws itself (as parity5's cells hide them). */
-const WEB_PLATFORM_CSS = {
-  header: '#root > header[style*="z-index"] { display: none !important; }',
-  tabBar: '#root > header[style*="z-index"], #root > nav[role="tablist"] { display: none !important; }',
-};
+/** Web stand-ins for platform UI: desktop GPUI renders Header and TabBar as shared CSS nodes
+ *  matching Chromium directly, so nothing is hidden here. */
+const WEB_PLATFORM_CSS = {};
 
 async function webSnapshot(browser, variant, size) {
   const server = await serve(join(out, 'variants', variant, 'dist/web'));
@@ -316,9 +314,7 @@ async function webSnapshot(browser, variant, size) {
 
 function coreSnapshot(variant, size) {
   const isMac = process.platform === 'darwin';
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? process.env.CARGO_TARGET_DIR
-    : join(repo, 'native/rust/target');
+  const targetDir = process.env.CARGO_TARGET_DIR ? process.env.CARGO_TARGET_DIR : join(repo, 'native/rust/target');
   const host = isMac
     ? join(targetDir, 'release', 'bakenative-parity5')
     : join(out, 'windows-host', 'bakenative-parity5.exe');

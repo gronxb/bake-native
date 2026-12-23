@@ -341,10 +341,11 @@ test('BottomSheet gives native hosts an opaque light/dark scrollable sheet surfa
   assert.match(webSheetRule, /env\(safe-area-inset-bottom\)/);
 });
 
-test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules without hardcoded light inline background', () => {
+test('Shared CSS Header and TabBar cover web, macOS, and Windows with dark mode, subtitle, heading role, and keyboard activation', async () => {
   const webCss = css.slice(css.indexOf('@supports not (-bake-native: true)'));
   const lightHeader = rule(':where(.bake-ui-header)', webCss);
   assert.match(lightHeader, /background-color:\s*rgba\(249,\s*249,\s*249,\s*0\.85\);/);
+  assert.match(lightHeader, /backdrop-filter:\s*blur\(20px\);/);
   assert.match(lightHeader, /color:\s*#1d1d1f;/);
 
   const darkBlockAt = webCss.indexOf('@media (prefers-color-scheme: dark)');
@@ -353,10 +354,74 @@ test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules 
   assert.match(darkHeader, /background-color:\s*rgba\(28,\s*28,\s*30,\s*0\.85\);/);
   assert.match(darkHeader, /color:\s*#f5f5f7;/);
 
-  const reactNav = readFileSync(new URL('./navigation.js', import.meta.url), 'utf8');
-  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/header.tsrx', import.meta.url), 'utf8');
-  assert.match(reactNav, /className:\s*'bake-ui-header'/);
-  assert.doesNotMatch(reactNav, /rgba\(249,\s*249,\s*249/);
-  assert.match(octaneHeader, /class="bake-ui-header"/);
-  assert.doesNotMatch(octaneHeader, /rgba\(249,\s*249,\s*249/);
+  const nativeHeader = rule('.bake-ui-header', nativeCss);
+  assert.match(nativeHeader, /position:\s*sticky;/);
+  assert.match(nativeHeader, /backdrop-filter:\s*blur\(20px\);/);
+  const nativeTabBar = rule('.bake-ui-tabbar', nativeCss);
+  assert.match(nativeTabBar, /position:\s*fixed;/);
+  assert.match(nativeTabBar, /z-index:\s*900;/);
+
+  try {
+    for (const target of ['web', 'mac', 'windows'] as const) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { Header, TabBar } = await import('./navigation.js');
+      const isWeb = target === 'web';
+      const inlineHtml = renderToStaticMarkup(
+        h(Header, {
+          title: 'Contacts',
+          subtitle: '2 starred',
+          rightItems: [{ id: 'star', systemImage: 'star.fill', badge: 2 }],
+        }),
+      );
+      assert.match(inlineHtml, isWeb ? /^<header\b/ : /^<bake-container\b/);
+      assert.match(inlineHtml, /class="bake-ui-header"/);
+      assert.match(inlineHtml, /role="banner"/);
+      assert.match(inlineHtml, /role="heading"[^>]*aria-level="1"[^>]*>Contacts</);
+      assert.match(inlineHtml, /class="bake-ui-header-subtitle">2 starred</);
+      assert.match(inlineHtml, /aria-label="star"/);
+      assert.match(inlineHtml, /class="bake-ui-header-badge"[^>]*aria-hidden="true">2</);
+      if (!isWeb) {
+        assert.match(inlineHtml, /role="button"[^>]*tab[Ii]ndex="0"/);
+        assert.doesNotMatch(inlineHtml, /\btitle=/);
+      }
+
+      // largeTitle or missing subtitle omits subtitle element completely (zero height change).
+      const largeHtml = renderToStaticMarkup(h(Header, { title: 'Contacts', subtitle: '2 starred', largeTitle: true }));
+      assert.doesNotMatch(largeHtml, /bake-ui-header-subtitle/);
+      const plainHtml = renderToStaticMarkup(h(Header, { title: 'Contacts' }));
+      assert.doesNotMatch(plainHtml, /bake-ui-header-subtitle/);
+
+      // Transparent header adds transparent & no-shadow classes with no forced white color.
+      const trHtml = renderToStaticMarkup(h(Header, { title: 'Hero', transparent: true }));
+      assert.match(trHtml, /class="bake-ui-header bake-ui-header-transparent bake-ui-header-no-shadow"/);
+
+      const tabHtml = renderToStaticMarkup(
+        h(TabBar, {
+          tabs: [
+            { id: 'home', title: 'Home', icon: 'home' },
+            { id: 'locked', title: 'Locked', icon: 'star', disabled: true },
+          ],
+          selected: 'home',
+        }),
+      );
+      assert.match(tabHtml, /class="bake-ui-tabbar"[^>]*role="tablist"/);
+      assert.match(tabHtml, /role="tab"[^>]*tab[Ii]ndex="0"[^>]*aria-selected="true"/);
+      assert.match(tabHtml, /role="tab"[^>]*tab[Ii]ndex="-1"[^>]*aria-selected="false"[^>]*aria-disabled="true"/);
+    }
+
+    for (const target of ['ios', 'android'] as const) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { Header, TabBar } = await import('./navigation.js');
+      assert.match(renderToStaticMarkup(h(Header, { title: 'Home' })), /^<bake-header\b/);
+      assert.match(
+        renderToStaticMarkup(h(TabBar, { tabs: [{ id: 'a', title: 'A', icon: 'home' }], selected: 'a' })),
+        /^<bake-tabbar\b/,
+      );
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
 });

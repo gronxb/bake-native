@@ -1,5 +1,5 @@
 /* CSS-backed Universal UI components use class selectors on native.
-   The native tab bar is positioned within its containing block. */
+   The native tab bar is fixed to the root viewport. */
 @supports (-bake-native: true) {
   .bake-ui-host,
   .bake-ui-column { display: flex; flex-direction: column; }
@@ -53,10 +53,58 @@
     padding: 7px 10px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 8px;
   }
 
+  .bake-ui-header {
+    position: sticky; top: 0; left: 0; right: 0; z-index: 900;
+    display: flex; flex-direction: row; align-items: center; gap: 8px;
+    width: 100%; padding: 10px 16px; min-height: 44px; box-sizing: border-box;
+    background-color: rgba(249, 249, 249, 0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+    color: #1d1d1f;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  .bake-ui-header.bake-ui-header-transparent {
+    position: fixed;
+    background-color: transparent;
+    backdrop-filter: none;
+    border-bottom-width: 0;
+  }
+  .bake-ui-header.bake-ui-header-no-shadow {
+    border-bottom-width: 0;
+  }
+  .bake-ui-header-title-wrap {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+  }
+  .bake-ui-header-title {
+    font-size: 17px; font-weight: 600; text-align: center;
+  }
+  .bake-ui-header-title.bake-ui-header-title-large {
+    font-size: 28px; font-weight: 700; text-align: left;
+  }
+  .bake-ui-header-subtitle {
+    font-size: 12px; line-height: 15px; opacity: 0.7; text-align: center;
+  }
+  .bake-ui-header-item {
+    position: relative; display: flex; flex-direction: row; align-items: center;
+    justify-content: center; flex-shrink: 0;
+    min-width: 32px; height: 32px; padding: 0 4px; box-sizing: border-box;
+    border-width: 0; background-color: transparent; color: #007aff;
+    cursor: pointer;
+  }
+  .bake-ui-header-item.bake-ui-header-item-icon { padding: 0; }
+  .bake-ui-header-item.bake-ui-disabled { cursor: default; }
+  .bake-ui-header-item-icon-svg { width: 24px; height: 24px; }
+  .bake-ui-header-badge {
+    position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px;
+    padding: 0 4px; box-sizing: border-box; border-radius: 8px;
+    background-color: #ff3b30; color: #ffffff;
+    font-size: 11px; line-height: 16px; text-align: center;
+  }
+
   .bake-ui-tabbar-space { height: 57px; }
   .bake-ui-tabbar-space.bake-ui-unlabeled { height: 45px; }
   .bake-ui-tabbar {
-    position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: row;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; display: flex; flex-direction: row;
     box-sizing: border-box; height: 57px; padding: 6px 8px;
     border-top: 1px solid rgba(127, 127, 127, 0.25); background-color: #f9f9f9;
   }
@@ -76,6 +124,17 @@
     padding: 20px 20px calc(24px + env(safe-area-inset-bottom));
   }
   @media (prefers-color-scheme: dark) {
+    .bake-ui-header {
+      background-color: rgba(28, 28, 30, 0.85);
+      border-bottom-color: rgba(255, 255, 255, 0.14);
+      color: #f5f5f7;
+    }
+    .bake-ui-header.bake-ui-header-transparent {
+      background-color: transparent;
+    }
+    .bake-ui-header-item {
+      color: #0a84ff;
+    }
     .bake-ui-tabbar {
       background-color: #1c1c1e;
     }
@@ -86,8 +145,9 @@
   }
   .bake-ui-tab {
     position: relative; flex: 1 1 0; display: flex; flex-direction: column; align-items: center;
-    gap: 2px; padding: 2px 0; font-size: 11px; line-height: 14px;
+    gap: 2px; padding: 2px 0; font-size: 11px; line-height: 14px; cursor: pointer;
   }
+  .bake-ui-tab.bake-ui-disabled { cursor: default; }
   .bake-ui-tab-label { align-self: stretch; text-align: center; }
   .bake-ui-tab-icon { width: 24px; height: 24px; }
   .bake-ui-badge {
@@ -259,17 +319,114 @@
     border-radius: 8px;
   }
 
-  /* Web navigation header: adapts to dark mode at zero specificity so explicit props win. */
+  /* Navigation header: shared between web and desktop at zero specificity so explicit props win. */
   :where(.bake-ui-header) {
+    position: sticky;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 900;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 16px;
+    min-height: 44px;
+    box-sizing: border-box;
     background-color: rgba(249, 249, 249, 0.85);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
     border-bottom: 1px solid rgba(0, 0, 0, 0.12);
     color: #1d1d1f;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  :where(.bake-ui-header.bake-ui-header-transparent) {
+    position: fixed;
+    background-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom-width: 0;
+  }
+  :where(.bake-ui-header.bake-ui-header-no-shadow) {
+    border-bottom-width: 0;
+  }
+  :where(.bake-ui-header-title-wrap) {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  :where(.bake-ui-header-title) {
+    font-size: 17px;
+    font-weight: 600;
+    text-align: center;
+  }
+  :where(.bake-ui-header-title.bake-ui-header-title-large) {
+    font-size: 28px;
+    font-weight: 700;
+    text-align: left;
+  }
+  :where(.bake-ui-header-subtitle) {
+    font-size: 12px;
+    line-height: 15px;
+    opacity: 0.7;
+    text-align: center;
+  }
+  :where(.bake-ui-header-item) {
+    font: inherit;
+    border: 0;
+    background: none;
+    color: #007aff;
+    cursor: pointer;
+    position: relative;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 4px;
+    box-sizing: border-box;
+  }
+  :where(.bake-ui-header-item.bake-ui-header-item-icon) {
+    padding: 0;
+  }
+  :where(.bake-ui-header-item.bake-ui-disabled) {
+    cursor: default;
+  }
+  :where(.bake-ui-header-item-icon-svg) {
+    display: block;
+    width: 24px;
+    height: 24px;
+  }
+  :where(.bake-ui-header-badge) {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 8px;
+    background-color: #ff3b30;
+    color: #ffffff;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
   }
   @media (prefers-color-scheme: dark) {
     :where(.bake-ui-header) {
       background-color: rgba(28, 28, 30, 0.85);
       border-bottom-color: rgba(255, 255, 255, 0.14);
       color: #f5f5f7;
+    }
+    :where(.bake-ui-header.bake-ui-header-transparent) {
+      background-color: transparent;
+    }
+    :where(.bake-ui-header-item) {
+      color: #0a84ff;
     }
   }
 
@@ -285,6 +442,7 @@
     left: 0;
     right: 0;
     bottom: 0;
+    z-index: 900;
     display: flex;
     flex-direction: row;
     box-sizing: border-box;
@@ -330,6 +488,10 @@
     padding: 2px 0;
     font-size: 11px;
     line-height: 14px;
+    cursor: pointer;
+  }
+  :where(.bake-ui-tab.bake-ui-disabled) {
+    cursor: default;
   }
   :where(.bake-ui-tab-label) {
     align-self: stretch;

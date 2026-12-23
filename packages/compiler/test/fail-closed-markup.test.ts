@@ -24,8 +24,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
         assert.ok(markupIssues(parseAst(code), 'android', { renderer: 'react', code }).views.has('canvas'), code);
       }
     }
-    for (const code of ['jsx(CustomView, {customTypeId: 12})', 'jsx("div", {customTypeId: 6})',
-      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})']) {
+    for (const code of [
+      'jsx(CustomView, {customTypeId: 12})',
+      'jsx("div", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})',
+    ]) {
       assert.equal(markupIssues(parseAst(code), 'windows').views.has('canvas'), false, code);
     }
   });
@@ -46,7 +49,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       ]});
       use(p, []);`;
     const result = markupIssues(parseAst(code), 'windows', { postcss });
-    assert.deepEqual(result.issues.map((item) => item.id).sort(), ['css-inline-isolate', 'css-inline-percent-edge', 'svg-css']);
+    assert.deepEqual(result.issues.map((item) => item.id).sort(), [
+      'css-inline-isolate',
+      'css-inline-percent-edge',
+      'svg-css',
+    ]);
   });
 
   test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
@@ -62,12 +69,15 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', 'circle', {});
     `);
     const { issues, views } = markupIssues(program, 'ios');
-    assert.deepEqual(issues.map(i => [i.id, i.subject]), [
-      ['element-svg-context', 'circle'],
-      ['element-svg-context', 'path'],
-      ['element-div', 'div'],
-      ['element-canvas', 'canvas'],
-    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-svg-context', 'circle'],
+        ['element-svg-context', 'path'],
+        ['element-div', 'div'],
+        ['element-canvas', 'canvas'],
+      ],
+    );
     assert.deepEqual([...views], ['bake-view-video']);
   });
 
@@ -341,7 +351,10 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', Image, universalProps([['set', 'source', []]]));
       universalComponent('native', SafeAreaView, universalProps([['set', 'edges', ['bad']]]));
     `);
-    assert.deepEqual(markupIssues(program, 'ios').issues.map(i => i.id), ['image-prop-value', 'safe-area-edges']);
+    assert.deepEqual(
+      markupIssues(program, 'ios').issues.map((i) => i.id),
+      ['image-prop-value', 'safe-area-edges'],
+    );
   });
 
   test('validates Image source and SafeAreaView edges syntax', () => {
@@ -375,17 +388,18 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     assert.ok(ids.includes('list-variable-height'));
   });
 
-  test('checks Header SF Symbol icons on non-Apple targets', () => {
+  test('checks Header SF Symbol icons on non-iOS targets', () => {
     const validIcon = Object.keys(HEADER_ICONS)[0];
     const ast = parseAst(`
       const items = [{ systemImage: ${JSON.stringify(validIcon)} }, { systemImage: "nonexistent.symbol.xyz" }];
       const p = { rightItems: items };
     `);
     assert.deepEqual(headerIconIssues(ast, 'ios'), []);
-    assert.deepEqual(headerIconIssues(ast, 'mac'), []);
-    const androidIssues = headerIconIssues(ast, 'android');
-    assert.equal(androidIssues.length, 1);
-    assert.equal(androidIssues[0].id, 'header-icon');
-    assert.equal(androidIssues[0].subject, 'nonexistent.symbol.xyz');
+    for (const target of ['mac', 'android', 'windows'] as const) {
+      const issues = headerIconIssues(ast, target);
+      assert.equal(issues.length, 1);
+      assert.equal(issues[0].id, 'header-icon');
+      assert.equal(issues[0].subject, 'nonexistent.symbol.xyz');
+    }
   });
 });
