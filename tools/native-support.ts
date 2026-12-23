@@ -171,9 +171,9 @@ export function supportMarkdown(css) {
       ['SVG with text the web build does not report', 'Web', 'iOS, Android, macOS, Windows'],
       [
         [
-          'Inline SVG in an installed package (`node_modules`) that ships plain JavaScript',
+          'Inline SVG in an installed package (`node_modules`) that is not made for BakeNative',
           'The browser draws the text',
-          'The build stops with an error',
+          'The build stops, for example with `element-text` or, in an Octane app, `element-unknown`',
         ],
         ['Inline SVG in a `.web.*` file', 'The browser draws the text', 'The build does not use the file'],
         [
@@ -184,13 +184,22 @@ export function supportMarkdown(css) {
         [
           'Elements your code or a package creates at run time',
           'The browser draws the text',
-          'Development: an error. Release: a console error, and the text is missing',
+          'Development: an error. Release: the build stops if the element is on a first screen it renders. Later, a console error, and the text is missing',
         ],
       ],
     ),
     '',
-    'So an app whose chart library draws its axis labels as SVG text works on the web, but does not build for the other targets. ' +
-      'Packages that ship JSX or TSRX source for BakeNative are checked like your app code.',
+    'For an element on a first screen of a React app, the build names the file and the line:',
+    '',
+    '```text',
+    'src/App.tsx:7:53: error: <text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, … (element-text).',
+    '```',
+    '',
+    'Recharts, Victory, Nivo and visx build for the web only, even when their labels are turned off. ' +
+      'Their code also uses HTML elements or browser objects such as `window`. ' +
+      'The [guide](/docs/guides/styling-and-controls#element-apis) shows what to do instead.',
+    '',
+    'Packages that ship JSX or TSRX source for BakeNative are checked like your app code.',
     '',
     'In development, an `Image` with such an SVG gives one console warning per source. ' +
       'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
