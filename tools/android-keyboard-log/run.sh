@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # run.sh <adb serial> <old|new>   from the repository root, app installed, API 30+. In build/android-keyboard it writes <label>-modal.txt and <label>-sheet.txt (3 rounds each).
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; mkdir -p build/android-keyboard; cd build/android-keyboard
+need_normal_scales
 $A shell settings put secure show_ime_with_hard_keyboard 1
 tap() { # by text or content description
   local xy=''

@@ -4,7 +4,9 @@
 # BakeNative root, each from a stopped app. Prints where the button is over time and every frame in which the page's numbers changed.
 # Only the BakeNative page moves: our code. Both move: the system, or the example app's own space for its bars (its numbers change then).
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/cold-start; mkdir -p $O
+need_normal_scales
 trap '$A shell settings delete global bakenative_draw_log >/dev/null' EXIT
 $A shell settings put global bakenative_draw_log 1
 for page in bakenative plain; do

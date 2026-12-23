@@ -4,7 +4,9 @@
 # API 34 first: what it tells the page is the reference for API 28 and 29. About 60 s.
 # Writes build/host-dialog/<label>.log (everything), <label>-<step>.png, and prints one row per step.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/host-dialog; mkdir -p $O; : >"$O/$L-shown.txt"
+need_normal_scales
 trap '$A shell settings delete global bakenative_host_dialog >/dev/null' EXIT
 $A shell settings put secure show_ime_with_hard_keyboard 1
 $A shell settings put global bakenative_host_dialog 1

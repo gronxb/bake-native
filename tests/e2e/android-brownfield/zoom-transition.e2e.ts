@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import { expect } from 'e2e';
 import { PNG } from 'pngjs';
 import { test } from '../android/fixtures.ts';
+import { withAnimationScales } from '../support/animation-scale.ts';
+import { adbShell } from '../support/device-motion.ts';
 import { CATALOG, PKG, apk } from './host.ts';
 import { blank, record } from './screen-frames.ts';
 import { thumbnail, zoomCycle, zoomFrames } from './zoom-frames.ts';
@@ -30,7 +32,7 @@ const artifacts = join(here, '../.e2e/android-brownfield');
 const PHOTO = process.env.BROWNFIELD_ZOOM_PHOTO ?? 'Across the Water';
 const RUNS = Number(process.env.BROWNFIELD_ZOOM_RUNS ?? 2);
 const MAX_ERROR = Number(process.env.BROWNFIELD_ZOOM_MAX_ERROR ?? 22);
-const SLOWDOWN = process.env.BROWNFIELD_ZOOM_SLOWDOWN ?? '4';
+const SLOWDOWN = Number(process.env.BROWNFIELD_ZOOM_SLOWDOWN ?? 4);
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const opts = { platforms: ['android'], timeout: 900000, video: 'off' } as const;
 
@@ -61,10 +63,8 @@ test(
     const size = `${Math.round(screenW * scale)}x${Math.round(screenH * scale)}`;
     const toFrame = (r: Rect): Rect => r.map((v) => v * scale) as Rect;
     const results: any[] = [];
-    const scales = ['animator_duration_scale', 'transition_animation_scale'];
-    const saved = await Promise.all(scales.map((k) => sh(`settings get global ${k}`)));
-    const restore = (k: string, v: string) =>
-      sh(v.trim() === 'null' || !v.trim() ? `settings delete global ${k}` : `settings put global ${k} ${v.trim()}`);
+    const slow = { animator: SLOWDOWN, transition: SLOWDOWN };
+    const settings = adbShell(serial, process.env.E2E_ADB_SERVER_SOCKET || undefined);
     try {
       await sh('input keyevent KEYCODE_WAKEUP');
       for (let run = 0; run < RUNS; run++) {
@@ -83,23 +83,24 @@ test(
           cell,
           128,
         );
-        for (const k of scales) await sh(`settings put global ${k} ${SLOWDOWN}`);
         const evidence = join(evidenceDir, `run-${run + 1}`);
-        const rec = record(serial, { size, evidence });
-        let tapMs = 0;
-        let frames: any[];
-        try {
-          await rec.started;
-          await pause(400);
-          tapMs = performance.now();
-          await sh(`input tap ${cell[0] + (cell[2] >> 1)} ${cell[1] + (cell[3] >> 1)}`);
-          await pause(3000);
-          await sh('input keyevent KEYCODE_BACK');
-          await pause(3000);
-        } finally {
-          frames = await rec.stop();
-          for (const [i, k] of scales.entries()) await restore(k, saved[i]);
-        }
+        const { tapMs, frames } = await withAnimationScales(settings, slow, async () => {
+          const rec = record(serial, { size, evidence });
+          let tapMs = 0;
+          let frames: any[];
+          try {
+            await rec.started;
+            await pause(400);
+            tapMs = performance.now();
+            await sh(`input tap ${cell[0] + (cell[2] >> 1)} ${cell[1] + (cell[3] >> 1)}`);
+            await pause(3000);
+            await sh('input keyevent KEYCODE_BACK');
+            await pause(3000);
+          } finally {
+            frames = await rec.stop();
+          }
+          return { tapMs, frames };
+        });
         // The photo screen is edge to edge: the photo fills the display (100vh, object-fit: cover).
         const full: Rect = [0, 0, screenW, screenH];
         const from = toFrame(cell);
@@ -121,7 +122,6 @@ test(
         console.log(`  run ${run + 1}: back ${fmt(back)}`);
       }
     } finally {
-      for (const [i, k] of scales.entries()) await restore(k, saved[i]);
       const report = JSON.stringify(results, null, 2);
       writeFileSync(join(evidenceDir, 'report.json'), report);
       writeFileSync(join(artifacts, 'zoom-transition.json'), report);

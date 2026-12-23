@@ -4,7 +4,9 @@
 # smaller: focus Company, open the keyboard, scroll to the end of the form with the page's button End, type two letters.
 # The scroll comes from JavaScript, because a drag closes the keyboard and takes the focus away.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; P=com.bakenative.examples.brownfield
+need_normal_scales
 $A shell settings put secure show_ime_with_hard_keyboard 1
 dump() { $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true; }
 field() { dump; $A shell cat /sdcard/kb.xml | node tools/android-ime-probe/window.mjs bounds Company; }
