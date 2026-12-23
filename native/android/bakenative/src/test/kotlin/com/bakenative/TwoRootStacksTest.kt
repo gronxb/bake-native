@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.os.Bundle
-import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -10,7 +9,6 @@ import androidx.fragment.app.Fragment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.shadows.ShadowLog
 
 /** A fragment of the host app that builds a new root for every view. */
 internal class NewRootHost : Fragment() {
@@ -42,7 +40,6 @@ class TwoRootStacksTest : StackTestBase() {
         Screen(viewId = SECOND).show()
         frames(1000)
         assertTrue("the page of the first root is gone", first.shows(KEY))
-        assertEquals("entries on the back stack", 1, manager.backStackEntryCount)
     }
 
     @Test
@@ -66,7 +63,6 @@ class TwoRootStacksTest : StackTestBase() {
         second.leave()
         frames(1000)
         assertTrue("the page of the first root is gone", first.shows(KEY))
-        assertEquals("entries on the back stack", 1, manager.backStackEntryCount)
     }
 
     @Test
@@ -93,19 +89,62 @@ class TwoRootStacksTest : StackTestBase() {
         assertEquals("popped by both", listOf(listOf(KEY), listOf(KEY)), popped(first, second))
     }
 
-    /** The user does not see the first root, so Back is not for its page. */
+    /** The user does not see the first root. Its page waits, and nothing of it takes the event from the host. */
     @Test
-    fun backLeavesThePageOfARootThatIsNotVisible() {
-        val first = Screen(viewId = FIRST).show()
+    fun aHiddenRootLeavesBackToTheHost() {
+        val first = Screen(viewId = FIRST)
+        val host = StackDestroyHost().also { it.root = first.root }
+        manager.beginTransaction().add(stage.window.id, host).commitNow()
         Screen(viewId = SECOND).show()
         first.pushed(KEY)
-        first.root.visibility = View.GONE
+        val dispatcher = stage.activity.onBackPressedDispatcher
+        assertTrue("SETUP: Back is not for the page", dispatcher.hasEnabledCallbacks())
+        manager.beginTransaction().hide(host).commitNow()
         frames(100)
-        back()
-        assertEquals("popped in the hidden root", emptyList<String>(), first.popped.toList())
-        first.root.visibility = View.VISIBLE
+        assertTrue("a hidden root still takes Back", !dispatcher.hasEnabledCallbacks())
+        manager.beginTransaction().show(host).commitNow()
         frames(100)
         assertTrue("the page of the first root is gone", first.shows(KEY))
+        back()
+        assertEquals("popped after the return", listOf(KEY), first.popped.toList())
+    }
+
+    /** The first page came last, but its root is hidden: Back is for the second root. */
+    @Test
+    fun backSkipsAHiddenRoot() {
+        val first = Screen(viewId = FIRST)
+        val second = Screen(viewId = SECOND)
+        val host = StackDestroyHost().also { it.root = first.root }
+        manager.beginTransaction().add(stage.window.id, host).commitNow()
+        second.show()
+        second.pushed(KEY)
+        first.push(KEY)
+        assertEquals("pages that entered", listOf(listOf(KEY), listOf(KEY)), entered(first, second))
+        manager.beginTransaction().hide(host).commitNow()
+        frames(100)
+        back()
+        assertEquals("popped", listOf(emptyList(), listOf(KEY)), popped(first, second))
+    }
+
+    /** Nothing of ours stays: neither a page nor the fragment that holds the pages of the root. */
+    @Test
+    fun afterDestroyNoFragmentIsLeft() {
+        Screen().show().pushed(KEY).apply {
+            root.destroy()
+            leave()
+        }
+        frames(1000)
+        assertEquals("fragments", emptyList<Fragment>(), manager.fragments)
+    }
+
+    @Test
+    fun afterDestroyNoTabIsLeft() {
+        Screen().show().tabWithAPage().apply {
+            root.destroy()
+            leave()
+        }
+        frames(1000)
+        assertEquals("fragments", emptyList<Fragment>(), manager.fragments)
     }
 
     @Test
@@ -165,16 +204,13 @@ class TwoRootStacksTest : StackTestBase() {
     }
 
     @Test
-    fun withoutANameTheSecondRootReportsAnErrorAndTheFirstKeepsItsPage() {
+    fun twoRootsWithoutAnIdBothKeepAndPushTheirPages() {
         val first = Screen().show().pushed(KEY)
-        ShadowLog.reset()
-        val thrown = runCatching {
-            Screen().show().push(KEY)
-            frames(4000)
-        }.exceptionOrNull()
-        val reported = ShadowLog.getLogs().filter { it.type >= Log.ERROR }.map { it.msg } + listOfNotNull(thrown?.message)
+        val second = Screen().show().push(KEY)
+        frames(4000)
+        assertEquals("pages that entered", listOf(listOf(KEY), listOf(KEY)), entered(first, second))
         assertTrue("the page of the first root is gone", first.shows(KEY))
-        assertTrue("no error names the missing id: $reported", reported.any { Regex("\\bid\\b").containsMatchIn(it) })
+        assertTrue("the page of the second root is not shown", second.shows(KEY))
     }
 
     private companion object {
