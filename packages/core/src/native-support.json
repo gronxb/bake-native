@@ -372,7 +372,7 @@
     }
   },
   "globals": {
-    "$comment": "Free identifiers a native bundle may read. `hermes`: what Hermes itself defines (checked against the real VM by tests/fail-closed/hermes-globals). `runtime`: what BakeNative installs (host-runtime.js, the native bridge). `crypto`: the members of `crypto` (web-crypto.js); any other is an error (`crypto.subtle`: global-crypto-subtle). `alert`, `confirm` and `prompt` (dialogs.js) return a Promise: a confirm() or prompt() result must be awaited or returned (global-confirm-sync), and .then on any of them throws on the web (global-dialog-then). `typeof X` reads and `globalThis.X` feature tests are always allowed.",
+    "$comment": "Free identifiers a native bundle may read. `hermes`: what Hermes itself defines (checked against the real VM by tests/fail-closed/hermes-globals). `regexpFlags`: the regular expression flags Hermes has (it has every pattern syntax the build accepts without the `v` flag). `runtime`: what BakeNative installs (host-runtime.js, the native bridge). `crypto`: the members of `crypto` (web-crypto.js); any other is an error (`crypto.subtle`: global-crypto-subtle). `alert`, `confirm` and `prompt` (dialogs.js) return a Promise: a confirm() or prompt() result must be awaited or returned (global-confirm-sync), and .then on any of them throws on the web (global-dialog-then). `typeof X` reads and `globalThis.X` feature tests are always allowed.",
     "hermes": ["NaN", "Infinity", "undefined", "parseInt", "parseFloat", "Object", "Error", "AggregateError", "EvalError", "RangeError",
                "ReferenceError", "SyntaxError", "TypeError", "URIError", "String", "BigInt", "Function", "Number", "Boolean", "Date", "RegExp", "Array",
                "ArrayBuffer", "DataView", "Uint8Array", "Int8Array", "Uint8ClampedArray", "Uint16Array", "Int16Array", "Uint32Array", "Int32Array",
@@ -389,6 +389,7 @@
       "webCrypto": ["crypto"],
       "dialogs": ["alert", "confirm", "prompt"]
     },
+    "regexpFlags": ["d", "g", "i", "m", "s", "u", "y"],
     "crypto": ["getRandomValues", "randomUUID"],
     "members": {
       "console": ["log", "debug", "info", "warn", "error", "assert", "count", "countReset", "group", "groupCollapsed", "groupEnd", "table", "time", "timeEnd", "timeLog", "trace", "dir", "clear"],
