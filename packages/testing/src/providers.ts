@@ -422,6 +422,8 @@ export function buildCliArgs(
  * en_US language and region, which also sets the default keyboard. Apps opened afterwards read it.
  */
 export function sessionSetupCommands(platform: string, sessionName: string): string[][] {
+  // The three animation scales at 1: an earlier lease may have left another one in use.
+  if (platform === 'android') return [['settings', 'animations', 'on', '--session', sessionName, '--json']];
   if (platform !== 'ios') return [];
   return [['settings', 'locale', 'en_US', '--session', sessionName, '--json']];
 }
