@@ -50,7 +50,7 @@ export function App() { return <bake-container className="card"><bake-text>Ready
     assert.ok(error, JSON.stringify(report));
     assert.deepEqual([error.file.replaceAll('\\', '/'), error.line], ['src/index.css', 4]);
     assert.match(error.message, /clip-path/);
-    assert.match(error.message, /Instead: use overflow: hidden with border-radius/);
+    assert.match(error.message, /Instead: overflow: hidden with border-radius, or clip-path: inset\(50%\)/);
   }
   // css.webOnly: the app names what a native target leaves out, and the build reports it.
   config({ webOnly: ['clip-path'] });
@@ -85,13 +85,13 @@ test('a web-only pseudo-class inside :is(), :where() or :not() leaves its select
       join(root, 'bake.config.ts'),
       `export default ${JSON.stringify({ targets: ['ios', 'android'], css })};`,
     );
-  // What Tailwind writes for `group-has-[>svg]/alert:col-start-2` and
+  // What Tailwind writes for `group-has-[>.icon]/alert:col-start-2` and
   // `[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-lg`.
   writeFileSync(
     join(root, 'src/index.css'),
     `@layer utilities {
   .title { padding: 4px; }
-  .title:is(:where(.group\\/alert):has(> svg) *) { padding: 8px; }
+  .title:is(:where(.group\\/alert):has(> .icon) *) { padding: 8px; }
   .group > [data-slot]:not(:has(~ [data-slot])) { border-radius: 6px; }
   .other:is(.a, .b:has(> p)) { margin: 2px; }
   .\\[\\&\\>\\[data-slot\\]\\:not\\(\\:has\\(\\~\\[data-slot\\]\\)\\)\\]\\:rounded-r-lg\\! > [data-slot]:not(:has( ~ [data-slot])) { border-top-right-radius: 4px !important; }
@@ -117,7 +117,7 @@ export function App() { return <bake-container className="title"><bake-text>Read
     Array(4).fill('css-selector'),
   );
 
-  const selectors = ['.title:is(:has(> svg))', '.group > .slot:not(:has(~ .slot))', '.other:where(:has(> bake-text))'];
+  const selectors = ['.title:is(:has(> .icon))', '.group > .slot:not(:has(~ .slot))', '.other:where(:has(> .label))'];
   writeFileSync(
     join(root, 'src/index.css'),
     ['@layer utilities {', '.title { padding: 4px; }', ...selectors.map((s) => s + ' { padding: 8px; }'), '}'].join(

@@ -1,5 +1,6 @@
 // expect: css-border-style
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container style={{ borderStyle: 'inset' }} />
+  <View style={{ borderStyle: 'inset' }} />
 }

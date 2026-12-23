@@ -31,7 +31,7 @@ test('both adapters report invalid SafeAreaView edges where the array is written
 });
 
 for (const [renderer, file, component] of [
-  ['octane', 'App.tsrx', 'export function App() @{ <bake-text>{dir()}</bake-text> }'],
+  ['octane', 'App.tsrx', 'export function App() @{ <text>{dir()}</text> }'],
   ['react', 'App.tsx', 'export function App() { return <bake-text>{dir()}</bake-text>; }'],
 ]) {
   test(`importing a locale helper from the package root adds no unused ${renderer} code`, (t) => {
@@ -60,7 +60,7 @@ test('a mobile-only module fails at live required calls and permits a guarded de
     cpSync(join(repo, 'registry/modules/share', file), join(dest, file));
   const app = (body) =>
     source(`import { NativeModuleRegistry as registry } from '@bake-native/octane';
-export function App() @{ const go = () => { ${body} }; <bake-container onClick={go}>Share</bake-container> }`);
+export function App() @{ const go = () => { ${body} }; <view onClick={go}>Share</view> }`);
   const call = "registry.getEnforcing('Share').share({ title: 'Hi' });";
   app(call);
   const required = run('check', 'ios,android,mac,windows,web');
@@ -78,12 +78,12 @@ export function App() @{ const go = () => { ${body} }; <bake-container onClick={
 import { useState } from 'octane';
 export function App() @{
   const [picked, setPicked] = useState('first');
-  <bake-container>@for (const item of ['first', 'second']; key item) {
-    <bake-container aria-pressed={item === picked} onClick={() => {
+  <view>@for (const item of ['first', 'second']; key item) {
+    <view aria-pressed={item === picked} onClick={() => {
       setPicked(item);
       NativeModuleRegistry.get('Share')?.share({ title: item });
-    }}>{item}</bake-container>
-  }</bake-container>
+    }}>{item}</view>
+  }</view>
 }`);
   const rows = run('build', 'mac');
   assert.ok(rows.ok, JSON.stringify(rows.targets));
@@ -115,7 +115,7 @@ test('an iOS package omits signatures for its guarded Android-only module', (t) 
   writeFileSync(join(dir, 'Scanner.kt'), 'class Scanner : ScannerSpec() { override fun scan() {} }');
   writeFileSync(join(root, 'package.json'), '{"name":"scan","bakenative":{"package":{"name":"Scan"}}}');
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-container onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</bake-container> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <view onClick={() => { NativeModuleRegistry.get('Scanner')?.scan(); }}>Scan</view> }",
   );
   const build = run('build', 'ios');
   assert.ok(build.ok, JSON.stringify(build.targets));
@@ -168,11 +168,11 @@ export function hasNative(name) { return name === 'Preview'; }`,
   );
   source(`import { gallery, scan } from 'gallery-feature';
 import { NativeModuleRegistry } from './native.js';
-export function App() @{ <bake-container onClick={() => {
+export function App() @{ <view onClick={() => {
   gallery();
   console.log(NativeModuleRegistry.get('Preview')?.route);
   if (import.meta.env.BAKE_TARGET === 'android') scan();
-}}>Gallery</bake-container> }`);
+}}>Gallery</view> }`);
   const ios = run('build', 'ios');
   assert.ok(ios.ok, JSON.stringify(ios.targets));
   assert.deepEqual(ios.targets.ios.requires.optionalNativeModules, ['GalleryScreen']);
@@ -180,7 +180,7 @@ export function App() @{ <bake-container onClick={() => {
   assert.deepEqual(ios.targets.ios.registration.appModules, ['GalleryScreen']);
 
   source(`import { scan } from 'gallery-feature';
-export function App() @{ <bake-container onClick={scan}>Scan</bake-container> }`);
+export function App() @{ <view onClick={scan}>Scan</view> }`);
   const unsupported = run('check', 'ios,web');
   for (const target of ['ios', 'web']) assert.equal(unsupported.targets[target].errors[0]?.id, 'module-scanner');
   const runtime = readFileSync(nativeFile, 'utf8');

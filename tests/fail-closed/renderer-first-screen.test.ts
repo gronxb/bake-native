@@ -136,7 +136,7 @@ export function App() {
 }`;
   source(screen('null'));
   const empty = build('ios');
-  assert.equal(empty.ok, false);
+  assert.equal(empty.ok, false, 'an empty Suspense fallback builds without first-screen-empty');
   assert.match(empty.diagnostics.join('\n'), /src\/App\.tsx.*no visible first frame.*Suspense fallback/);
   assert.ok(
     empty.errors.some((error) => error.id === 'first-screen-empty' && error.file === 'src/App.tsx' && error.line === 4),
@@ -241,7 +241,7 @@ bake-image { width: 24px; height: 24px; }`,
           e.message.includes('visible text') &&
           e.message.includes('images decode asynchronously'),
       ),
-      JSON.stringify(blank.diagnostics),
+      `no first-screen-empty for ${content}: ${JSON.stringify(blank.diagnostics)}`,
     );
   }
   screen('<><bake-image src="./ink.png"/><bake-text>Loading profile</bake-text></>');
@@ -261,13 +261,13 @@ bake-image { width: 24px; height: 24px; }`,
 test('React requires visible first-frame ink alongside device-shaped SVG text', (t) => {
   const { root, build, source } = app(t, 'react');
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: white; }');
-  const label = '<text x="2" y="18">Hi</text>';
+  const label = '<svg-text x="2" y="18">Hi</svg-text>';
   const svg = (children) => `<svg width="32" height="24">${children}</svg>`;
   const screen = (body) => source(`export function App() { return ${body}; }`);
   for (const children of [
     `<g visibility="hidden">${label}</g>`,
-    '<text y="18" fill="none">Hi</text>',
-    '<text x="1000" y="18">Hi</text>',
+    '<svg-text y="18" fill="none">Hi</svg-text>',
+    '<svg-text x="1000" y="18">Hi</svg-text>',
     `<defs>${label}</defs>`,
     `${label}<rect width="32" height="24" fill="white"/>`,
     label,
@@ -282,7 +282,7 @@ test('React requires visible first-frame ink alongside device-shaped SVG text', 
           e.message.includes('visible text outside SVG') &&
           e.message.includes('filled or stroked SVG shape'),
       ),
-      JSON.stringify({ children, diagnostics: result.diagnostics }),
+      `no first-screen-empty for ${children}: ${JSON.stringify(result.diagnostics)}`,
     );
   }
   screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>${label}`));
@@ -306,7 +306,10 @@ export default function App() {
   assert.ok(firstFrame(result).bytes.includes(Buffer.from('Measuring row')));
   assert.ok(result.requires.events.includes('parentlayout'));
   source(screen('{width ? <Text>Measured</Text> : null}'));
-  assert.ok(build('ios').errors.some((e) => e.id === 'first-screen-empty'));
+  assert.ok(
+    build('ios').errors?.some((e) => e.id === 'first-screen-empty'),
+    'a screen that shows text only after it is measured builds without first-screen-empty',
+  );
   source(screen('<Text onLayout={() => {}}>Measure label</Text>'));
   const error = build('ios').errors.find((e) => e.id === 'react-prop');
   assert.equal(error.file, 'src/App.tsx');

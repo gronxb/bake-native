@@ -17,7 +17,7 @@ for (const renderer of ['octane', 'react']) {
       inspect +
         (renderer === 'react'
           ? '\nexport function App() { return <bake-container onClick={inspect}>Inspect</bake-container>; }'
-          : '\nexport function App() @{ <bake-container onClick={inspect}>Inspect</bake-container> }'),
+          : '\nexport function App() @{ <view onClick={inspect}>Inspect</view> }'),
     );
     const result = build('ios');
     const file = renderer === 'react' ? 'src/App.tsx' : 'src/App.tsrx';
@@ -54,7 +54,7 @@ export default function App() {
 import { Button } from '@bake-native/octane/ui';
 import { Share } from '../native/share/Share.native';
 export function App() @{
-  <bake-container><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></bake-container>
+  <view><Button label={locale() === 'fr' ? 'Partager' : 'Share itinerary'} onPress={() => Share.share({ text: 'Route' })} /></view>
 }`,
     );
     const result = build('ios');
@@ -325,7 +325,8 @@ export function App() { return ${use}; }`);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      assert.deepEqual([error.file, error.line, error.column], ['src/App.tsx', 1, 71]);
+      const place = [error.file, error.line, error.column];
+      assert.deepEqual(place, ['src/App.tsx', 1, 71], `the error for a spread prop points to ${place.join(':')}`);
       assert.match(error.message, alternative);
     }
   }
@@ -357,7 +358,8 @@ export function App() { return ${use}; }`);
     assert.equal(report.ok, false, use);
     const error = report.errors?.find((e) => e.id === rule);
     assert.ok(error, JSON.stringify(report));
-    assert.deepEqual([error.file, error.line], ['src/App.tsx', line]);
+    const place = [error.file, error.line];
+    assert.deepEqual(place, ['src/App.tsx', line], `the error for ${use} points to ${place.join(':')}`);
     assert.match(error.message, alternative);
   }
   // JSX has no site to check when its tag is a value the build cannot read: still a build error.

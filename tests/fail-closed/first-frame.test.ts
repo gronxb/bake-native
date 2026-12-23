@@ -27,7 +27,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     config,
     "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['en', 'ko'] };",
   );
-  source("export function App({ name = 'Guest' }) @{ <bake-text>{name + new Date(0).getUTCHours()}</bake-text> }");
+  source("export function App({ name = 'Guest' }) @{ <text>{name + new Date(0).getUTCHours()}</text> }");
   const built = run('build', 'mac,ios');
   assert.ok(built.ok, JSON.stringify(built.targets));
   const files = ['mac', 'ios'].flatMap((target) =>
@@ -45,7 +45,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     assert.deepEqual(readFileSync(join(resources, name)), readFileSync(join(root, 'dist/ios', name)));
   }
   source(
-    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <bake-text>Updated</bake-text> }",
+    "import { locale } from '@bake-native/octane'; export function App() @{ if (import.meta.env.BAKE_TARGET === 'ios' && locale() === 'ko') throw new Error('no Korean screen'); <text>Updated</text> }",
   );
   writeFileSync(
     config,
@@ -62,13 +62,13 @@ test('Strong publishes only native frames that the device VM adopts, across targ
     ['Date.now()', 'Date.now()'],
     ['new Date(0).getHours()', 'getHours()'],
   ]) {
-    source(`const first = ${expression}; export function App() @{ <bake-text>{first}</bake-text> }`);
+    source(`const first = ${expression}; export function App() @{ <text>{first}</text> }`);
     const report = run('build', 'mac');
     assert.equal(report.ok, false);
     assert.ok(report.targets.mac.errors.some((e) => e.file === 'src/App.tsrx' && e.message.includes(reason)));
   }
   source(
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <bake-text>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</bake-text> }",
+    "import { NativeModuleRegistry } from '@bake-native/octane'; export function App() @{ <text>{NativeModuleRegistry.get('AppInfo') ? 'yes' : 'no'}</text> }",
   );
   const registryRead = run('build', 'mac');
   assert.ok(
@@ -79,7 +79,7 @@ test('Strong publishes only native frames that the device VM adopts, across targ
   // Both the preview and device expose a frame clock. Verify adoption on Hermes, then
   // substitute the previous release's snapshot to exercise both mismatch checks.
   source(
-    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <bake-text>{raf ? 'frame clock' : 'no frame clock'}</bake-text> }",
+    "const raf = typeof requestAnimationFrame === 'function'; export function App() @{ <text>{raf ? 'frame clock' : 'no frame clock'}</text> }",
   );
   const clock = run('build', 'mac').targets.mac;
   assert.ok(clock.ok, JSON.stringify(clock));
@@ -179,7 +179,7 @@ test('a failed locale bake leaves no shippable native bundle', (t) => {
       import { locale } from '@bake-native/octane';
       export function App() @{
         const text = locale() === 'ko' ? ${value} : 'Hello';
-        <bake-text>{text}</bake-text>
+        <text>{text}</text>
       }
     `,
     );
@@ -215,7 +215,7 @@ test('a requested bake records the render without running effects', (t) => {
       useInsertionEffect(() => { throw new Error('runtime insertion effect'); });
       useLayoutEffect(() => { throw new Error('runtime layout effect'); });
       useEffect(() => { throw new Error('runtime passive effect'); });
-      <bake-text>Baked content</bake-text>
+      <text>Baked content</text>
     }
   `,
   );
