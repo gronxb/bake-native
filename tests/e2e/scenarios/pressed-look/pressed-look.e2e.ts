@@ -33,10 +33,14 @@ for (const id of ['pressed-look', 'pressed-look-react'] as const) {
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
       const under = screen.getByTestId('under');
-      // The left end of "Under" is free, its lower right corner is covered by "Over".
-      await under.tap({ position: { x: 40, y: 10 } });
+      // The left end of "Under" is free, its lower right corner is covered by "Over". From the measured
+      // boxes, because Android counts a position in device pixels.
+      const box = await under.boundingBox();
+      const over = await screen.getByTestId('over').boundingBox();
+      const covered = { x: (over.x - box.x + box.width) / 2, y: (over.y - box.y + box.height) / 2 };
+      await under.tap({ position: { x: (over.x - box.x) / 3, y: box.height / 4 } });
       await expect(screen.getByText(/^under: in 0 press 1 out 0$/)).toBeVisible();
-      await under.tap({ position: { x: 160, y: 34 } });
+      await under.tap({ position: covered });
       await expect(screen.getByText(/^over: in 0 press 1 out 0$/)).toBeVisible();
     },
   );

@@ -3,9 +3,9 @@ import { useState } from 'octane';
 import './styles.css';
 
 // Buttons whose look changes the paint order while the finger is down (tests/e2e/scenarios/pressed-look,
-// every platform). The first line counts the events of the button used last. The line about the field's box is up
-// there too, because a software keyboard covers the lower half of the page. The list has every button that
-// was used, with its press-in, press and press-out: a tap is one of each. The same page in React is ../../react.
+// every platform). The first line counts the events of the button used last. The field and the line about its
+// box are up there too, because a software keyboard covers the lower half of the page. The list has every button
+// that was used, with its press-in, press and press-out: a tap is one of each. The same page in React is ../../react.
 const none = { in: 0, press: 0, out: 0 };
 
 function Styled({ name, note, look }) @{
@@ -91,6 +91,17 @@ export function App() @{
     <Text class="list" testID="list">
       {list.join(', ')}
     </Text>
+    <ScrollView class="field-scroll">
+      <View style={faded ? { opacity: 0.9 } : null}>
+        <TextInput
+          class="field"
+          testID="field"
+          accessibilityLabel="Field"
+          onFocus={() => setTimeout(() => setFaded(true), 300)}
+          onBlur={() => setBlurs((n) => n + 1)}
+        />
+      </View>
+    </ScrollView>
     <View class="group">
       <Buttons where="page" note={note} />
     </View>
@@ -108,16 +119,5 @@ export function App() @{
       />
       <Pressable class="over" testID="over" accessibilityLabel="Over" onPress={() => note('over', 'press')} />
     </View>
-    <ScrollView class="field-scroll">
-      <View style={faded ? { opacity: 0.9 } : null}>
-        <TextInput
-          class="field"
-          testID="field"
-          accessibilityLabel="Field"
-          onFocus={() => setTimeout(() => setFaded(true), 300)}
-          onBlur={() => setBlurs((n) => n + 1)}
-        />
-      </View>
-    </ScrollView>
   </View>
 }
