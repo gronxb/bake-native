@@ -140,7 +140,7 @@ function elf({ soname, needed = [], exports = [], ndk = null }) {
 }
 
 const MANIFEST = (body = '', attrs = '') =>
-  `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" package="com.bakenative.example.norrow"${attrs}>\n  <uses-sdk android:minSdkVersion="29" />\n${body}\n</manifest>\n`;
+  `<?xml version="1.0" encoding="utf-8"?>\n<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" package="com.bakenative.example.norrow"${attrs}>\n  <uses-sdk android:minSdkVersion="28" />\n${body}\n</manifest>\n`;
 
 function aar(extra = {}, { classes = ['com/bakenative/example/norrow/Norrow.class'], jarFiles = {} } = {}) {
   const jar = zip(
