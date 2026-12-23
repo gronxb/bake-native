@@ -9,13 +9,16 @@ import XCTest
 /// whether a screen of an app meets it. Each test in a process of its own. The numbers are fixed before the run.
 @MainActor
 final class RootFontsLetGoTests: XCTestCase {
-  private enum Kept { case nothing, bytes, descriptor, font }
+  private enum Kept { case nothing, bytes, descriptor, font, untilNextPicture }
 
   // Without BakeNative. The picture and its renderer are gone, then the font goes 0 to 3 ms later.
   func testPlainFontLetGoNothingKept() throws { try plain(.nothing) }
   func testPlainFontLetGoBytesKept() throws { try plain(.bytes) }
   func testPlainFontLetGoDescriptorKept() throws { try plain(.descriptor) }
   func testPlainFontLetGoFontKept() throws { try plain(.font) }
+
+  /// The font goes once a later picture is finished. If the system draws pictures one after another, the first is done too.
+  func testPlainFontLetGoAfterTheNextPicture() throws { try plain(.untilNextPicture) }
 
   private func plain(_ kept: Kept) throws {
     let file = try FontFileFixtures.core("Geist-Variable")
@@ -32,13 +35,20 @@ final class RootFontsLetGoTests: XCTestCase {
         case .bytes: held.append(bytes)
         case .descriptor: held.append(base)
         case .font: held.append(font)
+        case .untilNextPicture: break
         }
         try autoreleasepool {
           let renderer = ImageRenderer(content: Text("WiWiWi").font(Font(font)).fixedSize())
           renderer.scale = 2
           XCTAssertGreaterThan(try XCTUnwrap(renderer.uiImage).size.height, 0)
         }
-        wait(microseconds: round % 60 * 50)
+        if kept == .untilNextPicture {
+          let next = ImageRenderer(content: Color.black.frame(width: 1, height: 1))
+          XCTAssertNotNil(next.cgImage?.dataProvider?.data, "SETUP: the next picture has no pixels")
+          withExtendedLifetime(font) {}
+        } else {
+          wait(microseconds: round % 60 * 50)
+        }
       }
       if round % 500 == 499 { print("LETGO \(kept) round \(round + 1)") }
     }
