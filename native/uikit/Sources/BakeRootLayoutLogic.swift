@@ -301,6 +301,8 @@ struct BakeKeyboardEventSpec: Equatable, Sendable {
   var targetHeight: CGFloat
   var progress: Double
   var durationMs: Double
+  var visible: Bool = false
+  var frameInWindow: CGRect = .zero
 }
 
 /// Transition plan produced when a keyboard frame change arrives.
@@ -308,6 +310,8 @@ struct BakeKeyboardTransitionPlan: Equatable, Sendable {
   var showing: Bool
   var startHeight: CGFloat
   var targetHeight: CGFloat
+  var startFrame: CGRect
+  var targetFrame: CGRect
   var durationMs: Double
   var interruptingEndEvent: BakeKeyboardEventSpec?
   var willEvent: BakeKeyboardEventSpec?
@@ -319,6 +323,7 @@ struct BakeKeyboardAnimationStep: Equatable, Sendable {
   var done: Bool
   var fraction: Double
   var renderedHeight: CGFloat
+  var renderedFrame: CGRect
   var event: BakeKeyboardEventSpec
 }
 
@@ -329,22 +334,108 @@ enum BakeKeyboardAvoidanceLogic {
     max(0, referenceMaxY - keyboardMinYInView)
   }
 
+  /// Computes keyboard overlap against `surfaceFrameInWindow` in OS window coordinates.
+  /// Returns 0 when the keyboard does not overlap the surface (including an embedded card
+  /// positioned above the keyboard or beside a floating iPad keyboard).
+  static func computeSurfaceOverlap(
+    surfaceFrameInWindow: CGRect,
+    keyboardFrameInWindow: CGRect
+  ) -> CGFloat {
+    guard surfaceFrameInWindow.height > 0, keyboardFrameInWindow.height > 0 else { return 0 }
+    if surfaceFrameInWindow.width > 0 && keyboardFrameInWindow.width > 0 {
+      if surfaceFrameInWindow.maxX <= keyboardFrameInWindow.minX
+        || keyboardFrameInWindow.maxX <= surfaceFrameInWindow.minX
+      {
+        return 0
+      }
+    }
+    if keyboardFrameInWindow.maxY <= surfaceFrameInWindow.minY {
+      return 0
+    }
+    let raw = surfaceFrameInWindow.maxY - keyboardFrameInWindow.minY
+    return min(surfaceFrameInWindow.height, max(0, raw))
+  }
+
+  /// Decides OS keyboard visibility from the screen-space keyboard frame and screen/window bounds
+  /// rather than from overlap with an embedded card (matching nitro-ui's `HybridKeyboard.swift`).
+  static func isKeyboardVisibleOnScreen(
+    keyboardScreenRect: CGRect,
+    referenceBounds: CGRect
+  ) -> Bool {
+    guard keyboardScreenRect.width > 0.5, keyboardScreenRect.height > 0.5 else { return false }
+    guard referenceBounds.width > 0.5, referenceBounds.height > 0.5 else {
+      return keyboardScreenRect.height > 0.5
+    }
+    let intersection = referenceBounds.intersection(keyboardScreenRect)
+    return !intersection.isNull && intersection.height > 0.5 && intersection.width > 0.5
+  }
+
+  /// Converts a screen-space rectangle (`UIResponder.keyboardFrameEndUserInfoKey`) into a
+  /// window's local coordinates when the window is offset on screen (iPad Stage Manager / Slide Over).
+  static func convertScreenRectToWindow(
+    screenRect: CGRect,
+    windowFrameInScreen: CGRect
+  ) -> CGRect {
+    CGRect(
+      x: screenRect.origin.x - windowFrameInScreen.origin.x,
+      y: screenRect.origin.y - windowFrameInScreen.origin.y,
+      width: screenRect.size.width,
+      height: screenRect.size.height
+    )
+  }
+
+  static func framesNearlyEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = 0.5) -> Bool {
+    abs(a.origin.x - b.origin.x) < tolerance
+      && abs(a.origin.y - b.origin.y) < tolerance
+      && abs(a.size.width - b.size.width) < tolerance
+      && abs(a.size.height - b.size.height) < tolerance
+  }
+
+  static func interpolateFrame(from start: CGRect, to target: CGRect, fraction: CGFloat) -> CGRect {
+    CGRect(
+      x: start.origin.x + (target.origin.x - start.origin.x) * fraction,
+      y: start.origin.y + (target.origin.y - start.origin.y) * fraction,
+      width: start.size.width + (target.size.width - start.size.width) * fraction,
+      height: start.size.height + (target.size.height - start.size.height) * fraction
+    )
+  }
+
   /// Plans the keyboard transition phase sequence (`willShow`/`didShow`/`willHide`/`didHide`)
-  /// ensuring paired start/end events across duplicate notifications and mid-flight reversals.
+  /// ensuring paired start/end events across duplicate notifications, zero-overlap embedded cards,
+  /// and mid-flight reversals.
   static func planTransition(
     inFlight: Bool,
     currentRenderedH: CGFloat,
     animTargetH: CGFloat,
     targetH: CGFloat,
-    duration: Double
+    duration: Double,
+    currentVisible: Bool? = nil,
+    animTargetVisible: Bool? = nil,
+    targetVisible: Bool? = nil,
+    currentFrame: CGRect = .zero,
+    animTargetFrame: CGRect = .zero,
+    targetFrame: CGRect = .zero
   ) -> BakeKeyboardTransitionPlan? {
-    if abs(targetH - (inFlight ? animTargetH : currentRenderedH)) < 0.5 {
+    let resolvedCurrentVisible = currentVisible ?? (currentRenderedH > 0.5)
+    let resolvedAnimTargetVisible = animTargetVisible ?? (animTargetH > 0.5)
+    let resolvedTargetVisible = targetVisible ?? (targetH > 0.5)
+    let refH = inFlight ? animTargetH : currentRenderedH
+    let refVisible = inFlight ? resolvedAnimTargetVisible : resolvedCurrentVisible
+    let refFrame = inFlight ? animTargetFrame : currentFrame
+    let heightChanged = abs(targetH - refH) >= 0.5
+    let visibleChanged = resolvedTargetVisible != refVisible
+    let frameChanged = resolvedTargetVisible && !framesNearlyEqual(targetFrame, refFrame)
+    if !heightChanged && !visibleChanged && !frameChanged {
       return nil
     }
-    let showing = targetH > 0.5
-    let wasShowing = animTargetH > 0.5
+    let showing = resolvedTargetVisible
+    let wasShowing = resolvedAnimTargetVisible
     let startH = currentRenderedH
+    let startFrame = currentFrame
     let durMs = max(0.0, duration) * 1000.0
+    let reportedFrame = showing
+      ? targetFrame
+      : CGRect(x: targetFrame.minX, y: targetFrame.minY, width: targetFrame.width, height: 0)
 
     var interruptingEnd: BakeKeyboardEventSpec?
     if inFlight && showing != wasShowing {
@@ -353,18 +444,25 @@ enum BakeKeyboardAvoidanceLogic {
         height: startH,
         targetHeight: startH,
         progress: wasShowing ? 1.0 : 0.0,
-        durationMs: 0.0
+        durationMs: 0.0,
+        visible: wasShowing,
+        frameInWindow: startFrame
       )
     }
 
     var willEvent: BakeKeyboardEventSpec?
     if !inFlight || showing != wasShowing {
+      // Keep `visible: true` when an animated hide starts from a non-zero overlap so
+      // KeyboardAwareScrollView can interpolate its restoration instead of snapping.
+      let willVisible = showing || (duration > 0.01 && startH > 0.5)
       willEvent = BakeKeyboardEventSpec(
         state: showing ? "willShow" : "willHide",
         height: duration > 0.01 ? startH : targetH,
         targetHeight: targetH,
         progress: duration > 0.01 ? (showing ? 0.0 : 1.0) : (showing ? 1.0 : 0.0),
-        durationMs: durMs
+        durationMs: durMs,
+        visible: willVisible,
+        frameInWindow: reportedFrame
       )
     }
 
@@ -375,7 +473,9 @@ enum BakeKeyboardAvoidanceLogic {
         height: targetH,
         targetHeight: targetH,
         progress: showing ? 1.0 : 0.0,
-        durationMs: 0.0
+        durationMs: 0.0,
+        visible: showing,
+        frameInWindow: reportedFrame
       )
     }
 
@@ -383,6 +483,8 @@ enum BakeKeyboardAvoidanceLogic {
       showing: showing,
       startHeight: startH,
       targetHeight: targetH,
+      startFrame: startFrame,
+      targetFrame: reportedFrame,
       durationMs: durMs,
       interruptingEndEvent: interruptingEnd,
       willEvent: willEvent,
@@ -399,7 +501,9 @@ enum BakeKeyboardAvoidanceLogic {
     elapsed: Double,
     duration: Double,
     presentationY: CGFloat?,
-    durationMs: Double
+    durationMs: Double,
+    startFrame: CGRect = .zero,
+    targetFrame: CGRect = .zero
   ) -> BakeKeyboardAnimationStep? {
     let clampedElapsed = max(0, elapsed)
     let done = duration <= 0 || clampedElapsed >= duration
@@ -412,17 +516,23 @@ enum BakeKeyboardAvoidanceLogic {
       if fraction == 0 { return nil }
     }
     let rendered = startH + (targetH - startH) * CGFloat(fraction)
+    let renderedFrame = done
+      ? targetFrame
+      : interpolateFrame(from: startFrame, to: targetFrame, fraction: CGFloat(fraction))
     let event = BakeKeyboardEventSpec(
       state: done ? (showing ? "didShow" : "didHide") : "move",
       height: rendered,
       targetHeight: targetH,
       progress: showing ? fraction : 1.0 - fraction,
-      durationMs: done ? 0 : durationMs
+      durationMs: done ? 0 : durationMs,
+      visible: done ? showing : (showing || rendered > 0.5),
+      frameInWindow: renderedFrame
     )
     return BakeKeyboardAnimationStep(
       done: done,
       fraction: fraction,
       renderedHeight: rendered,
+      renderedFrame: renderedFrame,
       event: event
     )
   }
@@ -433,9 +543,10 @@ enum BakeKeyboardAvoidanceLogic {
     targetHeight: CGFloat,
     bottomInset: CGFloat,
     progress: Double,
-    durationMs: Double
+    durationMs: Double,
+    visible: Bool? = nil
   ) -> [String: Any] {
-    let visible = height > 0.5 || (state == "willShow" && targetHeight > 0.5)
+    let resolvedVisible = visible ?? (height > 0.5 || (state == "willShow" && targetHeight > 0.5))
     return [
       "state": state,
       "height": (Double(max(0, height)) * 100.0).rounded() / 100.0,
@@ -443,7 +554,7 @@ enum BakeKeyboardAvoidanceLogic {
       "bottomInset": (Double(max(0, bottomInset)) * 100.0).rounded() / 100.0,
       "progress": (min(1.0, max(0.0, progress)) * 1000.0).rounded() / 1000.0,
       "duration": (max(0.0, durationMs) * 100.0).rounded() / 100.0,
-      "visible": visible,
+      "visible": resolvedVisible,
     ]
   }
 }

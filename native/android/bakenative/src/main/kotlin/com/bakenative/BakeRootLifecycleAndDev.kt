@@ -246,11 +246,16 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
     } else if (devState.globalLayoutListener == null) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val overlap = computeImeOverlapPx()
+            val frame = imeState.imeFrameDpScratch
+            fillImeWindowFrameDp(overrideImePx = null, out = frame)
+            val kbVisible = overlap > 0 || imeBottomInsetPx > 0 ||
+                ((frame[3] * density).toInt() - windowSafeBottomPx >= (100f * density).toInt())
             emitKeyboardEvent(
-                state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
+                state = if (kbVisible) "didShow" else "didHide",
                 overlapPx = overlap,
                 targetOverlapPx = overlap,
-                progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
+                progress = if (kbVisible) 1f else 0f,
+                explicitVisible = kbVisible,
             )
         }
         devState.globalLayoutListener = listener
@@ -301,6 +306,7 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
         }
     }
     devState.globalLayoutListener = null
+    syncImeScrollObserver(false)
     devState.displayListener?.let { listener ->
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.unregisterDisplayListener(listener)

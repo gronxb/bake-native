@@ -356,6 +356,9 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
     }
+    if (imeBottomInsetPx > 0 || imeState.lastEmittedVisible) {
+        reconcileImeOverlapIfMoved()
+    }
 }
 
 internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
@@ -363,6 +366,9 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     syncViewportForSize(w, h)
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
         syncDecorOuterScrim()
+    }
+    if (imeBottomInsetPx > 0 || imeState.lastEmittedVisible) {
+        reconcileImeOverlapIfMoved()
     }
 }
 

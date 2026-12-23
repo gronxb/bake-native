@@ -526,11 +526,14 @@ mod tests;
 /// # Safety
 /// Serialize keyboard frames with all other document mutations.
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn bake_native_doc_keyboard(
     doc: *mut NativeDoc, height: f64, target: f64, inset: f64, progress: f64,
     duration: f64, phase: u8, visible: bool,
+    screen_x: f64, screen_y: f64, frame_width: f64, frame_height: f64,
 ) -> bool {
     doc.as_mut().is_some_and(|doc| doc.keyboard_frame(bake_core::doc::KeyboardFrame {
         height, target, inset, progress, duration, phase, visible,
+        screen_x, screen_y, frame_width, frame_height,
     }))
 }

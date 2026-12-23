@@ -280,9 +280,59 @@ internal fun computeImeOverlapDisplayFramePx(
     visibleFrameHeightPx: Int,
     visibleFrameBottomPx: Int,
     targetWindowTopPx: Int,
+    targetScreenTopPx: Int = targetWindowTopPx,
 ): Int {
     if (targetHeightPx <= 0 || visibleFrameHeightPx <= 0) return 0
     val contentBottomPx = (targetHeightPx - effBottomInsetPx).coerceAtLeast(0)
+    // `getWindowVisibleDisplayFrame` reports screen coordinates while `getLocationInWindow`
+    // reports window coordinates. Subtract the window's screen top so split-screen and freeform
+    // windows compare both edges in window coordinates.
+    val windowScreenTopPx = targetScreenTopPx - targetWindowTopPx
+    val visibleBottomInWindowPx = visibleFrameBottomPx - windowScreenTopPx
     val viewBottomInWindow = targetWindowTopPx + contentBottomPx
-    return (viewBottomInWindow - visibleFrameBottomPx).coerceIn(0, contentBottomPx)
+    return (viewBottomInWindow - visibleBottomInWindowPx).coerceIn(0, contentBottomPx)
+}
+
+internal fun computeDisplayFrameImeHeightPx(
+    rootWindowHeightPx: Int,
+    visibleFrameHeightPx: Int,
+    visibleFrameBottomPx: Int,
+    targetWindowTopPx: Int,
+    targetScreenTopPx: Int = targetWindowTopPx,
+): Int {
+    if (rootWindowHeightPx <= 0 || visibleFrameHeightPx <= 0) return 0
+    val windowScreenTopPx = targetScreenTopPx - targetWindowTopPx
+    val visibleBottomInWindowPx = visibleFrameBottomPx - windowScreenTopPx
+    return (rootWindowHeightPx - visibleBottomInWindowPx).coerceIn(0, rootWindowHeightPx)
+}
+
+/**
+ * Computes the real OS keyboard frame in OS window dp (`[screenX, screenY, width, height]`),
+ * matching React Native `endCoordinates`, writing directly into [out] with zero allocations.
+ */
+internal fun computeImeWindowFrameDp(
+    rootWindowWidthPx: Int,
+    rootWindowHeightPx: Int,
+    imeLeftPx: Int,
+    imeRightPx: Int,
+    imeBottomPx: Int,
+    density: Float,
+    out: DoubleArray,
+) {
+    if (density <= 0f || rootWindowWidthPx <= 0 || rootWindowHeightPx <= 0) {
+        out[0] = 0.0
+        out[1] = 0.0
+        out[2] = 0.0
+        out[3] = 0.0
+        return
+    }
+    val kbH = imeBottomPx.coerceIn(0, rootWindowHeightPx)
+    val kbLeft = if (kbH > 0) imeLeftPx.coerceIn(0, rootWindowWidthPx) else 0
+    val kbRight = if (kbH > 0) imeRightPx.coerceIn(0, rootWindowWidthPx - kbLeft) else 0
+    val kbW = (rootWindowWidthPx - kbLeft - kbRight).coerceAtLeast(0)
+    val kbTop = (rootWindowHeightPx - kbH).coerceAtLeast(0)
+    out[0] = kbLeft.toDouble() / density
+    out[1] = kbTop.toDouble() / density
+    out[2] = kbW.toDouble() / density
+    out[3] = kbH.toDouble() / density
 }

@@ -324,15 +324,13 @@ if (signalSession) {
   });
   globalThis.__bakeTextFields = {
     planScroll: bindKeyboard && ((el, from, to) => bindKeyboard(signalSession.getHandle(el.id), 7, from, to)),
+    measureInWindow: (el) => (el && typeof el.id === 'number' ? signalSession.measureInWindow(el.id) : null),
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
     last: () => handle(lastTextFieldId),
     isTextField: (el) => el != null && signalSession.isTextField(el.id),
     focus: (el) => signalSession.focus(el.id),
-    watch(fn) {
-      focusWatchers.add(fn);
-      return () => focusWatchers.delete(fn);
-    },
+    watch: (fn) => (focusWatchers.add(fn), () => focusWatchers.delete(fn)),
   };
 }
 const post = globalThis.__bakePost ?? (typeof __host !== 'undefined' ? __host.post : () => {});

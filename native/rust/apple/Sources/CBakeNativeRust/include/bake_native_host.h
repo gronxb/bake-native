@@ -224,7 +224,8 @@ bake_node *bake_native_doc_root(BakeNativeDoc *);
 bake_node *bake_native_doc_node_by_id(BakeNativeDoc *, uint64_t id);
 /* Returns whether the current frame has a JS observer. */
 bool bake_native_doc_keyboard(BakeNativeDoc *, double height, double target, double inset,
-                              double progress, double duration, uint8_t phase, bool visible);
+                              double progress, double duration, uint8_t phase, bool visible,
+                              double screen_x, double screen_y, double frame_width, double frame_height);
 bake_commit_stats bake_native_doc_commit(BakeNativeDoc *, float w, float h);
 int32_t bake_native_doc_load_baked(BakeNativeDoc *, const uint8_t *, size_t);
 void bake_native_doc_set_environment(BakeNativeDoc *, uint8_t dark, float dpr, uint8_t rtl,

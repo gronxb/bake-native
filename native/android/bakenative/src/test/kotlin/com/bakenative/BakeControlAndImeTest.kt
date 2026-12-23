@@ -555,4 +555,71 @@ class BakeControlAndImeTest {
         syncApplyOnPress = false
         assertFalse("synchronous setControl during preventDefault must win over revert", cb1.isChecked)
     }
+
+    @Test
+    fun hostScrollAndResizeRecomputeOverlapAndRealEndCoordinatesWhileKeyboardIsOpen() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().visible().get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        val hostContainer = FrameLayout(activity)
+        hostContainer.addView(root)
+        activity.setContentView(hostContainer)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        val decor = activity.window.decorView
+        decor.layout(0, 0, 400, 844)
+        hostContainer.layout(0, 0, 400, 844)
+        // Embedded card initially sits at window y = 300..700 (overlap = 700 - 508 = 192).
+        root.layout(16, 300, 374, 700)
+        root.imeBottomInsetPx = 336
+
+        data class Emitted(
+            val state: String,
+            val overlapPx: Int,
+            val visible: Boolean,
+            val screenX: Double,
+            val screenY: Double,
+            val frameW: Double,
+            val frameH: Double,
+        )
+        val emitted = mutableListOf<Emitted>()
+        root.imeState.keyboardEmitterForTest = { state, overlapPx, _, visible, sx, sy, fw, fh ->
+            emitted.add(Emitted(state, overlapPx, visible, sx, sy, fw, fh))
+        }
+
+        root.emitKeyboardEvent(state = "didShow", progress = 1f)
+        assertEquals(1, emitted.size)
+        assertEquals(192, emitted.last().overlapPx)
+        assertTrue(emitted.last().visible)
+        assertEquals(0.0, emitted.last().screenX, 0.01)
+        assertEquals(508.0 / root.density, emitted.last().screenY, 0.01)
+        assertEquals(400.0 / root.density, emitted.last().frameW, 0.01)
+        assertEquals(336.0 / root.density, emitted.last().frameH, 0.01)
+
+        // Host scrolls the card up by 150px (window y = 150..550) -> overlap updates to 42.
+        root.offsetTopAndBottom(-150)
+        root.reconcileImeOverlapIfMoved()
+        assertEquals(42, emitted.last().overlapPx)
+        assertTrue(emitted.last().visible)
+
+        // Host scrolls the card completely above the keyboard (window y = 50..450) -> overlap = 0, still visible!
+        root.offsetTopAndBottom(-100)
+        root.reconcileImeOverlapIfMoved()
+        assertEquals(0, emitted.last().overlapPx)
+        assertTrue(emitted.last().visible)
+        assertEquals(true, root.handleKeyboardModuleCallTyped("isVisible"))
+        assertEquals(0.0, root.handleKeyboardModuleCallTyped("getHeight") as Double, 0.01)
+
+        // Host resizes the card taller via layout (window y = 50..570) -> onLayout re-measures overlap = 62.
+        root.layout(16, 50, 374, 570)
+        assertEquals(62, emitted.last().overlapPx)
+        assertTrue(emitted.last().visible)
+        // Real keyboard frame in window coordinates stays unchanged throughout card moves.
+        assertEquals(508.0 / root.density, emitted.last().screenY, 0.01)
+        assertEquals(336.0 / root.density, emitted.last().frameH, 0.01)
+    }
 }

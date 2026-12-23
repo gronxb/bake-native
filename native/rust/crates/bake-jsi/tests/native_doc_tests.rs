@@ -657,12 +657,15 @@ fn keyboard_reads_and_direct_binding_do_not_subscribe_to_motion() {
     let rt = unsafe { BakeRuntime::new(&mut *doc, &JsiEnvC::default(), 390., 844., 1.) };
     let mut frame = bake_core::doc::KeyboardFrame {
         phase: 4, height: 120., target: 300., visible: true, progress: 0.4, inset: 20., duration: 250.,
+        screen_x: 40., screen_y: 544., frame_width: 320., frame_height: 300.,
     };
     assert!(!unsafe { doc.keyboard_frame(frame) });
     eval(&rt, r#"
         var b = __bn, box = b.create(0), k = b.keyboardState();
         if (k.height !== 120 || k.state !== 'move' || !k.visible || k.progress !== 0.4 ||
-            k.bottomInset !== 20 || k.targetHeight !== 300 || k.duration !== 250) throw Error('late read');
+            k.bottomInset !== 20 || k.targetHeight !== 300 || k.duration !== 250 ||
+            !k.endCoordinates || k.endCoordinates.screenX !== 40 || k.endCoordinates.screenY !== 544 ||
+            k.endCoordinates.width !== 320 || k.endCoordinates.height !== 300) throw Error('late read');
         b.insert(b.root(), box, null);
         b.stylesheet('.user { height: 30px; transform: translateY(7px); }');
         b.className(box, 'user');

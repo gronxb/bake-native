@@ -9,6 +9,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.inputmethod.InputMethodManager
@@ -22,18 +23,39 @@ internal class RootImeState(touchSlopPx: Int) {
     var tapDownFocusedEdit: EditText? = null
     val tapOutsideTracker = BakeTapOutsideTracker(touchSlopPx)
     val tapHitLoc = IntArray(2)
+    val imeLocScratch = IntArray(2)
+    val imeScreenLocScratch = IntArray(2)
+    val imeVisibleFrameScratch = Rect()
+    val imeFrameDpScratch = DoubleArray(4)
+    var lastEmittedOverlapPx: Int = -1
+    var lastEmittedVisible: Boolean = false
+    var lastEmittedScreenX: Double = Double.NaN
+    var lastEmittedScreenY: Double = Double.NaN
+    var lastEmittedFrameW: Double = Double.NaN
+    var lastEmittedFrameH: Double = Double.NaN
+    var scrollObserver: ViewTreeObserver.OnScrollChangedListener? = null
+    var scrollObserverTree: ViewTreeObserver? = null
+    var keyboardEmitterForTest: ((String, Int, Int, Boolean, Double, Double, Double, Double) -> Unit)? = null
 }
 
 private fun BakeNativeRootView.imeOverlay(): ViewGroup? =
     modalState.container?.takeIf { modalState.dialog?.isShowing == true }
         ?: sheetState.container?.takeIf { sheetState.dialog?.isShowing == true }
 
+internal fun BakeNativeRootView.activeImeSurface(): View {
+    val modal = modalState.container?.takeIf { modalState.dialog?.isShowing == true && it.height > 0 && it.isAttachedToWindow }
+    val sheet = sheetState.container?.takeIf { sheetState.dialog?.isShowing == true && it.height > 0 && it.isAttachedToWindow }
+    if (sheet != null && sheet.findFocus() != null) return sheet
+    if (modal != null && modal.findFocus() != null) return modal
+    if (findFocus() != null) return this
+    return modal ?: sheet ?: this
+}
+
 internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null): Int {
-    val activeModal = imeOverlay()?.takeIf { it.height > 0 && it.isAttachedToWindow }
-    val targetView: View = activeModal ?: this
+    val targetView = activeImeSurface()
     if (targetView.height <= 0 || !targetView.isAttachedToWindow) return 0
-    val effBottomPx = if (activeModal != null) 0 else effectiveSafeInsetsPx()[2]
-    val loc = IntArray(2)
+    val effBottomPx = if (targetView !== this) 0 else effectiveSafeInsetsPx()[2]
+    val loc = imeState.imeLocScratch
     targetView.getLocationInWindow(loc)
     if (Build.VERSION.SDK_INT >= 30) {
         val imePx = overrideImePx ?: imeBottomInsetPx
@@ -46,7 +68,9 @@ internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null):
             targetWindowTopPx = loc[1],
         )
     }
-    val frame = Rect()
+    val screenLoc = imeState.imeScreenLocScratch
+    targetView.getLocationOnScreen(screenLoc)
+    val frame = imeState.imeVisibleFrameScratch
     targetView.getWindowVisibleDisplayFrame(frame)
     return computeImeOverlapDisplayFramePx(
         targetHeightPx = targetView.height,
@@ -54,6 +78,89 @@ internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null):
         visibleFrameHeightPx = frame.height(),
         visibleFrameBottomPx = frame.bottom,
         targetWindowTopPx = loc[1],
+        targetScreenTopPx = screenLoc[1],
+    )
+}
+
+internal fun BakeNativeRootView.fillImeWindowFrameDp(
+    overrideImePx: Int? = null,
+    out: DoubleArray = imeState.imeFrameDpScratch,
+) {
+    val targetView = activeImeSurface()
+    val decor = targetView.rootView
+    val winW = if (decor != null && decor.width > 0) decor.width else width
+    val winH = if (decor != null && decor.height > 0) decor.height else height
+    if (Build.VERSION.SDK_INT >= 30) {
+        val imePx = overrideImePx ?: imeBottomInsetPx
+        val insets = (targetView.rootWindowInsets ?: rootWindowInsets)?.getInsets(WindowInsets.Type.ime())
+        val leftPx = if (imePx > 0) (insets?.left ?: 0) else 0
+        val rightPx = if (imePx > 0) (insets?.right ?: 0) else 0
+        computeImeWindowFrameDp(winW, winH, leftPx, rightPx, imePx, density, out)
+        return
+    }
+    val loc = imeState.imeLocScratch
+    val screenLoc = imeState.imeScreenLocScratch
+    val frame = imeState.imeVisibleFrameScratch
+    targetView.getLocationInWindow(loc)
+    targetView.getLocationOnScreen(screenLoc)
+    targetView.getWindowVisibleDisplayFrame(frame)
+    val imePx = overrideImePx ?: computeDisplayFrameImeHeightPx(
+        rootWindowHeightPx = winH,
+        visibleFrameHeightPx = frame.height(),
+        visibleFrameBottomPx = frame.bottom,
+        targetWindowTopPx = loc[1],
+        targetScreenTopPx = screenLoc[1],
+    )
+    computeImeWindowFrameDp(winW, winH, 0, 0, imePx, density, out)
+}
+
+internal fun BakeNativeRootView.syncImeScrollObserver(active: Boolean) {
+    if (!active) {
+        val listener = imeState.scrollObserver ?: return
+        val tree = imeState.scrollObserverTree
+        if (tree != null && tree.isAlive) {
+            tree.removeOnScrollChangedListener(listener)
+        } else if (viewTreeObserver.isAlive) {
+            viewTreeObserver.removeOnScrollChangedListener(listener)
+        }
+        imeState.scrollObserverTree = null
+        return
+    }
+    if (imeState.scrollObserverTree != null && imeState.scrollObserverTree?.isAlive == true) return
+    if (!viewTreeObserver.isAlive) return
+    val listener = imeState.scrollObserver ?: ViewTreeObserver.OnScrollChangedListener {
+        reconcileImeOverlapIfMoved()
+    }.also { imeState.scrollObserver = it }
+    viewTreeObserver.addOnScrollChangedListener(listener)
+    imeState.scrollObserverTree = viewTreeObserver
+}
+
+internal fun BakeNativeRootView.reconcileImeOverlapIfMoved() {
+    if (imeState.imeInsetsGate.isAnimating || !isAttachedToWindow) return
+    val imeOpen = if (Build.VERSION.SDK_INT >= 30) {
+        imeBottomInsetPx > 0 || imeState.lastEmittedVisible
+    } else {
+        imeState.lastEmittedVisible
+    }
+    if (!imeOpen) return
+    val overlap = computeImeOverlapPx()
+    val frame = imeState.imeFrameDpScratch
+    fillImeWindowFrameDp(overrideImePx = null, out = frame)
+    if (overlap == imeState.lastEmittedOverlapPx &&
+        frame[0] == imeState.lastEmittedScreenX &&
+        frame[1] == imeState.lastEmittedScreenY &&
+        frame[2] == imeState.lastEmittedFrameW &&
+        frame[3] == imeState.lastEmittedFrameH
+    ) {
+        return
+    }
+    imeState.imeAnimTargetOverlapPx = overlap
+    emitKeyboardEvent(
+        state = "didShow",
+        overlapPx = overlap,
+        targetOverlapPx = overlap,
+        progress = 1f,
+        durationMs = 0L,
     )
 }
 
@@ -69,7 +176,7 @@ internal fun BakeNativeRootView.handleKeyboardModuleCallTyped(method: String): A
             focus?.clearFocus()
             true
         }
-        "isVisible" -> imeBottomInsetPx > 0 || computeImeOverlapPx() > 0
+        "isVisible" -> imeBottomInsetPx > 0 || imeState.lastEmittedVisible || computeImeOverlapPx() > 0
         "getHeight" -> computeKeyboardHeightDpRounded(computeImeOverlapPx(), density)
         else -> null
     }
@@ -81,12 +188,9 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
     targetOverlapPx: Int = overlapPx,
     progress: Float,
     durationMs: Long = 0L,
+    frameImePx: Int? = null,
+    explicitVisible: Boolean? = null,
 ) {
-    if (nativeHandle == 0L) return
-    if (host.batchRegistry.applying) {
-        host.batchRegistry.afterBatch { emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs) }
-        return
-    }
     val phase = when (state) {
         "didShow" -> 1
         "willShow" -> 2
@@ -94,12 +198,32 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         "move" -> 4
         else -> 0
     }
-    val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
+    val visible = explicitVisible ?: (overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0))
+    val frame = imeState.imeFrameDpScratch
+    fillImeWindowFrameDp(overrideImePx = frameImePx, out = frame)
+    imeState.lastEmittedOverlapPx = overlapPx
+    imeState.lastEmittedVisible = visible
+    imeState.lastEmittedScreenX = frame[0]
+    imeState.lastEmittedScreenY = frame[1]
+    imeState.lastEmittedFrameW = frame[2]
+    imeState.lastEmittedFrameH = frame[3]
+    syncImeScrollObserver(visible)
+    imeState.keyboardEmitterForTest?.invoke(
+        state, overlapPx, targetOverlapPx, visible, frame[0], frame[1], frame[2], frame[3],
+    )
+    if (nativeHandle == 0L) return
+    if (host.batchRegistry.applying) {
+        host.batchRegistry.afterBatch {
+            emitKeyboardEvent(state, overlapPx, targetOverlapPx, progress, durationMs, frameImePx, explicitVisible)
+        }
+        return
+    }
     val observed = withDeferredListSync {
         nativeKeyboardFrame(
             nativeHandle, (overlapPx / density).toDouble(), (targetOverlapPx / density).toDouble(),
             if (ignoresSafeArea) (windowSafeBottomPx / density).toDouble() else 0.0,
             progress.toDouble(), durationMs.toDouble(), phase, visible,
+            frame[0], frame[1], frame[2], frame[3],
         )
     }
     if (observed) sendHostEventValue("__bakeKeyboard", null)
@@ -401,7 +525,12 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
     val prevIme = imeBottomInsetPx
     imeBottomInsetPx = maxOf(insets.getInsets(WindowInsets.Type.ime()).bottom, rootImePx)
     val nextIme = imeBottomInsetPx
-    if (!imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) return
+    if (!imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) {
+        if (nextIme > 0 && !imeState.imeInsetsGate.isAnimating) {
+            reconcileImeOverlapIfMoved()
+        }
+        return
+    }
     // A non-animated IME resize (e.g. numeric to text) delivers insets before
     // adjustResize shrinks the form. Measure only the overlap left after layout.
     OneShotPreDrawListener.add(imeOverlay() ?: this) {
@@ -447,6 +576,8 @@ internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): Window
                     targetOverlapPx = targetOverlap,
                     progress = if (showing) 0f else 1f,
                     durationMs = animation.durationMillis,
+                    frameImePx = endIme,
+                    explicitVisible = showing || imeBottomInsetPx > 0,
                 )
             }
             return bounds

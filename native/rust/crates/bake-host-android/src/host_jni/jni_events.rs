@@ -416,13 +416,16 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasAc
 }
 
 #[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame<'local>(
     _env: JNIEnv<'local>, _thiz: JClass<'local>, handle: jlong, height: jdouble, target: jdouble,
     inset: jdouble, progress: jdouble, duration: jdouble, phase: jint, visible: jboolean,
+    screen_x: jdouble, screen_y: jdouble, frame_width: jdouble, frame_height: jdouble,
 ) -> jboolean {
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else { return JNI_FALSE };
     let _fonts = inst.services.enter();
     inst.doc.keyboard_frame(bake_core::doc::KeyboardFrame {
         height, target, inset, progress, duration, phase: phase as u8, visible: visible != JNI_FALSE,
+        screen_x, screen_y, frame_width, frame_height,
     }).into()
 }

@@ -352,5 +352,167 @@ final class KeyboardAvoidanceTests: XCTestCase {
     XCTAssertFalse(tf.isFirstResponder)
     root.destroy()
   }
+
+  /// Problem 1: A field inside a <Modal> or BottomSheet opened from an embedded card measures
+  /// keyboard overlap against the Modal/Sheet rather than the embedded card.
+  func testEmbeddedCardModalAndSheetMeasureOverlapAgainstPresentedSurface() throws {
+    let window = UIWindow(frame: screen)
+    let vc = UIViewController()
+    let cardFrame = CGRect(x: 16, y: 80, width: 358, height: 300) // maxY = 380, above keyboard 508
+    let root = BakeNativeRootView(frame: cardFrame)
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    vc.view.layoutIfNeeded()
+    defer { root.destroy(); window.isHidden = true }
+
+    // Present a full-window Modal VC with a focused input.
+    let modalVC = BakeModalViewController()
+    modalVC.loadViewIfNeeded()
+    modalVC.view.frame = screen
+    window.addSubview(modalVC.view)
+    let modalInput = BakeTextInput(frame: CGRect(x: 16, y: 600, width: 358, height: 40))
+    modalVC.view.addSubview(modalInput)
+    root.presentedModalVC = modalVC
+    XCTAssertTrue(modalInput.becomeFirstResponder())
+
+    postKeyboard(keyboard)
+    XCTAssertEqual(root.keyboardOverlap, 336, accuracy: 0.5)
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
+    XCTAssertEqual((root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? -1, 336, accuracy: 0.5)
+    XCTAssertEqual(root.keyboardFrameInWindow, keyboard)
+
+    // Dismissing the Modal while the keyboard stays open re-measures overlap against the card (0).
+    modalVC.view.removeFromSuperview()
+    root.teardownModalOverlay()
+    XCTAssertEqual(root.keyboardOverlap, 0, accuracy: 0.5)
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
+
+    // Present a BottomSheet VC positioned at the bottom half of the window with a focused input.
+    let sheetVC = BakeSheetViewController()
+    sheetVC.loadViewIfNeeded()
+    sheetVC.view.frame = CGRect(x: 0, y: 444, width: 390, height: 400)
+    window.addSubview(sheetVC.view)
+    let sheetInput = BakeTextInput(frame: CGRect(x: 16, y: 200, width: 358, height: 40))
+    sheetVC.view.addSubview(sheetInput)
+    root.presentedSheetVC = sheetVC
+    XCTAssertTrue(sheetInput.becomeFirstResponder())
+    root.reconcileKeyboardOverlapForCurrentSurface()
+    XCTAssertEqual(root.keyboardOverlap, 336, accuracy: 0.5)
+    sheetVC.view.removeFromSuperview()
+    root.teardownOpenSheet(animated: false)
+  }
+
+  /// Problem 2 & 8: An embedded card positioned above the keyboard still receives show/hide
+  /// events, reports `isVisible() == true`, and exposes the real keyboard `endCoordinates`.
+  func testEmbeddedCardAboveKeyboardReceivesShowHideEventsAndRealEndCoordinates() throws {
+    let window = UIWindow(frame: screen)
+    let vc = UIViewController()
+    let cardFrame = CGRect(x: 16, y: 80, width: 358, height: 300) // maxY = 380 < 508
+    let root = BakeNativeRootView(frame: cardFrame)
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    vc.view.layoutIfNeeded()
+    defer { root.destroy(); window.isHidden = true }
+
+    let js = """
+      __bn.observeKeyboard(2, true);
+      globalThis.__bnHostListeners["__bakeKeyboard"] = [function() {
+        var k = __bn.keyboardState();
+        var ec = k.endCoordinates || {};
+        console.log("kb=" + k.state + ":" + k.visible + ":" + k.height + ":" + ec.screenX + "," + ec.screenY + "," + ec.width + "," + ec.height);
+      }];
+    """
+    var logs: [String] = []
+    root.onJsLog = { _, message in
+      if message.hasPrefix("kb=") { logs.append(String(message.dropFirst(3))) }
+    }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: cardFrame.size, deferHermes: false)
+
+    let cardInput = field(root, y: 40)
+    XCTAssertTrue(cardInput.becomeFirstResponder())
+
+    NotificationCenter.default.post(
+      name: UIResponder.keyboardWillShowNotification,
+      object: nil,
+      userInfo: [
+        UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: keyboard),
+        UIResponder.keyboardAnimationDurationUserInfoKey: 0.25,
+      ]
+    )
+    XCTAssertEqual(root.keyboardOverlap, 0, accuracy: 0.5)
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
+    XCTAssertEqual((root.invokeKeyboardModuleForTesting("getHeight") as? NSNumber)?.doubleValue ?? -1, 0, accuracy: 0.5)
+    XCTAssertTrue(logs.contains("willShow:true:0:0,508,390,336"), "logs: \(logs)")
+    XCTAssertTrue(logs.contains("didShow:true:0:0,508,390,336"), "logs: \(logs)")
+
+    NotificationCenter.default.post(
+      name: UIResponder.keyboardWillHideNotification,
+      object: nil,
+      userInfo: [
+        UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: keyboard.offsetBy(dx: 0, dy: keyboard.height)),
+        UIResponder.keyboardAnimationDurationUserInfoKey: 0.25,
+      ]
+    )
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, false)
+    XCTAssertTrue(logs.contains("willHide:false:0:0,844,390,0"), "logs: \(logs)")
+    XCTAssertTrue(logs.contains("didHide:false:0:0,844,390,0"), "logs: \(logs)")
+  }
+
+  /// Problem 3: Scrolling the host UIScrollView or resizing the embedded card while the keyboard
+  /// is open immediately updates overlap without waiting for another keyboard notification.
+  func testHostScrollAndResizeRecomputeOverlapWhileKeyboardIsOpen() throws {
+    let window = UIWindow(frame: screen)
+    let vc = UIViewController()
+    let hostScroll = UIScrollView(frame: screen)
+    hostScroll.contentSize = CGSize(width: 390, height: 1600)
+    let root = BakeNativeRootView(frame: CGRect(x: 16, y: 300, width: 358, height: 400)) // maxY = 700
+    hostScroll.addSubview(root)
+    vc.view.addSubview(hostScroll)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    vc.view.layoutIfNeeded()
+    defer { root.destroy(); window.isHidden = true }
+
+    postKeyboard(keyboard)
+    XCTAssertEqual(root.keyboardOverlap, 192, accuracy: 0.5) // 700 - 508
+
+    // Host scrolls the card up by 150pt -> window y = 150..550 -> overlap = 42.
+    hostScroll.setContentOffset(CGPoint(x: 0, y: 150), animated: false)
+    XCTAssertEqual(root.keyboardOverlap, 42, accuracy: 0.5)
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
+
+    // Host scrolls the card completely above the keyboard -> window y = 50..450 -> overlap = 0.
+    hostScroll.setContentOffset(CGPoint(x: 0, y: 250), animated: false)
+    XCTAssertEqual(root.keyboardOverlap, 0, accuracy: 0.5)
+    XCTAssertEqual(root.invokeKeyboardModuleForTesting("isVisible") as? Bool, true)
+
+    // Host resizes the card taller while keyboard is still open -> window y = 50..570 -> overlap = 62.
+    root.frame = CGRect(x: 16, y: 300, width: 358, height: 520)
+    root.layoutIfNeeded()
+    XCTAssertEqual(root.keyboardOverlap, 62, accuracy: 0.5)
+  }
+
+  /// Problem 5: On iPad Stage Manager / Slide Over, the keyboard frame is in screen coordinates,
+  /// so converting via `screen.coordinateSpace` -> `window` removes the window's screen offset.
+  func testStageManagerOffsetWindowConvertsKeyboardFromScreenCoordinates() throws {
+    let windowFrame = CGRect(x: 200, y: 100, width: 600, height: 700)
+    let window = UIWindow(frame: windowFrame)
+    let vc = UIViewController()
+    let root = BakeNativeRootView(frame: CGRect(origin: .zero, size: windowFrame.size))
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    vc.view.layoutIfNeeded()
+    defer { root.destroy(); window.isHidden = true }
+
+    // Screen-space keyboard at y = 688..1024 overlaps window (y = 100..800 in screen) by 112pt.
+    let kbScreenRect = CGRect(x: 0, y: 688, width: 1366, height: 336)
+    postKeyboard(kbScreenRect)
+    XCTAssertEqual(root.keyboardOverlap, 112, accuracy: 0.5)
+    XCTAssertEqual(root.keyboardVisible, true)
+    XCTAssertEqual(root.keyboardFrameInWindow, CGRect(x: -200, y: 588, width: 1366, height: 336))
+  }
 }
 #endif

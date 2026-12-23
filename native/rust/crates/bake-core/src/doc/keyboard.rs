@@ -1,6 +1,9 @@
 use super::*;
 
 // Scalar bridge values in CSS pixels and milliseconds. Phase order matches the JSI reader.
+// `height` / `target` hold overlap with the focused surface; `screen_x` / `screen_y` /
+// `frame_width` / `frame_height` hold the OS keyboard frame in window coordinates (React Native
+// `endCoordinates`).
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct KeyboardFrame {
     pub height: f64,
@@ -10,6 +13,10 @@ pub struct KeyboardFrame {
     pub duration: f64,
     pub phase: u8,
     pub visible: bool,
+    pub screen_x: f64,
+    pub screen_y: f64,
+    pub frame_width: f64,
+    pub frame_height: f64,
 }
 
 const HIDDEN: u8 = 0;
@@ -188,11 +195,16 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call on the document thread outside host callbacks and patches.
     pub unsafe fn keyboard_frame(&mut self, mut next: KeyboardFrame) -> bool {
         fn round(v: f64, unit: f64) -> f64 { (v.max(0.) * unit).round() / unit }
+        fn round_signed(v: f64, unit: f64) -> f64 { if v.is_finite() { (v * unit).round() / unit } else { 0. } }
         next.height = round(next.height, 100.);
         next.target = round(next.target, 100.);
         next.inset = round(next.inset, 100.);
         next.progress = round(next.progress, 1000.).min(1.);
         next.duration = round(next.duration, 100.);
+        next.screen_x = round_signed(next.screen_x, 100.);
+        next.screen_y = round_signed(next.screen_y, 100.);
+        next.frame_width = round(next.frame_width, 100.);
+        next.frame_height = round(next.frame_height, 100.);
         let window = (self.viewport_w, self.viewport_h);
         if next == self.keyboard.frame && window == self.keyboard.window { return false; }
         if next.phase != MOVE { self.keyboard.hiding = next.phase == WILL_HIDE; }
@@ -222,8 +234,21 @@ impl<H: NativeHostConfig> Doc<H> {
                     } else if !plan.hiding && contains_node(node, field) {
                         let rect = self.node_rect(field);
                         let port = self.node_rect(parent);
+                        // Modal nodes lay out in window coordinates (`modal_viewport`), never the
+                        // embedded card's root height. Compare against the keyboard's real window
+                        // top (`screen_y`), falling back to the modal viewport height minus overlap.
+                        let keyboard_top = if self.is_in_modal_overlay(field) {
+                            if next.frame_height > 0. || next.screen_y > 0. {
+                                next.screen_y as f32
+                            } else {
+                                self.overlays.modal_viewport().map_or(window.1, |vp| vp.size.1)
+                                    - next.height as f32
+                            }
+                        } else {
+                            window.1 - next.height as f32
+                        };
                         current + reveal_delta(rect.y, rect.y + rect.h, port.y, port.y + port.h,
-                            window.1 - next.height as f32, plan.clearance)
+                            keyboard_top, plan.clearance)
                     } else {
                         plan.to.max(current)
                     };
@@ -669,6 +694,79 @@ mod tests {
             }
             doc.remove_node(root, node);
             assert!(doc.keyboard.bindings.is_empty());
+        }
+    }
+
+    #[test]
+    fn modal_scroll_in_embedded_card_uses_modal_window_not_card_height() {
+        for with_screen_y in [true, false] {
+            for (field_top, expected_scroll) in [(400_f32, 0_f32), (520., 68.)] {
+                unsafe {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    let root = doc.root;
+                    let modal = view(&mut doc, root, Tag::Modal);
+                    doc.show_modal(modal);
+                    doc.set_modal_viewport(390., 844., 0., 0., 0., 0.);
+                    let scroll = view(&mut doc, modal, Tag::ScrollView);
+                    let content = view(&mut doc, scroll, Tag::View);
+                    let field = view(&mut doc, content, Tag::TextInput);
+                    doc.set_attr(scroll, "style", Some("position:absolute;top:60px;height:700px;width:390px"));
+                    doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+                    doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
+                    // Field sits at `field_top` in window coordinates (`scroll.top` is 60px).
+                    doc.set_style(field, StyleKey::Top, (field_top - 60.) as f64, UNIT_POINT);
+                    doc.bind_keyboard(content, SCROLL, 16., 0.);
+                    // Embedded card is only 350x300 while the Modal fills the 390x844 window.
+                    doc.commit(350., 300.);
+                    doc.focus_node(field, true);
+
+                    let mut will = KeyboardFrame {
+                        phase: WILL_SHOW, height: 0., target: 336., visible: true, progress: 0.,
+                        ..Default::default()
+                    };
+                    let mut shown = KeyboardFrame {
+                        phase: SHOWN, height: 336., target: 336., visible: true, progress: 1.,
+                        ..Default::default()
+                    };
+                    if with_screen_y {
+                        will.screen_y = 508.;
+                        will.frame_width = 390.;
+                        will.frame_height = 336.;
+                        shown.screen_y = 508.;
+                        shown.frame_width = 390.;
+                        shown.frame_height = 336.;
+                    }
+                    doc.keyboard_frame(will);
+                    doc.bind_keyboard(scroll, SCROLL_PLAN, 16., expected_scroll);
+                    doc.keyboard_frame(shown);
+                    assert_eq!(
+                        (*scroll).scroll_y, expected_scroll,
+                        "with_screen_y={with_screen_y}, field_top={field_top}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn keyboard_frame_updates_when_real_window_coordinates_change_at_zero_overlap() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.commit(350., 300.);
+            doc.keyboard.observers = 2;
+            let text_kb = KeyboardFrame {
+                phase: SHOWN, height: 0., target: 0., visible: true, progress: 1.,
+                screen_x: 120., screen_y: 508., frame_width: 320., frame_height: 260.,
+                ..Default::default()
+            };
+            assert!(doc.keyboard_frame(text_kb));
+            assert!(!doc.keyboard_frame(text_kb));
+            let numeric_kb = KeyboardFrame { screen_y: 542., frame_height: 226., ..text_kb };
+            assert!(doc.keyboard_frame(numeric_kb));
+            assert_eq!(doc.keyboard.frame.screen_x, 120.);
+            assert_eq!(doc.keyboard.frame.screen_y, 542.);
+            assert_eq!(doc.keyboard.frame.frame_width, 320.);
+            assert_eq!(doc.keyboard.frame.frame_height, 226.);
         }
     }
 }

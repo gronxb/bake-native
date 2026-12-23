@@ -483,3 +483,153 @@ test('native reads stay live while phase subscriptions leave motion off', () => 
     delete env.__bn;
   }
 });
+
+test('endCoordinates reports real window keyboard frame including screenX independent of root overlap', () => {
+  const env = globalThis as Record<string, unknown>;
+  // Embedded card is 350x300 above the keyboard; overlap is 0 while OS keyboard is on screen.
+  env.__bnViewport = { width: 350, height: 300, scale: 3 };
+  const hostMap = new Map<string, Set<(p: unknown) => void>>();
+  env.__bakeHostListeners = hostMap;
+
+  const events: Array<{ height: number; visible: boolean; endCoordinates: unknown }> = [];
+  const sub = Keyboard.addListener('keyboardDidShow', (e) => {
+    events.push({ height: e.height, visible: e.visible, endCoordinates: e.endCoordinates });
+  });
+  const emit = (payload: unknown) => {
+    for (const fn of [...(hostMap.get('__bakeKeyboard') ?? [])]) fn(payload);
+  };
+
+  emit({
+    state: 'didShow',
+    height: 0,
+    targetHeight: 0,
+    visible: true,
+    progress: 1,
+    endCoordinates: { screenX: 120, screenY: 508, width: 320, height: 260 },
+  });
+  // Floating keyboard moves horizontally / resizes while card overlap remains 0.
+  emit({
+    state: 'didShow',
+    height: 0,
+    targetHeight: 0,
+    visible: true,
+    progress: 1,
+    endCoordinates: { screenX: 140, screenY: 540, width: 320, height: 228 },
+  });
+
+  assert.equal(Keyboard.isVisible(), true);
+  assert.equal(Keyboard.getHeight(), 0);
+  assert.deepEqual(events, [
+    { height: 0, visible: true, endCoordinates: { screenX: 120, screenY: 508, width: 320, height: 260 } },
+    { height: 0, visible: true, endCoordinates: { screenX: 140, screenY: 540, width: 320, height: 228 } },
+  ]);
+  sub.remove();
+});
+
+test('KeyboardAwareScrollView in a Modal opened from an embedded card uses window keyboard top, not card height', () => {
+  const env = globalThis as Record<string, unknown>;
+  // Embedded card is only 350x300 while the Modal fills a 390x844 window.
+  env.__bnViewport = { width: 350, height: 300, scale: 3 };
+  const hostMap = new Map<string, Set<(p: unknown) => void>>();
+  env.__bakeHostListeners = hostMap;
+
+  const sub = Keyboard.addListener('change', () => {});
+  for (const fn of [...(hostMap.get('__bakeKeyboard') ?? [])]) {
+    fn({
+      state: 'didShow',
+      height: 336,
+      targetHeight: 336,
+      visible: true,
+      progress: 1,
+      endCoordinates: { screenX: 0, screenY: 508, width: 390, height: 336 },
+    });
+  }
+
+  const clearField = { getBoundingClientRect: () => ({ top: 400, bottom: 440 }) };
+  const coveredField = { getBoundingClientRect: () => ({ top: 520, bottom: 560 }) };
+  const modalScroller = {
+    contains: (el: unknown) => el === clearField || el === coveredField,
+    getBoundingClientRect: () => ({ top: 60, bottom: 760 }),
+    scrollTop: 0,
+    scrollTo({ top }: { top: number }) {
+      this.scrollTop = top;
+    },
+  };
+
+  assert.equal(revealFieldDelta(modalScroller, clearField as never, 336, 16), 0);
+  assert.equal(revealFieldDelta(modalScroller, coveredField as never, 336, 16), 68);
+
+  Keyboard._syncScroll(
+    {},
+    modalScroller,
+    coveredField as never,
+    { state: 'didShow', height: 336, targetHeight: 336, visible: true, progress: 1, duration: 0, bottomInset: 0 },
+    16,
+    false,
+  );
+  assert.equal(modalScroller.scrollTop, 68);
+
+  // Embedded card node with root-relative getBoundingClientRect (0..400) vs window measureInWindow (200..600).
+  const cardField = { id: 2, getBoundingClientRect: () => ({ top: 320, bottom: 360 }) };
+  const cardScroller = {
+    id: 1,
+    contains: (el: unknown) => el === cardField,
+    getBoundingClientRect: () => ({ top: 0, bottom: 400 }),
+  };
+  env.__bakeTextFields = {
+    measureInWindow: (el: { id: number }) =>
+      el.id === 1 ? { x: 16, y: 200, width: 358, height: 400 } : { x: 24, y: 520, width: 342, height: 40 },
+  };
+  assert.equal(revealFieldDelta(cardScroller, cardField as never, 92, 16), 68);
+  sub.remove();
+});
+
+test('web embedded root ending above the browser bottom clamps overlap while preserving visible and endCoordinates', () => {
+  const env = globalThis as Record<string, unknown>;
+  const winTarget = new EventTarget();
+  const visualViewport = Object.assign(new EventTarget(), { width: 390, height: 508, offsetTop: 0, offsetLeft: 0 });
+  let surfaceRect = { top: 100, bottom: 600, height: 500 };
+  let activeModal: { getBoundingClientRect(): { top: number; bottom: number; height: number } } | null = null;
+  const rootEl = { getBoundingClientRect: () => surfaceRect };
+  const activeInput = {
+    closest: (sel: string) => (sel.includes('dialog') ? activeModal : rootEl),
+  };
+
+  env.window = Object.assign(winTarget, { innerWidth: 390, innerHeight: 844, visualViewport });
+  env.document = {
+    activeElement: activeInput,
+    querySelector: (sel: string) => (sel.includes('dialog') ? activeModal : rootEl),
+  };
+  env.__bnPlatform = 'web';
+  try {
+    const seen: Array<{ height: number; visible: boolean; endCoordinates: unknown }> = [];
+    Keyboard.addListener('change', (e) => {
+      seen.push({ height: e.height, visible: e.visible, endCoordinates: e.endCoordinates });
+    });
+
+    // Card ends at y=600 while keyboard top is y=508 -> overlap is 92, NOT 336!
+    assert.equal(Keyboard.isVisible(), true);
+    assert.equal(Keyboard.getHeight(), 92);
+
+    // Host scrolls the card completely above the keyboard (y=80..380) -> overlap drops to 0, still visible!
+    surfaceRect = { top: 80, bottom: 380, height: 300 };
+    winTarget.dispatchEvent(new Event('scroll'));
+    assert.equal(Keyboard.isVisible(), true);
+    assert.equal(Keyboard.getHeight(), 0);
+    assert.deepEqual(seen.at(-1), {
+      height: 0,
+      visible: true,
+      endCoordinates: { width: 390, height: 336, screenX: 0, screenY: 508 },
+    });
+
+    // Opening a full-window Modal from the embedded card measures overlap against the Modal (336).
+    activeModal = { getBoundingClientRect: () => ({ top: 0, bottom: 844, height: 844 }) };
+    visualViewport.dispatchEvent(new Event('resize'));
+    assert.equal(Keyboard.isVisible(), true);
+    assert.equal(Keyboard.getHeight(), 336);
+  } finally {
+    delete env.window;
+    delete env.document;
+    delete env.__bnPlatform;
+  }
+});

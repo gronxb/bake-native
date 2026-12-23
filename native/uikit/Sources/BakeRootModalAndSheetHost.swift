@@ -264,6 +264,10 @@ extension BakeNativeRootView {
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
+    if keyboardVisible {
+      updateKeyboardGeometryObservers()
+      reconcileKeyboardOverlapForCurrentSurface()
+    }
   }
 
   func applyHoistedModalFrame() {
@@ -298,6 +302,10 @@ extension BakeNativeRootView {
       if vc.presentingViewController != nil && !vc.isBeingDismissed {
         vc.dismiss(animated: false)
       }
+    }
+    if keyboardVisible {
+      updateKeyboardGeometryObservers()
+      reconcileKeyboardOverlapForCurrentSurface()
     }
   }
 

@@ -54,16 +54,23 @@ extension BakeNativeRootView {
       let curve = (note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.uintValue ?? 7
       MainActor.assumeIsolated {
         guard let kbRect else { return }
-        self?.handleKeyboardFrameChange(kbScreenRect: kbRect, duration: duration, curve: curve)
+        self?.handleKeyboardFrameChange(
+          kbScreenRect: kbRect,
+          duration: duration,
+          curve: curve,
+          forceVisible: kbRect.height > 0.5
+        )
       }
     }
     keyboardHideObserver = NotificationCenter.default.addObserver(
       forName: UIResponder.keyboardWillHideNotification,
       object: nil,
       queue: .main
-    ) { [weak self] _ in
+    ) { [weak self] note in
+      let kbRect = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+      let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double
       MainActor.assumeIsolated {
-        self?.handleKeyboardWillHide()
+        self?.handleKeyboardWillHide(kbScreenRect: kbRect, duration: duration)
       }
     }
 
@@ -190,6 +197,7 @@ extension BakeNativeRootView {
     restoreNavigationChrome(animated: false)
     keyboardLink?.invalidate()
     keyboardLink = nil
+    keyboardGeometryObservations.removeAll()
     keyboardMotion.removeFromSuperview()
     if let obs = keyboardChangeObserver {
       NotificationCenter.default.removeObserver(obs)
