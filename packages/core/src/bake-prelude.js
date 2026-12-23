@@ -66,6 +66,8 @@
     return array;
   }
 
+  const codePoints = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
   /** A value read can use a parameter default. The presence or enumeration of host keys cannot. */
   const propReads = [];
   function bakeProps(reserved = []) {
@@ -162,13 +164,9 @@
     // Only ISO date-only or explicitly zoned ISO timestamps have a portable string parse.
     const portableDate =
       /^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/i;
-    const strict = g.__bakeStrictBake === true;
-    /** Minutes east of UTC a local-time read gets. Strict refuses the read in a render. */
-    const zone = (what) => {
-      if (!strict || loading) return openRead(what, 'zone') ? sample.zone * 60000 : 0;
-      recordRead(what);
-      return 0;
-    };
+    /** Milliseconds east of UTC that a local-time read gets, in a render too: `dayjs(date)` reads
+     *  every local part of a date, also when only its UTC text is shown. */
+    const zone = (what) => (openRead(what, 'zone') ? sample.zone * 60000 : 0);
     const zoned = /(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})\s*(?:\(.*\))?\s*$/i;
     const parse = (text) => {
       const time = RealDate.parse(text);
@@ -279,41 +277,64 @@
         () => uuid('ffffffff-ffff-4fff-bfff-'),
       ]),
     );
-    // A formatter that formats nothing: the read is recorded when it is made.
-    const formatter = {
-      format: () => '',
-      formatToParts: () => [],
-      formatRange: () => '',
-      resolvedOptions: () => ({}),
-      select: () => 'other',
-      compare: () => 0,
-      of: () => '',
-      segment: () => [],
-    };
-    // What a formatter made while a module loads answers, also later in the render: the device's
-    // language and formats decide it.
-    const answers = (label, order, options) => ({
-      format: () => label,
-      formatToParts: () => [{ type: 'literal', value: label }],
-      formatRange: () => label,
-      resolvedOptions: () => ({ ...options }),
-      select: () => (order > 0 ? 'other' : 'one'),
-      compare: (a, b) => (a < b ? -order : a > b ? order : 0),
-      of: () => label,
-      segment: (input) => (order > 0 ? [{ segment: input, index: 0, input }] : []),
-    });
-    const samples = [
-      answers('1', 1, { locale: 'en-US', timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' }),
-      answers('2', -1, { locale: 'ko-KR', timeZone: 'Asia/Seoul', calendar: 'buddhist', numberingSystem: 'thai' }),
+    // The language, like the time zone, is compared in a render too: a translation library makes
+    // its formatters there, whether or not the screen shows a number or a date.
+    const byLanguage = (what, answers) =>
+      function (...args) {
+        return pick(what, answers).apply(this, args);
+      };
+    // Real formatters of two languages, so an app finds the parts and options it looks for. All they
+    // print differs: the digits, the words and the time zone.
+    const languages = [
+      { tag: 'en-US', numberingSystem: 'latn', timeZone: 'UTC' },
+      { tag: 'ar-EG-u-nu-arab', numberingSystem: 'arab', timeZone: 'Asia/Seoul' },
     ];
-    // Every Intl member a render calls (a constructor, getCanonicalLocales, ...) is a read. An
-    // engine without Intl (a Hermes built without it, such as an older runtime) gets a stand-in for the
-    // first render, so the read is reported the same way there instead of a ReferenceError.
-    const intlRead = (key) => {
-      const member = standIn(
+    const inLanguage = (i, options, dated) => [
+      languages[i].tag,
+      {
+        ...options,
+        ...(options?.numberingSystem && { numberingSystem: languages[i].numberingSystem }),
+        ...(dated && { timeZone: languages[i].timeZone }),
+      },
+    ];
+    const RealIntl = originals.get(g.Intl) ?? g.Intl;
+    /** The stand-in of `new Intl[key](…)`; an engine without that formatter prints '1' or '22'. */
+    const formatter = (key, i, options) => {
+      const label = ['1', '22'][i];
+      let f;
+      try {
+        f = new RealIntl[key](...inLanguage(i, options, key === 'DateTimeFormat'));
+      } catch {
+        f = {
+          format: () => label,
+          formatToParts: () => [{ type: 'literal', value: label }],
+          formatRange: () => label,
+          resolvedOptions: () => ({ locale: languages[i].tag, timeZone: languages[i].timeZone }),
+          of: () => label,
+        };
+      }
+      const own = (name, value) => Object.defineProperty(f, name, { value, configurable: true });
+      if (key === 'PluralRules') own('select', () => (i ? 'one' : 'other'));
+      if (key === 'Collator') own('compare', i ? (a, b) => (a < b ? 1 : a > b ? -1 : 0) : codePoints);
+      if (key === 'Segmenter' && i) {
+        own('segment', (input) => {
+          const whole = { segment: input, index: 0, input };
+          return Object.assign([whole], { containing: () => whole });
+        });
+      }
+      return f;
+    };
+    // Every Intl member (a constructor, supportedValuesOf, ...) is a read. An engine without Intl (a
+    // Hermes built without it, such as an older runtime) gets a stand-in, so the read is reported the
+    // same way there instead of a ReferenceError. What only takes a language tag apart is no read:
+    // its answer is in its arguments.
+    const intlRead = (key, real) => {
+      if ((key === 'Locale' || key === 'getCanonicalLocales') && real) return real;
+      if (key === 'supportedValuesOf')
+        return byLanguage('Intl.supportedValuesOf', [(k) => real?.(k) ?? ['1'], () => []]);
+      const member = byLanguage(
         `Intl.${String(key)}`,
-        () => formatter,
-        samples.map((s) => () => s),
+        [0, 1].map((i) => (_, options) => formatter(key, i, options)),
       );
       member.supportedLocalesOf = (tags = []) => [].concat(tags);
       return member;
@@ -325,7 +346,7 @@
         new Proxy(g.Intl, {
           get(target, key) {
             const v = Reflect.get(target, key);
-            return typeof v === 'function' ? intlRead(key) : v;
+            return typeof v === 'function' ? intlRead(key, v) : v;
           },
         }),
       );
@@ -341,20 +362,31 @@
       originals.set(stub, undefined);
       add(g, 'Intl', stub);
     }
-    swap(g.Number.prototype, 'toLocaleString', standIn('Number.prototype.toLocaleString()', '', ['1', '2']));
-    swap(g.Array.prototype, 'toLocaleString', standIn('Array.prototype.toLocaleString()', '', ['1', '2']));
+    const localeText = (owner, type, method, dated) => {
+      const real = owner[method];
+      const what = `${type}.prototype.${method}()`;
+      swap(
+        owner,
+        method,
+        byLanguage(
+          what,
+          [0, 1].map(
+            (i) =>
+              function (_, options) {
+                return real.apply(this, inLanguage(i, options, dated));
+              },
+          ),
+        ),
+      );
+    };
+    localeText(g.Number.prototype, 'Number', 'toLocaleString');
     for (const m of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])
-      swap(RealDate.prototype, m, standIn(`Date.prototype.${m}()`, '', ['1', '2']));
+      localeText(RealDate.prototype, 'Date', m, true);
+    swap(g.Array.prototype, 'toLocaleString', byLanguage('Array.prototype.toLocaleString()', [() => '1', () => '22']));
     // Collation and case mapping follow the device's locale and ICU (Intl on every Hermes target),
     // so a first render that sorts or maps case with them may differ on the device. The stand-ins
     // are the deterministic forms the fix names: code point order, toUpperCase / toLowerCase.
     const S = g.String.prototype;
-    const order = (sign) =>
-      function (that) {
-        const a = String(this),
-          b = String(that);
-        return a < b ? -sign : a > b ? sign : 0;
-      };
     const cased = (method, from, to) => [
       function () {
         return String(this)[method]();
@@ -364,11 +396,20 @@
         return String(this).replaceAll(from, to)[method]();
       },
     ];
-    const [upper, turkishUpper] = cased('toUpperCase', 'i', 'İ');
-    const [lower, turkishLower] = cased('toLowerCase', 'I', 'ı');
-    swap(S, 'localeCompare', standIn('String.prototype.localeCompare()', order(1), [order(1), order(-1)]));
-    swap(S, 'toLocaleUpperCase', standIn('String.prototype.toLocaleUpperCase()', upper, [upper, turkishUpper]));
-    swap(S, 'toLocaleLowerCase', standIn('String.prototype.toLocaleLowerCase()', lower, [lower, turkishLower]));
+    swap(
+      S,
+      'localeCompare',
+      byLanguage('String.prototype.localeCompare()', [
+        function (that) {
+          return codePoints(String(this), String(that));
+        },
+        function (that) {
+          return codePoints(String(that), String(this));
+        },
+      ]),
+    );
+    swap(S, 'toLocaleUpperCase', byLanguage('String.prototype.toLocaleUpperCase()', cased('toUpperCase', 'i', 'İ')));
+    swap(S, 'toLocaleLowerCase', byLanguage('String.prototype.toLocaleLowerCase()', cased('toLowerCase', 'I', 'ı')));
     return () => {
       for (const u of undo.reverse()) u();
     };

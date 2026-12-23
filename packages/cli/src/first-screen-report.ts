@@ -54,14 +54,17 @@ export function fixFor(what: string, strong = false): string {
   return `fix: keep a default in state and set the real value in an effect, const [v, setV] = useState(…); useEffect(() => setV(${read}), []); or make it async and wait in an @pending branch (@try { … } @pending { … }; in .tsx, <Suspense fallback>); ${out}`;
 }
 
-/** The two lines of a read made while a module loads. `chain`: from an app file to the package that reads. */
-function loadLines(what: string, chain: readonly string[] | null): string[] {
+/** Why a read that the build compared (first-screen-samples.ts) is refused, and the fix. `chain`: from an app file
+ *  to the package that reads, null when the app itself does. */
+function comparedLines(what: string, load: boolean, chain: readonly string[] | null): string[] {
   const effect = `fix: read ${what} in an effect, after the first screen`;
   if (!chain) return ['read while the module loads, and the value is on the first screen', effect];
   const hops = formatImportChain(chain).split(' -> ');
   return [
-    `read while the package ${hops.at(-1)} loads, and the value is on the first screen (${hops.join(' -> ')})`,
-    `${effect}; when only the package can change that, load it there: useEffect(() => { import('${hops[1]}').then(…) }, []) instead of the import in ${chain[0]}`,
+    `read ${load ? `while the package ${hops.at(-1)} loads` : `by the package ${hops.at(-1)}`}, and the value is on the first screen (${hops.join(' -> ')})`,
+    load
+      ? `${effect}; when only the package can change that, load it there: useEffect(() => { import('${hops[1]}').then(…) }, []) instead of the import in ${chain[0]}`
+      : `fix: show what the package makes of ${what} only after the first screen, from state that an effect sets`,
   ];
 }
 
@@ -117,7 +120,7 @@ export function firstScreenErrors(
 ): FirstScreenError[] {
   const byPlace = new Map<
     string,
-    { at: SourceLocation; what: string; path: string[]; locales: string[]; load?: boolean }
+    { at: SourceLocation; what: string; path: string[]; locales: string[]; load?: boolean; compared: boolean }
   >();
   for (const { locale, text } of bakes) {
     for (const read of parseReads(text) ?? []) {
@@ -125,8 +128,8 @@ export function firstScreenErrors(
         .map((f) => ({ ...f, at: where(f.line, f.column) }))
         .filter((f): f is StackFrame & { at: SourceLocation } => Boolean(f.at));
       const frames = mapped.filter((f) => appSource(f.at.file));
-      // A package that reads while it loads has no line of the app on the stack: name its own.
-      const at = frames[0]?.at ?? (read.load ? mapped[0]?.at : undefined) ?? fallback;
+      // A package can read with no line of the app on the stack: name its own.
+      const at = frames[0]?.at ?? (read.kind ? mapped[0]?.at : undefined) ?? fallback;
       // The components on the JS stack at the read, outermost first: the one that read it (a
       // component's children render after it returns, so its parents are not on the stack).
       const path: string[] = [];
@@ -135,12 +138,22 @@ export function firstScreenErrors(
         if (/^[A-Z][\w$]*$/.test(name) && path[path.length - 1] !== name) path.push(name);
       }
       const key = `${at.file}:${at.line}:${at.column}:${read.what}`;
-      const entry = byPlace.get(key) ?? { at, what: read.what, path, locales: [] as string[], load: read.load };
+      const entry = byPlace.get(key) ?? {
+        at,
+        what: read.what,
+        path,
+        locales: [] as string[],
+        load: read.load,
+        compared: Boolean(read.kind),
+      };
       if (locale && !entry.locales.includes(locale)) entry.locales.push(locale);
       byPlace.set(key, entry);
     }
   }
+  // `new Date(Date.now()).getFullYear()`: once Date.now() is refused, the local time of its stand-in says nothing.
+  const refused = new Set([...byPlace.values()].filter((e) => !e.compared).map((e) => `${e.at.file}:${e.at.line}`));
   return [...byPlace.values()]
+    .filter((e) => !e.compared || !refused.has(`${e.at.file}:${e.at.line}`))
     .sort((a, b) => a.at.file.localeCompare(b.at.file) || a.at.line - b.at.line || a.at.column - b.at.column)
     .map(({ at, what, path, locales, load }) => {
       const code = lineOf(at.file, at.line).replace(/\s+$/, '');
@@ -154,7 +167,8 @@ export function firstScreenErrors(
         lines.push(' '.repeat(gutter.length - 2) + '| ' + ' '.repeat(Math.max(0, at.column - 1)) + '^'.repeat(width));
       }
       if (path.length) lines.push(`  in ${path.join(' > ')}`);
-      const [why, fix] = load ? loadLines(what, chainOf(at.file)) : ['', fixFor(what, strong)];
+      const chain = chainOf(at.file);
+      const [why, fix] = load || chain ? comparedLines(what, Boolean(load), chain) : ['', fixFor(what, strong)];
       if (why) lines.push(`  ${why}`);
       lines.push(`  ${fix} (first-screen-read).`);
       return { file: at.file, line: at.line, column: at.column, id: 'first-screen-read', message: lines.join('\n') };

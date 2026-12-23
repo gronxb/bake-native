@@ -16,7 +16,10 @@ import { invoke, NativeModuleRegistry } from './native.js';
 import { Dimensions, PixelRatio } from './platform.js';
 import { createStyleEngine } from './style.js';
 
-const { FirstScreenReads } = globalThis.__bakeBake;
+const { FirstScreenReads, openReads } = globalThis.__bakeBake;
+
+/** The reads the build compares instead of refusing them (first-screen-samples.ts), emptied. */
+const takeOpenReads = () => openReads.splice(0).map((r) => r.what);
 
 function baking(fn) {
   globalThis.__bakeBaking = true;
@@ -60,7 +63,7 @@ test('a render that throws after its reads fails with them, and the error it thr
   throwIfRead(thrown);
 });
 
-test('time, randomness and Intl are recorded while baking, then fail it together', () => {
+test('time and randomness fail a render together; what follows the language is left to the comparison', () => {
   const now = Date.now;
   baking(() => {
     assert.equal(Date.now(), 0);
@@ -69,13 +72,14 @@ test('time, randomness and Intl are recorded while baking, then fail it together
     assert.equal(performance.now(), 0);
     assert.equal(Math.random(), 0);
     assert.equal(typeof crypto.randomUUID(), 'string');
-    assert.equal(new Intl.NumberFormat('en').format(1), '');
-    assert.equal((1234).toLocaleString(), '');
-    // A fixed date is known: no read.
+    assert.equal(new Intl.NumberFormat('de').format(1234.5), '1,234.5');
+    assert.equal((1234).toLocaleString('de'), '1,234');
+    // Local time follows the sample's time zone (UTC without one), never the machine's.
     const d = new Date(2026, 0, 1);
     assert.ok(d instanceof Date);
     assert.equal(d.getFullYear(), 2026);
-    assert.equal(d.toLocaleDateString(), '');
+    assert.equal(d.toISOString(), '2026-01-01T00:00:00.000Z');
+    assert.equal(d.toLocaleDateString(), '1/1/2026');
   });
   assert.throws(
     throwIfRead,
@@ -89,13 +93,17 @@ test('time, randomness and Intl are recorded while baking, then fail it together
           'performance.now()',
           'Math.random()',
           'crypto.randomUUID()',
-          'Intl.NumberFormat',
-          'Number.prototype.toLocaleString()',
-          'Date.prototype.toLocaleDateString()',
         ]) &&
       e.reads.every((r) => typeof r.stack === 'string') &&
       e.message.startsWith('FirstScreenReads: ['),
   );
+  assert.deepEqual(takeOpenReads(), [
+    'Intl.NumberFormat',
+    'Number.prototype.toLocaleString()',
+    'new Date() with local calendar fields',
+    'Date.prototype.getFullYear()',
+    'Date.prototype.toLocaleDateString()',
+  ]);
   // Read once: nothing left, and everything is back.
   throwIfRead();
   assert.equal(Date.now, now);
@@ -113,35 +121,31 @@ test('collation and case mapping are reads too, answered in code point order and
     assert.equal('i'.toLocaleUpperCase('tr'), 'I');
     assert.equal('İ'.toLocaleLowerCase(), 'i̇');
   });
-  assert.throws(
-    throwIfRead,
-    (e) =>
-      JSON.stringify([...new Set(e.reads.map((r) => r.what))]) ===
-      JSON.stringify([
-        'String.prototype.localeCompare()',
-        'String.prototype.toLocaleUpperCase()',
-        'String.prototype.toLocaleLowerCase()',
-      ]),
+  throwIfRead();
+  assert.deepEqual(
+    [...new Set(takeOpenReads())],
+    [
+      'String.prototype.localeCompare()',
+      'String.prototype.toLocaleUpperCase()',
+      'String.prototype.toLocaleLowerCase()',
+    ],
   );
   assert.equal(String.prototype.localeCompare, compare);
   assert.equal('a'.localeCompare('B'), -1);
 });
+
 test('an engine without Intl gets the same read, not a ReferenceError (a Hermes built without Intl)', () => {
   const real = Object.getOwnPropertyDescriptor(globalThis, 'Intl');
   delete globalThis.Intl;
   try {
-    let withIntl;
     baking(() => {
       assert.equal(typeof Intl, 'object');
-      assert.equal(new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(12), '');
-      assert.equal(Intl.DateTimeFormat().format(0), '');
+      assert.equal(new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(12), '1');
+      assert.equal(Intl.DateTimeFormat().format(0), '1');
       assert.equal(typeof Intl.getCanonicalLocales('en'), 'object');
     });
-    assert.throws(throwIfRead, (e) => {
-      withIntl = e.reads.map((r) => r.what);
-      return e instanceof FirstScreenReads && e.reads.every((r) => typeof r.stack === 'string');
-    });
-    assert.deepEqual(withIntl.slice(0, 3), ['Intl.NumberFormat', 'Intl.DateTimeFormat', 'Intl.getCanonicalLocales']);
+    throwIfRead();
+    assert.deepEqual(takeOpenReads(), ['Intl.NumberFormat', 'Intl.DateTimeFormat', 'Intl.getCanonicalLocales']);
     // The stand-in goes with the bake: the engine has no Intl again.
     assert.equal(typeof globalThis.Intl, 'undefined');
   } finally {
@@ -149,7 +153,7 @@ test('an engine without Intl gets the same read, not a ReferenceError (a Hermes 
   }
   // With Intl the first read is reported the same way.
   baking(() => new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(12));
-  assert.throws(throwIfRead, (e) => e.reads[0].what === 'Intl.NumberFormat');
+  assert.deepEqual(takeOpenReads(), ['Intl.NumberFormat']);
 });
 
 test('host.props and native members record only while baking', () => {
