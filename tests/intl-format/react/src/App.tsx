@@ -1,5 +1,6 @@
 import { Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
+import { GROUPS, visible } from './languages.ts';
 
 // Formats one fixed instant and a few numbers with explicit locales and options, as an app ported
 // from React Native does (Intl.DateTimeFormat, Intl.NumberFormat, toLocaleDateString,
@@ -66,12 +67,24 @@ function run(f: () => string): string {
 
 export default function App() {
   const [rows, setRows] = useState<[string, string][] | null>(null);
+  const [group, setGroup] = useState('basic');
   useEffect(() => setRows(CASES.map(([id, f]) => [id, run(f)])), []);
+  const show = (name: string) => {
+    setGroup(name);
+    setRows(GROUPS[name].map(([id, f]) => [`${name}-${id}`, visible(run(f))]));
+  };
   return (
     <View className="page">
       <Text role="paragraph" className="row" testID="state">
-        {rows ? 'formatted' : 'pending'}
+        {rows ? (group === 'basic' ? 'formatted' : `formatted ${group}`) : 'pending'}
       </Text>
+      <View className="groups">
+        {Object.keys(GROUPS).map((name) => (
+          <View key={name} role="button" aria-label={`show ${name}`} className="group" onClick={() => show(name)}>
+            <Text className="group-text">{name}</Text>
+          </View>
+        ))}
+      </View>
       {(rows ?? []).map(([id, value]) => (
         <Text role="paragraph" key={id} className="row" testID={id}>{`${id} = ${value}`}</Text>
       ))}
