@@ -2,7 +2,7 @@
 .upper { flex: 1; }
 .lower { height: 120px; }
 .head { position: sticky; top: 0; height: 48px; padding: 10px 16px; background-color: #1d2330; }
-.slanted { transform: skewX(-4deg); }
+.slanted { transform: scaleX(1.05) rotate(-4deg); }
 .title { color: #ffffff; font-size: 20px; line-height: 28px; font-weight: 700; }
 .section { position: sticky; top: 0; height: 64px; padding: 20px 16px; background-color: #dfe7f7; }
 .section-title { color: #1d2330; font-size: 16px; line-height: 24px; font-weight: 700; }
