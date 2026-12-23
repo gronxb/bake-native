@@ -103,23 +103,26 @@ On iOS, the header's text follows the page, not the system's light or dark mode.
 
 1. `titleColor` and `tintColor` always win.
 2. With an opaque `backgroundColor`, the text follows that color.
-3. With an opaque page color, the text follows the page. A box that fills the page comes first, then `html`, then `body`.
-4. Otherwise `color-scheme` decides. Gradients, images and partly transparent colors belong here.
-5. Without a `color-scheme`, text over one of those follows the system's mode. A page with no background counts as light, also when the system is dark.
+3. The first layer with a background decides: a box that fills the page, then `html`, then `body`. If its color is opaque, the text follows it.
+4. If that layer is a gradient, an image or partly transparent, `color-scheme` decides. Without one, the text follows the system's mode.
+5. If no layer has a background, `color-scheme` decides. Without one, the page counts as light, also when the system is dark.
 
 A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count. Of boxes next to each other, the first one with a background counts, whatever their `z-index` is.
 
 <Callout type="warn">
-Set a background on a dark page. With only `color-scheme: dark`, iOS shows a white title on a page that is still white.
+Set a background on a page that can be dark. With only `color-scheme: dark`, or `light dark` in a dark system, iOS shows a white title on a page that is still white.
 </Callout>
+
+```css title="src/styles.css"
+:root { color-scheme: light dark; }
+body { background-color: light-dark(#fff, #111); } /* [!code ++] */
+```
 
 In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. `tintColor` changes only the buttons.
 
 The host can also [let the page style its bar](/docs/reference/swift-api#system-bars).
 
-On Android, macOS and Windows, the default colors follow the system's light or dark mode, not the page. On macOS and Windows a `transparent` header has white text in both modes unless you set `titleColor` and `tintColor`.
-
-On the web, the title takes the page's text color.
+On Android, macOS, Windows and the web, the default colors follow the system's light or dark mode, not the page. On macOS and Windows a `transparent` header has white text in both modes unless you set `titleColor` and `tintColor`.
 
 ### Header actions [#items]
 

@@ -70,6 +70,11 @@ final class CheckoutViewController: UIViewController {
 
   func close() { root.destroy() }
 
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if isMovingFromParent { root.restoreNavigationChrome(animated: animated) }
+  }
+
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     if isMovingFromParent || isBeingDismissed { close() }
@@ -129,6 +134,8 @@ override func viewDidLoad() {
 ```
 
 Push the controller onto a `UINavigationController`. Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
+
+The bar then follows the page. Return its [status bar style](/docs/reference/swift-api#system-bars) too, and check [what happens to a bar you styled](/docs/reference/swift-api#host-bar).
 
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#ios) to register custom Swift animations.
 
