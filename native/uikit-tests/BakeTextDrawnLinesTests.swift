@@ -20,8 +20,13 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     return label
   }
 
+  /// Draws what UIKit draws: the label, and the overlay that paints for it when ink needs room outside
+  /// the label's box. One line in a tight line box is such a text.
   private func draw(_ label: BakeText) {
-    _ = UIGraphicsImageRenderer(size: label.bounds.size).image { _ in label.draw(label.bounds) }
+    _ = UIGraphicsImageRenderer(size: label.bounds.size).image { _ in
+      label.draw(label.bounds)
+      if let overlay = label.overflowTextView { overlay.draw(overlay.bounds) }
+    }
   }
 
   func testCountsTheLinesItDrew() {
@@ -94,22 +99,33 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     let text = "wwwwww wwwwww wwwwww"
     bake_native_node_set_text(node, text, text.utf8.count)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
-    let css = "bake-text { font-size: 16px; line-height: 20px }"
+    let short = try XCTUnwrap(bake_native_node_create(doc, 1))
+    bake_native_node_set_text(short, "one", 3)
+    bake_native_node_insert(bake_native_doc_root(doc), short, nil)
+    let css = "body { margin: 0 } bake-text { font-size: 16px; line-height: 20px }"
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 120, 300)
 
-    func dumped() throws -> [String: Any] {
+    func dumped(_ text: String) throws -> [String: Any] {
       let nodes = try XCTUnwrap(root.e2eLayoutDump()?["nodes"] as? [[String: Any]])
       return try XCTUnwrap(nodes.first { $0["text"] as? String == text })
     }
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
     XCTAssertEqual(label.convert(label.bounds, to: nil).origin.x, 60, accuracy: 0.5)
     label.drawnLinesRecord = nil
-    XCTAssertNil(try dumped()["drawnLines"], "not drawn yet")
+    XCTAssertNil(try dumped(text)["drawnLines"], "not drawn yet")
     draw(label)
-    let drawn = try dumped()
+    let drawn = try dumped(text)
     XCTAssertEqual(drawn["lines"] as? Int, 3)
     XCTAssertEqual(drawn["drawnLines"] as? Int, 3)
+
+    // UIKit's own display pass, not a call of the painter: the overlay draws, and the label has the count.
+    let shortLabel = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(short))) as? BakeText)
+    let overlay = try XCTUnwrap(shortLabel.overflowTextView)
+    shortLabel.drawnLinesRecord = nil
+    overlay.setNeedsDisplay()
+    overlay.layer.displayIfNeeded()
+    XCTAssertEqual(try dumped("one")["drawnLines"] as? Int, 1)
   }
 
   func testTheDumpGetsTheCountOfTheNodeThatHasTheText() throws {
