@@ -5,7 +5,8 @@
 //
 // The heavy jobs may be skipped only on `main`, when the plan job says that a merge train passed them on the
 // same files (`tools/ci-main-plan.ts`). On a single pull request they do not run, and the gate is red then:
-// it is a required check, so a green one would let anybody merge without the full run.
+// it is a required check, so a green one would let anybody merge without the full run. For the same reason a
+// run by hand of a branch is red after every job passed: its result is on the head commit of a pull request.
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,10 +34,11 @@ export const GATED_JOBS: Readonly<Record<string, { readonly heavy: boolean }>> =
   'unit-tests': { heavy: true },
 };
 
-/** `event` is `github.event_name`. */
+/** `event` is `github.event_name`, `ref` is `github.ref`. */
 export function decideGate(
   needs: Readonly<Record<string, JobNeed | undefined>>,
   event: string | undefined,
+  ref?: string,
 ): GateDecision {
   const lines: string[] = [];
   const failed: string[] = [];
@@ -78,11 +80,15 @@ export function decideGate(
   if (notRun.length) {
     parts.push(`${FAST_ONLY}. ${failed.length ? '' : 'The fast checks passed. '}Did not run: ${notRun.join(', ')}.`);
   }
+  if (!parts.length && event === 'workflow_dispatch' && ref !== 'refs/heads/main') {
+    parts.push('every Linux job passed, only a train merges.');
+  }
   return { passed: parts.length === 0, summary: `CI gate: ${parts.join(' ') || 'every job passed.'}`, lines };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { passed, summary, lines } = decideGate(JSON.parse(process.env.NEEDS ?? '{}'), process.env.EVENT);
+  const { NEEDS, EVENT, REF } = process.env;
+  const { passed, summary, lines } = decideGate(JSON.parse(NEEDS ?? '{}'), EVENT, REF);
   console.log(lines.join('\n'));
   console.log(passed ? summary : `::error::${summary}`);
   if (process.env.GITHUB_STEP_SUMMARY) {

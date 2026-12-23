@@ -60,7 +60,8 @@ export interface StatusRow {
  * The results in commit statuses, for exactly the files of `tree`: context `macos/<job id>`, description
  * `tree <hash>`. Only an account with write access can set a status, so a pull request from a fork cannot.
  * `writer` is the one account that counts: a workflow of any branch could write as `github-actions[bot]`.
- * Known limit: everybody who works with the owner's account can write one, also an agent.
+ * Known limit: everybody who works with the owner's account can write one, also an agent. AGENTS.md leaves
+ * them to the merge queue.
  */
 export function statusResults(statuses: readonly StatusRow[], tree: string, writer: string): MacosResult[] {
   return statuses.flatMap(({ context, state, description, created_at: at, creator }) => {

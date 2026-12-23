@@ -19,9 +19,9 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 `main` is merged by a queue (`mk`, on the Mac mini). It watches labels. **Do not merge, and do not mark a pull request ready to start CI.** Keep it a draft; the queue tests it together with others.
 
-**CI runs the heavy jobs once per train, not per pull request.** A single pull request, draft or ready, runs only the fast checks: rules, fail-closed, the support list, and scaffold when it changes a file that scaffold uses. Its `CI gate` is always red with "fast checks only, the train runs the rest", so read the other checks. The label `ci: full` starts one full Linux run of the branch, and `gh workflow run parity.yml --ref <branch>` does the same.
+**CI runs the heavy jobs once per train, not per pull request.** A single pull request, draft or ready, runs only the fast checks: rules, fail-closed, the support list, and scaffold when it changes a file that scaffold uses. Its `CI gate` is always red with "fast checks only, the train runs the rest", so read the other checks. The label `ci: full` starts one full Linux run of the branch, and `gh workflow run parity.yml --ref <branch>` does the same. The gate stays red after it too, with "every Linux job passed, only a train merges". Only a train, the version pull request and `main` can have a green one.
 
-**The macOS jobs run on `main` after the merge** (`macos.yml`), and only for files that changed since they last passed. So a pull request that changes Swift, Objective-C or anything under `native/uikit` names in its text the green run on a Mac at its commit: the command, the commit and the result.
+**The macOS jobs run on `main` after the merge** (`macos.yml`), and only for files that changed since they last passed. The commit statuses `macos/<job id>` count as such a pass: only `mk` writes them, never set one yourself. So a pull request that changes Swift, Objective-C or anything under `native/uikit` names in its text the green run on a Mac at its commit: the command, the commit and the result.
 
 | Label | Set it when |
 |---|---|

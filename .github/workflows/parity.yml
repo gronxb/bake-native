@@ -26,7 +26,7 @@ on:
 
 concurrency:
   # The daily run has its own group: in main's, a push would replace it while it waits. A pull request and a
-  # run by hand of its branch share one, so a late fast run cannot turn the gate of a full run red.
+  # run by hand of its branch share one: both write the gate of the same commit, and the newer one counts.
   group: >-
     ci-${{
       github.event_name == 'schedule' && 'daily' ||
@@ -310,9 +310,9 @@ jobs:
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job web-and-docs
 
-  # One result for the whole workflow (`tools/ci-gate.ts`). It is a required check, so it passes only after
-  # a run with the heavy jobs, or on main when a train passed them on the same files. On a single pull
-  # request it is always red: a merge train is the only way in.
+  # One result for the whole workflow (`tools/ci-gate.ts`). It is a required check. It can pass for a merge
+  # train, the version pull request and main. On every other pull request it is always red, also after a run by
+  # hand of its branch in which every job passed: a merge train is the only way in.
   ci-gate:
     name: CI gate
     if: always()
@@ -334,4 +334,5 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: node tools/ci-gate.ts
