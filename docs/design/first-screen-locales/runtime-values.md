@@ -39,7 +39,9 @@ A control evaluation with the same values comes first. Two things can go unnotic
 - a value that changes only on a day with a clock change. The compared zones are UTC, −11:30 and +14:00, and none of them changes its clock.
 
 Every native `bake build` and `bake package` is a checked bake, unless `bake.config.ts` sets `bake: false` (`packages/cli/cli/main.ts:448`).
-`bake check` runs the same checks (`packages/cli/src/build.ts:841`). In `bake dev`, a native React app is checked too, except in a patch round. An Octane app is not (`packages/cli/src/dev/round.ts:34`).
+`bake check` runs the same checks (`packages/cli/src/build.ts:841`).
+
+In `bake dev`, a native React app is checked too, except in a patch round. An Octane app is not (`packages/cli/src/dev/round.ts:34`).
 
 The layout preview of a checked bake (`previewCommit`, `packages/cli/src/build-preview.ts:23`) sets `__bakeBaking` and runs `packages/core/src/bake-prelude.js`.
 
