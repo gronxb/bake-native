@@ -5,6 +5,7 @@ import { emitProductionSymbols, type BundleSourceMapInput } from './symbolicatio
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
+import { intlSizeWarning } from './intl-lint.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -178,6 +179,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlHidden,
   } = inputs;
   const {
     images,
@@ -446,6 +448,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
+  const intlSize = intlLink && intlHidden && intlSizeWarning(intlLink, intlHidden.named);
+  if (intlSize) sourceWarnings.push(intlSize);
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])

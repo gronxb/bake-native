@@ -1,4 +1,6 @@
+import { gzipSync } from 'node:zlib';
 import {
+  type IntlLink,
   HERMES_TARGETS,
   formatjsEnabled,
   intlHiddenRangeMessage,
@@ -9,6 +11,7 @@ import {
   intlUnknownMessage,
   intlUses,
   isExtension,
+  packKinds,
 } from '@bake-native/compiler';
 import type { BuildFinding, PreparedBundleCheck } from './build-checks.ts';
 
@@ -23,6 +26,8 @@ export interface HiddenIntl {
 export interface IntlFindings {
   errors: BuildFinding[];
   hidden: HiddenIntl[];
+  /** The APIs `locales` adds that the chunk reads by name. */
+  named: string[];
 }
 
 /** Checks one emitted chunk, lazy ones included. `linked`: `locales` adds the FormatJS APIs. */
@@ -31,8 +36,8 @@ export function intlFindings(
   target: string,
   linked = false,
 ): IntlFindings {
-  if (!HERMES_TARGETS.has(target)) return { errors: [], hidden: [] };
-  const { unknown, ranges, hiddenRanges } = intlReport(program);
+  if (!HERMES_TARGETS.has(target)) return { errors: [], hidden: [], named: [] };
+  const { members, unknown, ranges, hiddenRanges } = intlReport(program);
   const found = (start: number, message: string) => ({ ...where(start), id: 'intl-unsupported', message });
   return {
     errors: [
@@ -45,6 +50,7 @@ export function intlFindings(
       ...unknown.map(({ start }) => ({ ...where(start), kind: 'member' as const })),
       ...hiddenRanges.map(({ start }) => ({ ...where(start), kind: 'range' as const })),
     ],
+    named: [...new Set(members.map(({ name }) => name).filter(isExtension))],
   };
 }
 
@@ -94,6 +100,21 @@ function warning(name: string, [first, ...rest]: HiddenIntl[], target: string, l
   if (!name)
     return `${text} Name the API there, such as \`Intl.PluralRules\`, to add only that one (intl-unsupported).`;
   return `${name}: ${text} To stop the build here instead, set \`intl: { strict: true }\` in bake.config.ts (intl-unsupported).`;
+}
+
+/**
+ * What the app gains because some use hides its API and all of them are added: the language data that
+ * the `named` ones do not need. Said once per build, since the data is added once. The native library
+ * is not counted: the host build makes it, later.
+ */
+export function intlSizeWarning(link: IntlLink, named: readonly string[]): string | undefined {
+  const kinds = packKinds([...named]);
+  const needed = new Set(link.packs.filter((p) => kinds.includes(p.kind)).map((p) => p.json));
+  const added = Buffer.from([...new Set(link.packs.map((p) => p.json))].filter((json) => !needed.has(json)).join(''));
+  if (!added.length) return;
+  const kB = (bytes: number) => `${(bytes / 1000).toFixed(1)} kB`;
+  const languages = new Intl.ListFormat('en').format(link.locales);
+  return `The \`Intl\` APIs added because the build cannot tell which ones are read bring ${kB(added.length)} of language data for ${languages} (${kB(gzipSync(added).length)} compressed) into the app, without the native library (intl-unsupported).`;
 }
 
 /**

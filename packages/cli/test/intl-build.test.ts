@@ -99,6 +99,16 @@ describe.each(['react', 'octane'] as const)('%s', (renderer) => {
       assert.match(warnings[0], /^hidden-intl: .*node_modules\/hidden-intl\/index\.js:1/);
     });
 
+    test('with `locales` the build knows which named APIs the size leaves out', async () => {
+      const named = `const v = [new Intl.PluralRules(k), pick(k)];`;
+      const locales = { ...mode[command], locales: ['ko'] };
+      assert.deepEqual((await open(renderer, named, HEAD, locales)).full.intlHidden, { named: ['PluralRules'] });
+      // Nothing is hidden, or nothing is added: there is no size to name.
+      const known = await open(renderer, `const v = new Intl.PluralRules(k);`, '', locales);
+      assert.equal(known.full.intlHidden, undefined);
+      assert.equal((await open(renderer, `const v = pick(k);`, HEAD, mode[command])).full.intlHidden, undefined);
+    });
+
     test('`intl.strict` makes it an error at the line in the library', async () => {
       const found = await errorsOf(
         open(renderer, `const v = pick(k);`, HEAD, { ...mode[command], intl: { strict: true } }),

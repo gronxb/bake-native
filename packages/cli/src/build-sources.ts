@@ -115,6 +115,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const registryChunks = nativeRegistryChunks(chunks);
   const sourceWarnings: string[] = [];
   const hiddenIntl: HiddenIntl[] = [];
+  const namedIntl = new Set<string>();
   const moduleNames = appCatalog.map((m: any) => m.module);
   const extraDevOnlyPatterns: readonly RegExp[] = Array.isArray(opts.devOnlyModulePatterns)
     ? opts.devOnlyModulePatterns
@@ -158,6 +159,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       if (hit && hit.noNativeRefs) {
         errors.push(...hit.errors, ...hit.intl.errors);
         hiddenIntl.push(...hit.intl.hidden);
+        for (const name of hit.intl.named) namedIntl.add(name);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
         for (const e of hit.events) events.add(e);
@@ -192,6 +194,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
     errors.push(...intl.errors, ...swiftErrors);
     hiddenIntl.push(...intl.hidden);
+    for (const name of intl.named) namedIntl.add(name);
     calls.push(...r.nativeUses);
     sourceWarnings.push(...r.warnings);
     inline.push(...r.styles);
@@ -322,6 +325,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    /** Set when all `Intl` APIs are added because a use hides which one it reads. */
+    intlHidden: bundle.intl && hiddenIntl.some((h) => h.kind === 'member') ? { named: [...namedIntl] } : undefined,
   };
 }
 
