@@ -87,3 +87,25 @@ test(
     );
   },
 );
+
+test(
+  'a card in a native page answers after focus() and blur() in one handler, and the page around it still scrolls',
+  {
+    tags: scenarioTags('offset-card-react'),
+    ...only(
+      ['ios', 'android'],
+      'hosts a fixed-size BakeNative card with left and top offsets inside a scrollable native parent on iOS and Android',
+    ),
+  },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    await screen.getByRole('button', 'Focus then blur').tap();
+    await expect(screen.getByTestId('offset-card-focus')).toHaveText('Answers');
+    await expect(screen.getByTestId('offset-card-input')).not.toBeFocused();
+
+    const target = screen.getByTestId('offset-card-target');
+    const before = (await target.boundingBox()).y;
+    await screen.getByRole('button', 'Scroll native host').tap();
+    await expect.poll(async () => (await target.boundingBox()).y).toBeLessThan(before);
+  },
+);
