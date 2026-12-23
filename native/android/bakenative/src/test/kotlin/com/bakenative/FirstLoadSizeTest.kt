@@ -154,6 +154,28 @@ class FirstLoadSizeTest {
         assertEquals(210f to 70f, root.viewportDpForTest)
     }
 
+    /** Nothing waits for the content height of such a root, so its first frame is not skipped. */
+    @Test
+    fun aRootOfAFixedSizeDrawsItsFirstFrame() {
+        showInWindow()
+        for (askedForHeight in listOf(false, true)) {
+            container.removeAllViews()
+            newRoot()
+            root.layoutParams = FrameLayout.LayoutParams(420, 260)
+            if (askedForHeight) root.onContentHeight = {}
+            NativeCalls.contentHeight = 70f
+            load(baked = ByteArray(1))
+            container.measure(
+                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(1000, View.MeasureSpec.EXACTLY),
+            )
+            container.layout(0, 0, 720, 1000)
+            assertEquals(1, calls("load").size)
+            // The second case shows that this check sees a skipped frame.
+            assertEquals(askedForHeight, root.viewTreeObserver.dispatchOnPreDraw())
+        }
+    }
+
     /** The first render gets the real width and 1 dp; the real height follows as one resize. */
     @Test
     fun aHeightOfZeroStillStarts() {
