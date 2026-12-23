@@ -89,12 +89,14 @@ describe('the third-party list of the DevTools package', () => {
       versionLabel({ listed: '13.0.1' }),
       /^\(version not stated; upstream commit [0-9a-f]{12} lists 13\.0\.1\)$/,
     );
+    assert.equal(versionLabel({ evidence: 'a 1.0.0 requires 2.0.0' }), '(version not stated; a 1.0.0 requires 2.0.0)');
     assert.match(versionLabel({}), /^\(version not stated; upstream commit [0-9a-f]{12}\)$/);
   });
 
   test('every entry has an allowed license and texts that exist, and every text is used', () => {
     const used = new Set<string>();
     for (const c of FRONTEND_COMPONENTS) {
+      assert.ok(!(c.listed && c.evidence), `${c.name}: one source for its version`);
       assert.deepEqual(checkLicense(c.license), { ok: true }, c.name);
       assert.ok(c.texts.length > 0, c.name);
       for (const text of c.texts) if (typeof text === 'string') used.add(`${text}.txt`);

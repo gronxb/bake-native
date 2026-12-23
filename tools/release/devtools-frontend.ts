@@ -89,8 +89,9 @@ export function frontendProblems(
 }
 
 /** How a component's version is given: what the code states, else that it does not and what upstream lists. */
-export const versionLabel = ({ stated, listed }: Pick<FrontendComponent, 'stated' | 'listed'>) =>
+export const versionLabel = ({ stated, listed, evidence }: Pick<FrontendComponent, 'stated' | 'listed' | 'evidence'>) =>
   stated?.version ??
+  (evidence ? `(version not stated; ${evidence})` : undefined) ??
   `(version not stated; upstream commit ${UPSTREAM_COMMIT.slice(0, 12)}${listed ? ` lists ${listed}` : ''})`;
 
 function stagedFiles(dir: string, under = ''): StagedFile[] {
@@ -116,7 +117,12 @@ export function frontendInventory(
     license: c.license,
     url: c.url,
     where: c.in.map((place) => `dist/front_end/${place}`),
-    texts: c.texts.map(text),
+    texts: [
+      ...(c.owners
+        ? [{ title: 'Copyright lines at the top of its sources, which minifying removed', text: c.owners.join('\n') }]
+        : []),
+      ...c.texts.map(text),
+    ],
   }));
   return { components, problems: problems.map((p) => `@bake-native/debugger-frontend: ${p}`) };
 }

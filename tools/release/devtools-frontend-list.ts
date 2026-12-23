@@ -7,10 +7,14 @@
 // "not stated": minified code does not say it. `listed` is then what upstream's own files at that
 // commit give (README.chromium or package.json). Those are wrong for some (Lit), so they are quoted as that.
 //
-// Texts: licenses/devtools-frontend/<name>.txt, from the package's folder at UPSTREAM_COMMIT. For the packages
-// upstream only bundles, from the npm tarball of the listed version; where none is listed, from the
-// newest version (the terms are the same in every published version; years and e-mail addresses differ).
-// protobuf-javascript.txt is from its repository: which revision Chromium used is not stated.
+// `evidence` says what else shows a version: the source maps of the CodeMirror bundle at UPSTREAM_COMMIT hold the
+// full sources, which are byte for byte those of the npm release.
+//
+// Texts: licenses/devtools-frontend/<name>.txt, from the package's own release or repository at the version given.
+// Not from DevTools' copy (front_end/third_party/<name>/LICENSE): that can be older than the code. `owners` are the
+// copyright lines at the top of the sources that neither the shipped, minified code nor the license text has.
+// protobuf-javascript.txt is from its repository, and tslib.txt is the same in every 2.x release checked: which
+// revision of those two was used is not stated.
 
 /** The commit of react/react-native-devtools-frontend the archive was built from (its BUILD_INFO). */
 export const UPSTREAM_COMMIT = 'a16b8c836ec15bca3a7c36ee2e2e91545a4e9b33';
@@ -25,6 +29,10 @@ export interface FrontendComponent {
   stated?: { version: string; text: string };
   /** The version upstream's files give. */
   listed?: string;
+  /** What else shows the version, when upstream's files do not give it. */
+  evidence?: string;
+  /** Copyright lines of the sources that the shipped code and the texts lack. */
+  owners?: string[];
   /** Files in licenses/devtools-frontend/ without ".txt", or { canonical } for a text of licenses/. */
   texts: (string | { canonical: string })[];
   /** A text of its code that the files in `in` must contain (all of its places together). */
@@ -32,8 +40,11 @@ export interface FrontendComponent {
 }
 
 const CM = 'third_party/codemirror.next/chunk/';
-/** The packages of the CodeMirror 6 bundle, from the source maps at UPSTREAM_COMMIT: [name, chunk, listed, text]. */
-const CODEMIRROR: [string, string, string | undefined, string][] = [
+/**
+ * The packages of the CodeMirror 6 bundle, from the source maps at UPSTREAM_COMMIT: [name, chunk, listed, text, the version
+ * whose npm release has the same sources, where none is listed].
+ */
+const CODEMIRROR: [string, string, string | undefined, string, string?][] = [
   ['@codemirror/autocomplete', 'codemirror', '6.18.2', 'codemirror-packages'],
   ['@codemirror/commands', 'codemirror', '6.3.0', 'codemirror-packages'],
   ['@codemirror/lang-angular', 'angular', '0.1.3', 'codemirror-packages'],
@@ -53,26 +64,26 @@ const CODEMIRROR: [string, string, string | undefined, string][] = [
   ['@codemirror/language', 'codemirror', '6.10.2', 'codemirror-packages'],
   ['@codemirror/legacy-modes', 'legacy', '6.3.3', 'codemirror-packages'],
   ['@codemirror/search', 'codemirror', '6.5.4', 'codemirror-packages'],
-  ['@codemirror/state', 'codemirror', undefined, 'codemirror-packages'],
+  ['@codemirror/state', 'codemirror', undefined, 'codemirror-packages', '6.5.2'],
   ['@codemirror/view', 'codemirror', '6.23.0', 'codemirror-packages'],
   ['@lezer/common', 'codemirror', '1.2.3', 'lezer-2018'],
-  ['@lezer/cpp', 'cpp', undefined, 'lezer-2020'],
+  ['@lezer/cpp', 'cpp', undefined, 'lezer-2020', '1.1.3'],
   ['@lezer/css', 'codemirror', '1.1.10', 'lezer-2018'],
   ['@lezer/highlight', 'codemirror', '1.2.1', 'lezer-2018'],
   ['@lezer/html', 'codemirror', '1.3.10', 'lezer-2018'],
-  ['@lezer/java', 'java', undefined, 'lezer-2020'],
+  ['@lezer/java', 'java', undefined, 'lezer-2020', '1.1.3'],
   ['@lezer/javascript', 'codemirror', '1.4.19', 'lezer-2018'],
   ['@lezer/lr', 'codemirror', '1.4.2', 'lezer-2018'],
-  ['@lezer/markdown', 'markdown', undefined, 'lezer-2020'],
-  ['@lezer/php', 'php', undefined, 'lezer-2018'],
-  ['@lezer/python', 'python', undefined, 'lezer-2020'],
-  ['@lezer/sass', 'sass', undefined, 'lezer-2018'],
-  ['@lezer/xml', 'xml', undefined, 'lezer-2018'],
-  ['@marijn/find-cluster-break', 'codemirror', undefined, 'find-cluster-break'],
+  ['@lezer/markdown', 'markdown', undefined, 'lezer-2020', '1.4.1 or 1.4.2'],
+  ['@lezer/php', 'php', undefined, 'lezer-2018', '1.0.2'],
+  ['@lezer/python', 'python', undefined, 'lezer-2020', '1.1.16'],
+  ['@lezer/sass', 'sass', undefined, 'lezer-2018', '1.0.7'],
+  ['@lezer/xml', 'xml', undefined, 'lezer-2018', '1.0.6'],
+  ['@marijn/find-cluster-break', 'codemirror', undefined, 'find-cluster-break', '1.0.0 to 1.0.2'],
   ['@replit/codemirror-indentation-markers', 'codemirror', '6.5.0', 'replit-indentation-markers'],
   ['@replit/codemirror-lang-svelte', 'svelte', '6.0.0', 'replit-svelte'],
   ['style-mod', 'codemirror', '4.1.0', 'style-mod'],
-  ['w3c-keyname', 'codemirror', undefined, 'w3c-keyname'],
+  ['w3c-keyname', 'codemirror', undefined, 'w3c-keyname', '2.2.8'],
 ];
 
 const npm = (name: string) => `https://www.npmjs.com/package/${name}`;
@@ -92,6 +103,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/chromium/client-variations/'],
     license: 'Apache-2.0',
     url: 'https://github.com/google/closure-library',
+    owners: ['Copyright The Closure Library Authors.'],
     texts: [{ canonical: 'Apache-2.0' }],
     sign: 'execScript',
   },
@@ -100,6 +112,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/chromium/client-variations/'],
     license: 'BSD-3-Clause',
     url: 'https://github.com/protocolbuffers/protobuf-javascript',
+    owners: ['Copyright 2008 Google Inc.  All rights reserved.'],
     texts: ['protobuf-javascript'],
     sign: 'jspb',
   },
@@ -111,12 +124,15 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     texts: ['codemirror-2021'],
     sign: 'cm-content',
   },
-  ...CODEMIRROR.map(([name, chunk, listed, text]) => ({
+  ...CODEMIRROR.map(([name, chunk, listed, text, mapped]) => ({
     name,
     in: [`${CM}${chunk}.js`],
     license: 'MIT',
     url: npm(name),
     listed,
+    ...(mapped
+      ? { evidence: `the source map at upstream commit ${UPSTREAM_COMMIT.slice(0, 12)} has the code of ${mapped}` }
+      : {}),
     texts: [text],
   })),
   {
@@ -143,6 +159,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'Apache-2.0',
     url: 'https://github.com/google/diff-match-patch',
     listed: '5.60.0',
+    owners: ['Copyright 2018 The diff-match-patch Authors.'],
     texts: ['diff-match-patch'],
     sign: 'diff_main',
   },
@@ -152,6 +169,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'Apache-2.0',
     url: 'https://github.com/GoogleChrome/lighthouse',
     listed: 'revision 15dad3944c27',
+    owners: ['Copyright 2018 The Lighthouse Authors. All Rights Reserved.'],
     texts: ['lighthouse-i18n'],
   },
   {
@@ -160,6 +178,11 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'BSD-3-Clause',
     url: npm('intl-messageformat'),
     listed: '9.8.0',
+    owners: [
+      'Copyright (c) 2014, Yahoo! Inc. All rights reserved.',
+      'Copyrights licensed under the New BSD License.',
+      'See the accompanying LICENSE file for terms.',
+    ],
     texts: ['intl-messageformat'],
     sign: 'MISSING_INTL_API',
   },
@@ -177,6 +200,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/intl-messageformat/'],
     license: 'MIT',
     url: npm('@formatjs/icu-skeleton-parser'),
+    evidence: '@formatjs/icu-messageformat-parser 2.0.7 requires 1.2.8',
     texts: ['formatjs'],
     sign: 'Malformed concise eng/scientific notation',
   },
@@ -195,6 +219,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/intl-messageformat/', 'third_party/puppeteer/'],
     license: '0BSD',
     url: 'https://github.com/microsoft/tslib',
+    evidence: 'intl-messageformat 9.8.0 requires ^2.1.0',
     texts: ['tslib'],
     sign: 'Copyright (c) Microsoft Corporation.',
   },
@@ -246,6 +271,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'MIT AND BSD-3-Clause',
     url: 'https://github.com/markedjs/marked',
     listed: '13.0.1',
+    owners: ['Copyright (c) 2011-2024, Christopher Jeffrey. (MIT Licensed)'],
     texts: ['marked'],
     sign: 'markedjs/marked',
   },
@@ -263,6 +289,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/puppeteer/'],
     license: 'MIT',
     url: 'https://github.com/developit/mitt',
+    listed: '3.0.1',
     texts: ['mitt'],
   },
   {
@@ -270,6 +297,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/puppeteer/'],
     license: 'MIT',
     url: 'https://github.com/LeaVerou/parsel',
+    listed: '1.2.1',
     texts: ['parsel'],
     sign: 'pseudo-element',
   },
@@ -278,6 +306,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     in: ['third_party/puppeteer/'],
     license: 'Apache-2.0',
     url: 'https://github.com/ReactiveX/rxjs',
+    listed: '7.8.2',
     texts: ['rxjs'],
     sign: 'UnsubscriptionError',
   },
@@ -287,6 +316,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'Apache-2.0',
     url: 'https://github.com/puppeteer/replay',
     listed: '3.1.1',
+    owners: ['Copyright 2022 Google LLC', 'Copyright 2023 Google LLC'],
     texts: ['puppeteer-replay'],
   },
   {
@@ -304,6 +334,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'Apache-2.0',
     url: 'https://github.com/wasdk/wasmparser',
     listed: '5.4.0',
+    owners: ['Copyright 2016 Mozilla Foundation'],
     texts: ['wasmparser'],
     sign: 'Bad magic number',
   },
@@ -313,6 +344,7 @@ export const FRONTEND_COMPONENTS: FrontendComponent[] = [
     license: 'Apache-2.0',
     url: 'https://github.com/GoogleChrome/web-vitals',
     listed: '4.2.4',
+    owners: ['Copyright 2020 Google LLC', 'Copyright 2022 Google LLC', 'Copyright 2024 Google LLC'],
     texts: ['web-vitals'],
     sign: 'largest-contentful-paint',
   },
