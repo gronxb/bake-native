@@ -1,7 +1,7 @@
 import { hostAttributes, textAttributes } from './host-attributes.js';
 import { useRef } from 'octane';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapRole, octaneStyle } from './style.js';
+import { inOrder, keepMark, looseStyle, mapRole, octaneStyle } from './style.js';
 import { useWebLayout } from './hooks.tsrx';
 
 function webImageStyle(props) {
@@ -55,7 +55,7 @@ export function ForwardedViewWeb(p) @{
 }
 
 export function BakeNativeSafeAreaViewWeb(props) @{
-  const style = safeAreaStyle(octaneStyle(props.style), props.edges);
+  const style = inOrder(safeAreaStyle(looseStyle(props.style), props.edges));
   <BakeNativeContainerWeb {...props} style={style}>{props.children}</BakeNativeContainerWeb>
 }
 
@@ -74,15 +74,12 @@ export function BakeNativeTextWeb(props) @{
 
 export function BakeNativeImageWeb(props) @{
   const cls = props.class ?? props.className;
+  const host = hostAttributes(props);
   <img
     data-bn-image=""
     class={cls}
     style={webImageStyle(props) /* bake-allow aot-static-style -- checked at the call site */}
-    id={props.nativeID}
-    data-testid={props.testID}
-    aria-label={props['aria-label'] ?? props.accessibilityLabel}
-    aria-description={props.accessibilityHint}
-    role={mapRole(props.accessibilityRole ?? props.role)}
+    {...host}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

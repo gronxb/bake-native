@@ -1,12 +1,17 @@
 use super::*;
 
 impl DocCore {
+    fn clear_measurements(&mut self) {
+        self.text_cache.invalidate_all();
+        self.field_fonts.clear();
+    }
+
     /// Notify the document after a font loads or the host changes its default family.
     ///
     /// # Safety
     /// Call on the document thread between commits with a live tree.
     pub unsafe fn invalidate_font_metrics(&mut self) {
-        self.text_cache.invalidate_all();
+        self.clear_measurements();
         self.layout_state.invalidate();
         let mut stack = vec![self.root];
         while let Some(node) = stack.pop() {
@@ -47,7 +52,7 @@ impl DocCore {
     /// nodes goes with them: the relational keys (hashes of what the old selectors tested) and,
     /// once no stylesheet is left, the `bake-css` styles of nodes back on the direct path.
     unsafe fn stylesheets_changed(&mut self) {
-        self.text_cache.invalidate_all();
+        self.clear_measurements();
         if self.css.is_empty() {
             self.mark_all_dirty_reset_css();
         } else {
@@ -84,7 +89,7 @@ impl DocCore {
             changed = true;
         }
         if changed {
-            self.text_cache.invalidate_all();
+            self.clear_measurements();
             self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
             if dark_changed {
                 self.motion.active.clear();
@@ -105,7 +110,7 @@ impl DocCore {
         if (self.font_scale - clamped).abs() <= 1e-4 {
             return;
         }
-        self.text_cache.invalidate_all();
+        self.clear_measurements();
         self.font_scale = clamped;
         self.root_font_size = 16.0 * clamped;
         self.css.set_font_scale(clamped);

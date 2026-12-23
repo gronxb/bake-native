@@ -4,6 +4,7 @@ import { fumadocsMdx } from 'fumadocs-mdx/vite';
 import { remarkNpm } from 'fumadocs-core/mdx-plugins';
 import tailwindcss from '@tailwindcss/vite';
 
+import { bundledModules } from './scripts/bundled-modules.ts';
 import { packageCommand, packageManagerKey, packageManagers } from './src/lib/package-manager.ts';
 
 export default defineConfig({
@@ -18,6 +19,7 @@ export default defineConfig({
 
     plugins: [
       tailwindcss(),
+      bundledModules(),
       fumadocsMdx({
         globalOptions: {
           mdxOptions: {

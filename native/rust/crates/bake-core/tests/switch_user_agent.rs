@@ -75,3 +75,53 @@ fn an_author_type_attribute_still_wins_over_the_switch_default() {
         assert_eq!((*b).applied.frame.unwrap().w, 70.0 + 2.0 * (2.0 + 2.0));
     }
 }
+
+#[test]
+fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label_width() {
+    unsafe {
+        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
+        let mut doc = mock_doc();
+        doc.load_stylesheet(CONTROLS_CSS);
+        doc.load_stylesheet(
+            "body { margin: 0; }
+             .row { display: flex; flex-direction: row; align-items: center; gap: 16px; width: 340px; padding: 8px 16px; box-sizing: border-box; }
+             .label { flex: 1; min-width: 0; height: 20px; }",
+        );
+
+        let row = doc.create_node(Tag::View);
+        doc.set_class_list(row, "row");
+        doc.insert_node(doc.root, row, std::ptr::null_mut());
+        let label = doc.create_node(Tag::View);
+        doc.set_class_list(label, "label");
+        doc.insert_node(row, label, std::ptr::null_mut());
+        let sw = doc.create_node(Tag::Switch);
+        doc.insert_node(row, sw, std::ptr::null_mut());
+
+        // An explicit `role="radio"`, a `.native` opt-out, and a plain checkbox stay untouched.
+        let radio = doc.create_node(Tag::Switch);
+        doc.set_attr(radio, "role", Some("radio"));
+        doc.insert_node(doc.root, radio, std::ptr::null_mut());
+        let native_sw = doc.create_node(Tag::Switch);
+        doc.set_class_list(native_sw, "native");
+        doc.insert_node(doc.root, native_sw, std::ptr::null_mut());
+        let cb = doc.create_node(Tag::TextInput);
+        doc.set_attr(cb, "type", Some("checkbox"));
+        doc.insert_node(doc.root, cb, std::ptr::null_mut());
+
+        doc.commit(390.0, 844.0);
+
+        // 340 - 32 (padding) - 16 (gap) - 51 (switch, margin: 0) = 241px (no -7px checkbox margin loss).
+        assert_eq!((*label).applied.frame.unwrap().w, 241.0);
+        let sw_f = (*sw).applied.frame.unwrap();
+        assert_eq!((sw_f.w, sw_f.h), (51.0, 31.0));
+        assert_eq!(sw_f.x, 16.0 + 241.0 + 16.0);
+        // Shared controls.css Switch box rules must not set author paint props (like `border: 0`),
+        // so native Switch keeps `native_appearance = true`.
+        assert!((*sw).css_computed.as_ref().unwrap().native_appearance);
+
+        // Explicit role="radio", `.native` switch, and raw checkbox keep UA checkbox margin (left 4px).
+        assert_eq!((*radio).applied.frame.unwrap().x, 4.0);
+        assert_eq!((*native_sw).applied.frame.unwrap().x, 4.0);
+        assert_eq!((*cb).applied.frame.unwrap().x, 4.0);
+    }
+}

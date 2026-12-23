@@ -147,13 +147,15 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   }
 
   const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
-  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
-  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
-  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
-  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  const sharedControls = controlsCss.slice(0, controlsCss.indexOf('@supports not (-bake-native: true)'));
+  assert.match(sharedControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;[^}]*height:\s*28px;/);
+  assert.match(
+    sharedControls,
+    /:where\(\.bake-ui-range\)\s*\{[^}]*flex:\s*none;[^}]*width:\s*160px;[^}]*height:\s*28px;[^}]*margin:\s*0;/,
+  );
 });
 
-test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
+test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadSlider(target);
     const { root, commands } = createTestRoot();
@@ -172,24 +174,25 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       assert.ok(ev, `${target} registers ${type}`);
       return ev.listener.id;
     };
-    const isDesktop = target !== 'web';
+    let currentRect = { left: 16, top: 40, width: 288, height: 28 };
     try {
       renderAt(50);
+      assert.equal(
+        commands.some((c) => c.op === 'event' && c.type === 'onLayout'),
+        false,
+        `${target} CssSlider must not mix onLayout with pointer coordinates`,
+      );
 
-      // 1) Initial wide box (x=16, width=288) via onLayout (native) or getBoundingClientRect (web)
-      let currentRect = { left: 16, width: 288 };
-      const pointerDown = (x: number, withRect = target === 'web') => {
+      const pointerDown = (clientX: number, scrollX = 0) => {
         root.dispatchEvent(listenerId('onPointerDown'), {
           pointerId: 1,
-          pageX: x,
-          clientX: x,
-          currentTarget: withRect ? { getBoundingClientRect: () => currentRect } : {},
+          pageX: clientX + scrollX,
+          clientX,
+          currentTarget: { getBoundingClientRect: () => currentRect },
         });
       };
 
-      if (isDesktop) {
-        root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 288, height: 28 });
-      }
+      // 1) Initial wide box (window x=16, width=288)
       pointerDown(16 + 288 * 0.25);
       assert.equal(values.at(-1), 25);
       renderAt(25);
@@ -197,11 +200,8 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       assert.equal(values.at(-1), 75);
       renderAt(75);
 
-      // 2) Container narrows (x=16, width=168): onLayout updates cached native box
-      currentRect = { left: 16, width: 168 };
-      if (isDesktop) {
-        root.dispatchEvent(listenerId('onLayout'), { x: 16, y: 40, width: 168, height: 28 });
-      }
+      // 2) Container narrows (window x=16, width=168)
+      currentRect = { left: 16, top: 40, width: 168, height: 28 };
       pointerDown(16 + 168 * 0.25);
       assert.equal(values.at(-1), 25);
       renderAt(25);
@@ -209,17 +209,11 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
       assert.equal(values.at(-1), 75);
       renderAt(75);
 
-      // 3) Live getBoundingClientRect on native handles resize + scroll offset even before onLayout fires
-      if (isDesktop) {
-        currentRect = { left: 10, width: 240 };
-        root.dispatchEvent(listenerId('onPointerDown'), {
-          pointerId: 1,
-          pageX: 50 + 10 + 240 * 0.25,
-          clientX: 10 + 240 * 0.25,
-          currentTarget: { getBoundingClientRect: () => currentRect },
-        });
-        assert.equal(values.at(-1), 25);
-      }
+      // 3) Offset root below an opaque header (window origin (24, 186)) + horizontal scroll (50):
+      //    track at window x = 24 + 10 = 34, width = 240; clientX matches getBoundingClientRect().left directly.
+      currentRect = { left: 34, top: 226, width: 240, height: 28 };
+      pointerDown(34 + 240 * 0.25, 50);
+      assert.equal(values.at(-1), 25);
     } finally {
       root.unmount();
     }
@@ -251,6 +245,7 @@ test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modul
   }
   assert.match(cssHeaderSrc, /import '@bake-native\/core\/ui\.css';/);
   assert.match(cssHeaderSrc, /'bake-ui-header'/);
+  assert.match(cssHeaderSrc, /height: `\$\{props\.largeTitle \? headerHeights\.large : headerHeights\.standard\}px`/);
   assert.match(cssHeaderSrc, /@if \(!props\.largeTitle && props\.subtitle\)/);
   assert.match(cssHeaderSrc, /aria-level="1"/);
   assert.match(cssHeaderSrc, /onActivateKey/);

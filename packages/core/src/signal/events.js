@@ -88,6 +88,7 @@ export const EVENT_TO_MASK = {
   error: HANDLER_LOAD,
   animationend: HANDLER_ANIMATION,
   transitionend: HANDLER_TRANSITION,
+  requestclose: HANDLER_DISMISS,
   close: HANDLER_DISMISS,
   cancel: HANDLER_DISMISS,
   dismiss: HANDLER_DISMISS,
@@ -156,7 +157,7 @@ function watchViewportChange(listener) {
   };
 }
 
-export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit) {
+export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later) {
   const layoutListeners = new Set();
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
@@ -173,7 +174,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let reportedFocusedId = null;
   // Like Chromium, show programmatic focus until the first pointer interaction.
   let focusVisible = true;
-  // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
+  // Told each time a focus or blur from the host, or a removal, moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
   let eventScopeDepth = 0;
@@ -201,12 +202,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
     postBatchFlushPending = true;
-    scheduleAfterCommit(() => {
-      if (disposed) return;
+    const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) flushLayoutListeners(boundRoot);
       if (!disposed) syncAriaModalFocus();
-    });
+    };
+    scheduleAfterCommit(() => later.idle(flush));
   }
 
   const isConnectedToRoot = (rec) => isRecConnectedToRoot(rec, rootRec);
@@ -593,8 +594,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             return;
           }
           if (top.kind === 'overlay') {
-            // React Native's Modal: the request goes to onRequestClose (React's `requestclose`,
-            // Octane's `close`) and the modal stays on the stack until the app hides it.
+            // A controlled Modal stays on the stack until the app hides it.
             const rec = nodes.get(top.id);
             if (!rec || rec.destroyed || !rec.parent || !rec.modalOpen) {
               closeStack.pop();
@@ -739,10 +739,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (type === 'focus') {
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
-      // A tap can focus a native field without going through element.focus(). Keep
-      // the style engine's :focus in sync without replaying programmatic focus.
-      if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
-      else activeElementId = targetRec.id;
+      activeElementId = targetRec.id;
+      // The host did it. A new command as the answer to each report would keep the focus moving forever.
+      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, true);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
@@ -754,7 +753,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
+      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, false);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
@@ -1201,6 +1200,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return activeElementId;
     },
     set activeElementId(v) {
+      if (v == null && activeElementId != null) later.push(() => focusChangeListener?.(activeElementId));
       activeElementId = v;
     },
     api: {

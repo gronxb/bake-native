@@ -1,5 +1,5 @@
 import { Banner, BlockText, Box, HeaderButton, HeadingText, Label } from './bindings.tsrx';
-import { headerIcons } from '@bake-native/core/host';
+import { headerHeights, headerIcons } from '@bake-native/core/host';
 import '@bake-native/core/ui.css';
 
 // @bake-native/octane/ui's CSS header (web, macOS and Windows; ui/header.tsrx picks it). A module
@@ -25,12 +25,11 @@ export function CssHeader(props) @{
         props.transparent ? 'bake-ui-header-transparent' : '',
         props.shadowVisible === false || props.transparent ? 'bake-ui-header-no-shadow' : '',
       )}
-      style={(props.backgroundColor && !props.transparent) || props.titleColor
-        ? {
-            backgroundColor: props.transparent ? undefined : props.backgroundColor,
-            color: props.titleColor,
-          }
-        : undefined}
+      style={{
+        height: `${props.largeTitle ? headerHeights.large : headerHeights.standard}px`,
+        backgroundColor: props.transparent ? undefined : props.backgroundColor,
+        color: props.titleColor,
+      }}
     >
       @for (const it of props.leftItems ?? []; key it.id) {
         <HeaderButton

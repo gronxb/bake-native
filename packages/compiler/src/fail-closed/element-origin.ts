@@ -1,15 +1,17 @@
 // Follow only values introduced by the renderer's host bindings. An arbitrary object with
 // a target property or an event-like parameter name is not evidence of an element handle.
 import { FUNCTION_TYPES } from './ast-utils.ts';
-import { buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
+import { type buildConstBindings, isGlobalThisNode, resolveConstChain, unwrap } from './binding-utils.ts';
 import { walkLive } from './dead-branches.ts';
 import { hostBindings, type HostProps } from './host-handler-props.ts';
 import { staticPropName } from './scope.ts';
+import { SUPPORT } from './support.ts';
 
-type Origin = 'ref' | 'event' | 'element' | 'ownerDocument' | undefined;
+type Origin = 'viewRef' | 'view' | 'ref' | 'event' | 'element' | 'ownerDocument' | undefined;
 
 function member(origin: Origin, name: string | undefined): Origin {
   if (origin === 'event' && (name === 'target' || name === 'currentTarget')) return 'element';
+  if (origin === 'viewRef' && name === 'current') return 'view';
   if (origin === 'ref' && name === 'current') return 'element';
   if (origin === 'element' && name === 'ownerDocument') return 'ownerDocument';
   if (origin === 'ownerDocument' && name === 'activeElement') return 'element';
@@ -22,8 +24,8 @@ export function elementOrigin(
   scopes: WeakMap<any, Set<string> | undefined>,
   refs: any[],
   props: HostProps[],
+  bindings: ReturnType<typeof buildConstBindings>,
 ): (node: any) => Origin {
-  const bindings = buildConstBindings(program, dead, scopes);
   const origins = new Map<Set<string>, Map<string, () => Origin>>();
   const patterns = new WeakMap<object, () => Origin>();
   const cache = new WeakMap<object, Origin>();
@@ -92,15 +94,15 @@ export function elementOrigin(
     },
     dead,
   );
-  const seen = { element: new Set<any>(), event: new Set<any>() };
-  function checkBinding(expr: any, kind: 'element' | 'event', expand: HostProps['expand']): void {
+  const seen = { view: new Set<any>(), element: new Set<any>(), event: new Set<any>() };
+  function checkBinding(expr: any, kind: 'view' | 'element' | 'event', expand: HostProps['expand']): void {
     const value = unwrap(expr);
     if (!value || seen[kind].has(value)) return;
     seen[kind].add(value);
     const follow = (child: any) => checkBinding(child, kind, expand);
     if (value.type === 'Identifier') {
       // Retain ref object identities before resolving aliases to useRef() or an object literal.
-      if (kind === 'element') bind(value, () => 'ref');
+      if (kind !== 'event') bind(value, () => (kind === 'view' ? 'viewRef' : 'ref'));
       const scope = scopes.get(value);
       if (scope) follow(bindings.get(scope)?.get(value.name));
     } else if (FUNCTION_TYPES.has(value.type)) bind(value.params[0], () => kind);
@@ -116,8 +118,15 @@ export function elementOrigin(
   }
   for (const group of props) {
     const effective = hostBindings(group, (node) => resolveConstChain(node, scopes, bindings));
-    for (const [name, entry] of effective)
-      for (const value of entry.values) checkBinding(value, name === 'ref' ? 'element' : 'event', group.expand);
+    for (const [name, entry] of effective) {
+      let kind: 'event' | 'view' | 'element' = 'event';
+      if (name === 'ref') {
+        if (SUPPORT.element.viewRef.primitives.includes(group.primitive)) kind = 'view';
+        else if (!group.primitive || SUPPORT.element.elementRefPrimitives.includes(group.primitive)) kind = 'element';
+        else continue; // A component-specific handle, e.g. ScrollView.
+      }
+      for (const value of entry.values) checkBinding(value, kind, group.expand);
+    }
   }
   return origin;
 }

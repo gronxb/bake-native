@@ -6,7 +6,7 @@
 // build-time concerns that belong in the compiler:
 // - Folding `@supports` queries against the target engine's capability checks
 // - Folding Tailwind dev `calc(infinity * 1px)` lengths to 32-bit px limits
-// - Wrapping the control baseline in `@layer bake-controls` when author `@layer` rules exist
+// - Wrapping the default stylesheets in `@layer bake-controls` when author `@layer` rules exist
 // - Normalizing escaped quote sequences (`\'`, `\"`) in selectors
 // - Pruning app-declared `webOnly` selectors, declarations, and at-rules
 import { INFINITY, lowerInfinity } from './infinity.ts';
@@ -78,7 +78,8 @@ export interface CssLintFinding {
 }
 
 export interface LowerCssOptions {
-  baseline?: string;
+  /** The names of the default stylesheets (`markSource`). */
+  baseline?: string[];
   lint?: (css: string) => CssLintFinding[];
   probe?: (lines: string[]) => boolean[];
   webOnly?: string[];
@@ -88,9 +89,10 @@ export interface LowerCssOptions {
 export function lowerCss(
   postcss: any,
   css: string,
-  { baseline, lint, probe: customProbe, webOnly = [], supports }: LowerCssOptions = {},
+  { baseline = [], lint, probe: customProbe, webOnly = [], supports }: LowerCssOptions = {},
 ) {
-  if (!mayNeedLowering(css)) return { css: withoutSourceMarks(css), lowered: false as const };
+  const allow = webOnly.map((entry) => entry.trim()).filter(Boolean);
+  if (!allow.length && !mayNeedLowering(css)) return { css: withoutSourceMarks(css), lowered: false as const };
   const root = (typeof postcss === 'function' && !postcss.parse ? (postcss = postcss()) : postcss).parse(css);
   // `@supports not (-bake-native: true)` holds web-only rules the engine skips: left as written.
   const aside: [any, any][] = [];
@@ -100,7 +102,7 @@ export function lowerCss(
     rule.replaceWith(hole);
     aside.push([hole, rule]);
   });
-  if (!needsLowering(root)) return { css: withoutSourceMarks(css), lowered: false as const };
+  if (!allow.length && !needsLowering(root)) return { css: withoutSourceMarks(css), lowered: false as const };
 
   const file = new Map<any, { name: string; line: number } | null>();
   let current: { name: string; line: number } | null = null;
@@ -136,13 +138,12 @@ export function lowerCss(
   };
   lowerValues(root);
   lowerSupports(root, supports ?? ((list) => probe(list.map((d) => `.s{${d}}`))));
-  const layers = wrapBaselineLayer(postcss, root, (node) => baseline !== undefined && file.get(top(node))?.name === baseline);
+  const layers = wrapBaselineLayer(postcss, root, (node) => baseline.includes(file.get(top(node))?.name ?? ''));
   root.walkRules((rule: any) => {
     if (/\\['"]/.test(rule.selector)) rule.selector = rule.selector.replace(/\\'/g, '\\27 ').replace(/\\"/g, '\\22 ');
   });
   for (const [hole, rule] of aside) hole.replaceWith(rule);
 
-  const allow = webOnly.map((entry) => entry.trim()).filter(Boolean);
   const dropped: { entry: string; text: string }[] = [];
   let out = write(postcss, root);
   let findings: CssLintFinding[] = lint ? lint(out.css) : [];

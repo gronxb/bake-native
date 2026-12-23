@@ -1,9 +1,8 @@
 /* CSS-backed Universal UI components use class selectors on native.
    The native tab bar is fixed to the root viewport. */
 @supports (-bake-native: true) {
-  .bake-ui-host,
-  .bake-ui-column { display: flex; flex-direction: column; }
-  .bake-ui-row { display: flex; flex-direction: row; }
+  :where(.bake-ui-host, .bake-ui-column) { display: flex; flex-direction: column; }
+  :where(.bake-ui-row) { display: flex; flex-direction: row; }
   .bake-ui-spacer { min-width: 0; min-height: 0; }
 
   .bake-ui-text { font-size: 0.9375rem; line-height: 1.25rem; max-width: 100%; }
@@ -56,7 +55,7 @@
   .bake-ui-header {
     position: sticky; top: 0; left: 0; right: 0; z-index: 900;
     display: flex; flex-direction: row; align-items: center; gap: 8px;
-    width: 100%; padding: 10px 16px; min-height: 44px; box-sizing: border-box;
+    width: 100%; flex-shrink: 0; padding: 0 16px; box-sizing: border-box;
     background-color: rgba(249, 249, 249, 0.85);
     backdrop-filter: blur(20px);
     border-bottom: 1px solid rgba(0, 0, 0, 0.12);
@@ -77,6 +76,7 @@
   }
   .bake-ui-header-title {
     font-size: 17px; font-weight: 600; text-align: center;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .bake-ui-header-title.bake-ui-header-title-large {
     font-size: 28px; font-weight: 700; text-align: left;
@@ -331,8 +331,8 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 10px 16px;
-    min-height: 44px;
+    flex-shrink: 0;
+    padding: 0 16px;
     box-sizing: border-box;
     background-color: rgba(249, 249, 249, 0.85);
     -webkit-backdrop-filter: blur(20px);
@@ -361,6 +361,9 @@
     font-size: 17px;
     font-weight: 600;
     text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   :where(.bake-ui-header-title.bake-ui-header-title-large) {
     font-size: 28px;
@@ -523,15 +526,11 @@
   textarea:where(.bake-ui-textinput) {
     resize: none;
   }
+}
 
-  /* `hidden` hides the element: the user-agent `[hidden] { display: none }` loses to the author
-     `display` rules above (and to the line clamp's inline `display`). */
-  .bake-ui-host[hidden],
-  .bake-ui-column[hidden],
-  .bake-ui-row[hidden],
-  .bake-ui-text[hidden],
-  .bake-ui-button[hidden],
-  .bake-ui-textinput[hidden] {
-    display: none !important;
-  }
+/* `hidden` hides these parts on every target: their own `display` above wins over the user agent's
+   `[hidden] { display: none }`. With no specificity, as the user agent's rule loses to every rule of the
+   app, a `display` of the app's own shows the part. */
+:where(.bake-ui-host, .bake-ui-column, .bake-ui-row):where([hidden]) {
+  display: none;
 }

@@ -2,6 +2,7 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { listRowKey } from './list-slot-pool.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
 
 /** Detect how many items were prepended at index 0 compared to `prevFirstKey` (0 if not a prepend). */
@@ -406,5 +407,23 @@ export function createTimelineLayout({
     scrollToEnd,
     scrollToIndex,
     visibleRange,
+    // Timelines key the visible range by item, or by relative position
+    // when the caller opts into recycling component state.
+    slotRange(initialCount) {
+      return viewportHeight > 0 ? visibleRange() : { start: 0, end: Math.min(itemCount, initialCount) };
+    },
+    /** One key per rendered row: the row's own, or its place with `recycleItems`. A renderer drops or
+     * doubles siblings with equal keys, so each later row of a key gets a number as well. */
+    slotKeys({ start, end }, keyExtractor, recycleItems) {
+      const seen = new Map();
+      const keys = [];
+      for (let i = start; i < end; i++) {
+        const key = recycleItems ? String(i - start) : listRowKey(keyExtractor, lastDataRef[i], i);
+        const twins = seen.get(key) ?? 0;
+        seen.set(key, twins + 1);
+        keys.push(twins ? key + '\0' + twins : key);
+      }
+      return keys;
+    },
   };
 }

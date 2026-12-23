@@ -105,7 +105,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     host.load_stylesheet(&format!(
         r#"
         .shell {{ width: 320px; align-items: flex-start; background-color: #ffffff; }}
-        .hdr {{ position: sticky; top: 0; left: 0; right: 0; z-index: 900; width: 320px; min-height: 44px; padding: 10px 16px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; background-color: rgba(249, 249, 249, 0.85); backdrop-filter: blur(20px); }}
+        .hdr {{ position: sticky; top: 0; left: 0; right: 0; z-index: 900; width: 320px; height: 56px; padding: 0 16px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; background-color: rgba(249, 249, 249, 0.85); backdrop-filter: blur(20px); }}
         .hdr-title {{ flex: 1; font-size: 28px; font-weight: 700; }}
         .hdr-btn {{ min-width: 32px; height: 32px; }}
         .tabbar {{ position: fixed; left: 0; right: 0; bottom: 0; z-index: 900; height: 57px; display: flex; flex-direction: row; box-sizing: border-box; background-color: #f9f9f9; }}
@@ -367,6 +367,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     let tree_scrolled = host.a11y_tree().expect("scrolled a11y tree");
     let hdr_box = tree_scrolled.find_by_role("banner", None)[0].frame;
     assert_eq!(hdr_box.y, 0.0, "sticky CSS header must stay pinned at y=0 after scroll");
+    assert_eq!(hdr_box.h, bake_core::layout::LARGE_HEADER_HEIGHT);
     let tab_box = tree_scrolled.find_by_role("tablist", None)[0].frame;
     assert!((tab_box.y + tab_box.h - 480.0).abs() <= 1.0, "fixed CSS tabbar must stay pinned at root bottom: {tab_box:?}");
 
@@ -520,7 +521,7 @@ fn gpui_a11y_exposes_css_header_and_tabbar_items() {
     let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
     host.load_stylesheet(
         "body { margin: 0 } \
-         .hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; min-height: 44px; padding: 10px 16px; box-sizing: border-box; } \
+         .hdr { position: sticky; top: 0; left: 0; right: 0; display: flex; flex-direction: row; align-items: center; height: 44px; padding: 0 16px; box-sizing: border-box; } \
          .title { flex: 1; font-size: 17px; } \
          .item { min-width: 32px; height: 32px; } \
          .tabbar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: row; height: 57px; box-sizing: border-box; } \

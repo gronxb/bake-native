@@ -15,6 +15,35 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 - **Inject external dependencies explicitly.** Pass clocks/time, filesystem/network I/O, host bridges, and OS APIs via explicit parameters, protocols, or interfaces instead of global lookups so isolated unit tests run in milliseconds without full runtimes, emulators, or devices.
 - **Keep entrypoints thin and always pair splits with unit tests.** Host, view, and CLI entrypoint files should contain only thin composition, wiring, and platform bindings. Whenever you split a file or extract a logic module, add focused unit tests verifying the extracted pure module in isolation in the same change.
 
+## Pull requests and the merge queue
+
+`main` is merged by a queue (`mk`, on the Mac mini). It watches labels. **Do not merge, and do not mark a pull request ready to start macOS CI.** Keep it a draft; the queue tests it together with others.
+
+| Label | Set it when |
+|---|---|
+| `queue: approved` | The review of the **current commit** is finished and nothing is left but CI. Only the reviewer sets it, never the author for their own work |
+| `queue: alone` | It must merge by itself: large, or risky to undo |
+| `queue: waiting` | It waits on purpose. Add the comment below, or it is listed as an error |
+
+- **A new commit ends the approval.** The queue removes the label and says so. Ask for a new review. Merging `main` in without a conflict keeps it.
+- **Take it back** by removing the label. This works until the train merges. The time of the label is the place in the queue, so setting it again gives a new, later place.
+- **After the merge** a pull request shows as closed, not as merged: the train is what GitHub merges. A comment links the train and the commit.
+- **Order:** first the pull requests that others wait for, then the oldest approval. An older pull request that is approved later passes nobody.
+- **What rides together:** up to 8 pull requests per train, one CI run for all. Device code limits it: at most 3 with Android code and 3 with Apple code, and no two that change the same file. One with shared device code (Rust, JSI, Hermes, C and C++, or both sides at once) is the only one with device code in its train. So keep a pull request to one side when you can. TypeScript in `packages/` is no device code.
+- **Stacks:** approve each pull request of a stack by itself. One rides only with, or after, the one it stands on; then the queue moves its base to `main`. The queue never takes a GitHub stack apart. If it says that one blocks a merge, its owner takes it apart.
+- **Waiting:** one comment with these lines. The queue removes the label when the date or the pull request arrives.
+
+      queue: waiting
+      until: 2026-12-26
+      why: needs the font change first
+
+  Use `for: #617` instead of `until:` to wait for a pull request.
+- **Owner:** all agents share one account, so write `Owner: <machine, thread>` in a comment when you take over a pull request.
+- **12 hours without a commit, review or comment** and it is listed as stale. Finish it, hand it over, or let it wait with a reason.
+- **Benches on the Mac mini:** the queue merges nothing while `~/.merge-keeper/quiet` exists there. The text of that file names the bench and its expected end. A measurement longer than 20 minutes removes the file between two parts until `~/.merge-keeper/looked` is newer than the removal, but 10 minutes at most, then sets it again. The queue writes `looked` after a look after which it had nothing left to do. Remove it at the end, also after an error.
+- **Push your work.** Commits that exist on one machine only are reported.
+- `mk status` shows every pull request with its state and next step, `mk plan` the next trains. Both take `--json`.
+
 ## Docs (clear structure, visual public docs, adversarial review)
 
 - Write every doc you are asked for with the [`doc-page`](.agents/skills/doc-page/SKILL.md) skill:
@@ -41,6 +70,10 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 ## Renderer scalability (closed renderer packages, no renderer subpaths)
 
 - **Treat renderers (`react`, `octane`, and any future framework) as an open, scalable set.** Adding a new renderer must never require editing shared or feature packages, expanding their `exports`, or adding optional framework peers.
+- **No framework gets special treatment.** Plain JavaScript with no framework and no renderer package must be able to mount and update a screen on all five targets through `@bake-native/core`.
+- **No React Native compatibility.** BakeNative has no React Native compatibility mode, and a `react-native` import is a build error.
+- **Keep renderers thin.** A renderer package holds only what its framework forces: component syntax, hooks, scheduling, and reconciler glue. State, geometry, `List` virtualization, keyboard, event, and value logic lives in `@bake-native/core` with its tests, adding no hop, copy, or allocation on the commit path and no new core `exports` subpath.
+- **Fix behavior for every renderer.** A behavior fix goes in core, or reaches every renderer in the same PR: state where the shared logic lives and verify the same case in each renderer.
 - **Keep every renderer self-contained ("closed") in its own package.** Put thin renderer-specific views inside the renderer package (e.g. `@bake-native/react/screens`, `@bake-native/octane/screens`), and publish optional libraries with an independent release cycle as dedicated `@bake-native/<renderer>-<feature>` packages (e.g. `@bake-native/react-router`, `@bake-native/octane-router`). Each binding declares its own framework as a required peer.
 - **Never expose renderers as subpaths of another package** (no `@bake-native/<pkg>/react`, `@bake-native/<pkg>/octane`, etc.). Shared/capability packages (`@bake-native/core`, `@bake-native/screens`, `@bake-native/router-core`, and future feature packages) and shared registry module types (`registry/modules/*/types.ts`) must remain **renderer-agnostic**: export only framework-independent runtime/host/state primitives, specs, and types, with no `./react` or `./octane` subpaths and no renderer `peerDependencies`.
 - **Keep core and tooling contracts renderer-extensible.** Do not hardcode closed `'react' | 'octane'` switches, renderer-specific subpath strings, or renderer-only parsers/checks inside `@bake-native/core`; let each renderer package implement a shared adapter/compiler contract instead.
@@ -50,14 +83,16 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - Keep implementation files under `src/`, build-only compiler sources under `compiler/`, and tests beside their modules or under `test/`. Reserve package roots for manifests, configuration, documentation, and release metadata. Use names that describe the module's role and avoid legacy `rn-*` filenames.
 - Declare **directories** in `package.json#files` (`src`, `dist`, `fonts`, `templates`, etc.). Adding a runtime module should never require editing `files`. Exclude colocated tests with a glob. List individual files only for required root metadata or configuration.
+- **Never write `major` in a changeset unless the user explicitly asks for it.** BakeNative stays on 0.x, and `major` would release 1.0.0. Use `patch` or `minor`; a breaking change is `minor` and starts with `**Breaking change.**`. `tools/check-changeset.ts` and `tools/check-versions.ts` refuse `major` and 1.x.
 - Check the actual `pnpm pack` tarball for missing runtime files, declarations, and assets, and for accidental inclusion of tests or build-only sources.
+- No workflow, also not on a probe branch, uploads a build that contains third-party code unless it is listed in `tools/workflow-uploads.ts`.
 
 ## Package boundaries & subpaths (minimal `@bake-native/core` exports)
 
 - **Keep `@bake-native/core` a zero-dependency runtime core.** CLI commands, build/packaging pipelines, and `@bake-native/toolchain-*` belong in `bake-native` (`bin.bake`). Shared static analysis, fail-closed checks, CSS lowering, resumable/Intl compilation, and `@tsrx/oxc` belong in `@bake-native/compiler`. Renderer-specific codegen/AOT checks belong in `@bake-native/<renderer>/compiler`.
 - **Do not proliferate `exports` subpaths.** Before adding a subpath to any published package, confirm it is forced by a distinct file format (`.css`, `.json`, `.d.ts`), a distinct runtime/macro environment, or an opt-in side effect — otherwise export from `.` or an existing consolidated entry.
 - **Never expose a subpath containing `test` in any published package's `exports`** (no `./test`, `./testing`, `./test-utils`, etc. — enforced by `test-subpath` in `tools/check-deps.ts`). Publish user-facing testing utilities as dedicated renderer-bound packages (`@bake-native/testing-react`, `@bake-native/testing-octane`, etc.) instead of adding test subpaths to runtime packages.
-- **Keep renderer exports consolidated.** Use the root for shared components and hooks, `./compiler` for build-time helpers, and `./renderer` for native mounting. Use `./signal` for direct host access without the native entry’s build-time macros. Keep individual signal modules private. Use `@bake-native/core/host` for shared scenario helpers.
+- **Keep renderer exports consolidated.** Use the root for shared components and hooks, `./compiler` for build-time helpers, and `./renderer` for native mounting. For direct host access, import `reactRenderer` from `@bake-native/react/renderer` in Node or use `@bake-native/octane/signal` for Octane. Use `@bake-native/core/host` for shared scenario helpers.
 - **Keep `@bake-native/core` bounded to its 7 exports** (enforced by `core-exports` / `core-no-bin` in `tools/check-deps.ts`):
   - `.`: shared public platform APIs and cross-renderer style/config types.
   - `./host`: the single side-effect-free internal bridge for renderers, routers, and `bake-native` — place new shared host/UI/devtools/scenario helpers here rather than minting new subpaths.
@@ -75,7 +110,7 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - **No op-stream buffers or shadow-tree diffs.** Hermes JSI mutates `bake_node*` directly with 14-bit dirty masks. `bake-core` drives native hosts through the single `bake-host::NativeHostConfig` contract (`Doc<H: NativeHostConfig>` static dispatch for Rust hosts such as GPUI and `MockHostConfig`; 0-hop `CHostVTable` C function pointers on iOS; 0-hop vtable with single `on_commit_end()` JNI batch flush on Android).
 - **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; fixed-box `<Text>` updates skip layout completely; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
-- **Single UA layout rule (W3C CSS Flexbox + CSS initial values).** `<View>` and `<view>` carry only three UA-origin declarations across all five targets and renderers: `display: flex`, `flex-direction: column`, and `box-sizing: border-box`. Every other property keeps its W3C CSS initial value (`flex-shrink: 1`, `flex-basis: auto`, `flex-grow: 0`, `min-width: auto`, `min-height: auto`, `align-items: normal`, `align-content: normal`, `justify-content: normal`, `position: static`, `overflow: visible`, `z-index: auto`), and raw text inside `<View>` forms an anonymous flex item per CSS Flexbox §4. React Native layout differences (`flexShrink: 0`, `minWidth/minHeight: 0`, `position: relative`, `alignContent: flex-start`) belong strictly at the RN-compat component layer as author-origin explicit styles, never in engine UA defaults.
+- **Single UA layout rule (W3C CSS Flexbox + CSS initial values).** `<View>` and `<view>` carry only three UA-origin declarations across all five targets and renderers: `display: flex`, `flex-direction: column`, and `box-sizing: border-box`. Every other property keeps its W3C CSS initial value (`flex-shrink: 1`, `flex-basis: auto`, `flex-grow: 0`, `min-width: auto`, `min-height: auto`, `align-items: normal`, `align-content: normal`, `justify-content: normal`, `position: static`, `overflow: visible`, `z-index: auto`), and raw text inside `<View>` forms an anonymous flex item per CSS Flexbox §4. An app that wants React Native layout behavior (`flexShrink: 0`, `minWidth/minHeight: 0`, `position: relative`, `alignContent: flex-start`) writes it as explicit styles; it never goes in engine UA defaults.
 
 ## Host semantics and hop budget
 
@@ -114,7 +149,7 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 ## Primitive & CSS subset standards (W3C/WHATWG strict subset, standard-itself dependencies)
 
-- **14 core primitives + RN/Lynx-sized W3C CSS subset + RN Tier 1 drop-in.** Native targets implement the 14 core primitives (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`), a deliberately small RN/Lynx-sized CSS subset (box model, flexbox, `position: relative | absolute | sticky`, inset, `z-index`, `overflow`, color/background-color/linear-gradient, border-radius, box-shadow, opacity, transform, `Text` typography/line-clamp, basic transition/animation, CSS variables, simple selectors, `@media`, `:active`/`:focus`/`:disabled`), and React Native Tier 1 drop-in (`reactNativeCompat: true`, applying RN-specific style defaults at the component layer only). Grid, `@container`, `@layer`, complex pseudo-elements, `mask`, `filter`, HTML document tags (`table`, `fieldset`, `inline_ifc`, CSSOM `offsetLeft/Top`), unsupported `display` values (`inline`, `table*`), and third-party RN libraries fail closed by default (`native/rust/crates/bake-css/src/support.rs` and `packages/core/src/native-support.json`) unless proven app demand warrants adding them with standard W3C semantics.
+- **14 core primitives + RN/Lynx-sized W3C CSS subset.** Native targets implement the 14 core primitives (`View`, `Text`, `Image`, `ScrollView`, `List`, `TextInput`, `Switch`, `Slider`, `ActivityIndicator`, `Modal`, `Svg`, `WebView`, `Custom`, `Root`) and a deliberately small RN/Lynx-sized CSS subset (box model, flexbox, `position: relative | absolute | sticky`, inset, `z-index`, `overflow`, color/background-color/linear-gradient, border-radius, box-shadow, opacity, transform, `Text` typography/line-clamp, basic transition/animation, CSS variables, simple selectors, `@media`, `:active`/`:focus`/`:disabled`). Grid, `@container`, `@layer`, complex pseudo-elements, `mask`, `filter`, HTML document tags (`table`, `fieldset`, `inline_ifc`, CSSOM `offsetLeft/Top`), unsupported `display` values (`inline`, `table*`), and third-party RN libraries fail closed by default (`native/rust/crates/bake-css/src/support.rs` and `packages/core/src/native-support.json`) unless proven app demand warrants adding them with standard W3C semantics.
 - **Strict subset, never a fork — a deliberately small RN/Lynx-sized CSS subset with W3C/WHATWG semantics (Chromium reference); everything else fails closed.** Unitless numeric style values map to CSS `px` (= `dp`), and style precedence follows standard CSS cascade + inline `style` + `ViewRef`.
 - **Zero-deps by default; standard-itself dependencies are acceptable.** Keep runtime packages and Rust core crates dependency-minimal and free of third-party framework or UI library shims. An external dependency is acceptable only when **the dependency itself is a canonical implementation of an open web/computing standard** (e.g. WHATWG URL `url`, CSS layout `taffy`, W3C CSS Syntax `cssparser`, CSS Color 4 `cssparser-color`, Selectors 4 `selectors`) where hand-rolling risks spec drift. Every adopted standard crate must:
   1. Map directly to a named W3C, WHATWG, or Unicode standard (never a framework, bundler, or UI library).

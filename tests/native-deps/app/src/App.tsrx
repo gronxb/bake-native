@@ -1,7 +1,7 @@
 import { useEffect } from 'octane';
-import { NativeModuleRegistry } from '@bake-native/octane';
+import { NativeModuleRegistry, Text } from '@bake-native/octane';
 
 export function App() @{
   useEffect(() => { NativeModuleRegistry.getEnforcing('Core').ping(); }, []);
-  <p>{'native deps'}</p>
+  <Text>{'native deps'}</Text>
 }

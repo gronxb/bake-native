@@ -8,9 +8,7 @@ const GROUPS = ['A', 'B'];
 const ROWS = [1, 2, 3, 4, 5, 6];
 const ITEMS = Array.from({ length: 14 }, (_, i) => i + 1);
 const CELLS = Array.from({ length: 8 }, (_, i) => i + 1);
-const WEB = import.meta.env.BAKE_TARGET === 'web';
 
-/** The level bar uses its footer-relative layout on native and viewport coordinates on web. */
 type Box = { x: number; width: number };
 
 export default function App() {
@@ -26,57 +24,57 @@ export default function App() {
   return (
     <View accessibilityRole="main" className="page">
       <View accessibilityRole="banner" className="bar" testID="bar">
-          <Text accessibilityRole="heading" className="title">
-            Sticky
+        <Text accessibilityRole="heading" className="title sans">
+          Sticky
+        </Text>
+      </View>
+      <View className="pop-anchor">
+        <Pressable className="pop" testID="pop" onPress={() => setPops((n) => n + 1)}>
+          {'Popover ' + pops}
+        </Pressable>
+      </View>
+      <View className="card-tz" testID="card-tz">
+        <Text className="sans small">TranslateZ card</Text>
+        <View className="card-tz-toast" testID="card-tz-toast">
+          Fixed in translateZ card
+        </View>
+      </View>
+      {GROUPS.map((g) => (
+        <View className="group" key={g}>
+          <Text accessibilityRole="heading" className="group-head sans">
+            {'Group ' + g}
           </Text>
+          {ROWS.map((r) => (
+            <View className="row" key={r}>
+              {'Row ' + g + r}
+            </View>
+          ))}
         </View>
-        <View className="pop-anchor">
-          <Pressable className="pop" testID="pop" onPress={() => setPops((n) => n + 1)}>
-            {'Popover ' + pops}
-          </Pressable>
-        </View>
-        <View className="card-tz" testID="card-tz">
-          <Text>TranslateZ card</Text>
-          <View className="card-tz-toast" testID="card-tz-toast">
-            Fixed in translateZ card
-          </View>
-        </View>
-        {GROUPS.map((g) => (
-          <View className="group" key={g}>
-            <Text accessibilityRole="heading" className="group-head">
-              {'Group ' + g}
-            </Text>
-            {ROWS.map((r) => (
-              <View className="row" key={r}>
-                {'Row ' + g + r}
-              </View>
-            ))}
+      ))}
+      <ScrollView className="list" testID="list">
+        <View className="list-head">Inner list</View>
+        {ITEMS.map((i) => (
+          <View className="item" key={i}>
+            {'Item ' + i}
           </View>
         ))}
-        <ScrollView className="list" testID="list">
-          <View className="list-head">Inner list</View>
-          {ITEMS.map((i) => (
-            <View className="item" key={i}>
-              {'Item ' + i}
-            </View>
-          ))}
-          <View className="list-foot">List footer</View>
-        </ScrollView>
-        <ScrollView horizontal className="strip" testID="strip">
-          <View className="strip-label">Label</View>
-          {CELLS.map((c) => (
-            <View className="cell" key={c}>
-              {'Cell ' + c}
-            </View>
-          ))}
-        </ScrollView>
-        <View className="card" testID="card">
-          Transformed card
-          <View className="card-toast" testID="card-toast">
-            Fixed in the card
+        <View className="list-foot">List footer</View>
+      </ScrollView>
+      <ScrollView horizontal className="strip" testID="strip">
+        <View className="strip-label">Label</View>
+        {CELLS.map((c) => (
+          <View className="cell" key={c}>
+            {'Cell ' + c}
           </View>
+        ))}
+      </ScrollView>
+      <View className="card" testID="card">
+        Transformed card
+        <View className="card-toast" testID="card-toast">
+          Fixed in the card
         </View>
-        <View className="spacer">The page scrolls past this block.</View>
+      </View>
+      <View className="spacer">The page scrolls past this block.</View>
       <View className="edge-pad" testID="edge-pad" onPointerMove={() => setEdgeMoves((n) => n + 1)}>
         {edgeMoves > 0 ? 'Edge moved' : 'Edge'}
       </View>
@@ -85,14 +83,9 @@ export default function App() {
         <View
           className="level"
           testID="level"
-          onLayout={(e) => {
-            box.current = e.nativeEvent.layout;
-          }}
           onPointerDown={(e) => {
-            if (WEB) {
-              const r = e.currentTarget.getBoundingClientRect();
-              box.current = { x: r.left, width: r.width };
-            }
+            const r = e.currentTarget.getBoundingClientRect();
+            box.current = { x: r.left, width: r.width };
             drag.current = e.pointerId;
             e.currentTarget.setPointerCapture?.(e.pointerId);
             at(e);

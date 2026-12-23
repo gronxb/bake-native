@@ -1,5 +1,7 @@
 import SUPPORT from '../native-support.json' with { type: 'json' };
+import { svgTextIssue } from '../markup-support.js';
 import { TAG_NAMES } from './schema.js';
+import { requireRegisteredView } from '../views.js';
 
 export const TAG_ID = Object.create(null);
 for (let i = 0; i < TAG_NAMES.length; i++) TAG_ID[TAG_NAMES[i]] = i;
@@ -75,10 +77,20 @@ export function resolveSignalTag(type, props) {
     ) {
       throw new Error('BakeNative fail-closed: invalid custom type ' + customTypeId);
     }
+    if (customTypeId >= 100) requireRegisteredView(customTypeId);
     return { tag: TAG_ID.Custom, customTypeId };
   }
+  const svgText = svgTextIssue(type);
+  if (svgText) throw new Error('BakeNative fail-closed: ' + svgText.message);
   throw new Error('BakeNative fail-closed: unsupported element tag "' + String(type) + '"');
 }
+
+/** Only the built-in Chart takes `points`. The build (compiler markup.ts) and the property writer say so. */
+export const CUSTOM_VIEW_POINTS = {
+  what: '`points` on an app-registered custom view (type ID 100 or above)',
+  why: 'only the built-in Chart takes it, and the native view would never get the data',
+  instead: '`customPayload={{ points }}`, read in the native view',
+};
 
 // The host bridge also exposes a numeric lookup for callers that only need the kind.
 export function resolveTag(type) {

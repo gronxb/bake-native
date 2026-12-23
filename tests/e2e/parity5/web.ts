@@ -34,7 +34,7 @@ export const NO_TEXT_CSS =
 
 /** In the page: every element under #root (skipping elements that never render a box), its
  *  document-space rect, a CSS selector, and the paint-relevant computed values. */
-const MEASURE = () => {
+export const MEASURE = () => {
   const root = document.getElementById('root');
   // Document x from the left end of what the root scrolls over, as the native hosts have it: a
   // right-to-left document wider than the viewport overflows on the left, where Chromium's
@@ -95,7 +95,55 @@ const MEASURE = () => {
       if (q.width > 0 && q.height > 0 && !(clips && (q.top + q.bottom) / 2 >= box.bottom)) tops.add(Math.round(q.top));
     return tops.size;
   };
+  // What a box draws, for the text anti-aliasing allowance under it (layer-paint.ts): `[]` only
+  // when it paints nothing. Any alpha above 0 is paint, however faint.
+  const COLOUR = /(?:rgba?|lab|lch|oklab|oklch|color)\([^)]*\)/g;
+  const visible = (c) => c !== 'transparent' && !/[,/]\s*0%?\s*\)$/.test(c.replace(/^rgb\([^/]*\)$/, 'opaque'));
+  const paintsOf = (el) => {
+    const cs = getComputedStyle(el);
+    const kinds = [];
+    if (/^(IMG|SVG|CANVAS|VIDEO)$/i.test(el.tagName)) kinds.push('content');
+    if (visible(cs.backgroundColor)) kinds.push('background');
+    if (cs.backgroundImage !== 'none') kinds.push('image');
+    const drawn = (width, style, color) => parseFloat(width) > 0 && !/^(none|hidden)$/.test(style) && visible(color);
+    if (
+      cs.borderImageSource !== 'none' ||
+      ['Top', 'Right', 'Bottom', 'Left'].some((s) =>
+        drawn(cs[`border${s}Width`], cs[`border${s}Style`], cs[`border${s}Color`]),
+      )
+    )
+      kinds.push('border');
+    if (drawn(cs.outlineWidth, cs.outlineStyle, cs.outlineColor)) kinds.push('outline');
+    if (!cs.boxShadow || (cs.boxShadow.match(COLOUR) ?? []).some(visible)) kinds.push('box-shadow');
+    if (cs.filter !== 'none') kinds.push('filter');
+    if (cs.backdropFilter !== 'none') kinds.push('backdrop-filter');
+    return kinds;
+  };
+  // The rest of what a box can draw: controls, glyphs, and what no element of the dump stands for.
+  const allPaintsOf = (el) => {
+    const cs = getComputedStyle(el);
+    const kinds = paintsOf(el);
+    if (/^(IFRAME|OBJECT|EMBED|INPUT|TEXTAREA|SELECT|PROGRESS|METER)$/i.test(el.tagName)) kinds.push('content');
+    if ([...el.childNodes].some((k) => k.nodeType === 3 && k.textContent.trim()))
+      kinds.push(cs.textShadow === 'none' ? 'text' : 'text-shadow');
+    const generated = ['::before', '::after'].some((which) => {
+      const ps = getComputedStyle(el, which);
+      return ps.display !== 'none' && !/^(none|normal)$/.test(ps.content);
+    });
+    if (generated) kinds.push('pseudo-element');
+    if (cs.display === 'list-item' && !(cs.listStyleType === 'none' && cs.listStyleImage === 'none'))
+      kinds.push('marker');
+    if (el.matches(':popover-open, dialog:modal')) {
+      const bs = getComputedStyle(el, '::backdrop');
+      if (visible(bs.backgroundColor) || bs.backgroundImage !== 'none' || bs.backdropFilter !== 'none')
+        kinds.push('backdrop');
+    }
+    return kinds;
+  };
   const out = [];
+  // The dump path of every element, for the `layers` found before the walk reaches them.
+  const pathOf = new Map();
+  const layered = [];
   // Translucent boxes the top layer puts over an element: the ::backdrop of every open popover
   // (or modal dialog) above the element's own layer. Its glyphs are the text colour with those
   // composited over it; compare.ts judges them with that colour (`overlays`). The DOM has no
@@ -109,8 +157,12 @@ const MEASURE = () => {
   };
   // Under a CSS transform (its own or an ancestor's): Chromium paints the box where the
   // transform puts it, not snapped to device px (compare.ts compares these unsnapped).
+  const active = (value) => !!value && value !== 'none';
   const transformed = (el) => {
-    for (let e = el; e && e !== root; e = e.parentElement) if (getComputedStyle(e).transform !== 'none') return true;
+    for (let e = el; e && e !== root; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (active(cs.transform) || active(cs.translate) || active(cs.rotate) || active(cs.scale)) return true;
+    }
     return false;
   };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
@@ -136,6 +188,7 @@ const MEASURE = () => {
       const r = shown ? c.getBoundingClientRect() : { left: -sx, top: -sy, width: 0, height: 0 };
       const p = path ? path + '/' + i : String(i);
       i++;
+      pathOf.set(c, p);
       const tag = c.tagName.toLowerCase();
       const nth = [...parentEl.children].indexOf(c) + 1;
       // Scoped-style hash classes (tsrx-<hash>) are left out: they change with the source.
@@ -169,6 +222,7 @@ const MEASURE = () => {
         text,
         color: hex(cs.color),
         background: hex(cs.backgroundColor),
+        paints: allPaintsOf(c),
         fontSize: parseFloat(cs.fontSize),
         fontWeight: Number(cs.fontWeight),
         lineHeight: cs.lineHeight,
@@ -195,12 +249,17 @@ const MEASURE = () => {
         if (v.some((q, k) => Math.abs(q - n.rect[k]) > 0.01)) n.clip = cclip;
       }
       n.clipRect = cclip;
-      const matrix = new DOMMatrixReadOnly(cs.transform === 'none' ? undefined : cs.transform);
+      const matrix = new DOMMatrixReadOnly(active(cs.transform) ? cs.transform : undefined);
       n.transform = matrix.is2D
         ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
         : Array.from(matrix.toFloat64Array());
-      // The native flag omits identity transforms. Keep the CSS flag for paint snapping.
-      n.hasTransform = !matrix.isIdentity || (!escapes && inheritedTransform);
+      // Individual properties are absent from cs.transform. Native omits identities, while
+      // even an explicit identity affects CSS paint snapping and fixed containing blocks.
+      const individual =
+        (active(cs.translate) && !/^0(px|%)( 0(px|%))*$/.test(cs.translate)) ||
+        (active(cs.rotate) && !/(^| )0deg$/.test(cs.rotate)) ||
+        (active(cs.scale) && cs.scale !== '1');
+      n.hasTransform = !matrix.isIdentity || individual || (!escapes && inheritedTransform);
       if (transformed(c)) n.transformed = true;
       // Chromium draws an image here (compare.ts image allowance): a <video> showing its poster
       // is one too (the core draws it through the <img> content image path, bake_document::media).
@@ -216,11 +275,11 @@ const MEASURE = () => {
           .trim();
         if (own) n.ownText = own;
       }
-      // `occluders`: boxes painted over this text node's visible part (a fixed footer over a row
+      // `layers`: boxes over this text node's visible part (a fixed footer over a row
       // that scrolled under it). Sampled with hit testing on a grid over the node's box in the
       // viewport: where the topmost element is not this node, one of its ancestors or one of its
       // descendants, the outermost box of that element that does not contain the node covers it.
-      // compare.ts gives those pixels to the covering box, not to this node.
+      // compare.ts gives the pixels the layer paints to it, not to this node (layer-paint.ts).
       if (n.text || n.ownText) {
         const vx0 = Math.max(r.left, 0),
           vy0 = Math.max(r.top, 0),
@@ -232,7 +291,7 @@ const MEASURE = () => {
           // A text element inside a `pointer-events: none` HUD layer (e.g. WebGPU `.glass`
           // overlay over `<canvas>`) is still visibly painted on top of elements behind it.
           // Temporarily allow pointer hits on `c` while sampling `elementFromPoint` so layers
-          // painted *behind* `c` are never mistaken for occluders painted *above* it.
+          // painted *behind* `c` are never mistaken for ones painted *above* it.
           const liftSelfPE = cs.pointerEvents === 'none';
           const prevSelfPE = liftSelfPE ? c.style.getPropertyValue('pointer-events') : '';
           const prevSelfPEPriority = liftSelfPE ? c.style.getPropertyPriority('pointer-events') : '';
@@ -248,10 +307,7 @@ const MEASURE = () => {
                 if (!e || e === c || c.contains(e) || e.contains(c)) continue;
                 let top = e,
                   paints = false;
-                const paintsHere = (x) =>
-                  /^(IMG|SVG|CANVAS|VIDEO)$/i.test(x.tagName) ||
-                  /url\(|gradient\(/.test(getComputedStyle(x).backgroundImage) ||
-                  !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(x).backgroundColor);
+                const paintsHere = (x) => paintsOf(x).length > 0;
                 paints = paintsHere(top);
                 // Up to the outermost box that does not contain the node and whose own box holds the
                 // point: a dropdown hanging out of its header covers the text with the dropdown's box,
@@ -264,8 +320,12 @@ const MEASURE = () => {
                   top = top.parentElement;
                   paints = paints || paintsHere(top);
                 }
-                // A box that hit testing finds but that paints nothing (a transparent overlay) hides nothing.
-                if (!paints) continue;
+                // A box that hit testing finds but that paints nothing (a transparent overlay) hides
+                // nothing here; it is recorded for what the native side may paint there.
+                if (!paints) {
+                  if (!seen.has(top)) seen.set(top, false);
+                  continue;
+                }
                 // A solid-color translucent backdrop/scrim element (e.g. Radix Dialog overlay or RN
                 // Modal backdrop) dims the text underneath rather than occluding it with opaque paint:
                 // treat it as a translucent overlay (like ::backdrop) so textAA composites the scrim
@@ -287,10 +347,7 @@ const MEASURE = () => {
                   }
                   continue;
                 }
-                if (!seen.has(top)) {
-                  const q = top.getBoundingClientRect();
-                  seen.set(top, [q.left + sx, q.top + sy, q.width, q.height]);
-                }
+                seen.set(top, true);
               }
           } finally {
             if (liftSelfPE) {
@@ -299,7 +356,7 @@ const MEASURE = () => {
             }
           }
         }
-        if (seen.size) n.occluders = [...seen.values()];
+        if (seen.size) layered.push([n, seen]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -315,7 +372,7 @@ const MEASURE = () => {
   // Modal overlays (e.g. Radix DismissableLayer on DropdownMenu/Select/Dialog) set
   // `document.body.style.pointerEvents = 'none'` so background layers cannot receive clicks.
   // That does not make opaque layers transparent, so temporarily lift body's inline
-  // `pointer-events: none` while sampling `document.elementFromPoint` for `occluders`
+  // `pointer-events: none` while sampling `document.elementFromPoint` for `layers`
   // (restored immediately in `finally`), so full-screen opaque sections still occlude
   // background text behind them.
   const bodyPE = document.body.style.getPropertyValue('pointer-events');
@@ -331,6 +388,11 @@ const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
+    for (const [n, seen] of layered)
+      n.layers = [...seen].map(([top, paints]) => {
+        const q = top.getBoundingClientRect();
+        return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
+      });
   } finally {
     if (bodyPE === 'none') document.body.style.setProperty('pointer-events', bodyPE, bodyPEPriority);
   }
@@ -582,11 +644,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     const cdpRootCount = walkCdp(rootEl.children ?? [], '', 0);
     if (bodyEl) {
       const portalNodes = (bodyEl.children ?? []).filter(
-        (c) =>
-          c.nodeType === 1 &&
-          c !== rootEl &&
-          !SKIP.has(c.nodeName) &&
-          !hasCdpAttr(c, 'data-radix-focus-guard'),
+        (c) => c.nodeType === 1 && c !== rootEl && !SKIP.has(c.nodeName) && !hasCdpAttr(c, 'data-radix-focus-guard'),
       );
       walkCdp(portalNodes, '', cdpRootCount);
     }

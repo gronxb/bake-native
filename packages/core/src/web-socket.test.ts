@@ -23,8 +23,8 @@ function host({ useBakeUrl = false } = {}) {
   if (useBakeUrl) installWebUrl(g, { force: true });
   installWebFetch(g, null);
   installWebSocket(g, blobBytes);
-  const emit = (id: number, type: string, data?: any, code?: number, reason?: string) =>
-    g.__bnHostListeners.WebSocket[0]({ id, type, data, code, reason });
+  const emit = (id: number, type: string, data?: any, code?: number, reason?: string, wireFallbackCode?: number) =>
+    g.__bnHostListeners.WebSocket[0]({ id, type, data, code, reason, wireFallbackCode });
   return { g, calls, emit };
 }
 
@@ -565,12 +565,108 @@ describe('WebSocket EventTarget inheritance, CloseEvent/MessageEvent, and WebIDL
     expect(closeEvent.wasClean).toBe(true);
   });
 
-  test('ws.close() with no arguments passes undefined code (not 1000) to transport', () => {
+  test('ws.close() wire contract and CloseEvent handling for empty, undefined, 1000, and 3000 + reason', () => {
     const { g, calls, emit } = host({ useBakeUrl: true });
-    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+
+    // 1. close() with no arguments sends null sentinel (empty Close frame) and yields clean 1005 with no error
+    const wsEmpty = new g.WebSocket('ws://127.0.0.1:8080/');
+    const emptyEvents: any[] = [];
+    wsEmpty.onerror = () => emptyEvents.push('error');
+    wsEmpty.onclose = (e: any) => emptyEvents.push([e.code, e.reason, e.wasClean]);
     emit(1, 'open', '');
-    ws.close();
-    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, undefined, '']]);
+    wsEmpty.close();
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, null, '']]);
+    emit(1, 'close', undefined, 1005, '');
+    expect(emptyEvents).toEqual([[1005, '', true]]);
+
+    // 2. close(undefined) and close(undefined, '') also send null sentinel
+    const wsUndef = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(2, 'open', '');
+    wsUndef.close(undefined);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [2, null, '']]);
+
+    const wsUndefEmpty = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(3, 'open', '');
+    wsUndefEmpty.close(undefined, '');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [3, null, '']]);
+
+    // 3. close(undefined, 'note') uses status code 1000 per WHATWG / RFC 6455 §5.5.1
+    const wsUndefReason = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(4, 'open', '');
+    wsUndefReason.close(undefined, 'note');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [4, 1000, 'note']]);
+
+    // 4. close(1000) sends numeric 1000 and yields clean 1000 with no error
+    const ws1000 = new g.WebSocket('ws://127.0.0.1:8080/');
+    const events1000: any[] = [];
+    ws1000.onerror = () => events1000.push('error');
+    ws1000.onclose = (e: any) => events1000.push([e.code, e.reason, e.wasClean]);
+    emit(5, 'open', '');
+    ws1000.close(1000);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [5, 1000, '']]);
+    emit(5, 'close', undefined, 1000, '');
+    expect(events1000).toEqual([[1000, '', true]]);
+
+    // 5. close(3000, 'x') sends numeric 3000 + 'x' and yields clean 3000 + 'x' with no error
+    const ws3000 = new g.WebSocket('ws://127.0.0.1:8080/');
+    const events3000: any[] = [];
+    ws3000.onerror = () => events3000.push('error');
+    ws3000.onclose = (e: any) => events3000.push([e.code, e.reason, e.wasClean]);
+    emit(6, 'open', '');
+    ws3000.close(3000, 'x');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [6, 3000, 'x']]);
+    emit(6, 'close', undefined, 3000, 'x');
+    expect(events3000).toEqual([[3000, 'x', true]]);
+
+    // 6. Android OkHttp wireFallbackCode=1000: echoed 1000 with empty reason maps to 1005
+    const wsAndroidEcho = new g.WebSocket('ws://127.0.0.1:8080/');
+    const androidEchoEvents: any[] = [];
+    wsAndroidEcho.onerror = () => androidEchoEvents.push('error');
+    wsAndroidEcho.onclose = (e: any) => androidEchoEvents.push([e.code, e.reason, e.wasClean]);
+    emit(7, 'open', '');
+    wsAndroidEcho.close();
+    emit(7, 'close', undefined, 1000, '', 1000);
+    expect(androidEchoEvents).toEqual([[1005, '', true]]);
+
+    // 7. Android OkHttp wireFallbackCode=1000: server replying with a different code (4000) preserves 4000
+    const wsAndroidServerCode = new g.WebSocket('ws://127.0.0.1:8080/');
+    const androidServerCodeEvents: any[] = [];
+    wsAndroidServerCode.onerror = () => androidServerCodeEvents.push('error');
+    wsAndroidServerCode.onclose = (e: any) => androidServerCodeEvents.push([e.code, e.reason, e.wasClean]);
+    emit(8, 'open', '');
+    wsAndroidServerCode.close();
+    emit(8, 'close', undefined, 4000, 'server', 1000);
+    expect(androidServerCodeEvents).toEqual([[4000, 'server', true]]);
+
+    // 8. Android OkHttp wireFallbackCode=1000: server replying 1000 with non-empty reason preserves 1000
+    const wsAndroidServerReason = new g.WebSocket('ws://127.0.0.1:8080/');
+    const androidServerReasonEvents: any[] = [];
+    wsAndroidServerReason.onerror = () => androidServerReasonEvents.push('error');
+    wsAndroidServerReason.onclose = (e: any) => androidServerReasonEvents.push([e.code, e.reason, e.wasClean]);
+    emit(9, 'open', '');
+    wsAndroidServerReason.close();
+    emit(9, 'close', undefined, 1000, 'bye', 1000);
+    expect(androidServerReasonEvents).toEqual([[1000, 'bye', true]]);
+
+    // 9. Explicit close(1000) keeps 1000 even if wireFallbackCode is passed
+    const wsExplicit1000 = new g.WebSocket('ws://127.0.0.1:8080/');
+    const explicit1000Events: any[] = [];
+    wsExplicit1000.onerror = () => explicit1000Events.push('error');
+    wsExplicit1000.onclose = (e: any) => explicit1000Events.push([e.code, e.reason, e.wasClean]);
+    emit(10, 'open', '');
+    wsExplicit1000.close(1000);
+    emit(10, 'close', undefined, 1000, '', 1000);
+    expect(explicit1000Events).toEqual([[1000, '', true]]);
+
+    // 10. Server drops TCP without answering close(): emits error + CloseEvent(1006, '', false)
+    const wsDropped = new g.WebSocket('ws://127.0.0.1:8080/');
+    const droppedEvents: any[] = [];
+    wsDropped.onerror = () => droppedEvents.push('error');
+    wsDropped.onclose = (e: any) => droppedEvents.push([e.code, e.reason, e.wasClean]);
+    emit(11, 'open', '');
+    wsDropped.close();
+    emit(11, 'error');
+    expect(droppedEvents).toEqual(['error', [1006, '', false]]);
   });
 
   test('unclean error close emits CloseEvent with code 1006 and wasClean false', () => {

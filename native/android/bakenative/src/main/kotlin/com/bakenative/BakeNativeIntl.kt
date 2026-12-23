@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.icu.number.NumberFormatter
 import android.icu.text.CompactDecimalFormat
 import android.icu.text.DateFormat
 import android.icu.text.DateTimePatternGenerator
@@ -18,6 +17,7 @@ import android.icu.util.MeasureUnit
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.os.Build
+import com.bakenative.newer.Numbers37
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.nio.ByteBuffer
@@ -239,9 +239,9 @@ internal object BakeNativeIntl {
         val out = Answer()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
             val f = synchronized(numberFormats) {
-                numberFormats.getOrPut("$tag\u0000$skeleton") { NumberFormatter.forSkeleton(skeleton).locale(locale(tag)) }
-            } as android.icu.number.LocalizedNumberFormatter
-            parts(f.format(x).toCharacterIterator(), out) { attrs -> numberType(attrs, x) }
+                numberFormats.getOrPut("$tag\u0000$skeleton") { Numbers37.formatter(skeleton, locale(tag)) }
+            }
+            parts(Numbers37.format(f, x), out) { attrs -> numberType(attrs, x) }
         } else {
             synchronized(numberFormats) {
                 val f = numberFormats.getOrPut("$tag\u0000$skeleton") { Api29.formatter(locale(tag), skeleton) } as Api29.Formatter
@@ -267,7 +267,8 @@ internal object BakeNativeIntl {
             NumberFormat.Field.INTEGER to (if (x.isNaN()) "nan" else if (x.isInfinite()) "infinity" else "integer"),
         )
         for ((field, type) in order) if (field in attrs) return type
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        // Both fields are public from API 31. API 30 has them hidden, so an app must not read them there.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             if (NumberFormat.Field.COMPACT in attrs) return "compact"
             if (NumberFormat.Field.MEASURE_UNIT in attrs) return "unit"
         }

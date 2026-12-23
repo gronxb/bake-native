@@ -2,8 +2,26 @@
 // `@bake-native/octane`). All components share `@bake-native/core/host` (`hostStyle`) and
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
-import { createElement, forwardRef, useCallback, useLayoutEffect, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { overlayOptions, syncOverlay, customViewBindings, spinWebElement, submitOnKey, webSpinnerStyle } from '@bake-native/core/host';
+import {
+  createElement,
+  forwardRef,
+  useCallback,
+  useLayoutEffect,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
+import {
+  overlayOptions,
+  syncOverlay,
+  customViewBindings,
+  spinWebElement,
+  submitOnKey,
+  webSpinnerStyle,
+  inSourceOrder,
+  mergeStyle,
+} from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -162,6 +180,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     onSubmitEditing,
     secureTextEntry,
     maxLength,
+    size,
     keyboardType,
     returnKeyType,
     autoCapitalize,
@@ -181,6 +200,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   if (readOnly) hostProps.readOnly = true;
   if (secureTextEntry && !multiline) hostProps.type = 'password';
   if (maxLength !== undefined) hostProps.maxLength = maxLength;
+  if (size !== undefined && !multiline) hostProps.size = size;
   if (autoCapitalize !== undefined) hostProps.autoCapitalize = autoCapitalize;
   if (autoCorrect !== undefined) {
     hostProps.autoCorrect = isNative ? autoCorrect : autoCorrect ? 'on' : 'off';
@@ -307,8 +327,8 @@ export function Modal(props) {
     marker: !isNative && 'bake-view bake-modal',
     extraStyle: [{ backgroundColor: options.color }],
   });
-  hostProps.style = {
-    ...hostProps.style,
+  // The app's margin and padding win over the reset, as on every other view.
+  hostProps.style = mergeStyle({ margin: 0, padding: 0 }, hostProps.style, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -320,18 +340,16 @@ export function Modal(props) {
     left: 0,
     width: isNative ? '100vw' : '100%',
     height: isNative ? '100dvh' : '100%',
-    maxWidth: 'none',
-    maxHeight: 'none',
-    margin: 0,
-    padding: 0,
     zIndex: hostProps.style?.zIndex ?? 1000,
-  };
+  });
   if (onKeyDown) hostProps.onKeyDown = onKeyDown;
   hostProps['aria-modal'] = options.trapFocus ? 'true' : undefined;
   hostProps.tabIndex = -1;
   hostProps['data-bake-pass'] = options.passThrough ? 'true' : undefined;
   if (!isNative) {
     hostProps.ref = ref;
+    hostProps.style.maxWidth = 'none';
+    hostProps.style.maxHeight = 'none';
     hostProps.style.pointerEvents = options.passThrough ? 'none' : 'auto';
     hostProps.style.overscrollBehavior = 'contain';
   } else {
@@ -440,8 +458,7 @@ export function useKeyboardFrame(enabled, component, phases = false) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;
@@ -459,11 +476,19 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
   const pad = enabled && !direct ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
 
   if (behavior === 'position') {
-    return createElement(View, { ...rest, ref, style }, createElement(View, {
-      ref: Keyboard._webLift(-pad),
-      style: contentContainerStyle,
-      'data-bake-ime': enabled && direct ? `3:${offset}` : undefined,
-    }, children));
+    return createElement(
+      View,
+      { ...rest, ref, style },
+      createElement(
+        View,
+        {
+          ref: Keyboard._webLift(-pad),
+          style: contentContainerStyle,
+          'data-bake-ime': enabled && direct ? `3:${offset}` : undefined,
+        },
+        children,
+      ),
+    );
   }
 
   let mergedStyle = style;
@@ -476,10 +501,16 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
       mergedStyle = [style, { paddingBottom: readBasePaddingBottom(style) + pad }];
     }
   }
-  return createElement(View, {
-    ...rest, ref, style: mergedStyle,
-    'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined,
-  }, children);
+  return createElement(
+    View,
+    {
+      ...rest,
+      ref,
+      style: mergedStyle,
+      'data-bake-ime': enabled && direct ? `${behavior === 'height' ? 2 : 1}:${offset}` : undefined,
+    },
+    children,
+  );
 });
 
 export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
@@ -490,11 +521,16 @@ export const KeyboardStickyView = forwardRef(function KeyboardStickyView(
 
   const closed = typeof offset?.closed === 'number' && Number.isFinite(offset.closed) ? offset.closed : 0;
   const opened = typeof offset?.opened === 'number' && Number.isFinite(offset.opened) ? offset.opened : 0;
-  const translateY = enabled && !direct
-    ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100
-    : 0;
-  return createElement(View, {
-    ...rest, ref: Keyboard._webLift(translateY, ref), style,
-    'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined,
-  }, children);
+  const translateY =
+    enabled && !direct ? Math.round((-(kb.height - opened * kb.progress) + closed * (1 - kb.progress)) * 100) / 100 : 0;
+  return createElement(
+    View,
+    {
+      ...rest,
+      ref: Keyboard._webLift(translateY, ref),
+      style,
+      'data-bake-ime': enabled && direct ? `4:${opened}:${closed}` : undefined,
+    },
+    children,
+  );
 });

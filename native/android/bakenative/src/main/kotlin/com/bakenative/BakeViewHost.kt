@@ -7,6 +7,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import com.bakenative.batch.AndroidBatchRegistry
 import com.bakenative.batch.BakeCommitBatchApplier
 import com.bakenative.batch.DecodedTransform2D
@@ -45,6 +46,8 @@ class BakeViewHost(
         context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
     )
     internal val mainHandler = Handler(Looper.getMainLooper())
+    /** Those whose node lives. A root that ends does not release its nodes one by one. */
+    internal val webViews = HashSet<BakeWebView>()
     internal val timerRunnables = HashMap<Int, Runnable>()
     internal val rafCallbacks = HashMap<Int, Choreographer.FrameCallback>()
     internal val netPool = Executors.newCachedThreadPool()
@@ -67,6 +70,9 @@ class BakeViewHost(
     >()
     internal val nodeViews = HashMap<Long, WeakReference<View>>()
     internal val viewNodePtrs = WeakHashMap<View, Long>()
+
+    /** Views of `BakeNativeCustomViewRegistry.register(name) { … }`, until they are released. */
+    internal val factoryPasses = java.util.IdentityHashMap<View, NativeViewPass>()
     // Each view/node binding has its own identity, even if a released address is reused.
     internal class HandlerBinding(val nodePtr: Long)
     internal val handlerBindings = HashMap<Long, HandlerBinding>()
@@ -103,8 +109,18 @@ class BakeViewHost(
     internal var initialUrl: String? = null
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
+    internal var modalContainerProvider: (() -> ViewGroup?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null
+    internal var readRootWindowOriginInto: ((FloatArray) -> Unit)? = null
+    internal val pointerPointScratch = FloatArray(2)
+    internal val pointerClientDpScratch = FloatArray(2)
+    internal val rootOriginScratch = FloatArray(2)
+    internal val pageScreenLocScratch = IntArray(2)
+    internal val refScreenLocScratch = IntArray(2)
+    internal val fallbackScreenLocScratch = IntArray(2)
+    internal val decorCandidateScratch = WindowOriginCandidate()
+    internal val fallbackCandidateScratch = WindowOriginCandidate()
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null
     internal var onSetIntrinsicSize: ((nodePtr: Long, view: View, wDp: Float, hDp: Float) -> Unit)? = null
     internal var onSettlePromise: ((promiseId: Long, ok: Boolean, value: Any?) -> Unit)? = null
@@ -118,6 +134,9 @@ class BakeViewHost(
     @Volatile
     var viewsCreated: Int = 0
         internal set
+
+    /** Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`. */
+    internal val missingViewTypes: MutableSet<Int> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     internal var tabBarViewCount: Int = 0
     internal var headerViewCount: Int = 0
 
@@ -476,8 +495,27 @@ class BakeViewHost(
         mainHandler.post { onDrainWorkerEvents?.invoke() }
     }
 
+    internal fun readRootWindowOriginDp(out: FloatArray) {
+        val reader = readRootWindowOriginInto
+        if (reader != null) {
+            reader(out)
+            return
+        }
+        val origin = rootWindowOriginProvider?.invoke()
+        if (origin != null && origin.size >= 2) {
+            out[0] = origin[0]
+            out[1] = origin[1]
+        } else {
+            out[0] = 0f
+            out[1] = 0f
+        }
+    }
+
     @Suppress("unused")
-    private fun rootWindowOrigin(): FloatArray = rootWindowOriginProvider?.invoke() ?: floatArrayOf(0f, 0f)
+    private fun rootWindowOrigin(): FloatArray {
+        readRootWindowOriginDp(rootOriginScratch)
+        return rootOriginScratch
+    }
 
     fun cancelAllTimers() {
         cancelAllTimersImpl()

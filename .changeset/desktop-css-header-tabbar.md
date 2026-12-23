@@ -6,4 +6,6 @@
 "bake-native": patch
 ---
 
-Move desktop `<Header>` and `<TabBar>` (macOS and Windows) to the shared CSS implementation in `@bake-native/core/ui.css`, deleting GPUI's custom header/tabbar chrome painting, hit-testing, and synthetic a11y code, and replacing GPUI's titlebar header check with an incremental `DocCore::has_visible_banner()` flag.
+Draw `<Header>` and `<TabBar>` on macOS and Windows with the same CSS as on the web, so their titles, icons, colors and spacing match. The header keeps its height: 44 px, and 56 px with `largeTitle`. Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+
+On macOS, a header item's `systemImage` must now be a name from `header-icons.json`, as on the web, Windows and Android. `bake build` refuses another name.

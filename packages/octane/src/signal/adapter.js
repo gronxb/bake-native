@@ -5,6 +5,7 @@
 
 import {
   createAdoptionSession,
+  createListSlotPool,
   HANDLER_INPUT,
   HANDLER_PRESS,
   HANDLER_SCROLL,
@@ -15,6 +16,8 @@ import {
   resolveSignalTag,
 } from '@bake-native/core/host';
 export { octaneRenderer } from '../octane-renderer.js';
+
+const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 export function createOctaneSignalAdapter(bnOverride) {
   const getBn = () => {
@@ -52,6 +55,12 @@ export function createOctaneSignalAdapter(bnOverride) {
     if (styleMeta.mayHaveExtra || state.extra !== '') {
       const extraCss = styleMeta.mayHaveExtra ? encodeExtraInlineCss(styleProp) : '';
       if (extraCss !== state.extra && typeof bn.attr === 'function') {
+        if (IS_DEV && extraCss && typeof bn.lintInlineStyle === 'function') {
+          const lintErr = bn.lintInlineStyle(extraCss);
+          if (lintErr) {
+            throw new Error(`Invalid inline style \`${extraCss}\` on native targets: ${lintErr}`);
+          }
+        }
         bn.attr(handle, 'style', extraCss || null);
         state.extra = extraCss;
       }
@@ -133,6 +142,56 @@ export function createOctaneSignalAdapter(bnOverride) {
       props.opacity.subscribe((v) => bn.opacity(handle, Number(v)));
     }
 
+    if (typeof bn.attr === 'function') {
+      const isSvg = tag === TAG_ID.Svg;
+      const writeAttr = (name, raw, isDataOrAria) => {
+        if (raw === undefined || raw === null || (!isDataOrAria && raw === false)) bn.attr(handle, name, null);
+        else bn.attr(handle, name, raw === true ? 'true' : raw === false ? 'false' : String(raw));
+      };
+      for (const k in props) {
+        if (
+          k === 'style' ||
+          k === 'className' ||
+          k === 'class' ||
+          k === 'text' ||
+          k === 'transform' ||
+          k === 'opacity' ||
+          k === 'children' ||
+          k === 'ref' ||
+          k === 'key' ||
+          /^on[A-Z]/.test(k)
+        )
+          continue;
+        const c0 = k.charCodeAt(0);
+        const isDataOrAria = (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
+        const isSvgStructural =
+          isSvg && (k === 'viewBox' || k === 'preserveAspectRatio' || k === 'width' || k === 'height');
+        if (
+          !isSvgStructural &&
+          k !== 'id' &&
+          k !== 'role' &&
+          k !== 'dir' &&
+          k !== 'tabIndex' &&
+          k !== 'tabindex' &&
+          !isDataOrAria
+        )
+          continue;
+        const v = props[k];
+        if (typeof v === 'function' && typeof v.subscribe === 'function') {
+          writeAttr(k, v(), isDataOrAria);
+          v.subscribe((next) => writeAttr(k, next, isDataOrAria));
+        } else if (
+          v !== undefined &&
+          v !== null &&
+          (isDataOrAria || v !== false) &&
+          typeof v !== 'function' &&
+          typeof v !== 'object'
+        ) {
+          writeAttr(k, v, isDataOrAria);
+        }
+      }
+    }
+
     let mask = 0;
     if (typeof props.onPress === 'function' || typeof props.onClick === 'function') mask |= HANDLER_PRESS;
     if (
@@ -176,31 +235,24 @@ export function createOctaneSignalAdapter(bnOverride) {
 
   function list({ data = [], itemHeight = 64, poolSize = 20, renderSlot, style }) {
     const count = data.length;
-    const actualPool = Math.min(count, poolSize);
-    const slotSignals = [];
-    for (let i = 0; i < actualPool; i++) {
-      slotSignals.push(createSignal(i));
-    }
-    const onBind = (slotIndex, rowPos) => {
-      if (slotIndex >= 0 && slotIndex < slotSignals.length) {
-        slotSignals[slotIndex].set(rowPos);
-      }
-    };
-    const onUnbind = () => {};
+    const pool = createListSlotPool(poolSize, true);
+    const rows = pool.update(data).slots;
 
     return element(
       'List',
       {
         style: [{ flex: 1 }, style, { listItemCount: count, listItemHeight: itemHeight }],
-        onBind,
-        onUnbind,
+        onBind: pool.bind,
+        onUnbind() {},
       },
       () => {
         const slots = [];
-        for (let i = 0; i < actualPool; i++) {
+        for (const slot of rows) {
+          const row = createSignal(slot.index);
+          slot.subscribe(row.set);
           slots.push(
             element('View', { style: { position: 'absolute', left: 0, right: 0, top: 0, height: itemHeight } }, () => [
-              renderSlot(slotSignals[i], data, i),
+              renderSlot(row, data, slot.id),
             ]),
           );
         }

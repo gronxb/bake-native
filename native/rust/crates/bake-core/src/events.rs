@@ -78,7 +78,13 @@ impl InputState {
         if !target.is_null() && (*target).removed {
             return (prev, prev);
         }
-        if prev == target && self.focus_visible == visible {
+        // A text field always shows the focus. A host report repeats what is so already, and a style
+        // must not become dirty for that.
+        let is_text_input = !target.is_null()
+            && (*target).kind == crate::tags::Tag::TextInput
+            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
+        let effective_visible = visible || is_text_input;
+        if prev == target && self.focus_visible == effective_visible {
             return (prev, target);
         }
         if !prev.is_null() && !(*prev).removed {
@@ -89,10 +95,6 @@ impl InputState {
                 .without(ElementState::FOCUS_VISIBLE);
             mark_dirty(prev, DIRTY_STYLE);
         }
-        let is_text_input = !target.is_null()
-            && (*target).kind == crate::tags::Tag::TextInput
-            && (*target).effective_view_kind() != crate::tags::VIEW_KIND_CONTROL;
-        let effective_visible = visible || is_text_input;
         self.focused = target;
         self.focus_visible = effective_visible;
         if !target.is_null() {
@@ -483,7 +485,9 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
     m
 }
 
-/// Absolute bounding rect of `node` in root logical coordinates (`getBoundingClientRect`).
+/// Absolute bounding rect of `node` in root logical coordinates (internal engine geometry).
+/// Use [`bounding_client_rect_in_window`] (or `DocCore::measure_in_window`)
+/// for JS-facing `getBoundingClientRect()` and `measureInWindow()` OS window coordinates.
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
     if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
         return Frame::default();
@@ -513,6 +517,26 @@ pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
         w: x1 - x0,
         h: y1 - y0,
     }
+}
+
+/// Absolute bounding rect of `node` in OS window logical coordinates (`getBoundingClientRect` /
+/// `measureInWindow`). Adds `(root_origin_x, root_origin_y)` for page nodes; nodes inside a
+/// hoisted `<Modal>` overlay already lay out in OS window coordinates and are not shifted.
+pub unsafe fn bounding_client_rect_in_window(
+    node: *const Node,
+    in_modal_overlay: bool,
+    root_origin_x: f32,
+    root_origin_y: f32,
+) -> Frame {
+    if node.is_null() || (*node).computed.display == crate::tags::DISPLAY_NONE {
+        return Frame::default();
+    }
+    let mut rect = bounding_client_rect(node);
+    if !in_modal_overlay {
+        rect.x += root_origin_x;
+        rect.y += root_origin_y;
+    }
+    rect
 }
 
 /// Returns true if `node` is keyboard-focusable (button/input/link/pressable or tabindex >= 0).

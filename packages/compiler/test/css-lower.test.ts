@@ -12,6 +12,76 @@ import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSou
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
+describe('css.webOnly', () => {
+  function lint(css: string) {
+    return css.split('\n').flatMap((line, index) => {
+      const at = line.search(/:invalid|will-change|\(\s*,|,\s*\)/);
+      return at < 0 ? [] : [{ line: index + 1, column: at + 1, id: 'css', kind: 'unsupported', message: line }];
+    });
+  }
+
+  test.each([
+    ['.box:is(:invalid, .bad)', '.box:is(.bad)'],
+    ['.box:is(:not(:invalid), .bad)', '.box:is(.bad)'],
+    ['.box:where(.bad, :invalid)', '.box:where(.bad)'],
+    ['.box:not(:invalid, .bad)', '.box:not(.bad)', null],
+    ['.box:not(:is(:invalid, .bad))', '.box:not(:is(.bad))', null],
+    ['.box:is(:invalid)', '.box', null],
+    ['.box:invalid', '.box', null],
+    ['.box:is(#id:invalid, .bad)', '.box:is(#id, .bad)', '.box:is(.bad)'],
+    ['.box:where(:invalid, .bad)', '.box:where(.bad)'],
+    ['.box:is(:where(:invalid, .bad), .ok)', '.box:is(:where(.bad), .ok)'],
+    ['.box:is(:invalid, .bad):invalid', '.box:is(.bad)', null],
+    ['.box:is(:invalid, [title="a,b"], [data-x=one\\,two])', '.box:is([title="a,b"], [data-x=one\\,two])'],
+    ['.box:where(:invalid, :invalid)', '.box', null],
+  ])('filters %s without widening matches', (selector, expected, emitted = expected) => {
+    const probes: string[] = [];
+    const result = lowerCss(postcss, `@layer a;\n${selector}, .keep { color: red; }`, {
+      webOnly: [':invalid'],
+      lint,
+      probe(lines) {
+        probes.push(...lines);
+        return lines.map((line) => !lint(line).length);
+      },
+    });
+    assert.equal(probes.at(-1), `${expected}{}`);
+    assert.equal(result.css, `@layer a;\n${emitted ? emitted + ',' : ''} .keep { color: red; }`);
+    assert.deepEqual(result.dropped, [{ entry: ':invalid', text: selector }]);
+    assert.deepEqual(result.findings, []);
+  });
+
+  test('rewrites multiple lists without changing sibling selectors or quoted commas', () => {
+    const css = '.first,  .box:is(:invalid, .bad):where([title="x,y"], :invalid),.last { color: red; }';
+    const result = lowerCss(postcss, css, { lint, webOnly: [':invalid'] });
+    assert.equal(result.css, '.first,  .box:is(.bad):where([title="x,y"]),.last { color: red; }');
+    assert.deepEqual(result.findings, []);
+  });
+
+  test('filters a plain declaration without modern syntax', () => {
+    const result = lowerCss(postcss, '.box {\n  will-change: transform;\n}', { lint, webOnly: ['will-change'] });
+    assert.equal(result.css, '');
+    assert.deepEqual(result.dropped, [{ entry: 'will-change', text: 'will-change: transform' }]);
+  });
+
+  test('unmatched entries preserve supported CSS and unrelated diagnostics', () => {
+    const css = '.box { color: red; will-change: transform; }';
+    const result = lowerCss(postcss, css, { lint, webOnly: ['color', ':invalid'] });
+    assert.equal(result.css, css);
+    assert.deepEqual(result.dropped, []);
+    assert.equal(result.findings?.length, 1);
+  });
+
+  test('plain CSS without entries never calls PostCSS', () => {
+    const css = '.box { color: red; }';
+    for (const webOnly of [undefined, [], ['  ']]) {
+      assert.deepEqual(
+        lowerCss(() => assert.fail('parsed'), css, { lint, webOnly }),
+        { css, lowered: false },
+      );
+    }
+  });
+});
+
 describe('css/supports', () => {
   test('parses and evaluates not/and/or/nested/unknown conditions', () => {
     const cond = parseCondition('(display: flex) and (not (display: subgrid))');
@@ -72,7 +142,7 @@ describe('css/lower', () => {
     ].join('\n');
 
     const res = lowerCss(postcss, css, {
-      baseline: 'baseline.css',
+      baseline: ['baseline.css'],
       supports: (decls) => decls.map((d) => d.includes('flex')),
     });
     assert.equal(res.lowered, true);
@@ -130,11 +200,14 @@ describe('css/lower', () => {
     const p = postcss();
     const onlyBaseline = `@layer ${BASELINE_LAYER} { button { margin: 0; } }`;
     assert.equal(usesCascadeLayers(p, onlyBaseline), false);
-    assert.doesNotMatch(settleBaselineLayer(p, onlyBaseline), /@layer/);
+    assert.doesNotMatch(settleBaselineLayer(p, [onlyBaseline])[0], /@layer/);
 
     const withAuthorLayer = `@layer ${BASELINE_LAYER} { button { margin: 0; } }\n@layer theme { button { color: red; } }`;
     assert.equal(usesCascadeLayers(p, withAuthorLayer), true);
-    assert.equal(settleBaselineLayer(p, withAuthorLayer), withAuthorLayer);
+    assert.deepEqual(settleBaselineLayer(p, [onlyBaseline, withAuthorLayer]), [
+      onlyBaseline,
+      `@layer ${BASELINE_LAYER};${withAuthorLayer}`,
+    ]);
   });
 
   test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, and source locations inside @layer', () => {

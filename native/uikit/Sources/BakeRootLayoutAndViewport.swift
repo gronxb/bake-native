@@ -48,14 +48,33 @@ extension BakeNativeRootView {
     return BakeRootLayoutLogic.effectiveSafeFrame(boundsSize: bounds.size, insets: eff)
   }
 
-  @discardableResult
-  func syncEffectiveCssSafeInsets() -> Bool {
-    guard !fitsContent, !hasExplicitSafeAreaInsets, let doc else { return false }
-    let target = cssSafeInsets()
-    guard !edgeInsetsEqual(target, lastReportedCssSafeInsets) else { return false }
+  /// The `env()` insets the document should have: the host's own (`setSafeAreaInsets`) stay as set.
+  func targetCssSafeInsets() -> UIEdgeInsets {
+    fitsContent || hasExplicitSafeAreaInsets ? lastReportedCssSafeInsets : cssSafeInsets()
+  }
+
+  /// Gives the document its `env()` insets. Only for a commit: a bar that is still moving must
+  /// not reach the page through whatever JS commits next.
+  func syncEffectiveCssSafeInsets() {
+    guard let doc else { return }
+    let target = targetCssSafeInsets()
+    guard !edgeInsetsEqual(target, lastReportedCssSafeInsets) else { return }
     lastReportedCssSafeInsets = target
     bake_native_doc_set_root_insets(doc, Float(target.top), Float(target.right), Float(target.bottom), Float(target.left))
-    return true
+  }
+
+  func viewportInputs(rootSize: CGSize, layoutInsets: UIEdgeInsets, viewport: CGSize) -> BakeViewportInputs {
+    BakeViewportInputs(
+      rootSize: rootSize,
+      viewport: viewport,
+      layoutInsets: layoutInsets.bakeRootInsets,
+      cssInsets: targetCssSafeInsets().bakeRootInsets,
+      tabBarInset: tabBarBottomInset,
+      adjustsForBar: pageScrollView.contentInsetAdjustmentBehavior != .never,
+      hostsHeader: isHostingExternalHeader,
+      ignoresSafeArea: ignoresSafeArea,
+      fitsContent: fitsContent
+    )
   }
 
   func applyPageContainerFrames(safeFrame: CGRect) {
@@ -81,7 +100,7 @@ extension BakeNativeRootView {
   }
 
   func updateSafeAreaAndLayoutIfNeeded() {
-    let cssChanged = syncEffectiveCssSafeInsets()
+    let cssChanged = !edgeInsetsEqual(targetCssSafeInsets(), lastReportedCssSafeInsets)
     let nextInsets = effectiveLayoutSafeInsets()
     let layoutInsetsChanged = !edgeInsetsEqual(nextInsets, appliedLayoutSafeInsets)
     if layoutInsetsChanged {
@@ -91,10 +110,7 @@ extension BakeNativeRootView {
       setNeedsLayout()
     }
     if layoutInsetsChanged || cssChanged {
-      if bounds.width > 0 && bounds.height > 0 {
-        commitViewportIfNeeded(forceCommit: true, notifySafeAreaChange: true)
-      }
-      sendEvent("safeArea")
+      commitViewportIfNeeded()
     }
   }
 
@@ -141,8 +157,12 @@ extension BakeNativeRootView {
     }
   }
 
-  func commitViewportIfNeeded(forceCommit: Bool = false, notifySafeAreaChange: Bool = false) {
-    let safeFrame = effectiveSafeFrame()
+  /// Lays the document out again when the viewport or the safe area changed. Call it freely:
+  /// `BakeViewportCommitGate` alone decides whether, and when, that commits. `scrollSettled` says
+  /// the page's scroll just ended, which UIKit's own flags may not show yet inside the callback.
+  func commitViewportIfNeeded(scrollSettled: Bool = false, notifySafeAreaChange: Bool = true) {
+    let layoutInsets = effectiveLayoutSafeInsets()
+    let safeFrame = effectiveSafeFrame(insets: layoutInsets)
     guard safeFrame.width > 0, let doc else { return }
     if window != nil && pendingDeferredHermes {
       scheduleHermesAfterFirstFrame()
@@ -153,36 +173,43 @@ extension BakeNativeRootView {
       fitsContent: fitsContent,
       screenHeight: UIScreen.main.bounds.height,
       hasPinnedTabBarInRoot: pinnedTabBar != nil && tabBarHostView == nil,
-      tabBarBottomInset: tabBarBottomInset
+      tabBarBottomInset: tabBarBottomInset,
+      usesPageScrollView: usesPageScrollView,
+      adjustedTopInset: pageScrollView.adjustedContentInset.top
     )
     guard effectiveHeight > 0 else { return }
 
     let nextViewport = CGSize(width: safeFrame.width, height: effectiveHeight)
-    let sizeChanged = BakeRootLayoutLogic.viewportSizeChanged(
-      next: nextViewport,
-      previous: viewportSize,
-      fitsContent: fitsContent
+    let decision = viewportCommitGate.decide(
+      viewportInputs(rootSize: bounds.size, layoutInsets: layoutInsets, viewport: nextViewport),
+      reportedCssInsets: lastReportedCssSafeInsets.bakeRootInsets,
+      scrollInProgress: usesPageScrollView && !scrollSettled && pageScrollView.isUserScrolling
     )
-    guard sizeChanged || forceCommit else {
+    guard case let .commit(sizeChanged, safeAreaChanged) = decision else {
       layoutPinnedTabBarIfNeeded()
       syncOverlayBackdrop()
       syncSystemBarsToPageBackground()
       return
     }
 
+    syncEffectiveCssSafeInsets()
     viewportSize = nextViewport
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
     if let rt = runtime {
-      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(jsViewportHeight(for: nextViewport.height)), scale)
+      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(nextViewport.height), scale)
     }
     let stats = bake_native_doc_commit(doc, Float(nextViewport.width), Float(nextViewport.height))
     let settled = settlePendingLayoutUpdates(doc: doc)
     metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
-    if sizeChanged || notifySafeAreaChange {
+    let notifiesSafeArea = safeAreaChanged && notifySafeAreaChange
+    if sizeChanged || notifiesSafeArea {
       notifyJsViewportChange()
+    }
+    if notifiesSafeArea {
+      sendEvent("safeArea")
     }
   }
 
@@ -237,15 +264,6 @@ extension BakeNativeRootView {
         pageContentView.frame = targetFrame
       }
     }
-  }
-
-  func jsViewportHeight(for rawHeight: CGFloat) -> CGFloat {
-    BakeRootLayoutLogic.jsViewportHeight(
-      rawHeight: rawHeight,
-      usesPageScrollView: usesPageScrollView,
-      adjustedTopInset: pageScrollView.adjustedContentInset.top,
-      adjustedBottomInset: pageScrollView.adjustedContentInset.bottom
-    )
   }
 
   func syncPageScrollBottomInset() {
@@ -406,16 +424,19 @@ extension BakeNativeRootView {
        let v = BakePointerRecognizer.pointerView(over: hitTest(pt, with: nil), root: self) {
       over = host.findNode(for: v)
     }
-    let origin = pageViewportOrigin
-    let scroll = pageScrollOffset
-    let cx = Double(pt.x - origin.x)
-    let cy = Double(pt.y - origin.y)
+    let coordPt = window != nil ? g.location(in: window) : pt
+    let coords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: coordPt,
+      hasWindow: window != nil,
+      pageViewportOrigin: pageViewportOrigin,
+      scrollOffset: pageScrollOffset
+    )
     let payload: [String: Any] = [
       "pointerId": 1,
-      "clientX": cx,
-      "clientY": cy,
-      "pageX": cx + Double(scroll.x),
-      "pageY": cy + Double(scroll.y),
+      "clientX": Double(coords.client.x),
+      "clientY": Double(coords.client.y),
+      "pageX": Double(coords.page.x),
+      "pageY": Double(coords.page.y),
       "buttons": 0,
       "pointerType": "mouse",
       "timeStamp": ProcessInfo.processInfo.systemUptime * 1000.0,

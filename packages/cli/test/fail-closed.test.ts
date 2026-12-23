@@ -156,7 +156,7 @@ test('row styles in local records reach only the consuming host slot', () => {
   `);
   assert.deepEqual(
     markupIssues(program, 'android').styles.map((s) => s.css),
-    ['x { bottom: 5px }', 'x { right: 2px; top: initial }'],
+    ['x { bottom: 5px }', 'x { right: 2px; top: var(--bake-computed) }'],
   );
 });
 
@@ -458,7 +458,7 @@ test('markup in host plans, with dead plans and component props skipped', () => 
   );
   assert.deepEqual(
     styles.map((s) => s.css),
-    ['x { position: sticky; z-index: 2; color: initial }'],
+    ['x { position: sticky; z-index: 2; color: var(--bake-computed) }'],
   );
 });
 

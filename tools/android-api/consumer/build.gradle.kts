@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.application")
+}
+
+layout.buildDirectory = file(providers.gradleProperty("out").get())
+
+android {
+    namespace = "com.bakenative.consumer"
+    compileSdk = providers.gradleProperty("compileSdk").getOrElse("37").toInt()
+
+    defaultConfig {
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    buildTypes {
+        release {
+            // Full mode is R8's default.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+    lint { checkReleaseBuilds = false }
+}
+
+dependencies {
+    implementation("com.bakenative:bakenative:" + providers.gradleProperty("bakenative.version").get())
+}

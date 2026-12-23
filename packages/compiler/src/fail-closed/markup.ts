@@ -1,5 +1,5 @@
-// Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
-import { CUSTOM_TYPE, issue } from '@bake-native/core/host';
+// Bundle markup analysis: host plans, root prop params, row record styles, and markupIssues.
+import { CUSTOM_TYPE, CUSTOM_VIEW_POINTS, issue } from '@bake-native/core/host';
 import type { PostcssLoader } from '../list-layout.ts';
 import { elementRefIssues } from './api-rules.ts';
 import {
@@ -15,35 +15,61 @@ import {
 import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
+import { inlineStyleIssues } from './inline-styles.ts';
+import { alternatives, bindings, type CallRules, referencedStyles } from './source-bindings.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
 import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+import { enclosingContexts, inside, planUse, type Enclosing } from './template-blocks.ts';
+import { targetSides } from './target-sides.ts';
 
 function emittedName(node: any): string | undefined {
   return node?.type === 'MemberExpression' ? node.property?.name : node?.name;
 }
 
 function canvasId(node: any): boolean {
-  return Number(lit(node)) === CUSTOM_TYPE.Canvas ||
-    (node?.type === 'MemberExpression' && node.property?.name === 'Canvas' &&
-      /^CUSTOM_TYPE(?:\$\d+)?$/.test(emittedName(node.object) ?? ''));
+  return (
+    Number(lit(node)) === CUSTOM_TYPE.Canvas ||
+    (node?.type === 'MemberExpression' &&
+      node.property?.name === 'Canvas' &&
+      /^CUSTOM_TYPE(?:\$\d+)?$/.test(emittedName(node.object) ?? ''))
+  );
 }
 
-// React JSX and Octane component calls carry the same prop in different forms.
-function canvasCall(node: any): boolean {
-  if (node.type !== 'CallExpression') return false;
+/** An ID that only an app-registered view has: a number from 100, or the ID made from the view's name. */
+function appViewId(node: any): boolean {
+  return (
+    Number(lit(node)) >= 100 ||
+    (node?.type === 'CallExpression' && /^customViewTypeId(?:\$\d+)?$/.test(emittedName(node.callee) ?? ''))
+  );
+}
+
+const customViewPointsIssue = (start: number) => {
+  const { what, why, instead } = CUSTOM_VIEW_POINTS;
+  return { ...issue('custom-view-points', 'points', what, null, why, instead), start };
+};
+
+/** The props of a custom view's call. React JSX and Octane component calls carry them in different forms. */
+function customCallProps(node: any): Map<any, any> | null {
+  if (node.type !== 'CallExpression') return null;
   const args = node.arguments;
   const offset = lit(args[0]) === 'native' ? 1 : 0;
   const view = args[offset];
-  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return false;
+  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return null;
   const props = args[offset + 1];
   if (isPropsCall(props)) {
-    return props.arguments[0].elements.some(({ elements: [, key, val] }: any) =>
-      lit(key) === 'customTypeId' && canvasId(val));
+    return new Map(props.arguments[0].elements.map(({ elements: [, key, val] }: any) => [lit(key), val]));
   }
-  return props?.type === 'ObjectExpression' && props.properties.some((p: any) =>
-    (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value));
+  if (props?.type !== 'ObjectExpression') return null;
+  return new Map(props.properties.map((p: any) => [p.key?.name ?? lit(p.key), p.value]));
+}
+
+function checkCustomCall(node: any, views: Set<string>, out: any[]): void {
+  const props = customCallProps(node);
+  if (!props) return;
+  if (canvasId(props.get('customTypeId'))) views.add('canvas');
+  if (props.has('points') && appViewId(props.get('customTypeId'))) out.push(customViewPointsIssue(node.start));
 }
 
 /**
@@ -85,87 +111,6 @@ export function rootPropParams(
     found = { keys, whole };
   });
   return found;
-}
-
-/** Scroll offsets are read-only on native element handles. Resolve known JSX refs and const aliases. */
-function elementScrollWrites(program: any, dead: Set<any>, hostRefs: any[]): any[] {
-  if (!hostRefs.length) return [];
-  const writes: any[] = [];
-  const consts: any[] = [];
-  const property = (n: any): any => (n.computed ? lit(n.property) : n.property.name);
-  const visitTarget = (n: any): void => {
-    if (!n) return;
-    if (n.type === 'MemberExpression') {
-      if (['scrollLeft', 'scrollTop'].includes(property(n))) writes.push(n);
-    } else if (n.type === 'ArrayPattern') n.elements.forEach(visitTarget);
-    else if (n.type === 'ObjectPattern') n.properties.forEach((p: any) => visitTarget(p.value ?? p.argument));
-    else if (n.type === 'RestElement') visitTarget(n.argument);
-    else if (n.type === 'AssignmentPattern') visitTarget(n.left);
-  };
-  walkLive(
-    program,
-    (n, parent) => {
-      if (n.type === 'AssignmentExpression' || n.type === 'ForOfStatement' || n.type === 'ForInStatement')
-        visitTarget(n.left);
-      if (n.type === 'UpdateExpression') visitTarget(n.argument);
-      if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && parent?.kind === 'const') consts.push(n);
-    },
-    dead,
-  );
-  if (!writes.length) return [];
-
-  const scopes = new WeakMap<any, Set<string> | undefined>();
-  freeReferences(program, undefined, scopes);
-  const bindings = new Map<Set<string>, Map<string, any>>();
-  for (const { id, init } of consts) {
-    const scope = scopes.get(id);
-    if (!scope) continue;
-    if (!bindings.has(scope)) bindings.set(scope, new Map());
-    bindings.get(scope)!.set(id.name, init);
-  }
-  const refs = new Map<Set<string>, Set<string>>();
-  for (const id of hostRefs) {
-    if (id?.type !== 'Identifier') continue;
-    const scope = scopes.get(id);
-    if (!scope) continue;
-    if (!refs.has(scope)) refs.set(scope, new Set());
-    refs.get(scope)!.add(id.name);
-  }
-  const isElement = (receiver: any): boolean => {
-    const seen = new Set<any>();
-    while (receiver?.type === 'Identifier' && !seen.has(receiver)) {
-      seen.add(receiver);
-      const s = scopes.get(receiver);
-      receiver = s ? bindings.get(s)?.get(receiver.name) : undefined;
-    }
-    if (receiver?.type === 'ChainExpression') receiver = receiver.expression;
-    const objScope =
-      receiver?.type === 'MemberExpression' && receiver.object.type === 'Identifier'
-        ? scopes.get(receiver.object)
-        : undefined;
-    return (
-      receiver?.type === 'MemberExpression' &&
-      property(receiver) === 'current' &&
-      receiver.object.type === 'Identifier' &&
-      Boolean(objScope && refs.get(objScope)?.has(receiver.object.name))
-    );
-  };
-  return writes
-    .filter((n) => isElement(n.object))
-    .map((n) => {
-      const name = property(n);
-      return {
-        ...issue(
-          'element-scroll-write',
-          name,
-          `assigning to an element's \`${name}\``,
-          null,
-          'native element handles expose scroll offsets as read-only',
-          'read the offset or keep the assignment in a web-only branch on import.meta.env.BAKE_TARGET',
-        ),
-        start: n.property.start,
-      };
-    });
 }
 
 // Search in assignment order from the end. A spread or an unknown computed key can
@@ -270,6 +215,25 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
   }
 }
 
+/** `StyleSheet` of @bake-native/octane in the bundle, which may have renamed it. */
+const styleSheetMethod = (call: any): string | undefined =>
+  /^StyleSheet(?:\$\d+)?$/.test(call.callee.object?.name ?? '') ? call.callee.property.name : undefined;
+
+const styleSheetCalls: CallRules = {
+  expand: (call, choices) =>
+    ['flatten', 'compose'].includes(styleSheetMethod(call) ?? '') ? call.arguments.flatMap(choices) : undefined,
+  object: (call) => (styleSheetMethod(call) === 'create' ? call.arguments[0] : undefined),
+};
+
+/** BakeNative's `Platform` in a bundle: the object of that name whose `OS` is a getter. */
+const isBundledPlatform = (node: any, scope: any): boolean =>
+  node.type === 'Identifier' &&
+  /^Platform(?:\$\d+)?$/.test(node.name) &&
+  !!scope
+    .at(node)
+    .values.get(node.name)
+    ?.properties?.some((p: any) => p.kind === 'get' && p.key.name === 'OS');
+
 /**
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
@@ -280,17 +244,19 @@ export function markupIssues(
   opts?: { code?: string; renderer?: string; postcss?: PostcssLoader },
 ): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
   const code = opts?.code;
-  const hasScrollWrite = !code || code.includes('scrollTop') || code.includes('scrollLeft');
   const hasBakeList = !code || code.includes('bake-list');
   const views = new Set<string>();
   if (opts?.renderer === 'react') {
     const out: any[] = [];
     const hasCustom = !code || code.includes('customTypeId');
-    const dead = hasScrollWrite || hasCustom ? deadBranches(program) : new Set<any>();
-    if (hasCustom) walkLive(program, (n) => {
-      if (canvasCall(n)) views.add('canvas');
-    }, dead);
-    if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
+    if (hasCustom)
+      walkLive(
+        program,
+        (n) => {
+          checkCustomCall(n, views, out);
+        },
+        deadBranches(program),
+      );
     if (hasBakeList) out.push(...listIssues(program));
     return { issues: out, styles: [], events: new Set<string>(), views };
   }
@@ -302,15 +268,43 @@ export function markupIssues(
     events = new Set<string>();
   const viewPlans: [string, string][] = [];
   const sheets: string[] = [];
-  const hostRefs: any[] = [];
   const hostBindings: HostProps[] = [];
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
+  let scope: any;
+  /** The names of the bundle, read only when a style uses one. */
+  const allNames = () =>
+    (scope ??= bindings(program, {
+      bundled: true,
+      sides: (root) => targetSides(root, { target, isPlatform: isBundledPlatform }),
+    }));
+  const names = { at: (node: any) => allNames().at(node), sides: (choice: any) => allNames().sides(choice) };
+  const follow = (expr: any, expandArrays = true): any[] =>
+    alternatives(expr, names, { calls: styleSheetCalls, expandArrays });
+  const reading = { resolve: (expr: any): any[] => follow(expr, false), sides: names.sides };
+  // A style object used by several elements is one place in the source: it is read and reported once.
+  const cssOf = new Map<any, string | null>();
+  const reported = new Set<string>();
+  const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
   const addStyle = (slot: any): void => {
-    for (const val of rowMembers.get(slot) ?? [slot]) {
-      const css = styleCss(val);
+    const values = rowMembers.get(slot) ?? [slot];
+    // The value itself, and each style it reaches by name: a finding then points to that object.
+    for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
+      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
+      const css = cssOf.get(val);
       if (css) styles.push({ css, start: val.start });
+    }
+  };
+  const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
+    if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
+    for (const val of rowMembers.get(slot) ?? [slot]) {
+      for (const finding of inlineStyleIssues(val, reading)) {
+        // A style reached by name has its own place in the source. One in the slot is looked up from its element.
+        const byName = finding.start < val.start || finding.start >= val.end;
+        if (!byName) out.push({ ...finding, tag, nth });
+        else if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
+      }
     }
   };
   const inits = new Map<string, any>();
@@ -318,7 +312,7 @@ export function markupIssues(
   walkLive(
     program,
     (n, parent) => {
-      if (canvasCall(n)) views.add('canvas');
+      checkCustomCall(n, views, out);
       if (opts?.postcss && n.type === 'CallExpression' && /^registerUniversalStyles(?:\$\d+)?$/.test(n.callee.name)) {
         const registered = value(n.arguments[1]);
         if (Array.isArray(registered)) {
@@ -363,16 +357,8 @@ export function markupIssues(
       ) {
         refs.set(n.name, (refs.get(n.name) ?? 0) + 1);
       }
-      if (
-        n.type === 'CallExpression' &&
-        n.arguments.length >= 2 &&
-        n.arguments[0]?.type === 'Identifier' &&
-        n.arguments[1]?.type === 'ArrayExpression'
-      ) {
-        const list = uses.get(n.arguments[0].name) ?? [];
-        list.push(n.arguments[1]);
-        uses.set(n.arguments[0].name, list);
-      }
+      const use = planUse(n);
+      if (use) uses.set(use.name, [...(uses.get(use.name) ?? []), use.values]);
       if (
         n.type === 'CallExpression' &&
         lit(n.arguments[0]) === 'native' &&
@@ -398,19 +384,22 @@ export function markupIssues(
     dead,
   );
   const checkStyles = hostStyleChecks(sheets, opts?.postcss);
+  const enclosing = enclosingContexts(plans, uses, dead);
   for (const [name, { plan, node }] of plans) {
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false, inText = false): void => {
+    const visitHost = (h: any, around: Enclosing): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg, inText));
+        h.forEach((c) => visitHost(c, around));
         return;
       }
+      const { inSvg, inText } = around;
       if (h.kind === 'host') {
         const custom = h.type === 'bake-custom';
         if (custom && Number(h.props?.customTypeId) === CUSTOM_TYPE.Canvas) viewPlans.push([name, 'canvas']);
+        let appView = custom && Number(h.props?.customTypeId) >= 100;
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -428,7 +417,6 @@ export function markupIssues(
         for (const [k, slot] of h.bindings ?? []) {
           if (k === 'ref') {
             for (const v of values) {
-              hostRefs.push(v.elements[slot]);
               record(v, { name: k, value: v.elements[slot] });
             }
           }
@@ -454,10 +442,18 @@ export function markupIssues(
             continue;
           }
           const vals = values.map((v) => v.elements[slot]);
-          if (custom && k === 'customTypeId' && vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+          if (custom && k === 'customTypeId') {
+            if (vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+            appView ||= vals.some(appViewId);
+          }
           const same = vals.length && vals.every((v) => typeof lit(v) === 'string' && lit(v) === lit(vals[0]));
           props.push([k, same ? lit(vals[0]) : null]);
-          if (k === 'style') vals.forEach(addStyle);
+          if (k === 'style') {
+            vals.forEach((slot) => {
+              addStyle(slot);
+              checkInlineStyle(slot, h.type, nth, inSvg);
+            });
+          }
         }
         if (typeof h.propsSlot === 'number') {
           for (const v of values) {
@@ -486,11 +482,18 @@ export function markupIssues(
                   if (p.type !== 'Property' || p.computed) continue;
                   const name = p.key.name ?? lit(p.key);
                   props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
+                  if (name === 'style') {
+                    addStyle(p.value);
+                    checkInlineStyle(p.value, h.type, nth, inSvg);
+                  }
                 }
                 continue;
               }
               const key = lit(k);
-              if (custom && key === 'customTypeId' && canvasId(val)) viewPlans.push([name, 'canvas']);
+              if (custom && key === 'customTypeId') {
+                if (canvasId(val)) viewPlans.push([name, 'canvas']);
+                appView ||= appViewId(val);
+              }
               if (typeof key !== 'string') continue;
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
@@ -499,7 +502,10 @@ export function markupIssues(
                 if (key === 'ref') record(v, { name: key, value: val });
                 props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               }
-              if (key === 'style') addStyle(val);
+              if (key === 'style') {
+                addStyle(val);
+                checkInlineStyle(val, h.type, nth, inSvg);
+              }
             }
           }
         }
@@ -515,6 +521,7 @@ export function markupIssues(
         }
         const findings = nativeMarkupIssues(h.type, props, handlers, target, inSvg);
         findings.push(...checkStyles(h.type, props, inSvg, inText));
+        if (appView && props.some(([k]) => k === 'points')) findings.push(customViewPointsIssue(at));
         for (const i of findings) {
           const k = `${i.id}:${i.subject}`;
           if (!seen.has(k)) {
@@ -525,6 +532,9 @@ export function markupIssues(
         if (h.props?.style) {
           const css = typeof h.props.style === 'string' ? `x { ${h.props.style} }` : null;
           if (css) styles.push({ css, start: at });
+          if (typeof h.props.style === 'string') {
+            checkInlineStyle({ type: 'Literal', value: h.props.style, start: at }, h.type, nth, inSvg);
+          }
         }
         if (inSvg) {
           for (const { css, start } of styles.slice(hostStyles)) {
@@ -538,11 +548,10 @@ export function markupIssues(
           }
         }
       }
-      const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      const text = h.kind === 'host' ? h.type === 'bake-text' : inText;
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, text);
+      const children = inside(h, around);
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, children);
     };
-    visitHost(plan);
+    visitHost(plan, enclosing(name));
   }
   const used = (name: string): boolean => (refs.get(name) ?? 0) - (components.get(name)?.get(name) ?? 0) > 0;
   for (const [plan, tag] of viewPlans) {
@@ -557,10 +566,9 @@ export function markupIssues(
     if (live || (refs.get(plan) ?? 0) > inside) views.add(tag);
   }
   out.push(
-    ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, addStyle),
+    ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
-  return { issues: out, styles, events, views };
+  return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

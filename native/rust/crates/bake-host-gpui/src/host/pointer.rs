@@ -107,17 +107,32 @@ pub(super) fn mouse_pointer_fields(
 }
 
 impl BakeDesktopHost {
+    /// Convert a surface-local hit-test point `(x, y)` into OS window coordinates for JS
+    /// `clientX`/`clientY`. When a separate modal overlay layer is active, `BakeGpuiModalOverlayElement`
+    /// already covers the full window from `(0, 0)`; on the page, add `root_window_origin` (e.g.
+    /// `(0, TITLEBAR_HEIGHT)`). Internal hit-testing stays surface/root-local.
+    #[inline]
+    pub(super) fn pointer_window_coords(&self, x: f32, y: f32) -> (f32, f32) {
+        if self.separate_modal_layer() {
+            (x, y)
+        } else {
+            let (ox, oy) = self.state.root_window_origin;
+            (x + ox, y + oy)
+        }
+    }
+
     fn pointer_event_value(&self, x: f32, y: f32, buttons: u8) -> JsiValue {
         self.button_event_value(x, y, 0, buttons)
     }
 
     fn button_event_value(&self, x: f32, y: f32, button: u8, buttons: u8) -> JsiValue {
+        let (wx, wy) = self.pointer_window_coords(x, y);
         let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
         } else {
             unsafe { ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y) }
         };
-        JsiValue::Object(mouse_pointer_fields(x, y, scroll, button, buttons))
+        JsiValue::Object(mouse_pointer_fields(wx, wy, scroll, button, buttons))
     }
 
     fn resolve_touch_action_lock(hit: *mut Node) -> u8 {

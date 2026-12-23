@@ -3,13 +3,20 @@
 
 use std::ops::Range;
 
+/// The text an input method still has open, and the whole value it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Composition {
+    range: Range<usize>,
+    value: String,
+}
+
 /// Per-control cursor, selection, IME composition (marked text), and undo state.
 /// All offsets are stored in UTF-8 byte indices into the control's `value` string.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextEditState {
     pub anchor: usize,
     pub cursor: usize,
-    pub marked_range: Option<Range<usize>>,
+    composition: Option<Composition>,
     pub undo_stack: Vec<(String, usize, usize)>,
 }
 
@@ -213,23 +220,27 @@ impl TextEditState {
         Self {
             anchor: end,
             cursor: end,
-            marked_range: None,
+            composition: None,
             undo_stack: Vec::new(),
         }
     }
 
+    /// Fits this state to `text`, the control's value now.
     pub fn clamp_to(&mut self, text: &str) {
         self.anchor = clamp_char_boundary(text, self.anchor);
         self.cursor = clamp_char_boundary(text, self.cursor);
-        if let Some(r) = &self.marked_range {
-            let s = clamp_char_boundary(text, r.start);
-            let e = clamp_char_boundary(text, r.end);
-            if s < e {
-                self.marked_range = Some(s..e);
-            } else {
-                self.marked_range = None;
-            }
+        if self.marked_range(text).is_none() {
+            self.composition = None;
         }
+    }
+
+    /// The open part of `text`, the control's value now. A value the app has set since the last key ends the
+    /// composition, also one of the same length (#771).
+    pub fn marked_range(&self, text: &str) -> Option<Range<usize>> {
+        self.composition
+            .as_ref()
+            .filter(|open| open.value == text)
+            .map(|open| open.range.clone())
     }
 
     pub fn selection_range(&self, text: &str) -> Range<usize> {
@@ -264,23 +275,23 @@ impl TextEditState {
         if !extend {
             self.anchor = p;
         }
-        self.marked_range = None;
+        self.composition = None;
     }
 
     pub fn set_selection(&mut self, text: &str, anchor: usize, cursor: usize) {
         self.anchor = clamp_char_boundary(text, anchor);
         self.cursor = clamp_char_boundary(text, cursor);
-        self.marked_range = None;
+        self.composition = None;
     }
 
     pub fn select_all(&mut self, text: &str) {
         self.anchor = 0;
         self.cursor = text.len();
-        self.marked_range = None;
+        self.composition = None;
     }
 
     pub fn unmark_text(&mut self) {
-        self.marked_range = None;
+        self.composition = None;
     }
 
     pub fn move_left(&mut self, text: &str, extend: bool, word: bool) {
@@ -374,8 +385,9 @@ impl TextEditState {
     pub fn insert_text(&mut self, value: &mut String, text: &str, max_length: Option<u32>) -> bool {
         self.clamp_to(value);
         let range = self
-            .marked_range
+            .composition
             .take()
+            .map(|open| open.range)
             .unwrap_or_else(|| self.selection_range(value));
         let before = value.clone();
         self.replace_range_utf8(value, range, text, max_length, true);
@@ -393,9 +405,9 @@ impl TextEditState {
         self.clamp_to(value);
         let range = range_utf16
             .map(|r| utf16_range_to_utf8(value, r))
-            .or_else(|| self.marked_range.clone())
+            .or_else(|| self.marked_range(value))
             .unwrap_or_else(|| self.selection_range(value));
-        self.marked_range = None;
+        self.composition = None;
         self.replace_range_utf8(value, range, new_text, max_length, true);
         true
     }
@@ -412,14 +424,13 @@ impl TextEditState {
         self.clamp_to(value);
         let range = range_utf16
             .map(|r| utf16_range_to_utf8(value, r))
-            .or_else(|| self.marked_range.clone())
+            .or_else(|| self.marked_range(value))
             .unwrap_or_else(|| self.selection_range(value));
         let inserted = self.replace_range_utf8(value, range, new_text, max_length, false);
-        if inserted.is_empty() {
-            self.marked_range = None;
-        } else {
-            self.marked_range = Some(inserted.clone());
-        }
+        self.composition = (!inserted.is_empty()).then(|| Composition {
+            range: inserted.clone(),
+            value: value.clone(),
+        });
         if let Some(rel_sel) = new_selected_range_utf16 {
             let slice = &value[inserted.clone()];
             let rel_u8 = utf16_range_to_utf8(slice, rel_sel);
@@ -447,7 +458,7 @@ impl TextEditState {
             };
             start..self.cursor
         };
-        self.marked_range = None;
+        self.composition = None;
         self.replace_range_utf8(value, range, "", None, true);
         true
     }
@@ -467,7 +478,7 @@ impl TextEditState {
             };
             self.cursor..end
         };
-        self.marked_range = None;
+        self.composition = None;
         self.replace_range_utf8(value, range, "", None, true);
         true
     }
@@ -479,7 +490,7 @@ impl TextEditState {
         *value = prev_val;
         self.anchor = clamp_char_boundary(value, prev_anchor);
         self.cursor = clamp_char_boundary(value, prev_cursor);
-        self.marked_range = None;
+        self.composition = None;
         true
     }
 }

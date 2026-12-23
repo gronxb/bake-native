@@ -47,17 +47,20 @@ test('every canonical tag lowers like its component, including refs, spreads and
     );
     assert.equal(lower, upper, tag + props);
   }
-  assert.match(await compile('export const App = () => <svg><g><svg-text>Hi</svg-text></g></svg>'), /"text"/);
+  assert.match(await compile('export const App = () => <svg><g><title>Hi</title></g></svg>'), /"title"/);
 });
 
 for (const target of ['ios', 'web']) {
   test(target + ' rejects ambiguous SVG text, HTML input types and literal React factories', () => {
     const reject = (source: string, message: string) =>
       assert.throws(() => lowerViews(source, file, target), { message: file + ':1: ' + message });
-    reject('<svg><g><text/></g></svg>', 'Use <svg-text> inside <svg>.');
-    reject("import { Svg as Icon } from '@bake-native/react'; <Icon><text/></Icon>", 'Use <svg-text> inside <svg>.');
+    const svgText =
+      '<text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, e.g. `<Text style={{ position: "absolute" }}>Label</Text>` (element-text).';
+    reject('<svg><g><text/></g></svg>', svgText);
+    reject("import { Svg as Icon } from '@bake-native/react'; <Icon><text/></Icon>", svgText);
     reject('<input type="checkbox"/>', 'type=checkbox unsupported -> <switch value onValueChange>');
-    assert.throws(() => lowerViews('<svg-text/>', file, target), /requires an enclosing/);
+    assert.throws(() => lowerViews('<svg-text/>', file, target), /element-text/);
+    assert.throws(() => lowerViews('<path/>', file, target), /requires an enclosing/);
     for (const [tag, component] of cases) {
       const message = `Use JSX <${tag}> or <${component}> instead of createElement('${tag}').`;
       reject(`React.createElement('${tag}')`, message);
@@ -82,12 +85,47 @@ test('warnings respect aliases, generic lists and shadowed imports', () => {
   assert.equal(lowerViews(code, file, 'ios', false, null), null);
 });
 
+test('Pressable static display check warns on block/inline-block and ignores allowed values and View', () => {
+  const warnings: string[] = [];
+  const code = `import { Pressable, View } from '@bake-native/react';
+    export const App = () => (
+      <view>
+        <pressable style={{ display: 'block' }} />
+        <Pressable style={{ display: 'inline-block' }} />
+        <pressable style={({ pressed }) => ({ display: pressed ? 'flow-root' : 'flex' })} />
+        <pressable style={{ display: 'flex' }} />
+        <pressable style={{ display: 'inline-flex' }} />
+        <pressable style={{ display: 'grid' }} />
+        <pressable style={{ display: 'inline-grid' }} />
+        <pressable style={{ display: 'none' }} />
+        <pressable style={{ display: 'contents' }} />
+        <View style={{ display: 'block' }} />
+        <view style={{ display: 'inline-block' }} />
+      </view>
+    );`;
+  lowerViews(code, file, 'web', true, { warn: (message) => warnings.push(message) });
+  const displayWarnings = warnings.filter((w) => w.includes('display:'));
+  assert.equal(displayWarnings.length, 3);
+  assert.match(
+    displayWarnings[0],
+    /App\.tsx:4:.*display: "block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[1],
+    /App\.tsx:5:.*display: "inline-block".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+  assert.match(
+    displayWarnings[2],
+    /App\.tsx:6:.*display: "flow-root".*display: flex \(or inline-flex\).*alignItems.*justifyContent/,
+  );
+});
+
 async function loadApp(code: string) {
   const resolved = code.replace(/from "([^"]+)"/g, (_, specifier) => 'from "' + import.meta.resolve(specifier) + '"');
   return (await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'))).App;
 }
 
-test('react-dom renders the primitives and SVG text as browser elements', async () => {
+test('react-dom renders the primitives as browser elements', async () => {
   vi.stubGlobal('__BAKE_TARGET__', 'web');
   onTestFinished(() => vi.unstubAllGlobals());
   const { renderToStaticMarkup } = await import('react-dom/server');
@@ -95,13 +133,13 @@ test('react-dom renders the primitives and SVG text as browser elements', async 
   const source = `export const App = p => <view><view {...p} key="k"/>
     ${cases.map(([tag, , props]) => `<${tag}${props}/>`).join('')}
     <pressable style={({pressed})=>({opacity:pressed?0:1})}><text>Go</text></pressable>
-    <svg><g><svg-text x={2}>Hello</svg-text></g></svg></view>`;
+    <svg><g><path d="M0 0"/></g></svg></view>`;
   const App = await loadApp(await compile(source, 'web'));
   const html = renderToStaticMarkup(createElement(App, { className: 'nested' }));
   assert.match(html, /nested/);
-  assert.match(html, /<text x="2">Hello<\/text>/);
+  assert.match(html, /<path d="M0 0"/);
   assert.match(html, /<iframe/);
   assert.match(html, /role="slider"/);
   for (const [, tag] of html.matchAll(/<([\w-]+)/g))
-    assert.ok(['div', 'img', 'input', 'button', 'span', 'svg', 'g', 'text', 'iframe', 'link'].includes(tag), tag);
+    assert.ok(['div', 'img', 'input', 'button', 'span', 'svg', 'g', 'path', 'iframe', 'link'].includes(tag), tag);
 });

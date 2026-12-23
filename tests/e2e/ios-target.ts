@@ -37,6 +37,7 @@ import {
   lockSession,
 } from './agent-device-runner.ts';
 import { ensureLocalDaemon, selectedTargets } from './mobile-run.ts';
+import { checkIosSimulator } from './support/device-motion.ts';
 
 export { selectedTargets };
 
@@ -119,6 +120,7 @@ export function iosRun(hint: string): void {
   for (const device of devices) {
     checkFreeSimulator(device);
     checkSimulatorDefaults(device);
+    checkIosSimulator(device);
     checkSimulatorWidgets(device);
   }
   const session = iosSession();

@@ -25,6 +25,7 @@ pub(super) fn document(sink: JniAndroidSink<AndroidServices>) -> Box<AndroidDoc>
     doc.run_advances = Some(services::run_advances);
     doc.styled_measure = Some(services::styled_measure);
     doc.styled_font_metrics = Some(services::font_metrics);
+    doc.char_advances = Some(services::char_advances);
     doc
 }
 
@@ -102,7 +103,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         list_prepend_seq_cache: RefCell::new(HashMap::new()),
         list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
     });
-    Box::into_raw(inst) as usize as jni::sys::jlong
+    super::encode::handle_from_ptr(Box::into_raw(inst))
 }
 
 impl AndroidDirectInstance {

@@ -11,9 +11,19 @@ import {
   viewRefCallback,
   webSpinnerStyle,
   writtenStyle,
+  inSourceOrder,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
-import { hostAttributes } from './host-attributes.js';
+import {
+  extraHostAttrs,
+  hostAttributes,
+  NATIVE_BOX_EXPLICIT_ATTRS,
+  NATIVE_CHART_EXPLICIT_ATTRS,
+  NATIVE_CONTROL_EXPLICIT_ATTRS,
+  NATIVE_CUSTOM_EXPLICIT_ATTRS,
+  NATIVE_MODAL_EXPLICIT_ATTRS,
+  NATIVE_SCROLL_EXPLICIT_ATTRS,
+} from './host-attributes.js';
 import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
@@ -24,10 +34,12 @@ import {
   octaneStyle,
   wrapNativeLayoutHandler,
   wrapPressHandler,
+  withDefaults,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
+const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
 export function ImageBackground(props) @{
   <View
@@ -77,6 +89,7 @@ export function Pressable(props) @{
     : typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
+  if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
   const delayLongPress =
     typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
   const cancelLongPress = () => {
@@ -85,7 +98,7 @@ export function Pressable(props) @{
       longPressTimerRef.current = null;
     }
   };
-  const host = hostAttributes(props);
+  const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
   if (!WEB) host.role ??= 'button';
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
@@ -229,7 +242,7 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
       aria-hidden={mapAriaHidden(props['aria-hidden'])}
       onScroll={props.onScroll}
     >
@@ -245,8 +258,9 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
       aria-hidden={mapAriaHidden(props['aria-hidden'])}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >
@@ -320,6 +334,7 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      size={props.size}
       autoCapitalize={props.autoCapitalize}
       autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
       readOnly={props.readOnly ? true : undefined}
@@ -337,6 +352,7 @@ export function TextInput(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -350,6 +366,7 @@ export function TextInput(props) @{
       placeholderTextColor={props.placeholderTextColor}
       numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
+      size={multiline ? undefined : props.size}
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
@@ -392,6 +409,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -416,7 +434,7 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={{ ...webSpinnerStyle(dim), ...style }}
+        style={withDefaults(webSpinnerStyle(dim), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
@@ -428,7 +446,8 @@ export function ActivityIndicator(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        aria-label={props['aria-label'] ?? props.accessibilityLabel}
+        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }
@@ -461,8 +480,8 @@ export function Modal(props) @{
     [{ backgroundColor: options.color }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
-  const style = {
-    ...baseStyle,
+  // The app's margin and padding win over the reset, as on every other view.
+  const style = withDefaults({ margin: 0, padding: 0 }, baseStyle, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -474,13 +493,11 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    maxWidth: 'none',
-    maxHeight: 'none',
-    margin: 0,
-    padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
-    ...(WEB ? { pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' } : {}),
-  };
+    ...(WEB
+      ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
+      : {}),
+  });
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
@@ -502,16 +519,17 @@ export function Modal(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        aria-label={props['aria-label'] ?? props.accessibilityLabel}
         aria-modal={options.trapFocus ? 'true' : undefined}
         data-bake-pass={options.passThrough ? 'true' : undefined}
+        data-bake-attrs={extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
         tabindex="-1"
         data-bake-level={String(options.level)}
         data-bake-listen={props.onRequestClose ? 'true' : undefined}
         open={true}
         visible={true}
         onKeyDown={props.onKeyDown}
-        onClose={props.onRequestClose}
+        onRequestClose={props.onRequestClose}
         onPressOutside={props.onPressOutside ? () => props.onPressOutside() : undefined}
       >
         {props.children}
@@ -539,6 +557,7 @@ export function Chart(props) @{
       aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
       aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
       aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CHART_EXPLICIT_ATTRS)}
       onKeyDown={props.onKeyDown}
       onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
       points={props.points}
@@ -558,8 +577,10 @@ export function CustomView(props) @{
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
+      points={props.points}
       onCustomEvent={props.onCustomEvent}
     >{props.children}</bake-custom>
   }
@@ -602,8 +623,7 @@ export function defineCustomView(spec) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;

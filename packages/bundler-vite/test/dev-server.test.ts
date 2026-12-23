@@ -22,6 +22,7 @@ describe('createWebDevServerConfig', () => {
     const cfg = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: true,
       define: { __BAKE_TARGET__: '"web"' },
@@ -37,6 +38,7 @@ describe('createWebDevServerConfig', () => {
       },
     });
     assert.equal(cfg.server?.middlewareMode, true);
+    assert.equal(cfg.publicDir, '/app/public');
     assert.equal(cfg.server?.watch, null);
     const hmr = cfg.server?.hmr as any;
     assert.equal(hmr.server, httpServer);
@@ -72,6 +74,7 @@ describe('createWebDevServerConfig', () => {
     const octaneCfg = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: false,
       define: {},
@@ -88,6 +91,7 @@ describe('createWebDevServerConfig', () => {
     const reactNoRefresh = createWebDevServerConfig({
       root: '/real/app',
       projectRoot: '/app',
+      publicDir: '/app/public',
       cacheDir: '/app/.bake/vite',
       isReact: true,
       define: {},
@@ -129,7 +133,7 @@ describe('createWebDevSession', () => {
         client: {
           transformRequest: async (url: string) => {
             if (url === '/bad.js') throw new Error('syntax error');
-            return { code: `transformed:${url}` };
+            return { code: `import "/bad.js"; // ${url}` };
           },
           moduleGraph: {
             getModuleByUrl: async (url: string) => graph.get(url) ?? null,
@@ -159,7 +163,7 @@ describe('createWebDevSession', () => {
       nextCalled = true;
     });
     assert.equal(nextCalled, true);
-    assert.deepEqual(await session.transformModule('/entry.js'), { code: 'transformed:/entry.js' });
+    assert.deepEqual(await session.transformModule('/entry.js'), { code: 'import "/bad.js"; // /entry.js' });
     assert.equal((await session.getModuleByUrl('/entry.js')).id, '/app/entry.js');
 
     const walked = await session.walkModules(['/entry.js']);

@@ -9,7 +9,7 @@ use std::fmt;
 
 use cssparser::{ParseError, Parser as CssParser, ToCss, serialize_identifier};
 use precomputed_hash::PrecomputedHash;
-use selectors::attr::{CaseSensitivity, ParsedCaseSensitivity};
+use selectors::attr::ParsedCaseSensitivity;
 use selectors::parser::{
     Combinator as SelCombinator, Component, NonTSPseudoClass, NthType, ParseRelative,
     Parser as SelParser, PseudoElement as SelPseudoElement, Selector, SelectorImpl,
@@ -312,18 +312,6 @@ fn unpack_specificity(bits: u32) -> Specificity {
     Specificity((bits >> 20) & 0x3ff, (bits >> 10) & 0x3ff, bits & 0x3ff)
 }
 
-fn map_case(cs: ParsedCaseSensitivity) -> CaseSensitivity {
-    match cs {
-        ParsedCaseSensitivity::AsciiCaseInsensitive
-        | ParsedCaseSensitivity::AsciiCaseInsensitiveIfInHtmlElementInHtmlDocument => {
-            CaseSensitivity::AsciiCaseInsensitive
-        }
-        ParsedCaseSensitivity::CaseSensitive | ParsedCaseSensitivity::ExplicitCaseSensitive => {
-            CaseSensitivity::CaseSensitive
-        }
-    }
-}
-
 fn map_combinator(c: SelCombinator) -> Option<Combinator> {
     match c {
         SelCombinator::Descendant => Some(Combinator::Descendant),
@@ -429,35 +417,38 @@ fn apply_component(comp: &Component<BakeSelectorImpl>, cur: &mut Compound) -> Op
         Component::Class(cls) => {
             cur.classes.push(cls.0.clone());
         }
-        Component::AttributeInNoNamespaceExists { local_name_lower, .. } => {
+        Component::AttributeInNoNamespaceExists { local_name, local_name_lower } => {
             cur.attrs.push(AttrSelector {
-                name: local_name_lower.0.clone(),
+                name: local_name.0.clone(),
+                name_lower: local_name_lower.0.clone(),
                 op: None,
                 value: String::new(),
-                case_sensitivity: CaseSensitivity::CaseSensitive,
+                case_sensitivity: ParsedCaseSensitivity::CaseSensitive,
             });
         }
         Component::AttributeInNoNamespace { local_name, operator, value, case_sensitivity } => {
             cur.attrs.push(AttrSelector {
                 name: local_name.0.clone(),
+                name_lower: local_name.0.to_ascii_lowercase(),
                 op: Some(*operator),
                 value: value.0.clone(),
-                case_sensitivity: map_case(*case_sensitivity),
+                case_sensitivity: *case_sensitivity,
             });
         }
         Component::AttributeOther(other) => {
             let (op, value, cs) = match &other.operation {
                 selectors::attr::ParsedAttrSelectorOperation::Exists => {
-                    (None, String::new(), CaseSensitivity::CaseSensitive)
+                    (None, String::new(), ParsedCaseSensitivity::CaseSensitive)
                 }
                 selectors::attr::ParsedAttrSelectorOperation::WithValue {
                     operator,
                     case_sensitivity,
                     value,
-                } => (Some(*operator), value.0.clone(), map_case(*case_sensitivity)),
+                } => (Some(*operator), value.0.clone(), *case_sensitivity),
             };
             cur.attrs.push(AttrSelector {
-                name: other.local_name_lower.0.clone(),
+                name: other.local_name.0.clone(),
+                name_lower: other.local_name_lower.0.clone(),
                 op,
                 value,
                 case_sensitivity: cs,

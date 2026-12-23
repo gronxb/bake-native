@@ -4,13 +4,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
 import {
+  type BundledSheet,
   checkPrimitiveSelectors,
   BASELINE_LAYER,
   markSource,
   settleBaselineLayer,
   usesCascadeLayers,
+  withBaselineFirst,
 } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
+import { runtimeStylesheets } from './runtime-stylesheets.ts';
 import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
 
 interface FontFaceSource {
@@ -34,8 +37,9 @@ interface FontRef {
   column: number;
 }
 
-/** The control baseline: the first stylesheet of every target. */
-const CONTROLS = join(here, 'controls.css');
+/** The stylesheets with the defaults, the first ones of every target: the control baseline and the
+ *  renderer's own (`BuildTools.adapterStyles`), in the order the app loads them. */
+export const defaultStyles = (adapterStyles: string[]): string[] => [join(here, 'controls.css'), ...adapterStyles];
 
 /**
  * A stylesheet as the app's PostCSS reads it in a build for `nodeEnv`. PostCSS plugins may read
@@ -50,14 +54,24 @@ const CONTROLS = join(here, 'controls.css');
 export const forBuildMode = (css: string, nodeEnv: string | undefined): string =>
   nodeEnv === 'development' ? css : `${css}\n${buildModeComment(nodeEnv)}`;
 const buildModeComment = (nodeEnv: string | undefined) => `/* bake-build-mode: ${nodeEnv ?? 'unset'} */\n`;
-export const withoutBuildMode = (css: string): string => css.replace(/\n?\/\* bake-build-mode: [^*]* \*\/\n?/g, '');
+/** Lines a plugin added after the comment keep their numbers. */
+export const withoutBuildMode = (css: string): string =>
+  css.replace(/\n?\/\* bake-build-mode: [^*]* \*\/\n?/g, (comment, at: number) =>
+    at + comment.length === css.length ? '' : comment.replace(/[^\n]/g, ''),
+  );
+
+/** A stylesheet the bundler puts into the app's CSS: every language it compiles (`.css`, `.scss`,
+ *  `.pcss`, …). `?inline`, `?raw` and `?url` give the module a string and add nothing to it. */
+const STYLESHEET =
+  /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:\?(?!(?:.*&)?(?:inline|raw|url|transform-only|commonjs-proxy)\b)|$)/;
 
 /**
- * Collects the CSS a native bundle carries: imported stylesheets and scoped <style> blocks.
- * `sources` holds each as written. In the bundled stylesheet each file's CSS, as the app's PostCSS
- * left it (`bundled`), follows a comment naming the file (css-lower.ts `markSource`).
+ * Collects the CSS a bundle carries: imported stylesheets and scoped <style> blocks.
+ * `sources` holds each as written. `sheets` holds each stylesheet as the app's CSS plugins left it,
+ * its `@import`s inlined, which is what the build checks. In the bundled stylesheet each one
+ * follows a comment with its name (`markSource`).
  */
-export function cssSources(root: string, web = false) {
+export function cssSources(root: string, adapterStyles: string[], web = false) {
   const check = {
     name: 'bake-primitive-selectors',
     enforce: 'pre' as const,
@@ -71,8 +85,12 @@ export function cssSources(root: string, web = false) {
     },
   };
   const sources: CssSource[] = [];
-  const bundled = new Map<string, string>();
-  const rel = (id: string) => relative(root, id.split('?')[0]);
+  const sheets = new Map<string, BundledSheet>();
+  let merges = false;
+  let viteRoot = root;
+  const runtime = web ? null : runtimeStylesheets(root);
+  const rel = (id: string) => relative(root, id.split('?')[0]).replaceAll('\\', '/');
+  const nameOf = (id: string) => rel(id) + (/\?.*/.exec(id)?.[0] ?? '');
   function collectScoped(program: any, id: string, source: string) {
     const sheets: string[] = [];
     walk(program, (n: any) => {
@@ -89,19 +107,31 @@ export function cssSources(root: string, web = false) {
     check,
     collectScoped,
     sources,
-    bundled,
-    baseline: rel(CONTROLS),
+    sheets,
+    /** Lightning CSS compiles the stylesheets: it leaves out declarations a later one overrides. */
+    get merges() {
+      return merges;
+    },
+    errors: runtime?.errors ?? [],
+    // Under both names: the bundler may resolve a linked package.
+    baseline: [...new Set(defaultStyles(adapterStyles).flatMap((file) => [rel(file), rel(realpathOr(file))]))],
     plugins: [
       check,
+      ...(runtime ? [runtime.plugin] : []),
       {
         name: 'bake-css-sources:css',
         enforce: 'pre',
+        configResolved(config: { root: string; css?: { transformer?: string } }) {
+          viteRoot = config.root;
+          merges = config.css?.transformer === 'lightningcss';
+        },
         transform: {
           order: 'pre' as const,
-          filter: { id: /\.css$/ },
+          filter: { id: STYLESHEET },
           handler(code: string, id: string) {
-            if (!/\.css$/.test(id) || id.includes('?')) return;
+            if (!STYLESHEET.test(id)) return;
             sources.push({ file: rel(id), line: 1, css: code });
+            if (!/\.css$/.test(id)) return;
             return { code: forBuildMode(code, process.env.NODE_ENV), map: null };
           },
         },
@@ -110,13 +140,22 @@ export function cssSources(root: string, web = false) {
         // After the bundler's CSS plugin ran the app's PostCSS, before it collects the stylesheet.
         name: 'bake-css-sources:bundled',
         transform: {
-          filter: { id: /\.css$/ },
-          handler(code: string, id: string) {
-            if (!/\.css$/.test(id) || id.includes('?')) return;
+          filter: { id: STYLESHEET },
+          handler(this: { getCombinedSourcemap(): BundledSheet['map'] }, code: string, id: string) {
+            if (!STYLESHEET.test(id)) return;
+            const combined = this.getCombinedSourcemap();
+            // Lightning CSS names its sources from Vite's root.
+            const sources = (combined?.sources ?? []).map((s) => (!s || s.startsWith('\0') ? s : resolve(viteRoot, s)));
             code = withoutBuildMode(code);
-            bundled.set(rel(id), code);
+            const name = nameOf(id);
+            sheets.set(name, {
+              name,
+              path: id.split('?')[0],
+              css: code,
+              map: combined && { mappings: combined.mappings, sources },
+            });
             if (web) return;
-            return { code: markSource(rel(id), code), map: null };
+            return { code: markSource(name, code), map: null };
           },
         },
       },
@@ -336,69 +375,76 @@ function styleTagLines(text: string): number[] {
 
 // ---------------------------------------------------------------- targets
 
+/** Whether a module is one of the default stylesheets, as the bundler names it. */
+function isDefault(adapterStyles: string[]): (id: string) => boolean {
+  const files = new Set(defaultStyles(adapterStyles).map(realpathOr));
+  return (id) => /\.css$/.test(id) && files.has(realpathOr(id));
+}
+
+const inBaselineLayer = (css: string) => `@layer ${BASELINE_LAYER} {\n${css}\n}\n`;
+
 /**
- * Web: the control baseline in a cascade layer of its own, the first one, when the app's
- * stylesheet has layers. Unlayered, the baseline would override every layered rule of the app
- * (Tailwind's utilities). An app without layers gets the baseline as before.
+ * Web: the default stylesheets in a cascade layer of their own, the first one, when the app has
+ * layers. Unlayered, the defaults would override every layered rule of the app (Tailwind's
+ * utilities). An app without layers gets them as before. All stylesheets of the build decide it
+ * together: one that loads later may be the only one with layers.
  */
-export function baselineLayer(postcss: () => any) {
-  const controls = realpathOr(CONTROLS);
+export function baselineLayer(postcss: () => any, adapterStyles: string[]) {
+  const isBaseline = isDefault(adapterStyles);
   return [
     {
       // After the bundler's CSS plugin: the app's PostCSS plugins do not read this layer.
       name: 'bake-baseline-layer',
       transform(code: string, id: string) {
-        if (realpathOr(id.split('?')[0]) === controls && !id.includes('?'))
-          return { code: `@layer ${BASELINE_LAYER} {\n${code}\n}\n`, map: null };
+        if (isBaseline(id)) return { code: inBaselineLayer(code), map: null };
       },
     },
     {
       name: 'bake-baseline-layer:settle',
       enforce: 'post',
       generateBundle(_: any, bundle: Record<string, any>) {
-        for (const file of Object.values(bundle)) {
-          if (file.type !== 'asset' || !file.fileName.endsWith('.css')) continue;
-          const css = typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8');
-          if (css.includes(`@layer ${BASELINE_LAYER}`)) file.source = settleBaselineLayer(postcss(), css);
-        }
+        const files = Object.values(bundle).filter((file) => file.type === 'asset' && file.fileName.endsWith('.css'));
+        const sheets = files.map((file) =>
+          typeof file.source === 'string' ? file.source : Buffer.from(file.source).toString('utf8'),
+        );
+        const settled = settleBaselineLayer(postcss(), sheets);
+        files.forEach((file, i) => {
+          if (settled[i] !== sheets[i]) file.source = settled[i];
+        });
       },
     },
   ];
 }
 
 /**
- * `bake dev` on the web: the control baseline's layer, decided while the page's stylesheets load
- * one by one (a build decides it on the whole stylesheet, `baselineLayer`). The baseline is in its
- * layer while any stylesheet of the app has a layer of its own. `stale()` says the baseline was
- * served the other way since: the caller transforms it again (`controls`: its module id).
+ * `bake dev` on the web: the layer of the default stylesheets, decided while the page's stylesheets
+ * load one by one (a build decides it on all of them, `baselineLayer`). The defaults are in their
+ * layer while any stylesheet of the app has a layer of its own. `stale()` names the defaults (module
+ * ids) that were served the other way since: the caller transforms them again.
  */
-export function devBaselineLayer(postcss: () => any) {
-  const controls = realpathOr(CONTROLS);
+export function devBaselineLayer(postcss: () => any, adapterStyles: string[]) {
+  const isBaseline = isDefault(adapterStyles);
   const layered = new Map<string, boolean>(); // stylesheet -> has a cascade layer
-  let served: boolean | null = null; // how the baseline was last transformed
-  let id: string | null = null;
+  const served = new Map<string, boolean>(); // default stylesheet -> served in the layer
   const any = () => [...layered.values()].some(Boolean);
   return {
-    get controls() {
-      return id;
-    },
-    stale: () => served !== null && served !== any(),
+    stale: () => [...served].filter(([, inLayer]) => inLayer !== any()).map(([id]) => id),
     /** Forgets a stylesheet the page no longer loads. */
     keep(ids: Set<string>) {
-      for (const sheet of [...layered.keys()]) if (!ids.has(sheet)) layered.delete(sheet);
+      for (const sheets of [layered, served]) for (const id of [...sheets.keys()]) if (!ids.has(id)) sheets.delete(id);
     },
     plugin: {
       // After the bundler's CSS plugin: the app's PostCSS plugins do not read this layer.
       name: 'bake-baseline-layer',
-      transform(code: string, moduleId: string) {
-        const file = moduleId.split('?')[0];
-        if (!/\.css$/.test(file) || moduleId.includes('?')) return;
-        if (realpathOr(file) === controls) {
-          id = moduleId;
-          served = any();
-          return served ? { code: `@layer ${BASELINE_LAYER} {\n${code}\n}\n`, map: null } : undefined;
+      transform(code: string, id: string) {
+        if (!/\.css$/.test(id)) return;
+        if (isBaseline(id)) {
+          served.set(id, any());
+          return any() ? { code: inBaselineLayer(code), map: null } : undefined;
         }
-        layered.set(moduleId, usesCascadeLayers(postcss(), code));
+        const layers = usesCascadeLayers(postcss(), code);
+        layered.set(id, layers);
+        return layers ? { code: withBaselineFirst(code), map: null } : undefined;
       },
     },
   };

@@ -1,5 +1,5 @@
 import { createElement as h, Fragment } from 'react';
-import { headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
+import { headerHeights, headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
@@ -70,13 +70,11 @@ function headerItems(items, p) {
 
 function CssHeader(p) {
   if (p.hidden) return null;
-  const headerStyle =
-    (p.backgroundColor && !p.transparent) || p.titleColor
-      ? {
-          backgroundColor: p.transparent ? undefined : p.backgroundColor,
-          color: p.titleColor,
-        }
-      : undefined;
+  const headerStyle = {
+    height: `${p.largeTitle ? headerHeights.large : headerHeights.standard}px`,
+    backgroundColor: p.transparent ? undefined : p.backgroundColor,
+    color: p.titleColor,
+  };
   return h(
     web ? 'header' : 'bake-container',
     {

@@ -6,7 +6,7 @@ import XCTest
 extension XCTestCase {
   /// Exercise the same manifest reader as a packaged app.
   @MainActor
-  func loadFontManifest(_ families: [(String, String)], into registry: BakeFontFaceRegistry) throws {
+  func loadFontManifest(_ families: [(String, String)]) throws -> BakeBundleFonts {
     let files = FileManager.default
     let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -17,7 +17,7 @@ extension XCTestCase {
     }
     let manifest = try JSONSerialization.data(withJSONObject: ["fonts": entries])
     try manifest.write(to: dir.appendingPathComponent("manifest.json"))
-    registry.registerManifest(in: dir)
+    return BakeBundleFontsTable().open(dir)
   }
 }
 
@@ -83,9 +83,8 @@ final class HostFontMetricsTests: XCTestCase {
 
   func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
     BakeFontRegistry.setDefaultFamily(nil)
-    let registry = BakeFontFaceRegistry.shared
-    try loadFontManifest([("Probe", "400")], into: registry)
-    defer { registry.registerManifest(in: nil) }
+    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
+    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
@@ -122,6 +121,41 @@ final class HostFontMetricsTests: XCTestCase {
       maxW: .infinity, fontVariantNumeric: BakeFontVariantNumeric.tabularNums
     )
     XCTAssertEqual(b.w, tabularWidth, accuracy: 1.0)
+  }
+
+  /// The width Chromium gives an `<input>` in Bake Parity Sans at 3x, with 8px of padding and border.
+  /// From the rounded advance of 'x' the 15px field was 167.667 and the 19.07px one 213.667.
+  func testDefaultFieldWidthsMatchChromium() throws {
+    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
+    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
+    let root = BakeNativeRootView(frame: .zero)
+    defer { root.destroy() }
+    let doc = try XCTUnwrap(root.doc)
+    root.host.textScale = 3
+    bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
+    let chromium: [(String, Float)] = [
+      ("13.7", 153.667), ("14", 157.333), ("15", 167.333), ("16", 178.667), ("18", 200),
+      ("19.07", 210.667), ("23", 252.333), ("23.75", 260.667),
+    ]
+    let rules = chromium.enumerated().map { ".f\($0.offset) { font-size:\($0.element.0)px }" }
+    let css = "bake-container { display:flex; flex-direction:column; align-items:flex-start } "
+      + "bake-textinput { font-family:Probe } " + rules.joined(separator: " ")
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    let column = try XCTUnwrap(bake_native_node_create(doc, 0))
+    bake_native_node_insert(bake_native_doc_root(doc), column, nil)
+    let fields = try chromium.indices.map { index in
+      let field = try XCTUnwrap(bake_native_node_create(doc, 5))
+      let name = "f\(index)"
+      bake_native_node_set_attr(field, "class", 5, name, name.utf8.count)
+      bake_native_node_insert(column, field, nil)
+      return field
+    }
+    _ = bake_native_doc_commit(doc, 320, 640)
+    for (field, (size, width)) in zip(fields, chromium) {
+      var frame = bake_frame()
+      bake_native_node_get_rect(field, &frame)
+      XCTAssertEqual(frame.w, width, accuracy: 0.01, "\(size)px")
+    }
   }
 
   func testMissingFamilyMeasuresWithTheSameDefaultFaceAsDrawing() throws {

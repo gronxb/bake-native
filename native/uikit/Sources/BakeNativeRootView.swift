@@ -277,6 +277,7 @@ public final class BakeNativeRootView: UIView {
   var lastAppliedHeaderDarkPage: Bool = false
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
+  var viewportCommitGate = BakeViewportCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
@@ -498,18 +499,12 @@ public final class BakeNativeRootView: UIView {
       pendingMount = nil
       load(self, bounds.size)
     }
-    let cssChanged = syncEffectiveCssSafeInsets()
     let effInsets = effectiveLayoutSafeInsets()
-    let layoutInsetsChanged = !edgeInsetsEqual(effInsets, appliedLayoutSafeInsets)
     appliedLayoutSafeInsets = effInsets
     let safeFrame = effectiveSafeFrame(insets: effInsets)
     applyPageContainerFrames(safeFrame: safeFrame)
     syncPageScrollBottomInset()
-    let safeAreaChanged = cssChanged || layoutInsetsChanged
-    commitViewportIfNeeded(forceCommit: safeAreaChanged, notifySafeAreaChange: safeAreaChanged)
-    if safeAreaChanged {
-      sendEvent("safeArea")
-    }
+    commitViewportIfNeeded()
     layoutUncaughtErrorPanel()
   }
 
@@ -573,6 +568,7 @@ public final class BakeNativeRootView: UIView {
       }
       bake_native_style_free(host.styleContext)
       host.styleContext = nil
+      host.fonts.close()
       host.pendingCommands.removeAll()
       host.pendingBindings.removeAll()
       host.handlerBindings.removeAll()

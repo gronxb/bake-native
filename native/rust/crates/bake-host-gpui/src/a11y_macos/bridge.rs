@@ -18,7 +18,7 @@ use super::objc_ffi::{
     object_getClass, register_main_thread_host, registry, screen_point_to_view_top_left,
     sync_view_state, unregister_main_thread_host,
 };
-use crate::a11y::{A11yAnnouncement, DesktopA11yNode, is_chrome_part_key};
+use crate::a11y::{A11yAnnouncement, DesktopA11yNode};
 use crate::host::{BakeDesktopHost, DesktopHostHandle};
 
 extern "C" fn view_is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
@@ -87,22 +87,6 @@ unsafe fn resolve_view_ax_hit(
             for node_key in hit_keys {
                 let elem = st.elements.element_of(node_key);
                 if elem != 0 {
-                    let raw: *mut c_void = *(*(elem as *const Object)).get_ivar("_data");
-                    if !raw.is_null() {
-                        let d = &*(raw as *const AxElementData);
-                        for &child in d.children.iter().rev() {
-                            let craw: *mut c_void =
-                                *(*(child as *const Object)).get_ivar("_data");
-                            if !craw.is_null() {
-                                let cd = &*(craw as *const AxElementData);
-                                if is_chrome_part_key(cd.node_key)
-                                    && point_in_frame(vx, vy, cd.frame)
-                                {
-                                    return child as *mut Object;
-                                }
-                            }
-                        }
-                    }
                     return elem as *mut Object;
                 }
             }
