@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { app, created, deviceRun, firstFrame, mainSource, repo } from './renderer-app.ts';
+import { app, created, deviceRun, firstFrame, mainSource, repo, withEnv } from './renderer-app.ts';
 
 for (const renderer of ['octane', 'react']) {
   test(`${renderer} native diagnostics recommend the public API for observers and navigation`, (t) => {

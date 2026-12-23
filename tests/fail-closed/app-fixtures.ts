@@ -49,20 +49,33 @@ function checkErrors(r: FixtureResult): void {
   }
 }
 
+/** Vitest starts five concurrent tests per file. Five builds per file overload a CI runner. */
+const running = new Set<Promise<unknown>>();
+async function twoAtOnce<T>(build: () => Promise<T>): Promise<T> {
+  while (running.size >= 2) await Promise.race(running);
+  const result = build();
+  running.add(result);
+  try {
+    return await result;
+  } finally {
+    running.delete(result);
+  }
+}
+
 export function testFixtures(group: keyof typeof FIXTURE_GROUPS): void {
   const words: readonly string[] = FIXTURE_GROUPS[group];
   const names = fixtureNames().filter((name) => words.includes(name.split('-')[0]!));
-  describe('every app fixture fails with its errors (and escape-hatches builds clean)', () => {
+  describe('every app fixture fails with its errors (and escape-hatches builds clean)', { timeout: 240_000 }, () => {
     // The first build alone: `bake build` runs `cargo build` for its own native tools (with its own
     // flags), and parallel cargo runs can relink a tool while another build executes it (seen as a
     // flaky fixture failure on macOS). Once built, the rest only get "Finished".
     let first: FixtureResult;
     beforeAll(async () => {
       first = await buildFixture(names[0]!);
-    });
+    }, 240_000);
     for (const name of names)
       test.concurrent(name, async () => {
-        const r = name === names[0] ? first : await buildFixture(name);
+        const r = name === names[0] ? first : await twoAtOnce(() => buildFixture(name));
         const want = expected(r.text);
         const got = r.error ?? (r.diagnostics.join('\n') || 'the build reports no error');
         assert.deepEqual(r.ids, want, `${r.target}: ${got}`);

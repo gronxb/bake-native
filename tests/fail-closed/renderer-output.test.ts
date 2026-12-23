@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { app, created, deviceRun, firstFrame, mainSource, repo } from './renderer-app.ts';
+import { app, created, deviceRun, firstFrame, mainSource, repo, withEnv } from './renderer-app.ts';
 
 test('a stylesheet with cascade layers and CSS Color 4 reaches native and is checked at its source', (t) => {
   const { root, build, source } = app(t, 'react');
@@ -85,39 +85,34 @@ test('a web-only pseudo-class inside :is(), :where() or :not() leaves its select
       join(root, 'bake.config.ts'),
       `export default ${JSON.stringify({ targets: ['ios', 'android'], css })};`,
     );
-  // What Tailwind writes for `group-has-[>.icon]/alert:col-start-2` and
-  // `[&>[data-slot]:not(:has(~[data-slot]))]:rounded-r-lg`.
   writeFileSync(
     join(root, 'src/index.css'),
     `@layer utilities {
   .title { padding: 4px; }
-  .title:is(:where(.group\\/alert):has(> .icon) *) { padding: 8px; }
-  .group > [data-slot]:not(:has(~ [data-slot])) { border-radius: 6px; }
-  .other:is(.a, .b:has(> p)) { margin: 2px; }
-  .\\[\\&\\>\\[data-slot\\]\\:not\\(\\:has\\(\\~\\[data-slot\\]\\)\\)\\]\\:rounded-r-lg\\! > [data-slot]:not(:has( ~ [data-slot])) { border-top-right-radius: 4px !important; }
+  .title:is(:where(.group\\/alert):state(open) *) { padding: 8px; }
+  .group > [data-slot]:not(:state(open)) { border-radius: 6px; }
+  .other:is(.a, .b:state(open)) { margin: 2px; }
+  .field:not(:autofill) { border-top-right-radius: 4px !important; }
 }
 `,
   );
   source(`import './index.css';
 export function App() { return <bake-container className="title"><bake-text>Ready</bake-text></bake-container>; }`);
+  const refused = (report) =>
+    report.errors?.filter((e) => e.id === 'css-pseudo-never').map((e) => /:(state|autofill)/.exec(e.message)?.[1]);
   for (const target of ['ios', 'android']) {
     const rejected = build(target);
     assert.equal(rejected.ok, false);
-    assert.ok(
-      rejected.errors?.filter((e) => e.id === 'css-selector' && e.message.includes(':has(')).length === 4,
-      JSON.stringify(rejected),
-    );
+    assert.deepEqual(refused(rejected), ['state', 'state', 'state', 'autofill'], JSON.stringify(rejected));
   }
-  config({ webOnly: [':has()'] });
-  // Removing :has() still leaves unsupported attribute selectors and :is() arguments.
+  config({ webOnly: [':state()'] });
+  // Leaving :state() out still leaves the :autofill rule.
   const partial = build('ios');
   assert.equal(partial.ok, false);
-  assert.deepEqual(
-    partial.errors.map((e) => e.id),
-    Array(4).fill('css-selector'),
-  );
+  assert.equal(partial.errors.length, 1, JSON.stringify(partial.errors));
+  assert.deepEqual(refused(partial), ['autofill']);
 
-  const selectors = ['.title:is(:has(> .icon))', '.group > .slot:not(:has(~ .slot))', '.other:where(:has(> .label))'];
+  const selectors = ['.title:is(:state(open))', '.group > .slot:not(:state(open))', '.other:where(:state(open))'];
   writeFileSync(
     join(root, 'src/index.css'),
     ['@layer utilities {', '.title { padding: 4px; }', ...selectors.map((s) => s + ' { padding: 8px; }'), '}'].join(
@@ -127,9 +122,9 @@ export function App() { return <bake-container className="title"><bake-text>Read
   for (const target of ['ios', 'android']) {
     const report = build(target);
     assert.equal(report.ok, true, JSON.stringify(report));
-    assert.deepEqual(report.webOnly, [{ entry: ':has()', css: selectors }]);
+    assert.deepEqual(report.webOnly, [{ entry: ':state()', css: selectors }]);
     const css = readFileSync(report.artifacts['app.css'], 'utf8');
-    assert.doesNotMatch(css, /:has/);
+    assert.doesNotMatch(css, /:state/);
     assert.match(css, /\.title(:not\(#_\))* \{\s*padding: 4px/);
   }
 });
@@ -179,18 +174,6 @@ export default function App() {
   assert.equal(error?.file, 'src/App.tsx');
   assert.match(error.message, /aria-hidden must be a boolean/);
 });
-
-// Builds with an environment variable set for the `bake` process.
-function withEnv(name, value, run) {
-  const before = process.env[name];
-  process.env[name] = value;
-  try {
-    return run();
-  } finally {
-    if (before === undefined) delete process.env[name];
-    else process.env[name] = before;
-  }
-}
 
 test('a React view written in JSX is a host element in the native bundle and renders what its component renders', async (t) => {
   const { root, build, source } = app(t, 'react');

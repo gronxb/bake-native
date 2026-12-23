@@ -160,7 +160,7 @@ test('a failed first render cannot publish a commit the app already posted', () 
   assert.throws(() => probe(posted + "throw new Error('device data is unavailable');"), /device data is unavailable/);
 });
 
-test('a failed locale bake leaves no shippable native bundle', (t) => {
+test('a failed locale bake leaves no shippable native bundle', { timeout: 240_000 }, (t) => {
   const root = mkdtempSync(join(tmpdir(), 'bake-frame-locale-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');

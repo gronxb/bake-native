@@ -53,7 +53,7 @@ export function app(t: any, renderer: string, locales?: string[], dependencies: 
   const source = (text) => writeFileSync(join(root, 'src', renderer === 'react' ? 'App.tsx' : 'App.tsrx'), text);
   const build = (target) => {
     const result = run('build', '--target', target, '--json');
-    assert.ok(result.stdout, result.stderr);
+    assert.ok(result.stdout, `no output, exit ${result.status ?? result.signal ?? result.error}: ${result.stderr}`);
     const report = JSON.parse(result.stdout);
     assert.equal(result.status, report.ok ? 0 : 1, result.stderr);
     return report.targets[target];
@@ -133,5 +133,17 @@ export async function deviceRun(result) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   return { batches, thrown };
 }
+// Builds with an environment variable set for the `bake` process.
+export function withEnv(name, value, run) {
+  const before = process.env[name];
+  process.env[name] = value;
+  try {
+    return run();
+  } finally {
+    if (before === undefined) delete process.env[name];
+    else process.env[name] = before;
+  }
+}
+
 export const created = (batch) =>
   (batch?.commands ?? []).filter((c) => c.op === 'create' && c.type !== '#text').map((c) => [c.type, c.props]);

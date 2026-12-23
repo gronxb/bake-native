@@ -70,7 +70,7 @@ export function buildFixture(name: string, { linkRoot = false } = {}): Promise<F
       err = '';
     child.stdout.on('data', (d) => (out += d));
     child.stderr.on('data', (d) => (err += d));
-    child.on('close', () => {
+    child.on('close', (code, signal) => {
       rmSync(work, { recursive: true, force: true });
       let report;
       try {
@@ -80,7 +80,7 @@ export function buildFixture(name: string, { linkRoot = false } = {}): Promise<F
           name,
           target,
           text,
-          error: `no JSON report:\n${out}\n${err}`,
+          error: `no JSON report, exit ${code ?? signal}:\n${out}\n${err}`,
           ok: false,
           ids: [],
           errors: [],

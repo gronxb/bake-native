@@ -52,29 +52,33 @@ for (const [renderer, file, component] of [
   });
 }
 
-test('a mobile-only module fails at live required calls and permits a guarded desktop fallback', (t) => {
-  const { root, source, run } = buildApp(t);
-  const dest = join(root, 'native/share');
-  mkdirSync(dest, { recursive: true });
-  for (const file of ['Share.native.ts', 'Share.ios.swift', 'Share.kt'])
-    cpSync(join(repo, 'registry/modules/share', file), join(dest, file));
-  const app = (body) =>
-    source(`import { NativeModuleRegistry as registry } from '@bake-native/octane';
+// Ten builds and checks: more than the default 60 s on a CI runner.
+test(
+  'a mobile-only module fails at live required calls and permits a guarded desktop fallback',
+  { timeout: 240_000 },
+  (t) => {
+    const { root, source, run } = buildApp(t);
+    const dest = join(root, 'native/share');
+    mkdirSync(dest, { recursive: true });
+    for (const file of ['Share.native.ts', 'Share.ios.swift', 'Share.kt'])
+      cpSync(join(repo, 'registry/modules/share', file), join(dest, file));
+    const app = (body) =>
+      source(`import { NativeModuleRegistry as registry } from '@bake-native/octane';
 export function App() @{ const go = () => { ${body} }; <view onClick={go}>Share</view> }`);
-  const call = "registry.getEnforcing('Share').share({ title: 'Hi' });";
-  app(call);
-  const required = run('check', 'ios,android,mac,windows,web');
-  for (const target of ['ios', 'android']) assert.equal(required.targets[target].ok, true);
-  for (const target of ['mac', 'windows', 'web']) assert.equal(required.targets[target].errors[0].id, 'module-share');
-  app("const share = registry.get('Share'); if (!share) return; share.share({ title: 'Hi' });");
-  const fallback = run('build', 'mac,windows,web');
-  assert.ok(fallback.ok, JSON.stringify(fallback.targets));
-  for (const target of ['mac', 'windows']) {
-    assert.deepEqual(fallback.targets[target].requires.modules, []);
-    assert.deepEqual(fallback.targets[target].registration.appModules, []);
-  }
-  // Octane captures the registry by identity in a keyed row's memo dependencies.
-  source(`import { NativeModuleRegistry } from '@bake-native/octane';
+    const call = "registry.getEnforcing('Share').share({ title: 'Hi' });";
+    app(call);
+    const required = run('check', 'ios,android,mac,windows,web');
+    for (const target of ['ios', 'android']) assert.equal(required.targets[target].ok, true);
+    for (const target of ['mac', 'windows', 'web']) assert.equal(required.targets[target].errors[0].id, 'module-share');
+    app("const share = registry.get('Share'); if (!share) return; share.share({ title: 'Hi' });");
+    const fallback = run('build', 'mac,windows,web');
+    assert.ok(fallback.ok, JSON.stringify(fallback.targets));
+    for (const target of ['mac', 'windows']) {
+      assert.deepEqual(fallback.targets[target].requires.modules, []);
+      assert.deepEqual(fallback.targets[target].registration.appModules, []);
+    }
+    // Octane captures the registry by identity in a keyed row's memo dependencies.
+    source(`import { NativeModuleRegistry } from '@bake-native/octane';
 import { useState } from 'octane';
 export function App() @{
   const [picked, setPicked] = useState('first');
@@ -85,24 +89,25 @@ export function App() @{
     }}>{item}</view>
   }</view>
 }`);
-  const rows = run('build', 'mac');
-  assert.ok(rows.ok, JSON.stringify(rows.targets));
-  assert.deepEqual(rows.targets.mac.requires.modules, []);
-  app(`registry.get('Share')?.share({ title: 'Hi' }); ${call}`);
-  assert.equal(run('check', 'windows').targets.windows.errors[0].id, 'module-share');
-  app(`if (import.meta.env.BAKE_TARGET === 'ios') { ${call} }`);
-  const desktop = run('build', 'mac');
-  assert.ok(desktop.ok, JSON.stringify(desktop.targets));
-  assert.deepEqual(desktop.targets.mac.requires.modules, []);
-  writeFileSync(
-    join(root, 'src/fallback.js'),
-    "import { NativeModuleRegistry } from '@bake-native/octane'; export function run() { NativeModuleRegistry.getEnforcing('Share').share({ title: 'mobile only' }); }",
-  );
-  app(
-    `const share = registry.get('Share'); if (share) { share.share({ title: 'Hi' }); } else import('./fallback').then((m) => m.run());`,
-  );
-  assert.equal(run('check', 'web').targets.web.errors[0].file, 'src/fallback.js');
-});
+    const rows = run('build', 'mac');
+    assert.ok(rows.ok, JSON.stringify(rows.targets));
+    assert.deepEqual(rows.targets.mac.requires.modules, []);
+    app(`registry.get('Share')?.share({ title: 'Hi' }); ${call}`);
+    assert.equal(run('check', 'windows').targets.windows.errors[0].id, 'module-share');
+    app(`if (import.meta.env.BAKE_TARGET === 'ios') { ${call} }`);
+    const desktop = run('build', 'mac');
+    assert.ok(desktop.ok, JSON.stringify(desktop.targets));
+    assert.deepEqual(desktop.targets.mac.requires.modules, []);
+    writeFileSync(
+      join(root, 'src/fallback.js'),
+      "import { NativeModuleRegistry } from '@bake-native/octane'; export function run() { NativeModuleRegistry.getEnforcing('Share').share({ title: 'mobile only' }); }",
+    );
+    app(
+      `const share = registry.get('Share'); if (share) { share.share({ title: 'Hi' }); } else import('./fallback').then((m) => m.run());`,
+    );
+    assert.equal(run('check', 'web').targets.web.errors[0].file, 'src/fallback.js');
+  },
+);
 
 test('an iOS package omits signatures for its guarded Android-only module', (t) => {
   const { root, source, run } = buildApp(t);

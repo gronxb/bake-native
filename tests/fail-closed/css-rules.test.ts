@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
+import { SUPPORT, allowed, globalAllowed } from '../../packages/compiler/src/index.ts';
 import { probeBakeRuntime } from '../../tools/globals-audit/probe-bake.ts';
 import { FIX, generated } from '../../tools/native-support.ts';
 import { bake, expected, header, here, repo } from './fixtures.ts';
