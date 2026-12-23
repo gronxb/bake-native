@@ -34,5 +34,8 @@
             android:exported="true"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="stateAlwaysHidden|adjustNothing" />
+        <activity
+            android:name=".Insets735Activity"
+            android:exported="true" />
     </application>
 </manifest>
