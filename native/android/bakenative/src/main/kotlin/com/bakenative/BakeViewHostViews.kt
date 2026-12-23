@@ -176,9 +176,7 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         BakeStickyHelper.refreshEnclosingScrolls(child)
         return
     }
-    if (existingParent is BakeView && vg is BakeView) {
-        vg.adopt(child, existingParent, index)
-    } else if (existingParent != null && existingParent !== vg) {
+    if (existingParent != null && existingParent !== vg) {
         existingParent.removeView(child)
     }
     if (child.parent == null) {
