@@ -142,7 +142,7 @@ function NativeList({
 }) {
   const count = data.length;
   const listEl = useRef(null);
-  const [pool] = useState(() => createListSlotPool(initialCount));
+  const [pool] = useState(() => createListSlotPool(initialCount, true));
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
   useLayoutEffect(() => pool.commit(view), [pool, view]);
   const scrollIndexSeq = useRef(0);
@@ -440,11 +440,12 @@ function TimelineWebList({
   }, [layout, syncDomScroll]);
 
   const range = layout.slotRange(initialCount);
+  const keys = layout.slotKeys(range, keyExtractor, recycleItems);
   const children = [];
   for (let i = range.start; i < range.end; i++) {
     children.push(
       h(TimelineRow, {
-        key: layout.slotKey(i, range.start, keyExtractor, recycleItems),
+        key: keys[i - range.start],
         index: i,
         item: data[i],
         top: layout.rowTop(i),
@@ -492,7 +493,7 @@ function VirtualDivList({
   // one it is as tall as its rows and the page scrolls.
   const port = web && style != null;
   const [win] = useState(() => createListSlotPool(initialCount));
-  const [pool, setPool] = useState(initialCount);
+  const [, render] = useReducer(bump, 0);
   const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => win.commit(view), [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
@@ -502,7 +503,7 @@ function VirtualDivList({
   const update = useCallback(() => {
     const { y, height } = viewport.current;
     if (!(height > 0)) return;
-    if (win.scroll(y, top.current, height, itemHeight, overscan)) setPool(win.capacity);
+    if (win.scroll(y, top.current, height, itemHeight, overscan)) render();
   }, [win, count, itemHeight, overscan]);
   const updateRef = useRef(update);
   useLayoutEffect(() => {
@@ -562,7 +563,7 @@ function VirtualDivList({
             ...hostStyle(listKind, style),
           }
         : { position: 'relative', height: count * itemHeight + 'px' },
-      'data-bake-virtual': `${itemHeight} ${count} ${pool} ${overscan}`,
+      'data-bake-virtual': `${itemHeight} ${count} ${view.capacity} ${overscan}`,
     },
     slots,
   );

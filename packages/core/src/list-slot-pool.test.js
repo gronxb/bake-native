@@ -72,7 +72,7 @@ test('plain JS mounts, scrolls and edits a keyed window without replacing physic
 });
 
 test('native binds catch up on mount and reset after the list empties', () => {
-  const pool = createListSlotPool(2);
+  const pool = createListSlotPool(2, true);
   const data = Array.from({ length: 100 }, (_, id) => ({ id, type: 'text' }));
   const plan = pool.update(data, 2, defaultListKey, true);
   const [slot] = plan.slots;
@@ -97,7 +97,7 @@ test('native binds catch up on mount and reset after the list empties', () => {
 });
 
 test('preparing overlapping windows leaves committed rows, identities and listeners alone', () => {
-  const pool = createListSlotPool(3);
+  const pool = createListSlotPool(3, true);
   const rows = Array.from({ length: 12 }, (_, id) => ({ id, type: 'text' }));
   const live = pool.update(rows);
   const slot = live.slots[1];
@@ -138,7 +138,7 @@ test('scrolling between preparation and commit wins over a stale page and reuses
   );
 });
 
-test('growing a scrolled viewport notifies retained slots whose row changes', () => {
+test('growing a scrolled viewport adds slots and leaves the shown rows in theirs', () => {
   const pool = createListSlotPool(5);
   const data = Array.from({ length: 1000 }, (_, id) => ({ id }));
   const { slots } = pool.update(data);
@@ -147,9 +147,17 @@ test('growing a scrolled viewport notifies retained slots whose row changes', ()
   for (const slot of slots) slot.subscribe((index) => (shown[slot.id] = index), slot.index);
   assert.equal(pool.scroll(4000, 0, 120, 40, 1), true);
   assert.equal(pool.capacity, 11);
-  assert.deepEqual(shown, [99, 100, 101, 102, 103]);
+  assert.deepEqual(
+    shown.slice().sort((a, b) => a - b),
+    [99, 100, 101, 102, 103],
+  );
+  const before = new Map(slots.map((slot) => [slot.index, slot]));
   const grown = pool.update(data).slots;
-  assert.equal(grown[0], slots[0]);
+  for (const slot of grown) if (before.has(slot.index)) assert.equal(before.get(slot.index), slot);
+  assert.deepEqual(
+    slots.map((slot) => slot.index),
+    shown,
+  );
   assert.deepEqual(
     grown.map((slot) => slot.index).sort((a, b) => a - b),
     [97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107],
@@ -163,15 +171,18 @@ test('timeline slots follow keys by default and relative positions when recycled
   assert.deepEqual(layout.slotRange(3), { start: 0, end: 3 });
   layout.setViewport(80);
   layout.onUserScroll(200);
-  const { start } = layout.slotRange(3);
-  assert.equal(start, 5);
-  assert.equal(layout.slotKey(6, start, defaultListKey, false), 'row-6');
-  assert.equal(layout.slotKey(6, start, defaultListKey, true), '1');
+  const range = layout.slotRange(3);
+  assert.equal(range.start, 5);
+  assert.equal(layout.slotKeys(range, defaultListKey, false)[1], 'row-6');
+  assert.equal(layout.slotKeys(range, defaultListKey, true)[1], '1');
+  const twins = layout.slotKeys(range, () => 'same', false);
+  assert.equal(twins[0], 'same');
+  assert.equal(new Set(twins).size, range.end - range.start);
 });
 
 test('a host bind during first mount or regrowth reaches the new slot exactly once', () => {
   const data = Array.from({ length: 20 }, (_, id) => ({ id }));
-  const pool = createListSlotPool(2);
+  const pool = createListSlotPool(2, true);
   for (const position of [12, 16]) {
     const next = pool.prepare(data);
     const seen = [];
@@ -193,7 +204,7 @@ test('a host bind during first mount or regrowth reaches the new slot exactly on
 });
 
 test('a retained listener sees a reassigned row once, only after the whole window commits', () => {
-  const pool = createListSlotPool(1);
+  const pool = createListSlotPool(1, true);
   const [slot] = pool.update(['a', 'b', 'c']).slots;
   const seen = [];
   slot.subscribe((row) => {
@@ -212,7 +223,7 @@ test('a retained listener sees a reassigned row once, only after the whole windo
 });
 
 test('a listener that already rendered the new window needs no catch-up on commit', () => {
-  const pool = createListSlotPool(1);
+  const pool = createListSlotPool(1, true);
   const [slot] = pool.update(['a', 'b', 'c']).slots;
   pool.bind(0, 2);
   const next = pool.prepare(['a', 'b']);
