@@ -73,7 +73,8 @@ class BakeImeAllocationTest {
                 assertEquals(0, bytes("closed, a field has the focus", watcher::onGlobalLayout))
                 val half = root.rootView.height / 2
                 root.imeState.below30.visibleBottom = VisibleBottom { half }
-                watcher.onGlobalLayout()
+                // The first one asks for another layout, the second one is the answer.
+                repeat(2) { watcher.onGlobalLayout() }
                 assertTrue("open", root.imeBottomInsetPx > 0)
                 assertEquals(0, bytes("open", watcher::onGlobalLayout))
             }

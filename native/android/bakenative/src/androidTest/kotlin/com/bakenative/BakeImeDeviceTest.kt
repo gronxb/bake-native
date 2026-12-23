@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.app.UiAutomation
 import android.os.Build
+import android.text.InputType
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
@@ -211,6 +212,44 @@ class BakeImeDeviceTest {
                 val after = screen.read { screen.events.map { it.first } }
                 note("$name, dialog closed: events=$after")
                 if (api < 30) assertTrue("$name: $after", after.count { it == "didHide" } <= 1 && "didShow" !in after)
+            } finally {
+                screen.close()
+            }
+        }
+    }
+
+    /**
+     * The first time a field for digits gets the focus after one for letters, the keyboard can come up with the letters'
+     * height and change it on the way. The second time it comes with its own. Each opening is one start and one end.
+     */
+    @Test
+    fun aKeyboardThatChangesItsHeightOnTheWayUpIsOneMovement() {
+        for (mode in modes) {
+            val screen = ImeTestScreen(mode)
+            try {
+                for ((name, type) in listOf(
+                    "letters" to InputType.TYPE_CLASS_TEXT, "digits after letters" to InputType.TYPE_CLASS_NUMBER,
+                    "digits after digits" to InputType.TYPE_CLASS_NUMBER, "letters after digits" to InputType.TYPE_CLASS_TEXT,
+                )) {
+                    val times = screen.read {
+                        screen.events.clear()
+                        screen.field.inputType = type
+                        val from = SystemClock.uptimeMillis()
+                        mutableListOf<String>().also { list ->
+                            screen.root.imeState.keyboardEventForTest = { state, overlap ->
+                                screen.events += state to overlap
+                                list += "$state $overlap +${SystemClock.uptimeMillis() - from}"
+                            }
+                        }
+                    }
+                    screen.openKeyboard(screen.field)
+                    note("on the way up mode=$mode $name: ${screen.read { times.toList() }}")
+                    val phases = screen.read { screen.events.map { it.first }.filter { it != "move" } }
+                    if (api < 30) assertEquals("mode $mode, $name", listOf("willShow", "didShow"), phases)
+                    screen.back()
+                    screen.waitForKeyboard(false)
+                    screen.main { screen.field.clearFocus() }
+                }
             } finally {
                 screen.close()
             }

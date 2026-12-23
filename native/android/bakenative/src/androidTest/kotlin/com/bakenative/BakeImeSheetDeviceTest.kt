@@ -1,10 +1,16 @@
 package com.bakenative
 
+import android.app.Dialog
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager.LayoutParams
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,24 +44,72 @@ class BakeImeSheetDeviceTest {
         assertEquals("$name: $this", 1 to 0, events.count { it == "didHide" } to events.count { it == "didShow" })
     }
 
+    /**
+     * The same steps with a plain Android page and a plain dialog, and nothing of this library: is the keyboard still there
+     * when the dialog has the focus, before its field has? InputMethodManagerService of Android 9 and 10 hides it for a
+     * window that names no state for it and has no text editor in focus.
+     */
+    private fun plainKeyboardStays(mode: Int): Boolean {
+        val screen = ImeTestScreen(mode)
+        try {
+            val page = EditText(screen.activity)
+            screen.main { screen.activity.setContentView(FrameLayout(screen.activity).apply { addView(page) }) }
+            assertEquals("nothing of ours is left", 0, screen.extraWindows())
+            screen.openKeyboard(page)
+            val field = EditText(screen.activity)
+            val dialog = screen.read {
+                Dialog(screen.activity).apply {
+                    requestWindowFeature(Window.FEATURE_NO_TITLE)
+                    // As in the sheet of ours, the field does not take the focus by itself.
+                    val content = FrameLayout(screen.activity).apply {
+                        isFocusableInTouchMode = true
+                        addView(field, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, 500))
+                    }
+                    setContentView(content)
+                    window!!.run {
+                        setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+                        setGravity(Gravity.BOTTOM)
+                        setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    show()
+                }
+            }
+            screen.waitFor("the plain dialog has the focus") { field.hasWindowFocus() && field.width > 0 }
+            SystemClock.sleep(1500)
+            val stays = screen.keyboardIsShown()
+            val hasFocus = screen.read { field.hasFocus() }
+            screen.openKeyboard(field)
+            Log.i(ImeTestScreen.TAG, "api=$api plain page mode=$mode: keyboard=$stays when the dialog is there, its field has the focus=$hasFocus, then shown again")
+            assertEquals("the field has no focus yet", false, hasFocus)
+            screen.main { dialog.dismiss() }
+            return stays
+        } finally {
+            screen.close()
+        }
+    }
+
     private fun takeover(close: String, action: (ImeTestScreen, BakeTextInput) -> Unit) {
         for (mode in modes) {
             val name = "takeover mode=$mode $close"
+            val plainStays = plainKeyboardStays(mode)
             val screen = ImeTestScreen(mode)
             try {
                 screen.openKeyboard(screen.field)
                 val page = screen.told("$name, page field")
                 assertTrue("$name: $page", page.shown && page.open)
                 val field = screen.openInDialog(sheet = true)
-                screen.told("$name, sheet is there")
+                val opened = screen.told("$name, sheet is there")
+                if (api < 30) {
+                    assertEquals("$name: as on a plain page: $opened", plainStays, opened.shown)
+                    assertEquals("$name: $opened", opened.shown, opened.open)
+                    assertEquals("$name: $opened", if (opened.shown) emptyList() else listOf("willHide", "didHide"), opened.events)
+                }
                 screen.openKeyboard(field)
                 val sheet = screen.told("$name, sheet field")
                 if (api < 30) {
                     assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
-                    // The keyboard may go for a moment. Then the page hears one pair, in this order, and ends on "open".
-                    val pair = sheet.events.filter { it.startsWith("did") }
-                    assertTrue("$name: $sheet", pair.isEmpty() || pair == listOf("didHide", "didShow"))
+                    assertEquals("$name: $sheet", if (opened.shown) emptyList() else listOf("willShow", "didShow"), sheet.events)
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
