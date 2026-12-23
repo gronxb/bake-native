@@ -3,7 +3,8 @@ import { useState } from 'react';
 import './styles.css';
 
 // Buttons whose look changes the paint order while the finger is down (tests/e2e/scenarios/pressed-look,
-// every platform). The first line counts the events of the button used last. The list has every button that
+// every platform). The first line counts the events of the button used last. The line about the field's box is up
+// there too, because a software keyboard covers the lower half of the page. The list has every button that
 // was used, with its press-in, press and press-out: a tap is one of each. The same page in Octane is ../../octane.
 type Event = 'in' | 'press' | 'out';
 type Props = { name: string; note: (name: string, event: Event) => void };
@@ -96,6 +97,7 @@ export default function App() {
   return (
     <View className="page">
       <Text className="status">{`${last}: ${line(counts[last] ?? none)}`}</Text>
+      <Text className="status">{`box ${faded ? 'faded' : 'plain'}, blurred ${blurs}`}</Text>
       <Text className="list" testID="list">
         {list.join(', ')}
       </Text>
@@ -127,7 +129,6 @@ export default function App() {
           />
         </View>
       </ScrollView>
-      <Text className="status">{`box ${faded ? 'faded' : 'plain'}, blurred ${blurs}`}</Text>
     </View>
   );
 }
