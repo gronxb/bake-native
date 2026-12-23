@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { installCommand, installedPackage } from './installed.ts';
 import { localeCandidates, sdkVersion, version, type IntlLink, type IntlPlan } from './plan.ts';
 import { packKinds } from './registration.ts';
 
@@ -69,9 +70,11 @@ export async function download(url: string): Promise<Buffer> {
   return Buffer.from(bytes);
 }
 
+const packageName = (part: Family | 'data') => `@bake-native/formatjs-${part}`;
+
 // The registry is the trust root, including for the per-file hashes used on the CDN.
-async function npm(part: Family | 'data', apis: string[], cache: string) {
-  const name = `@bake-native/formatjs-${part}`;
+async function npm(root: string, part: Family | 'data', apis: string[], cache: string) {
+  const name = packageName(part);
   const users = apis.map((api) => `Intl.${api}`).join(', ');
   try {
     return await npmArchive(name, version);
@@ -79,7 +82,8 @@ async function npm(part: Family | 'data', apis: string[], cache: string) {
     if (error instanceof UnreachableError)
       throw new Error(
         `${name}@${version} could not be downloaded. This app needs it for ${users}, because bake.config.ts sets \`locales\`. ` +
-          `${error.message} Later builds of this app with the same languages use the copy in ${cache} and need no network.`,
+          `${error.message} Later builds of this app with the same languages use the copy in ${cache} and need no network. ` +
+          `To build without this download, install the package in the app: run \`${installCommand(root, `${name}@${version}`)}\`.`,
         { cause: error },
       );
     if (!(error instanceof NotFoundError)) throw error;
@@ -132,8 +136,12 @@ function parseIndex(bytes: Buffer, family: Family): Index {
   return index;
 }
 
-function platform(cache: string, family: Family, apis: string[]) {
-  const dir = join(cache, family);
+/** The SDK of one platform, unpacked in the cache: from the package the app installed, else from npm. */
+function platform(root: string, cache: string, family: Family, apis: string[]) {
+  const installed = installedPackage(root, packageName(family), version);
+  const installedIndex = installed?.read('index.json');
+  // A folder per installed copy, so neither another copy nor a download is taken for it.
+  const dir = join(cache, installedIndex ? `${family}-installed-${sha(installedIndex).slice(0, 16)}` : family);
   const sdk = join(dir, 'sdk');
   function cached() {
     const expected = readFileSync(join(dir, 'digest'), 'utf8');
@@ -141,12 +149,16 @@ function platform(cache: string, family: Family, apis: string[]) {
     return { sdk, index: parseIndex(readFileSync(join(sdk, 'index.json')), family) };
   }
   return once(dir, async () => {
+    // Checked on every build: a package manager may have changed the installed copy since.
+    const local = installed && installedIndex && parseIndex(installedIndex, family).sdk[family];
+    if (local && sha(installed.read(local.file)) !== local.sha256) throw installed.damaged(local.file);
     if (existsSync(dir)) return cached();
-    const bytes = await npm(family, apis, cache);
-    const manifest = member(bytes, 'index.json');
+    const bytes = installed ? undefined : await npm(root, family, apis, cache);
+    const read = (file: string) => (bytes ? member(bytes, file) : installed!.read(file));
+    const manifest = read('index.json');
     const index = parseIndex(manifest, family);
     const asset = index.sdk[family];
-    const input = member(bytes, asset.file);
+    const input = read(asset.file);
     if (sha(input) !== asset.sha256) throw new Error('Invalid FormatJS SDK checksum');
     const list = execFileSync('tar', ['-tvzf', '-'], { input, encoding: 'utf8' });
     if (list.split(/\r?\n/).some((line) => line && !/^[-d]/.test(line)))
@@ -218,10 +230,18 @@ export async function intlSdk(root: string, target: string, plan: IntlPlan): Pro
   const cache = join(root, '.bake', 'formatjs', version);
   mkdirSync(cache, { recursive: true });
   const { sdk, index } = await platform(
+    root,
     cache,
     target === 'android' || target === 'windows' ? target : 'apple',
     plan.apis,
   );
+  const installedData = installedPackage(root, packageName('data'), version);
+  const load = async (asset: Asset) => {
+    if (!installedData) return localeData(cache, asset, fallback);
+    const bytes = installedData.read(asset.file);
+    if (sha(bytes) !== asset.sha256) throw installedData.damaged(asset.file);
+    return bytes;
+  };
   const selected = new Map<string, { asset: Asset; kinds: Map<string, string[]> }>();
   for (const kind of packKinds(plan.apis)) {
     for (const tag of plan.locales) {
@@ -234,13 +254,13 @@ export async function intlSdk(root: string, target: string, plan: IntlPlan): Pro
   // Bound concurrent downloads for large locale lists. A CDN outage should
   // fetch the full npm archive at most once, even across successive batches.
   let archive: Promise<Buffer> | undefined;
-  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm('data', plan.apis, cache)));
+  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm(root, 'data', plan.apis, cache)));
   const packs: IntlLink['packs'] = [];
   const entries = [...selected.values()];
   for (let i = 0; i < entries.length; i += 6) {
     const groups = await Promise.all(
       entries.slice(i, i + 6).map(async ({ asset, kinds }) => {
-        const bytes = await localeData(cache, asset, fallback);
+        const bytes = await load(asset);
         const data = JSON.parse(gunzipSync(bytes).toString());
         return [...kinds].map(([kind, tags]) => {
           const pack = data[kind];
