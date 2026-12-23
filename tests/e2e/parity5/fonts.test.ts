@@ -1,9 +1,16 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type Browser, chromium, type Page } from 'playwright';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import { FONT_FAMILY, parityFontFaces } from './variants.ts';
+import record from '../../../native/rust/crates/bake-text/corpus/font-weights.json' with { type: 'json' };
+import { FONT_FAMILY, FONT_FILES, parityFontFaces } from './variants.ts';
 import { CHROMIUM_ARGS } from './web.ts';
+
+const CUTS: Record<number, string> = {
+  ...FONT_FILES,
+  500: join(import.meta.dirname, 'fonts/BakeParitySans-Medium.ttf'),
+};
 
 let browser: Browser;
 let page: Page;
@@ -25,22 +32,24 @@ async function ink(weight: number, faces: string) {
   for (let i = 0; i < data.length; i += 4) sum += 255 - data[i];
   return sum;
 }
-const inks = (faces: string) =>
-  [400, 500, 501, 700].reduce<Promise<number[]>>(
-    async (all, w) => [...(await all), await ink(w, faces)],
-    Promise.resolve([]),
-  );
+/** The face Chromium draws each weight of `record.asked` with, for a family of the faces of `weights`. */
+async function facesDrawn(weights: number[]) {
+  const face = (weight: number, asked: string | number = weight) =>
+    `@font-face { font-family: "${FONT_FAMILY}"; src: url("${dataUrl(CUTS[weight])}"); font-weight: ${asked} }`;
+  const alone = new Map<number, number>();
+  for (const w of weights) alone.set(await ink(w, face(w, '1 1000')), w);
+  expect(alone.size, 'every cut looks different').toBe(weights.length);
+  const drawn: number[] = [];
+  for (const w of record.asked) drawn.push(alone.get(await ink(w, weights.map((x) => face(x)).join('\n'))) ?? NaN);
+  return drawn;
+}
 
-// The hosts have the same case: `defaultFamilyTakesTheFaceTheCssRulePicks` (Android),
-// `testDefaultFamilyTakesTheFaceTheCSSRulePicks` (iOS), `default_family_takes_the_face_the_css_rule_picks` (desktop).
-test('Chromium draws 500 with the regular face and 501 with the bold one', async () => {
-  const [regular, medium, above, bold] = await inks(parityFontFaces(dataUrl));
-  expect(regular).toBeGreaterThan(0);
-  expect(bold).toBeGreaterThan(regular * 1.1);
-  expect([medium, above]).toEqual([regular, bold]);
+// Every host is held to this record: `font_weights_match_chromium` in bake-text runs it against the core's rule.
+test.each(record.families)('Chromium draws a family of $faces as the record says', async ({ faces, drawn }) => {
+  expect(await facesDrawn(faces)).toEqual(drawn);
 });
 
 test('one face for all weights hides the weight', async () => {
   const one = parityFontFaces(dataUrl).split('\n')[0].replace('font-weight: 400', 'font-weight: 1 1000');
-  expect(new Set(await inks(one)).size).toBe(1);
+  expect(new Set([await ink(400, one), await ink(700, one)]).size).toBe(1);
 });

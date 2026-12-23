@@ -78,7 +78,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         /** Override the process default font family (e.g., for deterministic parity runs). */
         fun setDefaultFontFamily(family: String?) { BakeTypefaceCache.setDefaultFamily(family) }
 
-        private fun ensureLibsLoaded() {
+        internal fun ensureLibsLoaded() {
             if (libsLoaded) return
             synchronized(this) {
                 if (!libsLoaded) {
