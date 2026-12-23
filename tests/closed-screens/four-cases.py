@@ -16,8 +16,11 @@ for mode, rs in runs.items():
     left[mode] = [m['acted'][2] - m['again'][2] for m, _, _ in rs]
     print(f"{mode:8} occupied before {show(idle)}  after {show(left[mode])}  | native in use after {show([m['acted'][3] - m['again'][3] for m, _, _ in rs])}"
           f"  | occupied after, total {show([m['acted'][2] for m, _, _ in rs])}  | collection {show([c for _, c, _ in rs])} ms, purge {show([p for _, _, p in rs])} ms")
+print('Native memory in use (allocated), MB: right after the 20 screens, and just before the step')
+for mode, rs in runs.items():
+    print(f"{mode:8} {show([m['closed'][3] for m, _, _ in rs])}  ->  {show([m['idle'][3] for m, _, _ in rs])}")
 before = [st.median([m['idle'][2] - m['again'][2] for m, _, _ in runs[mode]]) for mode in MODES]
 print('the runs count' if max(before) - min(before) <= 5 else 'DOES NOT COUNT: the cases differ before the step')
 for mode in MODES[1:]:
     gain = st.median(left['none']) - st.median(left[mode])
-    print(f"{mode:8} gives back {gain:5.1f} MB more than nothing:", 'YES' if gain >= 10 and max(left[mode]) < min(left['none']) else 'no' if gain < 5 else 'NOT DECIDED')
+    print(f"{mode:8} gives back {gain:5.1f} MB more than nothing:", 'YES' if gain >= 10 and max(left[mode]) < min(left['none']) else 'no' if gain < 5 else 'UNCLEAR')
