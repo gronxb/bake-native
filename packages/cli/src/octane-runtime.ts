@@ -1,4 +1,5 @@
 // Octane's hooks in plain modules of a native bundle.
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import MagicString from 'magic-string';
 
@@ -52,16 +53,25 @@ export function useNativeRuntime(code: string, program: any, nativeNames: Readon
   return out.hasChanged() ? out.toString() : null;
 }
 
+/** The names of the native runtime of the Octane that `id` imports. An app of another renderer has
+ *  none. Node finds it, because a hot reload's bundle resolves modules to IDs that are not files. */
+async function nativeNames(id: string): Promise<ReadonlySet<string> | null> {
+  let runtime: string;
+  try {
+    runtime = createRequire(id.split('?')[0]).resolve('octane/universal/native');
+  } catch {
+    return null;
+  }
+  return new Set(Object.keys(await import(pathToFileURL(runtime).href)));
+}
+
 /** The transform hook of the renderer plugin. It runs on JavaScript, after the compilers. */
 export const nativeRuntimeTransform = {
   order: 'post' as const,
   filter: { code: /(?:from|import)\s*['"]octane['"]/ },
-  async handler(this: any, code: string, id: string) {
-    // The app's own Octane, as the bundle resolves it. An app of another renderer has none.
-    const runtime = await this.resolve('octane/universal/native', id);
-    if (!runtime) return null;
-    const names = new Set(Object.keys(await import(pathToFileURL(runtime.id.split('?')[0]).href)));
-    const moved = useNativeRuntime(code, this.parse(code), names);
-    return moved === null ? null : { code: moved, map: null };
+  async handler(this: { parse(code: string): any }, code: string, id: string) {
+    const names = await nativeNames(id);
+    const moved = names && useNativeRuntime(code, this.parse(code), names);
+    return moved ? { code: moved, map: null } : null;
   },
 };
