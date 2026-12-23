@@ -245,9 +245,12 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     bad_magic[0..4].copy_from_slice(&(BAKED_MAGIC ^ 1).to_le_bytes());
     assert_eq!(load_baked(&mut doc3, &bad_magic, None).unwrap_err(), BakedError::BadMagic);
 
-    let mut bad_ver = bytes1.clone();
-    bad_ver[4..6].copy_from_slice(&(BAKED_VERSION + 1).to_le_bytes());
-    assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    // A newer bundle on this host, and an older one.
+    for version in [BAKED_VERSION + 1, BAKED_VERSION - 1] {
+        let mut bad_ver = bytes1.clone();
+        bad_ver[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    }
 
     let mut bad_schema = bytes1.clone();
     bad_schema[12..14].copy_from_slice(&999u16.to_le_bytes());
@@ -2445,7 +2448,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
 // The root's handlers reach the host view the page is in (the document's pointerdown listeners
 // give the root HANDLER_POINTER), as a node's handlers reach its view; once per change.
 fn root_handlers(doc: &MockDoc) -> Vec<(MockViewId, u32)> {
-    let id = bake_host::NodeId(unsafe { u64::from((*doc.root).layout_id) } as usize);
+    let id = bake_core::layout::host_node_id(unsafe { (*doc.root).layout_id });
     doc.host.calls.iter().filter_map(|call| match call {
         HostCall::SetHandlers { view, node_id, mask } if *node_id == id => Some((*view, *mask)),
         _ => None,

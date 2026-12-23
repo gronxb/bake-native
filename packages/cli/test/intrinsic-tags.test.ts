@@ -18,13 +18,13 @@ for (const target of ['ios', 'web']) {
     for (const name of ['bake-container', 'bake-text', 'section', 'typo', 'svg-text', 'path', 'g', 'circle']) {
       assert.throws(() => transform(source(`<${name} />`), file + '?t=1'), new RegExp('<' + name + '>'));
     }
-    assert.throws(() => transform(source('<svg><g><text>bad</text></g></svg>'), file), /Use <svg-text> inside <svg>\./);
+    assert.throws(() => transform(source('<svg><g><text>bad</text></g></svg>'), file), /element-text/);
     const code = transform(
       "import { Svg as Icon } from '@bake-native/octane';" +
-        source('<><Icon><defs/><g><svg-text x="1">hi</svg-text><rect/></g></Icon><text>body</text></>'),
+        source('<><Icon><defs/><g><rect/></g></Icon><text>body</text></>'),
       file,
     )!.code;
-    assert.match(code, /<svg><defs\/><g><text x="1">hi<\/text><rect\/><\/g><\/svg>/);
+    assert.match(code, /<svg><defs\/><g><rect\/><\/g><\/svg>/);
     assert.ok(code.includes(target === 'web' ? '<span>body</span>' : '<bake-text>body</bake-text>'));
     for (const path of ['App.web.tsrx', 'node_modules/lib/Widget.tsrx', 'native/views/generated/Chart.tsrx']) {
       assert.equal(transform(source('<div><input type="checkbox" /></div>'), join(root, path)), null);
@@ -32,7 +32,7 @@ for (const target of ['ios', 'web']) {
   });
 
   test(`${target} reports primitive selectors in shared stylesheets and scoped styles only`, () => {
-    const css = cssSources(root, target === 'web').check.transform.handler;
+    const css = cssSources(root, [], target === 'web').check.transform.handler;
     const sheet = join(root, 'src', 'theme.css');
     for (const tag of SUPPORT.elements.authoring) {
       assert.throws(() => css(`${tag} {}`, sheet), {
@@ -90,7 +90,7 @@ test('a symlinked app root recognizes resolved Vite module IDs for markup and CS
     const transform = builtInViews(target, lowerViews, { root }).transform.handler;
     const result = transform(source('<view><text>Home</text></view>'), realpathSync(app));
     assert.ok(result?.code.includes(target === 'web' ? '<span>Home</span>' : '<bake-text>Home</bake-text>'));
-    const css = cssSources(root, target === 'web').check.transform.handler;
+    const css = cssSources(root, [], target === 'web').check.transform.handler;
     assert.throws(() => css('view {}', realpathSync(sheet)), /use a class selector/);
   }
 });

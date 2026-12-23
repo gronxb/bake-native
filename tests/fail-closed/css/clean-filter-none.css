@@ -1,0 +1,12 @@
+/* expect: (none)
+   target: ios, mac, android, windows, web
+   A filter that changes nothing for every value it can get, and backdrop-filter, stay accepted. */
+.none { filter: none; } .wide { filter: unset; } .zero { filter: blur(0); } .zero-px { filter: blur(0px) grayscale(0); }
+.one { filter: brightness(1) contrast(100%) saturate(1) opacity(1); } .fallback { filter: brightness(var(--never-set, 1)); }
+@property --tw-enter-blur { syntax: "*"; inherits: false; initial-value: 0; }
+@keyframes enter { from { opacity: 0; filter: blur(var(--tw-enter-blur, 0)); } }
+.blur-in-0 { --tw-enter-blur: 0px; }
+.empty-slots { filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,); }
+@supports not (-bake-native: true) { .web-only { --tw-enter-blur: 20px; filter: blur(4px); } }
+.moves { transition-property: opacity, filter; transition-duration: 150ms; }
+.glass { background-color: #ffffff66; backdrop-filter: blur(8px); }

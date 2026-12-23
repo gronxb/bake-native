@@ -211,10 +211,11 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
 
   private func applyProgrammaticText(_ value: String) {
     guard (text ?? "") != value else { return }
+    suppressTextChange = true
+    // Ends an open syllable. The app's value does it, not the user: no input and no compositionend (#771).
     if markedTextRange != nil {
       unmarkText()
     }
-    suppressTextChange = true
     text = value
     suppressTextChange = false
     textEditing.reset(value: value)
@@ -300,7 +301,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     let wasMarked = markedTextRange != nil
     let committed = markedTextRange.flatMap { text(in: $0) }
     super.unmarkText()
-    if wasMarked {
+    if wasMarked, !suppressTextChange {
       textEditing.didUnmark(self, value: self.text ?? "", committed: committed)
     }
   }

@@ -191,6 +191,7 @@ extension BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_SVG {
       return createView(kind: BAKE_VIEW_KIND_SVG)
     }
+    if customTypeId >= 100 { missingViewTypes.insert(customTypeId) }
     return createView(kind: kind)
   }
 
@@ -323,12 +324,46 @@ extension BakeUIKitHost {
       list.registerSlot(child, at: index)
       return
     }
-    if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
-      return
+    // The core moves a view to another parent with one insertion. Its old parent forgets it first.
+    if child.superview !== parent, let root = rootView as? BakeNativeRootView {
+      if let from = root.hoistedFixedParent(of: child) {
+        if from !== parent { removeChild(parent: from, child: child) }
+      } else if let from = child.superview {
+        root.willRemoveFixedSibling(child, from: from)
+      }
     }
-    if child.superview !== parent {
+    if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
+      guard let root = rootView as? BakeNativeRootView else { return }
+      guard root.isHoistedFixed(child, from: parent) else {
+        root.moveHoistedOverlay(child, to: index, in: parent)
+        return
+      }
+      if root.moveHoistedFixedSibling(child, to: index, in: parent) { return }
+      // The scrim itself, or a view that goes behind it: back into the page first.
+      removeChild(parent: parent, child: child)
+    }
+    if child.superview === parent {
+      // A view that stays in its superview keeps first responder, touches and animations.
+      var index = index
+      if let root = rootView as? BakeNativeRootView {
+        root.willRemoveFixedSibling(child, from: parent)
+        index = root.fixedParentInsertionIndex(index, in: parent)
+      }
+      if let box = parent as? BakeView, let count = box.plainSubviewCount {
+        box.moveSubview(child, to: min(max(0, index), count - 1))
+      } else {
+        let others = parent.subviews.lazy.filter { !($0 is BakeDecorationView) && $0 !== child }
+        if let before = others.dropFirst(max(0, index)).first {
+          parent.insertSubview(child, belowSubview: before)
+        } else {
+          parent.bringSubviewToFront(child)
+        }
+      }
+    } else {
+      // A fixed child behind the scrim is still its child for the core: forget its old index first.
+      (rootView as? BakeNativeRootView)?.willRemoveFixedSibling(child, from: parent)
       let index = (rootView as? BakeNativeRootView)?.fixedParentInsertionIndex(index, in: parent) ?? index
-      child.removeFromSuperview()
+      // No `removeFromSuperview` first: a view that UIKit moves inside the window keeps first responder.
       // The core's index counts children only: a background the view draws in a subview
       // (padding-box background, background image) is not one.
       if let count = (parent as? BakeView)?.plainSubviewCount {

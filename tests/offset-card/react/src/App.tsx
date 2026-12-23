@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentRef, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, Overlay, Pressable, ScrollView, Text, TextInput, View, type ViewRef } from '@bake-native/react';
 import { Header } from '@bake-native/react/ui';
 
@@ -9,6 +9,8 @@ const fmtRect = (r: Rect | null) =>
 
 export default function App() {
   const targetRef = useRef<ViewRef>(null);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const [answers, setAnswers] = useState(false);
   const [cardText, setCardText] = useState('');
   const [modalText, setModalText] = useState('');
   const [measured, setMeasured] = useState<Rect | null>(null);
@@ -23,6 +25,7 @@ export default function App() {
     <View style={{ flex: 1, padding: 12, gap: 8, backgroundColor: '#ffffff' }}>
       <Header title="Card header" />
       <TextInput
+        ref={inputRef}
         testID="offset-card-input"
         placeholder="Card input"
         value={cardText}
@@ -55,26 +58,48 @@ export default function App() {
           });
         }}
       >
-        <Text>Measure card target</Text>
+        <Text style={{ fontSize: 14 }}>Measure card target</Text>
       </Pressable>
       <Text testID="offset-card-reading" style={{ fontSize: 12 }}>
         CardMeasure {fmtRect(measured)}
       </Text>
-      <Pressable
-        testID="offset-card-overlay-btn"
-        accessibilityLabel="Toggle overlay"
-        style={{
-          width: 140,
-          height: 30,
-          paddingHorizontal: 8,
-          justifyContent: 'center',
-          backgroundColor: '#f1f5f9',
-          borderRadius: 6,
-        }}
-        onPress={() => setOverlayOpen((v) => !v)}
-      >
-        <Text>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable
+          testID="offset-card-overlay-btn"
+          accessibilityLabel="Toggle overlay"
+          style={{
+            width: 140,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => setOverlayOpen((v) => !v)}
+        >
+          <Text style={{ fontSize: 14 }}>{overlayOpen ? 'Hide overlay' : 'Show overlay'}</Text>
+        </Pressable>
+        {/* Two focus moves in one handler once hung the app (#638). The timer runs only if it still answers. */}
+        <Pressable
+          accessibilityLabel={answers ? 'Answers' : 'Focus then blur'}
+          style={{
+            width: 100,
+            height: 30,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            backgroundColor: '#f1f5f9',
+            borderRadius: 6,
+          }}
+          onPress={() => {
+            setAnswers(false);
+            setTimeout(() => setAnswers(true), 500);
+            inputRef.current?.focus();
+            inputRef.current?.blur();
+          }}
+        >
+          <Text style={{ fontSize: 14 }}>{answers ? 'Answers' : 'Focus, blur'}</Text>
+        </Pressable>
+      </View>
       <ScrollView
         testID="offset-card-scroll"
         style={{
@@ -85,11 +110,11 @@ export default function App() {
           padding: 6,
         }}
       >
-        <Text style={{ height: 32 }}>Card row 1</Text>
-        <Text style={{ height: 32 }}>Card row 2</Text>
-        <Text style={{ height: 32 }}>Card row 3</Text>
-        <Text style={{ height: 32 }}>Card row 4</Text>
-        <Text style={{ height: 32 }}>Card row 5</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 1</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 2</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 3</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 4</Text>
+        <Text style={{ height: 32, fontSize: 14 }}>Card row 5</Text>
       </ScrollView>
 
       <Overlay visible={overlayOpen} onRequestClose={() => setOverlayOpen(false)}>
@@ -105,9 +130,9 @@ export default function App() {
             gap: 6,
           }}
         >
-          <Text style={{ color: '#ffffff' }}>Floating overlay</Text>
+          <Text style={{ color: '#ffffff', fontSize: 14 }}>Floating overlay</Text>
           <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayOpen(false)}>
-            <Text style={{ color: '#93c5fd' }}>Close overlay</Text>
+            <Text style={{ color: '#93c5fd', fontSize: 14 }}>Close overlay</Text>
           </Pressable>
         </View>
       </Overlay>
@@ -130,7 +155,7 @@ export default function App() {
               }}
             >
               <Pressable accessibilityLabel="Close modal" onPress={() => setCover(null)}>
-                <Text>Close modal</Text>
+                <Text style={{ fontSize: 14 }}>Close modal</Text>
               </Pressable>
             </View>
           ) : null}

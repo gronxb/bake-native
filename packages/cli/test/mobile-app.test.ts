@@ -182,7 +182,7 @@ test('Android release run uses the device ABI and the APK recorded by Gradle, ne
   );
   const { output } = buildMobileApp({ ...opts, run: true, release: true, abi: 'x86_64' }, tools);
   assert.deepEqual(readFileSync(output), readFileSync(join(dir, 'app-release.apk')));
-  assert.throws(() => buildMobileApp({ ...opts, abi: 'x86' }, tools), /Unsupported ABI/);
+  assert.throws(() => buildMobileApp({ ...opts, abi: 'x86' }, tools), /Unsupported Android ABI/);
 });
 
 test('an npm Android app runs with the bundled runtime without a checkout, Rust or NDK', () => {
