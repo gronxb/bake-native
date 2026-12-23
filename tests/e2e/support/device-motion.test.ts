@@ -118,6 +118,10 @@ test('a simulator with Reduce Motion or Slow Animations stops the run', () => {
   checkIosSimulator('UDID', undefined, simulator(unset, `${SLOW} 0`));
   assert.throws(() => checkIosSimulator('UDID', undefined, simulator('1', `${SLOW} 0`)), /Reduce Motion on/);
   assert.throws(() => checkIosSimulator('UDID', undefined, simulator('0', `${SLOW} 1`)), /Slow Animations on/);
+  assert.throws(
+    () => checkIosSimulator('UDID', '/set', simulator('0', `${SLOW} 1`)),
+    new RegExp(`xcrun simctl --set /set spawn UDID notifyutil -s ${SLOW} 0 -p ${SLOW}$`),
+  );
   const calls: string[][] = [];
   checkIosSimulator('UDID', '/set', (_file, args) => (calls.push(args), '0'));
   assert.deepEqual(calls[0].slice(0, 5), ['simctl', '--set', '/set', 'spawn', 'UDID']);

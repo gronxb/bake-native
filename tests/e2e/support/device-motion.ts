@@ -180,7 +180,7 @@ export function readIosMotion(spawn: (...args: string[]) => string): { reduceMot
       /^(\d+)$/,
       /does not exist/,
     ),
-    // Simulator.app keeps Debug > Slow Animations as the state of this notification.
+    // The Slow Animations menu item is kept as the state of this notification.
     slow: read(['notifyutil', '-g', SLOW_ANIMATIONS], /\s(\d+)$/),
   };
 }
@@ -192,7 +192,12 @@ export function checkIosSimulator(udid: string, set = process.env.E2E_IOS_DEVICE
   note(`ios ${udid}: Reduce Motion ${reduceMotion}, Slow Animations ${slow}`);
   if (reduceMotion === 'on')
     throw new Error(`simulator ${udid} has Reduce Motion on: turn it off in Settings > Accessibility > Motion`);
-  if (slow === 'on') throw new Error(`simulator ${udid} has Slow Animations on: turn it off in Simulator's Debug menu`);
+  // A command, not a menu: its place differs between Xcode versions, and a leased simulator has none.
+  if (slow === 'on')
+    throw new Error(
+      `simulator ${udid} has Slow Animations on. Turn it off with: ` +
+        `xcrun ${simctl.join(' ')} notifyutil -s ${SLOW_ANIMATIONS} 0 -p ${SLOW_ANIMATIONS}`,
+    );
 }
 
 /** The start check of a leased iOS session or a USB iPhone, which `iosRun` does not look at. */
@@ -202,7 +207,8 @@ export function checkIosLease(env: Env = process.env, argv?: readonly string[]):
   const leased = env.E2E_IOS_CLOUD === '1' || csv(env.E2E_IOS_CLOUD_SESSIONS).length > 0;
   if (leased && udids.length && env.E2E_IOS_DEVICE_SET) {
     for (const udid of udids) checkIosSimulator(udid, env.E2E_IOS_DEVICE_SET);
-  } else if (leased) note('ios: NOT READ, a leased simulator needs E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET to be read');
+  } else if (leased)
+    note('ios: NOT READ, set E2E_IOS_DEVICE and E2E_IOS_DEVICE_SET (tests/e2e/README.md, "Animation speed")');
   else if (env.E2E_IOS_PHYSICAL === '1') note('ios: NOT READ, simctl cannot ask a USB iPhone');
   else if (!udids.length) note('ios: NOT READ, no E2E_IOS_DEVICE');
 }

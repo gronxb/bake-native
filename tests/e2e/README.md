@@ -162,6 +162,15 @@ shows the result (`animation speed:` lines, `device-motion.txt`).
 - **`NOT READ`:** this machine cannot ask the device (apksim, Expo, a USB iPhone, a leased device
   without its adb server or device set). Such a run does not prove the speed.
 
+A run on a leased device whose times or pictures count needs these variables; without them the line
+says `NOT READ`. The session alone is not enough: it names neither the device set nor the adb server.
+Start the run on the machine that hosts the lease.
+
+| Lease | Variables | Where the values come from |
+| --- | --- | --- |
+| iOS | `E2E_IOS_DEVICE`, `E2E_IOS_DEVICE_SET` | The lease's `device_udid` and `ios_simulator_device_set` |
+| Android | `E2E_ANDROID_SERIAL`, `E2E_ADB_SERVER_SOCKET` | The lease's `serial` and the farm's adb server |
+
 A test that needs another speed runs only on an emulator and uses `withAnimationScales` (`support/animation-scale.ts`), which
 puts the old one back, also after a failure or a stop signal.
 
