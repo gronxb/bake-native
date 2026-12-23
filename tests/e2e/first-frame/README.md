@@ -40,6 +40,10 @@ node tests/e2e/first-frame/build.ts --target mac          # bundles (900x700, ba
 pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.first-frame.config.ts --target macos
 ```
 
+These results are from a test host that is no longer in the repository
+([#652](https://github.com/gronxb/bake-native/issues/652)), so they say nothing about today's
+macOS host.
+
 MacBook Air (2x), macOS 27.2.1, Debug host, 1-minute load 8 to 12, `FIRST_FRAME_REPEAT=3`: every
 example (showcase, norrow, shadcn, pretext, padded) no blank frame, click → content 0 ms (the
 screen is in the first frame that changed); stale snapshot: no run with another screen first.
@@ -55,7 +59,18 @@ The time until JS took the screen over (hydrated, interactive) is not a pixel ev
 recorded, not judged: brownfield's OpenTrace (`-BakeOpenTrace <example>`) reports `interactive`
 next to `firstFrameCommitted`.
 
+<a id="old-recorder"></a>
+
+> **Numbers from the old recorder.** The iOS times below that were read from a recording come from a
+> version that ignored the lowest 5 % of the screen. When the tapped row stood there, its highlight
+> was not seen and the time read as a false 0 ms or came out too short. No videos are linked and most
+> single runs are not listed, so they cannot be checked. Blank-frame counts and OpenTrace times are
+> not affected. New recordings are an open point of
+> [#596](https://github.com/gronxb/bake-native/issues/596).
+
 ## Why 500 ms
+
+**The times in the next table are not reliable** ([old recorder](#old-recorder)).
 
 iOS simulator (iPhone 17 Pro, iOS 26.4, Debug app, M-series Mac at a 1-minute load of 5 to 15),
 3 runs per cell, tap → content ms, p50 / max:
@@ -74,12 +89,16 @@ analyzer now takes its reference at 400 ms (`afterMs`), which these runs predate
 are not reliable: the new screen was the first changed frame, so the start was not seen. Such a
 run fails now.
 
-Every screen but pretext shows its content within 120 ms of the tap. Pretext's first screen has
-its header and an empty body (its text is laid out by JS, which the snapshot does not contain),
-so "content" is when the body text appears: 250 to 420 ms. 500 ms keeps that inside with room for
-a loaded machine, and is still well under what reads as a stall after a tap.
+**These conclusions rest on that table, so they are not reliable either.** It was concluded that every
+screen but pretext shows its content within 120 ms of the tap, and that pretext needs 250 to
+420 ms: its first screen has its header and an empty body (its text is laid out by JS, which the
+snapshot does not contain), so "content" is when the body text appears. The 500 ms limit was
+chosen to keep that inside with room for a loaded machine. It stays the limit until the new
+recordings confirm or change it.
 
 ### Throttled (`FIRST_FRAME_THROTTLE=1`)
+
+**The times in the next table are not reliable** ([old recorder](#old-recorder)).
 
 The simulator runs on the Mac's fast cores, so `FIRST_FRAME_THROTTLE=1` puts the app's process
 (only it, found by this simulator's path) in the background policy (`taskpolicy -b`: throttled
@@ -123,7 +142,8 @@ Both moved off the tap: `BakeNativePrewarm.process` (run by the first `BakeNativ
 builds Core Image's blur, CoreText and the rasterizer's paths, the bundle's files, fonts and CSS
 font families on a background thread, and the UIKit `process(bundles:in:)` measures the control
 sizes at the main run loop's next turn, at app start. Every later open took 55 to 120 ms before
-and after. The same in this test, from the recording (`installed`, 3 runs each):
+and after. The same in this test, from the recording (`installed`, 3 runs each).
+**The times in the next table are not reliable** ([old recorder](#old-recorder)).
 
 | example | warm-up on | warm-up off (`FIRST_FRAME_WARMUP=off`) |
 | --- | --- | --- |
@@ -136,7 +156,7 @@ the tap.)
 ### The gate, interleaved (`FIRST_FRAME_GATE=both`, throttled)
 
 Runs alternating the gate on and off, so both see the same load, cold, throttled; tap → first
-frame ms:
+frame ms. The 0 ms run of the padded showcase is **not reliable** ([old recorder](#old-recorder)):
 
 | example | gate on | gate off |
 | --- | --- | --- |
@@ -158,7 +178,7 @@ The gate opens as main starts creating the first screen's views (the snapshot's 
 so the first frame is decided): app.hbc loads on the runtime thread while main builds them. Before,
 it opened after the first frame's Core Animation commit (`-BakeBundleGate first-frame`, kept for
 A/B). `FIRST_FRAME_GATE=both-first-frame` alternates the two in one run. iPhone Duo simulator,
-5 runs each, interleaved:
+5 runs each, interleaved. The times are **not reliable** ([old recorder](#old-recorder)):
 
 | | blank runs | tap -> content p50 |
 | --- | --- | --- |
@@ -198,7 +218,8 @@ The check itself, measured from brownfield OpenTrace: 60 to 80 µs the first tim
 The frame cache, after a refused snapshot (the same fixtures for every target: `stale-fixture.ts`;
 `stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced, so its cache key,
 from manifest.json, is A's). A cached frame is checked like frame.baked (every first screen goes through the same pair
-check). iOS simulator (iPhone Duo), 4 runs each:
+check). iOS simulator (iPhone Duo), 4 runs each. The times are **not reliable**
+([old recorder](#old-recorder)):
 
 | | frames of A's screen before B's | blank frames | tap -> content |
 | --- | --- | --- | --- |
