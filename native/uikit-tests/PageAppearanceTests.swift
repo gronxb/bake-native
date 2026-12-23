@@ -386,6 +386,46 @@ final class PageAppearanceTests: XCTestCase {
     for color in try titleColors("Host", in: screen) { XCTAssertEqual(color, .yellow) }
   }
 
+  /// The second header must not take the first one's look for the host's, with or without a moment
+  /// between them when no header is there.
+  func testTheHostsLookComesBackAfterTwoHeaders() async throws {
+    let own = hostAppearance()
+    let first = ##","backgroundColor":"#112233","tintColor":"#ff0000""##
+    let second = ##"{"title":"Second","backgroundColor":"#ddeeff","tintColor":"#0000ff"}"##
+    for hasGap in [false, true] {
+      let screen = try makeScreen(Self.lightPage, systemDark: true, header: first) { vc, nav in
+        nav.navigationBar.tintColor = .green
+        vc.navigationItem.standardAppearance = own
+        vc.navigationItem.scrollEdgeAppearance = own
+      }
+      await screen.settle()
+      let page = screen.root.pageContentView
+      screen.root.findHeaderView(in: page)?.removeFromSuperview()
+      if hasGap {
+        screen.root.syncHeaderChrome()
+        await screen.settle()
+      }
+      let next = BakeHeaderView(frame: .zero)
+      next.applyPayload(second)
+      page.addSubview(next)
+      screen.root.syncHeaderChrome()
+      await screen.settle()
+      let what = "a moment without a header: \(hasGap)"
+      try assertTitle("Second", in: screen, isDark: true, what)
+      XCTAssertNotEqual(screen.vc.navigationItem.standardAppearance, own, what)
+
+      next.removeFromSuperview()
+      screen.root.syncHeaderChrome()
+      await screen.settle()
+      XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own, what)
+      XCTAssertEqual(screen.vc.navigationItem.scrollEdgeAppearance, own, what)
+      XCTAssertNil(screen.vc.navigationItem.compactAppearance, what)
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, .green, what)
+      for color in try titleColors("Host", in: screen) { XCTAssertEqual(color, .yellow, what) }
+      screen.close()
+    }
+  }
+
   /// A root below the bar and smaller than the window is not the screen: the host's bar is the host's.
   func testAnOffsetCardLeavesTheHostsBarAlone() async throws {
     for page in [Self.lightPage, Self.darkPage] {
