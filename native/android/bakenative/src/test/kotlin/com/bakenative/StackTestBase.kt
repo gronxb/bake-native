@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import androidx.transition.Transition
 import androidx.transition.TransitionManager
 import org.junit.After
@@ -41,8 +42,11 @@ internal class StackDestroyHost : Fragment() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
 abstract class StackTestBase {
-    internal class Stage {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+    /** With [saved], the activity is created again and waits for [start]. */
+    internal class Stage(saved: Bundle? = null) {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).also {
+            if (saved == null) it.setup() else it.create(saved)
+        }
         val activity: FragmentActivity = controller.get()
         val manager = activity.supportFragmentManager
         val window = FrameLayout(activity).also {
@@ -50,8 +54,10 @@ abstract class StackTestBase {
             activity.setContentView(it)
         }
 
-        fun stopAndSaveState() {
-            controller.pause().stop().saveInstanceState(Bundle())
+        fun start() = controller.start().resume().visible()
+
+        fun stopAndSaveState() = Bundle().also {
+            controller.pause().stop().saveInstanceState(it)
             assertTrue("SETUP: the state is not saved", manager.isStateSaved)
         }
     }
@@ -140,16 +146,16 @@ abstract class StackTestBase {
             frames(1000)
         }
 
+        val pageCount get() = stack.pageManager?.backStackEntryCount ?: 0
+
         fun pushed(key: String) = push(key).also { assertTrue("SETUP: $key never entered", key in entered) }
 
         /** A tab with one pushed page. */
         fun tabWithAPage() = apply {
-            val slot = addTo(content)
-            views["bn-tab-home"] = slot
-            views["bn-root-home"] = addTo(slot)
-            stack.call("stack", listOf("home", "activate"))
+            val slot = addTab()
+            activateTab()
             frames(100)
-            assertTrue("SETUP: no tab", place.manager.fragments.any { it is BakeTabFragment })
+            assertTrue("SETUP: no tab", allFragments(place.manager).any { it is BakeTabFragment })
             views["inTab"] = addTo(slot)
             val page = mapOf("key" to "inTab", "template" to "default")
             assertEquals("SETUP: push in the tab", true, stack.call("stack", listOf("home", "push", page)))
@@ -157,9 +163,20 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
+        fun addTab(): ViewGroup = addTo(content).also {
+            views["bn-tab-home"] = it
+            views["bn-root-home"] = addTo(it)
+        }
+
+        fun activateTab(): Any = stack.call("stack", listOf("home", "activate"))
+
         fun shows(key: String) = views.getValue(key).isAttachedToWindow
         fun leave() = place.window.removeView(root)
     }
+
+    /** With those inside the fragments of the host. */
+    internal fun allFragments(manager: FragmentManager): List<Fragment> =
+        manager.fragments.flatMap { listOf(it) + allFragments(it.childFragmentManager) }
 
     internal fun back() {
         stage.activity.onBackPressedDispatcher.onBackPressed()

@@ -194,7 +194,7 @@ class BakeScreenAnimationPresetsTest {
         assertEquals(true, stack.call("push", listOf("screen-a", "slideFromRight", mapOf("context" to emptyMap<String, Any>()))))
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a"), entered)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
 
         // Replace A with B using replaceAnimation = "push" + fadeFromBottom (350ms push / 250ms pop).
         val pageB = FrameLayout(activity).also {
@@ -216,8 +216,8 @@ class BakeScreenAnimationPresetsTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a", "screen-b"), entered)
         assertEquals(listOf("screen-a"), popped)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
-        val fragB = activity.supportFragmentManager.findFragmentByTag("screen-b") as BakePageFragment
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
+        val fragB = stack.pageManager?.findFragmentByTag("screen-b") as BakePageFragment
         assertEquals(350L, (fragB.enterTransition as BakeScreenTimelineTransition).timeline.durationMs)
         assertEquals(250L, (fragB.returnTransition as BakeScreenTimelineTransition).timeline.durationMs)
 
@@ -237,8 +237,8 @@ class BakeScreenAnimationPresetsTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a", "screen-b", "screen-c"), entered)
         assertEquals(listOf("screen-a", "screen-b"), popped)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
-        val fragC = activity.supportFragmentManager.findFragmentByTag("screen-c") as BakePageFragment
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
+        val fragC = stack.pageManager?.findFragmentByTag("screen-c") as BakePageFragment
         // Entering C during replaceAnimation="pop" plays B's pop timeline (250ms), while C's future pop uses iosFromRight (200ms).
         assertEquals(250L, (fragC.enterTransition as BakeScreenTimelineTransition).timeline.durationMs)
         assertEquals(200L, (fragC.returnTransition as BakeScreenTimelineTransition).timeline.durationMs)
@@ -246,7 +246,7 @@ class BakeScreenAnimationPresetsTest {
         // Popping C returns directly to root (depth 0), never A or B.
         stack.call("pop", emptyList())
         main.idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(0, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(0, stack.pageManager?.backStackEntryCount)
         assertEquals(listOf("screen-a", "screen-b", "screen-c"), popped)
 
         stack.reset()
@@ -293,7 +293,7 @@ class BakeScreenAnimationPresetsTest {
         views["safe-page"] = page
         assertEquals(true, stack.call("push", listOf("safe-page", "exploding", mapOf("context" to emptyMap<String, Any>()))))
         main.idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
 
         // Zero-size view on iosFromRight scrim does not crash.
         val zeroHost = FrameLayout(activity)

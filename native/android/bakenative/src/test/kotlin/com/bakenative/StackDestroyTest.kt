@@ -115,7 +115,7 @@ class StackDestroyTest : StackTestBase() {
         val screen = Screen().show().pushed("a").reload().push("a")
         frames(4000)
         assertEquals("pages that entered after the reload", listOf("a"), screen.entered.toList())
-        assertEquals("entries on the back stack", 1, manager.backStackEntryCount)
+        assertEquals("entries on the back stack", 1, screen.pageCount)
     }
 
     /** What waits for the return of the host must end with it. */
