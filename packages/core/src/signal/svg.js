@@ -1,3 +1,6 @@
+import { svgTextIssue } from '../markup-support.js';
+import { TEXT_TAG_SET } from './tags.js';
+
 export const SVG_CHILD_TAGS = new Set([
   'g',
   'path',
@@ -15,10 +18,8 @@ export const SVG_CHILD_TAGS = new Set([
   'stop',
   'clipPath',
   'mask',
-  'tspan',
   'title',
   'desc',
-  'text',
 ]);
 
 function escapeXml(str) {
@@ -229,7 +230,10 @@ function collectStyleEntries(rawStyle, out) {
 export function serializeSvgNode(rec, isRoot = false) {
   if (rec.type === '#text') return escapeXml(rec.textValue || '');
   const tag = rec.type === 'Svg' ? 'svg' : rec.type;
-  if (tag !== 'svg' && !SVG_CHILD_TAGS.has(tag)) throw new Error('Unsupported SVG child: ' + tag);
+  if (tag !== 'svg' && !SVG_CHILD_TAGS.has(tag)) {
+    const text = svgTextIssue(tag, TEXT_TAG_SET.has(tag));
+    throw new Error(text?.message ?? 'Unsupported SVG child: ' + tag);
+  }
   let out = '<' + tag;
   const props = rec.props || {};
   const classes = props.class ?? props.className;

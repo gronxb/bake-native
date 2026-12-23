@@ -429,8 +429,6 @@ function analyzeViews(
           app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
         }
       }
-      if (inSvg && name === 'svg-text')
-        svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
       else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
     } else if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXMemberExpression') {

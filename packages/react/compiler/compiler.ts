@@ -165,7 +165,7 @@ function checkSource(
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
-    const publicName = binding?.name ?? (nameOf(tagNode) === 'svg-text' ? 'text' : nameOf(tagNode));
+    const publicName = binding?.name ?? nameOf(tagNode);
     const name =
       binding?.module === '@bake-native/react/ui' && publicName === 'PickerItem' ? 'Picker.Item' : publicName;
     const isReactPkg = isReactModule(binding?.module);

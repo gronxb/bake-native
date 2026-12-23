@@ -1317,7 +1317,7 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
     before,
   });
   apply(
-    ...['svg', 'svg', 'g', 'text', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
+    ...['svg', 'svg', 'g', 'title', '#text', 'path'].map((type, i) => ({ op: 'create', id: i + 1, type })),
     insert(5, 4),
     insert(4, 3),
     insert(6, 3, 4),
@@ -1327,13 +1327,13 @@ test('nested SVG payloads follow text edits, reordering and moves between roots'
   );
   const [first, second] = bn.root().children;
   apply({ op: 'update', id: 5, props: { value: 'A&B' } });
-  assert.equal(first.customPayload, '<svg><g><path/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { className: 'lane' } });
-  assert.equal(first.customPayload, '<svg><g><path class="lane"/><text>A&amp;B</text></g></svg>');
+  assert.equal(first.customPayload, '<svg><g><path class="lane"/><title>A&amp;B</title></g></svg>');
   apply({ op: 'update', id: 6, props: { class: 'road' } });
   apply(insert(4, 2));
   assert.equal(first.customPayload, '<svg><g><path class="road"/></g></svg>');
-  assert.equal(second.customPayload, '<svg><text>A&amp;B</text></svg>');
+  assert.equal(second.customPayload, '<svg><title>A&amp;B</title></svg>');
   apply({ op: 'destroy', id: 6 });
   assert.equal(first.customPayload, '<svg><g/></svg>');
   session.dispose();

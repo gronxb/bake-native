@@ -6,7 +6,7 @@ import { createRenderer } from '../reconciler.js';
 import { svgPayload } from './svg.js';
 
 for (const [site, props, rule] of [
-  ['text attribute', { children: h('text', { numberOfLines: '2' }) }, /numberOfLines.*attribute-unknown/],
+  ['title attribute', { children: h('title', { numberOfLines: '2' }) }, /numberOfLines.*attribute-unknown/],
   ['path attribute', { children: h('path', { bogus: 'x' }) }, /bogus.*attribute-unknown/],
   ['path handler', { children: h('path', { onMouseEnter() {} }) }, /onMouseEnter.*event-onMouse/],
   ['root attribute', { bogus: true }, /bogus.*attribute-unknown/],
@@ -32,10 +32,10 @@ test('SVG checks nested handlers against the rendering platform', () => {
 });
 
 test('SVG descendants escape text and attributes and leave root opacity to the host', () => {
-  const children = h(Fragment, null, h('g', { strokeWidth: 2 }, h('text', null, 'A & B')), h('path', { id: '"<' }));
+  const children = h(Fragment, null, h('g', { strokeWidth: 2 }, h('title', null, 'A & B')), h('path', { id: '"<' }));
   assert.equal(
     svgPayload({ style: { opacity: 0.6 }, children }),
-    '<svg><g stroke-width="2"><text>A &amp; B</text></g><path id="&quot;&lt;"/></svg>',
+    '<svg><g stroke-width="2"><title>A &amp; B</title></g><path id="&quot;&lt;"/></svg>',
   );
   assert.throws(() => svgPayload({ children: h('div') }), /Unsupported SVG child/);
 });

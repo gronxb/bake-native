@@ -208,7 +208,7 @@ test('AOT reports component fallbacks inside a host row and leaves host and SVG 
       <view>
         <text>{r.name}</text>
         <text numberOfLines={2}>{r.name}</text>
-        <svg><svg-text>title</svg-text></svg>
+        <svg><title>title</title></svg>
         <input type="range" />
       </view>
     }

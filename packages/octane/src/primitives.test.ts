@@ -504,14 +504,14 @@ for (const [name, tag, component, attrs] of [
   ['pressable ref', 'pressable', 'Pressable', 'ref={props.ref}'],
   ['pressable spread', 'pressable', 'Pressable', '{...props.rest}'],
   ['list', 'list', 'List', 'data={["row"]} itemHeight={40} renderItem={({item}) => item}'],
-  ['svg with svg-text', 'svg', 'Svg', 'width="32"'],
+  ['svg with a title', 'svg', 'Svg', 'width="32"'],
 ]) {
   test(name + ' emits identical lowered source, Octane code and native host commands', async () => {
     const file = '/app/src/App.tsrx';
     const lower = (name: string) => {
-      const child = tag === 'svg' ? '<svg-text x="1">Title</svg-text>' : '';
+      const child = tag === 'svg' ? '<title>Title</title>' : '';
       const source = `export function App(props) @{ <${name} ${attrs}>${child}</${name}> }`;
-      return lowerViews(source, file, 'ios')!.code;
+      return lowerViews(source, file, 'ios')?.code ?? source;
     };
     const a = lower(tag);
     const b = lower(component);
