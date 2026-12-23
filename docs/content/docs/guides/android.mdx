@@ -65,10 +65,8 @@ class CheckoutActivity : ComponentActivity() {
         root.onMetricsUpdated = { metrics ->
             android.util.Log.i("Checkout", "New views: " + metrics.viewsCreatedOnAdopt)
         }
-        val dm = resources.displayMetrics
-        root.loadBundleFromAssets(
-            "bakenative/my-app", dm.widthPixels / dm.density, dm.heightPixels / dm.density
-        )
+        // 0 x 0: load at the size of the first layout.
+        root.loadBundleFromAssets("bakenative/my-app", 0f, 0f)
         onBackPressedDispatcher.addCallback(this) {
             if (!root.handleBackPress()) finishAfterTransition()
         }
@@ -109,12 +107,10 @@ fun CheckoutScreen() {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
-            val dm = context.resources.displayMetrics
             BakeNativeRootView(context).apply {
                 initialProps = mapOf("user" to "ada")
-                loadBundleFromAssets(
-                    "bakenative/my-app", dm.widthPixels / dm.density, dm.heightPixels / dm.density
-                )
+                // 0 x 0: load at the size of the first layout.
+                loadBundleFromAssets("bakenative/my-app", 0f, 0f)
             }
         },
         onRelease = { it.destroy() },
@@ -126,8 +122,14 @@ fun CheckoutScreen() {
 </Tab>
 </Tabs>
 
+The app starts at the first layout with a width, so a view that you create but never lay out does not run.
+
 Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
+
+With Views, call `root.destroy()` when you take a root out of an activity that stays open. The Compose example does this in `onRelease`.
+
+`destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
 
 <Callout type="info" title="When the host handles system bars">
   Pass the remaining insets to `setSafeAreaInsets(top, right, bottom, left)` in dp.
@@ -149,6 +151,33 @@ Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentMa
 </Callout>
 
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#android) to register custom AndroidX transitions.
+
+### Preview the previous screen on a Back swipe [#back-preview]
+
+Android 14 and newer can show the previous screen while the user swipes back.
+On Android 14 and 15, turn this on for the activity. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+
+If the activity overrides `onBackPressed()`, first move that code to `onBackPressedDispatcher`: Android no longer calls the override.
+
+```xml title="AndroidManifest.xml"
+<activity
+    android:name=".CheckoutActivity"
+    android:enableOnBackInvokedCallback="true"
+    android:exported="false" />
+```
+
+If the root is inside one of your Fragments, call `root.installScreenStack(requireActivity())` there.
+Also make that Fragment the primary navigation fragment when you add it:
+
+```kotlin
+supportFragmentManager.beginTransaction()
+    .add(R.id.checkout, fragment)
+    .setPrimaryNavigationFragment(fragment) // [!code ++]
+    .commit()
+```
+
+AndroidX looks for the previous screen only in primary navigation fragments. If your Fragments are nested, do this for each of them.
+Without this line, Back still closes the screen, but the swipe has no preview.
 
 <Cards>
   <Card title="Send data between screens" href="/docs/guides/brownfield#example-an-order-screen" description="Pass initial values and register callbacks before loading." />

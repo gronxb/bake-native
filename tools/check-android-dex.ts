@@ -23,6 +23,7 @@ import {
   parseMapping,
   type NewerApi,
 } from './android-api/dex.ts';
+import { testLibrariesIn } from './android-api/published.ts';
 import { zipEntries } from './release/stage-toolchain.ts';
 
 /** Android 9, as in check-android-api.ts. */
@@ -78,8 +79,13 @@ function buildConsumer(): { apk: string; mapping: string } {
     ...published,
     ':bakenative:publishReleasePublicationToBakenativeRepository',
   ]);
-  const aar = join(maven, 'com/bakenative/bakenative', version, `bakenative-${version}.aar`);
-  const rules = zipEntries(readFileSync(aar)).get('proguard.txt');
+  const library = join(maven, 'com/bakenative/bakenative', version);
+  const read = (extension: string) => readFileSync(join(library, `bakenative-${version}.${extension}`));
+  const aar = read('aar');
+  problems.push(
+    ...testLibrariesIn(aar, { 'the POM': read('pom').toString(), 'the Gradle module': read('module').toString() }),
+  );
+  const rules = zipEntries(aar).get('proguard.txt');
   if (!rules || !hasKeepRule(rules().toString())) {
     problems.push(`The AAR's proguard.txt lacks ${KEEP_RULE}`);
   }

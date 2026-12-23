@@ -142,6 +142,14 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     );
     assert!(doc.input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
+
+    // What the host did (#638), told by JavaScript through the C++ binding.
+    eval(&rt, "b.focusReport(tile, true);");
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile, false);");
+    assert!(doc.input.focused.is_null());
     let custom = unsafe { (&(*doc.root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
@@ -326,6 +334,43 @@ fn creation_rejects_reserved_root_and_out_of_table_ids() {
 }
 
 #[test]
+fn a_keyed_move_keeps_every_view_and_a_refused_insert_says_why() {
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        function same(got, want, what) { if (got !== want) throw Error(what + ": " + got); }
+        var b = __bn, root = b.root(), rows = [0, 1, 2].map(function () {
+            var row = b.create(0);
+            b.attr(row, "style", "width: 40px; height: 20px; flex-shrink: 0;");
+            same(b.insert(root, row), undefined, "accepted insert");
+            return row;
+        });
+        b.commit();
+        same(b.insert(root, rows[2], rows[0]), undefined, "accepted move");
+        b.insert(root, rows[1], rows[0]);
+        b.commit();
+        same([2, 1, 0].map(function (i) { return b.rect(rows[i]).y; }).join(), "0,20,40", "order");
+        var gone = b.create(0), free = b.create(0);
+        b.insert(rows[0], gone);
+        b.remove(rows[0], gone);
+        same(b.insert(gone, free), 1, "removed parent");
+        same(b.insert(root, gone), 2, "removed child");
+        same(b.insert(root, root), 2, "root");
+        same(b.insert(rows[0], free, rows[1]), 3, "sibling of another parent");
+        same(b.insert(root, rows[0], rows[0]), 3, "before itself");
+        b.insert(rows[0], free);
+        same(b.insert(free, rows[0]), 4, "cycle");
+        b.commit();
+        same([2, 1, 0].map(function (i) { return b.rect(rows[i]).y; }).join(), "0,20,40", "after refusals");
+    "#,
+    );
+    assert_eq!(doc.host.views_created, 4);
+    assert_eq!(doc.host.views_released, 0);
+}
+
+#[test]
 fn reject_foreign_nodes_including_secondary_arguments() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
     let foreign = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
@@ -336,8 +381,9 @@ fn reject_foreign_nodes_including_secondary_arguments() {
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, foreign.root), 0);
         assert_eq!(doc_ops::bake_jsi_core_is_live(handle.ctx, node), 1);
         doc_ops::bake_jsi_core_set_handlers(handle.ctx, foreign.root, 7);
-        doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut());
-        doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, foreign.root, node, null_mut()), 1);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, doc.root, foreign.root, null_mut()), 2);
+        assert_eq!(doc_ops::bake_jsi_core_insert(handle, doc.root, node, foreign.root), 3);
         doc_ops::bake_jsi_core_overlay(handle, node, 1, foreign.root);
         assert!(!doc.overlays.is_open(node));
         assert!((*doc.root).children.is_empty());

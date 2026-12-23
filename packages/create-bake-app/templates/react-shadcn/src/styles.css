@@ -1,7 +1,9 @@
-/* Keep utilities unlayered so they override the primitive defaults on web. */
-@layer theme, base;
+/* The utilities are in no layer, so they override the preflight and your `@layer base` rules. */
+/* The preflight has a layer of its own: a production build joins blocks of one layer, and would move your
+   `@layer base` rules in front of the conditional preflight, which resets them. */
+@layer theme, preflight, base;
 @import "tailwindcss/theme.css" layer(theme);
-@import "tailwindcss/preflight.css" layer(base) supports(not (-bake-native: true));
+@import "tailwindcss/preflight.css" layer(preflight) supports(not (-bake-native: true));
 @import "tailwindcss/utilities.css" source("./");
 
 /* The table role is semantic. Text selection is a browser-only button behavior. */
@@ -10,33 +12,31 @@
 /* Tailwind requires variant definitions at the top level. */
 @custom-variant dark (&:is(.dark *));
 
-@supports not (-bake-native: true) {
-  @theme inline {
-    --font-heading: var(--font-sans);
-    --font-sans: 'Geist', sans-serif;
-    --color-ring: var(--ring);
-    --color-input: var(--input);
-    --color-border: var(--border);
-    --color-destructive: var(--destructive);
-    --color-accent-foreground: var(--accent-foreground);
-    --color-accent: var(--accent);
-    --color-muted-foreground: var(--muted-foreground);
-    --color-muted: var(--muted);
-    --color-secondary-foreground: var(--secondary-foreground);
-    --color-secondary: var(--secondary);
-    --color-primary-foreground: var(--primary-foreground);
-    --color-primary: var(--primary);
-    --color-popover-foreground: var(--popover-foreground);
-    --color-popover: var(--popover);
-    --color-card-foreground: var(--card-foreground);
-    --color-card: var(--card);
-    --color-foreground: var(--foreground);
-    --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
-    --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-  }
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist', sans-serif;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
 }
 
 :root {
@@ -84,15 +84,22 @@
 
 @supports not (-bake-native: true) {
   .select-none { user-select: none; }
-  @layer base {
-    * {
-      @apply border-border outline-ring/50;
-    }
-    body {
-      @apply bg-background text-foreground;
-    }
-    html {
-      @apply font-sans;
-    }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* Text fields. The preflight, which only the web loads, sets the same for `input` and `textarea`. */
+  .bake-textinput {
+    color: inherit;
+    background-color: transparent;
+  }
+  body {
+    margin: 0;
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
   }
 }

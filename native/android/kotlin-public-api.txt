@@ -323,6 +323,7 @@ override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: F
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeView.dispatchTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeView.draw(canvas: Canvas): Unit
+override fun com.bakenative.BakeView.drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean
 override fun com.bakenative.BakeView.isTransitionGroup(): Boolean
 override fun com.bakenative.BakeView.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeView.onDraw(canvas: Canvas): Unit

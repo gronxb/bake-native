@@ -77,6 +77,7 @@ export function encodeBaked(rootNode, options = {}) {
       }
     }
     const styleCount = styles.length - firstStyle;
+    if (styleCount > 0xffff) throw new RangeError('baked style count ' + styleCount + ' does not fit in 16 bits');
 
     const [textOffset, textLen] = pushStr(node.text || '');
 

@@ -60,7 +60,7 @@ export function cssLoweringCacheKey(input: {
   marked: string;
   /** CSS outside the stylesheet that sets variables it may use. */
   variables?: CssSource[];
-  baseline: string;
+  baseline: string[];
   webOnly?: string[];
   target: string;
   androidMinSdk?: number;

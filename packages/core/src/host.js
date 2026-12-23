@@ -7,6 +7,15 @@ export { browserFrame } from './browser-layout.js';
 export { createWebListViewportObserver, observeWebScreenStackHeight } from './web-container.js';
 export { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
+export {
+  addDeclarations,
+  addLonghands,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export {
   classifyViewChild,
@@ -21,7 +30,7 @@ export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from '
 export { submitOnKey } from './submit-key.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
-export { customViewBindings } from './views.js';
+export { BUILTIN_VIEWS, customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
@@ -42,7 +51,15 @@ export {
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
 export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
-export { checkElement, issue, valueChecked } from './markup-support.js';
+export {
+  checkElement,
+  issue,
+  svgDataSource,
+  svgHasText,
+  svgImageTextMessage,
+  svgTextIssue,
+  valueChecked,
+} from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
 export {
   BAKED_PARAM_END,

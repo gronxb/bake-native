@@ -72,12 +72,14 @@ export function Text(p) {
         letterSpacing: px(t.letterSpacing),
         lineHeight: lineHeight(t),
         textAlign: t.textAlign,
-        ...(lines > 1 && {
-          display: '-webkit-box',
-          WebkitBoxOrient: 'vertical',
-          WebkitLineClamp: lines,
-          overflow: 'hidden',
-        }),
+        // An inline `display` would show a hidden text.
+        ...(lines > 1 &&
+          !p.hidden && {
+            display: '-webkit-box',
+            WebkitBoxOrient: 'vertical',
+            WebkitLineClamp: lines,
+            overflow: 'hidden',
+          }),
         ...p.style,
       },
     },

@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 
 use crate::lint_custom_prop::{self, bad_env, blank_comments};
+use crate::lint_filter::{self, FilterFinding, FilterFindings};
 pub use crate::lint_custom_prop::{Vars, collect_vars};
 use crate::lint_vars::substitutions;
 use crate::motion;
@@ -55,8 +56,9 @@ pub struct CssDiagnostic {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    /// The entry of `css.webOnly` (bake.config.ts) that leaves this declaration out on native.
+    pub web_only: Option<String>,
 }
-
 
 /// Browser rendering hints with no native counterpart and no effect on layout or color: accepted
 /// and ignored (native text is kerned by the platform). `-moz-osx-font-smoothing` is ignored as
@@ -104,7 +106,11 @@ pub fn lint_with(css: &str, target: Option<&str>, vars: &Vars) -> Vec<CssDiagnos
 pub fn lint_with_min_sdk(css: &str, target: Option<&str>, vars: &Vars, android_min_sdk: u32) -> Vec<CssDiagnostic> {
     let mut var_refs = BTreeSet::new();
     lint_custom_prop::collect_var_refs(css, &mut var_refs);
-    lint_with_refs(css, target, vars, &var_refs, android_min_sdk)
+    let bytes = blank_comments(css.as_bytes());
+    let mut own = Vars::new();
+    collect_vars(css, &mut own);
+    let filters = lint_filter::check(&[&bytes], &lint_filter::outside(vars, &own)).remove(0);
+    lint_with_refs(&bytes, target, vars, &var_refs, filters, android_min_sdk)
 }
 
 /// Validate a raw CSS inline `style` declaration list (e.g. `"box-shadow: banana;"`) using the
@@ -125,31 +131,20 @@ pub fn lint_inline_declarations(style_attr: &str, target: Option<&str>, vars: &V
         .find(|d| d.id != "css-line-clamp-overflow")
 }
 
+/// `bytes`: a source with its comments blanked; `filters`: its `filter` findings.
 fn lint_with_refs(
-    css: &str,
+    bytes: &[u8],
     target: Option<&str>,
     vars: &Vars,
     var_refs: &BTreeSet<String>,
+    filters: FilterFindings,
     android_min_sdk: u32,
 ) -> Vec<CssDiagnostic> {
-    let bytes = blank_comments(css.as_bytes());
-    let mut l = Linter::new(&bytes, target, vars, var_refs);
+    let mut l = Linter::new(bytes, target, vars, var_refs);
+    l.filters = filters;
     l.android_min_sdk = android_min_sdk;
     l.rules(0, bytes.len());
     l.out
-}
-
-/// A `filter` value in `@keyframes` (its `var()`s not substituted yet) names a filter function
-/// native does not draw. Uses `cssparser` function tokenization (no manual backward byte scan).
-fn keyframe_filter_unsupported(value: &str) -> bool {
-    const OK: [&str; 27] = [
-        "blur", "brightness", "contrast", "grayscale", "opacity", "saturate", "drop-shadow", "var", "calc", "min", "max",
-        "clamp", "env", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
-        "round", "abs",
-    ];
-    crate::syntax::collect_function_names(value)
-        .iter()
-        .any(|name| !OK.contains(&name.as_str()))
 }
 
 /// A backdrop can only be sampled by the blur compositor. Use the declaration
@@ -195,6 +190,8 @@ struct Linter<'a> {
     android_min_sdk: u32,
     vars: &'a Vars,
     var_refs: &'a BTreeSet<String>,
+    /// The declarations that make a `filter` draw, by offset.
+    filters: FilterFindings,
     out: Vec<CssDiagnostic>,
     /// The declarations (lowercased name, value) of the rule being linted: CSS c1 checks
     /// properties that only work together (the line clamp idiom).
@@ -218,6 +215,7 @@ impl<'a> Linter<'a> {
             android_min_sdk: crate::support::ANDROID_DEFAULT_MIN_SDK,
             vars,
             var_refs,
+            filters: FilterFindings::new(),
             out: Vec::new(),
             block: Vec::new(),
             in_placeholder: false,
@@ -245,7 +243,12 @@ impl<'a> Linter<'a> {
     fn report(&mut self, kind: DiagnosticKind, id: &'static str, offset: usize, what: String) {
         let (line, column) = self.position(offset);
         let message = support::message(rule(id), &what);
-        self.out.push(CssDiagnostic { kind, id, line, column, message });
+        self.out.push(CssDiagnostic { kind, id, line, column, message, web_only: None });
+    }
+
+    fn report_filter(&mut self, offset: usize, finding: FilterFinding) {
+        self.report(DiagnosticKind::Value, "css-filter-function", offset, finding.what);
+        self.out.last_mut().unwrap().web_only = finding.web_only;
     }
 
     fn first_non_ws(&self, from: usize, to: usize) -> usize {
@@ -426,8 +429,8 @@ impl<'a> Linter<'a> {
                     let name = text::lower(text::trim(&item[..colon]));
                     if support::property_rule(&name).is_some() || !motion::keyframes_accepted(&name) {
                         self.report(DiagnosticKind::Property, "css-keyframes-property", at, format!("`{name}` in @keyframes"));
-                    } else if name == "filter" && keyframe_filter_unsupported(&item[colon + 1..]) {
-                        self.report(DiagnosticKind::Value, "css-filter-function", at, format!("`{}` in @keyframes", text::trim(&item)));
+                    } else if let Some(finding) = self.filters.remove(&at) {
+                        self.report_filter(at, finding);
                     } else if let Some(call) = bad_env(&item[colon + 1..]) {
                         self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in @keyframes `{}`)", text::trim(&item)));
                     }
@@ -557,8 +560,10 @@ impl<'a> Linter<'a> {
         }
         if raw_name.starts_with("--") {
             let is_ref = self.var_refs.contains(raw_name);
-            if let Some((id, what)) = lint_custom_prop::check(raw_name, &value, is_ref) {
-                self.report(DiagnosticKind::Value, id, at, what);
+            match (lint_custom_prop::check(raw_name, &value, is_ref), self.filters.remove(&at)) {
+                (None | Some(("css-filter-function", _)), Some(finding)) => self.report_filter(at, finding),
+                (Some((id, what)), _) => self.report(DiagnosticKind::Value, id, at, what),
+                (None, None) => {}
             }
             return;
         }
@@ -653,6 +658,9 @@ impl<'a> Linter<'a> {
                 return;
             }
         }
+        if let Some(finding) = self.filters.remove(&at) {
+            self.report_filter(at, finding);
+        }
     }
 
     /// The first problem with `name: value` (no var() left in `value`).
@@ -722,7 +730,8 @@ impl<'a> Linter<'a> {
 /// The `bake-css-lint` build gate: JSON sources in, JSON diagnostics out.
 ///
 /// stdin:  `[{"file": "src/styles.css", "line": 1, "css": "..."}]` (`line`: where `css` starts)
-/// stdout: `[{"file", "line", "column", "kind", "id", "message"}]`
+/// stdout: `[{"file", "line", "column", "kind", "id", "message"}]`, with `webOnly` for a
+/// declaration that `css.webOnly` can leave out ([`CssDiagnostic::web_only`]).
 #[doc(hidden)]
 pub fn lint_cli(input: &str) -> Result<String, String> {
     lint_cli_target(input, None)
@@ -751,19 +760,23 @@ pub fn lint_cli_min_sdk(input: &str, target: Option<&str>, android_min_sdk: u32)
         };
         collect_vars(css, &mut vars);
         lint_custom_prop::collect_var_refs(css, &mut var_refs);
-        parsed.push((file, css, first));
+        parsed.push((file, blank_comments(css.as_bytes()), first));
     }
+    let bytes: Vec<&[u8]> = parsed.iter().map(|(_, bytes, _)| bytes.as_slice()).collect();
+    let filters = lint_filter::check(&bytes, &Vars::new());
     let mut out = Vec::new();
-    for (file, css, first) in parsed {
-        for d in lint_with_refs(css, target, &vars, &var_refs, android_min_sdk) {
-            out.push(Json::obj(vec![
-                ("file", Json::Str(file.to_owned())),
+    for ((file, bytes, first), filters) in parsed.iter().zip(filters) {
+        for d in lint_with_refs(bytes, target, &vars, &var_refs, filters, android_min_sdk) {
+            let mut finding = vec![
+                ("file", Json::Str((*file).to_owned())),
                 ("line", Json::Int(d.line as i64 + first - 1)),
                 ("column", Json::Int(d.column as i64)),
                 ("kind", Json::Str(d.kind.as_str().to_owned())),
                 ("id", Json::Str(d.id.to_owned())),
                 ("message", Json::Str(d.message)),
-            ]));
+            ];
+            finding.extend(d.web_only.map(|entry| ("webOnly", Json::Str(entry))));
+            out.push(Json::obj(finding));
         }
     }
     Json::Arr(out).encode().map_err(|_| "non-finite number".to_owned())

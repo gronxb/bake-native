@@ -38,7 +38,7 @@ function PositionedOrder() {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          <Text>{'Fixed underlay text\nSecond line\nThird line'}!</Text>
+          <Text className="keep-lines">{'Fixed underlay text\nSecond line\nThird line'}!</Text>
         </Pressable>
       </View>
       <View className="po-abs-stage" testID="po-abs-stage">
@@ -57,7 +57,7 @@ function PositionedOrder() {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          <Text>{'Absolute underlay text\nSecond line'}!</Text>
+          <Text className="keep-lines">{'Absolute underlay text\nSecond line'}!</Text>
         </Pressable>
       </View>
       <Text testID="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</Text>
@@ -461,7 +461,7 @@ export default function App() {
                 </Text>
               </View>
               <View className="lh-box lh-48">
-                <Text className="lh-p" testID="lh-normal-child">
+                <Text className="lh-p" testID="lh-normal-child" style={{ fontSize: 14 }}>
                   Normal line
                 </Text>
               </View>
