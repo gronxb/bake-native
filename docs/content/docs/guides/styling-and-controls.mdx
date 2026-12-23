@@ -94,6 +94,7 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 - `onAnimationEnd` and `onTransitionEnd` fire on the target (non-bubbling), for example to unmount after an exit animation.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
 - Native supports `::before`, `::after`, and `::placeholder` (`color` and `opacity` only, else `css-placeholder-property`). Use `backdropColor` on `<modal>` instead of `::backdrop` (`css-html-overlay`), and avoid other pseudo-elements (`css-pseudo-element`).
+- `backdrop-filter: blur()` blurs what is behind the element. On Android, a native view that has Jetpack Compose content or draws a hardware bitmap is not part of the blur. What is behind that view shows there instead.
 
 ## Keep content clear of screen edges [#safe-area]
 

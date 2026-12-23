@@ -244,7 +244,7 @@ impl Reader<'_> {
             },
             tag::SET_HANDLERS => Op::SetHandlers {
                 view,
-                node_id: NodeId(self.id()),
+                node_id: NodeId::from_bits(self.wide()),
                 mask: self.int() as u32,
             },
             tag::SET_A11Y => Op::SetA11y {
