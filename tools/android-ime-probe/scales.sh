@@ -19,10 +19,11 @@ scales_name() { # "1 1 1" as words
 
 need_normal_scales() { # reads only: prints the scales in use, and stops the script when one of them is not 1
   local now; now=$(scales_in_use); echo "animation scales in use: $(scales_name "$now")"
-  [ "$now" = "1 1 1" ] && return
+  [ "$now" = "1 1 1" ] && return 0
   echo "STOP: this script needs 1 for all three. Write 1, do not delete: for s in $SCALES; do $A shell settings put global \$s 1; done"; exit 1
 }
 
+# `return 0`: in an EXIT trap a plain `return` gives back the status of the failure before it.
 set_scales() { # <window> <transition> <animator>: only on an emulator; returns when they are in use, else stops the script
   local want="$1 $2 $3" now='' s
   case "$($A shell getprop ro.kernel.qemu | tr -d '\r') $($A shell getprop ro.boot.qemu | tr -d '\r') $($A shell getprop ro.hardware | tr -d '\r')" in
@@ -30,14 +31,16 @@ set_scales() { # <window> <transition> <animator>: only on an emulator; returns 
     *) echo "STOP: animation scales are only changed on an emulator"; exit 1 ;;
   esac
   for s in $SCALES; do $A shell settings put global "$s" "$1"; shift; done
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do now=$(scales_in_use); [ "$now" = "$want" ] && return; sleep 0.1; done
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do now=$(scales_in_use); [ "$now" = "$want" ] && return 0; sleep 0.1; done
   echo "STOP: the scales in use are $(scales_name "$now"), wanted $(scales_name "$want")"; exit 1
 }
 
-save_scales() { # call it after need_normal_scales and before set_scales
+save_scales() { # call it after need_normal_scales and before set_scales, and end the script's EXIT trap with restore_scales
+  trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM # a stop signal runs the EXIT trap too
   local s; SCALES_UNSET=; for s in $SCALES; do [ "$($A shell settings get global "$s" | tr -d '\r')" != null ] || SCALES_UNSET="$SCALES_UNSET $s"; done
 }
 
-restore_scales() { # 1 first and in use, only then delete the settings that were not there before
-  local s; set_scales 1 1 1; for s in $SCALES_UNSET; do $A shell settings delete global "$s" >/dev/null; done
+restore_scales() { # 1 first and in use, only then delete the settings that were not there before. Stops with an error when 1 is not in use.
+  local s; trap '' HUP INT TERM; set_scales 1 1 1; for s in $SCALES_UNSET; do $A shell settings delete global "$s" >/dev/null; done
+  echo "animation scales put back, in use: $(scales_name "$(scales_in_use)")"
 }
