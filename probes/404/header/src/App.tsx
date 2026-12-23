@@ -11,7 +11,7 @@ function Page({ title, id }: { title: string; id: string }) {
   return (
     <>
       <Header title={title} backgroundColor="#0f766e" titleColor="#ffffff" tintColor="#ffffff" />
-      <View style={{ height: '100vh', justifyContent: 'space-between', backgroundColor: '#bfdbfe' }}>
+      <View className="page" style={{ justifyContent: 'space-between', backgroundColor: '#bfdbfe' }}>
         <View nativeID={id} style={{ height: 32, justifyContent: 'center', backgroundColor: '#fde68a' }}>
           <Text>{title + ': first line'}</Text>
         </View>
