@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -24,7 +25,7 @@ import org.robolectric.shadows.ShadowViewGroup
 /** The open layers as the core tells them, from the lowest to the highest. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowRootWithLayers : ShadowViewGroup() {
-    class Layer(val view: View, val isModal: Boolean, val width: Float, val height: Float)
+    class Layer(val view: View, val isModal: Boolean, var width: Float, var height: Float)
 
     @Implementation
     fun nativeHasModal(handle: Long): Boolean = layers.any { it.isModal }
@@ -45,6 +46,15 @@ class ShadowRootWithLayers : ShadowViewGroup() {
         return layer.view
     }
 
+    /** From now on the core gives the window's size to a modal and to each layer above it. */
+    @Implementation
+    fun nativeSetModalViewport(
+        handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float,
+    ) = layers.dropWhile { !it.isModal }.forEach {
+        it.width = w
+        it.height = h
+    }
+
     companion object {
         var layers: List<Layer> = emptyList()
     }
@@ -62,6 +72,9 @@ class OverlayAboveModalInCardTest {
     }
     private val modal: View
     private val overlay: View
+    private val lower: View
+    private val field: BakeTextInput
+    private val focusEvents = ArrayList<String>()
 
     init {
         root.nativeHandle = 1L
@@ -70,15 +83,21 @@ class OverlayAboveModalInCardTest {
         activity.setContentView(page)
         val views = root.host.batchRegistry
         views.commit {
-            for (id in listOf(2L, 3L)) {
+            for (id in listOf(2L, 3L, 4L)) {
                 views.createView(id, HostNodeKind.Modal, 0)
                 views.insertChild(1L, id, (id - 2).toInt())
                 views.setFrame(id, 0f, 0f, 300f, 240f)
             }
+            views.createView(5L, HostNodeKind.TextInput, 0)
+            views.insertChild(3L, 5L, 0)
+            views.setFrame(5L, 20f, 20f, 200f, 40f)
         }
         rest()
         modal = views.lookup(2L)!!
         overlay = views.lookup(3L)!!
+        lower = views.lookup(4L)!!
+        field = views.lookup(5L) as BakeTextInput
+        field.setFocusHandlers({ focusEvents.add("focus") }, { focusEvents.add("blur") })
     }
 
     @After
@@ -152,5 +171,53 @@ class OverlayAboveModalInCardTest {
         show(card(overlay))
         assertEquals("the card", placeOf(overlay))
         assertEquals(300 to 240, overlay.width to overlay.height)
+    }
+
+    @Test
+    fun onlyTheOverlayAboveTheModalGoesToItsWindow() {
+        show(card(lower), window(modal, isModal = true), window(overlay, isModal = false))
+        assertEquals(
+            listOf("the card", "the modal's window", "the modal's window"),
+            listOf(placeOf(lower), placeOf(modal), placeOf(overlay)),
+        )
+        assertEquals(300 to 240, lower.width to lower.height)
+    }
+
+    @Test
+    fun anOverlayThatOpensTogetherWithTheModalHasTheWindowsSizeAtOnce() {
+        ShadowRootWithLayers.layers = listOf(ShadowRootWithLayers.Layer(modal, true, 300f, 240f), card(overlay))
+        root.syncOverlayAndScrollLock()
+        assertEquals("the modal's window", placeOf(overlay))
+        assertEquals(decor.width to decor.height, overlay.width to overlay.height)
+    }
+
+    @Test
+    fun aFieldKeepsItsFocusAndTextWhenTheModalBelowItsOverlayCloses() {
+        show(window(modal, isModal = true), window(overlay, isModal = false))
+        assertEquals("the modal's window", placeOf(field))
+        assertTrue(field.requestFocus())
+        field.setText("half a wo")
+        field.setSelection(4)
+        focusEvents.clear()
+        show(card(overlay))
+        assertEquals("the card", placeOf(field))
+        assertTrue("the field has the focus", field.isFocused)
+        assertEquals("half a wo" to 4, field.text.toString() to field.selectionStart)
+        assertEquals("no focus event", emptyList<String>(), focusEvents)
+        field.clearFocus()
+        assertEquals("a later blur is told", listOf("blur"), focusEvents)
+    }
+
+    @Test
+    fun aFieldKeepsItsFocusAndTextWhenAModalOpensBelowItsOverlay() {
+        show(card(overlay))
+        assertTrue(field.requestFocus())
+        field.setText("half a wo")
+        focusEvents.clear()
+        show(window(modal, isModal = true), window(overlay, isModal = false))
+        assertEquals("the modal's window", placeOf(field))
+        assertTrue("the field has the focus", field.isFocused)
+        assertEquals("half a wo", field.text.toString())
+        assertEquals("no focus event", emptyList<String>(), focusEvents)
     }
 }
