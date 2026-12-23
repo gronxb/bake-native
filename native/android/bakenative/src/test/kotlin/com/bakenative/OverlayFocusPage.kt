@@ -8,7 +8,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import com.bakenative.batch.HostNodeKind
 import org.junit.After
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -20,6 +20,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowInputMethodManager
 import org.robolectric.shadows.ShadowViewGroup
 import org.robolectric.shadows.ShadowViewRootImpl
+import org.robolectric.shadows.ShadowWindowManagerGlobal
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** The part of the core these tests need: which modals are open, and which events reached the app. */
 internal object ModalCore {
@@ -92,6 +95,7 @@ internal const val ID_NODE = 0x1000L
 internal const val ID_PAGE = 1L
 internal const val ID_OPENER = 2L
 internal const val ID_PAGE_FIELD = 3L
+internal const val ID_NEW_BUTTON = 4L
 internal const val ID_MODAL = 10L
 internal const val ID_CONFIRM = 11L
 internal const val ID_CANCEL = 12L
@@ -101,6 +105,13 @@ internal const val ID_SECOND_CONFIRM = 21L
 
 /** A page with a button and a text field, and the commits the core sends when overlays open and close. */
 internal abstract class OverlayFocusPage {
+    /** False: a hardware key was used last. Robolectric's own default depends on the graphics mode. */
+    protected var touchMode = true
+        set(value) {
+            field = value
+            applyTouchMode()
+        }
+
     protected val controller = Robolectric.buildActivity(Activity::class.java).setup()
     protected val activity = controller.get()
     protected lateinit var root: BakeNativeRootView
@@ -122,6 +133,7 @@ internal abstract class OverlayFocusPage {
             addView(root, FrameLayout.LayoutParams(600, 900).apply { leftMargin = 40; topMargin = 160 })
         })
         idle()
+        assertEquals(touchMode, root.isInTouchMode)
         js {
             button(ID_OPENER, ID_PAGE, 0)
             field(ID_PAGE_FIELD, ID_PAGE, 1)
@@ -139,7 +151,20 @@ internal abstract class OverlayFocusPage {
         controller.pause().stop().destroy()
     }
 
-    protected fun idle() = shadowOf(Looper.getMainLooper()).idle()
+    protected fun idle() {
+        shadowOf(Looper.getMainLooper()).idle()
+        applyTouchMode()
+    }
+
+    /** For the windows that are open, and for what Android asks Robolectric's window manager later. */
+    private fun applyTouchMode() {
+        val on = ClassParameter.from(Boolean::class.javaPrimitiveType, touchMode)
+        ReflectionHelpers.callStaticMethod<Any?>(ShadowWindowManagerGlobal::class.java, "setInTouchMode", on)
+        for (window in listOfNotNull(activity.window, root.modalState.dialog?.window, root.sheetState.dialog?.window)) {
+            val info = ReflectionHelpers.getField<Any?>(window.decorView, "mAttachInfo") ?: continue
+            ReflectionHelpers.setField(info, "mInTouchMode", touchMode)
+        }
+    }
 
     protected fun view(id: Long): View = batch.lookup(id)!!
 
@@ -207,9 +232,10 @@ internal abstract class OverlayFocusPage {
         assertSame("the overlay is in its dialog", dialogDecor(), view(id).rootView)
         assertTrue("view $id has the input focus", view(id).isFocused)
         assertSame(view(id), dialogDecor().findFocus())
-        // What TalkBack reads.
-        val node = view(id).createAccessibilityNodeInfo()
-        assertTrue(node.isFocused)
+        // What TalkBack reads. A node is empty until the first frame attaches the dialog's views.
+        if (view(id).isAttachedToWindow) {
+            assertTrue("the node of view $id says so", view(id).createAccessibilityNodeInfo().isFocused)
+        }
     }
 
     protected fun tap(id: Long) {
@@ -225,13 +251,6 @@ internal abstract class OverlayFocusPage {
         val viewRoot = View::class.java.getMethod("getViewRootImpl").invoke(dialogDecor())
         Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
         idle()
-    }
-
-    /** A hardware key was used last: Android is out of touch mode in this window. */
-    protected fun leaveTouchMode(window: View) {
-        val info = View::class.java.getDeclaredField("mAttachInfo").apply { isAccessible = true }.get(window)!!
-        info.javaClass.getDeclaredField("mInTouchMode").apply { isAccessible = true }.setBoolean(info, false)
-        assertFalse(window.isInTouchMode)
     }
 
     protected fun recordKeyboard(): List<Boolean> {
