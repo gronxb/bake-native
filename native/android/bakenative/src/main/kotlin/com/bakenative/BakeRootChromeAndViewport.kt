@@ -254,13 +254,28 @@ private fun BakeNativeRootView.readWindowBars(insets: WindowInsets): BakeWindowB
     return BakeWindowBars(IntArray(4) { max(window[it], given[it]) }, given)
 }
 
+/**
+ * Where the layout puts this view in its window, without translations or scales. Those belong to
+ * animations: a returning action bar moves its content with `translationY`, and no layout follows
+ * when the content arrives, so insets read from the moving place would stay wrong.
+ */
+private fun View.laidOutPlaceInWindow(): IntArray {
+    val place = intArrayOf(left, top)
+    var ancestor = parent
+    while (ancestor is View) {
+        place[0] += ancestor.left - ancestor.scrollX
+        place[1] += ancestor.top - ancestor.scrollY
+        ancestor = ancestor.parent
+    }
+    return place
+}
+
 /** The bars that cover this root at its place in the window, with or without [BakeNativeRootView.mount]. */
 private fun BakeNativeRootView.windowSafeAreaPx(bars: BakeWindowBars): IntArray {
     val window = rootView
     // Insets can arrive before the first layout. The root has no place yet, and the layout asks again.
     if (width <= 0 || height <= 0 || window.width <= 0 || window.height <= 0) return bars.givenPx
-    val pos = IntArray(2)
-    getLocationInWindow(pos)
+    val pos = laidOutPlaceInWindow()
     return barsOverRootPx(bars.windowPx, bars.givenPx, pos[0], pos[1], width, height, window.width, window.height)
 }
 
