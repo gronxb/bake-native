@@ -5,8 +5,11 @@ import type { ModuleSpec } from '../specs/types.ts';
 /** Where the prebuilt Apple runtime is unpacked in an app, relative to its root. */
 export const APPLE_RUNTIME_DIR = '.bake/native/bakenative';
 
-/** The Android host's own minSdk: an app's when bake.config.ts has no android.minSdk. */
-export const ANDROID_MIN_SDK = 29;
+/**
+ * The Android host's own minSdk, Android 9: an app's when bake.config.ts has no android.minSdk. The copies that Gradle,
+ * Rust and the app template need are compared with it in tools/android-min-sdk.test.ts.
+ */
+export const ANDROID_MIN_SDK = 28;
 
 /** The host family of each native target (one build unit per family). */
 export const FAMILY: Record<string, string> = { ios: 'apple', mac: 'apple', android: 'android', windows: 'windows' };
