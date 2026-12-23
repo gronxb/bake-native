@@ -41,8 +41,7 @@ const globals = globalThis as { __BAKE_TARGET__?: string };
 const target = globals.__BAKE_TARGET__;
 globals.__BAKE_TARGET__ = 'web';
 const api: any = await import('./style-order.js').catch((error: unknown) => ({ error }));
-// It loads the module above too. When that fails, the driver throws, and not the test file.
-const { validateStyleProperty }: any = await import('./style.js').catch(() => ({}));
+const react: any = await import('./style.js').catch((error: unknown) => ({ error }));
 if (target === undefined) delete globals.__BAKE_TARGET__;
 else globals.__BAKE_TARGET__ = target;
 
@@ -250,9 +249,11 @@ const declarations = ({ family }: History, ids: number[]): Declaration[] => {
  * name or value. One renderer writes both styles of an element.
  */
 function reactTakes({ family, before, after }: History): boolean {
+  // A module that cannot load fails a law. It is not a name that React refuses.
+  if ('error' in react) throw react.error;
   const pool = FAMILIES[family];
   try {
-    for (const id of [...before, ...after]) validateStyleProperty(...pool[id % pool.length], 'View');
+    for (const id of [...before, ...after]) react.validateStyleProperty(...pool[id % pool.length], 'View');
     return true;
   } catch {
     return false;
