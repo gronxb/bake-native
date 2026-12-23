@@ -73,12 +73,6 @@
       "issue": 487
     },
     {
-      "file": "packages/cli/test/bundle-compat.test.ts",
-      "test": "the runtime version is one version (package.json, Swift, Rust)",
-      "reason": "it reads native/apple/AppPackage.swift, which is gone",
-      "issue": 487
-    },
-    {
       "file": "packages/cli/test/native.test.ts",
       "test": "native types: the views a host wrote (schema version 2) are checked against their specs",
       "reason": "the Video view signature of the host differs from its spec",
