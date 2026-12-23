@@ -17,8 +17,8 @@ UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
 def parse(kind, text):
     """{row: ns}"""
     if kind == "scale":
-        found = re.finditer(r"(\S+x \w+) ns/commit (?:p50=([\d.]+)|refused)", text)
-        return {m[1]: float(m[2]) if m[2] else None for m in found}  # None: a commit of the batch did nothing
+        found = re.finditer(r"(\S+x \w+) ns/(?:commit|update) (?:p50=([\d.]+)|refused)", text)
+        return {m[1]: float(m[2]) if m[2] else None for m in found}  # None: a commit or update of the batch did nothing
     if kind == "perf":
         found = re.finditer(r"(?m)^(.*?): median ([\d.]+)(ns|µs|ms)/op", text)
         return {re.sub(r"^test \S+ \.\.\. ", "", m[1]): float(m[2]) * UNIT[m[3]] for m in found}
@@ -112,7 +112,7 @@ def rows_of(pairs):
 
 def line(row, n, control=None):
     if "refused" in n:
-        return f"{row}: refused, a commit did no work in {n['refused'][0]} and {n['refused'][1]} runs: cannot answer"
+        return f"{row}: refused, a commit or update did no work in {n['refused'][0]} and {n['refused'][1]} runs: cannot answer"
     text = f"{row}: {n['base']:.1f} -> {n['other']:.1f} ns"
     if row.endswith(("commits", "hostCalls")):
         text = f"{row}: {n['base']:.1f} -> {n['other']:.1f}"

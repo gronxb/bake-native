@@ -9,11 +9,11 @@ use bake_host::MockHostConfig;
 use std::ptr::null_mut;
 use std::time::Instant;
 
-/// Commits in one sample. `text` and `scroll` need several for 100 us together: the clock moves in steps of
+/// Commits in one sample. `text_update` and `scroll` need several for 100 us together: the clock moves in steps of
 /// about 42 ns.
 fn batch(case: &str) -> usize {
     match case {
-        "text" => 1000,
+        "text_update" => 1000,
         "scroll" => 20,
         _ => 1,
     }
@@ -85,7 +85,7 @@ fn seeded_fixed_length_trees_keep_every_frame_and_snapped_edge() {
 fn commit_scenes() {
     unsafe {
         for scale in [1.0, 2.625, 3.0] {
-            for case in ["first", "text", "padding", "scroll"] {
+            for case in ["first", "text_update", "padding", "scroll"] {
                 let (mut doc, mut nodes) = scene(scale, 493);
                 if case == "scroll" {
                     // Without a box that follows an anchor, a scroll gives the core nothing to do.
@@ -99,16 +99,18 @@ fn commit_scenes() {
                 }
                 doc.commit(390.0, 844.0);
                 let batch = batch(case);
-                // Commits that wrote something to the host. In a batch each one must.
+                let unit = if case == "text_update" { "update" } else { "commit" };
+                // Changes that did work, see above. In a batch each one must.
                 let mut worked = 0;
                 let mut ns = Vec::new();
                 let mut alt = false;
                 for i in 0..1100 {
                     let mut change = |doc: &mut Box<Doc<MockHostConfig>>, nodes: &mut Vec<*mut Node>| {
                         alt = !alt;
+                        doc.host.calls.clear();
                         match case {
                             "first" => (*doc, *nodes) = scene(scale, 493),
-                            "text" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
+                            "text_update" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
                             "padding" => doc.set_style(
                                 nodes[2],
                                 StyleKey::PaddingLeft,
@@ -117,8 +119,11 @@ fn commit_scenes() {
                             ),
                             _ => doc.set_scroll_offset(nodes[1], 0.0, if alt { 8.0 } else { 0.0 }),
                         }
-                        // What the change itself wrote is not work of the commit.
-                        doc.host.calls.clear();
+                        // `set_text` writes a text in a box of fixed size to the host itself, so `text_update` is the
+                        // change and its commit. In the other rows only what the commit writes is its work.
+                        if case != "text_update" {
+                            doc.host.calls.clear();
+                        }
                     };
                     let commit = |doc: &mut Box<Doc<MockHostConfig>>| {
                         // Android sends the current scale on each commit.
@@ -144,12 +149,12 @@ fn commit_scenes() {
                     }
                 }
                 if batch > 1 && worked != 1100 * batch {
-                    println!("{scale}x {case} ns/commit refused: {worked} of {} commits did work", 1100 * batch);
+                    println!("{scale}x {case} ns/{unit} refused: {worked} of {} {unit}s did work", 1100 * batch);
                     continue;
                 }
                 ns.sort_by(f64::total_cmp);
                 println!(
-                    "{scale}x {case} ns/commit p50={:.1} p95={:.1} p99={:.1} sample={:.0}ns",
+                    "{scale}x {case} ns/{unit} p50={:.1} p95={:.1} p99={:.1} sample={:.0}ns",
                     ns[500], ns[950], ns[990], ns[500] * batch as f64
                 );
             }
