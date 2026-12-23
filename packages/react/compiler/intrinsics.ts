@@ -1,5 +1,11 @@
 import MagicString from 'magic-string';
-import { authoringIssue, checkElement, parseSync, pressableStyleDisplayWarnings } from 'bake-native/compiler';
+import {
+  authoringError,
+  authoringIssue,
+  checkElement,
+  parseSync,
+  pressableStyleDisplayWarnings,
+} from 'bake-native/compiler';
 import { bindings, loc, reference, propName, nameOf, unwrap } from './source-bindings.ts';
 
 const components = new Map(
@@ -121,13 +127,13 @@ export function lowerViews(
       }
       if (tag && /^[a-z]/.test(tag) && !tag.startsWith('bake-')) {
         const issue = authoringIssue(tag, inSvg);
-        if (issue) throw new Error(where(node) + issue);
+        if (issue) throw authoringError(issue, file, code, node.start);
         if (tag === 'input') {
           const type = opening.attributes.find((a) => a.name?.name === 'type');
           if (type) {
             const value = (type.value?.expression ?? type.value)?.value;
             const problem = inputIssue(value, target);
-            if (problem) throw new Error(where(type) + problem.message);
+            if (problem) throw authoringError(problem, file, code, type.start);
             output.remove(type.start, type.end);
           }
         }
