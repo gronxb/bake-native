@@ -243,7 +243,7 @@ class RadioModule : NativeModule() {
 </Tab>
 </Tabs>
 
-- **Open the resource before the promise resolves.** If an async method is still running, the root view calls `releaseResources()` again when its promise settles. It skips this second call if a newer screen or reloaded document has used the same module object.
+- **Open the resource before the promise resolves.** If an async method is still running, the root view calls `releaseResources()` again when its promise settles. It skips this second call if a newer root view or reloaded document has called the same module object.
 - **Send no events.** JavaScript has already ended.
 - **Return quickly.** Move slow work to another thread.
 - **Expect more calls.** After a reload, the root view uses the same module object again.
