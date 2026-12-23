@@ -109,3 +109,7 @@ impl BakeDesktopHost {
         false
     }
 }
+
+#[cfg(test)]
+#[path = "click_tests.rs"]
+mod tests;
