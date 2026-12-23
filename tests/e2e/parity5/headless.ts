@@ -160,6 +160,7 @@ async function main() {
         json: join(dir, 'chromium.json'),
         png: join(dir, 'chromium.png'),
         browser,
+        target,
       });
 
       const tr = compareTrees(nativeTree, web, { scale: 1, fonts: v.fonts, platform: target });

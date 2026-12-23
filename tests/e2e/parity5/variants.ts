@@ -37,13 +37,16 @@ const DEMO = (id) => ({
 });
 
 // codex-relay gives a desktop window the pairing field at every width, the web only in a wide one.
-// parity5 compares the same content, so the width decides on every target.
-const CODEX_PAIRING_BY_WIDTH = {
+// The web page shows what the target it is compared with shows (`__parity5Target`, web.ts); the
+// native code stays as it is. Deciding by width on native would leave the first-screen snapshot,
+// which knows one width, with the other panel.
+const CODEX_PAIRING_LIKE_TARGET = {
   file: 'src/components/chat/ChatScreen.tsx',
-  find: `import.meta.env.BAKE_TARGET === 'mac' ||
-              import.meta.env.BAKE_TARGET === 'windows' ||
-              (import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)`,
-  replace: 'usesExpandedSidebar',
+  find: "(import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)",
+  replace: `(import.meta.env.BAKE_TARGET === 'web' &&
+                (globalThis.__parity5Target
+                  ? ['mac', 'windows'].includes(globalThis.__parity5Target)
+                  : usesExpandedSidebar))`,
 };
 
 // The Controls demo prints what the native Platform module answers (OS version, a measured
@@ -499,7 +502,7 @@ export const VARIANTS = {
         find: 'initialRoute = { pathname: "/", params: {} },',
         replace: 'initialRoute = { pathname: "/pair", params: {} },',
       },
-      CODEX_PAIRING_BY_WIDTH,
+      CODEX_PAIRING_LIKE_TARGET,
     ],
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
@@ -510,7 +513,7 @@ export const VARIANTS = {
     nodeModules: true,
     project: ['bake.config.ts', 'postcss.config.ts', 'tsconfig.json', 'bake-modules.json', 'assets'],
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
-    patches: [CODEX_PAIRING_BY_WIDTH],
+    patches: [CODEX_PAIRING_LIKE_TARGET],
   },
   // Track C2.5: codex-relay Settings screen
   'codex-relay-settings': {

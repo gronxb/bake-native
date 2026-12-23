@@ -173,6 +173,7 @@ export async function judge(c) {
     innerScroll: c.innerScroll,
     actions: c.actions,
     injectCSS,
+    target: c.platform,
   };
   let web;
   // `c.reference(options)`: a second Chromium (the Android WebView) whose glyph raster judges
