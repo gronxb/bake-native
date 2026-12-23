@@ -440,10 +440,14 @@ test('every property that passes through is one the conversion writes as it is',
     'flexDirection',
     'flexWrap',
     'overflow',
+    'overflowX',
+    'overflowY',
+    'inset',
     'borderStyle',
     'fontStyle',
     'textAlign',
     'fontWeight',
+    'whiteSpace',
     'fontFamily',
     'backgroundColor',
     'borderColor',
@@ -504,7 +508,7 @@ test('every property that passes through is one the conversion writes as it is',
   // A View has no text property.
   assert.deepEqual(
     passing.Text.filter((name) => !passing.View.includes(name)),
-    ['letterSpacing', 'fontStyle', 'fontWeight', 'color'],
+    ['letterSpacing', 'fontStyle', 'fontWeight', 'whiteSpace', 'color'],
   );
 });
 
