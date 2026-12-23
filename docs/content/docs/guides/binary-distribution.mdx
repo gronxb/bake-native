@@ -137,7 +137,7 @@ The generated project uses its BakeNative version by default. Set `BAKE_ANDROID_
 
 ### Choose the architectures
 
-The runtime AAR contains a native library for each of these architectures:
+The runtime AAR can contain a native library for each of these architectures:
 
 | Architecture | Devices | In a CLI build by default |
 | --- | --- | --- |
@@ -145,7 +145,12 @@ The runtime AAR contains a native library for each of these architectures:
 | `x86_64` | Emulators on Intel or AMD computers | Yes |
 | `armeabi-v7a` | Phones that run 32-bit apps only | No |
 
-For an app that the CLI builds, set the list before you build:
+The published version 0.12.0 has no `armeabi-v7a`, and its CLI rejects that name. Until the next release:
+
+- **Standalone app:** create it [from the source checkout](/docs/quick-start#source-starter).
+- **Existing host app:** [build the runtime from source](/docs/installation#build-from-source).
+
+For a standalone app, set the list before you run `npx bake package android --standalone`. `bake run` builds only for the device you select.
 
 <Tabs items={['macOS / Linux', 'PowerShell']}>
 <Tab value="macOS / Linux">
@@ -164,7 +169,7 @@ $env:BAKE_ANDROID_ABIS = "arm64-v8a,armeabi-v7a"
 </Tab>
 </Tabs>
 
-An existing host app chooses them in its own Gradle file. Without `abiFilters`, the app includes all three. Add `x86_64` to the list if you also run on an Intel or AMD emulator.
+An existing host app chooses them in its own Gradle file. Without `abiFilters`, the app includes every architecture in its AARs. Add `x86_64` to the list if you also run on an Intel or AMD emulator.
 
 ```kotlin title="app/build.gradle.kts"
 android {
@@ -173,6 +178,8 @@ android {
     }
 }
 ```
+
+Gradle does not report an architecture that the runtime AAR lacks. A phone with that architecture then refuses the app, or the app crashes when it opens its first BakeNative screen. Check that the AAR contains `jni/armeabi-v7a/libbakenative.so` before you add the filter.
 
 <Callout type="warn" title="Limits of armeabi-v7a">
   It builds and is packaged, but no app has run on it yet. The runtime needs Android 10 (API 29) or newer on every architecture.
