@@ -8,7 +8,6 @@ export default function App() {
       itemHeight={100}
       keyExtractor={(row) => String(row)}
       renderItem={({ item }) => <Row row={item} />}
-      style={{ height: '100vh' }}
     />
   );
 }
