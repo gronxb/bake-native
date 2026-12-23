@@ -26,7 +26,7 @@ function Content({ name, close }: { name: string; close: () => void }) {
   );
 }
 
-export default function App({ late }: { late?: boolean }) {
+export default function App({ late = false }: { late?: boolean }) {
   // The first render is the baked one. Then the late card is there without a box, and gets one.
   const [lateCard, setLateCard] = useState<'none' | 'flex' | undefined>();
   useEffect(() => {
