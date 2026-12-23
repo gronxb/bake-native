@@ -113,6 +113,8 @@ In `fontSize` and `lineHeight`, a number also follows the system text size: `20`
 | `padding: '8px 16px'` | One to four sides, clockwise from the top. Also in `margin` and `borderWidth`. |
 | `borderRadius: '8px 16px'` | One to four corners, clockwise from the top left. |
 | `gap: '8px 16px'` | The gap between rows, then between columns. |
+| `flex: 1` | The number: grow 1, shrink 1, basis `0px`. In a container without a height or width, an item that clips its content (`overflow: 'hidden'`) gets no size there. |
+| `flex: '1'` | The CSS text, as in a stylesheet: grow 1, shrink 1, basis `0%`. The same item keeps the size of its content. |
 | `'calc(100% - 16px)'`, `'var(--gap)'` | A CSS function. |
 
 A length written as text needs a unit: `'120'` and `'12foo'` are errors. Two values need none: `'0'`, and a `lineHeight` such as `'1.5'`, which is a multiple of the font size.

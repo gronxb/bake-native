@@ -70,7 +70,10 @@ export interface ViewStyle {
   maxHeight?: Dimension | 'none';
   /** `1.5`, `'16 / 9'` or `'auto'`. */
   aspectRatio?: Factor | `${number} / ${number}` | `${number}/${number}` | 'auto';
-  /** A number, or a CSS shorthand such as `'1 1 0%'`. */
+  /**
+   * A number, or a CSS shorthand such as `'1 1 0%'`. They differ: a number `n` above 0 is `n 1 0px`, `0` is `0 0 auto`
+   * and `-1` is `0 1 auto`. The text `'1'` is `1 1 0%`, as in a stylesheet.
+   */
   flex?: number | Dimension | `${number}` | `${string} ${string}` | 'auto' | 'content' | 'none';
   flexBasis?: Dimension | 'content' | 'auto';
   flexGrow?: Factor;

@@ -83,6 +83,7 @@ import {
   encodePropsStyles,
   parseDim,
 } from './signal/style-keys.js';
+import { UNIT_AUTO, UNIT_PERCENT, UNIT_REM } from './signal/schema.js';
 import { encodeTransformFallbackCss, parseScaleNum } from './signal/style-transform.js';
 
 import { nativeTool } from '../../cli/src/toolchain.ts';
@@ -114,11 +115,9 @@ const cssText = (name: string, value: unknown) =>
 /**
  * The longhands that an element has after the declarations of `style`, one after another. A text stays one value in
  * the style. Its sides are the ones of CSS Box 4. Three flex values are
- * grow, shrink and basis; `flex` says what any other flex text of the history stands for. The encoder has a slot for
- * one number, so `native` reads a single grow factor as bake-core does: its basis is 0px (style_map.rs), not the
- * 0% of CSS.
+ * grow, shrink and basis; `flex` says what any other flex text of the history stands for.
  */
-function shown(style: Style | undefined, flex: Record<string, Style> = {}, native = false) {
+function shown(style: Style | undefined, flex: Record<string, Style> = {}) {
   const out: Style = {};
   const set = (name: string, value: unknown) => {
     delete out[name];
@@ -128,8 +127,6 @@ function shown(style: Style | undefined, flex: Record<string, Style> = {}, nativ
     const value = cssText(name, written);
     const parts = name === 'flex' ? longhands : name === 'margin' || name === 'padding' ? boxSides(name) : [];
     if (parts.length === 0) set(name, written);
-    else if (native && name === 'flex' && /^[\d.]+(px)?$/.test(String(value)))
-      [String(parseFloat(value as string)), '1', '0px'].forEach((part, i) => set(parts[i], part));
     else if (name === 'flex' && flex[value as string] && !flex[value as string].flex)
       for (const [part, own] of Object.entries(flex[value as string])) set(part, own);
     else if (name === 'flex' && /^\S+ \S+ \S+$/.test(String(value)))
@@ -147,6 +144,36 @@ function shown(style: Style | undefined, flex: Record<string, Style> = {}, nativ
   return out;
 }
 const longhands = ['flexGrow', 'flexShrink', 'flexBasis'];
+const flexUnits: Record<number, string> = { [UNIT_POINT]: 'px', [UNIT_PERCENT]: '%', [UNIT_REM]: 'rem' };
+/**
+ * What bake-core gets of a style whose flex values are the only ones: the CSS text of the encoder, then its numbers
+ * over it (css_bridge/merge.rs). The slot of a whole `flex` is one number, with the meaning of the number.
+ */
+function inCore(style: Style, texts: Record<string, Style>) {
+  const css = encodeExtraInlineCss(style) as string;
+  const out = shown(
+    Object.fromEntries(
+      [...css.matchAll(/([a-z-]+):([^;]+);/g)].map(([, name, value]) => [
+        name.replace(/-./g, (c) => c[1].toUpperCase()),
+        value,
+      ]),
+    ),
+    texts,
+  );
+  const entries = encodePropsStyles({ style }) as Map<number, { value: number; unit: number }>;
+  const number = entries.get(STYLE_KEY.flex)?.value;
+  if (number !== undefined)
+    flexNumber(number).forEach((value, i) => (out[longhands[i]] = cssText(longhands[i], value)));
+  for (const name of longhands) {
+    const entry = entries.get(STYLE_KEY[name]);
+    if (entry)
+      out[name] =
+        entry.unit === UNIT_AUTO ? 'auto' : `${entry.value}${name === 'flexBasis' ? flexUnits[entry.unit] : ''}`;
+  }
+  return out;
+}
+/** The three values of a number: grow, shrink and basis. It is no CSS text, so CSS does not say what it means. */
+const flexNumber = (n: number) => (n > 0 ? [n, 1, 0] : [0, n < 0 ? 1 : 0, 'auto']);
 const boxSides = (box: string) => ['Top', 'Right', 'Bottom', 'Left'].map((side) => box + side);
 type Trace = readonly Observation[];
 const defaults = { display: 'flex', flexDirection: 'column' };
@@ -410,6 +437,16 @@ const flexTexts: Record<string, (n: number) => [string, Style]> = {
   none: () => ['none', { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }],
   initial: () => ['initial', { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }],
   inherit: () => ['inherit', { flexGrow: 'inherit', flexShrink: 'inherit', flexBasis: 'inherit' }],
+  'zero grow': () => ['0', { flexGrow: 0, flexShrink: 1, flexBasis: '0%' }],
+  signed: (n) => [`+${n} +2`, { flexGrow: n, flexShrink: 2, flexBasis: '0%' }],
+  // No grammar has a negative factor or basis: the whole text sets nothing.
+  'negative grow': (n) => [`-${n}`, {}],
+  'negative factor': (n) => [`-${n} 1`, {}],
+  'negative shrink': (n) => [`${n} -1 0%`, {}],
+  'negative basis': (n) => [`${n} 1 -${n}px`, {}],
+  // Only 0 is a length without a unit.
+  'unitless basis': (n) => [`1 1 ${n}`, {}],
+  'exponent factor': (n) => [`${n} 1e1`, { flexGrow: n, flexShrink: 10, flexBasis: '0%' }],
   function: (n) => whole(`${n} 1 calc(1px + 2px)`),
   exponent: (n) => whole(`${n} 1 1e2px`),
 };
@@ -425,7 +462,18 @@ const flexShapes = [
   'no flex',
 ];
 // The forms of a text that each need a history of their own.
-const flexForms = ['auto', 'function', 'exponent', 'grow'];
+const flexForms = [
+  'auto',
+  'function',
+  'exponent',
+  'grow',
+  'factors',
+  'zero grow',
+  'negative factor',
+  'negative basis',
+  'unitless basis',
+  'exponent factor',
+];
 flexShapes.push(...flexForms.map((form) => `text ${form}`));
 oracleProperty({
   id: 'style-flex',
@@ -454,20 +502,25 @@ oracleProperty({
     const overrides: Style = shape === 'longhands' ? all : shape === 'text and longhand' ? part : {};
     return { shape, form, n, text, flex: shape === 'no flex' ? undefined : (text ?? flex), earlier, overrides };
   },
-  model({ text, form, n, flex, overrides }) {
+  model({ text, form, n, flex, earlier, overrides }) {
     if (text !== undefined) {
       const parts = shown(flexTexts[form](n)[1]);
-      const own = shown({ ...parts, ...overrides });
+      const own = shown({ ...earlier, ...parts, ...overrides });
+      // Core gets numbers, not the way they were written.
+      const core = Object.fromEntries(
+        Object.entries(own).map(([name, value]) => [name, String(value).replace(/^\d+e\d+/, (e) => `${Number(e)}`)]),
+      );
       return {
         host: { ...defaults, ...own },
-        native: { ...defaults, ...own },
+        native: { ...defaults, ...core },
+        plain: core,
         octane: own,
         // The place of a declaration decides what wins, so the later one stands behind.
-        last: Object.keys(overrides).at(-1) ?? Object.keys(parts).at(-1),
+        last: [defaults, earlier, parts, overrides].flatMap(Object.keys).at(-1),
         absent: defaults,
         falsy: defaults,
         original: defaults,
-        replaced: parts.flexShrink,
+        replaced: Object.keys(parts).length === 0 ? '9' : parts.flexShrink,
       };
     }
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
@@ -477,6 +530,7 @@ oracleProperty({
     return {
       host,
       native: host,
+      plain: octane,
       octane,
       last,
       absent: defaults,
@@ -495,13 +549,16 @@ oracleProperty({
         const texts = text === undefined ? {} : { [text]: flexTexts[form](n)[1] };
         const host = shown(hostStyle(kind, { ...earlier, flex, ...overrides }), texts);
         const app = onTarget('ios', () => engine(false));
+        const native = app.hostStyle(app.styleKind('View', original), { ...earlier, flex, ...overrides });
+        const inFlex = ([name]: [string, unknown]) => name === 'flex' || longhands.includes(name);
+        const [parts, rest] = [true, false].map((is) =>
+          Object.fromEntries(Object.entries(native ?? {}).filter((entry) => inFlex(entry) === is)),
+        );
         return {
           host,
-          native: shown(
-            app.hostStyle(app.styleKind('View', original), { ...earlier, flex, ...overrides }),
-            texts,
-            true,
-          ),
+          native: { ...rest, ...inCore(parts, texts) },
+          // A style that no view component has read.
+          plain: inCore({ ...earlier, ...(flex === undefined ? {} : { flex }), ...overrides }, texts),
           octane: shown(octaneStyle({ ...earlier, flex, ...overrides }), texts),
           last: Object.keys(host).at(-1),
           replaced: shown(hostStyle(styleKind('View', { flexShrink: 9 }), { flex }), texts).flexShrink,
@@ -518,7 +575,7 @@ oracleProperty({
       ...v,
       host: { ...(v.host as Style), flexShrink: '1' },
     })),
-    ...calibration('flex', 'text grow', 'one grow factor of a text gets the basis of a number', (v) => ({
+    ...calibration('flex', 'text factors', 'the factors of a text get the basis of a number', (v) => ({
       ...v,
       native: { ...(v.native as Style), flexBasis: '0px' },
     })),
