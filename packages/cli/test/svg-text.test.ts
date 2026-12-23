@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { build } from 'vite';
 import { describe, onTestFinished, test, vi } from 'vitest';
 import { SUPPORT } from '@bake-native/compiler';
 import { createMockHost } from '../../core/src/signal/mock-host.js';
@@ -14,6 +15,7 @@ import { nativeMarkupIssues } from '../../compiler/src/fail-closed/support.ts';
 import { lowerViews as lowerOctane } from '../../octane/compiler/lower-views.ts';
 import { lowerViews as lowerReact } from '../../react/compiler/intrinsics.ts';
 import { imageAssets } from '../src/assets.ts';
+import { nativeDefines } from '../src/build-bundle.ts';
 import { migratePrimitives } from '../src/migrate-primitives.ts';
 
 const TARGETS = ['web', 'ios', 'android', 'mac', 'windows'];
@@ -212,6 +214,48 @@ test('native development warns once per source for SVG text made at run time, an
   assert.equal(host.root().children.length, 4);
   assert.equal(said.length, 2, said.join('\n'));
   for (const message of said) assertRefusal(message, message);
+});
+
+// The two runtime files that set an image source, built with the constants of a real build. The dev bundle
+// shows that the check can see the code.
+test('a release bundle does not contain the check of network SVG files', async () => {
+  const core = join(import.meta.dirname, '../../core/src/signal');
+  const code = async (command: string) => {
+    const entry = '\0svg-text-entry';
+    const result: any = await build({
+      root: core,
+      configFile: false,
+      mode: 'production',
+      logLevel: 'silent',
+      define: nativeDefines('android', { command }, {} as any, false, false),
+      plugins: [
+        {
+          name: 'svg-text-entry',
+          resolveId: (id) => (id === entry ? id : null),
+          load: (id) =>
+            id === entry
+              ? ['properties', 'direct-mutations']
+                  .map((name) => `export * from ${JSON.stringify(join(core, name + '.js').replaceAll('\\', '/'))};`)
+                  .join('\n')
+              : null,
+        },
+      ],
+      build: {
+        write: false,
+        minify: false,
+        rollupOptions: { input: entry, preserveEntrySignatures: 'strict', output: { format: 'es' } },
+      },
+    });
+    return [result]
+      .flat()[0]
+      .output.map((chunk: any) => chunk.code ?? '')
+      .join('\n') as string;
+  };
+  const [dev, release] = [await code('dev'), await code('build')];
+  for (const name of ['noticeSvgText', 'checkFile', 'svgHasText']) {
+    assert.ok(dev.includes(name), name + ' is in a development bundle');
+    assert.ok(!release.includes(name), name + ' is not in a release bundle');
+  }
 });
 
 test.each([
