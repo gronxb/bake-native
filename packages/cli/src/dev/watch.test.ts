@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { stat } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'vitest';
 import {
   classifyWatchedFile,
+  createDebounce,
   isDarwinRootDirNoise,
   isStaleWatchCtime,
   mergePendingChange,
@@ -221,4 +223,23 @@ describe('macOS FSEvents filters and pending change coalescing', () => {
     assert.equal(third.structural, true);
     assert.deepEqual(third.files, ['src/App.tsx', 'src/styles.css', 'src/Button.tsx']);
   });
+});
+
+test('changes that wait to be read when the time is up are part of the same round', async () => {
+  let rounds = 0;
+  const debounce = createDebounce(() => rounds++, 20);
+  debounce();
+  // A busy machine: the next change is there before the time is up, and is read after it.
+  const read = new Promise<void>((done) =>
+    stat('.', () => {
+      debounce();
+      done();
+    }),
+  );
+  const busy = performance.now() + 60;
+  while (performance.now() < busy);
+  await read;
+  assert.equal(rounds, 0, 'the round started before the waiting change was read');
+  await new Promise((done) => setTimeout(done, 80));
+  assert.equal(rounds, 1);
 });
