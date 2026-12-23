@@ -32,14 +32,6 @@ test('changes that no macOS job depends on run none of them', () => {
     'tests/e2e/parity5/web.ts',
     'docs/content/docs/guides/writing-apps.mdx',
     'docs/content/docs/index.mdx',
-    'packages/cli/cli/migrate-primitives.ts',
-    'packages/cli/src/build-web.ts',
-    'packages/cli/src/web-favicon.ts',
-    'packages/cli/src/migrate-defaults.ts',
-    'packages/cli/src/migrate-primitives.ts',
-    'packages/cli/src/terminal.ts',
-    'packages/react/src/ui/elements.js',
-    'packages/react/src/ui/swift-ui/index.js',
     'packages/core/README.md',
     'native/rust/README.md',
     'native/android/bakenative/Foo.kt',
@@ -49,6 +41,8 @@ test('changes that no macOS job depends on run none of them', () => {
     'tests/e2e/scenarios/router/basic.e2e.ts',
     '.changeset/example.md',
     'registry/modules/share/Share.kt',
+    'packages/react-router/src/index.js',
+    'packages/react/src/keyboard.test.ts',
     'tools/doc-page.ts',
     'tools/check-repo-rules.ts',
     'tools/build-android-aar/build.ts',
@@ -69,6 +63,8 @@ test('changes that no macOS job depends on run none of them', () => {
 
 test('the shared core, its harness and the toolchain run both macOS jobs', () => {
   for (const path of [
+    'packages/cli/src/xcframework.ts',
+    'tests/fixtures/custom-view-type-ids.tsv',
     'native/rust/crates/bake-core/src/lib.rs',
     'packages/core/src/web-socket.js',
     'packages/core/src/controls.css',
@@ -100,7 +96,6 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'tools/build-rust-apple.sh',
     'tools/apple-boot-sim.ts',
     'tools/apple-host-tests.ts',
-    'packages/cli/src/xcframework.ts',
     'packages/cli/test/xcframework.test.ts',
   ])
     assert.deepEqual(jobsFor(path), ['apple-host'], path);
@@ -126,19 +121,31 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'examples/react-shadcn-base/src/App.tsx',
     'examples/rn-migration/src/App.tsx',
     'docs/scripts/build-studio-wasm.ts',
+    'docs/src/pages/index.tsx',
+    'docs/public/studio/samples/product-detail.baked',
+    'packages/cli/cli/migrate-primitives.ts',
+    'packages/cli/src/build-web.ts',
+    'packages/cli/src/terminal.ts',
+    'packages/react/src/ui/elements.js',
+    'packages/screens/src/BakeNativeScreen.native.ts',
+    'examples/streaming-chat/server.ts',
+    'tests/native-programs/streaming-chat.test.ts',
+    'tests/fail-closed/fixtures.ts',
   ])
     assert.deepEqual(jobsFor(path), ['signal-engine-and-rust'], path);
 });
 
-test('unknown paths fail closed: native/** runs both jobs, packages/** and tools/** run signal-engine-and-rust', () => {
-  for (const path of ['native/new-dir/foo.rs', 'native/new-crate/foo.rs', 'native/new-dir/foo.c'])
-    assert.deepEqual(jobsFor(path), BOTH, path);
+test('unknown paths fail closed: packages/** and tools/** run signal-engine-and-rust, all others both jobs', () => {
   for (const path of [
-    'packages/cli/src/new-native-helper.ts',
-    'packages/new-pkg/src/index.ts',
-    'tools/new-check.ts',
-    'tools/new-tool.ts',
+    'new-folder/a.ts',
+    'new.config.ts',
+    'Makefile',
+    'native/new-dir/foo.rs',
+    'native/new-crate/foo.rs',
+    'native/new-dir/foo.c',
   ])
+    assert.deepEqual(jobsFor(path), BOTH, path);
+  for (const path of ['packages/new-pkg/src/index.ts', 'tools/new-check.ts', 'tools/new-tool.ts'])
     assert.deepEqual(jobsFor(path), ['signal-engine-and-rust'], path);
 });
 
