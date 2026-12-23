@@ -58,6 +58,8 @@ export const cssProbeCache = new BoundedCache<string, boolean>(4096);
 
 export function cssLoweringCacheKey(input: {
   marked: string;
+  /** CSS outside the stylesheet that sets variables it may use. */
+  variables?: CssSource[];
   baseline: string;
   webOnly?: string[];
   target: string;
@@ -70,6 +72,7 @@ export function cssLoweringCacheKey(input: {
       input.baseline,
       input.webOnly ?? [],
       sha256(input.marked),
+      input.variables ?? [],
     ]),
   );
 }
