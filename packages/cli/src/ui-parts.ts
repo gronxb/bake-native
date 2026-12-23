@@ -168,9 +168,10 @@ export function partsLayerFinding(check: PartsLayerCheck): BuildFinding | null {
   // Tailwind adds its own layer `properties`.
   const names = sheet.order.names.filter((name) => name !== 'properties' || /@layer[^;{]*\bproperties\b/.test(written));
   const line = missing.certain && !missing.named ? withPartsLayer(names) : null;
-  const at = /@layer\b|@import\b[^;]*\blayer\b/i.exec(written);
-  const before = written.slice(0, at?.index ?? 0).split('\n');
-  const statement = at && /^@layer\s+[^;{]+;/.exec(written.slice(at.index))?.[0].replace(/\s+/g, ' ');
+  // Without an order to complete, the line goes to the top.
+  const own = /@layer\s+[^;{]+;/.exec(written);
+  const before = written.slice(0, own?.index ?? 0).split('\n');
+  const statement = own?.[0].replace(/\s+/g, ' ');
   const needs = `${parts.join(', ')} ${parts.length > 1 ? 'need' : 'needs'} the cascade layer \`${PARTS_LAYER}\``;
   const place = `after the layer with your reset and before the layers with your own classes`;
   return {

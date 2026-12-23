@@ -125,23 +125,28 @@ Inside the layer, your own classes still win, for example `text-red-500` or `bg-
 `<switch>`, `<slider>` and the [Universal UI](/docs/guides/ui) components bring their own look in the cascade layer `bake-ui`.
 Name it after your reset and before your own classes. A new shadcn app has the line already.
 
-In an app you created earlier, add `bake-ui` to the existing line at the top of `src/styles.css`:
+If your stylesheet has `@import "tailwindcss"`, as shadcn apps up to version 0.12 do, write the layer order above it:
+
+```css title="src/styles.css"
+@layer theme, base, bake-ui, components, utilities; /* [!code ++] */
+@import "tailwindcss";
+```
+
+If it already has a line with the order, add `bake-ui` to that line:
 
 ```css title="src/styles.css"
 @layer theme, preflight, base; /* [!code --] */
 @layer theme, preflight, base, bake-ui; /* [!code ++] */
 ```
 
-With the layer order from the Tailwind documentation, write this line above your imports:
+Your classes still change the parts, for example `w-20` on a `<switch>`.
 
-```css title="src/styles.css"
-@layer theme, base, bake-ui, components, utilities;
-```
+Without the name, the reset could remove the look of a part.
+`bake check`, `bake build` and `bake dev` therefore stop with `css-parts-layer` when the app uses one.
 
-The reset then leaves the parts alone, and your classes still change them, for example `w-20` on a `<switch>`.
+The error prints the line to write. If it does not know your layer names, it prints an example.
 
-Without the line, an app that has layers and uses such a part stops with the error `css-parts-layer`. The error prints the line for your app.
-A stylesheet without `@layer` needs nothing.
+An app without cascade layers needs nothing. Tailwind CSS always brings layers.
 
 ## Check additional components [#overlays]
 

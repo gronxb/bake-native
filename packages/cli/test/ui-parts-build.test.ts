@@ -51,6 +51,22 @@ for (const renderer of RENDERERS) {
         });
     });
 
+  // What the shadcn starters up to 0.12 have, and Tailwind's own guide. Its reset is for the web.
+  test(`${renderer}: build, the whole of Tailwind in one import`, { timeout: 100_000 }, async () => {
+    const whole = '@import "tailwindcss" source("./");\n@layer base { * { border-color: red; } }\n';
+    const line = '@layer theme, base, bake-ui, components, utilities;';
+    const root = app(renderer, { 'src/styles.css': whole }, switches);
+    await assert.rejects(build(root, renderer, 'production', ['web']), (e: any) => {
+      const [found, ...more] = e.errors;
+      assert.deepEqual(more, []);
+      assert.deepEqual([found.loc.line, found.rule], [1, 'css-parts-layer']);
+      assert.ok(found.message.includes(`at the top of this stylesheet: \`${line}\``), found.message);
+      return true;
+    });
+    writeFileSync(join(root, 'src/styles.css'), `${line}\n${whole}`);
+    await build(root, renderer, 'production', ['web']);
+  });
+
   test(`${renderer}: dev, the first part added while it runs, and the line written`, { timeout: 110_000 }, async () => {
     const file = `src/App.${renderer === 'react' ? 'tsx' : 'tsrx'}`;
     const layers = `@layer theme, utilities;\n@layer theme { button { width: 1px; } }\n`;

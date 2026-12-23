@@ -90,7 +90,10 @@ test('the error names the stylesheet, the part and the line for this app', () =>
     message:
       "`Switch` needs the cascade layer `bake-ui`, and this app does not say where that layer is: a reset in one of the app's layers would remove the look. Write this line at the top of this stylesheet, in place of `@layer theme, base, components, utilities;`: `@layer theme, base, bake-ui, components, utilities;` (css-parts-layer).",
   });
-  assert.match(finding('@layer base { * { margin: 0; } }')!.message, /this stylesheet: `@layer base, bake-ui;`/);
+  // No order to complete: the line goes above everything.
+  const block = finding('.app { color: red; }\n@layer base { * { margin: 0; } }')!;
+  assert.deepEqual([block.line, block.column], [1, 1]);
+  assert.match(block.message, /this stylesheet: `@layer base, bake-ui;`/);
 });
 
 test('an order that cannot be read is said, with the general line', () => {
