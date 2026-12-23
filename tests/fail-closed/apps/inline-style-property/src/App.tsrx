@@ -1,5 +1,6 @@
-// expect: css-container
+// expect: inline-style-property
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container style={{ containerType: 'inline-size' }}>Card</bake-container>
+  <View style={{ containerType: 'inline-size' }}>Card</View>
 }

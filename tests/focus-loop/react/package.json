@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-focus-loop",
+  "private": true,
+  "type": "module",
+  "description": "Two focus changes in one handler (tests/e2e/scenarios/focus-loop)",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

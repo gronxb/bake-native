@@ -6,8 +6,9 @@
 // the package's own modules) or there is no "files", every file but tests, CHANGELOG.md and build
 // config. Any .changeset/*.md in the change satisfies it (an added one, or the release commit that
 // consumes them). For a change users cannot see, add an empty one: `pnpm changeset --empty`.
+// BakeNative stays on 0.x, so no pending changeset may ask for a major version.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { workspaceDirs } from './check-deps.ts';
@@ -46,6 +47,21 @@ export function missingChangeset(paths, packages) {
   );
 }
 
+/** The packages a changeset gives a major version, which would be 1.0.0. */
+export function majorBumps(changeset: string): string[] {
+  const [, bumps = ''] = changeset.match(/^---\r?\n([\s\S]*?)^---/m) ?? [];
+  return [...bumps.matchAll(/^\s*["']?([^"':\s]+)["']?\s*:\s*["']?major\b/gm)].map((bump) => bump[1]);
+}
+
+/** Every pending changeset that asks for a major version: `file: packages`. */
+export function pendingMajors(root = repo): string[] {
+  return readdirSync(join(root, '.changeset'))
+    .filter((file) => CHANGESET.test(`.changeset/${file}`))
+    .map((file) => ({ file, packages: majorBumps(readFileSync(join(root, '.changeset', file), 'utf8')) }))
+    .filter(({ packages }) => packages.length)
+    .map(({ file, packages }) => `.changeset/${file}: ${packages.join(', ')}`);
+}
+
 function changedSince(base, root = repo) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
   const mb = git('merge-base', 'HEAD', base);
@@ -55,6 +71,14 @@ function changedSince(base, root = repo) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const majors = pendingMajors();
+  if (majors.length) {
+    console.error(`These changesets would release 1.0.0:\n${majors.map((x) => `  ${x}`).join('\n')}\n`);
+    console.error(
+      'BakeNative stays on 0.x. Write `minor`, and start the text of a breaking change with **Breaking change.**',
+    );
+    process.exit(1);
+  }
   const i = process.argv.indexOf('--base');
   const base = i > 0 ? process.argv[i + 1] : 'origin/main';
   const missing = missingChangeset(changedSince(base), publishedPackages());

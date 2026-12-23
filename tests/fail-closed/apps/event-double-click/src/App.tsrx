@@ -1,5 +1,6 @@
-// expect: event-onDoubleClick
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container onDoubleClick={() => {}}>Twice</bake-container>
+  <View onDoubleClick={() => {}}>Twice</View>
 }

@@ -16,6 +16,7 @@ import {
   parseSync,
   SUPPORT,
   UI_COMPONENTS,
+  targetSides,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -27,6 +28,7 @@ import {
   isReactModule,
   reference,
   alternatives,
+  isPlatform,
   rootParams,
 } from './source-bindings.ts';
 import { checkReactStyle, literal } from './style-check.ts';
@@ -136,7 +138,9 @@ function checkSource(
     });
     return;
   }
-  const index = bindings(program);
+  const index = bindings(program, {
+    sides: (root) => targetSides(root, { target, isPlatform, kept: (node) => live(node.start, node.end) }),
+  });
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
@@ -165,7 +169,7 @@ function checkSource(
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
-    const publicName = binding?.name ?? (nameOf(tagNode) === 'svg-text' ? 'text' : nameOf(tagNode));
+    const publicName = binding?.name ?? nameOf(tagNode);
     const name =
       binding?.module === '@bake-native/react/ui' && publicName === 'PickerItem' ? 'Picker.Item' : publicName;
     const isReactPkg = isReactModule(binding?.module);

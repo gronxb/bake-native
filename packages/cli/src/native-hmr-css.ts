@@ -7,23 +7,14 @@
 // and image assets didn't change.
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { resolveConditionsForTarget } from '@bake-native/bundler-vite';
+import { CHECKED_CSS, resolveConditionsForTarget } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import type { BuildTools } from './build-bundle.ts';
-import {
-  LOWERED_CSS,
-  type BuildFinding,
-  failClosed,
-  lintCSS,
-  loweredLocations,
-  realpathOr,
-  throwErrors,
-} from './build-checks.ts';
-import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
-import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
-import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
+import { type BuildFinding, failClosed, realpathOr, throwErrors } from './build-checks.ts';
+import { cssSources, fontAssets } from './build-css.ts';
+import { withoutSourceMarks } from '@bake-native/compiler';
+import { checkStyles } from './css-check.ts';
 import { sha256 } from './native-chunks.ts';
-import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 
 const CSS_ENTRY_BASENAME = '__bake_hmr_css_entry__.js';
 const CSS_ENTRY_VIRTUAL = '\0bake-hmr-css-entry.js';
@@ -46,11 +37,14 @@ export async function rebuildNativeCssIncremental(params: {
   prevAssetPaths: ReadonlyMap<string, string>;
   appFilePaths: readonly string[];
   outDir: string;
+  /** Bundle with source maps, to report where a rule is written. A stylesheet with no error does
+   *  not need them, and they are a large part of the time of a reload. */
+  locate?: boolean;
 }): Promise<IncrementalCssResult | null> {
   const { opts, target, tools, cssEntryFiles, prevFontFilesHash, prevAssetPaths, appFilePaths, outDir } = params;
   if (!cssEntryFiles.length) return { css: '' };
 
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const fonts = fontAssets(opts.root);
   const images = imageAssets(opts.root, target);
   const entryPath = resolve(opts.root, '.bake', CSS_ENTRY_BASENAME);
@@ -80,9 +74,11 @@ export async function rebuildNativeCssIncremental(params: {
     configFile: false,
     ...(conditions && { resolve: { conditions } }),
     logLevel: 'silent',
+    ...(params.locate && { css: CHECKED_CSS }),
     plugins: [entryPlugin, images.plugin, ...styles.plugins, fonts.plugin],
     build: {
       write: false,
+      sourcemap: params.locate && 'hidden',
       minify: false,
       cssCodeSplit: false,
       reportCompressedSize: false,
@@ -115,70 +111,11 @@ export async function rebuildNativeCssIncremental(params: {
   let css = withoutSourceMarks(marked);
 
   const errors: BuildFinding[] = [];
-  // css-font-face-import: @font-face in a stylesheet reached via CSS @import is inlined as a data: URL.
-  const dataFace = (text: string) => fontFaceBlocks(text).some((b) => /url\(\s*['"]?data:/i.test(b.text));
-  if (dataFace(css) && !styles.sources.some((s) => dataFace(s.css))) {
-    const importer = styles.sources.find((s) => /\.css$/.test(s.file) && /@import\b/i.test(s.css));
-    const before = importer ? importer.css.slice(0, importer.css.search(/@import\b/i)) : '';
-    errors.push({
-      file: importer?.file ?? 'src/styles.css',
-      line: before.split('\n').length,
-      column: 1,
-      id: 'css-font-face-import',
-      message:
-        '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).',
-    });
-  }
-
-  const lintTarget =
-    target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
-  const lintLowered = (text: string) => {
-    const read = fontsAsWritten(text);
-    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
-      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
-    );
-  };
-  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
-  const lowerKey = cssLoweringCacheKey({
-    marked,
-    baseline: styles.baseline,
-    webOnly: opts.css?.webOnly,
-    target,
-    androidMinSdk: lintTarget.androidMinSdk,
-  });
-
-  let lowering: any = cssLoweringCache.get(lowerKey);
-  if (!lowering) {
-    const computed = lowerCss(tools.postcss, marked, {
-      baseline: styles.baseline,
-      webOnly: opts.css?.webOnly,
-      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
-      probe: (lines: string[]) =>
-        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
-    });
-    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
-    cssLoweringCache.set(lowerKey, lowering);
-  }
-
-  if (lowering.lowered) {
-    css = lowering.css;
-    const where = loweredLocations(styles, [{ moduleIds: [...appFilePaths] }], opts.root);
-    errors.push(...lowering.findings.map(where));
-  } else {
-    const seen = new Set<string>();
-    const unique = styles.sources.filter((s) => {
-      const k = `${s.file}:${s.line}:${s.css}`;
-      return !seen.has(k) && seen.add(k);
-    });
-    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
-    let plainErrors = cssLintCache.get(plainKey);
-    if (!plainErrors) {
-      plainErrors = lintCSS({ sources: unique, ...lintTarget });
-      cssLintCache.set(plainKey, plainErrors);
-    }
-    errors.push(...plainErrors);
-  }
+  const chunks = [{ moduleIds: [...appFilePaths] }];
+  const { lowering } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
+  if (lowering.lowered) css = lowering.css;
   if (errors.length) {
+    if (!params.locate) return rebuildNativeCssIncremental({ ...params, locate: true });
     throwErrors(failClosed(errors, opts.root), target);
   }
 

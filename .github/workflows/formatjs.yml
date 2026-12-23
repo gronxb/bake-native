@@ -1,12 +1,9 @@
 name: FormatJS Hermes SDK
 
+# Builds and checks the four packages and reports their sizes and hashes. It keeps none of them: their
+# license notices are not complete (#709), so nothing here uploads or publishes a package.
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish all four npm packages directly after the dry run
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -65,63 +62,3 @@ jobs:
             sha256sum packages/data/index.json tarballs/*.tgz
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: formatjs-npm
-          path: ${{ runner.temp }}/formatjs/tarballs/*.tgz
-          compression-level: 0
-          if-no-files-found: error
-
-  verify-windows:
-    needs: build
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          sparse-checkout: tools/release
-      - uses: actions/download-artifact@v4
-        with:
-          name: formatjs-npm
-          path: tarballs
-      - name: Link the packaged SDK into a Rust host and load a locale
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          $sdk = Get-Item tarballs/bake-native-formatjs-windows-*.tgz
-          $data = Get-Item tarballs/bake-native-formatjs-data-*.tgz
-          tar -xzf $sdk.FullName package/sdk-windows.tar.gz
-          tar -xzf $data.FullName package/data-ko.json.gz
-          tar -xzf package/sdk-windows.tar.gz lib/x86_64-pc-windows-msvc/formatjs_intl_hermes.lib
-          node -e "const fs = require('node:fs'), pack = require('node:zlib').gunzipSync(fs.readFileSync('package/data-ko.json.gz')); fs.writeFileSync('ko.json', JSON.stringify(JSON.parse(pack).PluralRules))"
-          rustc --edition=2024 --target x86_64-pc-windows-msvc -L native=lib/x86_64-pc-windows-msvc tools/release/formatjs-windows.rs -o verify-intl.exe
-          ./verify-intl.exe ko.json
-
-  # Configure the npm trusted publisher for these packages with this workflow
-  # filename and --allow-publish.
-  publish:
-    if: inputs.publish && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch'
-    needs: [build, verify-windows]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          registry-url: https://registry.npmjs.org
-      - run: npm install -g "npm@$NPM_VERSION"
-      - uses: actions/download-artifact@v4
-        with:
-          name: formatjs-npm
-          path: tarballs
-      - name: Publish the verified tarballs directly to npm
-        env:
-          NPM_CONFIG_PROVENANCE: ${{ !github.event.repository.private }}
-        run: |
-          for part in data android apple windows; do
-            npm publish tarballs/bake-native-formatjs-"$part"-*.tgz --ignore-scripts --access public --tag next
-          done
