@@ -1,0 +1,100 @@
+// Probe for #711 on an iOS simulator, through an open agent-device session with the app installed:
+//   node tests/fling-probe/run-ios.mjs <main|branch> --session <id> [--soon] [case ...]
+// A fling, a tap while it still moves, a tap after the rest. --soon: a fling that ends by itself,
+// then one tap 100 to 200 ms after the content stopped. It must press.
+import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
+
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { session: { type: 'string' }, soon: { type: 'boolean' } },
+});
+const [build, ...only] = positionals;
+if ((build !== 'main' && build !== 'branch') || !values.session) throw new Error('Give main or branch, and --session');
+const RUNS = 5;
+const device = (...args) =>
+  execFileSync('agent-device', [...args, '--session', values.session], { encoding: 'utf8', maxBuffer: 16 << 20 });
+
+const FLING = { command: 'swipe', input: { from: { x: 200, y: 680 }, to: { x: 200, y: 280 } } };
+const TAP = { command: 'press', input: { x: 200, y: 450 } };
+const pause = (durationMs) => ({ command: 'wait', input: { kind: 'duration', durationMs } });
+
+function touches(text) {
+  const out = [];
+  for (const line of text.split(/\n|\\n/)) {
+    const at = Number(line.match(/(\d+) (?:DOWN|PROBE)/)?.[1]);
+    const down = line.match(/DOWN y=(-?\d+) frames=([-\d,]*) still=(\d+) moves=(\d+)/);
+    if (down) {
+      out.push({
+        at,
+        y: Number(down[1]),
+        frames: down[2].split(',').map(Number),
+        still: Number(down[3]),
+        movedBefore: Number(down[4]),
+        events: [],
+      });
+    }
+    const event = line.match(/PROBE (\w+) row=/);
+    if (event) out.at(-1)?.events.push({ name: event[1], ms: at - out.at(-1).at });
+  }
+  return out;
+}
+const count = (touch) =>
+  ['onPressIn', 'onPressOut', 'onPress'].map((n) => touch.events.filter((e) => e.name === n).length).join('/');
+const times = (touch) => touch.events.map((e) => `${e.name} +${e.ms}`).join(', ') || 'nothing';
+
+function run(name, steps) {
+  device('open', `flingprobe://${name}`);
+  device('batch', '--steps', JSON.stringify([pause(2000), ...steps, pause(1000)]));
+  const text = device('get', 'attrs', 'id=log');
+  if (!text.includes('LOADED')) throw new Error(`${name}: the page did not open\n${text}`);
+  return touches(text);
+}
+
+let bad = 0;
+for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
+  let valid = 0;
+  let wait = 2500;
+  for (let tries = 0; valid < RUNS && tries < RUNS * 4; tries++) {
+    let ok;
+    let text;
+    let skip;
+    if (values.soon) {
+      const [fling, tap, extra] = run(name, [FLING, pause(wait), TAP]);
+      if (!tap || extra) skip = 'wrong number of touches';
+      else if (tap.movedBefore < 10) skip = 'the content did not coast';
+      else if (tap.still < 100 || tap.still > 200) {
+        skip = `the tap came ${tap.still} ms after the last move, waited ${wait}`;
+        // Still moving: later. At rest for long: earlier by what was too much.
+        wait = Math.max(0, tap.still < 50 ? wait + 300 : wait + 150 - tap.still);
+      } else {
+        ok = count(tap) === '1/1/1';
+        text = `coasted to y=${tap.y} in ${tap.movedBefore} moves after ${count(fling)} | tap ${tap.still} ms after the last move ${count(tap)} (${times(tap)})`;
+      }
+    } else {
+      const [fling, stop, rest, extra] = run(name, [FLING, TAP, pause(1500), TAP]);
+      if (!rest || extra) skip = 'wrong number of touches';
+      else if (new Set([...stop.frames, stop.y]).size < 3 || stop.still > 50)
+        skip = `the content was at rest: ${stop.frames} y=${stop.y} still=${stop.still}`;
+      else if (rest.still < 500) skip = `only ${rest.still} ms of rest`;
+      else {
+        ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && Math.abs(rest.y - stop.y) < 100;
+        text =
+          `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y}, later y=${rest.y} ` +
+          `${count(stop)} (${times(stop)}) | rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`;
+      }
+    }
+    if (skip) {
+      console.log(`${name}: not counted, ${skip}`);
+      continue;
+    }
+    valid++;
+    if (!ok) bad++;
+    console.log(`${name} ${valid} ${ok ? 'as wanted' : 'BUG'} | ${text}`);
+  }
+  if (valid < RUNS) {
+    bad++;
+    console.log(`${name}: only ${valid} of ${RUNS} runs counted, so NO RESULT`);
+  }
+}
+console.log(bad ? `${bad} runs or cases not as wanted` : 'all as wanted');

@@ -1,0 +1,36 @@
+# Probe for #711, not for a release. Built by build.sh.
+name: FlingProbe
+options:
+  bundleIdPrefix: dev.probe
+  deploymentTarget:
+    iOS: "16.0"
+packages:
+  BakeNative:
+    path: ../../..
+targets:
+  FlingProbe:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Bundles, "Bundles/**"]
+      - path: App/Bundles
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: BakeNative
+        product: BakeNativeKit
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.probe.fling
+            CFBundleURLSchemes: [flingprobe]
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.probe.fling
+        OTHER_LDFLAGS: ["$(inherited)", "-Wl,-U,_bake_app_install_intl"]
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_IDENTITY: "-"
+        EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
