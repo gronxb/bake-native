@@ -42,9 +42,15 @@ internal data class ImeScreen(
      * whole screen cuts it. Measured: 2274 with the bar, 2400 with a hidden one, 1080 in landscape, 1155 in the upper half.
      */
     val extraEndIfOther: Int? = null,
+    /** Read, layoutWindowLw: the keyboard's own window starts below the status bar while that one is visible, else at 0. */
+    val keyboardWindowTop: Int = 0,
+    /** Read, offsetInputMethodWindowLw: how far below that top the keyboard starts, as the keyboard's app said last. Null: as far as is right. */
+    val keyboardSaid: Int? = null,
 ) {
     val extraEnd get() = extraEndIfOther ?: minOf(pageEnd, height - bar)
-    private val keyboardTop get() = height - keyboard
+
+    /** The system adds the two, also while the window has moved and the app has not said anything new yet. */
+    private val keyboardTop get() = keyboardSaid?.let { keyboardWindowTop + it } ?: (height - keyboard)
     private fun coveredBy(top: Int, end: Int) = maxOf(end - top, 0)
 
     /** Measured, page with adjustNothing or adjustPan: 126 with the bar, else 0. */
@@ -57,12 +63,9 @@ internal data class ImeScreen(
     /** What the page has to be told: how far the keyboard reaches into its window, or 0. The bar alone is no keyboard. */
     val truth get() = coveredBy(keyboardTop, pageEnd).takeIf { it > pageBar } ?: 0
 
-    /**
-     * Measured with adjustPan: 2400 - 1533. Measured with adjustNothing: only the bar is in it, but while the bar is hidden
-     * the keyboard is in it, 2400 - 1533.
-     */
+    /** Measured with adjustPan: 2400 - 1533. Measured with adjustNothing: only the bar is in it, and with a hidden bar nothing. */
     fun pageVisibleInset(mode: Int) =
-        if (mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING && bar == stableBar) pageBar else maxOf(pageBar, coveredBy(keyboardTop, pageEnd))
+        if (mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING) pageBar else maxOf(pageBar, coveredBy(keyboardTop, pageEnd))
 
     /** Read: only adjustResize has the keyboard in the content insets. */
     fun pageSystemInset(mode: Int) = if (mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE) pageVisibleInset(mode) else pageBar
