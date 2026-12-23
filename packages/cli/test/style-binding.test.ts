@@ -4,6 +4,7 @@
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { compile } from 'octane/compiler';
 import { createUniversalRoot } from 'octane/universal/native';
 import { NO_DIRECT } from '@bake-native/core/host';
@@ -20,6 +21,15 @@ export function App() @{
   </bake-container>
 }`;
 let loads = 0;
+
+// Node loads the sources of the package here, and one of them is an Octane file.
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('.tsrx')) return next(url, context);
+    const { code } = compile(readFileSync(new URL(url), 'utf8'), url, { mode: 'client', hmr: false });
+    return { format: 'module', source: code, shortCircuit: true };
+  },
+});
 
 async function load(source = SOURCE, links = {}) {
   const linked = Object.entries({ 'octane/signals': import.meta.resolve('octane/signals'), ...links }).reduce(
@@ -58,12 +68,13 @@ function loadViews() {
     'import.meta.env.BAKE_TARGET',
     "'ios'",
   );
-  const hooks = moduleUrl('export function useWebLayout() {}');
+  const hooks = moduleUrl('export function useWebLayout() {} export function useDomStyle() {}');
   const linked = (source, file) =>
     compileNative(source, file)
       .replaceAll("'octane'", JSON.stringify(import.meta.resolve('octane')))
       .replaceAll("'@bake-native/core/host'", JSON.stringify(import.meta.resolve('@bake-native/core/host')))
       .replaceAll("'./host-attributes.js'", JSON.stringify(import.meta.resolve('../../octane/src/host-attributes.js')))
+      .replaceAll("'./style-binding.js'", JSON.stringify(import.meta.resolve('../../octane/src/style-binding.js')))
       .replaceAll("'./style.js'", JSON.stringify(import.meta.resolve('../../octane/src/style.js')))
       .replaceAll("'./hooks.tsrx'", JSON.stringify(hooks));
   const web = readFileSync(new URL('../../octane/src/view-web.tsrx', import.meta.url), 'utf8');
