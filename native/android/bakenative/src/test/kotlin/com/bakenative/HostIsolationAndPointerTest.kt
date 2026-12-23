@@ -849,7 +849,7 @@ class HostIsolationAndPointerTest {
         // Core rotates the 4x24 grip about its center before Android enriches the dump.
         val raw = """{"nodes":[{"node_ptr":1,"rect":[268.5,4366,24,4],"lines":0}]}"""
         val dump = enrichLayoutDumpJson(raw) { _, _ ->
-            DumpNodeViewMetrics(onScreen = true, dumpLineCount = 1)
+            DumpNodeViewMetrics(onScreen = true)
         }
         val node = JSONObject(dump).getJSONArray("nodes").getJSONObject(0)
         val rect = node.getJSONArray("rect")

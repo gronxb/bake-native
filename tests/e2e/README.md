@@ -192,6 +192,16 @@ prints the commands that bring the real one back. Otherwise a `keyboard:` line n
 - On a local emulator without a session, the engine's own first open can switch the test keyboard on
   after the check.
 
+### iOS keyboard
+
+A simulator can keep the on-screen keyboard down while a field has the focus, and every test that waits for
+the keyboard then fails. The Mac's "Connect Hardware Keyboard" does not show it. A run stops at the start when
+the simulator's `AutomaticMinimizationEnabled` is 1, and prints the command that changes it. The run itself
+changes nothing. Otherwise a `keyboard:` line says what the simulator answered.
+
+- `NOT READ` means the same as for the animation speed, with the same variables for a lease.
+- Change the setting only on a simulator that is yours for the run, and put the old value back afterwards.
+
 ### What apksim cannot prove
 
 `apksim` runs Android apps without an emulator. Use it first for: the app starts, layout, fonts, page

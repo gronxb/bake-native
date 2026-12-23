@@ -1,5 +1,253 @@
 # @bake-native/octane
 
+## 0.13.0
+
+### Minor Changes
+
+- 4571b1c: **Breaking change.** Choose which content moves when the keyboard opens.
+  
+  ```diff
+  - import { Keyboard, TextInput, View } from '@bake-native/react';
+  - Keyboard.setAvoidanceMode('auto');
+  - export const Composer = () => <View><TextInput /></View>;
+  + import { KeyboardStickyView, TextInput } from '@bake-native/react';
+  + export const Composer = () => (
+  +   <KeyboardStickyView><TextInput /></KeyboardStickyView>
+  + );
+  ```
+  
+  Remove `KeyboardAvoidanceMode` imports and all setter calls, including manual mode. BakeNative leaves unwrapped pages, modals and sheets in place.
+  Use the same components from `@bake-native/octane` in Octane. Wrap short forms in `KeyboardAvoidingView` or use `KeyboardAwareScrollView` for longer forms. Reserve 44 px with `bottomOffset` when adding `KeyboardToolbar`.
+  
+  Existing Android activities should set `android:windowSoftInputMode="adjustNothing"` to prevent window resizing or panning.
+- 32a3872: Add controlled Overlay and Modal layers with level ordering, outside taps, focus trapping and backdrop colors. Back and Escape give active layers priority over BackHandler subscriptions.
+- cd2391e: **Breaking change.** Native builds refuse the HTML `popover` and `popovertarget` attributes, `<dialog>`, `showPopover()`, `showModal()` and `CloseWatcher`. Keep the open state in your app and use `Modal` or `Overlay` from `@bake-native/react` or `@bake-native/octane`.
+  
+  ```diff
+  - <dialog ref={dialog}>…</dialog>
+  - dialog.current.showModal();
+  + <Modal visible={open} onRequestClose={() => setOpen(false)}>…</Modal>
+  + setOpen(true);
+  ```
+  
+  Use `backdropColor` for the scrim. For a panel that is not a `Modal`, handle Back with `BackHandler`. A visible `Modal` locks background scrolling.
+- e360be3: **Breaking change.** Native builds refuse HTML tags such as `<div>`, `<span>`, `<button>`, `<img>`, `<table>` and `<video>`, which 0.12.0 accepted. Web builds refuse them in shared code too; `*.web.*` files keep them. Use the primitives: `<div>` becomes `<View>` or `<view>`, text goes in `<Text>` or `<text>`, and `<button onClick>` becomes `<Pressable onPress>`. The error names the replacement for each tag.
+  
+  Show suggested BakeNative primitives and examples for unsupported HTML tags in shared web and native code. Run `bake migrate-primitives --root <path>` to preview conversions and find cases that need manual changes. Add `--write` to apply the conversions.
+- f14528d: **Breaking change.** `View` and `Text` no longer have React Native's layout defaults. They now follow CSS: `flex-shrink` is 1 instead of 0, `min-width` is `auto` instead of 0, and `position` is `static` instead of `relative`. `View` also has `min-height: auto` instead of 0 and `align-content: normal` instead of `flex-start`. To keep the old layout, set these where you need them:
+  
+  ```tsx
+  <View style={{ flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' }} />
+  ```
+  
+  An absolutely positioned child needs `position: 'relative'` on the parent it is placed in.
+  
+  Native builds now also refuse `display: inline` and `list-item`, `mask`, `vertical-align`, `user-select`, `list-style`, `border-collapse` and `caption-side`. Use flex or grid containers, or put web-only rules in `@supports not (-bake-native: true)`.
+  
+  Adopt the zero-hop `NativeHostConfig` host reconciler architecture, shared `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`), and the RN/Lynx-sized W3C CSS subset with strict W3C/WHATWG semantics: align `<View>`/`<view>` across native and web onto the three W3C UA declarations (`display: flex`, `flex-direction: column`, `box-sizing: border-box`) plus CSS initial values; add RN Tier 1 primitives (`SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, and zero-re-render GPU `Animated` via `ViewRef`); add fail-closed `classifyRnImport` compiler and Vite bundler checks; fix four `style.js` cache/validation bugs; and remove legacy document HTML layout modules (`table`, `fieldset`, `inline_ifc`, `strut`, `list_marker`, `pseudo`, `picker`, `offset_metrics`).
+- 3dcfed0: **Breaking change.** Native document listeners now support only `visibilitychange`. Replace document `pointerdown` listeners for dismissal with `onPressOutside` on a blocking Modal or Overlay. Use `onRequestClose` for Back or Escape and update `visible` to close the layer.
+- 390b080: Use lowercase primitives in Octane, including `pressable` and `svg`. Shared code rejects unsupported tags and primitive CSS type selectors. Both renderers export Slider, Svg and WebView from the root.
+- 87994da: **Breaking change.** `<text>` and `<tspan>` inside an `<svg>`, which 0.12.0 drew, are refused.
+  
+  Text inside an SVG in your app code now stops the build with a clear error on every platform, instead of being drawn differently or not at all. Place `Text` over the SVG for labels. SVG text elements that plain JavaScript creates at run time are an error on native in development. A release build leaves them out, draws the rest and writes one console error per tag. In development, an SVG loaded at run time that contains text gives one warning.
+- 08ae073: **Breaking change for existing standalone mobile hosts.** Import `useAlert` from `@bake-native/react` or `@bake-native/octane` to show dialogs on the owning screen. Embedded and multi-root apps now receive `E_ROOT_CONTEXT` from global `Alert.alert`. Standalone hosts should set `rootView.isAppRoot = true` before loading their bundle.
+  
+  Disposing the root closes its dialog. Without a presenter, `alert` throws `E_UNAVAILABLE` before enqueue. Excess buttons throw `E_UNSUPPORTED` synchronously on Android and desktop (three buttons) and in browser dialogs (two).
+- 7e85eb7: **Breaking change for existing standalone mobile hosts.** Global `AppState` reads and subscriptions now throw `E_ROOT_CONTEXT` when the host has no app-level root or multiple roots. Declare the single app root to keep global access, including before mount.
+  
+  - On iOS, set `rootView.isAppRoot = true` before loading the bundle.
+  - On Android, set `rootView.isAppRoot = true` before loading the bundle.
+  
+  New standalone starters already set this flag. For embedded screens, leave it off and call `useAppState()` from `@bake-native/react` or `@bake-native/octane` to follow the owning screen.
+- d4786fa: **Breaking change.** When two names in a `style` set the same side, the later one now wins on every target, as in CSS. `{ paddingHorizontal: 8, padding: 4 }` gives a padding of 4 on every side; before, it gave 8 on the left and right.
+  
+  - It holds for `padding`, `margin`, `inset`, `gap`, `flex`, `overflow`, `background` (Octane) and the border properties, and for a style array, whose entries count one after another. To keep the old look, write the shorthand first and the sides that differ from it after it.
+  - On the web, changing or removing one of the two in an update now gives the same result as a new element.
+  - `Modal` and `Overlay`: a `padding` or `margin` in the app's `style` now applies on every target. Before, they were reset to 0 in most cases (React: always; Octane: except some styles that set `padding` or `margin` itself). A `Modal` or `Overlay` that sets them can look different; remove them to keep the old look.
+  - React (release builds) and Octane: a negative `flex` now shrinks by its own number: `flex: -2` gives `flex-shrink: 2`; before, every negative number gave 1. `flex: -1` is unchanged, and a React development build still refuses the others. To keep the old look, write `flex: -1`.
+  - `SectionList`: the paddings and gaps in `contentContainerStyle` follow the same order.
+  - `List` and `KeyboardAwareScrollView`: `overflow` in the app's `style` now wins over their own `overflowY` on native too, as it did on the web. To keep the old look on native, remove `overflow` from the style.
+- 8f07c74: **Breaking change for Octane.** `onChange` on `TextInput` now runs on every edit, not only on commit.
+  
+  TextInput now calls both `onChangeText(text)` and `onChange(event)` on each edit in React and Octane, matching React Native and controlled React fields. Read `event.target.value` for the full text. Octane apps that used `onChange` for commits should use `onSubmitEditing` for Return or `onBlur` for focus loss.
+  
+  Octane consistently treats shared `<input>` as TextInput. Shared builds now suggest the appropriate control for unsupported HTML input types such as checkbox and range.
+- 2f1c968: **Breaking change.** `hidden` on the ready-made parts of `@bake-native/react/ui` and `@bake-native/octane/ui` works as in a browser, on every target.
+  
+  - On Android and Windows, a `Host`, `Column` or `Row` with `hidden` was still shown. It is hidden now.
+  - A `display` that your app sets on a part wins over `hidden`. On the web, `hidden` won before. If a hidden part shows now, remove your `display` while the part is hidden.
+  - With Tailwind's preflight, `hidden` still wins on the web, because the preflight has its own `[hidden] { display: none !important }`. On native targets, which do not load the preflight, your `display` wins.
+- 577e803: Add `ref.measureInWindow(callback)` returning `(x, y, width, height)` in OS window CSS pixels (including scroll offsets and transforms, aligned with `<Modal>`) on `View`, `Text`, and `Pressable` refs across `@bake-native/react` and `@bake-native/octane`.
+- d036724: **Breaking change for a root that does not start at the top left of its window,** such as an embedded card or a desktop page below the title bar. `clientX`, `clientY` and `getBoundingClientRect()` now count from the OS window, not from the root. If your app added the root's offset itself, remove that. For a position inside an element, subtract its `getBoundingClientRect()` from `clientX` and `clientY`.
+  
+  Align pointer `clientX`/`clientY` (touch, hover, and wheel) and `getBoundingClientRect()` with `ref.measureInWindow()` and `<Modal>` in OS window coordinates across page and modal surfaces (even when the root is embedded in an offset Brownfield container or below an opaque header), and migrate built-in CSS sliders and examples from mixing `onLayout` with pointer coordinates to `getBoundingClientRect()` at press. A page-scrolled `<List>` in React and Octane keeps showing the right rows in an offset root and inside a `<Modal>`.
+
+### Patch Changes
+
+- 87994da: Report every unsupported ref member of an Octane file in one build. Before, a build named only the first.
+- 8e95b21: Give Universal UI `BottomSheet` an opaque light/dark bottom-anchored surface with squared bottom corners, `max-height`, vertical scrolling, and bottom safe-area padding on desktop and Android hosts.
+- a008b83: Report unsupported members on primitive refs and event targets during native builds. View refs expose transform, opacity and window measurement methods. Event targets retain the native element APIs.
+- 7a28dde: Give `<Switch>`, `<Slider>` and `<TextInput>` the same default size on native as on web:
+  
+  - A native `<Switch>` matches `[role='switch']` in CSS and takes the same 51 × 31 px box with no margin. The checkbox margin it had before made the label next to it 7 px narrower.
+  - A native `<Slider>` is 160 × 28 px with no margin, as on web. A plain `<input type="range">` keeps its 129 × 16 px.
+  - A single-line text input is as wide as Chromium makes it: it honors `size` (20 by default) and uses the average and maximum character width of its font instead of a fixed 180 px. Its `width` stays `auto`, so it still stretches in a column.
+  - `<TextInput>` takes `size` in React and Octane, and passes it on for a single-line field on web and native.
+- 7a6d587: Share List slot assignment, recycling and cleanup across React and Octane through the core host API.
+- 834c3b1: Move explicit keyboard views with the native keyboard while preserving their transforms. On the web, read the current keyboard height even when the keyboard opened before subscription.
+- eb2862a: Unify build-time inline style validation and native Signal runtime style encoding behind a single source of truth backed by `bake-css`:
+  
+  - **Now works inline on native**: All `bake-css`-supported CSS properties and multi-token fallbacks that do not fit a single direct numeric/enum `STYLE_KEY` entry now route cleanly through the inline CSS text path (`border`, `borderTop`/`Right`/`Bottom`/`Left`, `boxShadow`, `isolation`, `transformOrigin`, `backdropFilter`, `textShadow`, `outline`/`outlineStyle`, `justifyItems`, `rotate`, CSS Grid inline properties such as `gridTemplateColumns`/`placeItems`, multi-value `gap`/`borderRadius`/`borderWidth`/`overflow`, `aspectRatio: '16 / 9'`, `maxWidth`/`maxHeight: 'none'`, `fit-content`/`vmin`/`vmax`, CSS Color 4 functions like `oklch(...)`, CSS-wide keywords, `Transform` builder instances in release/signal builds, the 5 missing CSS named colors, and ordered/repeated transforms).
+  - **Visible behavior change for mixed inline styles on native**: Mixed inline styles in the same shorthand/longhand family — such as `{ padding: 16, paddingTop: 'env(safe-area-inset-top)' }` (or `calc()` / `var()`), `{ borderWidth: 3, border: '1px solid red' }`, `{ rowGap: 4, gap: '8px 16px' }`, and `{ backgroundColor: 'red', background: 'linear-gradient(...)' }` — now follow CSS author declaration order on native instead of letting the numeric/direct property override the later CSS declaration. Unrelated numeric families remain on the O(1) numeric fast path.
+  - **Now fails closed at build time and in development**: Unknown or misspelled inline style properties (`backgroudColor`), unsupported CSS properties (`userSelect`, `float`), CSS container queries (`containerType`, `containerName`, `container` — use `@media` for viewport breakpoints or `onLayout` for the size of one element), non-finite numbers (`NaN`, `Infinity`), and values rejected by `bake-css` (`border: 'banana'`, `boxShadow: 'banana'`, `gridTemplateColumns: '1fr 1ff'`, `textDecorationLine: 'wavy'`) fail native builds and throw in dev runtime (via `bake-css-lint` statically / during first-screen bake and `__bn.lintInlineStyle` dynamically in dev, with no duplicate JS CSS-value allowlist). In production builds, dev diagnostics and the property table are stripped (`0` extra dev bytes in Hermes `.hbc`) and an invalid dynamic declaration is ignored individually without crashing.
+  - **Bug fixes**: Fixed `grad` angle parsing (`100grad` = `90deg`), non-finite dimension guards, lenient `textDecoration` parsing, and native `KeyboardToolbar` / `Modal` inline styles.
+- 2a4fc42: Preserve `Transform` builder instances (`transform().translate(...)`) in React release builds and direct Signal style encoding, only use separate numeric `STYLE_KEY` transform slots when operations are strictly in core's canonical `T -> R -> Skew (single) -> S` order with no repeated axes (delegating repeated or reordered lists across `Transform` builders, RN arrays, and CSS strings to ordered CSS text), and add the 5 missing named colors (`maroon`, `fuchsia`, `lime`, `olive`, `aqua`) to the native Signal color encoder.
+  
+  Visible effect on native: an app that repeats or reorders transform operations (for example `transform().translate(10, 0).rotate(45).translate(10, 0)` or `[{ scale: 2 }, { translateX: 10 }]`) will look different after this update and will now match the web.
+- d36ca89: Publish shared React JSX under the `bake-react` export condition with a `bakeNative.intrinsics` range. BakeNative checks the range and supplies the app's primitives on web and native. Libraries with a renderer peer can also use lowercase tags.
+- 8c69520: On iOS and Android, `KeyboardAwareScrollView` moves the focused field with the keyboard and scrolls back up when you select a previous field above the visible area. `KeyboardToolbar` now slides into view with the keyboard so it no longer covers fields as the keyboard starts to open.
+- 92030e1: Keep the views of keyed children that change their order. On iOS, Android, macOS and Windows a keyed row that moved could disappear from the screen. A moved node now keeps its view, focus, keyboard, selection, scroll offset and running animations, as the DOM's `moveBefore` does. Two limits stay. A `List` can create a keyed row again when its data changes, and a text field in it then loses focus and unsaved text. On iOS and Android, a text field in a custom native view can lose focus when the view's keyed children change their order.
+- d4786fa: Keep a row of a `List` mounted, with its focus and text, when rows are added, removed or moved around it and its key stays on the screen. This applies to lists that scroll with the page and to every list on the web. A list with its own height on iOS, Android, macOS and Windows still mounts its rows again when their positions change.
+- 01401ac: Use the shared pointer- and keyboard-driven `CssSlider` for `Slider` on macOS (both inside and outside `Host` and in the `ui/swift-ui` macOS fallback), removing GPUI's non-interactive custom-painted slider path so mouse clicks and drags update slider values reliably on macOS and Windows.
+- 54c5336: Fix native CSS attribute selector matching for SVG case-sensitive attributes (such as `[viewBox]` on `<svg>`, #434), forward arbitrary `data-*` and `aria-*` attributes from Octane native primitives so `content: attr(data-*)` pseudo-elements and attribute selectors resolve on native (#382), and preserve `false` values as `"false"` on `data-*` and `aria-*` attributes across React, Octane, and core to match React DOM.
+- ade1ffa: Octane `<TextInput>` now uses `box-sizing: border-box` on Web and native, matching React `<TextInput>` for both single-line and multiline fields. On Web, fields with an explicit `width` or `height` now render smaller because padding and borders fit inside that dimension. For example, the `scroll` field with a 36px height and a 1px border on each side shrinks from 38px to 36px tall. Set `box-sizing: content-box` to keep the previous Web size.
+  
+  On native, raw HTML `<input>` elements of types such as `text`, `date`, `time`, and `datetime-local` now default to `box-sizing: content-box`, matching Chromium. Padding and borders now add to an explicit `width` or `height`, making the field larger. Set `box-sizing: border-box` to keep the previous native size. Search inputs still default to `border-box`.
+- 472f71e: Web modals now move focus and start handling backdrop presses as soon as they appear, so the first tap reaches the modal.
+- 617868f: Scoped `<style>` rules in Octane `.tsrx` components now also apply to secondary `*Class` / `*ClassName` props (such as `contentContainerClass` and `contentContainerClassName`) and namespace-imported BakeNative primitives (`import * as Bake from '@bake-native/octane'; <Bake.View />`) on both web and native targets.
+- 1cf6b50: In Octane apps, scoped `<style>` rules now apply to imported PascalCase primitives (`View`, `Text`, `Pressable`, etc.) just like lowercase tags — rules that were previously ignored may now take effect. Web `<Header>` also adapts its default surface and border to dark mode and now sets its own default title color (dark text in light mode, light text in dark mode) instead of inheriting it, so an app that sets `backgroundColor` should set `titleColor` as well (matching native behavior).
+- d5b860e: **Breaking:** remove the `@bake-native/react/signal` entry and its alternate reconciler. Import `List` from `@bake-native/react`. Custom Node hosts and the React testing utilities can use `reactRenderer.createRoot(driver, options)` from `@bake-native/react/renderer`. Native bundles still use `mount(App)` from that entry.
+  
+  React and Octane now route native Modal close requests through `onRequestClose` even when it is the only handler. The Modal stays open until the app changes `visible`.
+  
+  A native Switch now keeps an explicit `value={false}` when `aria-checked` is true. Removing the value lets the accessibility attribute take effect again.
+  
+  **Breaking:** an app-registered custom view (type ID 100 or above) no longer receives the top-level `points` prop. Put the data in `customPayload` and read it there in the native view: `<CustomView customTypeId={100} points={data} />` becomes `<CustomView customTypeId={100} customPayload={{ points: data }} />`. The old form is an error that names `customPayload`: in the build where the type ID is visible, otherwise in development. The built-in Chart still accepts `points`.
+- 2156fd4: Preserve scoped layout defaults, explicit image dimensions and inline line breaks when migrating HTML to primitives. Octane pickers and sliders support native browser controls with `appearance="native"`.
+- f14528d: Web Pressables now inherit font size and line height from their parent. ScrollViews respect `flex-shrink` from stylesheets. On desktop, scrolling inside a Modal no longer moves the page behind it, even when a nested ScrollView reaches its end.
+- 6c3b624: Expose Text with an aria-level from 1 through 6 as a heading on web and native. Native views with a press action default to buttons, and Octane switches expose the switch role on web. Explicit roles take precedence.
+- e1f87b9: **Breaking change.** An app that uses `WebView` or `CameraView` for macOS or Windows no longer builds, because the desktop hosts have neither. Put the use behind an `import.meta.env.BAKE_TARGET` branch and offer something else there, such as `Linking.openURL` or a text input, or implement the view for that desktop target in your app.
+  
+  The build also refuses two native views with the same name or type number on every target, and names both files: rename one of them. A view the host did not register is now an error in a checked build and a log entry in release, instead of an empty box. Register each view before the app loads the bundle. Registering the factory is enough. In a starter app, rebuild the app. The build warns when `resumable: 'interaction'` meets `onWheel` on a baked screen: set `resumable: true` in `bake.config.ts` if the wheel must work first. A node with more than 65,535 styles on a baked screen stops the build: give it fewer.
+- f82a20f: `bake build --json` now reports the rule id, file, line and column when it refuses an element or an input type, as it does for other errors.
+- 60e8a8a: `Slider` in `@bake-native/react` / `@bake-native/react/ui` and `@bake-native/octane` / `@bake-native/octane/ui` now accepts and forwards `style`, `class`, and `className` across web and native targets without clobbering internal `.bake-ui-slider` / `.bake-ui-range` classes or track/thumb styles, and default slider rules stay at zero specificity so author widths cleanly override the 160px default.
+- 4b7de80: Reject unsupported SVG attributes and handlers in the direct React renderer. Preserve scoped classes on lowercase Octane primitives that render as components and report those components inside static `@for` rows.
+- e56b79f: On the web, `<List>` without a `style` prop now discovers and listens to its active vertically scrolling ancestor (re-resolving as list height or container size changes and falling back to `window` for full-page apps), and `<ScreenStack>` fills definite-height host containers with `height: 100%` instead of overflowing to `100vh`. For existing full-page web apps whose `<ScreenStack>` falls back to viewport height, it now subtracts a sibling `.bake-ui-tabbar-space` (`calc(100vh - <tabbar>)`) when a tab bar is present.
+- fe00f70: Give the web `Header` of React and Octane the height the desktop hosts use: 44 px, and 56 px with `largeTitle`. Before, its padding, buttons, border and the page's line height made it 45 to 63 px high, or more when a long title wrapped. A long title is now cut with an ellipsis.
+  
+  Octane: the web `Header` now has its background and bottom border when the app uses no other component of `@bake-native/octane/ui`.
+  
+  `bake build` refuses an unknown `systemImage` of a header item in every chunk of a native bundle. Before, it did not look at a chunk without the text "icon".
+- e2da628: Apply the zero-specificity view layout marker (`bake-view` in React, `data-bn-view` in Octane) to `KeyboardAwareScrollView` outer and inner wrappers on Web so `box-sizing: border-box` matches native hosts while still letting author CSS override `box-sizing`.
+- 4f7e246: Suppress the default browser focus outline on the web `Modal` container via a zero-specificity `:where(.bake-modal) { outline: none; }` rule so author `border` and `outline` styles are preserved.
+- 8f4a0c5: Warn at build time and in web development mode when `<Pressable>` uses a non-flex/non-grid `display` value (such as `block` or `inline-block`), which HTML `<button>` vertically centers on web, and recommend `display: flex` (or `inline-flex`) with explicit `alignItems` and `justifyContent` for label alignment.
+- Updated dependencies [18bc62e]
+- Updated dependencies [87994da]
+- Updated dependencies [a8f25be]
+- Updated dependencies [55a7192]
+- Updated dependencies [55a7192]
+- Updated dependencies [1ed63b8]
+- Updated dependencies [f82a20f]
+- Updated dependencies [ddb8ead]
+- Updated dependencies [55a7192]
+- Updated dependencies [2f1c968]
+- Updated dependencies [8a3f6c3]
+- Updated dependencies [52e0fd3]
+- Updated dependencies [6788003]
+- Updated dependencies [55a7192]
+- Updated dependencies [87994da]
+- Updated dependencies [55a7192]
+- Updated dependencies [2f1c968]
+- Updated dependencies [4b15d25]
+- Updated dependencies [e136dc2]
+- Updated dependencies [8e95b21]
+- Updated dependencies [f82a20f]
+- Updated dependencies [a008b83]
+- Updated dependencies [18bc62e]
+- Updated dependencies [14c382a]
+- Updated dependencies [363bba7]
+- Updated dependencies [7a28dde]
+- Updated dependencies [7a6d587]
+- Updated dependencies [7d4d90f]
+- Updated dependencies [dbb46be]
+- Updated dependencies [07d7195]
+- Updated dependencies [291fc15]
+- Updated dependencies [d378bb7]
+- Updated dependencies [18bc62e]
+- Updated dependencies [4571b1c]
+- Updated dependencies [834c3b1]
+- Updated dependencies [32a3872]
+- Updated dependencies [cd2391e]
+- Updated dependencies [eb2862a]
+- Updated dependencies [31b3670]
+- Updated dependencies [2a4fc42]
+- Updated dependencies [92030e1]
+- Updated dependencies [8e4cca8]
+- Updated dependencies [d92a6cd]
+- Updated dependencies [e360be3]
+- Updated dependencies [a855d91]
+- Updated dependencies [d36ca89]
+- Updated dependencies [5db3ba9]
+- Updated dependencies [b00aa60]
+- Updated dependencies [761d4b5]
+- Updated dependencies [8c69520]
+- Updated dependencies [92030e1]
+- Updated dependencies [fe00f70]
+- Updated dependencies [d4786fa]
+- Updated dependencies [7be2f23]
+- Updated dependencies [fb66628]
+- Updated dependencies [54c5336]
+- Updated dependencies [f14528d]
+- Updated dependencies [89d5d2d]
+- Updated dependencies [ade1ffa]
+- Updated dependencies [8866952]
+- Updated dependencies [3dcfed0]
+- Updated dependencies [18bc62e]
+- Updated dependencies [390b080]
+- Updated dependencies [fe00f70]
+- Updated dependencies [1cf6b50]
+- Updated dependencies [291fc15]
+- Updated dependencies [d5b860e]
+- Updated dependencies [c06850d]
+- Updated dependencies [2156fd4]
+- Updated dependencies [f14528d]
+- Updated dependencies [6c3b624]
+- Updated dependencies [2f1c968]
+- Updated dependencies [d4786fa]
+- Updated dependencies [3e0b11c]
+- Updated dependencies [d4786fa]
+- Updated dependencies [d4786fa]
+- Updated dependencies [33c8c67]
+- Updated dependencies [87994da]
+- Updated dependencies [e1f87b9]
+- Updated dependencies [5db3ba9]
+- Updated dependencies [c9bea34]
+- Updated dependencies [d345b29]
+- Updated dependencies [44d0fab]
+- Updated dependencies [f82a20f]
+- Updated dependencies [08ae073]
+- Updated dependencies [7e85eb7]
+- Updated dependencies [4a598f7]
+- Updated dependencies [bff0c31]
+- Updated dependencies [60e8a8a]
+- Updated dependencies [d4786fa]
+- Updated dependencies [8a3f6c3]
+- Updated dependencies [2f1c968]
+- Updated dependencies [52e0fd3]
+- Updated dependencies [577e803]
+- Updated dependencies [e56b79f]
+- Updated dependencies [fe00f70]
+- Updated dependencies [ef24eb6]
+- Updated dependencies [5f819c1]
+- Updated dependencies [8f4a0c5]
+- Updated dependencies [f48c58d]
+- Updated dependencies [b31bc32]
+- Updated dependencies [b69fed4]
+- Updated dependencies [d036724]
+- Updated dependencies [f01f2bc]
+  - @bake-native/core@0.13.0
+  - bake-native@0.13.0
+
 ## 0.12.0
 
 ### Minor Changes

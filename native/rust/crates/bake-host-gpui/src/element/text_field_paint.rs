@@ -113,12 +113,13 @@ fn fill(window: &mut Window, bounds: Bounds<Pixels>, radius: f32, color: Hsla) {
     ));
 }
 
+/// Returns the lines of the text it drew with, also those that are scrolled out of the field.
 pub(super) fn paint_text_control(
     p: &ControlPaintParams<'_>,
     ctrl_opacity: f32,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let font_size = if p.font_size > 0.0 { p.font_size } else { 14.0 };
     let color_argb = if ((p.color_argb >> 24) & 0xFF) > 0 {
         p.color_argb
@@ -205,4 +206,5 @@ pub(super) fn paint_text_control(
             fill(window, place(caret), 0.5, color);
         }
     });
+    lines.count() as u32
 }

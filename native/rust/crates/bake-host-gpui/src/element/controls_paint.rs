@@ -59,7 +59,9 @@ pub(super) fn resolve_placeholder_hsla(
     }
 }
 
-pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) {
+/// Returns the lines of text drawn, 0 for a control that shows none.
+pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
+    let mut lines = 0;
     let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
@@ -205,7 +207,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
         }
         ControlKind::Spinner => paint_spinner(p, window),
         ControlKind::None | ControlKind::Slider => {}
-        _ => paint_text_control(p, ctrl_opacity, window, cx),
+        _ => lines = paint_text_control(p, ctrl_opacity, window, cx),
     }
 
     if p.focused && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring {
@@ -223,6 +225,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
             BorderStyle::Solid,
         ));
     }
+    lines
 }
 
 /// One turn of a spinner, in seconds.

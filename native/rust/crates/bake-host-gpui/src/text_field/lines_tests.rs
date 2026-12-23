@@ -49,6 +49,15 @@ fn line_feeds_break_lines_also_at_both_ends() {
 }
 
 #[test]
+fn the_count_is_of_all_lines_of_the_text_and_not_of_the_visible_ones() {
+    let text = "a\nb\nc\nd\ne\n";
+    let f = field(text, FIELD);
+    assert_eq!((f.visible(at(0.0, 20.0)), f.count()), (1..4, 6));
+    assert_eq!(field(text, ONE_LINE).count(), 1);
+    assert_eq!(field("", FIELD).count(), 0);
+}
+
+#[test]
 fn every_offset_becomes_a_point_and_the_same_offset_again() {
     for text in ["", "abc", "ab\n한글 z\n\n😀x\n", "\n\n"] {
         for align in 0..3 {

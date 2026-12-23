@@ -125,6 +125,15 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
         self.style.width > 0.0 && self.style.height > 0.0
     }
 
+    /// The lines the text takes, wherever it is scrolled to. A field without text has none.
+    pub fn count(&self) -> usize {
+        if self.text.is_empty() {
+            0
+        } else {
+            self.lines.len()
+        }
+    }
+
     pub fn line(&self, index: usize) -> FieldLine {
         self.lines[index]
     }
