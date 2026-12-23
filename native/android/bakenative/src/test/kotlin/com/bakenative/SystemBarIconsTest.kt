@@ -12,7 +12,6 @@ import com.bakenative.batch.HostNodeKind
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -105,16 +104,18 @@ class SystemBarIconsTest {
         return "status ${if (status) "dark" else "white"}, navigation ${if (navigation) "dark" else "white"}"
     }
 
-    private fun modalWindow(): Window {
-        val window = root.modalState.dialog?.window
-        assertNotNull("the modal has a window of its own", window)
-        return window!!
-    }
+    // Without its window a test has nothing to look at. That is an error of the setup, not of the icons.
+    private fun modalWindow(): Window =
+        checkNotNull(root.modalState.dialog?.window) { "setup failed: the modal has no window of its own" }
 
-    private fun sheetWindow(name: String): Window {
-        val window = root.sheetState.dialog?.window
-        assertNotNull("$name: a window of its own", window)
-        return window!!
+    private fun sheetWindow(height: Float): Window {
+        val window = checkNotNull(root.sheetState.dialog?.window) {
+            "setup failed: the sheet of $height has no window of its own"
+        }
+        check(window.isFloating == (height == 100f)) {
+            "setup failed: the sheet of $height, floating: ${window.isFloating}, root ${root.height} px"
+        }
+        return window
     }
 
     @Test
@@ -208,9 +209,7 @@ class SystemBarIconsTest {
             root.host.batchRegistry.commit { root.host.batchRegistry.setFrame(2L, 0f, 0f, 200f, height) }
             ShadowRootWithModal.showSheet(root, content)
             rest()
-            val window = sheetWindow("sheet of $height")
-            assertEquals("sheet of $height: floating", height == 100f, window.isFloating)
-            val icons = icons(window)
+            val icons = icons(sheetWindow(height))
             ShadowRootWithModal.showSheet(root, null)
             rest()
             icons
