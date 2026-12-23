@@ -118,15 +118,17 @@ describe('the exceptions list', () => {
     assert.match(assignmentProblems(a, more, listed).join(), /"failing" may only shrink/);
   });
 
-  test('a listed test may move to another file or be split into its parts', () => {
+  test('a listed test may move to another file or be split into its parts, with the text of its failure', () => {
     const a = assign(['packages/x.test.ts', 'packages/y.test.ts']);
     const base = { failing: [known('packages/x.test.ts', 'all rows')], noJob: [] };
     const now = (...failing: Exceptions['failing']) => assignmentProblems(a, { failing, noJob: [] }, base);
-    assert.deepEqual(now(known('packages/y.test.ts', 'all rows')), []);
-    assert.deepEqual(now(known('packages/y.test.ts', 'all rows > a'), known('packages/y.test.ts', 'all rows > b')), []);
-    assert.match(now(known('packages/y.test.ts', 'all rows, too')).join(), /may only shrink/);
+    const moved = (name: string) => ({ ...known('packages/y.test.ts', name), error: 'no row' });
+    assert.deepEqual(now(moved('all rows')), []);
+    assert.deepEqual(now(moved('all rows > a'), moved('all rows > b')), []);
+    assert.match(now(known('packages/y.test.ts', 'all rows')).join(), /needs "error"/);
+    assert.match(now(moved('all rows, too')).join(), /may only shrink/);
     // The old entry is still there: the other one is new.
-    assert.match(now(...base.failing, known('packages/y.test.ts', 'all rows')).join(), /may only shrink/);
+    assert.match(now(...base.failing, moved('all rows')).join(), /may only shrink/);
   });
 
   test('old, repeated and unexplained entries are errors', () => {
@@ -157,6 +159,14 @@ describe('a run', () => {
     assert.match(runProblems([F], result('failed'), []).join(), /s > t: failed/);
     assert.match(runProblems([F], [{ file: F, failed: true, tests: [] }], []).join(), /\(file\): failed/);
     assert.deepEqual(runProblems([F], [{ file: F, failed: true, tests: [] }], [known(F, WHOLE_FILE)]), []);
+  });
+
+  test('fails when a listed test fails for another reason', () => {
+    const failed = [
+      { file: F, failed: true, tests: [{ name: 's > t', status: 'failed' as const, error: 'Error: no row 3' }] },
+    ];
+    assert.deepEqual(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no row' }]), []);
+    assert.match(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no column' }]).join(), /another reason/);
   });
 
   test('fails when a listed test passes, is skipped or is gone', () => {

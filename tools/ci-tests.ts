@@ -133,6 +133,8 @@ export interface FailingTest {
   readonly file: string;
   /** Suite and test names joined with ' > ', or `(file)`. */
   readonly test: string;
+  /** Text of the failure. Any other failure of this test is an error. */
+  readonly error?: string;
   readonly reason: string;
   readonly issue: number;
 }
@@ -161,7 +163,8 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   const unit = new Set(a.jobs.get(UNIT_JOB));
   for (const e of list.failing)
     if (!unit.has(e.file)) out.push(`${keyOf(e)}: remove it from "failing", ${UNIT_JOB} does not run this file`);
-  // A listed test may move to another file, or become a describe() with a test for each of its parts.
+  // For the split of the fail-closed and native-link tests only: a listed test may move to another file,
+  // or become a describe() with a test for each of its parts. Remove this with the pull request for #593.
   const listed = new Set(list.failing.map(keyOf));
   const gone = (base?.failing ?? []).filter((e) => !listed.has(keyOf(e))).map((e) => e.test);
   const moved = (e: { test?: string }) => gone.some((test) => e.test === test || e.test?.startsWith(`${test} > `));
@@ -175,6 +178,8 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
       if (!e.reason?.trim() || !Number.isInteger(e.issue)) out.push(`${key}: needs a reason and an issue number`);
       if (before && !before.has(key) && !moved(e))
         out.push(`${key}: "${kind}" may only shrink; fix the test or give it a job`);
+      if (before && !before.has(key) && moved(e) && !('error' in e && e.error))
+        out.push(`${key}: a moved entry needs "error", the text of its failure`);
     }
   }
   return out;
@@ -254,6 +259,7 @@ export function countLines(title: string, files: readonly FileCounts[]): string[
 export interface TestResult {
   readonly name: string;
   readonly status: 'passed' | 'failed' | 'skipped';
+  readonly error?: string;
 }
 
 export interface FileResult {
@@ -288,7 +294,12 @@ export function runProblems(
     }
   }
   for (const e of failing) {
-    if (!wanted.has(e.file) || !byFile.has(e.file) || red.has(keyOf(e))) continue;
+    if (!wanted.has(e.file) || !byFile.has(e.file)) continue;
+    if (red.has(keyOf(e))) {
+      const error = byFile.get(e.file)!.tests.find((t) => t.name === e.test)?.error ?? '';
+      if (e.error && !error.includes(e.error)) out.push(`${keyOf(e)}: failed for another reason than "${e.error}"`);
+      continue;
+    }
     const status = byFile.get(e.file)!.tests.find((t) => t.name === e.test)?.status;
     const why =
       status === 'skipped' ? 'was skipped' : status || e.test === WHOLE_FILE ? 'passes now' : 'does not exist';
