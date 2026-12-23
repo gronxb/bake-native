@@ -148,6 +148,8 @@ pub enum PaintContent {
         fraction: f32,
         accent: Option<u32>,
         value: String,
+        /// The lines of `value` in a field with several, see [`crate::text_field::kept_lines`].
+        lines: Option<std::sync::Arc<[crate::text_field::FieldLine]>>,
         placeholder: String,
         checked: bool,
         disabled: bool,

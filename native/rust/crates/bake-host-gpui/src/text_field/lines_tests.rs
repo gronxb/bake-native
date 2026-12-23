@@ -277,3 +277,28 @@ fn a_syllable_composed_at_the_end_of_a_full_field_does_not_move_the_text() {
         .collect();
     assert_eq!(xs, [0.0, 21.5, 21.5, 21.5, 41.5]);
 }
+
+#[test]
+fn kept_lines_are_the_ones_a_new_search_finds() {
+    for text in ["", "\n", "ab\n가😀\n\ncd", "ab\n"] {
+        let kept = kept_lines(text, true, false).expect("several lines");
+        assert_eq!(kept[..], break_at_line_feeds(text)[..]);
+        let field = FieldLines::kept(text, Some(&kept), FIELD, wide);
+        assert!(std::ptr::eq(&*field.lines, &*kept), "no search");
+    }
+    assert!(kept_lines("ab", false, false).is_none());
+    assert!(
+        kept_lines("a\nb", true, true).is_none(),
+        "bullets have offsets of their own"
+    );
+}
+
+#[test]
+fn kept_lines_of_another_text_or_for_one_line_are_not_used() {
+    let kept = break_at_line_feeds("ab\ncd");
+    let lines = FieldLines::kept("a\nb\nc\n", Some(&kept), FIELD, wide);
+    assert_eq!(lines.visible(at(0.0, 0.0)), 0..3);
+    assert_eq!(lines.line_of(6), 3);
+    let one = FieldLines::kept("ab\ncd", Some(&kept), ONE_LINE, wide);
+    assert_eq!(one.line_text(0), "ab\ncd");
+}

@@ -152,13 +152,13 @@ pub(super) fn paint_text_control(
     };
 
     let shown = ShownText::new(p.value, p.secure);
-    let (text, text_color) = if p.value.is_empty() {
+    let (text, kept, text_color) = if p.value.is_empty() {
         let color = resolve_placeholder_hsla(p.placeholder_color_argb, color_argb, ctrl_opacity);
-        (p.placeholder, color)
+        (p.placeholder, None, color)
     } else {
-        (shown.as_str(), color)
+        (shown.as_str(), p.lines, color)
     };
-    let lines = FieldLines::of(text, style, measure);
+    let lines = FieldLines::kept(text, kept, style, measure);
     let in_text = |(from, to): (usize, usize)| shown.of_value(from)..shown.of_value(to);
     let selection = in_text(p.selection_utf8);
     let composed = p.marked_utf8.map(in_text);
@@ -192,8 +192,11 @@ pub(super) fn paint_text_control(
             }
         }
         if p.focused && !p.disabled {
-            let caret =
-                FieldLines::of(shown.as_str(), style, measure).caret(shown.of_value(p.cursor_utf8));
+            let caret = if p.value.is_empty() {
+                FieldLines::of("", style, measure).caret(0)
+            } else {
+                lines.caret(shown.of_value(p.cursor_utf8))
+            };
             let caret = Rect {
                 y: caret.y + 1.0,
                 h: (caret.h - 2.0).max(8.0),

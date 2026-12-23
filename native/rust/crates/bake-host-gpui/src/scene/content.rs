@@ -222,6 +222,7 @@ unsafe fn build_control_content(
             .and_then(|s| s.fx.accent_color)
             .map(crate::control_paint::argb),
         value: ctrl.value.clone(),
+        lines: doc.host.field_lines(n).cloned(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,

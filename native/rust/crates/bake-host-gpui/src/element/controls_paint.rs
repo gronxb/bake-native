@@ -25,6 +25,7 @@ pub(super) struct ControlPaintParams<'a> {
     pub fraction: f32,
     pub accent: Option<u32>,
     pub value: &'a str,
+    pub lines: Option<&'a [crate::text_field::FieldLine]>,
     pub placeholder: &'a str,
     pub checked: bool,
     pub disabled: bool,

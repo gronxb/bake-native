@@ -90,7 +90,13 @@ impl BakeDesktopHost {
             scale_x,
             scale_y,
         };
-        let lines = FieldLines::of(shown.as_str(), style, &measure as &dyn Fn(&str) -> f32);
+        let kept = self.doc.host.field_lines(n).map(|lines| &**lines);
+        let lines = FieldLines::kept(
+            shown.as_str(),
+            kept,
+            style,
+            &measure as &dyn Fn(&str) -> f32,
+        );
         Some(f(&shown, &lines, placed))
     }
 

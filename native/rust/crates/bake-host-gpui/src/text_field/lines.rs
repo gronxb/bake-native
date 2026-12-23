@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// The width of the caret.
 pub const CARET_WIDTH: f32 = 1.5;
@@ -30,6 +31,12 @@ pub fn break_at_line_feeds(text: &str) -> Vec<FieldLine> {
             line
         })
         .collect()
+}
+
+/// The lines of a field's value, kept from one change of the value to the next. Only a field with several lines
+/// has them: the one line of any other field needs no search through the text.
+pub fn kept_lines(value: &str, multiline: bool, secure: bool) -> Option<Arc<[FieldLine]>> {
+    (multiline && !secure).then(|| break_at_line_feeds(value).into())
 }
 
 /// The box the text is in, and how lines are placed in it.
@@ -95,6 +102,22 @@ impl<'a, M: Fn(&str) -> f32> FieldLines<'a, M> {
             }]
         };
         Self::new(text, lines, style, measure)
+    }
+
+    /// The field with the lines from [`kept_lines`], so the work does not grow with the text. Without them, or when
+    /// they are of a text of another length, it is [`FieldLines::of`].
+    pub fn kept(
+        text: &'a str,
+        kept: Option<&'a [FieldLine]>,
+        style: FieldStyle,
+        measure: M,
+    ) -> Self {
+        match kept {
+            Some(lines) if style.multiline && lines.last().is_some_and(|l| l.end == text.len()) => {
+                Self::new(text, lines, style, measure)
+            }
+            _ => Self::of(text, style, measure),
+        }
     }
 
     /// Whether any of the text can be seen.

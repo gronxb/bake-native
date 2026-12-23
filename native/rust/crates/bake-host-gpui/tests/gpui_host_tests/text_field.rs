@@ -146,6 +146,39 @@ fn many_lines_follow_the_caret_and_the_wheel_moves_them_before_the_page() {
 }
 
 #[test]
+fn the_lines_of_a_field_are_found_once_for_each_change_of_its_value() {
+    let text = "abc\n".repeat(500);
+    let mut host = field(&[("multiline", "true")], 80.0, &text);
+    let lines = |host: &mut BakeDesktopHost| {
+        host.build_scene(400.0, 300.0, 2.0)
+            .records
+            .iter()
+            .find_map(|r| match &r.content {
+                PaintContent::Control { lines, .. } => lines.clone(),
+                _ => None,
+            })
+            .expect("a field with several lines keeps them")
+    };
+    let first = lines(&mut host);
+    assert_eq!(first.len(), 501);
+    let same = |host: &mut BakeDesktopHost, after: &str| {
+        host.commit_current();
+        assert!(std::sync::Arc::ptr_eq(&first, &lines(host)), "{after}");
+    };
+    same(&mut host, "a commit without a change");
+    key(&mut host, "ArrowDown");
+    same(&mut host, "the caret");
+    assert!(host.handle_scroll(LEFT + 10.0, TOP + 20.0, 0.0, 30.0));
+    same(&mut host, "the wheel");
+
+    assert!(host.insert_text_at_cursor("\n"));
+    let changed = lines(&mut host);
+    assert_eq!(changed.len(), 502);
+    let value = host.focused_text_edit_state().expect("focus").0;
+    assert_eq!(changed.last().expect("a line").end, value.len());
+}
+
+#[test]
 fn up_and_down_keep_their_place_through_a_short_line_and_scroll() {
     let mut host = field(&[("multiline", "true")], 56.0, "abcdef\na\nabcdef\n\nabcdef");
     host.handle_click(LEFT + 10.0, TOP + 10.0);
