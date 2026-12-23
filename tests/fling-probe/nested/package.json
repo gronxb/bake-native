@@ -1,0 +1,6 @@
+{
+  "name": "@bake-native/fling-probe-nested",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
+}
