@@ -95,6 +95,8 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 
 Your `style` applies to the full-screen layer, including its margin and padding. Its position, size, display and flex direction stay fixed.
 
+Use padding to inset the content. A margin moves the layer without making it smaller.
+
 <Callout title="Always add a close button">
   The modal stays open until your state sets `visible` to `false`.
   `Modal` blocks outside taps by default. `Overlay` passes them through by default.
