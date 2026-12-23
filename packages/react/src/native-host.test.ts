@@ -652,7 +652,7 @@ test('SVG escapes descendants, keeps listeners and root opacity out of XML and r
     h(
       'svg',
       { style: { opacity: 0.6 }, onClick() {} },
-      h('g', { strokeWidth: 2 }, h('text', null, 'A & B')),
+      h('g', { strokeWidth: 2 }, h('title', null, 'A & B')),
       h('path', { id: '"<', fill, fillRule: 'evenodd', onClick() {} }),
     );
   const bn = createMockHost();
@@ -661,7 +661,7 @@ test('SVG escapes descendants, keeps listeners and root opacity out of XML and r
   assert.equal(node.kind, TAG_ID.Svg);
   assert.equal(node.styles.get(STYLE_KEY.opacity).value, 0.6);
   const xml =
-    '<svg><g stroke-width="2"><text>A &amp; B</text></g><path id="&quot;&lt;" fill="red" fill-rule="evenodd"/></svg>';
+    '<svg><g stroke-width="2"><title>A &amp; B</title></g><path id="&quot;&lt;" fill="red" fill-rule="evenodd"/></svg>';
   assert.equal(node.customPayload, xml);
   assert.equal(bn._stats.nodesCreated, 1);
   const live = createMockHost({ initialTree: bn.root() });

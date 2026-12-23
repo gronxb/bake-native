@@ -7,7 +7,7 @@
   "packages/cli/cli/desktop-app.ts": 1142,
   "packages/cli/src/baked-inspect.ts": 898,
   "packages/cli/src/baked-inspector-page.ts": 1195,
-  "packages/cli/src/build.ts": 921,
+  "packages/cli/src/build.ts": 879,
   "packages/cli/src/dev-symbolicate.ts": 923,
   "packages/cli/src/devtools/cdp-server.ts": 1202,
   "packages/cli/src/native-hmr-incremental.ts": 1477,
@@ -24,8 +24,8 @@
   "packages/octane/compiler/aot-check.ts": 1768,
   "packages/testing/src/index.ts": 1054,
   "tools/build-hermes/intl/PlatformIntlBake.cpp": 2521,
-  "tools/check.ts": 1096,
+  "tools/check.ts": 1085,
   "tools/conformance/hermes-suites.js": 1537,
   "tools/norrow-demo-build.ts": 1361,
-  "tools/release/third-party.ts": 1123
+  "tools/release/third-party.ts": 882
 }

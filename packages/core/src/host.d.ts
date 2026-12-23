@@ -158,6 +158,13 @@ export declare function customViewBindings(spec: {
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function svgTextIssue(
+  tag: string,
+  isText?: boolean,
+): { id: string; subject: string; message: string } | undefined;
+export declare function svgHasText(xml: string): boolean;
+export declare function svgDataSource(uri: string): string | undefined;
+export declare function svgImageTextMessage(name: string): string;
 export declare function valueChecked(tag: string, name: string): boolean;
 export declare function validateInlineCssVarValue(
   name: string,
@@ -472,6 +479,8 @@ export declare function encodeExtraInlineCss(style: unknown): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
+/** The height in px a `<Header>` takes in the page where BakeNative draws it (web, macOS, Windows). */
+export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
 export declare function tabLabel(item: unknown): any;
