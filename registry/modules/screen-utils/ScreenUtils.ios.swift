@@ -45,22 +45,11 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
 
   /// `began`: `closes` when JavaScript asked.
   @MainActor func setKeepAwake(_ enabled: Bool, began: Int) throws {
-    // A call that comes late may neither keep the screen on nor turn off what is on since.
-    guard lock.withLock({ closes }) == began else {
-      throw BakeNativeModuleError(code: "E_FAILED", "ScreenUtils.setKeepAwake: the screen closed before it ran")
-    }
-    guard enabled else { return letSleep() }
-    setIdleTimerDisabled(Self.awake.hold(ObjectIdentifier(self), current: isIdleTimerDisabled()))
+    setIdleTimerDisabled(enabled)
   }
 
   /// The screen closed: takes back its keep-awake.
   @MainActor public func releaseResources() {
-    lock.withLock { closes += 1 }
-    letSleep()
-  }
-
-  @MainActor private func letSleep() {
-    setIdleTimerDisabled(Self.awake.release(ObjectIdentifier(self), current: isIdleTimerDisabled()))
   }
 
   @MainActor public func getBrightness() async throws -> Double {
