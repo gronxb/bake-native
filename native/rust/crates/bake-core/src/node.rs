@@ -411,6 +411,19 @@ pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
     if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
 }
 
+/// `<bake-list data-bake-list-rows="seq:row,row,…">`: the number of the change, and the row of each slot as text.
+/// The renderer has given the slots these rows already, so a host moves its slots and sends no `bind` for them.
+pub fn list_rows_attr(list: &Node) -> Option<(u32, &str)> {
+    let (seq, rows) = list.get_attr("data-bake-list-rows")?.split_once(':')?;
+    let seq = seq.parse().ok()?;
+    (seq > 0 && !rows.is_empty()).then_some((seq, rows))
+}
+
+/// The rows of [`list_rows_attr`], or `None` when one of them is no number.
+pub fn parse_list_rows(rows: &str) -> Option<Vec<u32>> {
+    rows.split(',').map(|row| row.parse().ok()).collect()
+}
+
 /// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
 ///
 /// # Safety

@@ -40,6 +40,13 @@ internal fun BakeViewHost.applyListPrependImpl(view: View, seq: Int, delta: Int)
     }
 }
 
+internal fun BakeViewHost.applyListRowsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    list.queueRows(rows)
+    if (deferListSync) pendingListSyncs.add(list) else list.flushPendingUpdates()
+}
+
 internal fun BakeViewHost.applyListScrollToIndexImpl(
     view: View,
     seq: Int,

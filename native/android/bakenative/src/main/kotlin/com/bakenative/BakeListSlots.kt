@@ -44,6 +44,22 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         for (i in at until items.size) shift(i + 1, i)
     }
 
+    /** A slot that no owner has, or -1. */
+    fun freeIndex(): Int = items.indices.firstOrNull { it !in owners } ?: -1
+
+    /**
+     * JS has moved the slots to [rows] and shows them already. Each bound owner takes the row of its
+     * slot. Returns the rows that stay, or null when an owner has no row of its own there.
+     */
+    fun follow(rows: IntArray, count: Int): List<ListRowMove>? {
+        val bound = owners.filterValues { it.isBound && it.boundRow >= 0 }
+        val taken = HashSet<Int>()
+        if (bound.keys.any { it >= rows.size || rows[it] !in 0 until count || !taken.add(rows[it]) }) return null
+        return bound.map { (index, owner) ->
+            ListRowMove(owner.boundRow, rows[index]).also { owner.boundRow = it.to }
+        }
+    }
+
     fun forgetFrame(slot: S) {
         frames.remove(slot)
         fresh.remove(slot)

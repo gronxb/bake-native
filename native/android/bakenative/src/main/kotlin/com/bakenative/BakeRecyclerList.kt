@@ -307,6 +307,51 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = abs(newScrollDp - prevScrollDp) > 0.5f)
     }
 
+    /**
+     * JS has moved the slots to other rows and shows them already. Each bound view goes to its new
+     * position without a bind, so a field keeps its focus. Returns false when the list has to be bound anew.
+     */
+    private fun followRows(batch: BakeListUpdates): Boolean {
+        val rows = batch.rows ?: return false
+        val before = configuredItemCount
+        val after = if (batch.hasConfig) max(0, batch.count) else before
+        val sameBox = !batch.hasConfig ||
+            (batch.horizontal == horizontal && abs(metrics.defaultItemExtentDp - batch.extent) <= 0.01f)
+        val ready = adapterPrimed && slots.isNotEmpty() && hasViewport && before > 0 && after > 0 && sameBox
+        val moves = if (ready) pool.follow(rows, after) else null
+        if (moves == null) {
+            // The next layout binds every row again.
+            adapterPrimed = false
+            return false
+        }
+        val wasPinned = metrics.pinned
+        val previous = liveOffset()
+        metrics.currentScrollOffsetDp = previous
+        if (batch.prependSeq > 0 && pending.acceptPrepend(batch.prependSeq, batch.delta)) metrics.prepend(batch.delta)
+        metrics.setConfig(after, metrics.defaultItemExtentDp)
+        configuredItemCount = after
+        updateShortListPadding()
+        val target = metrics.currentScrollOffsetDp
+        val kept = if (metrics.inverted) moves.map { ListRowMove(before - 1 - it.from, after - 1 - it.to) } else moves
+        withSuppressedPinUpdate {
+            listRowSteps(
+                before, after, kept,
+                move = slotAdapter::notifyItemMoved,
+                insert = slotAdapter::notifyItemRangeInserted,
+                remove = slotAdapter::notifyItemRangeRemoved,
+            )
+            // RecyclerView would hold on to its first view. The list keeps its scroll offset instead.
+            if (kept.any { it.from != it.to } || abs(target - previous) > 0.5f) scrollToOffsetInternal(target)
+            layoutSelfNow()
+            if (wasPinned && abs(metrics.maxScrollDp() - liveOffset()) > 0.5f) {
+                scrollToOffsetInternal(metrics.maxScrollDp())
+                layoutSelfNow()
+            }
+        }
+        syncCoreGeometry(emitJsScroll = abs(liveOffset() - previous) > 0.5f)
+        return true
+    }
+
     internal fun applyScrollToIndex(seq: Int, index: Int, animated: Boolean) {
         if (!pending.acceptIndex(seq)) return
         if (configuredItemCount <= 0) return
@@ -323,6 +368,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         pending.next.config(itemCount, itemHeightDp, isHorizontal)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.next.offset(xDp, yDp, animated)
     internal fun queuePrepend(seq: Int, delta: Int) = pending.next.prepend(seq, delta)
+    internal fun queueRows(rows: IntArray) { pending.next.rows = rows }
     internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.next.index(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)
 
@@ -339,8 +385,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             }
         }
         if (batch.hasFlags) setListFlags(batch.flags)
-        if (batch.prependSeq > 0) applyPrepend(batch.prependSeq, batch.delta)
-        if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
+        if (!followRows(batch)) {
+            if (batch.prependSeq > 0) applyPrepend(batch.prependSeq, batch.delta)
+            if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
+            if (batch.rows != null && !adapterPrimed && slots.isNotEmpty() && configuredItemCount > 0) layoutSelfNow()
+        }
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
         if (batch.indexSeq > 0) applyScrollToIndex(batch.indexSeq, batch.index, batch.animateIndex)
@@ -355,7 +404,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
     internal fun hasBindHandler(): Boolean = onBindSlot != null
-    internal fun syncDynamicSlotMeasurements(): Boolean = measureSlots(initial = false)
+    /** With rows in the queue, a slot has the height of its new row already, but not the row itself. */
+    internal fun syncDynamicSlotMeasurements(): Boolean = pending.next.rows == null && measureSlots(initial = false)
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     private fun measureSlots(initial: Boolean) = pool.measure(
@@ -662,13 +712,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         override var isBound: Boolean,
     ) : ViewHolder(container), BakeSlotOwner
 
-    private fun findFreeSlotIndex(): Int {
-        for (i in 0 until slots.size) {
-            if (i !in slotOwners) return i
-        }
-        return -1
-    }
-
     private fun attachSlotToHolder(slotIdx: Int, holder: SlotViewHolder) {
         val prevOwner = slotOwners[slotIdx]
         if (prevOwner != null && prevOwner !== holder) {
@@ -687,7 +730,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun acquireSlotFor(holder: SlotViewHolder, dataRow: Int): Int {
         if (holder.slotIndex in 0 until slots.size) return holder.slotIndex
-        val freeIdx = findFreeSlotIndex()
+        val freeIdx = pool.freeIndex()
         if (freeIdx >= 0) {
             attachSlotToHolder(freeIdx, holder)
             return freeIdx
@@ -723,7 +766,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             }
             val container = FrameLayout(parent.context).apply { layoutParams = lp }
             val holder = SlotViewHolder(container, slotIndex = -1, boundRow = -1, isBound = false)
-            val freeIdx = findFreeSlotIndex()
+            val freeIdx = pool.freeIndex()
             if (freeIdx >= 0) {
                 attachSlotToHolder(freeIdx, holder)
             }
@@ -739,6 +782,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             if (slotIdx < 0) return
             holder.boundRow = dataRow
             holder.isBound = true
+            // JS hears this bind, so it counts more than the row that the slot had in the commit.
+            pending.active?.rows?.let { if (slotIdx < it.size) it[slotIdx] = dataRow }
             reportBoundSlot(slotIdx, dataRow)
             onBindSlot?.invoke(slotIdx, dataRow)
         }

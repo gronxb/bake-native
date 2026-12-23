@@ -178,22 +178,19 @@ impl BakeDesktopHost {
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
                 // Taffy frames always belong to the row currently rendered in each slot (never
                 // poisoning a newly bound row with the previous row's height).
-                if vl.dynamic_height && vp_len > 0.0 {
-                    let mut any_resized = false;
-                    for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
-                        if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
-                            if row < vl.item_count {
-                                let sf = (*slot_child).applied.frame.unwrap_or_default();
-                                let measured = if horiz { sf.w } else { sf.h };
-                                if measured > 0.0 && vl.update_measured_size(row, measured, vp_len) {
-                                    any_resized = true;
-                                }
-                            }
-                        }
-                    }
-                    if any_resized {
-                        events.extend(vl.rebind_window(vp_len));
-                    }
+                // After a data change with `data-bake-list-rows` the frames belong to the new rows
+                // instead, so these slots are measured below, once they have them.
+                let moved = bake_core::node::list_rows_attr(&*node)
+                    .filter(|(seq, _)| *seq != vl.last_rows_seq)
+                    .and_then(|(seq, text)| Some((seq, bake_core::node::parse_list_rows(text)?)))
+                    .map(|(seq, rows)| {
+                        vl.last_rows_seq = seq;
+                        rows.into_iter().map(|row| row as usize).collect::<Vec<_>>()
+                    });
+                if let Some(rows) = &moved {
+                    vl.follow_rows(rows.clone());
+                } else if measure_slots(&*node, &mut vl, vp_len, |_, _| true) {
+                    events.extend(vl.rebind_window(vp_len));
                 }
 
                 // M4: Apply prepend-at-index-0 height shift before syncing `item_count`.
@@ -216,6 +213,11 @@ impl BakeDesktopHost {
                 }
 
                 events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                if let Some(rows) = &moved
+                    && measure_slots(&*node, &mut vl, vp_len, |slot, row| rows.get(slot) == Some(&row))
+                {
+                    events.extend(vl.rebind_window(vp_len));
+                }
 
                 if let Some((offset, _)) = requested {
                     events.extend(vl.scroll_to(offset, vp_len));
@@ -506,4 +508,29 @@ impl BakeDesktopHost {
     pub fn last_commit_stats(&self) -> CommitStats {
         self.state.last_commit
     }
+}
+
+/// Give the list the size of each slot that shows a row and that `has_frame` accepts. Returns whether a row changed.
+unsafe fn measure_slots(
+    list: &Node,
+    state: &mut GpuiVirtualListState,
+    viewport: f32,
+    has_frame: impl Fn(usize, usize) -> bool,
+) -> bool {
+    if !state.dynamic_height || viewport <= 0.0 {
+        return false;
+    }
+    let mut changed = false;
+    for (slot, &child) in list.children.iter().enumerate() {
+        let Some(row) = state.slot_to_row.get(slot).copied().flatten() else {
+            continue;
+        };
+        if row >= state.item_count || !has_frame(slot, row) {
+            continue;
+        }
+        let frame = unsafe { (*child).applied.frame }.unwrap_or_default();
+        let size = if state.horizontal { frame.w } else { frame.h };
+        changed |= size > 0.0 && state.update_measured_size(row, size, viewport);
+    }
+    changed
 }

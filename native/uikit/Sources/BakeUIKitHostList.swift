@@ -61,6 +61,11 @@ extension BakeUIKitHost {
       didWork = true
     }
 
+    let liveLists = trackedLists.allObjects
+    for list in liveLists {
+      if let node = findNode(for: list) { list.readRows(of: node) }
+    }
+
     if !pendingSlotMeasurements.isEmpty {
       let measurements = pendingSlotMeasurements
       pendingSlotMeasurements.removeAll()
@@ -71,7 +76,6 @@ extension BakeUIKitHost {
       didWork = true
     }
 
-    let liveLists = trackedLists.allObjects
     for list in liveLists where list.isDynamicHeight {
       list.syncDynamicSlotMeasurements()
     }
@@ -94,13 +98,33 @@ extension BakeUIKitHost {
       )
       if prependSeq > 0 && prependDelta > 0 && prependSeq != list.lastPrependSeq {
         list.lastPrependSeq = prependSeq
-        list.applyPrepend(delta: Int(prependDelta))
+        if list.nextRows != nil {
+          list.nextPrepend = Int(prependDelta)
+        } else {
+          list.applyPrepend(delta: Int(prependDelta))
+        }
         didWork = true
       }
       if scrollSeq > 0 && scrollSeq != list.lastScrollIndexSeq {
         list.lastScrollIndexSeq = scrollSeq
         pendingScrollCommands.append((list, Int(scrollIndex), scrollAnimated != 0))
       }
+    }
+
+    for list in liveLists where list.nextRows != nil {
+      // A bind in this layout can commit, and that commit can move the cells itself.
+      list.layoutIfNeeded()
+      guard list.nextRows != nil else { continue }
+      let config = pendingListConfigs.removeValue(forKey: ObjectIdentifier(list))
+      list.followRows(
+        itemCount: config?.itemCount ?? list.configuredItemCount,
+        itemHeight: config?.itemHeight ?? list.metrics.estimatedItemExtent,
+        horizontal: config?.horizontal ?? list.metrics.horizontal,
+        flags: config.map { BakeListFlags(rawValue: $0.flags) } ?? list.metrics.flags
+      )
+      // The frames of this commit belong to the new rows.
+      list.syncDynamicSlotMeasurements()
+      didWork = true
     }
 
     if !pendingListConfigs.isEmpty {

@@ -199,3 +199,95 @@ fn recycled_slot_keeps_row_and_content_offset_on_the_scroll_axis() {
         assert_eq!(list.slot_placement(8, len), None);
     }
 }
+
+fn rows_config(item_count: usize) -> GpuiListConfig {
+    GpuiListConfig {
+        item_count,
+        item_height: 50.0,
+        horizontal: false,
+        dynamic_height: true,
+        sticky_to_bottom: false,
+        align_to_end: false,
+        inverted: false,
+    }
+}
+
+fn bound(vl: &GpuiVirtualListState) -> Vec<usize> {
+    vl.slot_to_row.iter().map(|row| row.expect("every slot has a row")).collect()
+}
+
+#[test]
+fn a_slot_that_followed_its_row_sends_no_event() {
+    let mut vl = GpuiVirtualListState::new_with_config(rows_config(10), 6);
+    vl.overscan = 0;
+    vl.sync_config_with_viewport(rows_config(10), 6, 300.0);
+    let before = bound(&vl);
+
+    // One row comes in at index 1. The slot of the last row takes it, the others keep their content.
+    let next: Vec<usize> = before
+        .iter()
+        .map(|&row| match row {
+            0 => 0,
+            5 => 1,
+            _ => row + 1,
+        })
+        .collect();
+    vl.follow_rows(next.clone());
+    assert_eq!(vl.sync_config_with_viewport(rows_config(11), 6, 300.0), vec![]);
+    assert_eq!(bound(&vl), next);
+
+    // Without the rows, the host would leave each slot at its old number.
+    let mut old = GpuiVirtualListState::new_with_config(rows_config(10), 6);
+    old.overscan = 0;
+    old.sync_config_with_viewport(rows_config(10), 6, 300.0);
+    old.sync_config_with_viewport(rows_config(11), 6, 300.0);
+    assert_ne!(bound(&old), next);
+}
+
+#[test]
+fn a_prepend_with_an_append_keeps_every_slot_at_its_row() {
+    let mut vl = GpuiVirtualListState::new_with_config(rows_config(6), 6);
+    vl.overscan = 0;
+    vl.sync_config_with_viewport(rows_config(6), 6, 300.0);
+    let next: Vec<usize> = bound(&vl).iter().map(|row| row + 2).collect();
+
+    // The prepend alone gives 8 rows, the commit has 9. The scroll offset follows the two new rows.
+    vl.follow_rows(next.clone());
+    assert_eq!(vl.apply_prepend(2, 300.0), vec![]);
+    assert_eq!(vl.sync_config_with_viewport(rows_config(9), 6, 300.0), vec![]);
+    assert_eq!(vl.scroll_offset, 100.0);
+    assert_eq!(bound(&vl), next);
+}
+
+#[test]
+fn a_followed_row_outside_the_window_is_recycled() {
+    let mut vl = GpuiVirtualListState::new_with_config(rows_config(20), 6);
+    vl.overscan = 0;
+    vl.sync_config_with_viewport(rows_config(20), 6, 300.0);
+    let slot = vl.row_to_slot[&3];
+    let mut next = bound(&vl);
+    next[slot] = 15;
+    vl.follow_rows(next);
+    let events = vl.sync_config_with_viewport(rows_config(20), 6, 300.0);
+    assert_eq!(
+        events,
+        vec![
+            SlotEvent::Unbind { slot_index: slot },
+            SlotEvent::Bind { slot_index: slot, row_pos: 3 },
+        ]
+    );
+}
+
+#[test]
+fn rows_that_do_not_exist_or_repeat_are_bound_again() {
+    let mut vl = GpuiVirtualListState::new_with_config(rows_config(6), 6);
+    vl.overscan = 0;
+    vl.sync_config_with_viewport(rows_config(6), 6, 300.0);
+    vl.follow_rows(vec![0, 0, 99, 3, 4, 5]);
+    let events = vl.sync_config_with_viewport(rows_config(6), 6, 300.0);
+    assert_eq!(events.len(), 2);
+    let mut rows = bound(&vl);
+    rows.sort_unstable();
+    assert_eq!(rows, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(vl.sync_config_with_viewport(rows_config(0), 6, 300.0).len(), 6);
+}
