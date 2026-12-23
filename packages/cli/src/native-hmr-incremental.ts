@@ -31,7 +31,6 @@ import {
   type CssSource,
   failClosed,
   finishBundleCheck,
-  intlLint,
   lintCSS,
   prepareBundleCheck,
   realpathOr,
@@ -39,6 +38,7 @@ import {
   swiftUiTarget,
   throwErrors,
 } from './build-checks.ts';
+import { intlPatchFindings } from './intl-lint.ts';
 import { DEV_ONLY_MODULE, type NativeDevResult, type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { hermescCompile } from './build-hermes.ts';
 import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
@@ -110,7 +110,7 @@ export interface NativeHmrGraph {
   /** Real absolute paths of the modules that reach SwiftUI on a target it does not draw on
    *  (swift-ui-dev.ts): `bake build` decided their findings, which a patch cannot. */
   swiftUiReach: Set<string>;
-  hasIntl: boolean;
+  intlApis: readonly string[]; // what the running app has of FormatJS
   hasWorkers: boolean;
   /** Existing image asset realpaths so unchanged image imports aren't treated as new assets. */
   assetPaths: Map<string, string>;
@@ -241,7 +241,7 @@ export function createNativeHmrGraph(params: {
   viewTags: Iterable<string>;
   customViewWrappers?: Iterable<string>;
   swiftUiReach?: Iterable<string>;
-  hasIntl: boolean;
+  intl?: { apis: string[] };
   hasWorkers: boolean;
   assetEntries: Map<string, { file: string }>;
   loadedModules?: ReadonlySet<string>;
@@ -358,7 +358,7 @@ export function createNativeHmrGraph(params: {
       [...(params.customViewWrappers ?? [])].map((p) => realpathOr(p.split('?')[0]).replaceAll('\\', '/')),
     ),
     swiftUiReach: new Set(params.swiftUiReach),
-    hasIntl: params.hasIntl,
+    intlApis: params.intl?.apis ?? [],
     hasWorkers: params.hasWorkers,
     assetPaths,
     prunedBarrelCache: new Map(),
@@ -1247,8 +1247,9 @@ export async function tryIncrementalNativeHmr(
     .map((chunk) => prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, true));
   linkNativeImports(prepared);
 
-  const checkErrors: BuildFinding[] = [];
-  const sourceWarnings: string[] = [];
+  const intl = intlPatchFindings(prepared, target, opts, graph.intlApis);
+  if (!intl) return fallback('new-intl-api');
+  const { errors: checkErrors, warnings: sourceWarnings } = intl;
   const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => !/\.css$/.test(s.file))];
   const patchViews = new Set<string>(jsx?.views);
 
@@ -1268,7 +1269,6 @@ export async function tryIncrementalNativeHmr(
 
   for (const p of prepared) {
     const r = finishBundleCheck(p, moduleNames);
-    checkErrors.push(...intlLint(p, target, graph.hasIntl));
     sourceWarnings.push(...r.warnings);
     checkErrors.push(...swiftUiTarget(r.errors, r.swiftUses, ui.swiftImports, target));
     inlineStyles.push(...r.styles);

@@ -25,7 +25,6 @@ import {
   swiftUiTarget,
   LOWERED_CSS,
   loweredLocations,
-  intlLint,
   lintCSS,
   moduleSupport,
   nativeRegistryChunks,
@@ -37,6 +36,7 @@ import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { DEV_ONLY_MODULE, devModules } from './build-hmr.ts';
 import { withDepsFindings, viewUnits } from './build-modules.ts';
+import { intlFindings, judgeHiddenIntl, type HiddenIntl } from './intl-lint.ts';
 import {
   cachedProbeLines,
   chunkCheckCache,
@@ -114,6 +114,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const calls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
   const sourceWarnings: string[] = [];
+  const hiddenIntl: HiddenIntl[] = [];
   const moduleNames = appCatalog.map((m: any) => m.module);
   const extraDevOnlyPatterns: readonly RegExp[] = Array.isArray(opts.devOnlyModulePatterns)
     ? opts.devOnlyModulePatterns
@@ -155,7 +156,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       });
       const hit = chunkCheckCache.get(cacheKey);
       if (hit && hit.noNativeRefs) {
-        errors.push(...hit.errors, ...hit.intlErrors);
+        errors.push(...hit.errors, ...hit.intl.errors);
+        hiddenIntl.push(...hit.intl.hidden);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
         for (const e of hit.events) events.add(e);
@@ -186,9 +188,10 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const p = prepared[i];
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
-    const intlErrors = intlLint(p, target, !!bundle.intl);
+    const intl = intlFindings(p, target, !!bundle.intl);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
-    errors.push(...intlErrors, ...swiftErrors);
+    errors.push(...intl.errors, ...swiftErrors);
+    hiddenIntl.push(...intl.hidden);
     calls.push(...r.nativeUses);
     sourceWarnings.push(...r.warnings);
     inline.push(...r.styles);
@@ -211,11 +214,14 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         views: [...(r.views as Iterable<string>)],
         swiftUses: [],
         styles: r.styles,
-        intlErrors,
+        intl,
         noNativeRefs: true,
       });
     }
   }
+  const judged = judgeHiddenIntl(hiddenIntl, target, { locales: !!bundle.intl, strict: !!opts.intl?.strict });
+  errors.push(...judged.errors);
+  sourceWarnings.push(...judged.warnings);
   // The app's modules the bundle calls: each needs an implementation on this target (module-<name>).
   const support = moduleSupport(appCatalog, calls, target, readLock(opts.root).modules);
   const ownModules = support.available;

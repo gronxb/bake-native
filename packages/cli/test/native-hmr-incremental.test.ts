@@ -330,7 +330,7 @@ for (const [renderer, file, app] of [
         direct: fullSources.bundle.direct,
         nativeModuleNames: fullSources.support.linked,
         viewTags: fullSources.viewTags,
-        hasIntl: Boolean(fullSources.bundle.intl),
+        intl: fullSources.bundle.intl,
         hasWorkers: (fullSources.bundle.workerChunks?.length ?? 0) > 0,
         assetEntries: fullSources.bundle.images.assets,
         loadedModules: fullSources.bundle.loadedModules,

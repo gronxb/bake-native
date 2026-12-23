@@ -181,6 +181,8 @@ export interface LoadedConfig {
   direct: { on: boolean; exclude: string[] };
   /** `css.webOnly` ([] when not set). */
   css: { webOnly: string[] };
+  /** `intl.strict` (false when not set). */
+  intl: { strict: boolean };
   fontSettings: ReturnType<typeof configFonts>;
   /** `notices`: the app's own third-party entries, with their license texts ([] when not set). */
   notices: NoticeComponent[];

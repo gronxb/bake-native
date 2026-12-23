@@ -1,7 +1,9 @@
 import {
   HERMES_TARGETS,
+  formatjsEnabled,
   intlHiddenRangeMessage,
   intlMessage,
+  intlPlan,
   intlRangeMessage,
   intlReport,
   intlUnknownMessage,
@@ -18,12 +20,17 @@ export interface HiddenIntl {
   column: number;
 }
 
+export interface IntlFindings {
+  errors: BuildFinding[];
+  hidden: HiddenIntl[];
+}
+
 /** Checks one emitted chunk, lazy ones included. `linked`: `locales` adds the FormatJS APIs. */
 export function intlFindings(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
   target: string,
   linked = false,
-): { errors: BuildFinding[]; hidden: HiddenIntl[] } {
+): IntlFindings {
   if (!HERMES_TARGETS.has(target)) return { errors: [], hidden: [] };
   const { unknown, ranges, hiddenRanges } = intlReport(program);
   const found = (start: number, message: string) => ({ ...where(start), id: 'intl-unsupported', message });
@@ -48,9 +55,12 @@ function packageOf(file: string): string | undefined {
 }
 
 /**
- * Judges all hidden uses of a build together. The app's author can fix app code, so there each is an
- * error, except that `locales` add every member: then the build only says so. A library gives one
- * warning, or errors with `intl: { strict: true }`.
+ * Judges all hidden uses of a build together, by who can fix them.
+ *
+ * | | app code | a library |
+ * |---|---|---|
+ * | `Intl` itself | error; with `locales`, which add every member, a note | one warning, or errors with `strict` |
+ * | a range method of an unknown object | warning at the line | nothing: most such objects are no formatter |
  */
 export function judgeHiddenIntl(
   hidden: HiddenIntl[],
@@ -58,37 +68,52 @@ export function judgeHiddenIntl(
   { locales, strict }: { locales: boolean; strict: boolean },
 ): { errors: BuildFinding[]; warnings: string[] } {
   const errors: BuildFinding[] = [];
-  const packages = new Map<string, HiddenIntl[]>();
+  const ranges: string[] = [];
+  const members = new Map<string, HiddenIntl[]>();
   for (const use of hidden) {
     const name = packageOf(use.file);
-    if (name ? !strict : use.kind === 'member' && locales) {
-      const owner = name ?? '';
-      packages.set(owner, [...(packages.get(owner) ?? []), use]);
-      continue;
-    }
     const { kind, ...at } = use;
-    const message = kind === 'range' ? intlHiddenRangeMessage(target) : intlUnknownMessage(target);
-    errors.push({ ...at, id: 'intl-unsupported', message });
+    if (kind === 'range') {
+      if (!name) ranges.push(`${at.file}:${at.line}:${at.column}: warning: ${intlHiddenRangeMessage(target)}`);
+    } else if (name ? strict : !locales) {
+      errors.push({ ...at, id: 'intl-unsupported', message: intlUnknownMessage(target) });
+    } else {
+      const owner = name ?? '';
+      members.set(owner, [...(members.get(owner) ?? []), use]);
+    }
   }
-  return { errors, warnings: [...packages].map(([name, uses]) => warning(name, uses, target, locales)) };
+  return { errors, warnings: [...[...members].map(([name, uses]) => warning(name, uses, target, locales)), ...ranges] };
 }
 
-function warning(name: string, uses: HiddenIntl[], target: string, locales: boolean): string {
-  const [first, ...rest] = uses;
+function warning(name: string, [first, ...rest]: HiddenIntl[], target: string, locales: boolean): string {
   const more = rest.length ? ` and ${rest.length} more ${rest.length === 1 ? 'place' : 'places'}` : '';
-  const effects: string[] = [];
-  if (uses.some((u) => u.kind === 'member'))
-    effects.push(
-      locales
-        ? 'The build cannot tell which `Intl` APIs it reads, so all eight that Hermes lacks are added.'
-        : `The build cannot tell which \`Intl\` APIs it reads. One that ${target} lacks can fail on the device; \`locales\` in bake.config.ts adds them.`,
-    );
-  if (uses.some((u) => u.kind === 'range'))
-    effects.push(
-      `It calls \`formatRange\` or \`formatRangeToParts\`. If that is an \`Intl\` formatter, it can fail on the device: ${target} has neither.`,
-    );
-  const text = `${effects.join(' ')} At ${first.file}:${first.line}${more}.`;
+  const effect = locales
+    ? 'The build cannot tell which `Intl` APIs it reads, so all eight that Hermes lacks are added.'
+    : `The build cannot tell which \`Intl\` APIs it reads. One that ${target} lacks can fail on the device; \`locales\` in bake.config.ts adds them.`;
+  const text = `${effect} At ${first.file}:${first.line}${more}.`;
   if (!name)
     return `${text} Name the API there, such as \`Intl.PluralRules\`, to add only that one (intl-unsupported).`;
   return `${name}: ${text} To stop the build here instead, set \`intl: { strict: true }\` in bake.config.ts (intl-unsupported).`;
+}
+
+/**
+ * Checks the modules of a `bake dev` patch. `linked`: the APIs the running app has. Undefined when
+ * the patch reads one that `locales` adds but the app was built without: only a full build links it.
+ */
+export function intlPatchFindings(
+  chunks: Pick<PreparedBundleCheck, 'program' | 'where'>[],
+  target: string,
+  opts: { locales?: string[]; intl?: { strict?: boolean } },
+  linked: readonly string[],
+): { errors: BuildFinding[]; warnings: string[] } | undefined {
+  const locales = formatjsEnabled(target, opts.locales);
+  const programs = chunks.map((c) => c.program);
+  if (locales && intlPlan(programs, opts.locales!)?.apis.some((api) => !linked.includes(api))) return;
+  const found = chunks.map((c) => intlFindings(c, target, locales));
+  const judged = judgeHiddenIntl(
+    found.flatMap((f) => f.hidden),
+    target,
+    { locales, strict: !!opts.intl?.strict },
+  );
+  return { errors: [...found.flatMap((f) => f.errors), ...judged.errors], warnings: judged.warnings };
 }

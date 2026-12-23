@@ -79,6 +79,7 @@ describe('configBuildFields', () => {
     assert.equal(fields.iosMinimumOSVersion, undefined);
     assert.deepEqual(fields.direct, { on: true, exclude: [] });
     assert.deepEqual(fields.css, { webOnly: [] });
+    assert.deepEqual(fields.intl, { strict: false });
     assert.deepEqual(fields.notices, []);
     assert.deepEqual(fields.locales, []);
     assert.equal(fields.unbaked, false);
@@ -114,6 +115,7 @@ describe('configBuildFields', () => {
       registries: {},
       direct: { on: false, exclude: ['legacy/**'] },
       css: { webOnly: [':has()'] },
+      intl: { strict: true },
       fontSettings: undefined,
       notices: [],
       sourcemap: false,
@@ -127,6 +129,7 @@ describe('configBuildFields', () => {
     assert.equal(fields.iosMinimumOSVersion, '17.0');
     assert.equal(fields.renderer, 'react');
     assert.equal(fields.unbaked, true);
+    assert.deepEqual(fields.intl, { strict: true });
     assert.equal(fields.prefetch, false);
     assert.deepEqual(fields.prefetchTokenRefresh, cfg.prefetchTokenRefresh);
     assert.equal(fields.resumable, false);

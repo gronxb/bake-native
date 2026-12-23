@@ -332,6 +332,12 @@ export interface BakeConfig {
    */
   locales?: string[];
   /**
+   * `strict: true` stops a native build where a library uses `Intl` in a way the build cannot follow,
+   * so it cannot tell which APIs the library needs. By default that is a warning. In the app's own
+   * code it is always an error, unless `locales` is set.
+   */
+  intl?: { strict?: boolean };
+  /**
    * Launch screens baked as per-screen first-screen snapshots (`frames/<screen>.baked`) alongside
    * the single `app.hbc` and `manifest.json`. Accepts either a shorthand list (`['login', 'main']`,
    * first is default) or a map (`{ login: { entry: './src/screens/Login.tsx', default: true }, main: { entry: './src/screens/Main.tsx' } }`).

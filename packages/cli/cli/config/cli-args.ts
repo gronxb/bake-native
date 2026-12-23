@@ -113,6 +113,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     compiler: config?.compiler,
     direct: config?.direct ?? { on: true, exclude: [] },
     css: config?.css ?? { webOnly: [] },
+    intl: config?.intl ?? { strict: false },
     notices: config?.notices ?? [],
     locales: config?.locales ?? [],
     screens: config?.screens,

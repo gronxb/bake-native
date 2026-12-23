@@ -315,7 +315,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewTags,
       customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
       swiftUiReach: inputs.swiftUiReach,
-      hasIntl: Boolean(intl),
+      intl,
       hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
       assetEntries: images.assets,
       loadedModules: bundle.loadedModules,

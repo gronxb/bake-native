@@ -1,5 +1,6 @@
 // pnpm exec vitest run packages/cli/test/intl-libraries.test.ts
-// Where the build cannot follow `Intl`, app code is an error and a library is one warning (#505).
+// What the build cannot follow (#505). `Intl` itself: an error in app code, one warning per library.
+// `formatRange` of an object it does not know: a warning in app code, nothing in a library.
 import assert from 'node:assert/strict';
 import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
@@ -29,8 +30,8 @@ const PASSED = 'function a(make) { return make(Intl); } a();';
 const RANGE = 'function b(f, x, y) { return f.formatRange(x, y); } b();';
 
 describe('what the build cannot follow', () => {
-  test.each([PASSED, RANGE])('is an error in app code: %s', (code) => {
-    const { errors, warnings } = check([['src/App.tsx', code]]);
+  test('`Intl` itself is an error in app code', () => {
+    const { errors, warnings } = check([['src/App.tsx', PASSED]]);
     assert.deepEqual(
       errors.map((e) => [e.id, e.file, e.line]),
       [['intl-unsupported', 'src/App.tsx', 1]],
@@ -38,18 +39,46 @@ describe('what the build cannot follow', () => {
     assert.deepEqual(warnings, []);
   });
 
-  test.each([
-    [PASSED, false],
-    [PASSED, true],
-    [RANGE, false],
-    [RANGE, true],
-  ])('is a warning in a library: %s, locales %s', (code, locales) => {
-    const { errors, warnings } = check([[LUXON, code]], { locales });
+  test.each([false, true])('`Intl` itself is a warning in a library, locales %s', (locales) => {
+    const { errors, warnings } = check([[LUXON, PASSED]], { locales });
     assert.deepEqual(errors, []);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /^luxon: /);
     assert(warnings[0].includes(`${LUXON}:1`), warnings[0]);
     assert.match(warnings[0], /`intl: \{ strict: true \}` in bake\.config\.ts/);
+  });
+
+  test.each([false, true])('a range method is a warning at its line in app code, locales %s', (locales) => {
+    const { errors, warnings } = check(
+      [
+        ['src/App.tsx', PASSED.replace('make(Intl)', '0')],
+        ['src/App.tsx', RANGE],
+      ],
+      { locales, strict: true },
+    );
+    assert.deepEqual(errors, []);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /^src\/App\.tsx:2:\d+: warning: .*`formatRange`.*test that the method exists/);
+  });
+
+  test('two range calls in app code are two warnings, because each line needs its own test', () => {
+    const { warnings } = check([
+      ['src/A.tsx', RANGE],
+      ['src/B.tsx', RANGE.replaceAll('b(', 'c(')],
+    ]);
+    assert.deepEqual(
+      warnings.map((w) => w.split(':')[0]),
+      ['src/A.tsx', 'src/B.tsx'],
+    );
+  });
+
+  test.each([
+    [false, false],
+    [false, true],
+    [true, false],
+    [true, true],
+  ])('a range method in a library says nothing, locales %s, strict %s', (locales, strict) => {
+    assert.deepEqual(check([[LUXON, RANGE]], { locales, strict }), { errors: [], warnings: [] });
   });
 
   test('says what happens on the device: everything is added with locales, nothing without', () => {
@@ -58,8 +87,6 @@ describe('what the build cannot follow', () => {
     assert.match(without, /can fail on the device/);
     assert.match(without, /`locales`/);
     assert.doesNotMatch(without, /all eight/);
-    // No language data adds formatRange.
-    assert.match(check([[LUXON, RANGE]], { locales: true }).warnings[0], /formatRange.*can fail on the device/);
   });
 
   test('app code with locales builds, and the build says that everything is added', () => {
@@ -74,11 +101,11 @@ describe('what the build cannot follow', () => {
     const { warnings } = check([
       [LUXON, PASSED],
       [LUXON, 'function c(make) { return make(Intl); } c();'],
-      [LUXON, RANGE],
+      [LUXON, RANGE.replaceAll('b(', 'e(')],
       [SCOPED, 'function d(make) { return make(Intl); } d();'],
     ]);
     assert.equal(warnings.length, 2);
-    assert.match(warnings[0], /^luxon: .*and 2 more places/);
+    assert.match(warnings[0], /^luxon: .*and 1 more place\b/);
     assert.match(warnings[1], /^@formatjs\/intl: /);
     assert.doesNotMatch(warnings[1], /more place/);
   });

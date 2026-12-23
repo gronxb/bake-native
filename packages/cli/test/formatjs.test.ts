@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { build, parseAst } from 'vite';
 import { afterEach, test, vi } from 'vitest';
-import { intlLint } from '../src/build-checks.ts';
+import { intlFindings } from '../src/intl-lint.ts';
 import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '@bake-native/compiler';
 import { registrationFiles, writeRegistration } from '@bake-native/codegen';
 import { interfaceFingerprint } from '../src/fingerprint.ts';
@@ -33,7 +33,7 @@ test('only explicitly localized native bundles can extend the Hermes surface', (
   for (const enabled of [true, false]) {
     const program = parseAst('new Intl.PluralRules(); Intl.unknown();');
     const where = (offset: number) => ({ file: 'app.js', line: 1, column: offset + 1 });
-    const errors = intlLint({ program, where }, 'android', enabled);
+    const { errors } = intlFindings({ program, where }, 'android', enabled);
     assert.equal(errors.length, enabled ? 1 : 2);
     assert.match(errors.at(-1)!.message, /Intl.unknown/);
   }
@@ -62,7 +62,7 @@ test('Intl diagnostics ignore unused exports but still check lazy code', async (
   const errors = (Array.isArray(result) ? result[0] : result).output.flatMap((chunk) => {
     if (chunk.type !== 'chunk') return [];
     const where = (offset: number) => ({ file: chunk.fileName, line: 1, column: offset + 1 });
-    return intlLint({ program: parseAst(chunk.code), where }, 'android');
+    return intlFindings({ program: parseAst(chunk.code), where }, 'android').errors;
   });
   assert.equal(errors.length, 1);
   assert.match(errors[0].message, /Intl.PluralRules/);

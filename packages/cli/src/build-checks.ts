@@ -22,15 +22,7 @@ import {
 import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
-import {
-  HERMES_TARGETS,
-  intlMessage,
-  intlRangeMessage,
-  intlReport,
-  intlUnknownMessage,
-  intlUses,
-} from '@bake-native/compiler';
-import { isExtension } from '@bake-native/compiler';
+import { HERMES_TARGETS } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
@@ -64,24 +56,6 @@ export interface SourcePos {
   line: number;
   column: number;
   abs?: string;
-}
-
-/** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
-export function intlLint(
-  { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
-  target: string,
-  extensions = false,
-): BuildFinding[] {
-  if (!HERMES_TARGETS.has(target)) return [];
-  const { unknown, ranges } = intlReport(program);
-  const found = (start: number, message: string) => ({ ...where(start), id: 'intl-unsupported', message });
-  return [
-    ...intlUses(program)
-      .filter(({ name }) => !extensions || !isExtension(name))
-      .map(({ name, start }) => found(start, intlMessage(name, target))),
-    ...(extensions ? [] : unknown.map(({ start }) => found(start, intlUnknownMessage(target)))),
-    ...ranges.map(({ name, start }) => found(start, intlRangeMessage(name, target))),
-  ];
 }
 
 /**

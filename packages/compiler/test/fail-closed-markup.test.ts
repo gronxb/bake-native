@@ -24,8 +24,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
         assert.ok(markupIssues(parseAst(code), 'android', { renderer: 'react', code }).views.has('canvas'), code);
       }
     }
-    for (const code of ['jsx(CustomView, {customTypeId: 12})', 'jsx("div", {customTypeId: 6})',
-      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})']) {
+    for (const code of [
+      'jsx(CustomView, {customTypeId: 12})',
+      'jsx("div", {customTypeId: 6})',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:6}})',
+    ]) {
       assert.equal(markupIssues(parseAst(code), 'windows').views.has('canvas'), false, code);
     }
   });
@@ -46,7 +49,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       ]});
       use(p, []);`;
     const result = markupIssues(parseAst(code), 'windows', { postcss });
-    assert.deepEqual(result.issues.map((item) => item.id).sort(), ['css-inline-isolate', 'css-inline-percent-edge', 'svg-css']);
+    assert.deepEqual(result.issues.map((item) => item.id).sort(), [
+      'css-inline-isolate',
+      'css-inline-percent-edge',
+      'svg-css',
+    ]);
   });
 
   test('rejects standalone SVG descendants and HTML without registering a Canvas view', () => {
@@ -62,12 +69,15 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', 'circle', {});
     `);
     const { issues, views } = markupIssues(program, 'ios');
-    assert.deepEqual(issues.map(i => [i.id, i.subject]), [
-      ['element-svg-context', 'circle'],
-      ['element-svg-context', 'path'],
-      ['element-div', 'div'],
-      ['element-canvas', 'canvas'],
-    ]);
+    assert.deepEqual(
+      issues.map((i) => [i.id, i.subject]),
+      [
+        ['element-svg-context', 'circle'],
+        ['element-svg-context', 'path'],
+        ['element-div', 'div'],
+        ['element-canvas', 'canvas'],
+      ],
+    );
     assert.deepEqual([...views], ['bake-view-video']);
   });
 
@@ -341,7 +351,10 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       universalComponent('native', Image, universalProps([['set', 'source', []]]));
       universalComponent('native', SafeAreaView, universalProps([['set', 'edges', ['bad']]]));
     `);
-    assert.deepEqual(markupIssues(program, 'ios').issues.map(i => i.id), ['image-prop-value', 'safe-area-edges']);
+    assert.deepEqual(
+      markupIssues(program, 'ios').issues.map((i) => i.id),
+      ['image-prop-value', 'safe-area-edges'],
+    );
   });
 
   test('validates Image source and SafeAreaView edges syntax', () => {

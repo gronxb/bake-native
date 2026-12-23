@@ -5,6 +5,7 @@ import {
   validateCss,
   validateDevtools,
   validateDirect,
+  validateIntl,
   validateLocales,
   validateRegistries,
   validateResumable,
@@ -68,6 +69,14 @@ describe('validateDirect, validateCss, validateRegistries', () => {
     });
     assert.throws(() => validateCss({ other: [] }, '', fail), /css must be \{ webOnly/);
     assert.throws(() => validateCss({ webOnly: ['   '] }, '', fail), /css\.webOnly must be an array/);
+  });
+
+  test('validateIntl takes strict: true or false and nothing else', () => {
+    assert.deepEqual(validateIntl(undefined, '', fail), { strict: false });
+    assert.deepEqual(validateIntl({}, '', fail), { strict: false });
+    assert.deepEqual(validateIntl({ strict: true }, '', fail), { strict: true });
+    for (const wrong of [null, true, [], { strict: 'yes' }, { strict: true, other: 1 }])
+      assert.throws(() => validateIntl(wrong, '', fail), /intl must be \{ strict: true \} or \{ strict: false \}/);
   });
 
   test('validateRegistries validates alias format and string or { url, headers } entries', () => {

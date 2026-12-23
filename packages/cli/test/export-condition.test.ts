@@ -198,7 +198,7 @@ test(
       direct: fullHmr.bundle.direct,
       nativeModuleNames: fullHmr.support.linked,
       viewTags: fullHmr.viewTags,
-      hasIntl: Boolean(fullHmr.bundle.intl),
+      intl: fullHmr.bundle.intl,
       hasWorkers: false,
       assetEntries: fullHmr.bundle.images.assets,
       loadedModules: fullHmr.bundle.loadedModules,

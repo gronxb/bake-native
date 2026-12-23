@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { intlPlan } from '@bake-native/compiler';
 import { parseAst } from 'vite';
 import { beforeAll, describe, test } from 'vitest';
-import { intlLint } from '../src/build-checks.ts';
+import { intlFindings } from '../src/intl-lint.ts';
 
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
 const bake = join(repo, 'packages/cli/dist/bake.js');
@@ -38,6 +38,7 @@ const ALLOWED: Record<string, string> = {
   OptionalRange: `const f = new Intl.DateTimeFormat('ko'); const v = f.formatRange?.(a, b) ?? f.format(a);`,
   BuiltInByAlias: `let i = Intl; const v = new i.NumberFormat('ko').format(k.length);`,
   BuiltInByName: `const n = 'NumberFormat'; const v = new Intl[n]('ko').format(k.length);`,
+  UnknownRange: `const v = (a as any).formatRange(b, b);`, // a warning, see intl-build.test.ts
   OwnFormatRange: `const picker = { formatRange: (x: Date, y: Date) => x < y }; const v = picker.formatRange(a, b);`,
   IntlExists: `const v = typeof Intl === 'undefined' ? 'no' : 'yes';`,
 };
@@ -156,7 +157,7 @@ describe('with locales', () => {
     '%s links all eight APIs, because the name is not known',
     (row) => {
       assert.deepEqual(linked(REFUSED[row]), EXTENSIONS);
-      assert.deepEqual(intlLint({ program: program(REFUSED[row]), where }, 'android', true), []);
+      assert.deepEqual(intlFindings({ program: program(REFUSED[row]), where }, 'android', true).errors, []);
     },
   );
 
@@ -166,7 +167,7 @@ describe('with locales', () => {
   test.each(['DateRange', 'DateRangeParts', 'NumberRange', 'NumberRangeParts'])(
     '%s is still an error, because no language data adds it',
     (row) => {
-      assert.equal(intlLint({ program: program(REFUSED[row]), where }, 'android', true).length, 1);
+      assert.equal(intlFindings({ program: program(REFUSED[row]), where }, 'android', true).errors.length, 1);
     },
   );
 

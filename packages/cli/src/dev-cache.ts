@@ -4,6 +4,7 @@
 import { sha256 } from './native-chunks.ts';
 import type { CssLintFinding } from '@bake-native/compiler';
 import type { BuildFinding, CssSource } from './build-checks.ts';
+import type { IntlFindings } from './intl-lint.ts';
 
 /** Small bounded Map cache with LRU promotion on get(). */
 export class BoundedCache<K, V> {
@@ -114,7 +115,7 @@ export interface CachedChunkStaticCheck {
   views: string[];
   swiftUses: any[];
   styles: CssSource[];
-  intlErrors: BuildFinding[];
+  intl: IntlFindings;
   /** True when the chunk cannot participate in native-module binding/usage linking. */
   noNativeRefs: boolean;
 }

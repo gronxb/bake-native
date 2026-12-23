@@ -13,6 +13,7 @@ import {
   validateCss,
   validateDevtools,
   validateDirect,
+  validateIntl,
   validateLocales,
   validateRegistries,
   validateResumable,
@@ -38,7 +39,7 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, android, permissions, registries, direct, locales, intl, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
@@ -51,6 +52,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'registries',
   'direct',
   'locales',
+  'intl',
   'screens',
   'bake',
   'prefetch',
@@ -94,6 +96,7 @@ export interface ValidatedConfigResult {
   resumable: { enabled: boolean; wake: ResumableWake };
   direct: { on: boolean; exclude: string[] };
   css: LoadedConfig['css'];
+  intl: LoadedConfig['intl'];
   fontSettings: LoadedConfig['fontSettings'];
   notices: NoticeComponent[];
   sourcemap: boolean;
@@ -199,6 +202,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   validateRegistries(config.registries, text, fail);
   const direct = validateDirect(config.direct, text, fail);
   const css = validateCss(config.css, text, fail);
+  const intl = validateIntl(config.intl, text, fail);
   const fontSettings = configFonts(config.fonts, rootDir, declared, (needle, message) =>
     fail(locate(text, needle) || locate(text, 'fonts'), message),
   );
@@ -281,6 +285,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
     resumable,
     direct,
     css,
+    intl,
     fontSettings,
     notices,
     sourcemap,

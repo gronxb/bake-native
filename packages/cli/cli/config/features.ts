@@ -78,6 +78,17 @@ export function validateCss(css: unknown, text: string, fail: FailFn): { webOnly
   return { webOnly: (webOnly as string[]).map((entry) => entry.trim()) };
 }
 
+/** `intl`: { strict }. */
+export function validateIntl(intl: unknown, text: string, fail: FailFn): { strict: boolean } {
+  if (intl === undefined) return { strict: false };
+  const i = intl as Record<string, unknown> | null;
+  const wrong =
+    i === null || typeof i !== 'object' || Array.isArray(i) || Object.keys(i).some((key) => key !== 'strict');
+  if (wrong || (i.strict !== undefined && typeof i.strict !== 'boolean'))
+    fail(locate(text, 'intl'), `intl must be { strict: true } or { strict: false }, not ${JSON.stringify(intl)}`);
+  return { strict: i!.strict === true };
+}
+
 /** `registries`: { alias: 'https://…' | directory }, aliases in lowercase letters, digits and dashes. */
 export function validateRegistries(registries: unknown, text: string, fail: FailFn): void {
   if (registries === undefined) return;
