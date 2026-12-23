@@ -33,7 +33,13 @@ properties at a time with an unrelated and a custom property, and up to 5 declar
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import fc from 'fast-check';
 
+// The build of a web app: this name is fixed when the module loads.
+const globals = globalThis as { __BAKE_TARGET__?: string };
+const target = globals.__BAKE_TARGET__;
+globals.__BAKE_TARGET__ = 'web';
 const api: any = await import('./style-order.js').catch((error: unknown) => ({ error }));
+if (target === undefined) delete globals.__BAKE_TARGET__;
+else globals.__BAKE_TARGET__ = target;
 
 type Declaration = [name: string, value: string | number];
 type Element = Record<string, string>;
@@ -58,6 +64,21 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['margin-top', 5],
     ['marginInlineEnd', 6],
     ['WebkitMarginStart', 7],
+  ],
+  'old margin': [
+    ['margin', 1],
+    ['margin', 'var(--m)'],
+    ['WebkitMarginBefore', 2],
+    ['WebkitMarginAfter', 3],
+    ['WebkitMarginEnd', 4],
+  ],
+  // Numbers only: React gives an element the merged style as it is.
+  numbers: [
+    ['padding', 0],
+    ['padding', 16],
+    ['paddingVertical', 8],
+    ['paddingTop', 4],
+    ['paddingLeft', 5],
   ],
   inset: [
     ['inset', 0],
@@ -85,6 +106,9 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['borderRadius', '1px / 2px'],
     ['borderTopLeftRadius', 0],
     ['borderBottomRightRadius', '3px'],
+    ['borderStartStartRadius', 4],
+    ['borderEndStartRadius', 5],
+    ['borderTopRightRadius', 6],
   ],
   gap: [
     ['gap', 3],
@@ -157,6 +181,12 @@ function expand(written: string, value: unknown, rtl: boolean): [string, string]
     .replace(/^(padding|margin|inset)-(?:inline-)?(start|end)$/, (_, box, end) => {
       const side = (end === 'start') === rtl ? 'right' : 'left';
       return box === 'inset' ? side : `${box}-${side}`;
+    })
+    .replace(/^margin-(?:before|block-start)$/, 'margin-top')
+    .replace(/^margin-(?:after|block-end)$/, 'margin-bottom')
+    .replace(/^border-(start|end)-(start|end)-radius$/, (_, row, end) => {
+      const side = (end === 'start') === rtl ? 'right' : 'left';
+      return `border-${row === 'start' ? 'top' : 'bottom'}-${side}-radius`;
     });
   const plain = String(value).replace(/\/\*.*\*\/$/, '');
   const text = typeof value === 'number' && !UNITLESS.includes(name) ? `${value}px` : plain;
@@ -192,6 +222,9 @@ function update(element: Element, before: Record<string, unknown>, after: Record
   for (const name in after) if (before[name] !== after[name]) write(element, name, after[name], rtl);
 }
 
+// A value of another family that only the element can read. It arrives as it was written.
+const NOT_READ: any = { toString: () => '9px' };
+
 type History = {
   family: string;
   before: number[];
@@ -201,7 +234,7 @@ type History = {
 };
 const declarations = ({ family }: History, ids: number[]): Declaration[] => {
   const pool = FAMILIES[family];
-  return [['opacity', 1], ['--row-gap', 3], ...ids.map((id) => pool[id % pool.length])];
+  return [['opacity', 1], ['--row-gap', 3], ['scrollMarginTop', NOT_READ], ...ids.map((id) => pool[id % pool.length])];
 };
 
 /** The style as the app writes it: a name that is written again in one object keeps its place there. */
@@ -221,7 +254,10 @@ function styleOf(list: Declaration[], form: History['form']) {
     }
     return first;
   }
-  if (form === 'merge') return api.webSourceOrder(api.mergeStyle(first, ...rest, undefined, false));
+  if (form === 'merge') {
+    const merged = api.mergeStyle(first, ...rest, undefined, false);
+    return list.every(([, value]) => typeof value !== 'string') ? merged : api.webSourceOrder(merged);
+  }
   return api.webSourceOrder(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first }));
 }
 
@@ -255,6 +291,31 @@ const pairs = Object.entries(FAMILIES).flatMap(([family, pool]) =>
   ),
 );
 
+// The same names before and after, with another value for one of them: only that one is written.
+const changes = Object.entries(FAMILIES).flatMap(([family, pool]) =>
+  pool.flatMap((a, i) =>
+    pool.flatMap((from, k) =>
+      i === k || a[0] !== from[0]
+        ? []
+        : pool.flatMap((b, j) =>
+            b[0] === a[0]
+              ? []
+              : [true, false].map((first) => ({
+                  name: `${family}: ${a[0]} from ${from[1]} to ${a[1]} ${first ? 'before' : 'after'} ${b.join(' ')}`,
+                  enters: [family],
+                  build: (): History => ({
+                    family,
+                    before: first ? [k, j] : [j, k],
+                    after: first ? [i, j] : [j, i],
+                    form: family === 'numbers' ? 'merge' : 'object',
+                    rtl: i > j,
+                  }),
+                })),
+          ),
+    ),
+  ),
+);
+
 oracleProperty<History, Element>({
   id: 'style-order-update',
   owns: ['packages/core/src/style-order.js'],
@@ -269,7 +330,7 @@ oracleProperty<History, Element>({
     states: Object.keys(FAMILIES),
     runs: 200,
     fixedSeeds: [20261210],
-    constructed: pairs,
+    constructed: [...pairs, ...changes],
   },
   // The groups of sides are a fast path: without them each pair of names is compared.
   work: { ratio: 1 },
@@ -387,7 +448,11 @@ const NAMES: Record<string, string[]> = {
   ),
   gap: ['gap', 'rowGap', 'columnGap', 'gridGap', 'gridRowGap', 'gridColumnGap'],
   overflow: ['overflow', 'overflowX', 'overflowY', 'overflowInline', 'overflowBlock'],
-  size: ['width', 'height', 'inlineSize', 'blockSize', 'minWidth', 'minHeight', 'minInlineSize', 'maxBlockSize'],
+  size: ['', 'min', 'max'].flatMap((limit) =>
+    ['width', 'height', 'inlineSize', 'blockSize'].map((name) =>
+      limit === '' ? name : limit + name[0].toUpperCase() + name.slice(1),
+    ),
+  ),
   flex: ['flex', 'flexGrow', 'flexShrink', 'flexBasis', 'flexFlow', 'flexDirection', 'flexWrap'],
   place: ['placeItems', 'alignItems', 'justifyItems', 'placeSelf', 'alignSelf', 'justifySelf', 'alignContent'],
   grid: ['grid', 'gridTemplate', 'gridTemplateRows', 'gridTemplateColumns', 'gridTemplateAreas', 'gridAutoFlow'],

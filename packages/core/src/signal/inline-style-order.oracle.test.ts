@@ -206,6 +206,9 @@ const DECL_POOL: Decl[] = [
   { key: 'width', val: '5vmin' },
   { key: 'width', val: Number.NaN },
   { key: 'opacity', val: '  ' },
+  // One value with a space around it, and a text with a space that holds no value at all
+  { key: 'padding', val: ' 16px ' },
+  { key: 'padding', val: '( ' },
 ];
 
 // (DECL_POOL covers all families and edge cases directly via fc.integer)
@@ -268,6 +271,8 @@ function expandBox4(val: string | number, strictCss = false): [string, string, s
     const l = normLen(val, strictCss);
     return l ? [l, l, l, l] : null;
   }
+  // An open bracket makes the whole declaration invalid.
+  if (val.split('(').length !== val.split(')').length) return null;
   const rawParts = val.trim().split(/\s+/);
   const parts: string[] = [];
   for (const p of rawParts) {
@@ -1405,6 +1410,12 @@ const unsetHistories = (
   }),
 }));
 
+const paddingTexts = [' 16px ', '( '].map((value) => ({
+  name: `paddingTop, then the padding text "${value}"`,
+  enters: ['longhand-before-shorthand'] as OrderState[],
+  build: () => ({ form: 'object' as const, declIds: [idx('paddingTop', 4), idx('padding', value)] }),
+}));
+
 oracleProperty<InlineOrderHistory, ExpectedResult>({
   id: 'inline-style-declaration-order',
   owns: ['packages/core/src/signal/style-families.js', 'packages/core/src/style-order.js'],
@@ -1442,8 +1453,10 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
         history: { form: 'overlay', declIds: [idx('resizeMode', 'stretch'), idx('resizeMode', '   ')] },
       },
     ],
-    constructed: [...constructedHistories, ...unsetHistories],
+    constructed: [...constructedHistories, ...unsetHistories, ...paddingTexts],
   },
+  // The encoder leaves a style as it is when the core already reads it right.
+  work: { ratio: 1 },
   model(h) {
     const { effectiveDecls } = materialize(h);
     return {
