@@ -37,6 +37,9 @@ export async function rebuildNativeCssIncremental(params: {
   prevAssetPaths: ReadonlyMap<string, string>;
   appFilePaths: readonly string[];
   outDir: string;
+  /** Bundle with source maps, to report where a rule is written. A stylesheet with no error does
+   *  not need them, and they are a large part of the time of a reload. */
+  locate?: boolean;
 }): Promise<IncrementalCssResult | null> {
   const { opts, target, tools, cssEntryFiles, prevFontFilesHash, prevAssetPaths, appFilePaths, outDir } = params;
   if (!cssEntryFiles.length) return { css: '' };
@@ -71,11 +74,11 @@ export async function rebuildNativeCssIncremental(params: {
     configFile: false,
     ...(conditions && { resolve: { conditions } }),
     logLevel: 'silent',
-    css: CHECKED_CSS,
+    ...(params.locate && { css: CHECKED_CSS }),
     plugins: [entryPlugin, images.plugin, ...styles.plugins, fonts.plugin],
     build: {
       write: false,
-      sourcemap: 'hidden',
+      sourcemap: params.locate && 'hidden',
       minify: false,
       cssCodeSplit: false,
       reportCompressedSize: false,
@@ -127,6 +130,7 @@ export async function rebuildNativeCssIncremental(params: {
   const { lowering } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
   if (lowering.lowered) css = lowering.css;
   if (errors.length) {
+    if (!params.locate) return rebuildNativeCssIncremental({ ...params, locate: true });
     throwErrors(failClosed(errors, opts.root), target);
   }
 
