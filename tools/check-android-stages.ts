@@ -24,6 +24,16 @@ export function androidStages(
         'native/android',
         ':bakenative:testDebugUnitTest',
       ]),
+      // The other modules follow with #487.
+      step('Registry modules that release what they hold (tools/registry-module-tests.ts)', 'node', [
+        'tools/registry-module-tests.ts',
+        '--target',
+        'android',
+        '--module',
+        'audio',
+        '--module',
+        'screen-utils',
+      ]),
     ],
     'android-api': () => [
       step('Android API levels = tools/android-api/list.json (tools/check-android-api.ts)', 'node', [

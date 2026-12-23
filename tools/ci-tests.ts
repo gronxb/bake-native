@@ -40,7 +40,13 @@ export const CI_JOBS: readonly CiJob[] = [
     platform: 'linux',
     stages: ['android-host', 'android-api', 'kotlin-api'],
     // jvm_test.rs needs the feature `jvm-test`, which only this job turns on.
-    native: [/^native\/android\/bakenative\/src\/test\//, /\/host_jni\/jvm_test\.rs$/],
+    native: [
+      /^native\/android\/bakenative\/src\/test\//,
+      /\/host_jni\/jvm_test\.rs$/,
+      // The modules that the android-host stage names, and their tests in a real root.
+      /^registry\/modules\/(audio|screen-utils)\/\w+Test\.kt$/,
+      /^native\/android\/registry-modules\/root-tests\//,
+    ],
   },
   { name: 'web-and-docs', platform: 'linux', stages: ['web-virtual', 'docs'], native: [] },
   {
