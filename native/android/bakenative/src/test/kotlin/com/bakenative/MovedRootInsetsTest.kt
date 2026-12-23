@@ -510,16 +510,18 @@ class MovedRootInsetsTest {
 
     // --- the frame callback ------------------------------------------------------------------------
 
-    /** Whether something waits for the next frame. */
-    private fun waitsForAFrame(): Boolean {
-        val next = looper.nextScheduledTaskTime
-        return next != Duration.ZERO && next.toMillis() <= SystemClock.uptimeMillis() + FRAME.toMillis()
-    }
+    /**
+     * Whether something waits for the next frame. A paused frame is only a time in the choreographer, 0
+     * without one; the looper does not know it. A redraw waits too, so ask after the last frame that draws.
+     */
+    private fun waitsForAFrame(): Boolean =
+        ShadowChoreographer.getNextVsyncTimeNanos() > Duration.ofMillis(SystemClock.uptimeMillis()).toNanos()
 
     private fun startMoving() {
         show(top = 800, height = 1400, pageDp = 652f)
         assertFalse("idle before it moves", waitsForAFrame())
         move(760 downTo 400 step 40, ::offset)
+        // Also proves that the helper sees a waiting frame, so its "no" below means something.
         assertTrue("the root waits for its rest", waitsForAFrame())
     }
 
