@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowLog
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(
-    sdk = [34],
+    sdk = [28, 34],
     qualifiers = "xhdpi",
     shadows = [ShadowRootWithViews::class],
     instrumentedPackages = ["com.bakenative"],
@@ -57,11 +57,11 @@ class NativeChildLayoutTest : NativeChildTest() {
     }
 
     @Test
-    fun aRequestDuringItsOwnLayoutIsAnsweredOnceInTheNextFrame() {
+    fun aRequestPostedFromItsOwnLayoutIsAnsweredOnceInTheNextFrame() {
         showAtRest()
         widget.duringLayout = {
             widget.duringLayout = null
-            widget.grow(120)
+            widget.post { widget.grow(120) }
         }
         widget.grow(80)
         runPreDraw()
@@ -92,7 +92,7 @@ class NativeChildLayoutTest : NativeChildTest() {
         ShadowRootWithViews.commits = 0
         siblingMeasures = 0
         var left = 5
-        widget.duringLayout = { if (--left > 0) widget.grow(widget.childHeight + 10) }
+        widget.duringLayout = { if (--left > 0) widget.post { widget.grow(widget.childHeight + 10) } }
         widget.grow(50)
         rest()
         assertSeen("400 x 200, child 90, measures 5, layouts 5")

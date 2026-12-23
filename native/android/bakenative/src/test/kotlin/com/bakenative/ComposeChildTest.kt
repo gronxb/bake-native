@@ -31,7 +31,7 @@ import org.robolectric.annotation.Implements
 
 /** Stands in for the JNI library. Loading the bundle creates the views of its first screen. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
-class ShadowRootWithFirstScreen : ShadowRootWithModal() {
+open class ShadowRootWithFirstScreen : ShadowRootWithModal() {
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         createViews?.invoke()
@@ -44,7 +44,7 @@ class ShadowRootWithFirstScreen : ShadowRootWithModal() {
 }
 
 /** Compose content with a height of its own, and what it had each time it was drawn. */
-private class ComposeWidget(context: Context) : FrameLayout(context) {
+internal class ComposeWidget(context: Context) : FrameLayout(context) {
     val contentHeight = mutableStateOf(40)
     var placedHeight = 0
     val drawn = mutableListOf<String>()
@@ -195,6 +195,17 @@ class ComposeChildTest {
         createRoot { views, _ -> createList(views, BakeNativeCustomViewRegistry.typeIdFor(FACTORY)) }
         load()
         attach()
+        assertDrawn("400 x 200, content 40")
+    }
+
+    /** The view is in the window first, and gets its frame after that. */
+    @Test
+    fun aViewOfAFactoryInAnAttachedRootIsDrawn() {
+        BakeNativeCustomViewRegistry.register(FACTORY) { context -> ComposeWidget(context).also { widget = it } }
+        createRoot { views, _ -> createChild(views, BakeNativeCustomViewRegistry.typeIdFor(FACTORY)) }
+        attach()
+        rest()
+        load()
         assertDrawn("400 x 200, content 40")
     }
 

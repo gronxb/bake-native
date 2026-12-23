@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   A filter that only an animation applies. */
+@keyframes glow { to { filter: blur(2px); } }

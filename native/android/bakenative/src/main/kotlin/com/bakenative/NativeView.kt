@@ -73,13 +73,16 @@ internal class DefinedView<V : View>(
         emitter?.invoke(name, JSONObject(payload).toString())
     }
 
-    private val pass = NativeViewPass(this, ::layOutWidget)
+    // Null while the constructor of ViewGroup runs, which asks for a layout already.
+    private val pass: NativeViewPass? = NativeViewPass(this, ::layOutWidget)
     private var checkedSize = false
 
     init { addView(widget) }
 
     /** Does not go up: a view of the engine on the way can hold a request and would stop this one. */
-    override fun requestLayout() = pass.ask()
+    override fun requestLayout() {
+        pass?.ask()
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -107,7 +110,9 @@ internal class DefinedView<V : View>(
     }
 
     // Bake positions custom views directly, without Android's parent measure pass.
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = pass.run()
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        pass?.run()
+    }
 
     private fun layOutWidget() {
         widget.measure(

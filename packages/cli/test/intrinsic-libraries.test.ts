@@ -41,7 +41,8 @@ test('renderer peers opt in to their own tags, leaving ordinary JSX alone', () =
   const react = builtInViews('web', lowerViews, { root, renderer: 'react' }, true).transform.handler;
   assert.match(react(jsx, join(lib, 'box.jsx'))!.code, /<View/);
   const other = fixture({ peerDependencies: { '@bake-native/octane': '^0.12' } });
-  assert.equal(react(jsx, join(other.lib, 'box.jsx')), null);
+  assert.throws(() => react(jsx, join(other.lib, 'box.jsx')), /"widget".*"@bake-native\/react"/);
+  assert.equal(react('export const Box = () => <div/>', join(other.lib, 'box.jsx')), null);
   const octane = builtInViews('web', octaneViews, { root: other.root, renderer: 'octane' }).transform.handler;
   assert.match(octane('export function Box() @{ <view/> }', join(other.lib, 'box.tsrx'))!.code, /<div/);
 });

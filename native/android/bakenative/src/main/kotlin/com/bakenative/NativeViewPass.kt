@@ -14,6 +14,7 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
     private var open = false
     private var listening = false
+    private val onFrame = Runnable { runIfOpen() }
 
     init {
         view.addOnAttachStateChangeListener(this)
@@ -37,27 +38,38 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     }
 
     /**
-     * The listener stays until the view leaves the window: adding it for each request would copy the
-     * list of listeners. The top view asks for the frame, because `invalidate()` does not start one for
-     * a view that is hidden, or that was not drawn since it asked before. The host's own views are not
-     * measured again.
+     * A view on the screen asks for a frame, not for a layout pass of the window: a list attaches its rows
+     * again and again while it scrolls, and each pass calls every layout listener, also the one that finds
+     * the keyboard on Android 9 and 10. Any other view asks for nothing: when it is shown or gets its size,
+     * the window draws a frame.
+     *
+     * The listener stays until the view leaves the window: adding it for each request would copy the list
+     * of listeners.
      */
     private fun listen() {
         if (!listening) {
             listening = true
             view.viewTreeObserver.addOnPreDrawListener(this)
         }
-        view.rootView.requestLayout()
+        if (view.isShown && view.width > 0 && view.height > 0) {
+            view.postOnAnimation(onFrame)
+        }
+    }
+
+    // Without a size it waits for the frame of the engine, which lays it out.
+    private fun runIfOpen() {
+        if (open && view.width > 0 && view.height > 0) run()
     }
 
     override fun onPreDraw(): Boolean {
-        // Without a size it waits for the frame of the engine, which lays it out.
-        if (open && view.width > 0 && view.height > 0) run()
+        runIfOpen()
         return true
     }
 
     override fun onViewAttachedToWindow(v: View) {
-        if (open) listen()
+        // Also after a move to another window: Compose builds its content again there.
+        open = true
+        listen()
     }
 
     override fun onViewDetachedFromWindow(v: View) {

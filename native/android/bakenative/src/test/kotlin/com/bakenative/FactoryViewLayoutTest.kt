@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 /** Views of `register(name) { context -> … }`. The engine sets their place, and a ViewGroup needs a measure too. */
 @RunWith(RobolectricTestRunner::class)
 @Config(
-    sdk = [34],
+    sdk = [28, 34],
     qualifiers = "xhdpi",
     shadows = [ShadowRootWithViews::class],
     instrumentedPackages = ["com.bakenative"],

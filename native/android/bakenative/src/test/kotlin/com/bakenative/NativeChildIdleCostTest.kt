@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 /** 50 native views that have asked once keep their listener. A frame in which none of them asks must be free. */
 @RunWith(RobolectricTestRunner::class)
 @Config(
-    sdk = [34],
+    sdk = [28, 34],
     qualifiers = "xhdpi",
     shadows = [ShadowRootWithViews::class],
     instrumentedPackages = ["com.bakenative"],
