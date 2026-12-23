@@ -508,10 +508,11 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
             -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
-          # Without the flag the class has one other test, which would pass here too.
+          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
+          # one other test, which would pass here too.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              length > 0 and (any(startswith("testANormalBuild")) | not)'
+              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
       - name: Upload Apple host diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
