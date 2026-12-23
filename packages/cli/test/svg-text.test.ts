@@ -1,6 +1,6 @@
 // #580: SVG text is refused with a clear error, on native and web, from the one support list.
 // What the build cannot see (a string made at run time) gives one warning per source in development.
-// In the browser: tests/e2e/svg-text/web.test.ts. Network files: native/rust/crates/bake-svg/tests/text_notice.rs.
+// In the browser: tests/e2e/svg-text/web.test.ts. Network files: packages/core/src/signal/svg-text-notice.test.ts.
 //   pnpm exec vitest run packages/cli/test/svg-text.test.ts
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
