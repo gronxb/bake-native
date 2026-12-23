@@ -41,8 +41,6 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
         }
         if (view.isShown && view.width > 0 && view.height > 0) {
             view.postOnAnimation(onFrame)
-        } else {
-            view.rootView.requestLayout()
         }
     }
 
