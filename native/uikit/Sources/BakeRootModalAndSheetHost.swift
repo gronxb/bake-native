@@ -382,6 +382,12 @@ extension BakeNativeRootView {
       if fixedOverlayContainer != nil || !hoistedFixedForegroundViews.isEmpty {
         teardownFixedOverlay()
       }
+      // A layer that went below an open modal goes to its own parent first, so the card remembers that one.
+      for i in 0..<overlayEnd {
+        let lowered = activeOverlayScratch[i].view
+        guard let j = hoistedModals.firstIndex(where: { $0.view === lowered }) else { continue }
+        restoreHoistedRecord(hoistedModals.remove(at: j), from: presentedModalVC?.view)
+      }
     }
 
     // 1. Page-level hoisted overlays: all entries below the first modal.

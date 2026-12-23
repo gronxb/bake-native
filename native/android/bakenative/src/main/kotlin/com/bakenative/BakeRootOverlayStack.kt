@@ -474,6 +474,17 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
     }
 }
 
+/** A layer that went below an open modal goes to its own parent first, so the card's container remembers that one. */
+private fun BakeNativeRootView.releaseLoweredLayers(entries: ArrayList<ResolvedOverlaySlot>, inlineEnd: Int) {
+    val records = modalState.hoistedModals
+    for (i in 0 until inlineEnd) {
+        for (j in records.size - 1 downTo 0) {
+            if (records[j].view !== entries[i].view) continue
+            restoreSingleHoistedOverlay(records.removeAt(j), modalState.container)
+        }
+    }
+}
+
 private fun BakeNativeRootView.placeOverlayStack(
     entries: ArrayList<ResolvedOverlaySlot>,
     inlineEnd: Int,
@@ -491,6 +502,7 @@ private fun BakeNativeRootView.placeOverlayStack(
     }
     if (useModalDialog) {
         removeDecorOuterScrim()
+        releaseLoweredLayers(entries, inlineEnd)
     }
     syncInlineOverlays(entries, 0, inlineEnd)
     if (useModalDialog && inlineEnd < activeCount) {
