@@ -557,14 +557,15 @@ final class StickyAndTextTests: XCTestCase {
     }
     paintPage("#0b0e14")
 
-    // 1. Default (`syncsHostSystemChrome == false`): full-screen dark page sets per-VC
-    // `overrideUserInterfaceStyle = .dark`, transparent `scrollEdgeAppearance`, and default
-    // translucent `standardAppearance` / `compactAppearance` (never an opaque flat rectangle).
+    // 1. Default (`syncsHostSystemChrome == false`): full-screen dark page makes its own view
+    // dark, never the host's controller, and sets a transparent `scrollEdgeAppearance` and UIKit's
+    // translucent dark `standardAppearance` / `compactAppearance` (never an opaque flat rectangle).
     // Catalog VC, shared nav bar tint, and host view background remain completely untouched.
     XCTAssertFalse(root.syncsHostSystemChrome)
     root.syncSystemBarsToPageBackground()
 
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
+    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .dark)
     XCTAssertEqual(catalogVC.overrideUserInterfaceStyle, .unspecified)
     XCTAssertEqual(nav.navigationBar.tintColor, initialTint)
     XCTAssertEqual(catalogVC.navigationItem.standardAppearance, catalogAppearance)
@@ -574,24 +575,24 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertNil(scrollEdge.backgroundEffect, "scrollEdgeAppearance must have no opaque/blur effect")
     XCTAssertTrue(scrollEdge.shadowColor == nil || scrollEdge.shadowColor == .clear, "scrollEdgeAppearance must have no shadow")
     XCTAssertEqual(scrollEdge.titleTextAttributes[.foregroundColor] as? UIColor, .white)
-    let defaultRef = UINavigationBarAppearance()
-    defaultRef.configureWithDefaultBackground()
+    let darkMaterial = UIBlurEffect(style: .systemChromeMaterialDark)
+    let darkShadow = UIColor.separator.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
     let standard = try XCTUnwrap(screenVC.navigationItem.standardAppearance, "standardAppearance must be set for dark page")
     XCTAssertNil(standard.backgroundColor, "standardAppearance must use default translucent material, not opaque darkColor")
-    XCTAssertEqual(standard.backgroundEffect, defaultRef.backgroundEffect, "standardAppearance must match UIKit default material")
-    XCTAssertEqual(standard.shadowColor, defaultRef.shadowColor, "standardAppearance must match UIKit default shadow")
+    XCTAssertEqual(standard.backgroundEffect, darkMaterial, "the bar has the system's traits, so the material names dark")
+    XCTAssertEqual(standard.shadowColor, darkShadow)
     XCTAssertFalse(standard === scrollEdge, "standardAppearance and scrollEdgeAppearance must be distinct")
     XCTAssertEqual(standard.titleTextAttributes[.foregroundColor] as? UIColor, .white)
     let compact = try XCTUnwrap(screenVC.navigationItem.compactAppearance, "compactAppearance must be set for dark page")
     XCTAssertNil(compact.backgroundColor, "compactAppearance must use default translucent material")
     XCTAssertEqual(screenVC.view.backgroundColor, .systemBackground, "the host's view is the host's")
 
-    // A root in part of a native screen is not the screen: overrideUserInterfaceStyle and bar
-    // appearances restore cleanly to the host's saved values.
+    // A root in part of a native screen is not the screen: its view and the bar go back to what
+    // the host gave them.
     let screenFrame = root.frame
     root.frame = CGRect(x: 0, y: screenFrame.midY, width: screenFrame.width, height: screenFrame.height / 2)
     root.syncSystemBarsToPageBackground()
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertNil(screenVC.navigationItem.compactAppearance)
@@ -601,17 +602,17 @@ final class StickyAndTextTests: XCTestCase {
     root.frame = screenFrame
     root.layoutIfNeeded()
     root.syncSystemBarsToPageBackground()
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .dark)
     XCTAssertNotNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNotNil(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertEqual(root.backgroundColor, darkColor)
     XCTAssertEqual(root.preferredStatusBarStyle, .lightContent)
     XCTAssertGreaterThanOrEqual(chromeStyleCallbackCount, 1)
 
-    // Switching back to a non-dark (light) page restores overrideUserInterfaceStyle and bar appearances.
+    // Switching back to a non-dark (light) page gives the view's style and the bar back.
     paintPage("#ffffff")
     root.syncSystemBarsToPageBackground()
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertNil(screenVC.navigationItem.compactAppearance)
@@ -622,10 +623,10 @@ final class StickyAndTextTests: XCTestCase {
     // and restoreNavigationChrome restores everything & suspends further chrome sync on commits.
     paintPage("#0b0e14")
     root.syncSystemBarsToPageBackground()
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .dark)
 
     root.syncsHostSystemChrome = true
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .dark)
     XCTAssertEqual(nav.navigationBar.tintColor, .white)
     XCTAssertEqual(screenVC.view.backgroundColor, darkColor)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance?.backgroundColor)
@@ -635,7 +636,7 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertTrue(catalogVC.navigationItem.standardAppearance === storedCatalogAppearance)
 
     root.restoreNavigationChrome(animated: false)
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
     XCTAssertEqual(nav.navigationBar.tintColor, initialTint)
     XCTAssertEqual(screenVC.view.backgroundColor, .systemBackground)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
@@ -648,7 +649,9 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertEqual(nav.navigationBar.tintColor, initialTint)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
+
+    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified, "never set")
 
     root.destroy()
   }
@@ -718,7 +721,7 @@ final class StickyAndTextTests: XCTestCase {
   }
 
   /// Frame 0 from `.baked` (`holdHydration == true`, Hermes not started) with dark root CSS must
-  /// immediately apply per-VC `.dark` style + transparent `scrollEdgeAppearance` + default
+  /// immediately make its own view dark, with a transparent `scrollEdgeAppearance` and a dark
   /// translucent `standardAppearance`, isolate catalog VC, handle external `<Header>` variants,
   /// and restore cleanly on detach (`removeFromSuperview()`).
   func testBakedFrame0DarkPageTransparentNavBarAndRestoreOnDetach() throws {
@@ -774,10 +777,11 @@ final class StickyAndTextTests: XCTestCase {
       "Page content stays inset below the navigation bar"
     )
 
-    // Per-VC dark style + transparent scrollEdge + default translucent standard/compact
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
-    let defaultRef = UINavigationBarAppearance()
-    defaultRef.configureWithDefaultBackground()
+    // Its own view dark + transparent scrollEdge + dark translucent standard/compact
+    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .light, "the host's style is the host's")
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .dark)
+    let darkMaterial = UIBlurEffect(style: .systemChromeMaterialDark)
+    let darkShadow = UIColor.separator.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
     let edge = try XCTUnwrap(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertNil(edge.backgroundColor)
     XCTAssertNil(edge.backgroundEffect)
@@ -786,14 +790,14 @@ final class StickyAndTextTests: XCTestCase {
 
     let std = try XCTUnwrap(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(std.backgroundColor)
-    XCTAssertEqual(std.backgroundEffect, defaultRef.backgroundEffect)
-    XCTAssertEqual(std.shadowColor, defaultRef.shadowColor)
+    XCTAssertEqual(std.backgroundEffect, darkMaterial)
+    XCTAssertEqual(std.shadowColor, darkShadow)
     XCTAssertFalse(std === edge)
     XCTAssertEqual(std.titleTextAttributes[.foregroundColor] as? UIColor, .white)
 
     let compact = try XCTUnwrap(screenVC.navigationItem.compactAppearance)
     XCTAssertNil(compact.backgroundColor)
-    XCTAssertEqual(compact.backgroundEffect, defaultRef.backgroundEffect)
+    XCTAssertEqual(compact.backgroundEffect, darkMaterial)
 
     // Zero leakage to catalog VC, nav bar tint, or screenVC.view.backgroundColor
     XCTAssertEqual(catalogVC.overrideUserInterfaceStyle, .unspecified)
@@ -802,7 +806,7 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertEqual(screenVC.view.backgroundColor, .systemBackground)
 
     // External <Header> without explicit backgroundColor on a dark page uses the same
-    // transparent scrollEdge + default translucent standard/compact appearances.
+    // transparent scrollEdge + dark translucent standard/compact appearances.
     let header = BakeHeaderView(frame: CGRect(x: 0, y: 0, width: 390, height: 0))
     header.applyPayload(#"{"title":"Market Showcase"}"#)
     root.pageContentView.addSubview(header)
@@ -815,8 +819,8 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertEqual(hdrEdge.titleTextAttributes[.foregroundColor] as? UIColor, .white)
     let hdrStd = try XCTUnwrap(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(hdrStd.backgroundColor)
-    XCTAssertEqual(hdrStd.backgroundEffect, defaultRef.backgroundEffect)
-    XCTAssertEqual(hdrStd.shadowColor, defaultRef.shadowColor)
+    XCTAssertEqual(hdrStd.backgroundEffect, darkMaterial)
+    XCTAssertEqual(hdrStd.shadowColor, darkShadow)
     XCTAssertFalse(hdrStd === hdrEdge)
     XCTAssertEqual(hdrStd.titleTextAttributes[.foregroundColor] as? UIColor, .white)
 
@@ -843,10 +847,11 @@ final class StickyAndTextTests: XCTestCase {
     root.syncHeaderChrome()
     XCTAssertFalse(nav.isNavigationBarHidden)
 
-    // Detaching rootView from screenVC.view restores saved overrideUserInterfaceStyle (.light)
-    // and navigationItem appearances cleanly without even calling destroy().
+    // Detaching rootView from screenVC.view restores its own view's style and the
+    // navigationItem appearances cleanly without even calling destroy().
     root.removeFromSuperview()
-    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .light, "Saved prior overrideUserInterfaceStyle must be restored on detach")
+    XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .light)
+    XCTAssertEqual(root.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
     XCTAssertNil(screenVC.navigationItem.scrollEdgeAppearance)
     XCTAssertNil(screenVC.navigationItem.compactAppearance)
