@@ -518,6 +518,14 @@ test('a native list: a slot that left the screen does not speak for a row that a
   assert.equal(l.pool.update(named('NABCDEF')).slots[0].index, 2);
 });
 
+test('a native list: a late bind that is ignored does not make its slot the latest', () => {
+  const l = nativeList(named('AB'), 2);
+  // Both slots name row A, and slot 1 is the one on the screen. The bind of slot 0 is for a row that is gone.
+  l.pool.bind(1, 0);
+  l.pool.bind(0, 9);
+  assert.equal(l.pool.update(named('NAB')).slots[1].index, 1);
+});
+
 test('a bind between preparing and committing wins in a native list too', () => {
   const l = nativeList(named('ABCDEF'), 2);
   const next = l.pool.prepare(named('NABCDEF'));
