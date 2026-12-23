@@ -28,6 +28,15 @@ pub use measure::MeasureWidth;
 
 pub type LayoutNodeId = taffy::NodeId;
 
+// The only two conversions between a layout ID and `NodeId`. Both keep all 64 bits.
+pub fn host_node_id(id: LayoutNodeId) -> bake_host::NodeId {
+    bake_host::NodeId::from_bits(u64::from(id))
+}
+
+pub fn layout_node_id(id: bake_host::NodeId) -> LayoutNodeId {
+    LayoutNodeId::from(id.bits())
+}
+
 pub trait LayoutEngine {
     fn create(&mut self, node_ptr: *mut Node) -> LayoutNodeId;
     fn remove(&mut self, id: LayoutNodeId);

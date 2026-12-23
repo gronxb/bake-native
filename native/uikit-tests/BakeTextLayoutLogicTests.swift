@@ -163,7 +163,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
 
   @MainActor
   func testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping() throws {
-    let registry = BakeFontFaceRegistry()
+    let registry = BakeBundleFonts(rules: [])
     func measure(_ width: Float, _ lines: Int) throws -> (Float, Float) {
       try XCTUnwrap(registry.measureStyledText(
         familiesCSV: "Helvetica Neue, Helvetica, Arial, sans-serif", text: "on my way",

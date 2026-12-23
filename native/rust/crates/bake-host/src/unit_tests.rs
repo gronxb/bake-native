@@ -81,7 +81,7 @@ fn c_vtable_direct_gpu_hotpath_dispatches_zero_hop() {
 fn ffi_abi_sizes_and_enum_roundtrips() {
     assert_eq!(std::mem::size_of::<HostNodeKind>(), 1);
     assert_eq!(std::mem::size_of::<ControlKind>(), 1);
-    assert_eq!(std::mem::size_of::<NodeId>(), std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<NodeId>(), 8);
 
     for raw in 0..=255u8 {
         let kind = HostNodeKind::from_u8(raw);

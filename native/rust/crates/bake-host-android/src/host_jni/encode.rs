@@ -65,6 +65,12 @@ pub(super) fn expected_hbc_identity(hbc_bytes: Option<&[u8]>) -> Option<u64> {
         .map(compute_hbc_identity)
 }
 
+/// The `jlong` Kotlin keeps for a native pointer. Going through `usize` zero-extends, so an address
+/// above 2 GB in a 32-bit process does not become a negative handle.
+pub(super) fn handle_from_ptr<T>(ptr: *const T) -> jni::sys::jlong {
+    ptr as usize as jni::sys::jlong
+}
+
 pub(super) fn node_key_from_ptr(node: *const Node) -> u64 {
     (node as usize as u64) & NODE_KEY_MASK
 }
@@ -373,6 +379,22 @@ mod tests {
             assert_eq!(find_node_by_key(doc.root, key), child);
             assert!(find_node_by_key(doc.root, 0xDEAD_BEEF).is_null());
             assert!(find_node_by_key(std::ptr::null_mut(), key).is_null());
+        }
+    }
+
+    #[test]
+    fn addresses_above_2_gb_survive_handles_and_node_keys() {
+        for address in [0x7FFF_FFF0usize, 0x8000_0000, 0xFFFF_FFF0] {
+            let node = address as *const Node;
+            let handle = handle_from_ptr(node);
+            assert_eq!(handle, address as i64);
+            assert!(handle > 0);
+            assert_eq!(handle as usize as *const Node, node);
+
+            let key = node_key_from_ptr(node);
+            assert_eq!(key, address as u64);
+            assert_eq!(node_key_from_f64(key as f64), key);
+            assert_eq!(handle as u64 & NODE_KEY_MASK, key);
         }
     }
 

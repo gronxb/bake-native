@@ -160,6 +160,12 @@ test('each Android app links and installs only its own API', () => {
     const cmake = files.find((f) => f.path.endsWith('CMakeLists.txt'))!.text;
     assert.match(cmake, /pluralrules\.cpp/);
     assert.match(cmake, /--gc-sections/);
+    assert.match(cmake, /ANDROID_ABI STREQUAL "armeabi-v7a"\)\n  set\(triple armv7-linux-androideabi\)/);
+    // An SDK without the ABI's library stops CMake's configuration, before the linker.
+    assert.match(
+      cmake,
+      /if\(NOT EXISTS "\$\{SDK\}\/lib\/\$\{triple\}\/libformatjs_intl_hermes\.a"\)\n  message\(FATAL_ERROR/,
+    );
     assert.doesNotMatch(cmake, /segmenter\.cpp|numberformat\.cpp|kolibri-android/);
     const out = join(root, 'generated');
     writeRegistration(out, files);

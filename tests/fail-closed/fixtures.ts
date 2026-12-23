@@ -114,7 +114,7 @@ export function buildApp(t) {
       cwd: repo,
       maxBuffer: 16 << 20,
     });
-    assert.ok(r.stdout, r.stderr);
+    assert.ok(r.stdout, `no report, exit ${r.status ?? r.signal}: ${r.error ?? r.stderr}`);
     const report = JSON.parse(r.stdout);
     assert.equal(r.status, report.ok ? 0 : 1, r.stderr);
     return report;

@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 class BakeNativeIntlTest {
@@ -16,6 +17,18 @@ class BakeNativeIntlTest {
     @Config(sdk = [30])
     fun compactSuffixIsALiteralBeforeItsFieldIsPublic() {
         assertEquals(listOf("integer" to "2", "literal" to "K"), format("en-US", "compact-short", 2000.0))
+    }
+
+    /**
+     * NumberFormatter.forSkeleton is public from API 37 and hidden before. Robolectric would run it there, so this
+     * looks at which formatter was made. Numbers37 makes one of android.icu.number.
+     */
+    @Test
+    @Config(sdk = [28, 29, 34, 35])
+    fun theFormatterFromASkeletonIsNotReachedBeforeItIsPublic() {
+        assertEquals(listOf("integer" to "7"), format("en-US", "precision-integer", 7.0))
+        val made = ReflectionHelpers.getField<Map<String, Any>>(BakeNativeIntl, "numberFormats").values
+        assertEquals(setOf("com.bakenative.BakeNativeIntl\$Api29\$Formatter"), made.map { it.javaClass.name }.toSet())
     }
 
     private fun format(tag: String, skeleton: String, x: Double): List<Pair<String, String>> {
