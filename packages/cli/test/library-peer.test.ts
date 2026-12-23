@@ -146,7 +146,7 @@ for (const renderer of RENDERERS) {
 test('compiled <text> outside an SVG names the missing peer, not an SVG', () => {
   for (const target of TARGETS.slice(1)) {
     const [finding] = nativeMarkupIssues('text', [], [], target);
-    assert.equal(finding.id, 'element-svg-context');
+    assert.equal(finding.id, 'element-unknown');
     assert.match(finding.message, /peerDependencies/);
     assert.doesNotMatch(finding.message, /over the SVG|inside <svg>|enclosing <svg>/);
     assert.match(nativeMarkupIssues('path', [], [], target)[0].message, /enclosing <svg>/);

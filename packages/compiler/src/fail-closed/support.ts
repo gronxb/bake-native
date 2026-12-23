@@ -79,10 +79,11 @@ export function nativeMarkupIssues(
   target: string,
   inSvg = false,
 ): any[] {
+  // A file no renderer lowered keeps <text> as written: the primitive, not SVG text.
   if (!inSvg && tag === 'text') {
     return [
       issue(
-        'element-svg-context',
+        'element-unknown',
         tag,
         '<text> as a plain element',
         null,
