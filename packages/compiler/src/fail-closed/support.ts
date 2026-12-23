@@ -79,6 +79,18 @@ export function nativeMarkupIssues(
   target: string,
   inSvg = false,
 ): any[] {
+  if (!inSvg && tag === 'text') {
+    return [
+      issue(
+        'element-svg-context',
+        tag,
+        '<text> as a plain element',
+        null,
+        'its package does not declare the renderer, so the tag did not become the Text primitive',
+        'list the renderer package (@bake-native/<renderer>) in the peerDependencies of the package that contains the tag',
+      ),
+    ];
+  }
   if (!inSvg && tag !== 'svg' && SUPPORT.elements.supported[tag]?.svg) {
     return [
       issue(
