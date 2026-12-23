@@ -105,6 +105,10 @@ class Moves735Activity : FragmentActivity() {
             Case("Bottom sheet, keyboard with the slide") { keyboardSheet(it, whileMoving = true) },
             Case("Compose, up from below in 1.5 s, keyboard with the slide") { keyboardSlide(it, from = 0.6f) },
             Case("Compose, down from above in 1.5 s, keyboard with the slide") { keyboardSlide(it, from = -0.4f) },
+            // The control of the verdict: this one must never print KEYBOARD RESTED FIRST.
+            Case("Control, down from above in 1.5 s, keyboard opened after 1.4 s") {
+                keyboardSlide(it, from = -0.4f, keyboardAfterMs = 1400)
+            },
         )
     }
 
@@ -185,8 +189,8 @@ class Moves735Activity : FragmentActivity() {
         return listOf(Phase("sheet", 1000) { expand() }, Phase("keyboard", 1800) { openKeyboard() })
     }
 
-    /** Longer than any keyboard animation, so that the keyboard rests first. */
-    private fun keyboardSlide(stage: FrameLayout, from: Float): List<Phase> {
+    /** Longer than any keyboard animation, so that a keyboard that opens at once rests first. */
+    private fun keyboardSlide(stage: FrameLayout, from: Float, keyboardAfterMs: Long = 0): List<Phase> {
         var shown by mutableStateOf(false)
         val start = windowHeight * from
         compose(stage) {
@@ -197,7 +201,10 @@ class Moves735Activity : FragmentActivity() {
                 modifier = Modifier.offset { IntOffset(0, y.value.roundToInt()) }.fillMaxSize(),
             )
         }
-        return listOf(Phase("slide and keyboard", 2500) { shown = true; openKeyboard() })
+        return listOf(Phase("slide and keyboard", 2500) {
+            shown = true
+            if (keyboardAfterMs == 0L) openKeyboard() else main.postDelayed({ openKeyboard() }, keyboardAfterMs)
+        })
     }
 
     private fun sheet(stage: FrameLayout, mounted: Boolean): List<Phase> {
@@ -403,9 +410,16 @@ class Moves735Activity : FragmentActivity() {
     private fun keyboard(): String {
         if (page != "keyboard735") return ""
         val keyboard = Probe735.imePx(root)
-        if (keyboard == 0) return ", no keyboard"
         val last = root.transitionSource("last") ?: return ", FAULT: no field"
-        val fieldBottom = top(last) + last.height + (FIELD_DP * density).roundToInt()
+        val fieldTop = top(last) + last.height
+        val fieldBottom = fieldTop + (FIELD_DP * density).roundToInt()
+        if (keyboard == 0) {
+            val barTop = windowHeight - navigationBar
+            val underBar = max(0, min(fieldBottom, windowHeight) - max(fieldTop, barTop))
+            val outside = (fieldBottom - max(fieldTop, windowHeight)).coerceAtLeast(0)
+            return ", no keyboard, line ends ${barTop - fieldTop} px above the bar, " +
+                "field $fieldTop..$fieldBottom: $underBar px under the bar, $outside px below the window"
+        }
         val room = windowHeight - keyboard - fieldBottom
         val verdict = if (room < 0) "UNDER THE KEYBOARD by ${-room} px" else "$room px above the keyboard"
         return ", keyboard $keyboard px, field ends at $fieldBottom: $verdict, overlap read now ${Probe735.overlapPx(root)} px"

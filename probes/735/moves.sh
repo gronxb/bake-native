@@ -86,7 +86,7 @@ on_emulator() {
     step "open-$1-$sheet" device open "$APP" --activity ".$(activity_of "$sheet")" --relaunch --no-snapshot \
       --launch-args=--es --launch-args=group "--launch-args=$sheet" \
       --launch-args=--es --launch-args=side "--launch-args=$1"
-    sleep 45
+    sleep 60
     step "shot-$1-$sheet" device screenshot "$OUT/$1-$sheet.png"
     echo "$OUT/$1-$sheet.png"
     verdict "$1-$sheet"
