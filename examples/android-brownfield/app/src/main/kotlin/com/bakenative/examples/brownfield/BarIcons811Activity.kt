@@ -24,14 +24,6 @@ class BarIcons811Activity : ComponentActivity() {
         val page = if (black) Color.BLACK else Color.WHITE
         window.statusBarColor = page
         window.navigationBarColor = page
-        if (Build.VERSION.SDK_INT >= 30) {
-            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-            window.insetsController?.setSystemBarsAppearance(if (black) 0 else both, both)
-        } else if (!black) {
-            window.decorView.systemUiVisibility =
-                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-        }
         val metrics = resources.displayMetrics
         fun px(dp: Int) = (dp * metrics.density).roundToInt()
         val width = metrics.widthPixels - px(24)
@@ -41,6 +33,15 @@ class BarIcons811Activity : ComponentActivity() {
         val content = FrameLayout(this).apply { setBackgroundColor(page) }
         content.addView(root, FrameLayout.LayoutParams(width, height).apply { setMargins(px(12), px(72), 0, 0) })
         setContentView(content)
+        // Before this, the window has no view that could take the icons.
+        if (Build.VERSION.SDK_INT >= 30) {
+            val both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (black) 0 else both, both)
+        } else if (!black) {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        }
         root.loadBundleFromAssets("react/screen-stack", width / metrics.density, height / metrics.density)
     }
 
