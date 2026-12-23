@@ -7,6 +7,9 @@ use crate::style::Frame;
 pub struct TopLayerEntry {
     pub node: *mut Node,
     pub is_modal: bool,
+    /// The layer is a modal or lies above one, so it belongs to the OS window and not to the page.
+    /// Only [`OverlayStack::place_layers`] writes it; hosts read it.
+    pub in_window: bool,
     pub explicit: bool,
     pub trap: bool,
     pub sequence: u64,
@@ -60,6 +63,7 @@ impl OverlayStack {
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: true,
+                in_window: true,
                 explicit: false,
                 trap: true,
                 sequence: self.sequence,
@@ -130,6 +134,26 @@ impl OverlayStack {
         self.entries
             .iter()
             .any(|e| e.is_modal && e.node as *const Node == node)
+    }
+
+    /// Whether `node` is a layer of the OS window: a modal, or a layer above one.
+    pub fn in_window(&self, node: *const Node) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.in_window && e.node as *const Node == node)
+    }
+
+    /// Decide again which layers belong to the window, after the stack changed. Calls `moved` with
+    /// each layer that went from the page to the window or back.
+    pub(crate) fn place_layers(&mut self, mut moved: impl FnMut(*mut Node)) {
+        let mut in_window = false;
+        for entry in &mut self.entries {
+            in_window |= entry.is_modal;
+            if entry.in_window != in_window {
+                entry.in_window = in_window;
+                moved(entry.node);
+            }
+        }
     }
 
     pub fn request_close(&mut self) -> CloseAction {

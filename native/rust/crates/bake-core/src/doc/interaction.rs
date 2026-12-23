@@ -198,7 +198,7 @@ impl DocCore {
     /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
     pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
-            if self.overlays.is_modal(node)
+            if self.overlays.in_window(node)
                 || (*node).element_state.contains(bake_css::ElementState::MODAL)
             {
                 return true;

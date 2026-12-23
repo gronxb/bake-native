@@ -12,7 +12,30 @@ pub struct HostOverlayEntry {
     pub is_modal: u8,
     pub explicit_layer: u8,
     pub trap_focus: u8,
-    pub _pad: u8,
+    /// The layer is a modal or lies above one: the host shows it in the modal's window.
+    pub in_window: u8,
+}
+
+/// Resolve the style and the box of a whole layer again, against the other viewport.
+unsafe fn mark_layer_dirty(layout: &mut TaffyLayout, state: &mut LayoutState, node: *mut Node) {
+    if node.is_null() || (*node).removed {
+        return;
+    }
+    const BITS: u16 = DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT | DIRTY_A11Y;
+    unsafe fn walk(n: *mut Node, layout: &mut TaffyLayout) {
+        if n.is_null() || (*n).removed {
+            return;
+        }
+        (*n).css_computed = None;
+        (*n).dirty |= BITS;
+        layout.mark_dirty((*n).layout_id);
+        for &c in &(*n).children {
+            walk(c, layout);
+        }
+    }
+    walk(node, layout);
+    mark_dirty(node, BITS);
+    state.invalidate();
 }
 
 impl DocCore {
@@ -48,48 +71,38 @@ impl DocCore {
         let changed = self.overlays.set_modal_viewport(next);
         if changed {
             self.css.invalidate_modal_resolver();
-            unsafe { self.mark_modal_overlays_dirty() };
+            unsafe { self.mark_window_layers_dirty() };
         }
         changed
     }
 
     unsafe fn mark_subtree_dirty_for_modal(&mut self, node: *mut Node) {
-        if node.is_null() || (*node).removed {
-            return;
-        }
-        const BITS: u16 = DIRTY_STYLE | DIRTY_INHERIT | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT | DIRTY_A11Y;
-        unsafe fn walk(n: *mut Node, layout: &mut TaffyLayout) {
-            if n.is_null() || (*n).removed {
-                return;
-            }
-            (*n).css_computed = None;
-            (*n).dirty |= BITS;
-            layout.mark_dirty((*n).layout_id);
-            for &c in &(*n).children {
-                walk(c, layout);
-            }
-        }
-        walk(node, &mut self.layout);
-        mark_dirty(node, BITS);
-        self.layout_state.invalidate();
+        mark_layer_dirty(&mut self.layout, &mut self.layout_state, node);
     }
 
-    unsafe fn mark_modal_overlays_dirty(&mut self) {
-        let modals: Vec<*mut Node> = self
-            .overlays
-            .entries
-            .iter()
-            .filter(|e| e.is_modal && !e.node.is_null() && !(*e.node).removed)
-            .map(|e| e.node)
-            .collect();
-        for node in modals {
-            self.mark_subtree_dirty_for_modal(node);
+    /// The stack changed. A layer that moves between the page and the window gets the other
+    /// size and insets in the next commit; without a modal viewport both are the same.
+    pub(super) unsafe fn place_layers(&mut self) {
+        let DocCore { overlays, layout, layout_state, .. } = self;
+        let two_sizes = overlays.modal_viewport().is_some();
+        overlays.place_layers(|node| {
+            if two_sizes {
+                mark_layer_dirty(layout, layout_state, node);
+            }
+        });
+    }
+
+    unsafe fn mark_window_layers_dirty(&mut self) {
+        let DocCore { overlays, layout, layout_state, .. } = self;
+        for entry in overlays.entries.iter().filter(|e| e.in_window) {
+            mark_layer_dirty(layout, layout_state, entry.node);
         }
     }
 
-    pub(super) unsafe fn is_in_modal_subtree(&self, mut node: *const Node) -> bool {
+    /// Whether `node` is in a layer of the OS window (see [`TopLayerEntry::in_window`]).
+    pub(super) unsafe fn is_in_window_layer(&self, mut node: *const Node) -> bool {
         while !node.is_null() {
-            if self.overlays.is_modal(node) {
+            if self.overlays.in_window(node) {
                 return true;
             }
             node = (*node).parent;
@@ -109,6 +122,7 @@ impl DocCore {
                 .then(a.sequence.cmp(&b.sequence)));
             self.dirty_ranks();
         }
+        self.place_layers();
         self.update_focus_scope(before);
     }
 
@@ -162,13 +176,22 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// The person works in a layer that stays open when `closing` goes, such as an overlay above
+    /// a modal. The opener of `closing` must not take the focus away from there.
+    unsafe fn focus_is_in_another_layer(&self, closing: *const Node) -> bool {
+        let focused = self.input.focused;
+        !focused.is_null()
+            && !contains_node(closing, focused)
+            && self.overlays.entries.iter().any(|e| contains_node(e.node, focused))
+    }
+
     pub unsafe fn hide_overlay(&mut self, node: *mut Node) {
         if node.is_null() {
             return;
         }
-        let was_modal = self.overlays.is_modal(node);
+        let was_in_window = self.overlays.in_window(node);
         let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
-        let restore = self.overlays.focus_scope() == Some(node);
+        let restore = self.overlays.focus_scope() == Some(node) && !self.focus_is_in_another_layer(node);
         if let Some(prev_focus) = self.overlays.hide(node) {
             self.dirty_ranks();
             if explicit {
@@ -177,12 +200,13 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.restore_modal_focus(prev_focus);
             }
         }
+        self.place_layers();
         self.layout_state.invalidate();
         if !(*node).removed {
             (*node).element_state = (*node)
                 .element_state
                 .without(bake_css::ElementState::MODAL);
-            if was_modal {
+            if was_in_window {
                 self.mark_subtree_dirty_for_modal(node);
             } else {
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -194,6 +218,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let was_modal = self.overlays.entries.last().is_some_and(|e| e.is_modal);
         let action = self.overlays.request_close();
         if let CloseAction::DismissNode { node, restore_focus } = action {
+            self.place_layers();
             self.layout_state.invalidate();
             if !node.is_null() && !(*node).removed {
                 (*node).element_state = (*node)
@@ -359,7 +384,7 @@ impl DocCore {
 
     /// Snapshot of the `index`-th live top-layer overlay in exact back-to-front stack order.
     /// Coordinates `(x, y, width, height)` are pixel-snapped in the overlay's target viewport
-    /// (`modal_viewport` when `is_modal` and active, else the page viewport), independent of
+    /// (`modal_viewport` when `in_window` and active, else the page viewport), independent of
     /// any DOM ancestor offset, scroll, or CSS transform.
     pub fn overlay_entry(&self, index: usize) -> Option<HostOverlayEntry> {
         if self.overlays.entries.is_empty() {
@@ -388,7 +413,7 @@ impl DocCore {
                         is_modal: u8::from(entry.is_modal),
                         explicit_layer: u8::from(entry.explicit),
                         trap_focus: u8::from(entry.trap),
-                        _pad: 0,
+                        in_window: u8::from(entry.in_window),
                     });
                 }
                 live_idx += 1;
