@@ -164,22 +164,23 @@ internal class ImeTestScreen(
         ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
             .bufferedReader().use { it.readText() }
 
-    /** The attributes that the system has for this window: its own entry in the list of windows, not the one of a dialog on it. */
+    /**
+     * The attributes that the system has for this window. A dialog on it has the same name in the list of windows, but only
+     * the activity's own window is a BASE_APPLICATION.
+     */
     fun systemAttributes(): String {
         // Not the line of its WindowStateAnimator, which ends the same way.
         val entry = Regex(" Window\\{(\\S+) [^}]*${activityClass.simpleName}\\}:")
         val end = SystemClock.uptimeMillis() + 5000
-        var dump: String
-        var windows: Set<String>
+        var own: Map<String, String>
         // The window of the test before can still be in the list for a moment.
         do {
-            dump = shell("dumpsys window windows")
-            windows = entry.findAll(dump).map { it.groupValues[1] }.toSet()
-        } while (windows.size != 1 && SystemClock.uptimeMillis() < end)
-        assertEquals("windows of the test in the system's list", 1, windows.size)
-        val system = dump.split(entry).last().substringAfter("mAttrs=", "").substringBefore("Requested w=")
-        assertTrue("the system lists the attributes", system.isNotEmpty())
-        return system.replace(Regex("\\s+"), " ")
+            val dump = shell("dumpsys window windows")
+            own = entry.findAll(dump).associate { it.groupValues[1] to dump.substring(it.range.last + 1).substringAfter("mAttrs=", "").substringBefore("Requested w=") }
+                .filterValues { "ty=BASE_APPLICATION" in it }
+        } while (own.size != 1 && SystemClock.uptimeMillis() < end)
+        assertEquals("windows of the test in the system's list", 1, own.size)
+        return own.values.single().replace(Regex("\\s+"), " ")
     }
 
     /** What the window does now, whatever its own attributes say. */
