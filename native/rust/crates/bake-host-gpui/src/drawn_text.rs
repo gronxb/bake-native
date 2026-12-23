@@ -102,6 +102,10 @@ impl DrawnText {
     }
 }
 
+/// A build without the feature carries no record: this fails to compile if one gets in.
+#[cfg(not(any(test, feature = "layout-dump")))]
+const _: () = assert!(std::mem::size_of::<DrawnText>() == 0);
+
 #[cfg(not(any(test, feature = "layout-dump")))]
 #[allow(clippy::unused_self)]
 impl DrawnText {
