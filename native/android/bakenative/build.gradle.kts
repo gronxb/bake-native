@@ -50,6 +50,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
+    // Only for tests of a Compose child. tools/check-android-dex.ts checks that the AAR does not name it.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui)
+    testImplementation(libs.androidx.compose.foundation)
 }
 
 // Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.

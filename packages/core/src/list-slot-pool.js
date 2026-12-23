@@ -175,7 +175,11 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   }
 
   function bind(id, index) {
-    if (slots[id]) return show(slots[id], index);
+    if (slots[id]) {
+      // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
+      if (index >= state.current.count) return;
+      return show(slots[id], index);
+    }
     if (hostBinds && id >= 0 && id < capacity) {
       early[2 * id] = ++state.bindSequence;
       early[2 * id + 1] = index;

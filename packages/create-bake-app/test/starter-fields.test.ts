@@ -4,6 +4,7 @@
 // has the same default colors there as in the native core (`fieldtext` on `field`).
 import assert from 'node:assert/strict';
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -128,8 +129,8 @@ const measure = (page: any): Promise<Record<string, Colors>> =>
     return out;
   });
 
-/** The colors of every field in a new app. */
-async function colors(renderer: BakeRenderer, template: (typeof TEMPLATES)[number]) {
+/** The colors of every field in a new app; `example` gives it the stylesheet and settings of an example. */
+async function colors(renderer: BakeRenderer, template: (typeof TEMPLATES)[number], example?: string) {
   const root = mkdtempSync(join(tmpdir(), 'bake-starter-fields-'));
   const mode = process.env.NODE_ENV;
   onTestFinished(() => {
@@ -141,6 +142,10 @@ async function colors(renderer: BakeRenderer, template: (typeof TEMPLATES)[numbe
   process.env.NODE_ENV = 'production';
   createApp({ dir: root, name: 'sample', renderer, template, targets: ['web', 'windows'] });
   install(root);
+  if (example) {
+    copyFileSync(join(repo, example, 'bake.config.ts'), join(root, 'bake.config.ts'));
+    copyFileSync(join(repo, example, 'src/index.css'), join(root, 'src/styles.css'));
+  }
   rmSync(join(root, 'src/dashboard'), { recursive: true, force: true });
   writeFileSync(join(root, `src/App.${renderer === 'react' ? 'tsx' : 'tsrx'}`), appSource(renderer));
 
@@ -224,3 +229,11 @@ for (const renderer of RENDERERS)
         check(await colors(renderer, template), template === 'shadcn');
       },
     );
+
+test(
+  'examples/react-shadcn-base: a text field has the same colors on web and native',
+  { timeout: 120_000 },
+  async () => {
+    check(await colors('react', 'shadcn', 'examples/react-shadcn-base'), true);
+  },
+);
