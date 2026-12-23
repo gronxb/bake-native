@@ -8,6 +8,17 @@ import { gzipSync } from 'node:zlib';
 
 const version = '2.3.3';
 const platforms = ['android', 'apple', 'windows'] as const;
+type Part = (typeof platforms)[number] | 'data';
+// What the packages carry (SPDX). MIT: FormatJS and most crates. Unicode-3.0: ICU4X and the CLDR
+// language data. The libraries add crates with one licence only: ciborium (Apache-2.0), foldhash (Zlib).
+const LIBRARY = 'MIT AND Unicode-3.0 AND Apache-2.0 AND Zlib';
+const licenses: Record<Part, string> = {
+  data: 'MIT AND Unicode-3.0',
+  // The NDK's libc++ is inside the Android archives.
+  android: LIBRARY + ' AND Apache-2.0 WITH LLVM-exception',
+  apple: LIBRARY,
+  windows: LIBRARY,
+};
 const fields = {
   PluralRules: ['cardinal', 'ordinal', 'ranges'],
   ListFormat: ['data'],
@@ -77,20 +88,37 @@ export function writePacks(bin: string, out: string) {
   return index;
 }
 
+/** Upstream's notices with the parts they do not mention. Each line names a licence text that must be in the file. */
+export function completeNotices(html: string, part: Part) {
+  const anchor = 'FormatJS adapter: MIT; see LICENSE.md.';
+  assert.equal(html.split(anchor).length, 2, `The notices do not have one line "${anchor}"`);
+  const add = [
+    ['UNICODE LICENSE V3', 'Unicode CLDR language data (the locale files): Unicode License V3, printed below.'],
+  ];
+  if (part === 'android') {
+    add.push([
+      'LLVM Exceptions to the Apache 2.0 License',
+      'LLVM libc++ (Android NDK): Apache License 2.0 with LLVM Exceptions, printed below.',
+    ]);
+  }
+  for (const [text] of add) assert(html.includes(text), `The notices lack the text "${text}"`);
+  return html.replace(anchor, [anchor, ...add.map(([, line]) => line)].join('\n      '));
+}
+
 export function preparePackages(bin: string, sdk: string, out: string) {
   mkdirSync(out);
-  const parts = [...platforms, 'data'];
+  const parts: Part[] = [...platforms, 'data'];
+  const notices = readFileSync(join(sdk, 'THIRD_PARTY_NOTICES.html'), 'utf8');
   for (const part of parts) {
     const dir = join(out, part);
     mkdirSync(dir);
-    for (const file of ['LICENSE.md', 'THIRD_PARTY_NOTICES.html']) {
-      copyFileSync(join(sdk, file), join(dir, file));
-    }
+    copyFileSync(join(sdk, 'LICENSE.md'), join(dir, 'LICENSE.md'));
+    writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.html'), completeNotices(notices, part));
     const manifest = {
       name: '@bake-native/formatjs-' + part,
       version: version + '-bake.1',
       description: `FormatJS Hermes Intl ${part} assets for BakeNative`,
-      license: 'MIT',
+      license: licenses[part],
       repository: { type: 'git', url: 'git+https://github.com/gronxb/bake-native.git' },
     };
     writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest, null, 2) + '\n');
@@ -111,4 +139,9 @@ export function preparePackages(bin: string, sdk: string, out: string) {
   for (const part of parts) writeFileSync(join(out, part, 'index.json'), content);
 }
 
-if (import.meta.filename === process.argv[1]) preparePackages(process.argv[2], process.argv[3], process.argv[4]);
+if (import.meta.filename === process.argv[1]) {
+  const [, , first, second, third] = process.argv;
+  // notices <part> <file>: the copy inside an SDK archive, which apps ship.
+  if (first === 'notices') writeFileSync(third, completeNotices(readFileSync(third, 'utf8'), second as Part));
+  else preparePackages(first, second, third);
+}

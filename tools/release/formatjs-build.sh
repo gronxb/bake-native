@@ -109,7 +109,8 @@ for platform in android apple windows; do
     done
     du -h "$lib"
   done
-  # Keep the source adapters and the original notices. Exclude SDK demos,
+  node "$script_dir/formatjs.ts" notices "$platform" "$dir/THIRD_PARTY_NOTICES.html"
+  # Keep the source adapters and the notices. Exclude SDK demos,
   # build files, and unrelated data. Normalize order, times and ownership.
   tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 -C "$dir" \
     -cf - LICENSE.md THIRD_PARTY_NOTICES.html version.txt src include lib |

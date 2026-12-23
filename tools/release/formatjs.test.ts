@@ -4,8 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, expect, test } from 'vitest';
-import { preparePackages, writePacks } from './formatjs.ts';
+import { completeNotices, preparePackages, writePacks } from './formatjs.ts';
 
+/** The start of upstream's notices, and the two texts ours refer to. */
+const NOTICES = `<h1>Third-party notices</h1>
+    <p>
+      FormatJS adapter: MIT; see LICENSE.md. Hermes and JSI supplied separately.
+    </p>
+<pre>UNICODE LICENSE V3</pre><pre>---- LLVM Exceptions to the Apache 2.0 License ----</pre>`;
 let root: string;
 let out: string;
 function pack(kind: string, locale: string, aliases: string[] = [], extra = {}) {
@@ -36,7 +42,7 @@ test('the four flat packages share an index of exact compressed bytes and upstre
     'sdk-apple.tar.gz',
     'sdk-windows.tar.gz',
   ]) {
-    writeFileSync(join(root, name), name);
+    writeFileSync(join(root, name), name === 'THIRD_PARTY_NOTICES.html' ? NOTICES : name);
   }
   const nested = { number: { data: { symbols: ['.', ','] } }, plurals: { cardinal: {} } };
   pack('relativetimeformat', 'ko', ['ko-KR'], nested);
@@ -57,7 +63,7 @@ test('the four flat packages share an index of exact compressed bytes and upstre
       version: '2.3.3-bake.1',
     });
     expect(read(part, 'LICENSE.md').toString()).toBe('LICENSE.md');
-    expect(read(part, 'THIRD_PARTY_NOTICES.html').toString()).toBe('THIRD_PARTY_NOTICES.html');
+    expect(read(part, 'THIRD_PARTY_NOTICES.html').toString()).toBe(completeNotices(NOTICES, part as 'data'));
     if (part !== 'data') {
       const file = 'sdk-' + part + '.tar.gz';
       expect(read(part, file).toString()).toBe(file);
@@ -91,4 +97,34 @@ test('rejects invalid CLDR metadata and ambiguous index entries', () => {
   pack('pluralrules', 'zh', ['zh-TW']);
   pack('pluralrules', 'zh-Hant', ['zh-TW']);
   expect(() => writePacks(root, out)).toThrow('Conflicting PluralRules alias zh-TW');
+});
+
+test('every package names the licences of what it carries, not only MIT', () => {
+  for (const file of ['LICENSE.md', 'sdk-android.tar.gz', 'sdk-apple.tar.gz', 'sdk-windows.tar.gz'])
+    writeFileSync(join(root, file), file);
+  writeFileSync(join(root, 'THIRD_PARTY_NOTICES.html'), NOTICES);
+  preparePackages(root, root, out);
+  const license = (part: string) => JSON.parse(readFileSync(join(out, part, 'package.json'), 'utf8')).license;
+  expect(license('data')).toBe('MIT AND Unicode-3.0');
+  expect(license('apple')).toBe('MIT AND Unicode-3.0 AND Apache-2.0 AND Zlib');
+  expect(license('windows')).toBe('MIT AND Unicode-3.0 AND Apache-2.0 AND Zlib');
+  // The NDK's libc++ is inside the Android archives.
+  expect(license('android')).toBe('MIT AND Unicode-3.0 AND Apache-2.0 AND Zlib AND Apache-2.0 WITH LLVM-exception');
+});
+
+test('the notices say that the language data falls under the Unicode licence', () => {
+  const note = 'Unicode CLDR language data (the locale files): Unicode License V3';
+  for (const part of ['data', 'android', 'apple', 'windows'] as const) {
+    const html = completeNotices(NOTICES, part);
+    expect(html).toContain(note);
+    expect(html).toContain('FormatJS adapter: MIT; see LICENSE.md.');
+    expect(html.includes('LLVM libc++')).toBe(part === 'android');
+  }
+});
+
+test('notices that lack the anchor or a licence text they refer to stop the release', () => {
+  expect(() => completeNotices(NOTICES.replace('FormatJS adapter', 'Adapter'), 'data')).toThrow('FormatJS adapter');
+  expect(() => completeNotices(NOTICES.replace('UNICODE LICENSE V3', ''), 'data')).toThrow('UNICODE LICENSE V3');
+  expect(() => completeNotices(NOTICES.replace('LLVM Exceptions', ''), 'android')).toThrow('LLVM Exceptions');
+  expect(completeNotices(NOTICES.replace('LLVM Exceptions', ''), 'apple')).toContain('CLDR');
 });
