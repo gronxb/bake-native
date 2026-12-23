@@ -135,6 +135,8 @@ export function nativeDefines(
 ): Record<string, string> {
   return {
     ...defines(target, opts),
+    // Node's name for the global object, which many packages look up; native engines have `globalThis` only.
+    global: 'globalThis',
     __BAKE_WEB_FETCH__: JSON.stringify(caps.webFetch),
     __BAKE_WEB_SOCKET__: JSON.stringify(caps.webSocket),
     __BAKE_ELEMENT_API__: JSON.stringify(caps.elementApi),
