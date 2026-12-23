@@ -240,9 +240,9 @@ Each label takes an equal share of the width, so it stays centered under its bar
 
 Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) do not build for iOS, Android, macOS and Windows. The web build passes, and the browser draws their charts and labels.
 
-Turning the labels off does not help, because the build checks all library code in the app. That code also uses HTML elements or browser objects such as `window`.
+Turning the labels off does not help, because the iOS, Android, macOS and Windows builds check all library code in the app. That code also uses HTML elements or browser objects such as `window`.
 
-- **Keep such a library in the [web version](/docs/guides/web-apis#platform-branches) of the component,** `HoursChart.web.tsx`. In `HoursChart.tsx`, draw the chart with your own `<svg>` and `Text`, as above.
+- **Keep such a library in the [web version](/docs/guides/web-apis#platform-branches) of the component,** `HoursChart.web.tsx` or `HoursChart.web.tsrx`. In `HoursChart.tsx` or `HoursChart.tsrx`, draw the chart with your own `<svg>` and `Text`, as above.
 - **To calculate shapes on every platform, use a library such as `d3-shape`.** It returns path data for `<path>` and draws nothing itself.
 
 [SVG text](/docs/reference/support#svg-text) covers SVG files and SVGs loaded at run time.
