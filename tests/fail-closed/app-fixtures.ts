@@ -64,7 +64,7 @@ export function testFixtures(group: keyof typeof FIXTURE_GROUPS): void {
       test.concurrent(name, async () => {
         const r = name === names[0] ? first : await buildFixture(name);
         const want = expected(r.text);
-        const got = r.error ?? r.diagnostics.join('\n');
+        const got = r.error ?? (r.diagnostics.join('\n') || 'the build reports no error');
         assert.deepEqual(r.ids, want, `${r.target}: ${got}`);
         assert.equal(r.ok, want.length === 0, `${r.target}: ${got}`);
         checkErrors(r);
