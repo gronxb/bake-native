@@ -24,7 +24,7 @@ export function AlbumArt({ avatarUrl }: { avatarUrl: string }) {
     <View>
       <Image source={cover} resizeMode="contain" alt="Album cover" style={{ width: 96, height: 96 }} />
       <Image source={{ uri: avatarUrl }} resizeMode="cover" alt="Artist" style={{ width: 48, height: 48 }} />
-      <Image source={cover} alt="Album banner" style={{ width: 320, height: 180, objectFit: 'cover', borderRadius: 12 }} />
+      <Image source={cover} resizeMode="cover" alt="Album banner" style={{ width: 320, height: 180, borderRadius: 12 }} />
     </View>
   );
 }

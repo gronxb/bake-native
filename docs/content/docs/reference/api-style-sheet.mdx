@@ -92,11 +92,31 @@ The Octane example has no `Text`: the label is `Pressable`'s `children`, so its 
 
 A `style` array merges from left to right, so later entries win. `false`, `null`, `undefined`, `0` and `''` are skipped. That is why `selected && styles.selected` adds the style only while `selected` is true.
 
+## Values [#values]
+
+A style object, inline or in `StyleSheet.create`, takes the same values as a stylesheet. A number is in density-independent pixels, the same as `px`.
+
+```tsx
+<View style={{ height: '100vh', padding: '8px 16px' }}>
+  <View style={{ width: '50%', aspectRatio: '16 / 9', marginTop: 'calc(1rem + 8px)' }} />
+  <Text style={{ fontSize: '1.5rem', lineHeight: 32, color: 'oklch(0.55 0.2 250)' }}>Title</Text>
+</View>
+```
+
+| Write | Meaning |
+| --- | --- |
+| `120` or `'120px'` | 120 density-independent pixels. |
+| `'1.5rem'`, `'50%'`, `'100vh'` | A CSS length with its unit. |
+| `'8px 16px'` | One to four sides of `padding` or `margin`, clockwise from the top. |
+| `'calc(100% - 16px)'`, `'var(--gap)'` | A CSS function. |
+
+In `lineHeight`, text without a unit such as `'1.5'` is a multiple of the font size. A length such as `'120'` or `'12foo'`, or a negative `width`, stops the build with an error.
+
 ## API [#api]
 
 | Member | What it does |
 | --- | --- |
-| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. While you develop, an unsupported property throws an error that says what to write instead. |
+| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. While you develop, an unsupported property or value throws an error that says what to write instead. |
 | `StyleSheet.flatten(style)` | Merges a style or a nested array into one object. Returns `undefined` for `null`, `false` or another skipped value. |
 | `StyleSheet.compose(a, b)` | Returns `[a, b]`, or whichever one is set when the other is empty. |
 | `StyleSheet.hairlineWidth` | The width of one device pixel, `1 / PixelRatio.get()`. Use it for thin borders. |

@@ -1,0 +1,12 @@
+---
+"@bake-native/core": patch
+"@bake-native/react": patch
+"@bake-native/octane": patch
+"bake-native": patch
+---
+
+A style object of a React component now takes the same values as a stylesheet: `{ height: '100vh', gap: '1rem', padding: '8px 16px', aspectRatio: '16 / 9', color: 'oklch(0.55 0.2 250)' }`. The build refused everything but numbers, percentages and a few keywords. `StyleSheet.create` in Octane had the same limit and takes them too. The types accept these values as well.
+
+A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative size still stop the build. A development bundle now refuses them at run time in React and Octane, with one message.
+
+A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.

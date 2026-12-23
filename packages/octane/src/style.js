@@ -13,6 +13,7 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
+const { boxSide } = engine;
 export { passesThrough, validateStyleProperty };
 
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
@@ -120,6 +121,11 @@ export function octaneStyle(style, defaults) {
       hasSpacing = true;
       continue;
     }
+    // The encoder refuses a negative size or factor, so it has to see the number as written.
+    if (checked && (k === 'flex' ? v < 0 && v !== -1 : (k === 'fontSize' || k === 'lineHeight') && v < 0)) {
+      result[k] = v;
+      continue;
+    }
     if (k === 'flex' && typeof v === 'number' && Number.isFinite(v)) {
       result.flexGrow = flat.flexGrow ?? Math.max(0, v);
       result.flexShrink = flat.flexShrink ?? (v === 0 ? 0 : 1);
@@ -159,7 +165,7 @@ export function octaneStyle(style, defaults) {
     for (const prefix of ['margin', 'padding']) {
       for (let i = 0; i < 4; i++) {
         const edge = prefix + EDGES[i];
-        const v = own[edge] ?? own[prefix + AXES[i]] ?? own[prefix] ?? defaults?.[edge];
+        const v = own[edge] ?? own[prefix + AXES[i]] ?? boxSide(own[prefix], i) ?? defaults?.[edge];
         if (v !== undefined && v !== null) result[edge] = v;
       }
       if (

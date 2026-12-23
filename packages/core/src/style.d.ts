@@ -1,44 +1,73 @@
 import type { Transform } from './transform.js';
-type Dimension = number | `${number}%`;
+/** The units of the supported CSS subset. A number without a unit is dp (`px` in CSS). */
+type LengthUnit =
+  | 'px'
+  | 'rem'
+  | 'em'
+  | 'vw'
+  | 'vh'
+  | 'vmin'
+  | 'vmax'
+  | 'dvw'
+  | 'dvh'
+  | 'svw'
+  | 'svh'
+  | 'lvw'
+  | 'lvh'
+  | 'cm'
+  | 'mm'
+  | 'in'
+  | 'pt'
+  | 'pc';
+/** `calc(…)`, `var(…)`, `env(…)` and the other CSS functions, or a keyword that every property takes. */
+type AnyValue = `${string}(${string})` | 'inherit' | 'initial' | 'unset';
+type Length = number | '0' | `${number}${LengthUnit}` | AnyValue;
+type Dimension = Length | `${number}%`;
+/** One to four sides or corners: `'8px 16px'`. */
+type Box = Dimension | `${string} ${string}`;
+type Factor = number | `${number}` | AnyValue;
 type Direction = 'row' | 'column' | 'row-reverse' | 'column-reverse';
-type Alignment = 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
-type Distribution = 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'space-around' | 'space-evenly';
+type Position = 'flex-start' | 'flex-end' | 'start' | 'end' | 'center' | 'normal';
+type Alignment = Position | 'self-start' | 'self-end' | 'stretch' | 'baseline';
+type Distribution = Position | 'space-between' | 'space-around' | 'space-evenly';
 
 export interface ViewStyle {
-  display?: 'flex' | 'none';
-  position?: 'relative' | 'absolute';
-  top?: Dimension;
-  bottom?: Dimension;
-  left?: Dimension;
-  right?: Dimension;
+  display?: 'flex' | 'none' | 'block' | 'contents' | 'grid' | 'inline-flex' | 'inline-block';
+  position?: 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky';
+  top?: Dimension | 'auto';
+  bottom?: Dimension | 'auto';
+  left?: Dimension | 'auto';
+  right?: Dimension | 'auto';
   width?: Dimension | 'auto';
   height?: Dimension | 'auto';
-  minWidth?: Dimension;
-  maxWidth?: Dimension;
-  minHeight?: Dimension;
-  maxHeight?: Dimension;
-  aspectRatio?: number;
-  flex?: number;
+  minWidth?: Dimension | 'auto';
+  maxWidth?: Dimension | 'none';
+  minHeight?: Dimension | 'auto';
+  maxHeight?: Dimension | 'none';
+  /** `1.5`, `'16 / 9'` or `'auto'`. */
+  aspectRatio?: Factor | `${number} / ${number}` | `${number}/${number}` | 'auto';
+  /** A number, or a CSS shorthand such as `'1 1 0%'`. */
+  flex?: number | Dimension | `${number}` | `${string} ${string}` | 'auto' | 'none';
   flexBasis?: Dimension | 'auto';
-  flexGrow?: number;
-  flexShrink?: number;
+  flexGrow?: Factor;
+  flexShrink?: Factor;
   flexDirection?: Direction;
   flexWrap?: 'wrap' | 'nowrap' | 'wrap-reverse';
   alignContent?: Distribution | 'stretch';
   alignItems?: Alignment;
   alignSelf?: Alignment | 'auto';
   justifyContent?: Distribution;
-  gap?: number;
-  rowGap?: number;
-  columnGap?: number;
-  padding?: Dimension;
+  gap?: Box | 'normal';
+  rowGap?: Dimension | 'normal';
+  columnGap?: Dimension | 'normal';
+  padding?: Box;
   paddingHorizontal?: Dimension;
   paddingVertical?: Dimension;
   paddingTop?: Dimension;
   paddingRight?: Dimension;
   paddingBottom?: Dimension;
   paddingLeft?: Dimension;
-  margin?: Dimension | 'auto';
+  margin?: Box | 'auto';
   marginHorizontal?: Dimension | 'auto';
   marginVertical?: Dimension | 'auto';
   marginTop?: Dimension | 'auto';
@@ -50,24 +79,24 @@ export interface ViewStyle {
   borderRightColor?: string;
   borderBottomColor?: string;
   borderLeftColor?: string;
-  borderWidth?: number;
-  borderTopWidth?: number;
-  borderRightWidth?: number;
-  borderBottomWidth?: number;
-  borderLeftWidth?: number;
-  borderRadius?: number;
-  borderTopLeftRadius?: number;
-  borderTopRightRadius?: number;
-  borderBottomRightRadius?: number;
-  borderBottomLeftRadius?: number;
-  borderStyle?: 'solid' | 'dashed' | 'dotted';
+  borderWidth?: Length | `${string} ${string}`;
+  borderTopWidth?: Length;
+  borderRightWidth?: Length;
+  borderBottomWidth?: Length;
+  borderLeftWidth?: Length;
+  borderRadius?: Box;
+  borderTopLeftRadius?: Dimension;
+  borderTopRightRadius?: Dimension;
+  borderBottomRightRadius?: Dimension;
+  borderBottomLeftRadius?: Dimension;
+  borderStyle?: 'solid' | 'dashed' | 'dotted' | 'none';
   backgroundColor?: string;
-  overflow?: 'visible' | 'hidden' | 'scroll';
+  overflow?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto';
   pointerEvents?: 'auto' | 'none';
-  opacity?: number;
+  opacity?: Factor | `${number}%`;
   /** A CSS transform string of translate / scale / rotate functions, or a `transform()` value. */
   transform?: string | Transform;
-  zIndex?: number;
+  zIndex?: Factor | 'auto';
   shadowColor?: string;
   shadowOffset?: { width: number; height: number };
   shadowRadius?: number;
@@ -75,17 +104,17 @@ export interface ViewStyle {
   elevation?: number;
 }
 
-type FontWeight = 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
-
 export interface TextStyle extends ViewStyle {
   color?: string;
-  fontSize?: number;
+  fontSize?: Dimension;
   fontFamily?: string;
-  fontWeight?: 'normal' | 'bold' | FontWeight | `${FontWeight}`;
+  /** `'normal'`, `'bold'` or a weight from 1 to 1000. */
+  fontWeight?: 'normal' | 'bold' | Factor;
   fontStyle?: 'normal' | 'italic';
-  letterSpacing?: number;
-  lineHeight?: number;
-  textAlign?: 'auto' | 'left' | 'center' | 'right' | 'justify';
+  letterSpacing?: Dimension | 'normal';
+  /** A number is dp. Text without a unit, such as `'1.5'`, is a multiple of the font size. */
+  lineHeight?: Dimension | `${number}` | 'normal';
+  textAlign?: 'auto' | 'left' | 'center' | 'right' | 'justify' | 'start' | 'end';
   textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through';
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 }
@@ -125,4 +154,6 @@ export function createStyleEngine(checked: boolean): {
   validateStyleProperty: typeof validateStyleProperty;
   passesThrough: typeof passesThrough;
   flatten: StyleSheetStatic['flatten'];
+  /** A side (0 top, 1 right, 2 bottom, 3 left) of a margin or padding value of one to four sides. */
+  boxSide: (value: unknown, side: number) => unknown;
 };

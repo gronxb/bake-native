@@ -252,7 +252,10 @@ test('a render that changes nothing of a view sends nothing for it', async () =>
   root.dispose();
 });
 
-test('unsupported input fails on a native target as on the web', () => {
+test('unsupported input fails on a native target as on the web', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (css.endsWith(': wide') ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   const { root } = nativeRoot();
   assert.throws(
     () => root.render(() => h(View, { style: { fontSize: 22 } }), {}),
@@ -260,7 +263,7 @@ test('unsupported input fails on a native target as on the web', () => {
   );
   assert.throws(
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
-    /Unsupported value for style "margin"/,
+    /Invalid inline style `margin: "wide"`: `margin: wide` is refused/,
   );
   assert.throws(() => root.render(() => h(View, { onPress() {} }), {}), /onPress/);
   assert.throws(() => root.render(() => h(Text, { onLayout() {} }, 'x'), {}), /onLayout/);
@@ -268,12 +271,12 @@ test('unsupported input fails on a native target as on the web', () => {
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
   assert.throws(() => View.$$bakeHost({ style: { fontSize: 22 } }), /Unsupported View style "fontSize"/);
-  assert.throws(() => View.$$bakeAsWritten({ style: { width: 'wide' } }), /Unsupported value for style "width"/);
-  assert.throws(() => View.$$bakeAsWritten({ className: 5 }), /className/);
   assert.throws(
-    () => Text.$$bakeAsWritten({ style: { color: 10n }, children: 'x' }),
-    /Unsupported value for style "color"/,
+    () => View.$$bakeAsWritten({ style: { width: 'wide' } }),
+    /Invalid inline style `width: "wide"`: `width: wide` is refused/,
   );
+  assert.throws(() => View.$$bakeAsWritten({ className: 5 }), /className/);
+  assert.throws(() => Text.$$bakeAsWritten({ style: { color: 10n }, children: 'x' }), /inline style `color: 10`/);
   const props = { className: 'card', style: { width: 10, opacity: 0.5 }, children: 'x' };
   assert.equal(View.$$bakeAsWritten(props), props);
   // A value the adapter supports and leaves out (`null`) takes the conversion, in a checked

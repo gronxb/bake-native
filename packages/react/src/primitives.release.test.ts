@@ -189,7 +189,7 @@ test('a style property a view does not have and a value that is not a number or 
     {},
   );
   assert.deepEqual(created(batches[0]), [
-    ['bake-container', { style: { width: 120, paddingRight: 8, paddingLeft: 8 } }],
+    ['bake-container', { style: { width: 120, paddingRight: 8, paddingLeft: 8, flex: 'x' } }],
     ['bake-text', { style: { fontSize: '1.375rem', color: 'red', flexGrow: 1, flexShrink: 1, flexBasis: 0 } }],
     ['bake-container', { style: { width: 10 } }],
   ]);
@@ -239,7 +239,7 @@ test('any other value goes to the host as written, for the style engine to read 
         },
       },
     ],
-    ['bake-text', { style: { fontSize: 'NaNrem', lineHeight: 'NaNrem', fontWeight: 'heavy', textAlign: 'middle' } }],
+    ['bake-text', { style: { fontSize: 'big', lineHeight: '20px', fontWeight: 'heavy', textAlign: 'middle' } }],
   ]);
   root.dispose();
 });

@@ -540,7 +540,7 @@ export function isInlineStyleChecked() {
   return typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 }
 
-function formatValueForDiagnostic(v) {
+export function formatValueForDiagnostic(v) {
   if (typeof v === 'string') return JSON.stringify(v);
   if (typeof v === 'number') return String(v);
   if (v === null) return 'null';
@@ -595,6 +595,11 @@ export function validateInlineStyleKey(rawKey) {
   };
 }
 
+/** Text whose value ends early: `red; width: 9px` would write a second declaration (CSSOM refuses it too). */
+function endsDeclaration(value) {
+  return /[;{}]/.test(value) && /[;{}]/.test(value.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^)]*\)/gi, ''));
+}
+
 /**
  * Validate a single inline style declaration `(rawKey, value)` against the exact same tables and
  * parsers used by `encodePropsStyles` + `encodeExtraInlineCss`.
@@ -616,7 +621,9 @@ export function validateInlineStyleEntry(rawKey, value) {
     };
   }
 
-  if (isLogicalStyleKey(k)) {
+  if (typeof value === 'string' && endsDeclaration(value)) {
+    // Reported below: no property takes it.
+  } else if (isLogicalStyleKey(k)) {
     if (formatDelegatedCssValue(k, value) !== null) return null;
     const cssProp = toCssPropName(k);
     return {
@@ -625,9 +632,7 @@ export function validateInlineStyleEntry(rawKey, value) {
       cssProp,
       message: `Unencodable inline style \`${rawKey}: ${formatValueForDiagnostic(value)}\` on native targets: logical property expects a CSS value string or finite number (inline-style-value).`,
     };
-  }
-
-  if (k === 'padding' || k === 'margin' || k === 'inset') {
+  } else if (k === 'padding' || k === 'margin' || k === 'inset') {
     if (parseBoxShorthand(value) !== null || isExtraCssHandled(k, value)) return null;
   } else if (
     k === 'paddingHorizontal' ||

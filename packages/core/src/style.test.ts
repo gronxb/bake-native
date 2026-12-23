@@ -30,7 +30,14 @@ test('hostStyle accepts pointerEvents: auto | none and rejects unknown values', 
 
   assert.equal(hostStyle(viewKind, { pointerEvents: 'none' }).pointerEvents, 'none');
   assert.equal(hostStyle(viewKind, { pointerEvents: 'auto' }).pointerEvents, 'auto');
-  assert.throws(() => hostStyle(viewKind, { pointerEvents: 'bogus' }), /pointerEvents/);
+  // The CSS engine of the host decides a keyword, as in a development bundle on a device.
+  const globals = globalThis as { __bn?: unknown };
+  globals.__bn = { lintInlineStyle: (css: string) => (css.includes('bogus') ? 'not supported' : null) };
+  try {
+    assert.throws(() => hostStyle(viewKind, { pointerEvents: 'bogus' }), /pointerEvents/);
+  } finally {
+    delete globals.__bn;
+  }
 });
 
 test('Alert.alert invokes confirm/cancel button callbacks for multi-button dialogs', async () => {

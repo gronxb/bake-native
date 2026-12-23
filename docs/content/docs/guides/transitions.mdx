@@ -448,9 +448,9 @@ router.push('/detail/$id', {
 
 Connect the two screens in three places:
 
-1. Give the starting element on the source screen a unique `id` (for example, `id={photo.id}`).
-2. Pass that `id` as `context.sourceId` and the target element's `id` as `context.destinationId` in `router.push`.
-3. Put the matching `id` (for example, `id="expanded-photo"`) on the destination element. If both screens use `id={photo.id}`, omit `destinationId`.
+1. Give the starting element on the source screen a unique id: `nativeID={photo.id}` in React, `id={photo.id}` in Octane.
+2. Pass that id as `context.sourceId` and the target element's id as `context.destinationId` in `router.push`.
+3. Put the matching id (here `expanded-photo`) on the destination element. If both elements use `photo.id`, omit `destinationId`.
 
 <FrameworkTabs label="Zoom start and end">
 <FrameworkTab value="React">
@@ -485,7 +485,7 @@ function Library() {
         {photos.map((photo) => (
           <Pressable key={photo.id} onPress={() => open(photo.id)}>
             <Image
-              id={photo.id} // [!code ++]
+              nativeID={photo.id} // [!code ++]
               source={photo.src}
               alt=""
             />
@@ -503,7 +503,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     <View accessibilityRole="main">
       <Header title={photo.id} />
       <Image
-        id="expanded-photo" // [!code ++]
+        nativeID="expanded-photo" // [!code ++]
         className="full-photo"
         source={photo.src}
         alt={photo.id}
