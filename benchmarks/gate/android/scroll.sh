@@ -20,13 +20,16 @@
 #          report says so.
 # control  12 pairs of base against base. A measure that breaks its limit here cannot answer.
 # change   12 pairs of base against head, alternating which build goes first. It takes only a control of the same base, fling.jar, device and
-#          scripts, and a work step of the same two builds there. The median work of a frame on the main and on the render thread decides, with
+#          scripts, on the same boot and at most 2 hours after the control ended, and a work step of the same two builds there (an earlier boot is
+#          fine: it times nothing). The median work of a frame on the main and on the render thread decides, with
 #          3 % on the median of the paired differences; the 90th percentile too, if base against base stays within 3 points there. At most 10 more
 #          missed frames in total, and a longer longest gap in at most 8 of 12 pairs.
 # About 100 s for each observation, not measured: 40 minutes for the control and 40 for the change, without a pause.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at 60 Hz.
 # A swipe after which the list did not coast makes the whole observation invalid: it is repeated and counted, and the fourth invalid one of the
 # run ends it. Only the list's position decides that. Missing frames never make a repeat: they count against their build.
+# The folder of a step holds the device's own IDs (the file "identity") and stays on this machine. A report or an issue gets only the hashes and
+# the Android version.
 # Exit status: 0 within the limits, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
 set -eu
 case "$#${8:-}" in 8work | 9control | 10change) ;; *) sed -n 2,3p "$0"; exit 1 ;; esac
@@ -69,7 +72,7 @@ git show $SCALES_FROM:tools/android-ime-probe/scales.sh >"$O/scales.sh"
 echo '{"type":"module"}' >"$O/package.json"; git show $OLD:examples/showcase/src/data.js >"$O/data.js"
 SHARED=$(w "$(cd "$O" && pwd)"); COINS=$SHARED/data.js; export COINS SHARED; HERE=$(w "$HERE")
 A="adb -s $SERIAL"; . "$O/scales.sh"; need_normal_scales
-echo "API $($A shell getprop ro.build.version.sdk), $($A shell getprop ro.product.model)"
+echo "Android $($A shell getprop ro.build.version.release | tr -d '\r'), API $($A shell getprop ro.build.version.sdk | tr -d '\r')"
 
 fixed_rate() { # reads only: a display with other rates than 60 Hz has to be held at 60
   local rates low high; rates=$($A shell dumpsys display | tr -d '\r' | grep -oE '(fps|[rR]efreshRate)=[0-9.]+' | cut -d= -f2 | xargs printf '%.0f\n' | grep -v '^0$' | sort -nu | paste -sd' ' -)
@@ -81,20 +84,32 @@ fixed_rate() { # reads only: a display with other rates than 60 Hz has to be hel
 fixed_rate
 
 # What has to be the same in all steps. On the device: several emulators can have one serial, so its own ID counts too.
+boot_id() { $A shell cat /proc/sys/kernel/random/boot_id | tr -d '\r'; }
+BOOT=$(boot_id); [ -n "$BOOT" ] || { echo "STOP: the device gives no boot ID"; exit 1; }
+same_boot() { [ "$(boot_id)" = "$BOOT" ] || { echo "STOP: the device restarted during this step"; return 1; }; }
 identity() {
-  echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"
+  echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"; echo "boot $BOOT"
   echo "device $SERIAL $($A shell 'getprop ro.build.fingerprint; settings get secure android_id; wm size; wm density' | tr -d '\r' | paste -sd' ' -)"
   echo "scripts $(cat "$(dirname "$0")"/{scroll.sh,frames.mjs,work.mjs,judge.mjs} | shasum -a 256 | cut -d ' ' -f 1)"
 }
 identity >"$O/identity"
-passed() { echo "$STEP" >"$O/passed"; echo "passed: $STEP in $O"; }
-same_as() { # <step> <its folder> [what may differ]
+echo "PRIVATE: $O holds the device's own IDs and stays on this machine. A report or an issue gets only the hashes and the Android version."
+echo "device sha256=$(grep '^device ' "$O/identity" | shasum -a 256 | cut -d ' ' -f 1)"
+passed() { date +%s >"$O/ended"; echo "$STEP" >"$O/passed"; echo "passed: $STEP in $O"; }
+same_as() { # <step> <its folder> [what may differ, a|b]
   [ "$(cat "$2/passed" 2>/dev/null)" = "$1" ] || { echo "STOP: $2 is not a $1 step that passed"; exit 1; }
-  local other; other=$(diff <(grep -v "^${3:-nothing} " "$2/identity") <(grep -v "^${3:-nothing} " "$O/identity") | sed -nE 's/^> (work times|[^ ]+) .*/\1/p' | paste -sd, -)
-  [ -z "$other" ] || { echo "STOP: the $1 step in $2 had another: $other"; exit 1; }
+  local other; other=$(diff <(grep -vE "^(${3:-nothing}) " "$2/identity") <(grep -vE "^(${3:-nothing}) " "$O/identity") | sed -nE 's/^> (work times|[^ ]+) .*/\1/p' | paste -sd, -)
+  [ -z "$other" ] || { echo "STOP: the $1 step in $2 had another: $other. Repeat the $1 step"; exit 1; }
 }
-[ "$STEP" != control ] || same_as work "$9" head
-[ "$STEP" != change ] || { same_as control "$9" head; same_as work "${10}"; }
+fresh() { # <folder of the control>: the state of a device drifts, so an old control says nothing about this comparison
+  local ended age; ended=$(cat "$1/ended" 2>/dev/null) || ended=
+  case $ended in '' | *[!0-9]*) echo "STOP: $1 does not say when the control ended. Repeat the control"; exit 1 ;; esac
+  age=$(($(date +%s) - ended))
+  [ $age -ge 0 ] && [ $age -le 7200 ] || { echo "STOP: the control ended $age s ago, the limit is 7200. Repeat the control"; exit 1; }
+  echo "the control ended $age s ago, on the same boot"
+}
+[ "$STEP" != control ] || same_as work "$9" 'head|boot'
+[ "$STEP" != change ] || { same_as control "$9" head; same_as work "${10}" boot; fresh "$9"; }
 
 installed() { # <side> <sha256>: what is on the device after an install
   local path at name
@@ -149,7 +164,7 @@ campaign() { # <name> <apk of base> <apk of head>. Each step says what a failure
 }
 if [ "$STEP" = control ]; then
   campaign control "$BASE" "$BASE" || { echo "FAIL: the control did not finish"; exit 1; }
-  fixed_rate || exit 1
+  fixed_rate && same_boot || exit 1
   echo "== base against base"
   status=0; node "$HERE/judge.mjs" control "$O/control.jsonl" "$O/control.json" || status=$?
   echo "invalid observations, each repeated: $invalid"
@@ -158,7 +173,7 @@ if [ "$STEP" = control ]; then
   passed; exit 0
 fi
 campaign change "$BASE" "$HEAD" || { echo "FAIL: the comparison did not finish"; exit 1; }
-fixed_rate || exit 1
+fixed_rate && same_boot || exit 1
 echo "== base against head: whole version, not the host alone"
 status=0; node "$HERE/judge.mjs" change "$O/change.jsonl" "$9/control.json" || status=$?
 echo "invalid observations, each repeated: $invalid"

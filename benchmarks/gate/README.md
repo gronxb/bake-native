@@ -94,8 +94,12 @@ pair leaves one picture for each side and page in the results folder. A reader l
 
 `android/scroll.sh` prints its arguments when it gets none. It has three steps, each with a window of its own: `work` times nothing and proves that
 each build gives the same result twice, that both do the same work, and that the device can be read; `control` is the old side against itself;
-`change` is the comparison, and takes only a control of the same old build, `fling.jar`, device and scripts. The limits are those of #738 and are
-in `android/judge.mjs`.
+`change` is the comparison, and takes only a control of the same old build, `fling.jar`, device and scripts, on the same boot and at most 2 hours
+after the control ended. The limits are those of #738 and are in `android/judge.mjs`.
+
+**The folder of a step stays on the machine that made it.** Its file `identity` holds the phone's `android_id` and fingerprint. A report or an
+issue gets only the hashes and the Android version.
+
 The two rows of work are judged one by one and never added up, because the threads overlap. The report has to say:
 
 - it is the whole version, not the host alone;
