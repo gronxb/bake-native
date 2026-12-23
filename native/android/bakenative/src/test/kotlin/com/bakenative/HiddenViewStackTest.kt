@@ -86,8 +86,9 @@ class HiddenViewStackTest : StackTestBase() {
         val screen = Screen()
         val dialog = Dialog(stage.activity)
         dialog.setContentView(FrameLayout(stage.activity).apply { addView(screen.root, FrameLayout.LayoutParams(320, 470)) })
-        dialog.show()
+        withVisibleWindows { dialog.show() }
         frames(100)
+        assertVisible(screen.root)
         screen.pushed("a")
         assertTrue("SETUP: the page takes no Back", dispatcher.hasEnabledCallbacks())
         dialog.hide()

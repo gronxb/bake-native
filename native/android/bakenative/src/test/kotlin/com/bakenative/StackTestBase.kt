@@ -44,8 +44,10 @@ internal class StackDestroyHost : Fragment() {
 abstract class StackTestBase {
     /** With [saved], the activity is created again and waits for [start]. */
     internal class Stage(saved: Bundle? = null) {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).also {
-            if (saved == null) it.setup() else it.create(saved)
+        val controller = withVisibleWindows {
+            Robolectric.buildActivity(FragmentActivity::class.java).also {
+                if (saved == null) it.setup() else it.create(saved)
+            }
         }
         val activity: FragmentActivity = controller.get()
         val manager = activity.supportFragmentManager
@@ -54,7 +56,7 @@ abstract class StackTestBase {
             activity.setContentView(it)
         }
 
-        fun start() = controller.start().resume().visible()
+        fun start() = withVisibleWindows { controller.start().resume().visible() }
 
         /** The app leaves the screen and returns. The system also hides the view of the window meanwhile. */
         fun background(meanwhile: () -> Unit = {}) {
@@ -82,6 +84,7 @@ abstract class StackTestBase {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         frames(100)
+        assertVisible(stage.window)
     }
 
     @After
