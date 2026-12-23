@@ -125,6 +125,33 @@ class BakeTouchStreamTest {
     }
 
     @Test
+    fun aTouchDuringTheLookOfTheTapBeforeReachesTheViewsAndEndsThatLookFirst() {
+        for (gap in listOf(0L, 1L, 75L, 149L)) {
+            answers[1] = WANTED or (100 shl 8)
+            answers[4] = COMMIT or PRESSIN or (150 shl 8)
+            answers[5] = COMMIT or PRESSOUT
+            val box = box()
+            send(box, MotionEvent.ACTION_DOWN)
+            pass(30)
+            send(box, MotionEvent.ACTION_UP)
+            pass(gap)
+            log.clear()
+            answers[1] = COMMIT or PRESSOUT or WANTED or (100 shl 8)
+            send(box, MotionEvent.ACTION_DOWN)
+            pass(40)
+            send(box, MotionEvent.ACTION_UP)
+            pass(149)
+            val second = listOf(
+                "step 1 facts 0 at 0", "views", "commit", "pressout 0 0",
+                "step 4 facts 0 at 40", "commit", "pressin 0 40", "views",
+            )
+            assertEquals("$gap ms", second, log)
+            pass(1000)
+            assertEquals("$gap ms", second + listOf("step 5 facts 0 at 190", "commit", "pressout 0 190"), log)
+        }
+    }
+
+    @Test
     fun aClosedDocumentIsNeitherWokenNorTold() {
         answers[1] = WANTED or (100 shl 8)
         val box = box()

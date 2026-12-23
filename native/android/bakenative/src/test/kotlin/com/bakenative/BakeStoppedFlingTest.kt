@@ -65,6 +65,23 @@ class BakeStoppedFlingTest {
         return page
     }
 
+    /** 2000 rows of 60 px, each one a pressable. */
+    private fun list(): BakeRecyclerList {
+        val list = BakeRecyclerList(activity)
+        page(height = 800, content = list)
+        val rows = (0 until 40).map { pressable(100L + it) }
+        rows.forEachIndexed { index, row ->
+            // The core lays the slots out; without it they have no size.
+            row.applyFrame(0, 0, 600, 60)
+            list.registerSlotDeferred(index, row)
+        }
+        list.queueListConfig(2000, 60f, false)
+        list.applyFrameDeferred(0, 0, 600, 800)
+        list.flushPendingUpdates()
+        pass(50)
+        return list
+    }
+
     private fun place(view: View, l: Int, t: Int, r: Int, b: Int) {
         if (view is BakeView) view.applyFrame(l, t, r, b) else view.layout(l, t, r, b)
     }
@@ -189,6 +206,49 @@ class BakeStoppedFlingTest {
         assertEquals(1, clicks)
     }
 
+    /** Finger flings of one speed on [view], measured frame by frame. */
+    private inner class Tail(val view: View, val offset: () -> Int, val toTop: () -> Unit) {
+        private val moves: List<Int> = run {
+            fling(view)
+            List(400) {
+                val before = offset()
+                pass(16)
+                offset() - before
+            }.dropLastWhile { it == 0 }
+        }
+
+        private val last = moves.lastIndex
+
+        /** The same fling again and a tap after [frames] frames. */
+        private fun tapAfter(frames: Int) {
+            toTop()
+            pass(50)
+            clicks = 0
+            fling(view)
+            repeat(frames) { pass(16) }
+            tap(view)
+        }
+
+        fun check() {
+            tapAfter(last)
+            assertEquals("one more frame was to move, so the tap only stops: $moves", 0, clicks)
+            tapAfter(last + 2)
+            assertEquals("nothing moved in the last frame, so the tap presses: $moves", 1, clicks)
+        }
+    }
+
+    @Test
+    fun aFlingOfThePageTakesTapsUpToItsLastFrameAndNoLonger() {
+        val page = page()
+        Tail(page, { page.scrollY }) { page.scrollToDp(0f, 0f, animated = false) }.check()
+    }
+
+    @Test
+    fun aFlingOfAListTakesTapsUpToItsLastFrameAndNoLonger() {
+        val list = list()
+        Tail(list, { list.computeVerticalScrollOffset() }) { list.scrollToPosition(0) }.check()
+    }
+
     @Test
     fun anAnimatedScrollToDoesNotTakeATap() {
         val page = page()
@@ -271,18 +331,7 @@ class BakeStoppedFlingTest {
      */
     @Test
     fun aListThatCoastsTakesTheTouchAndItsRowStillGetsPointerdown() {
-        val list = BakeRecyclerList(activity)
-        page(height = 800, content = list)
-        val rows = (0 until 40).map { pressable(100L + it) }
-        rows.forEachIndexed { index, row ->
-            // The core lays the slots out; without it they have no size.
-            row.applyFrame(0, 0, 600, 60)
-            list.registerSlotDeferred(index, row)
-        }
-        list.queueListConfig(2000, 60f, false)
-        list.applyFrameDeferred(0, 0, 600, 800)
-        list.flushPendingUpdates()
-        pass(50)
+        val list = list()
         val offset = { list.computeVerticalScrollOffset() }
         fling(list)
         assertCoasts(offset)

@@ -150,6 +150,11 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 
 On the web nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up.
 
+So after a quick tap in content that can scroll, `onPress` comes before `onPressOut` on iOS and Android. On the web and on desktop, `onPressOut` comes first. Do not read in `onPress` what `onPressOut` stores:
+
+- Use `onPress` alone for the action.
+- Use `onPointerUp` for the moment the finger or the mouse button lifts.
+
 `pointerdown` and `pointerup` always come with the finger, as in a browser. To keep a text field focused while its toolbar button is pressed, cancel `onPointerDown`. `preventDefault()` in `onPressIn` does nothing on a native target:
 
 ```tsx title="src/App.tsx"
