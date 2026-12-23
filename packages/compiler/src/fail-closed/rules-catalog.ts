@@ -338,6 +338,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: `${SUPPORT_DOCS}#elements`,
   },
   {
+    id: 'element-create',
+    category: 'markup',
+    severity: 'error',
+    summary: 'Disallow createElement() with the name of a primitive',
+    why: 'React compiles lowercase primitives from JSX, so a name in createElement() never becomes a native element.',
+    fix: 'Write the element as JSX, such as <view>, or pass the imported component.',
+    docs: `${SUPPORT_DOCS}#elements`,
+  },
+  {
     id: 'markup-spread',
     category: 'markup',
     severity: 'error',
