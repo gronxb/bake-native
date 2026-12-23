@@ -67,7 +67,7 @@ class SystemBarIconsTest {
 
     @After
     fun tearDown() {
-        root.dismissSheetDialog(notifyJs = false)
+        ShadowRootWithModal.showSheet(root, null)
         ShadowRootWithModal.show(root, null)
         ShadowRootWithModal.reset()
         root.nativeHandle = 0L
@@ -111,9 +111,9 @@ class SystemBarIconsTest {
         return window!!
     }
 
-    private fun sheetWindow(): Window {
+    private fun sheetWindow(name: String): Window {
         val window = root.sheetState.dialog?.window
-        assertNotNull("the sheet has a window of its own", window)
+        assertNotNull("$name: a window of its own", window)
         return window!!
     }
 
@@ -204,13 +204,19 @@ class SystemBarIconsTest {
     @Test
     fun aSheetWithAWindowOfItsOwnKeepsWhiteIcons() {
         setIcons(activity.window, darkStatus = true, darkNavigation = true)
-        for (height in listOf(100f, 300f)) {
+        val seen = listOf(100f, 300f).associateWith { height ->
             root.host.batchRegistry.commit { root.host.batchRegistry.setFrame(2L, 0f, 0f, 200f, height) }
-            root.presentOrUpdateSheetDialog(content)
+            ShadowRootWithModal.showSheet(root, content)
             rest()
-            assertEquals("floating at $height", height < root.height, sheetWindow().isFloating)
-            assertEquals("sheet of $height", "status white, navigation white", icons(sheetWindow()))
+            val window = sheetWindow("sheet of $height")
+            assertEquals("sheet of $height: floating", height == 100f, window.isFloating)
+            val icons = icons(window)
+            ShadowRootWithModal.showSheet(root, null)
+            rest()
+            icons
         }
+        val white = "status white, navigation white"
+        assertEquals("the icons by height", mapOf(100f to white, 300f to white), seen)
     }
 
     private companion object {
