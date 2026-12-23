@@ -18,7 +18,7 @@ Part of the main page [hermes-intl.md](../hermes-intl.md).
 - `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, and `Number` and `Array` `toLocaleString`;
 - `String.prototype.localeCompare`, `toLocaleUpperCase` and `toLocaleLowerCase`.
 
-The build prepares the screen with two languages and time zones (`packages/cli/src/first-screen-samples.ts`). When they differ, it fails at the line that read one.
+The build prepares the screen with other languages and time zones (`packages/cli/src/first-screen-samples.ts`). When they differ, it fails at the line that read one.
 
 The fix says to format in an effect, or to sort and map case deterministically: code point order, `toUpperCase` / `toLowerCase`.
 So the frame depends only on the locale, and the formatted values arrive right after the first commit as ordinary updates.

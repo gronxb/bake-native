@@ -97,7 +97,7 @@ Native React and Strong Octane builds require a deterministic default, fallback,
 A clock read in a render is always an error. Two kinds of value stop the build only when they reach the screen:
 
 - a clock or random value that a module reads while it loads;
-- local time, and text or order from `Intl`, `toLocaleString()` or `localeCompare()`, also with a fixed language.
+- local time, and results of `Intl` and locale methods such as `toLocaleString()`, `localeCompare()` or `toLocaleUpperCase()`, also with a fixed language.
 
 The build prepares the screen again with other values and compares.
 A package that reads the clock while it loads, and shows nothing of it, still builds.
@@ -109,10 +109,11 @@ When a package you cannot change stops the build, replace its `import` with a dy
 ```tsx
 import { value } from 'some-package'; // [!code --]
 
+// Inside the component:
 const [value, setValue] = useState('-'); // [!code ++]
-useEffect(() => {
+useEffect(() => { // [!code ++]
   import('some-package').then((module) => setValue(module.value)); // [!code ++]
-}, []);
+}, []); // [!code ++]
 ```
 
 ## 5. Measure instant startup
