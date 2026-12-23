@@ -14,5 +14,6 @@ export function projectError(error: any, root: string) {
   const { file, line } = error.loc;
   error.message = error.message.replace(`${file}:${line}: `, '');
   error.loc = { ...error.loc, file: relative(realpathOr(root), realpathOr(file)).replaceAll('\\', '/') };
+  for (const other of error.more ?? []) projectError(other, root);
   return error;
 }

@@ -63,12 +63,12 @@ test('alias lowering respects SVG children, existing controls, bindings and comp
   const source =
     `import { Slider } from './local';\n` +
     app(`<view ref={props.ref}>
-    <svg><svg-text>label</svg-text><path d="M0 0" /></svg>
+    <svg><title>label</title><path d="M0 0" /></svg>
     <input type="text" /><Slider /><input onChangeText={props.change} />
     <text numberOfLines={2}>body</text>
   </view>`);
   const result = lowerViews(source, file, 'ios')!.code;
-  assert.match(result, /<svg><text>label<\/text><path d="M0 0" \/><\/svg>/);
+  assert.match(result, /<svg><title>label<\/title><path d="M0 0" \/><\/svg>/);
   assert.match(result, /<BakeTextInput type="text" \/><Slider \/>/);
   assert.match(result, /<BakeView ref=\{props.ref\}>/);
   assert.match(result, /<BakeTextInput onChangeText=/);

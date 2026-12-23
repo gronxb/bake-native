@@ -91,26 +91,34 @@ export default function App() {
   return (
     <View>
       <Pressable onPress={() => setEnabled((e) => !e)}>
-        <Text>Toggle listener</Text>
-        <Text></Text>
+        <Text style={{ fontSize: 14 }}>Toggle listener</Text>
+        <Text style={{ fontSize: 14 }}></Text>
       </Pressable>
-      <Text nativeID="listening">{enabled ? 'Listening' : 'Not listening'}</Text>
+      <Text nativeID="listening" style={{ fontSize: 14 }}>
+        {enabled ? 'Listening' : 'Not listening'}
+      </Text>
       <View nativeID="outer">
         <View nativeID="parent">
           <View nativeID="spacer" />
           <Pressable nativeID="box" onLayout={enabled ? measure : undefined}>
-            <Text>Measure</Text>
-            <Text></Text>
+            <Text style={{ fontSize: 14 }}>Measure</Text>
+            <Text style={{ fontSize: 14 }}></Text>
           </Pressable>
           <View style={{ height: 200, flexShrink: 0 }} />
         </View>
       </View>
-      <Text nativeID="reading">{reading}</Text>
-      <Text nativeID="count">Events {count}</Text>
-      <Text nativeID="dpr">{dpr === null ? 'Device pixel ratio pending' : `Device pixel ratio ${dpr}`}</Text>
+      <Text nativeID="reading" style={{ fontSize: 14 }}>
+        {reading}
+      </Text>
+      <Text nativeID="count" style={{ fontSize: 14 }}>
+        Events {count}
+      </Text>
+      <Text nativeID="dpr" style={{ fontSize: 14 }}>
+        {dpr === null ? 'Device pixel ratio pending' : `Device pixel ratio ${dpr}`}
+      </Text>
       <Pressable onPress={() => setWideMath((w) => !w)}>
-        <Text>Toggle math container</Text>
-        <Text></Text>
+        <Text style={{ fontSize: 14 }}>Toggle math container</Text>
+        <Text style={{ fontSize: 14 }}></Text>
       </Pressable>
       <View nativeID="math-container" style={{ width: wideMath ? 300 : 100 }}>
         <View nativeID="math-min" onLayout={({ nativeEvent: { layout } }) => setMathSlot(0, layout.width)} />
@@ -126,7 +134,9 @@ export default function App() {
           />
         </View>
       </View>
-      <Text nativeID="math-reading">Math {mathVals.join('/')}</Text>
+      <Text nativeID="math-reading" style={{ fontSize: 14 }}>
+        Math {mathVals.join('/')}
+      </Text>
       <View nativeID="press-area">
         <Pressable
           nativeID="press-probe"
@@ -138,25 +148,25 @@ export default function App() {
           onPress={() => setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0))}
           accessibilityLabel="Probe active"
         >
-          <Text>Probe active</Text>
+          <Text style={{ fontSize: 14 }}>Probe active</Text>
         </Pressable>
       </View>
-      <Text>
+      <Text style={{ fontSize: 14 }}>
         Press widths {pressedWidth}/{releasedWidth}
       </Text>
-      <Text>Pointer up width {pointerUpWidth}</Text>
+      <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
       <Pressable
         nativeID="shrink-probe"
         onPressIn={(event) => setShrunkWidth(measureWidth(event))}
         accessibilityLabel="Shrink"
       >
-        <Text>Shrink</Text>
+        <Text style={{ fontSize: 14 }}>Shrink</Text>
       </Pressable>
-      <Text>Shrunk width {shrunkWidth}</Text>
+      <Text style={{ fontSize: 14 }}>Shrunk width {shrunkWidth}</Text>
 
       <View nativeID="miw-section" style={{ paddingLeft: 20, paddingTop: 10 }}>
         <View ref={miwViewRef} testID="miw-view" style={{ width: 92, height: 26 }}>
-          <Text ref={miwTextRef} testID="miw-text">
+          <Text ref={miwTextRef} testID="miw-text" style={{ fontSize: 14 }}>
             Window target text
           </Text>
         </View>
@@ -172,7 +182,7 @@ export default function App() {
                 miwTargetRef.current?.measureInWindow((x, y, width, height) => setOverlayRect({ x, y, width, height }));
               }}
             >
-              <Text>Window target</Text>
+              <Text style={{ fontSize: 14 }}>Window target</Text>
             </Pressable>
           </View>
         </View>
@@ -199,7 +209,7 @@ export default function App() {
               );
             }}
           >
-            <Text>Offset card target</Text>
+            <Text style={{ fontSize: 14 }}>Offset card target</Text>
           </Pressable>
         </View>
         <ScrollView ref={miwScrollRef} testID="miw-scroller" style={{ width: 220, height: 48 }}>
@@ -217,23 +227,37 @@ export default function App() {
             );
           }}
         >
-          <Text>Scroll and remeasure</Text>
+          <Text style={{ fontSize: 14 }}>Scroll and remeasure</Text>
         </Pressable>
         <Pressable accessibilityLabel="Unmount and measure" onPress={() => setShowRemovable(false)}>
-          <Text>Unmount and measure</Text>
+          <Text style={{ fontSize: 14 }}>Unmount and measure</Text>
         </Pressable>
-        <Text testID="miw-mount-view">MountView {fmtRect(mountViewRect)}</Text>
-        <Text testID="miw-mount-text">MountText {fmtRect(mountTextRect)}</Text>
-        <Text testID="miw-mount-press">MountPress {fmtRect(mountPressRect)}</Text>
-        <Text testID="miw-plain-reading">PlainRect {fmtRect(plainRect)}</Text>
-        <Text testID="miw-card-reading">CardTarget {fmtRect(cardTargetRect)}</Text>
-        <Text testID="miw-scroll-reading">ScrollItem {fmtRect(scrollItemRect)}</Text>
-        <Text testID="miw-detached-reading">Detached {fmtRect(detachedRect)}</Text>
+        <Text testID="miw-mount-view" style={{ fontSize: 14 }}>
+          MountView {fmtRect(mountViewRect)}
+        </Text>
+        <Text testID="miw-mount-text" style={{ fontSize: 14 }}>
+          MountText {fmtRect(mountTextRect)}
+        </Text>
+        <Text testID="miw-mount-press" style={{ fontSize: 14 }}>
+          MountPress {fmtRect(mountPressRect)}
+        </Text>
+        <Text testID="miw-plain-reading" style={{ fontSize: 14 }}>
+          PlainRect {fmtRect(plainRect)}
+        </Text>
+        <Text testID="miw-card-reading" style={{ fontSize: 14 }}>
+          CardTarget {fmtRect(cardTargetRect)}
+        </Text>
+        <Text testID="miw-scroll-reading" style={{ fontSize: 14 }}>
+          ScrollItem {fmtRect(scrollItemRect)}
+        </Text>
+        <Text testID="miw-detached-reading" style={{ fontSize: 14 }}>
+          Detached {fmtRect(detachedRect)}
+        </Text>
       </View>
 
       <Modal visible={overlayRect !== null} transparent onRequestClose={() => setOverlayRect(null)}>
         <View style={{ flex: 1 }}>
-          <Text testID="miw-modal-reading" style={{ position: 'absolute', left: 16, top: 80 }}>
+          <Text testID="miw-modal-reading" style={{ position: 'absolute', left: 16, top: 80, fontSize: 14 }}>
             ModalCover {fmtRect(modalCoverRect)}
           </Text>
           {overlayRect ? (
@@ -250,7 +274,7 @@ export default function App() {
               }}
             >
               <Pressable accessibilityLabel="Close overlay" onPress={() => setOverlayRect(null)}>
-                <Text>Close overlay</Text>
+                <Text style={{ fontSize: 14 }}>Close overlay</Text>
               </Pressable>
             </View>
           ) : null}
