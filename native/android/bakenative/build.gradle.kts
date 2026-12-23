@@ -48,8 +48,10 @@ dependencies {
     testImplementation(libs.json)
 }
 
-// A failed test prints its message (expected and actual), not only its line.
+// Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
 tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+    // A failed test prints its message (expected and actual), not only its line.
     testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
