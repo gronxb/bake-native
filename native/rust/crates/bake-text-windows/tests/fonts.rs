@@ -71,3 +71,39 @@ fn default_family_takes_the_face_the_css_rule_picks() {
         assert_eq!(drawn, expected, "faces {weights:?}");
     }
 }
+
+/// A copy of the regular parity file that calls itself bold and has the OS/2 `usWidthClass` `width`.
+/// Its advances tell it from the real bold file.
+fn bold_of_width(width: u16) -> PathBuf {
+    let fonts = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
+    let mut font = std::fs::read(fonts.join("BakeParitySans-Regular.ttf")).unwrap();
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let record = (0..tables).map(|i| 12 + i * 16).find(|&at| &font[at..at + 4] == b"OS/2").unwrap();
+    let os2 = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize;
+    font[os2 + 4..os2 + 6].copy_from_slice(&700u16.to_be_bytes());
+    font[os2 + 6..os2 + 8].copy_from_slice(&width.to_be_bytes());
+    let file = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("bold-of-width-{width}.ttf"));
+    std::fs::write(&file, font).unwrap();
+    file
+}
+
+/// A condensed and an expanded file, because the collection has an order of its own.
+#[test]
+fn a_file_of_another_width_never_replaces_the_normal_one() {
+    let bold = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf");
+    let text: Vec<u16> = "BakeNative scaffold a cat".encode_utf16().collect();
+    let advances = |files: &[PathBuf]| {
+        let s = TextStyle { font_weight: 700, ..style(&["Bake Parity Sans"]) };
+        let b = DirectWriteBackend::with_font_files(files).unwrap();
+        assert_eq!(b.resolved_family(&s), "Bake Parity Sans");
+        b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).advances
+    };
+    let normal = advances(&[bold.clone()]);
+    for width in [3, 7] {
+        let other = bold_of_width(width);
+        assert_ne!(advances(&[other.clone()]), normal, "SETUP: the files are told apart by their advances");
+        for files in [[bold.clone(), other.clone()], [other, bold.clone()]] {
+            assert_eq!(advances(&files), normal, "width class {width}, files {files:?}");
+        }
+    }
+}

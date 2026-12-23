@@ -66,6 +66,17 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     }
   }
 
+  /// Two installed files have weight 700, and iOS names the files of a family in an order of its own.
+  func testACondensedFileNeverReplacesTheNormalOne() throws {
+    let files = ["HelveticaNeue", "HelveticaNeue-Bold", "HelveticaNeue-CondensedBold"]
+    for name in files { _ = try XCTUnwrap(UIFont(name: name, size: 16), "SETUP: \(name) is installed") }
+    for names in [files, files.reversed()] {
+      var faces = BakeDefaultFontFaces(names: names)
+      XCTAssertEqual(faces.name(weight: 700, italic: false), "HelveticaNeue-Bold", "\(names)")
+      XCTAssertEqual(faces.name(weight: 400, italic: false), "HelveticaNeue", "\(names)")
+    }
+  }
+
   func testAnAppFontAsksTheCoreOncePerWeight() throws {
     let record = try record()
     let fonts = BakeBundleFonts(rules: [400, 700].enumerated().map { order, weight in

@@ -14,7 +14,11 @@ struct BakeDefaultFontFaces {
 
   /// Every font of `family` that is installed or registered. Empty when `family` names a single font.
   init(family: String) {
-    names = UIFont.fontNames(forFamilyName: family)
+    self.init(names: UIFont.fontNames(forFamilyName: family))
+  }
+
+  init(names: [String]) {
+    self.names = names
     faces = names.map { name in
       guard let font = UIFont(name: name, size: 16) else {
         return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0)
