@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-sticky-list-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. A List with stickyToBottom that opens at its last rows. tests/e2e/scenarios/sticky-list drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

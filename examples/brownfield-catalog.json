@@ -1151,11 +1151,33 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "sticky-list",
+      "renderer": "octane",
+      "category": "layout",
+      "section": "screen",
+      "order": 91,
+      "title": "Sticky list",
+      "description": "A List with stickyToBottom opens at its last rows (tests/e2e/scenarios/sticky-list)",
+      "example": "tests/sticky-list/octane",
+      "bundle": "sticky-list"
+    },
+    {
+      "id": "sticky-list",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 92,
+      "title": "Sticky list",
+      "description": "A List with stickyToBottom opens at its last rows (tests/e2e/scenarios/sticky-list)",
+      "example": "tests/sticky-list/react",
+      "bundle": "sticky-list"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 93,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
