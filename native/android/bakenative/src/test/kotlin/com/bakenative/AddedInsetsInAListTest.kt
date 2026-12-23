@@ -17,8 +17,9 @@ import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /**
- * A card of 200 dp in a Compose list. The status bar is hidden, so the window reports none, but the host keeps its
- * 48 px free with a listener above the list. The list cuts those insets by place, as Compose does.
+ * A card of 200 dp in a Compose list, under a bar of 48 px that the window reports, or that only the host adds with a
+ * listener above the list, for example for a status bar that is hidden. The list cuts the insets by place, as Compose
+ * does. Both bars must give the same page.
  *
  * It uses nothing that `main` does not have, so that both sides can be measured. The message has all numbers.
  */
@@ -46,6 +47,12 @@ class AddedInsetsInAListTest {
     private val slot = FrameLayout(activity)
     private lateinit var root: BakeNativeRootView
 
+    /** The top bar that the window reports, px. */
+    private var reported = 0
+
+    /** The top bar that the host gives to the list, px. */
+    private var given = 0
+
     private fun bars(top: Int) = WindowInsets.Builder()
         .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, top, 0, 0))
         .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 96))
@@ -54,7 +61,7 @@ class AddedInsetsInAListTest {
     /** What the list hands to a view at [top]: without what lies between the view and the window's edge. */
     private fun givenAt(top: Int): WindowInsets {
         val below = WINDOW - (top + CARD)
-        return bars(top = ADDED).inset(0, top.coerceAtLeast(0), 0, below.coerceAtLeast(0))
+        return bars(top = given).inset(0, top.coerceAtLeast(0), 0, below.coerceAtLeast(0))
     }
 
     private fun frames(count: Int) = repeat(count) { looper.idleFor(FRAME) }
@@ -86,7 +93,7 @@ class AddedInsetsInAListTest {
     private fun moveTo(top: Int) {
         stage.childTop = top
         slot.layout(0, top, slot.width, top + slot.height)
-        setViewRootWindowInsets(root, bars(top = 0))
+        setViewRootWindowInsets(root, bars(top = reported))
         root.dispatchApplyWindowInsets(givenAt(top))
     }
 
@@ -98,6 +105,10 @@ class AddedInsetsInAListTest {
             moveTo(at)
             frames(1)
         }
+        return nowAt(top)
+    }
+
+    private fun nowAt(top: Int): String {
         frames(REST_FRAMES)
         assertEquals("SETUP: place", top, place())
         val layouts = NativeCalls.take().count { "commit" in it }
@@ -112,21 +123,62 @@ class AddedInsetsInAListTest {
         NativeCalls.reset()
     }
 
-    /** The rule of a card in every other list: it is scrolled content, so its page does not change with its place. */
-    @Test
-    fun aCardKeepsItsPageAlsoWhenTheHostAddsInsetsAboveTheList() {
+    /** The card is scrolled content: its page does not change with the place where the finger stops. */
+    private fun assertKeepsItsPage() {
         show()
-        val seen = listOf(CLEAR, HALF_UNDER, PARTLY_ABOVE, CLEAR).map(::restAt)
-        val kept = listOf(CLEAR, HALF_UNDER, PARTLY_ABOVE, CLEAR).map { "at $it: page 200.0 dp, safe area 0 px, layouts 0" }
-        assertEquals(kept.joinToString("\n"), seen.joinToString("\n"))
+        val stops = listOf(CLEAR, HALF_UNDER, PARTLY_ABOVE, CLEAR)
+        val kept = stops.map { "at $it: page 200.0 dp, safe area 0 px, layouts 0" }
+        assertEquals(kept.joinToString("\n"), stops.map(::restAt).joinToString("\n"))
     }
+
+    @Test
+    fun aCardKeepsItsPageUnderABarThatTheWindowReports() {
+        reported = BAR
+        given = BAR
+        assertKeepsItsPage()
+    }
+
+    @Test
+    fun aCardKeepsItsPageUnderABarThatOnlyTheHostAdds() {
+        given = BAR
+        assertKeepsItsPage()
+    }
+
+    /** The bar appears while nothing moves. */
+    private fun barAppearsAt(top: Int, inTheWindow: Boolean): String {
+        show()
+        val before = restAt(top)
+        given = BAR
+        if (inTheWindow) reported = BAR
+        moveTo(top)
+        return before + "\n" + nowAt(top)
+    }
+
+    private val heardAtTheTop = "at 0: page 200.0 dp, safe area 0 px, layouts 0\nat 0: page 176.0 dp, safe area 48 px, layouts 1"
+
+    @Test
+    fun aBarThatTheWindowShowsAtRestIsHeard() = assertEquals(heardAtTheTop, barAppearsAt(0, inTheWindow = true))
+
+    @Test
+    fun aBarThatOnlyTheHostShowsAtRestIsHeard() = assertEquals(heardAtTheTop, barAppearsAt(0, inTheWindow = false))
+
+    /** Half under the bar, new bars are read as at a first place: the page gives up what the bar covers. */
+    private val heardHalfUnder = "at 16: page 200.0 dp, safe area 0 px, layouts 0\nat 16: page 184.0 dp, safe area 32 px, layouts 1"
+
+    @Test
+    fun aBarThatTheWindowShowsAtRestIsHeardHalfUnderIt() =
+        assertEquals(heardHalfUnder, barAppearsAt(HALF_UNDER, inTheWindow = true))
+
+    @Test
+    fun aBarThatOnlyTheHostShowsAtRestIsHeardHalfUnderIt() =
+        assertEquals(heardHalfUnder, barAppearsAt(HALF_UNDER, inTheWindow = false))
 
     private companion object {
         val FRAME: Duration = Duration.ofMillis(16)
         const val REST_FRAMES = 5
         const val WINDOW = 1400
         const val CARD = 400
-        const val ADDED = 48
+        const val BAR = 48
         const val START = 160
         const val CLEAR = 120
         const val HALF_UNDER = 16
