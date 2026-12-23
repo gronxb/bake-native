@@ -99,8 +99,15 @@ export function lowerViews(
             nameOf(callee.property) === 'createElement' &&
             !local.has('React'));
         if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement'))
-          throw new Error(
-            where(node) + `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
+          throw authoringError(
+            {
+              id: 'element-create',
+              subject: tag.value,
+              message: `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
+            },
+            file,
+            code,
+            node.start,
           );
       }
     }

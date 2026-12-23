@@ -63,6 +63,24 @@ describe.each(renderers)('$name', ({ name, ext, open, close, lower }) => {
   }, 60_000);
 });
 
+test("react: createElement('view') carries its rule and position", () => {
+  const source = `import { createElement } from 'react';
+export const App = () =>
+  createElement('view');
+`;
+  assert.throws(
+    () => lowerReact(source, 'App.tsx', 'ios'),
+    (error: any) => {
+      assert.deepEqual(
+        [error.rule, error.subject, error.loc],
+        ['element-create', 'view', { file: 'App.tsx', line: 3, column: 2 }],
+      );
+      assert.equal(error.message, "App.tsx:3: Use JSX <view> or <View> instead of createElement('view').");
+      return true;
+    },
+  );
+});
+
 test('octane: a ref member the host does not have carries its rule and position', () => {
   const source = `import { useRef } from 'octane';
 export function App() @{
