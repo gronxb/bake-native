@@ -1,7 +1,8 @@
 // The start of a run: every device it uses must play animations at their normal speed.
 //
-// Android: sets the three animation scales to 1, reads back the values in use and stops the run
-// when one is not 1 (animation-scale.ts). iOS: reads Reduce Motion and Slow Animations of the
+// Android: a phone is only read, never changed. On an emulator it sets the three animation scales to 1, reads back the values in use and stops the run
+// when one is not 1 (animation-scale.ts). It also removes a display size, density or font scale
+// that a stopped run left behind (device-display.ts). iOS: reads Reduce Motion and Slow Animations of the
 // simulator and stops the run when one is on. A device this machine cannot ask is reported as
 // "not read", never as normal. Each line is printed and kept for the run's summary.
 import { execFileSync } from 'node:child_process';
@@ -11,7 +12,14 @@ import { join } from 'node:path';
 import { checkAndroidSerial, RESERVED_ANDROID_SERIALS } from '@bake-native/testing/adb';
 import { isApksimSerial } from '@bake-native/testing/providers';
 import type { Reporter } from 'e2e';
-import { formatScales, normalizeAnimationScales, type Shell } from './animation-scale.ts';
+import { describeOverrides, normalizeDisplay, readDisplayOverrides } from './device-display.ts';
+import {
+  expectNormalScales,
+  formatScales,
+  isEmulator,
+  normalizeAnimationScales,
+  type Shell,
+} from './animation-scale.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Exec = (file: string, args: string[], env?: Record<string, string>) => string;
@@ -79,12 +87,24 @@ const note = (line: string) => {
   console.error(`animation speed: ${line}`);
 };
 
-/** Sets one device to normal speed and reports the values in use. Throws when they are not 1. */
+/**
+ * The start check of one device. An emulator is set to normal speed and to its own display; a phone
+ * is only read. Throws when an animation scale in use is not 1, or when an override stays.
+ */
 export function checkAndroidDevice(serial: string, server?: string, run?: Exec): void {
   try {
-    note(`android ${serial}: in use ${formatScales(normalizeAnimationScales(adbShell(serial, server, run)))}`);
+    const shell = adbShell(serial, server, run);
+    if (isEmulator(shell)) {
+      const scales = formatScales(normalizeAnimationScales(shell));
+      const removed = normalizeDisplay(shell);
+      note(`android ${serial}: in use ${scales}${removed && `; removed a left-over override (${removed})`}`);
+    } else {
+      const scales = formatScales(expectNormalScales(shell));
+      const kept = describeOverrides(readDisplayOverrides(shell));
+      note(`android ${serial} (phone, only read): in use ${scales}${kept && `; its own display settings: ${kept}`}`);
+    }
   } catch (error) {
-    throw new Error(`android ${serial} does not run animations at normal speed`, { cause: error });
+    throw new Error(`android ${serial} is not in its normal state`, { cause: error });
   }
 }
 

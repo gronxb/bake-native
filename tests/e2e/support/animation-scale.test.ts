@@ -5,6 +5,8 @@ import {
   type SignalHost,
   normalizeAnimationScales,
   parseAnimationScales,
+  expectNormalScales,
+  isEmulator,
   readAnimationScales,
   withAnimationScales,
 } from './animation-scale.ts';
@@ -20,7 +22,14 @@ type Key = keyof typeof KEYS;
  * A device with Android's rule: when a setting changes, the window manager reads the table later,
  * with the value in use as the default. `lag`: how many `sleep` calls that takes.
  */
-function fakeDevice({ table = {}, inUse = 1, lag = 0, disabled = false, failOn = '' }: any = {}) {
+function fakeDevice({
+  table = {},
+  inUse = 1,
+  lag = 0,
+  disabled = false,
+  failOn = '',
+  props = { 'ro.hardware': 'ranchu' },
+}: any = {}) {
   const settings = new Map<string, string>(Object.entries(table));
   const fields: Record<string, number> = { window: 1, transition: 1, animator: inUse };
   for (const [key, value] of settings) fields[KEYS[key as Key]] = Number(value);
@@ -44,6 +53,7 @@ function fakeDevice({ table = {}, inUse = 1, lag = 0, disabled = false, failOn =
     shell(command: string) {
       calls.push(command);
       if (device.failOn && command.includes(device.failOn)) throw new Error(`device: ${command}`);
+      if (command.startsWith('getprop ')) return `${(props as any)[command.slice(8)] ?? ''}\n`;
       const [, verb, , key, value] = command.split(' ');
       if (command === 'dumpsys window windows') {
         const { window, transition, animator } = fields;
@@ -204,4 +214,28 @@ test('another listener of the signal decides how the process ends', async () => 
   });
   assert.deepEqual(kills, []);
   assert.equal(device.fields.animator, 1);
+});
+
+test('only a device that says so is an emulator', () => {
+  const says = (props: Record<string, string>) => isEmulator(fakeDevice({ props }).shell);
+  assert.equal(says({ 'ro.kernel.qemu': '1' }), true);
+  assert.equal(says({ 'ro.boot.qemu': '1' }), true);
+  assert.equal(says({ 'ro.hardware': 'ranchu' }), true);
+  assert.equal(says({ 'ro.hardware': 'qcom' }), false);
+  assert.equal(says({}), false);
+});
+
+test('a phone is read without a change, and never slowed', async () => {
+  const props = { 'ro.hardware': 'qcom' };
+  const phone = fakeDevice({ props });
+  assert.equal(expectNormalScales(phone.shell).animator, 1);
+  assert.throws(() => expectNormalScales(fakeDevice({ props, inUse: 4 }).shell), /animator=4, expected/);
+  const { host } = fakeHost();
+  const body = () => assert.fail('must not run');
+  await assert.rejects(withAnimationScales(phone.shell, { animator: 4 }, body, { host }), /never on a phone/);
+  assert.deepEqual(
+    phone.calls.filter((call) => /settings (put|delete)/.test(call)),
+    [],
+  );
+  assert.equal(listeners(host), 0);
 });

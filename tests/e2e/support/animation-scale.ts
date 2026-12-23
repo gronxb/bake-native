@@ -50,11 +50,16 @@ export function readAnimationScales(shell: Shell): AnimationScales {
 }
 
 /** Waits for the window manager to take over the new settings (it does so on its own thread). */
-function waitForScales(shell: Shell, want: Partial<AnimationScales>, sleep: (ms: number) => void): AnimationScales {
+function waitForScales(
+  shell: Shell,
+  want: Partial<AnimationScales>,
+  sleep: (ms: number) => void,
+  retries = 20,
+): AnimationScales {
   for (let attempt = 0; ; attempt++) {
     const now = readAnimationScales(shell);
     if (SCALES.every((name) => want[name] === undefined || same(now[name], want[name]))) return now;
-    if (attempt === 20)
+    if (attempt === retries)
       throw new Error(`the animation scales in use are ${formatScales(now)}, expected ${formatScales(want)}`);
     sleep(100);
   }
@@ -62,6 +67,24 @@ function waitForScales(shell: Shell, want: Partial<AnimationScales>, sleep: (ms:
 
 const put = (shell: Shell, name: keyof AnimationScales, value: string | number) =>
   shell(`settings put global ${SETTING[name]} ${value}`);
+
+/**
+ * True only when the device says it is an emulator. A phone may be someone's own, so its settings
+ * are never changed. A device that does not say counts as a phone.
+ */
+export function isEmulator(shell: Shell): boolean {
+  const property = (name: string) => shell(`getprop ${name}`).trim();
+  return (
+    property('ro.kernel.qemu') === '1' ||
+    property('ro.boot.qemu') === '1' ||
+    /^(goldfish|ranchu)$/.test(property('ro.hardware'))
+  );
+}
+
+/** Reads the values in use and changes nothing. Throws when one is not 1. */
+export function expectNormalScales(shell: Shell): AnimationScales {
+  return waitForScales(shell, NORMAL_SCALES, () => {}, 0);
+}
 
 /** Sets all three scales to 1 and returns the values then in use. Throws when one is not 1. */
 export function normalizeAnimationScales(shell: Shell, sleep = pause): AnimationScales {
@@ -75,7 +98,7 @@ export type SignalHost = Pick<NodeJS.Process, 'on' | 'off' | 'listenerCount' | '
 /**
  * Runs `body` with other animation scales, then puts the earlier settings back: also when `body` or
  * a device call fails, and when this process exits or gets a stop signal. A process killed
- * outright cannot do it; the next run's start check does.
+ * outright cannot do it; the next run's start check does. Refuses a phone.
  */
 export async function withAnimationScales<T>(
   shell: Shell,
@@ -83,6 +106,7 @@ export async function withAnimationScales<T>(
   body: () => T | Promise<T>,
   { host = process, sleep = pause }: { host?: SignalHost; sleep?: (ms: number) => void } = {},
 ): Promise<T> {
+  if (!isEmulator(shell)) throw new Error('animation scales are only changed on an emulator, never on a phone');
   const names = SCALES.filter((name) => want[name] !== undefined);
   const before = names.map((name) => {
     const value = shell(`settings get global ${SETTING[name]}`).trim();

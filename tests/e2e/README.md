@@ -153,14 +153,16 @@ A session lasts at most 40 minutes, so set `E2E_WORKERS` to split a long suite.
 A run starts by checking that each device plays animations at normal speed, and the run's summary
 shows the result (`animation speed:` lines, `device-motion.txt`).
 
-- **Android:** the three animation scales are set to 1, the values in use are read back from
+- **Android phone:** only read, never changed. The run stops when a scale in use is not 1.
+- **Android emulator:** the three animation scales are set to 1, the values in use are read back from
   `dumpsys window windows`, and the run stops when one is not 1. `settings get` is no proof: after
-  `settings delete` it says `null` while Android keeps the last value.
+  `settings delete` it says `null` while Android keeps the last value. A display size, density or
+  font scale that a stopped run left behind is removed too, and the line names it.
 - **iOS simulator:** the run stops when Reduce Motion or Slow Animations is on.
 - **`NOT READ`:** this machine cannot ask the device (apksim, Expo, a USB iPhone, a leased device
   without its adb server or device set). Such a run does not prove the speed.
 
-A test that needs another speed uses `withAnimationScales` (`support/animation-scale.ts`), which
+A test that needs another speed runs only on an emulator and uses `withAnimationScales` (`support/animation-scale.ts`), which
 puts the old one back, also after a failure or a stop signal.
 
 ### Desktop hosts

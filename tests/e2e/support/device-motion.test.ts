@@ -52,20 +52,47 @@ test('adb calls name the device and its server, never a reserved one', () => {
   assert.throws(() => adbShell('emulator-5554'), /reserved/);
 });
 
-test('an Android device that keeps another speed stops the run', () => {
-  const run = (scale: string) => (_file: string, args: string[]) =>
-    args.at(-1)!.startsWith('dumpsys')
-      ? `  Animation settings: disabled=false window=1.0 transition=1.0 animator=${scale}`
-      : '';
-  checkAndroidDevice('emulator-5560', undefined, run('1.0'));
+/** `hardware` is what the device says; the serial says nothing. */
+function fakeAdb(hardware: string, { animator = '1.0', density = '' } = {}) {
+  const changes: string[] = [];
+  const run = (_file: string, args: string[]) => {
+    const command = args.at(-1)!;
+    if (command === 'getprop ro.hardware') return hardware;
+    if (command.startsWith('getprop')) return '';
+    if (command.startsWith('dumpsys'))
+      return `  Animation settings: disabled=false window=1.0 transition=1.0 animator=${animator}`;
+    if (command === 'wm size') return 'Physical size: 1080x2400';
+    if (command === 'wm density') return `Physical density: 420\n${density && `Override density: ${density}`}`;
+    if (command.startsWith('settings get')) return 'null';
+    changes.push(command);
+    return '';
+  };
+  return { run, changes };
+}
+
+test('an emulator is set to normal speed; one that keeps another speed stops the run', () => {
+  const good = fakeAdb('ranchu');
+  checkAndroidDevice('R5CT', undefined, good.run);
+  assert.equal(good.changes.filter((change) => /^settings put global \S+ 1$/.test(change)).length, 3);
   assert.throws(
-    () => checkAndroidDevice('emulator-5560', undefined, run('4.0')),
+    () => checkAndroidDevice('R5CT', undefined, fakeAdb('ranchu', { animator: '4.0' }).run),
     (error: any) => {
-      assert.match(error.message, /emulator-5560/);
+      assert.match(error.message, /R5CT/);
       assert.match(String(error.cause), /animator=4, expected/);
       return true;
     },
   );
+});
+
+test('a phone is only read, whatever its serial looks like', () => {
+  for (const serial of ['R5CT', 'emulator-5560', '192.168.0.2:5555']) {
+    const phone = fakeAdb('qcom', { density: '380' });
+    checkAndroidDevice(serial, undefined, phone.run);
+    assert.deepEqual(phone.changes, []);
+    const slow = fakeAdb('qcom', { animator: '0.5' });
+    assert.throws(() => checkAndroidDevice(serial, undefined, slow.run), /not in its normal state/);
+    assert.deepEqual(slow.changes, []);
+  }
 });
 
 // ---- iOS

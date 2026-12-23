@@ -580,14 +580,11 @@ test('bridgeCliArgs gives the CLI the points of a structured swipe', () => {
   );
 });
 
-test('sessionSetupCommands sets an iOS session to English and an Android session to normal animations', () => {
+test('sessionSetupCommands sets an iOS session to English and leaves other platforms alone', () => {
   assert.deepEqual(sessionSetupCommands('ios', 'ios-1'), [
     ['settings', 'locale', 'en_US', '--session', 'ios-1', '--json'],
   ]);
-  assert.deepEqual(sessionSetupCommands('android', 'android-1'), [
-    ['settings', 'animations', 'on', '--session', 'android-1', '--json'],
-  ]);
-  assert.deepEqual(sessionSetupCommands('web', 'web-1'), []);
+  assert.deepEqual(sessionSetupCommands('android', 'android-1'), []);
 });
 
 test('buildCliArgs passes longpress durationMs positionally without --duration-ms', () => {
