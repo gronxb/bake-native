@@ -8,7 +8,8 @@
 //   const t = i18n(locale());   // a synchronous translation table in the bundle
 //   setLocale('ko');            // the app's own choice: from the next page load on (web)
 //
-// Both are fixed for the life of the screen. The build bakes one first screen, in the first tag.
+// Both are fixed for the life of the screen. `bake build` bakes first screens in the
+// first tag only.
 
 /** `zh-Hant-TW` → { language, script, region } (`_` accepted for `-`), or null. */
 function parse(tag) {
@@ -34,7 +35,7 @@ function scriptOf(t) {
 
 const same = (a, b) => a && b && a.language === b.language && a.script === b.script && a.region === b.region;
 
-/** The tag of `supported` a user with `preferred` languages sees (bake-core `locale::resolve`). */
+/** The tag of `supported` a user with `preferred` languages sees. */
 export function resolveLocale(preferred, supported) {
   const tags = supported.map(parse);
   for (const p of preferred) {
@@ -78,7 +79,7 @@ const RTL_LANGUAGES = new Set([
   'lrc',
 ]);
 
-/** Whether `tag` is written right to left (bake-core `locale::is_rtl`). */
+/** Whether `tag` is written right to left. */
 export function isRtl(tag) {
   const t = parse(tag);
   if (!t) return false;

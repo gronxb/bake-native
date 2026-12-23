@@ -322,7 +322,7 @@ export interface BakeConfig {
   permissions?: BakePermissionsConfig;
   /**
    * The languages the app ships, as BCP 47 tags (`['en', 'ko']`); the first is the default.
-   * `bake build` bakes one first screen, in the first tag. The bundle reads the current tag with
+   * `bake build` bakes first screens in the first tag only. The bundle reads the current tag with
    * `locale()` from `@bake-native/core`: on the web it follows the user's languages; on iOS,
    * Android, macOS and Windows it is always the first tag (issue #693).
    * Without it the app has one locale, `en`. Right-to-left locales are
