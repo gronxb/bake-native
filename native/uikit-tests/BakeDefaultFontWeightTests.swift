@@ -114,6 +114,20 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     }
   }
 
+  /// `ital` decides alone. `slnt` is only an angle, so 0 leaves the file's own style.
+  func testTheItalicTraitCountsUnlessTheItalAxisSaysRoman() {
+    let slnt = 0x736C_6E74
+    let ital = 0x6974_616C
+    let cases: [(axes: [Int: Double], traits: CTFontSymbolicTraits, slant: UInt8)] = [
+      ([slnt: 0], .traitItalic, 1), ([slnt: -10], .traitItalic, 1), ([ital: 0], .traitItalic, 0),
+      ([ital: 0, slnt: -10], [], 2), ([ital: 0, slnt: -10], .traitItalic, 2), ([ital: 1, slnt: -10], [], 1)
+    ]
+    for (axes, traits, slant) in cases {
+      let face = BakeDefaultFontFaces.face(axes: axes, os2: nil, traits: traits)
+      XCTAssertEqual(face.slant, slant, "\(axes), italic trait \(traits.contains(.traitItalic))")
+    }
+  }
+
   func testWithoutAxesTheTableAndTheTraitsDescribeTheFace() {
     let file = BakeDefaultFontFaces.face(axes: [:], os2: (weight: 600, width: 3), traits: .traitItalic)
     XCTAssertEqual([file.weight_min, file.weight_max], [600, 600])
