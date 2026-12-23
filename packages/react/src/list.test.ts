@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { onTestFinished, test, vi } from 'vitest';
-import { createElement as h, useLayoutEffect, useRef, useState } from 'react';
+import { createElement as h, StrictMode, useLayoutEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
 import { List } from './index.js';
@@ -301,7 +301,7 @@ test('recycleItems preserves the compatible row and its native ref while pressin
 
 // A host that applies the commands as the core does: the tree a screen shows, without ids.
 let subscriber;
-function modelHost(t, { handles: tracksHandles = true } = {}) {
+function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
   // Several screens in one test: `host.on` belongs to the screen that is rendering.
   const screen = { scroll: undefined };
   if (!(host.on as any).mock) {
@@ -374,7 +374,7 @@ function modelHost(t, { handles: tracksHandles = true } = {}) {
     nodes,
     handles,
     parent,
-    render: (props) => within(() => root.render(List, props)),
+    render: (props) => within(() => root.render(App, props)),
     scroll: (y, height = 80) => within(() => root.runInput(() => screen.scroll({ y, height }))),
     dispatch: (listener, payload = {}) => within(() => root.dispatchEvent(listener, payload)),
     run: (fn) => within(() => root.runInput(fn)),
@@ -564,9 +564,7 @@ test('a view that holds state of its own is never handed to another row', (t) =>
   assert.equal(screen.tree(), fresh.tree().replaceAll(',"data-bake-recycle":"off"', ''));
   assert.equal(
     screen.commands.filter(
-      (c) =>
-        c.op === 'create' &&
-        ['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type),
+      (c) => c.op === 'create' && ['bake-textinput', 'bake-text', 'bake-modal', 'bake-container'].includes(c.type),
     ).length,
     3,
   );
@@ -894,6 +892,126 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   // scrollToIndex emits data-bake-scroll-index="1:2:1".
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+});
+
+test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {
+  function run(interrupt) {
+    const events = [];
+    const pending = new Promise(() => {});
+    function Hold() {
+      events.push('suspended');
+      throw pending;
+    }
+    function Row({ id }) {
+      useLayoutEffect(() => {
+        events.push('bind ' + id);
+        return () => {
+          events.push('unbind ' + id);
+        };
+      }, [id]);
+      return h('bake-text', null, id);
+    }
+    function App({ data, suspend }) {
+      return h(
+        StrictMode,
+        null,
+        h(List, {
+          data,
+          itemHeight: 40,
+          initialCount: 3,
+          style: { height: 80 },
+          renderItem: ({ item }) => h(Row, { id: item.id }),
+        }),
+        suspend ? h(Hold) : null,
+      );
+    }
+    const screen = modelHost(t, { App });
+    screen.render({ data: rows });
+    const list = [...screen.nodes.values()].find((node) => node.type === 'bake-list');
+    const bind = (position) => screen.dispatch(list.events.get('bind'), { slot: 1, position });
+    bind(6);
+    assert.ok(screen.find('coin-6'));
+    const slots = list.children.slice();
+    events.length = screen.commands.length = 0;
+    if (interrupt) {
+      screen.render({ data: [], suspend: true });
+      assert.ok(events.includes('suspended'));
+      assert.equal(screen.commands.length, 0);
+    }
+    screen.render({ data: rows.slice(0, 9) });
+    assert.ok(list.children.every((slot, i) => slot === slots[i]));
+    const beforeBind = screen.tree();
+    bind(7);
+    const afterBind = screen.tree();
+    screen.render({ data: [] });
+    assert.equal(list.children.length, 0);
+    screen.render({ data: rows.slice(0, 10) });
+    assert.ok(screen.find('coin-1'));
+    assert.ok(!screen.find('coin-7'));
+    bind(8);
+    assert.ok(screen.find('coin-8'));
+    return { beforeBind, afterBind, calls: events.filter((e) => e !== 'suspended') };
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+test('a native List keeps its subscription across data and inline renderItem changes', (t) => {
+  const { root, commands } = mountList(t);
+  const data = rows.slice(0, 5);
+  const seen = [];
+  const lifecycle = [];
+  function Child({ item }) {
+    useLayoutEffect(() => {
+      lifecycle.push('mount');
+      return () => {
+        lifecycle.push('unmount');
+      };
+    }, []);
+    seen.push(item.id);
+    return h('bake-text', null, item.id);
+  }
+  const renderItem = ({ item }) => h(Child, { item });
+  const props = { data, renderItem, initialCount: 1, recycleItems: true, itemHeight: 40, style: { height: 40 } };
+  root.render(List, props);
+  const bind = commands.find((c) => c.type === 'bind').listener.id;
+  const next = data.slice();
+  root.render(List, { ...props, data: next });
+  root.dispatchEvent(bind, { slot: 0, position: 2 });
+  assert.equal(seen.at(-1), 'coin-2');
+  root.render(List, { ...props, data: next, renderItem: ({ item }) => h(Child, { item }) });
+  root.dispatchEvent(bind, { slot: 0, position: 3 });
+  assert.equal(seen.at(-1), 'coin-3');
+  assert.deepEqual(lifecycle, ['mount']);
+  root.render(List, { ...props, data: [] });
+  seen.length = 0;
+  root.dispatchEvent(bind, { slot: 0, position: 4 });
+  assert.deepEqual(seen, []);
+  assert.deepEqual(lifecycle, ['mount', 'unmount']);
+});
+
+test('a retained renderItem slot renders once per shrink or data replacement', async (t) => {
+  const { root, commands } = mountList(t);
+  const calls = [];
+  const renderItem = ({ item }) => {
+    calls.push(item);
+    return item;
+  };
+  const show = (data) =>
+    root.render(List, { data, itemHeight: 40, initialCount: 1, style: { height: 40 }, renderItem });
+
+  show(['a', 'b', 'c']);
+  const listener = commands.find((c) => c.type === 'bind').listener.id;
+  root.dispatchEvent(listener, { slot: 0, position: 2 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.splice(0), ['a', 'c']);
+  show(['a', 'b']);
+  root.dispatchEvent(listener, { slot: 0, position: 0 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls.splice(0), ['a']);
+  show(['x', 'y']);
+  show(['x']);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ['x', 'x']);
 });
 
 for (const listCase of listRootCases) {

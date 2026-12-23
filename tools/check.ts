@@ -51,6 +51,8 @@ import {
   toolchainLines,
   worktreeFiles,
 } from './check-cache.ts';
+import { androidStages } from './check-android-stages.ts';
+import { e2eStages } from './check-e2e-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
@@ -62,6 +64,8 @@ const opt = (name, fallback?: any) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : fallback;
 };
+// --print-steps writes the steps of --platform; a check always runs its own.
+const platform = flag('--print-steps') ? opt('--platform') : process.platform;
 const quick = flag('--quick');
 const full = flag('--full') || process.env.BAKE_CHECK_FULL === '1';
 const base = opt('--base', process.env.BAKE_CHECK_BASE || 'origin/main');
@@ -373,8 +377,7 @@ const STEPS = {
       '-p',
       'bake-wasm',
     ]),
-    // Build before starting the timed tests. A nested release build can block on the
-    // workspace's cargo lock. The CSS tool is built separately to keep it free of Hermes.
+    // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
       'build',
       '--manifest-path',
@@ -397,6 +400,7 @@ const STEPS = {
       [
         'run',
         'packages/cli/test/first-screen-bake.test.ts',
+        'packages/core/src/signal/baked-headless.test.ts',
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/resumable.test.ts',
         'packages/cli/test/formatjs-resumable.test.ts',
@@ -431,10 +435,9 @@ const STEPS = {
       debugBinary('bake_gpui_check'),
     ]),
     // Exercise Base UI controls on the desktop host above.
-    ...(process.platform === 'darwin' || process.platform === 'win32'
+    ...(platform === 'darwin' || platform === 'win32'
       ? [
-          // One run: the files build their apps in parallel, and each file's tests drive their
-          // hosts concurrently (the hosts mostly wait on real-time script steps).
+          // Build apps in parallel and drive hosts concurrently while their scripts wait.
           step(
             'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
@@ -453,8 +456,8 @@ const STEPS = {
       : []),
     step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
       'run',
-      'packages/core/src/signal/signal.test.ts',
-      'packages/react/src/signal/reconciler.test.ts',
+      ...['signal', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
+      'packages/react/src/native-host.test.ts',
       'packages/octane/src/signal/adapter.test.ts',
       'packages/octane/src/renderer.test.ts',
       'packages/octane/src/primitives.test.ts',
@@ -490,6 +493,7 @@ const STEPS = {
       'packages/router-core/test/navigation.types.ts',
       'tests/e2e/router/hooks.types.ts',
     ]),
+    step('Framework-independent List slot pool', 'node', ['--test', 'packages/core/src/list-slot-pool.test.js']),
     step('React commits, React Native primitives and lists, SwiftUI controls', vitest, [
       'run',
       'packages/react/src/native-reconciler.test.ts',
@@ -501,11 +505,11 @@ const STEPS = {
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
+      'packages/octane/src/list.test.ts',
       'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
       'tests/parity/fail-closed-regression.test.ts',
     ]),
-    // The live prices of the React coin list (examples/react-coin-list/src/quotes.ts).
     step('React coin list quotes', vitest, ['run', 'examples/react-coin-list/quotes.test.ts']),
     // The packs of the React Holo Cards (examples/holo-cards/react/src/packs.ts).
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
@@ -543,6 +547,7 @@ const STEPS = {
   'host-coupling': () => [step('host coupling', process.execPath, ['tools/host-coupling.ts', '--base', base])],
   // Checks over the whole repository that every change runs, whatever it touches.
   rules: () => [
+    step('every test file has a CI job (tools/ci-tests.ts)', 'node', ['tools/ci-tests-cli.ts', 'check']),
     step('Signal schema matches the Rust core', 'node', ['tools/signal-schema.ts', '--check']),
     // A change to what a published package ships carries a changeset (an empty one when users see no change).
     ...(diff.mb
@@ -554,12 +559,17 @@ const STEPS = {
           ]),
         ]
       : []),
+    step('the Android API list only shrinks (tools/check-android-api.ts --list-only)', 'node', [
+      'tools/check-android-api.ts',
+      '--list-only',
+    ]),
     step('Signal ABI, changeset rules, repository rules, line endings, no tracker ids', vitest, [
       'run',
       'tools/signal-schema.test.ts',
       'tools/check-changeset.test.ts',
       'tools/check-repo-rules.test.ts',
       'tools/check-file-size-ratchet.test.ts',
+      'tools/android-api',
       'tools/host-coupling.test.ts',
       'tools/line-endings.test.ts',
       'tools/check-no-ticket-ids.test.ts',
@@ -658,22 +668,7 @@ const STEPS = {
       'tools/check-swift-api.test.ts',
     ]),
   ],
-  // The Kotlin public API of the Signal Engine Android host (com.bakenative) is the reviewed list.
-  'kotlin-api': () => [
-    step('Kotlin public API = native/android/kotlin-public-api.txt (tools/check-kotlin-api.ts)', 'node', [
-      'tools/check-kotlin-api.ts',
-      '--if-available',
-    ]),
-  ],
-  'android-host': () => [
-    step('Android JNI methods and AAR registration table', vitest, ['run', 'tools/build-android-aar/natives.test.ts']),
-    step('Android host unit and Robolectric tests', 'sh', [
-      'native/android/gradlew',
-      '--project-dir',
-      'native/android',
-      ':bakenative:testDebugUnitTest',
-    ]),
-  ],
+  ...androidStages(step, vitest),
   // The third-party notices of every published package (AGENTS.md "Releasing"): each component the
   // packages ship (core's bundled npm packages and assets, each toolchain's crates, the Rust standard
   // library, Hermes and its externals, the C/C++ runtimes) has a license text and a license on the
@@ -732,35 +727,7 @@ const STEPS = {
     step('Apple host tests', 'swift', ['test']),
   ],
   'apple-text': () => [step('Core Text backend tests (native/rust/apple)', 'sh', ['native/rust/apple/test.sh'])],
-  // The e2e regression tests' own pieces, with no device: targets, providers, the adb fixture,
-  // the Windows engine server's mapping (packages/testing), the Android e2e helpers, and
-  // the comparators the tests call (flicker pixels, parity5 judge, the a11y projection) failing
-  // on what they must catch.
-  'e2e-helpers': () => [
-    step('@bake-native/testing unit tests (targets, providers, adb fixture, Windows engine)', vitest, [
-      'run',
-      'packages/testing/src/index.test.ts',
-      'packages/testing/src/windows-engine.test.ts',
-      'packages/testing/src/windows/',
-      'packages/testing/src/stage0.test.ts',
-      'packages/testing/src/simctl.test.ts',
-      'tests/e2e/scenarios.test.ts',
-      'tests/e2e/mobile-run.test.ts',
-      'tests/e2e/android/android.test.ts',
-      'tests/e2e/parity5/app-stamp.test.ts',
-      'tests/e2e/parity5/platform-status.test.ts',
-      'tests/e2e/android-brownfield/stress-stage.test.ts',
-      'tests/e2e/android-brownfield/zoom-frames.test.ts',
-      'tests/e2e/pretext-chat/coverage.test.ts',
-    ]),
-    step('flicker pixel diff self-test', 'node', ['tests/e2e/flicker/pixels.ts', '--selftest']),
-    step('agent-device runner self-test (session lock, runner identity, shared daemon env)', 'node', [
-      'tests/e2e/agent-device-runner.ts',
-      'selftest',
-    ]),
-    step('parity5 comparator self-test', 'node', ['tests/e2e/parity5/compare.ts', '--selftest']),
-    step('a11y projection self-test', 'node', ['tests/e2e/parity5/a11y-hosts.ts', '--selftest']),
-  ],
+  ...e2eStages(step, vitest),
   'web-virtual': () => [
     step('build tests/virtual (web)', 'node', [
       'packages/cli/dist/bake.js',
@@ -788,6 +755,13 @@ const STEPS = {
     ]),
   ],
 };
+
+// tools/ci-tests-cli.ts reads which test files each stage names.
+if (opt('--print-steps')) {
+  const steps = Object.entries(STEPS).map(([id, list]) => [id, list().filter((s) => 'cmd' in s)]);
+  writeFileSync(opt('--print-steps'), JSON.stringify(Object.fromEntries(steps)));
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- pass cache
 
@@ -847,10 +821,10 @@ const groups = new Set<number>();
  *  to the exit status (and the stdout). */
 function spawnLogged(s, log, keep = false, stageEnv = {}, own = new Set<any>()): Promise<any> {
   return new Promise((done) => {
-    const [cmd, args] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
+    const [cmd, args, niceEnv] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
     const child = spawn(cmd, args, {
       cwd: repo,
-      env: { ...env, ...stageEnv, ...s.env },
+      env: { ...env, ...niceEnv, ...stageEnv, ...s.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

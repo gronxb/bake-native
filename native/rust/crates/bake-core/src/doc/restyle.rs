@@ -348,6 +348,19 @@ impl DocCore {
                     self.layout_state.invalidate();
                 }
             }
+            if (*node).kind == Tag::TextInput {
+                // The initial family is a name to a field's width, unlike no family at all.
+                let family_changed =
+                    css_diff.font_family || prev_css.is_some() != (*node).css_computed.is_some();
+                if new_computed.field_sizing_content != old_computed.field_sizing_content
+                    || paint::text_metrics_differ(&old_computed, &new_computed, family_changed)
+                {
+                    // An inherited font changes no box style, so nothing else lays the field out again.
+                    (*node).default_width.set(None);
+                    self.layout.mark_dirty((*node).layout_id);
+                    self.layout_state.invalidate();
+                }
+            }
             if inherited_changed
                 || text_align_changed
                 || css_diff.propagates_to_children()

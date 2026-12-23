@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { load } from '../examples/brownfield-catalog.ts';
+import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
+import { catalogShard, needsCatalogBundles } from './check-plan.ts';
 import {
   allowedCacheRefs,
   classifyParityPath,
@@ -187,7 +190,10 @@ test('job-scoped native changes only schedule the macOS job that tests them', ()
     'packages/codegen/src/index.ts',
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
-    'packages/react/src/signal/reconciler.js',
+    'packages/react/src/native-reconciler.js',
+    'packages/react/src/native-host.test.ts',
+    'packages/react/src/renderer.node.js',
+    'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
     'examples/codex-relay/src/App.tsx',
@@ -364,4 +370,49 @@ test('.github/workflows/parity.yml wires plan -> hermes -> macOS jobs and uses n
   assert.match(yamlText, /needs\.hermes\.result == 'success' \|\| needs\.hermes\.result == 'skipped'/);
   assert.match(yamlText, /key:\s*\$\{\{\s*needs\.plan\.outputs\.hermes_key\s*\}\}/);
   assert.doesNotMatch(yamlText, /needs\.hermes\.outputs\.key/);
+});
+
+test('the workflow shards partition the entire Brownfield catalog exactly once', () => {
+  const workflow = readFileSync(join(repoRoot, '.github/workflows/parity.yml'), 'utf8');
+  const shards = JSON.parse(workflow.match(/shard: (\[.*\])/)![1]!) as number[];
+  assert.deepEqual(shards, [1, 2, 3, 4]);
+  const examples = catalogExamples(load().rows);
+  assert.deepEqual(shards.flatMap((id) => catalogShard(examples, id)).sort(), examples.sort());
+  assert.throws(() => catalogShard(examples, 0));
+  assert.throws(() => catalogShard(examples, 5));
+  assert.match(workflow, /if: needs\.plan\.outputs\.catalog_bundles == 'true'/);
+  assert.ok(workflow.includes('node tools/check-catalog-bundles.ts ${{ matrix.shard }}'));
+});
+
+test('catalog bundles run on main, unknown diffs and input changes including apps under tests/', () => {
+  const examples = catalogExamples(load().rows);
+  assert.equal(needsCatalogBundles(null, examples), true);
+  for (const path of [
+    'pnpm-lock.yaml',
+    'examples/brownfield-catalog.json',
+    'registry/modules/x/types.ts',
+    'packages/cli/src/check.ts',
+    'packages/compiler/src/css/lower.ts',
+    'packages/core/src/index.js',
+    'packages/react/src/app.ts',
+    'packages/octane/src/app.ts',
+    'native/rust/crates/bake-css/src/lib.rs',
+    'tools/check-catalog-bundles.ts',
+    ...examples.map((example) => example + '/app.tsx'),
+  ]) {
+    assert.equal(needsCatalogBundles([path], examples), true, path);
+  }
+  assert.equal(
+    needsCatalogBundles(
+      [
+        'docs/index.mdx',
+        'README.md',
+        'tests/e2e/scenarios.test.ts',
+        'tools/check-swift-api.ts',
+        'native/android/App.kt',
+      ],
+      examples,
+    ),
+    false,
+  );
 });

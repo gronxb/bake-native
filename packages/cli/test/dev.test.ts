@@ -35,7 +35,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
-import { test, onTestFinished } from 'vitest';
+import { test, onTestFailed, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { defaultHermesc } from '../dist/internal.js';
 import { adbDevices, pickAndroid, pickSimulator } from '../src/devices.ts';
@@ -91,6 +91,10 @@ function startDev(t, root, args) {
     }
   });
   const exited = new Promise((r) => child.once('exit', r));
+  // The test's own time limit says nothing about how far it got.
+  onTestFailed(() =>
+    console.error(`bake dev events:\n${events.map((e) => JSON.stringify(e)).join('\n')}\nstderr:\n${stderr}`),
+  );
   // Killing bake dev on Windows skips its exit handler: stop the apps it started too.
   onTestFinished(async () => {
     child.kill('SIGINT');
@@ -394,11 +398,12 @@ export function App() @{
   },
   react: {
     file: 'src/App.tsx',
-    app: (label, crash) => `import { useEffect, useState } from 'react';
+    app: (label, crash) => `import { useLayoutEffect, useState } from 'react';
 
 export function App() {
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  // Before the first paint, so the page never reports the mounted app.
+  useLayoutEffect(() => setMounted(true), []);
   if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
   return <view>${label} rendered</view>;
 }
@@ -433,6 +438,42 @@ for (const renderer of ['octane', 'react'])
       assert.equal(r3.page, first.page, 'the page did not load again');
     },
   );
+
+test(
+  'web: a page that connects after a save gets that change',
+  { skip: !browser() && 'no Chrome / Edge (set BAKE_TEST_BROWSER)' },
+  async (t) => {
+    const root = tempApp(t, app('v1'));
+    // The page's connection for updates stays closed until the file `connect` is there.
+    writeFileSync(
+      join(root, 'bake.config.ts'),
+      `import { existsSync } from 'node:fs';
+import { Server } from 'node:http';
+const emit = Server.prototype.emit;
+Server.prototype.emit = function (event: any, ...args: any[]) {
+  if (event !== 'upgrade' || args[0].headers['sec-websocket-protocol'] !== 'vite-hmr') return emit.call(this, event, ...args);
+  const open = () => (existsSync(${JSON.stringify(join(root, '.bake/connect'))}) ? emit.call(this, event, ...args) : setTimeout(open, 20));
+  open();
+  return true;
+};
+export default {};
+`,
+    );
+    const dev = startDev(t, root, ['-t', 'web', '--port', '0']);
+    const { url } = await dev.next((e) => e.event === 'serve', 'the server');
+    openPage(url);
+    const first = await dev.next(shown('web', 1, 'Hello v1'), 'the first screen');
+
+    const built = dev.next((e) => e.event === 'build' && e.build === 2 && e.ok, 'the build of the save');
+    save(root, app('v2'));
+    await built;
+    await sleep(300);
+    assert.equal(dev.events.filter((e) => e.event === 'shown').length, 1, 'the page is not connected yet');
+    const updated = dev.next(shown('web', 2, 'Hello v2'), 'the change on the page');
+    writeFileSync(join(root, '.bake/connect'), '');
+    assert.notEqual((await updated).page, first.page, 'the page loaded again');
+  },
+);
 
 test(
   'web: a saved change updates the page; a failed build keeps it',
@@ -472,7 +513,8 @@ test(
         renameSync(replacement, join(root, 'src/App.tsrx'));
         break;
       } catch (error: any) {
-        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || Date.now() >= deadline) throw error;
+        if (process.platform !== 'win32' || !['EPERM', 'EBUSY'].includes(error.code) || Date.now() >= deadline)
+          throw error;
         await sleep(25);
       }
     }

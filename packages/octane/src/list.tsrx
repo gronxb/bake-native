@@ -1,19 +1,19 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
-import { useState, useEffect, useLayoutEffect, useRef } from 'octane';
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
 import { octaneStyle } from './style.js';
 import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
+  createListSlotPool,
   createTimelineLayout,
   createWebListViewportObserver,
+  defaultListKey,
   detectPrependDelta,
+  listRowKey,
   encodeListFlags,
   listPageTop,
   usesTimelineScrollport,
   validateListProps,
-  virtualFirst,
-  virtualPool,
-  virtualSlotRow,
 } from '@bake-native/core/host';
 
 // Virtual list: 1:1 symmetric with @bake-native/react's <List>.
@@ -48,8 +48,6 @@ function NativeListSpacer(p) @{
 }
 const ListSpacer = WEB ? WebListSpacer : NativeListSpacer;
 
-const defaultKey = (item, index) => String(item?.key ?? item?.id ?? index);
-
 function scrollAreaStyle(style) {
   if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
   return { position: 'relative', overflowY: 'auto', ...style };
@@ -59,14 +57,6 @@ function assignRef(ref, value) {
   if (!ref) return;
   if (typeof ref === 'function') ref(value);
   else if (typeof ref === 'object') ref.current = value;
-}
-
-function resolveRowKey(keyExtractor, item, index, recycleItems) {
-  const key = keyExtractor(item, index);
-  if (!recycleItems && typeof key !== 'string') {
-    throw new Error('keyExtractor must return a stable string key, such as item.id or String(index).');
-  }
-  return key;
 }
 
 function buildNativeScrollEvent(e, node, fallbackContentHeight) {
@@ -82,19 +72,15 @@ function buildNativeScrollEvent(e, node, fallbackContentHeight) {
   return { scrollOffset, contentHeight, viewportHeight, isAtEnd };
 }
 
+const bump = (tick) => tick + 1;
+
 // Each slot owns its row update. Scrolling past one row should not run every
 // other slot's renderItem. Parent renders still pass through the current items and callback.
 function VirtualSlot(props) @{
   const slot = props.slot;
-  const window = props.window;
-  const row = () => virtualSlotRow(window.first, slot, window.pool);
-  const [, setIndex] = useState(row());
-  useEffect(() => {
-    window.slots.set(slot, setIndex);
-    setIndex(row());
-    return () => { window.slots.delete(slot); };
-  }, []);
-  const i = row();
+  const i = props.view.row(slot);
+  const [, render] = useState(0);
+  useLayoutEffect(() => slot.subscribe(() => render(bump), i, props.view), [slot, props.view]);
   const h = props.itemHeight;
   const previous = useRef(null);
   if (!previous.current || previous.current.index !== i || previous.current.height !== h) {
@@ -103,11 +89,11 @@ function VirtualSlot(props) @{
     } };
   }
   const visible = i < props.data.length;
-  const rowKey = visible ? resolveRowKey(props.keyExtractor, props.data[i], i, props.recycleItems) : null;
-  const keyedList = visible && !props.recycleItems ? [rowKey] : null;
+  const key = visible ? props.view.renderKey(i) : null;
+  const keyedList = key === null ? null : [key];
   @if (visible) {
     <SlotBox
-      data-bake-slot={slot}
+      data-bake-slot={slot.id}
       data-bake-recycle={props.recycleViews ? undefined : 'off'}
       style={previous.current.style}
     >
@@ -127,7 +113,7 @@ function TimelineWebRow(props) @{
   const index = props.index;
   const item = props.item;
   const dynamic = props.dynamic;
-  const itemKey = resolveRowKey(props.keyExtractor, item, index, props.recycleItems);
+  const itemKey = listRowKey(props.keyExtractor, item, index, props.recycleItems);
   useLayoutEffect(() => {
     if (!dynamic) return;
     const node = rowEl.current;
@@ -168,25 +154,14 @@ function NativeVirtualSlot(props) @{
   if (!slotStyleRef.current || slotStyleRef.current.height !== wantHeight) {
     slotStyleRef.current = dynamic ? { width: '100%' } : { width: '100%', height: wantHeight };
   }
-  const initialPos = () => {
-    const latest = props.positions[slot];
-    return latest !== undefined && latest >= 0 && latest < props.data.length ? latest : slot;
-  };
-  const [index, setIndex] = useState(initialPos());
-  useLayoutEffect(() => {
-    props.binders[slot] = setIndex;
-    const latest = props.positions[slot];
-    if (latest !== undefined && latest >= 0 && latest < props.data.length) setIndex(latest);
-    else if (latest !== undefined && latest >= props.data.length) setIndex(slot);
-    return () => {
-      if (props.binders[slot] === setIndex) props.binders[slot] = undefined;
-    };
-  }, [props.data.length]);
+  const index = props.view.row(slot);
+  const [, render] = useState(0);
+  useLayoutEffect(() => slot.subscribe(() => render(bump), index, props.view), [slot, props.view]);
   const valid = index >= 0 && index < props.data.length;
-  const rowKey = valid ? resolveRowKey(props.keyExtractor, props.data[index], index, props.recycleItems) : null;
-  const keyedList = valid && !props.recycleItems ? [rowKey] : null;
+  const key = valid ? props.view.renderKey(index) : null;
+  const keyedList = key === null ? null : [key];
   <bake-container
-    data-bake-slot={slot}
+    data-bake-slot={slot.id}
     data-bake-recycle={props.recycleViews ? undefined : 'off'}
     style={slotStyleRef.current}
   >
@@ -202,6 +177,32 @@ function NativeVirtualSlot(props) @{
   </bake-container>
 }
 
+// A child can register once from its mount effect. A renderSlot callback
+// can also register synchronously, in which case only that render owns it
+// until the layout effect publishes the registration.
+function createSlotBinder() {
+  const state = { active: false, listener: null, detach: null, draft: null };
+  function attach(registration) {
+    state.detach?.();
+    state.listener = registration;
+    state.detach = state.active && registration
+      ? state.slot.subscribe(registration.fn, state.shown, state.view)
+      : null;
+  }
+  state.register = (fn) => {
+    const registration = { fn };
+    const draft = state.draft;
+    if (draft) draft.listener = registration;
+    else attach(registration);
+    return () => {
+      if (draft?.listener === registration) draft.listener = null;
+      if (state.listener === registration) attach(null);
+    };
+  };
+  state.attach = attach;
+  return state;
+}
+
 function NativeSignalSlot(props) @{
   const slot = props.slot;
   const h = props.itemHeight;
@@ -211,19 +212,32 @@ function NativeSignalSlot(props) @{
   if (!slotStyleRef.current || slotStyleRef.current.height !== wantHeight) {
     slotStyleRef.current = dynamic ? { width: '100%' } : { width: '100%', height: wantHeight };
   }
-  const registerRef = useRef(null);
-  if (!registerRef.current) {
-    registerRef.current = (fn) => {
-      props.binders[slot] = fn;
-      const latest = props.positions[slot];
-      if (latest !== undefined && latest !== slot) fn(latest);
-      return () => {
-        if (props.binders[slot] === fn) props.binders[slot] = undefined;
-      };
-    };
+  const initial = props.view.row(slot);
+  const binderRef = useRef(null);
+  if (!binderRef.current) binderRef.current = createSlotBinder();
+  const binder = binderRef.current;
+  const draft = {};
+  useLayoutEffect(() => () => {
+    binder.active = false;
+    binder.attach(null);
+  }, [slot]);
+  useLayoutEffect(() => {
+    binder.slot = slot;
+    binder.shown = initial;
+    binder.view = props.view;
+    const mounting = !binder.active;
+    binder.active = true;
+    if (draft.listener !== undefined) binder.attach(draft.listener);
+    else if (mounting && binder.listener) binder.attach(binder.listener);
+  });
+  let content;
+  binder.draft = draft;
+  try {
+    content = props.renderSlot(initial, binder.register, slot.id);
+  } finally {
+    binder.draft = null;
   }
-  const initial = props.positions[slot] ?? slot;
-  <bake-container data-bake-slot={slot} style={slotStyleRef.current}>{props.renderSlot(initial, registerRef.current, slot)}</bake-container>
+  <bake-container data-bake-slot={slot.id} style={slotStyleRef.current}>{content}</bake-container>
 }
 
 // Keep a distinct internal name so the native build checker can identify this component
@@ -237,7 +251,7 @@ export function BakeList(props) @{
   const stickyToBottom = props.stickyToBottom === true;
   const alignToEnd = props.alignToEnd === true;
   const inverted = props.inverted === true;
-  const keyExtractor = props.keyExtractor ?? defaultKey;
+  const keyExtractor = props.keyExtractor ?? defaultListKey;
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
   const listFlags = encodeListFlags({
@@ -251,49 +265,35 @@ export function BakeList(props) @{
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
   const scrollIndexSeq = useRef(0);
-  const windowState = useRef(null);
-  if (!windowState.current) windowState.current = { first: 0, pool: poolSize, slots: new Map() };
-  const win = windowState.current;
+  const style = octaneStyle(props.style);
+  const useNativeList = !WEB && style != null;
+  const win = useMemo(() => createListSlotPool(poolSize), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
   const onScrollRef = useRef(null);
-  onScrollRef.current = props.onScroll;
+  useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
-  const binders = useRef(null);
-  if (!binders.current) binders.current = [];
-  const positions = useRef(null);
-  if (!positions.current) positions.current = [];
   const prependState = useRef(null);
-  if (!prependState.current) prependState.current = { data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined };
-
-  // H5: Clear cached slot positions when list empties so subsequent population starts cleanly.
-  if (n === 0 && positions.current.length > 0) {
-    positions.current.length = 0;
-  }
+  let prepend = prependState.current ?? { data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined };
 
   // M4: Detect prepend-at-index-0 idempotently for native hosts.
-  if (props.data !== prependState.current.data) {
-    const prev = prependState.current;
+  if (props.data !== prepend.data) {
+    const prev = prepend;
     const delta = detectPrependDelta(props.data, prev.count, prev.firstKey, keyExtractor);
     const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
     const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
     const nextFirstKey = n > 0 ? keyExtractor(props.data[0], 0) : undefined;
-    prependState.current = { data: props.data, count: n, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
+    prepend = { data: props.data, count: n, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
   }
 
-  const onBindRef = useRef(null);
-  if (!onBindRef.current) {
-    onBindRef.current = (e) => {
-      positions.current[e.slot] = e.position;
-      const fn = binders.current[e.slot];
-      if (fn) fn(e.position);
-    };
-  }
-  const style = octaneStyle(props.style);
-  const useNativeList = !WEB && style != null;
+  useLayoutEffect(() => { prependState.current = prepend; }, [prepend]);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
+  const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
+  useLayoutEffect(() => {
+    if (slotWindow) win.commit(slotWindow);
+  }, [win, slotWindow]);
   const scrollInside = WEB && style != null && !useTimelineWeb;
   const className = props.class ?? props.className;
 
@@ -347,18 +347,7 @@ export function BakeList(props) @{
   const update = () => {
     const v = view.current;
     if (!(v.height > 0)) return;
-    const pool = virtualPool(v.height, h, overscan, win.pool);
-    const first = virtualFirst(v.y, top.current, v.height, h, overscan, props.data.length, pool);
-    const oldFirst = win.first;
-    const oldPool = win.pool;
-    if (first === oldFirst && pool === oldPool) return;
-    win.first = first;
-    win.pool = pool;
-    if (pool !== oldPool) setPoolSize(pool);
-    for (const [slot, setIndex] of win.slots) {
-      const index = virtualSlotRow(first, slot, pool);
-      if (index !== virtualSlotRow(oldFirst, slot, oldPool)) setIndex(index);
-    }
+    if (win.scroll(v.y, top.current, v.height, h, overscan)) setPoolSize(win.capacity);
   };
 
   useLayoutEffect(() => {
@@ -525,20 +514,18 @@ export function BakeList(props) @{
       ? (e) => onScrollRef.current?.(buildNativeScrollEvent(e, el.current, n * h))
       : undefined;
 
-  const slots = [];
-  for (let slot = 0; slot < Math.min(n, poolSize); slot++) slots.push(slot);
 
   const timelineRows = [];
   let timelineContentH = n * h;
   if (useTimelineWeb && timelineRef.current) {
     const tl = timelineRef.current;
     timelineContentH = tl.contentHeight();
-    const range = tl.viewportHeight > 0 ? tl.visibleRange() : { start: 0, end: Math.min(n, initialPool) };
+    const range = tl.slotRange(initialPool);
     for (let i = range.start; i < range.end; i++) {
       timelineRows.push({
         index: i,
         top: tl.rowTop(i),
-        key: recycleItems ? String(i - range.start) : resolveRowKey(keyExtractor, props.data[i], i, false),
+        key: tl.slotKey(i, range.start, keyExtractor, recycleItems),
       });
     }
   }
@@ -549,19 +536,18 @@ export function BakeList(props) @{
       listItemCount={n}
       listItemHeight={h}
       listFlags={listFlags}
-      data-bake-list-prepend={prependState.current.attr}
+      data-bake-list-prepend={prepend.attr}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
-      onBind={onBindRef.current}
+      onBind={win.onBind}
       onScroll={onNativeScroll}
     >
-      @for (const slot of slots; key slot) {
+      @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
-            binders={binders.current}
-            positions={positions.current}
+            view={slotWindow}
             itemHeight={h}
             dynamic={dynamic}
             renderSlot={props.renderSlot}
@@ -569,13 +555,10 @@ export function BakeList(props) @{
         } @else {
           <NativeVirtualSlot
             slot={slot}
-            binders={binders.current}
-            positions={positions.current}
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            keyExtractor={keyExtractor}
-            recycleItems={recycleItems}
+            view={slotWindow}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />
@@ -620,14 +603,12 @@ export function BakeList(props) @{
       @if (scrollInside) {
         <ListSpacer style={{ height: n * h + 'px', width: '1px' }} aria-hidden="true" />
       }
-      @for (const slot of slots; key slot) {
+      @for (const slot of slotWindow.slots; key slot.id) {
         <VirtualSlot
           slot={slot}
-          window={win}
           data={props.data}
           itemHeight={h}
-          keyExtractor={keyExtractor}
-          recycleItems={recycleItems}
+          view={slotWindow}
           recycleViews={recycleViews}
           renderItem={props.renderItem}
         />

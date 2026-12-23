@@ -4,6 +4,7 @@
 // linked into :bakenative-app-modules. Tests: extra-rows.test.ts.
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { extraRow } from '../brownfield-catalog.ts';
 
 /** The values of every `--extra` in `argv`, in order. */
 export function extraValues(argv) {
@@ -55,16 +56,5 @@ export function parseExtras(values, { root, taken = [] }) {
 /** The Octane tab's examples.json with the extra rows after the catalog's, as whole screens. */
 export function withExtraRows(examplesJson, extras) {
   if (!extras.length) return examplesJson;
-  const list = JSON.parse(examplesJson);
-  for (const r of extras)
-    list.push({
-      name: r.name,
-      title: r.title,
-      subtitle: r.description,
-      section: 'screen',
-      bundle: r.name,
-      edgeToEdge: false,
-      promo: false,
-    });
-  return JSON.stringify(list, null, 2) + '\n';
+  return JSON.stringify([...JSON.parse(examplesJson), ...extras.map(extraRow)], null, 2) + '\n';
 }

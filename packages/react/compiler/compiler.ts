@@ -16,6 +16,7 @@ import {
   parseSync,
   SUPPORT,
   UI_COMPONENTS,
+  targetSides,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from 'bake-native/compiler';
@@ -27,6 +28,7 @@ import {
   isReactModule,
   reference,
   alternatives,
+  isPlatform,
   rootParams,
 } from './source-bindings.ts';
 import { checkReactStyle, literal } from './style-check.ts';
@@ -136,7 +138,9 @@ function checkSource(
     });
     return;
   }
-  const index = bindings(program);
+  const index = bindings(program, {
+    sides: (root) => targetSides(root, { target, isPlatform, kept: (node) => live(node.start, node.end) }),
+  });
   let scope = index;
   const report = (node: any, id: any, message: any, subject?: any) =>
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
@@ -348,12 +352,13 @@ function checkSource(
         checkStyle(value, primitive ? name : null, at, !primitive && Boolean(SUPPORT.elements.supported[name]?.svg));
       }
     }
+    if ((primitive || intrinsic) && attributes.some((a) => !a.name || a.name === 'ref' || /^on[A-Z]/.test(a.name)))
+      hostProps.push({
+        primitive: primitive ? name : undefined,
+        attrs: attributes,
+        expand: (value) => alternatives(value, index, new Set(), false, true),
+      });
     if (intrinsic) {
-      if (handlers.length || attributes.some((a) => !a.name || a.name === 'ref'))
-        hostProps.push({
-          attrs: attributes,
-          expand: (value) => alternatives(value, index, new Set(), false, true),
-        });
       if (VIEW_ELEMENTS.has(name)) result.views.add(name);
       for (const i of checkElement(name, props, handlers, target)) {
         const at = attributes.find((a) => a.name === i.subject)?.node ?? tagNode;
@@ -487,7 +492,7 @@ function checkSource(
     } else checkTag(tag, attrs, n);
   });
   if (native && hostProps.length) {
-    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps))
+    for (const i of elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target))
       if (live(i.start, i.start + 1)) report(i, i.id, i.message, i.subject);
   }
 }

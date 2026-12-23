@@ -172,6 +172,8 @@ let localeLanguage;
 export function setLocaleLanguage(locale) {
     localeLanguage = locale;
 }
+// BakeNative: keep the web guards when updating Pretext. Native roots have no page
+// language or DOM boxes. Use the installed measurement-only OffscreenCanvas there.
 // The language one preparation breaks and measures under, read once: setLocale()'s, or
 // else the page's, or null without a document. The Chromium profile lays out a page
 // without one under Blink's default locale (laysOutUnderDefaultLocale).
@@ -183,7 +185,7 @@ export function getPreparationLanguage(profile) {
     if (measureState !== null && measureState.segments > MAX_CACHED_SEGMENTS)
         clearMeasurementCaches();
     let language = localeLanguage ?? null;
-    if (localeLanguage === undefined && typeof document !== 'undefined') {
+    if (import.meta.env.BAKE_TARGET === 'web' && localeLanguage === undefined && typeof document !== 'undefined') {
         const lang = document.documentElement?.lang;
         if (typeof lang === 'string')
             language = lang;
@@ -585,8 +587,7 @@ function buildEngineProfile() {
         hanKerning: engine === 'blink',
         hangsIdeographicSpace: engine !== 'webkit',
         laysOutUnderDefaultLocale: engine === 'blink',
-        // bake-allow global-navigator (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
-        namesGenericFamiliesByLanguage: engine === 'webkit' && !/^(?:Linux|Win32|Haiku|$)/.test(navigator.platform),
+        namesGenericFamiliesByLanguage: import.meta.env.BAKE_TARGET === 'web' && engine === 'webkit' && !/^(?:Linux|Win32|Haiku|$)/.test(navigator.platform),
         hardBreakItemRetreat: engine === 'blink' ? 'item' : engine === 'webkit' ? 'fit' : 'last-grapheme',
         paddedOpeningFit: engine === 'blink' ? 'start' : engine === 'webkit' ? 'placed' : 'both',
         emptyAtomicAlwaysFits: engine === 'gecko',
@@ -612,7 +613,7 @@ export function getEmojiCorrection(font, measurement) {
     const askedBefore = measurement.emojiWidth !== 0;
     const canvasW = measurement.emojiWidth = getContext(measurement).measureText('\u{1F600}').width;
     correction = 0;
-    if (canvasW > fontSize + 0.5 && typeof document !== 'undefined') {
+    if (import.meta.env.BAKE_TARGET === 'web' && canvasW > fontSize + 0.5 && typeof document !== 'undefined') {
         const domW = readEmojiWidth(font);
         // A document with no box for the span, as in an iframe that is display: none, has no
         // width to read. The text goes uncorrected, as in a worker, and nothing is kept: the next
@@ -646,19 +647,16 @@ function readEmojiWidth(font) {
     // display: none, as a page hidden until it is ready, has no boxes. A document whose root
     // isn't <html>, as an SVG file's, has neither a body nor a head, and lays out no HTML.
     // lib.dom's types leave the nulls out.
-    // bake-allow global-document (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
+    if (import.meta.env.BAKE_TARGET !== 'web') return NaN;
     const body = document.body;
-    // bake-allow global-document (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
     if (body === null && document.head === null)
         return NaN;
-    // bake-allow global-document (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
     const span = document.createElement('span');
     span.style.cssText = 'all:initial!important;-webkit-locale:inherit!important;display:inline-block!important;visibility:hidden!important;position:absolute!important';
     span.style.setProperty('font', font, 'important');
     span.textContent = '\u{1F600}';
     let width = body === null ? NaN : readWidthIn(body, span);
     if (Number.isNaN(width))
-        // bake-allow global-document (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
         width = readWidthIn(document.documentElement, span);
     return width;
 }
@@ -675,7 +673,7 @@ function readEmojiWidth(font) {
 function readWidthIn(parent, span) {
     parent.appendChild(span);
     const drawn = span.getBoundingClientRect().width;
-    // bake-allow global-getComputedStyle (BakeNative vendoring: unreachable on native, where navigator and document are undefined)
+    // bake-allow global-getComputedStyle (BakeNative: only readEmojiWidth on web calls this helper)
     const width = parseFloat(getComputedStyle(span).width);
     parent.removeChild(span);
     return Math.abs(drawn - width) <= width * 1e-5 ? drawn : width;
@@ -980,7 +978,7 @@ function createContext(language) {
     let context = null;
     if (typeof OffscreenCanvas !== 'undefined')
         context = new OffscreenCanvas(1, 1).getContext('2d');
-    else if (typeof document !== 'undefined')
+    else if (import.meta.env.BAKE_TARGET === 'web' && typeof document !== 'undefined')
         context = document.createElement('canvas').getContext('2d');
     if (context === null)
         throw new Error('Text measurement requires OffscreenCanvas or a DOM canvas context.');

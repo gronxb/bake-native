@@ -1,4 +1,11 @@
 import assert from 'node:assert/strict';
+import {
+  guardCases,
+  refCases,
+  refReplacements,
+  primitiveSource,
+  valid,
+} from '../../../tests/fail-closed/element-ref-cases.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
@@ -291,7 +298,10 @@ describe('react compiler fail-closed checks', () => {
   test('web checks each literal branch of a shared JSX tag', async () => {
     const source = "export function App({ c }) { const Tag = c ? 'pressable' : 'view'; return <Tag />; }";
     const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
-    assert.deepEqual(errors.map((e) => e.subject), ['pressable', 'view']);
+    assert.deepEqual(
+      errors.map((e) => e.subject),
+      ['pressable', 'view'],
+    );
   });
 
   test.each(['getTag(c)', "'press' + 'able'", "['pressable', 'view'][c]"])(
@@ -302,7 +312,10 @@ describe('react compiler fail-closed checks', () => {
         export function App({ c }) { const Tag = ${expression}; return <Tag />; }
       `;
       const { errors } = await checkJsx(source, 'src/App.tsx', 'web');
-      assert.deepEqual(errors.map((e) => e.id), ['react-element']);
+      assert.deepEqual(
+        errors.map((e) => e.id),
+        ['react-element'],
+      );
       for (const file of ['src/App.web.tsx', 'node_modules/lib/App.tsx']) {
         assert.deepEqual((await checkJsx(source, file, 'web')).errors, []);
       }
@@ -848,6 +861,47 @@ export function callOptClone(getEl, props) {
     );
   });
 
+  test('does not check the side of a style choice for another platform', async () => {
+    const refused = async (declared: string, style: string, target = 'android') =>
+      (
+        await checkJsx(
+          `
+      import { Platform, View } from '@bake-native/react';
+      const web = { userSelect: 'none' };
+      const isWeb = Platform.OS === 'web';
+      ${declared}
+      export function App({ on }) { return <View style={${style}} />; }`,
+          'src/App.tsx',
+          target,
+        )
+      ).errors.filter((e: any) => e.message.includes('userSelect')).length > 0;
+    for (const test of ["Platform.OS === 'web'", 'isWeb', "import.meta.env.BAKE_TARGET === 'web'"]) {
+      assert.ok(!(await refused(`const styles = { a: ${test} ? web : {} };`, 'styles.a')), test);
+      assert.ok(!(await refused(`const styles = { a: { ...(${test} && web) } };`, 'styles.a')), test);
+      assert.ok(!(await refused('', `${test} ? web : {}`)), test);
+      assert.ok(await refused(`const styles = { a: ${test} ? {} : web };`, 'styles.a'), test);
+    }
+    assert.ok(await refused('', "Platform.OS === 'macos' ? web : {}", 'mac'));
+    assert.ok(await refused('', 'on ? web : {}'));
+    assert.ok(await refused("const other = { OS: 'web' };", "other.OS === 'web' ? web : {}"));
+  });
+
+  test('reads the last value of a style field set more than once', async () => {
+    const errors = async (styles: string) =>
+      (
+        await checkJsx(`
+      import { View } from '@bake-native/react';
+      const two = { a: { width: 1 } };
+      const styles = ${styles};
+      export function App() { return <View style={styles.a} />; }`)
+      ).errors.map((e: any) => /userSelect/.test(e.message));
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, a: { width: 1 } }"), []);
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, ...two }"), []);
+    assert.deepEqual(await errors("{ a: { width: 1 }, a: { userSelect: 'none' } }"), [true]);
+    // React asks for a style the build can read, so an unknown one is refused as such.
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, ...globalThis.other }"), [false]);
+  });
+
   test('emits inline CSS custom property declarations for CSS linting including local constants', async () => {
     const res = await checkJsx(`
       const BAD_COLOR = 'oklch(0.6 0.2 250)';
@@ -870,16 +924,20 @@ export function callOptClone(getEl, props) {
     assert.ok(allCss.includes('--valid: 0.5rem'), `expected --valid in styles, got: ${allCss}`);
     assert.ok(allCss.includes('--x:'), `expected --x in styles, got: ${allCss}`);
     assert.ok(!allCss.includes('; color: red'), `must not split injected semicolon into valid declaration: ${allCss}`);
-    assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
+    assert.ok(allCss.includes('--gap: var(--bake-computed)'), `dynamic --gap is passed on as unknown: ${allCss}`);
   });
 
   test('reports the manifest guidance for every rejected HTML element', async () => {
     const tags = Object.keys(SUPPORT.elements.unsupported).filter(
-      (tag) => !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-') && !SUPPORT.elements.authoring.includes(tag),
+      (tag) =>
+        !SUPPORT.elements.unsupported[tag].svg && !tag.startsWith('bake-') && !SUPPORT.elements.authoring.includes(tag),
     );
     const source = 'export const example = <>' + tags.map((tag) => '<' + tag + ' />').join('') + '</>';
     const { errors } = await checkJsx(source);
-    assert.deepEqual(errors.map((error) => error.id), tags.map((tag) => 'element-' + tag));
+    assert.deepEqual(
+      errors.map((error) => error.id),
+      tags.map((tag) => 'element-' + tag),
+    );
     for (const error of errors) assert.ok(error.message.includes(SUPPORT.elements.unsupported[error.subject].instead));
   });
 
@@ -900,4 +958,45 @@ export function callOptClone(getEl, props) {
       ['element-p', 'element-s', 'element-strike', 'element-del'],
     );
   });
+});
+
+test.each(refCases)('checks <$tag> $expression', async ({ tag, expression, member }) => {
+  const result = await checkJsx(primitiveSource(tag, expression, false));
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    [['element-ref-member', member]],
+  );
+});
+test.each(refReplacements)('the error for $use on a View ref names its replacement', async ({ use, names }) => {
+  const { errors } = await checkJsx(primitiveSource('view', 'box.current.' + use, false));
+  assert.equal(errors.length, 1);
+  for (const name of names) assert.ok(errors[0].message.includes(name), errors[0].message);
+  assert.deepEqual((await checkJsx(primitiveSource('view', 'event.currentTarget.' + use, false))).errors, []);
+});
+test('keeps ViewRef writers, event handles, feature tests and web branches', async () => {
+  assert.deepEqual((await checkJsx(primitiveSource('view', valid, false))).errors, []);
+  assert.deepEqual(
+    (await checkJsx(primitiveSource('view', 'box.current.matches()', false), 'src/App.tsx', 'web')).errors,
+    [],
+  );
+});
+
+test('checks a callback on an imported View without treating a local component as a primitive', async () => {
+  const result = await checkJsx(`
+    import { View as Box } from '@bake-native/react';
+    function View() { return null; }
+    export const App = () => <><Box ref={el => el?.getBoundingClientRect()} /><View ref={el => el?.matches()} /></>;
+  `);
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    [['element-ref-member', 'getBoundingClientRect']],
+  );
+});
+
+test.each(guardCases)('ref guard $name on $target, live=$live', async ({ body, target, live }) => {
+  const result = await checkJsx(primitiveSource('view', body, false), 'src/App.tsx', target);
+  assert.deepEqual(
+    result.errors.map((e) => [e.id, e.subject]),
+    live ? [['element-ref-member', 'matches']] : [],
+  );
 });
