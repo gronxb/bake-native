@@ -23,6 +23,15 @@ export declare class NativeListenerList<E = unknown> {
   clear(): void;
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
+export {
+  addDeclarations,
+  addLonghands,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export declare function browserFrame(
   box: object,
@@ -145,7 +154,11 @@ export declare function submitOnKey(
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
+/** Views BakeNative brings itself. A host may lack one. */
+export declare const BUILTIN_VIEWS: readonly string[];
 export declare function customViewBindings(spec: {
+  readonly name?: string;
+  readonly typeId?: number;
   readonly props?: readonly string[];
   readonly events?: readonly string[];
   readonly serializePayload?: (props: any) => unknown;
@@ -259,7 +272,10 @@ type PrepareListWindow = <T>(
   keyExtractor?: (item: T, index: number) => string,
   recycleItems?: boolean,
 ) => ListWindow<T>;
-export declare function createListSlotPool(capacity: number): {
+export declare function createListSlotPool(
+  capacity: number,
+  hostBinds?: boolean,
+): {
   readonly capacity: number;
   prepare: PrepareListWindow;
   commit(view: ListWindow): void;
@@ -475,6 +491,8 @@ export declare function encodeExtraInlineCss(style: unknown): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
+/** The height in px a `<Header>` takes in the page where BakeNative draws it (web, macOS, Windows). */
+export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
 export declare function tabLabel(item: unknown): any;
