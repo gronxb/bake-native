@@ -174,6 +174,14 @@ class RootInScrollViewTest {
         quietStops(1400f, 900, 200, -700)
     }
 
+    /** A known limit: nothing tells a page of exactly this height from a sheet. It costs one layout, not one at every stop. */
+    @Test
+    fun aPageExactlyAsTallAsTheWindowIsLaidOutOnceAtItsFirstStop() {
+        show(above = 1600, height = 1400, below = 2800, pageDp = 700f)
+        assertEquals("the first stop", once(652f), stopAt(900))
+        quietStops(652f, 500, 200)
+    }
+
     /** The control: a card shorter than the window is scrolled content, wherever it stops under the bar. */
     @Test
     fun aShortCardKeepsWhatItHasHalfUnderTheBar() {
