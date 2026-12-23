@@ -501,6 +501,16 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return jsi::Value::undefined();
       });
 
+  // focusReport(node, focused): what the host did. Unlike focus and blur it sends the host nothing.
+  bind("focusReport", 2,
+      [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count >= 2 && args[1].isBool()) {
+          if (bake_node *node = unwrapNode(rt, args[0]))
+            doc.ops->focus(doc.ctx, node, JSI_FOCUS_REPORT, args[1].getBool() ? 1 : 0);
+        }
+        return jsi::Value::undefined();
+      });
+
   bind("scrollTo", 4,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count >= 3) {

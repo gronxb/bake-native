@@ -334,6 +334,10 @@ export function createMockHost(options = {}) {
       if (h) h.focused = true;
     },
 
+    focusReport(h, focused) {
+      if (h) h.focused = focused;
+    },
+
     blur(h) {
       if (h) h.focused = false;
     },

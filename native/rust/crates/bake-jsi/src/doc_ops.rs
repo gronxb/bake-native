@@ -534,7 +534,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
     ctx: Ctx,
     node: *mut Node,
     action: u8,
-    visible: u8,
+    flag: u8,
 ) {
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
@@ -543,10 +543,11 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => doc.focus_node(node, visible != 0),
-        1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
-        _ => return,
-    };
+        0 => _ = doc.focus_node(node, flag != 0),
+        1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
+        2 => doc.focus_reported(node, flag != 0),
+        _ => {}
+    }
 }
 
 unsafe extern "C" fn scroll_to<H: NativeHostConfig>(

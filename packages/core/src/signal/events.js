@@ -739,10 +739,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (type === 'focus') {
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
-      // A tap can focus a native field without going through element.focus(). Keep
-      // the style engine's :focus in sync without replaying programmatic focus.
-      if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
-      else activeElementId = targetRec.id;
+      activeElementId = targetRec.id;
+      // The host did it: a tap, or a command of ours. The core takes note and sends no new command,
+      // or an answer to each report would keep the focus moving forever.
+      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, true);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
@@ -754,7 +754,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
+      if (targetRec.handle && isTextFieldRec(targetRec)) bn.focusReport?.(targetRec.handle, false);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
