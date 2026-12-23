@@ -23,11 +23,7 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-        // Compose reads its own resources and resource IDs.
-        unitTests.isIncludeAndroidResources = true
-    }
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 androidComponents {

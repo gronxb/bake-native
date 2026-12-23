@@ -8,6 +8,7 @@ import android.os.Looper
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.ComposeView
@@ -27,11 +28,10 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowViewGroup
 
 /** Stands in for the JNI library. Loading the bundle creates the views of its first screen. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
-class ShadowRootWithFirstScreen : ShadowViewGroup() {
+class ShadowRootWithFirstScreen : ShadowRootWithModal() {
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         createViews?.invoke()
@@ -143,6 +143,7 @@ class ComposeChildTest {
     @After
     fun tearDown() {
         ShadowRootWithFirstScreen.createViews = null
+        ShadowRootWithModal.reset()
         BakeNativeCustomViewRegistry.unregister(NAME)
         BakeNativeCustomViewRegistry.unregister(FACTORY)
         if (::root.isInitialized) {
@@ -220,9 +221,9 @@ class ComposeChildTest {
         load()
         rest()
         widget.drawn.clear()
-        root.presentOrUpdateModalDialog(root.host.batchRegistry.lookup(BOX)!!, 0)
-        assertTrue("the modal has a window of its own", widget.rootView !== activity.window.decorView)
+        ShadowRootWithModal.show(root, root.host.batchRegistry.lookup(BOX)!!)
         assertDrawn("400 x 200, content 40")
+        assertTrue("the modal has a window of its own", widget.rootView !== activity.window.decorView)
     }
 
     @Test
@@ -234,6 +235,9 @@ class ComposeChildTest {
         rest()
         for (height in listOf(80, 120)) {
             widget.contentHeight.value = height
+            // Compose sends this itself, by a message that Robolectric drops when it drops the messages
+            // of an earlier test. No later one follows then.
+            Snapshot.sendApplyNotifications()
             rest()
             widget.drawn.clear()
             assertDrawn("400 x 200, content $height")

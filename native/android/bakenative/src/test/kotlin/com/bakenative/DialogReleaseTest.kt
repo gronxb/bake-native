@@ -8,6 +8,7 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.bakenative.batch.HostNodeKind
 import java.lang.ref.WeakReference
 import java.time.Duration
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -29,6 +30,9 @@ import org.robolectric.shadows.ShadowDialog
 )
 class DialogReleaseTest {
     private enum class Dialog { None, Modal, Sheet }
+
+    @After
+    fun reset() = ShadowRootWithModal.reset()
 
     private fun rest() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
 
@@ -54,7 +58,7 @@ class DialogReleaseTest {
         val content: View = views.lookup(2L)!!
         when (kind) {
             Dialog.None -> Unit
-            Dialog.Modal -> root.presentOrUpdateModalDialog(content, 0)
+            Dialog.Modal -> ShadowRootWithModal.show(root, content)
             Dialog.Sheet -> root.presentOrUpdateSheetDialog(content)
         }
         rest()
@@ -63,9 +67,10 @@ class DialogReleaseTest {
             assertSame("$kind: the owner", activity, content.findViewTreeLifecycleOwner())
             seen["$kind: its window"] = WeakReference(content.rootView)
         }
-        if (kind == Dialog.Modal) root.dismissModalDialog(clearNativeViewport = false)
+        if (kind == Dialog.Modal) ShadowRootWithModal.show(root, null)
         if (kind == Dialog.Sheet) root.dismissSheetDialog(notifyJs = false)
         rest()
+        assertSame("$kind: back in the page", activity.window.decorView, content.rootView)
         seen["$kind: the activity"] = WeakReference(activity)
         root.nativeHandle = 0L
         root.destroy()
