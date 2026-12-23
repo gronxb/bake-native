@@ -114,11 +114,17 @@ class SurfaceVideoView : ShadowVideoView() {
 class VideoAcrossScreensTest : StackTestBase() {
     private val events = ArrayList<String>()
 
+    /** `ended` of the `<video>`, as the last event told the page. */
+    private var saysEnded: Any? = null
+
     // Made in the test, after the base has set the clock.
     private val screen by lazy { Screen().show() }
     private val video by lazy {
         BakeVideoView(stage.activity).also {
-            it.setMediaEventHandler { type, _ -> events.add(type) }
+            it.setMediaEventHandler { type, detail ->
+                events.add(type)
+                saysEnded = detail["ended"]
+            }
             (screen.views.getValue("bn-screen-0") as BakeView).addView(it)
         }
     }
@@ -233,9 +239,14 @@ class VideoAcrossScreensTest : StackTestBase() {
         coverAndReturn()
         surface()
         assertState("paused at 60000")
-        assertEquals("ended", 1, events.count { it == "ended" })
+        assertEquals("ended", true, saysEnded)
+        // pause() makes the view tell its state again.
+        video.pause()
+        assertEquals("ended after pause()", true, saysEnded)
+        assertEquals("events named ended", 1, events.count { it == "ended" })
         video.play()
         assertState("playing at 0")
+        assertEquals("ended after play()", false, saysEnded)
     }
 
     @Test
