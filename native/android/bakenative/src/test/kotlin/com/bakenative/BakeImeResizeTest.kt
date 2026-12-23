@@ -214,6 +214,7 @@ class BakeImeResizeTest {
         val (whole, half) = case.states
         val phone = ImePhone(ImeCase(case.name, case.mode, listOf(half), false))
         phone.askedPage = 0
+        phone.asked = 0
         phone.systemHas(whole)
         phone.tellExtra()
         phone.layOut(phone.windows().last())
@@ -266,8 +267,11 @@ class BakeImeResizeTest {
             assertTrue(phone.root.mayLayOutHost(phone.windows().first()))
             change(phone)
             assertFalse(name, phone.root.mayLayOutHost(phone.windows().first()))
+            assertEquals("$name: ours until then", 2, phone.asked)
             repeat(10) { phone.frame() }
             assertEquals(name, 0, phone.askedPage)
+            // The refused one starts the count again.
+            assertEquals("$name: ours", 4, phone.asked)
             assertEquals(name, "didHide" to 0, phone.events.last())
             phone.asked = 0
             repeat(10) { phone.frame() }

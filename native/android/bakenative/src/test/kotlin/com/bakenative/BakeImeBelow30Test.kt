@@ -185,9 +185,10 @@ class BakeImeBelow30Test {
         val root = root()
         root.dispatchApplyWindowInsets(insets(BAR))
         assertEquals(BAR, root.windowSafeBottomPx)
+        // The system puts them in the window's own insets before it passes them down.
+        tell(decor, system = 300, visible = 500)
         root.dispatchApplyWindowInsets(insets(300))
         assertEquals(BAR, root.windowSafeBottomPx)
-        tell(decor, system = 300, visible = 500)
         laidOut()
         assertEquals("above the bar, as from Android 11 on", listOf("didShow" to 300 - BAR), events)
         root.destroy()

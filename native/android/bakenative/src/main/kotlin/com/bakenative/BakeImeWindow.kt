@@ -22,6 +22,9 @@ internal class BakeImeWindow private constructor(private val decor: View) :
     private var observed: ViewTreeObserver? = null
     private var failed = false
 
+    /** The mode that [refresh] saw last. */
+    private var wasToldNothing = false
+
     /** The view that is the whole of the extra window, or null while there is none. */
     var view: View? = null
         private set
@@ -46,8 +49,13 @@ internal class BakeImeWindow private constructor(private val decor: View) :
 
     /** Opens or closes the extra window. An open keyboard still has to be seen leaving after the focus has gone. */
     fun refresh() {
-        val keyboardIsOpen = view != null && watchers.any { it.root.imeBottomInsetPx > 0 }
-        if (watchers.isNotEmpty() && isToldNothing() && (keyboardIsOpen || hasEditor())) open() else close()
+        wasToldNothing = isToldNothing()
+        if (watchers.isNotEmpty() && wasToldNothing && ((view != null && keyboardIsOpen()) || hasEditor())) open() else close()
+    }
+
+    /** For each layout of the page, so it only compares two values. */
+    fun followMode() {
+        if (isToldNothing() != wasToldNothing) refresh()
     }
 
     override fun onGlobalFocusChanged(oldFocus: View?, newFocus: View?) = refresh()
@@ -61,15 +69,22 @@ internal class BakeImeWindow private constructor(private val decor: View) :
     }
 
     /** The system moves a window that does not fill the screen above the keyboard, so nothing covers that one. */
-    private fun isToldNothing(): Boolean {
+    fun isToldNothing(): Boolean {
         val params = decor.layoutParams as? LayoutParams ?: return false
         return params.height == ViewGroup.LayoutParams.MATCH_PARENT &&
             params.softInputMode and LayoutParams.SOFT_INPUT_MASK_ADJUST == LayoutParams.SOFT_INPUT_ADJUST_NOTHING
     }
 
+    // Loops over indices: these two run in each layout of the extra window, and an iterator is an object.
+    private fun keyboardIsOpen(): Boolean {
+        for (i in watchers.indices) if (watchers[i].root.imeBottomInsetPx > 0) return true
+        return false
+    }
+
     private fun hasEditor(): Boolean {
         val focus = decor.findFocus()?.takeIf { it.onCheckIsTextEditor() } ?: return false
-        return watchers.any { it.isOnTop && it.contains(focus) }
+        for (i in watchers.indices) if (watchers[i].isOnTop && watchers[i].contains(focus)) return true
+        return false
     }
 
     private fun open() {
@@ -100,7 +115,12 @@ internal class BakeImeWindow private constructor(private val decor: View) :
     private fun close() {
         val added = view ?: return
         view = null
-        for (watcher in watchers) watcher.root.imeState.below30.question.gone(added)
+        // With another mode the page's own window is told from now on, perhaps before the extra one was. So what was
+        // asked, or is told as open, is read once more without the extra window.
+        for (watcher in watchers) {
+            val wasAsked = watcher.root.imeState.below30.question.gone(added)
+            if (wasAsked || watcher.root.imeBottomInsetPx > 0) watcher.readLater()
+        }
         val observer = added.viewTreeObserver
         if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
         try {

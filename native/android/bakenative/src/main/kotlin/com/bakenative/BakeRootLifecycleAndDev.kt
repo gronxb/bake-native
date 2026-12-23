@@ -514,6 +514,7 @@ internal fun BakeNativeRootView.destroyImpl() {
     pendingFirstLoad = null
     pendingHbc = null
     mountedInsets = null
+    mountedWindowInsets = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
     host.onConsoleLog = null

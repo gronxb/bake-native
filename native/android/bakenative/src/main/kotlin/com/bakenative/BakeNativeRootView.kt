@@ -105,6 +105,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
     internal var mountedInsets: WindowInsets? = null
+    internal var mountedWindowInsets: WindowInsets? = null
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f

@@ -97,6 +97,15 @@ internal fun insetSafeAreaPx(safePx: IntArray, bounds: IntArray): IntArray = int
     max(0, safePx[3] - bounds[0]),
 )
 
+/**
+ * The bottom bar below API 30, where a window with adjustResize has the keyboard in its system inset. [reachedPx] is the
+ * system inset that reached a view, after its parents took their part. The window's own insets say how much of it is the
+ * keyboard. The stable inset of the view does not: the window's top view keeps that one for itself. Without the window's
+ * insets both of its numbers are 0. A bar that is hidden counts while the keyboard is open, because the stable inset has it.
+ */
+internal fun barBottomBelow30(reachedPx: Int, windowSystemPx: Int, windowStablePx: Int): Int =
+    max(0, reachedPx - max(0, windowSystemPx - windowStablePx))
+
 internal fun computeFitsContentMeasuredHeightPx(
     fitsContent: Boolean,
     measuredContentHeightDp: Float,
