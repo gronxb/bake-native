@@ -9,7 +9,7 @@
 # MOVED=1 builds only the apps of moved.sh instead, in build/pr-a/moved: base.apk, control.apk (base again) and head.apk (API 29 and later).
 # SOURCES=1 only swaps the sources there and back, and checks them. Stops below 25 GB free (STOP_GB).
 set -eu
-BASE=4ba00255211557bab0d511e2afaf45f037cc0e87; HEAD_A=d4a1dfe09bba2cd54f5afa86faf69daa4a560290
+BASE=4ba00255211557bab0d511e2afaf45f037cc0e87; HEAD_A=ecc1099fdecd1224f5238c671ddacaff52f1592f
 SB=59821772b1a3420996d71ff97f8e1f42f6ab0ea1; SH=aad3d0865afa7235e4bd7f2dde860d668825a1f4 # main and PR A, each with the bench of moved.sh
 O=build/pr-a; G=native/android/bakenative/build.gradle.kts; OUT=examples/android-brownfield/app/build/outputs/apk/release
 SWAP="native examples/android-brownfield examples/brownfield-catalog.json tests/scroll tests/field-width"
