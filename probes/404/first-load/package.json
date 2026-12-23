@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/probe-404-first-load",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

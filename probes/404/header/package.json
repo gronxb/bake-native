@@ -1,0 +1,13 @@
+{
+  "name": "@bake-native/probe-404-header",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "@bake-native/react-router": "*",
+    "@bake-native/screens": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
