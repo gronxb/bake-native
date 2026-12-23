@@ -112,6 +112,7 @@ class SurfaceVideoView : ShadowVideoView() {
             override fun getVideoWidth() = 0
             override fun getVideoHeight() = 0
             override fun setLooping(looping: Boolean) = Unit
+            override fun seekTo(msec: Long, mode: Int) = Unit
             override fun setVolume(left: Float, right: Float) = Unit
         }
     }

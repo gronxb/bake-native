@@ -185,6 +185,8 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     private fun goOn() {
         val ended = isEnded
         videoView.seekTo(placeMs)
+        // VideoView goes to the key frame before the place. This second seek comes last, so it decides.
+        mediaPlayer?.seekTo(placeMs.toLong(), MediaPlayer.SEEK_CLOSEST)
         isEnded = ended
         if (plays) {
             videoView.start()
