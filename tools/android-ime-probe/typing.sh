@@ -23,7 +23,14 @@ set -- $end; $A shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 1.5
 echo "keyboard from $top; field with the keyboard: ${opened:-not on the screen}; after End: ${away:-not on the screen}"
 is_open "CANNOT ANSWER: the tap on End closed the keyboard"
 [ "$(shown "$away")" = no ] || { echo "CANNOT ANSWER: the field is still visible after scrolling"; exit 1; }
-$A shell input text zq; sleep 1.5; is_open "CANNOT ANSWER: the keyboard closed while typing"; after=$(field)
-$A shell cat /sdcard/kb.xml | grep -q 'text="[^"]*zq' && text=yes || text="not seen"
+# Two letters by taps on the keys. The middle letter row is at 48 % of the keyboard, counted from its top to the navigation bar.
+value() { $A shell cat /sdcard/kb.xml | node -e 'const n=(require("fs").readFileSync(0,"utf8").match(/<node [^>]*>/g)??[]).find(n=>/ class="android.widget.EditText"/.test(n)&&/ (text|content-desc|hint)="Company"| resource-id="[^"]*field-company"/.test(n));const t=n&&/ text="([^"]*)"/.exec(n)[1];console.log(n?"["+t+"]":"not in the tree")'; }
+size=$($A shell wm size | tr -d '\r' | awk 'END { print $NF }'); wide=${size%x*}; high=${size#*x}
+bar=$($A shell dumpsys window windows | tr -d '\r' | node -e 'const w=require("fs").readFileSync(0,"utf8").split(/\n(?= *Window #)/).find(t=>/^ *Window #\d+ Window\{[^}]*NavigationBar/.test(t))??"";const m=/\bm?[Ff]rame=\[-?\d+,(-?\d+)\]\[/.exec(w);console.log(m?m[1]:"")'); bar=${bar:-$high}
+y=$((top + (bar - top) * 48 / 100)); before=$(value); echo "text before: $before; keys at y=$y (keyboard $top to $bar)"
+$A shell input tap $((wide * 45 / 100)) $y; sleep 0.4; $A shell input tap $((wide * 55 / 100)) $y; sleep 1.5; is_open "CANNOT ANSWER: the keyboard closed while typing"; after=$(field)
+text=$(value)
 echo "after typing: ${after:-not on the screen}; typed text in the tree: $text"
+# Out of view the field may not be in the tree. Then its place decides, but in view its text has to be new.
+[ "$(shown "$after")" = no ] || [ "$text" != "$before" ] || { echo "CANNOT ANSWER: the taps typed nothing"; exit 1; }
 [ "$(shown "$after")" = yes ] && echo "PASS: typing brings the field back" || { echo "FAIL: the field stays hidden while typing"; exit 1; }
