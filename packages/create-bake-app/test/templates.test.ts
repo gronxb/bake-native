@@ -170,3 +170,35 @@ test('native starters include the app icons referenced by their selected hosts',
     /ignoresSafeArea = true/,
   );
 });
+
+/** The stylesheet a native target applies: without its `@supports not (-bake-native: true)` blocks. */
+function nativeCss(css: string) {
+  const guard = '@supports not (-bake-native: true) {';
+  for (let at = css.indexOf(guard); at >= 0; at = css.indexOf(guard)) {
+    let end = at + guard.length;
+    for (let depth = 1; depth > 0; end++) {
+      assert.ok(end < css.length, 'unclosed @supports block');
+      if (css[end] === '{') depth++;
+      else if (css[end] === '}') depth--;
+    }
+    css = css.slice(0, at) + css.slice(end);
+  }
+  return css.replace(/\s+/g, ' ');
+}
+
+for (const renderer of RENDERERS) {
+  const styles = (template: string) =>
+    nativeCss(readFileSync(join(import.meta.dirname, `../templates/${renderer}-${template}/src/styles.css`), 'utf8'));
+
+  test(`the ${renderer} shadcn starter gives native its border color, page colors and font`, () => {
+    const css = styles('shadcn');
+    assert.ok(css.includes('* { @apply border-border outline-ring/50; }'));
+    assert.ok(css.includes('body { @apply bg-background text-foreground; }'));
+    assert.ok(css.includes('html { @apply font-sans; }'));
+    assert.ok(css.includes('@theme inline {'));
+  });
+
+  test(`the ${renderer} blank starter follows the system color scheme on native`, () => {
+    assert.ok(styles('blank').includes(':root { color-scheme: light dark; }'));
+  });
+}
