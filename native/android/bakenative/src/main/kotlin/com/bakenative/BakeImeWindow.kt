@@ -54,8 +54,9 @@ internal class BakeImeWindow private constructor(private val decor: View) :
 
     /** The extra window was told something. */
     override fun onGlobalLayout() {
+        val told = view ?: return
         // An event can take a root out of the window.
-        for (i in watchers.indices.reversed()) watchers.getOrNull(i)?.onGlobalLayout()
+        for (i in watchers.indices.reversed()) watchers.getOrNull(i)?.onLayoutOf(told)
         refresh()
     }
 
@@ -99,6 +100,7 @@ internal class BakeImeWindow private constructor(private val decor: View) :
     private fun close() {
         val added = view ?: return
         view = null
+        for (watcher in watchers) watcher.root.imeState.below30.question.gone(added)
         val observer = added.viewTreeObserver
         if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
         try {
