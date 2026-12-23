@@ -33,7 +33,7 @@ import {
 // Artifacts: .e2e/parity5/windows/<cell>/ (report.json, *.png, diff-*.png), as before.
 // Self-test cells (mutated variants) pass when every injected difference was caught.
 //   PARITY5_ONLY=app-starter   only the cells whose name contains one of these (comma separated)
-// swift-ui and tabs are not Windows variants (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
+// swift-ui is not a Windows variant (WINDOWS_NOT_APPLICABLE); Windows has no Dynamic Type.
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Same client sizes as the macOS cells. */

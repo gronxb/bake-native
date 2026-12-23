@@ -317,7 +317,7 @@ export const VARIANTS = {
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
   },
   // @bake-native/octane/ui (the Universal components): web and Windows draw them with the same CSS, so the
-  // whole page is compared, the CSS tab bar included; the header is the native bar on Windows.
+  // whole page is compared, the CSS header and tab bar included.
   // iOS, macOS and Android follow when their hosts take the Universal tree.
   ui: { dir: 'examples/ui', patches: [], platformUI: 'header', targets: ['web', 'windows'] },
   'ui-about': {
