@@ -176,6 +176,7 @@ const styles = StyleSheet.create({
     padding: 10,
   },
   statusLabel: {
+    fontFamily: 'system-ui',
     color: '#D4D4D8',
     fontSize: 12,
     lineHeight: 16,
@@ -194,6 +195,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   btnText: {
+    fontFamily: 'system-ui',
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
@@ -207,6 +209,7 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   cardTitle: {
+    fontFamily: 'system-ui',
     color: '#A1A1AA',
     fontSize: 11,
     fontWeight: '700',

@@ -80,7 +80,7 @@ export function Browse(props: { filter?: string; loading: boolean; onOpen: (p: P
               accessibilityState={{ selected: f.id === filter }}
               onPress={() => setFilter(f.id)}
             >
-              <Text>{f.label}</Text>
+              <Text style={{ fontSize: 14 }}>{f.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -91,7 +91,7 @@ export function Browse(props: { filter?: string; loading: boolean; onOpen: (p: P
           <IconAlert className="icon notice-icon" />
           <Text className="notice-text">Couldn't refresh the catalog. Prices may be a few minutes old.</Text>
           <Pressable accessibilityRole="button" className="btn btn-sm" onPress={refreshNow}>
-            <Text>Try again</Text>
+            <Text style={{ fontSize: 14 }}>Try again</Text>
           </Pressable>
         </View>
       )}
@@ -123,7 +123,7 @@ export function Browse(props: { filter?: string; loading: boolean; onOpen: (p: P
               setFilter('all');
             }}
           >
-            <Text>{q !== '' ? 'Clear search' : 'Show all products'}</Text>
+            <Text style={{ fontSize: 14 }}>{q !== '' ? 'Clear search' : 'Show all products'}</Text>
           </Pressable>
         </View>
       ) : (

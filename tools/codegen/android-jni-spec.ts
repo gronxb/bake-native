@@ -47,6 +47,7 @@ export type Write =
   | { floats: string[] }
   | { quad: string }
   | { id: string }
+  | { nodeId: string }
   | { doubles: string[] }
   | { strings: string[] }
   | { slice: string }
@@ -232,7 +233,7 @@ export const operations: Operation[] = [
     name: 'set_handlers',
     inline: true,
     args: 'node_id: NodeId, mask: u32',
-    writes: [{ id: 'node_id' }, { ints: [word('mask')] }],
+    writes: [{ nodeId: 'node_id' }, { ints: [word('mask')] }],
   },
   {
     code: 17,

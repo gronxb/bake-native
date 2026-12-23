@@ -6,6 +6,7 @@ export {
   globalMemberIssues,
   timerStringIssues,
 } from './api-rules.ts';
+export { regexpFlagIssues } from './regexp-rules.ts';
 export { styleCss, VISITOR_KEYS } from './ast-utils.ts';
 export { componentDeclarations, deadBranches, liveReferences } from './dead-branches.ts';
 export { allowed, refineLine } from './escape-hatch.ts';

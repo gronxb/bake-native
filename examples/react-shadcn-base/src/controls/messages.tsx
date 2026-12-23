@@ -59,8 +59,10 @@ export function Toaster({ children }: Part) {
       {children}
       {notice && (
         <View role="status" className="absolute inset-x-5 top-5 z-50 rounded-xl bg-primary p-4 text-white shadow-lg">
-          <Text className="font-semibold">{notice.title}</Text>
-          <Text>{notice.description}</Text>
+          <Text className="font-semibold" style={{ fontSize: 14 }}>
+            {notice.title}
+          </Text>
+          <Text style={{ fontSize: 14 }}>{notice.description}</Text>
           <Pressable
             className="absolute right-3 top-3 items-center justify-center bg-transparent p-2"
             onPress={() => show(undefined)}

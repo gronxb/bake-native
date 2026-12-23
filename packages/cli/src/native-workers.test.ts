@@ -123,7 +123,7 @@ test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
 
     const memberBadWorker = {
       ...okWorker,
-      code: 'self.onmessage = () => { importScripts("a.js"); performance.memory; URL.createObjectURL(b); console.timeStamp("x"); crypto.subtle; setTimeout("1", 10); new Intl.PluralRules("en"); };',
+      code: 'self.onmessage = () => { importScripts("a.js"); performance.memory; URL.createObjectURL(b); console.timeStamp("x"); crypto.subtle; setTimeout("1", 10); new RegExp("a", "v"); new Intl.PluralRules("en"); };',
     };
     const memberIds = new Set(checkWorkerChunkGlobals(memberBadWorker, parseAst, dir, 'ios').map((e) => e.id));
     for (const id of [
@@ -133,6 +133,7 @@ test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
       'global-console',
       'global-crypto-subtle',
       'global-timer-string',
+      'regexp-flag',
       'intl-unsupported',
     ]) {
       assert.ok(memberIds.has(id), `expected worker rule ${id} in ${[...memberIds].join(', ')}`);
