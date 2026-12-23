@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.os.Build
 import android.text.Editable
 import android.text.Spannable
 import android.view.KeyEvent
@@ -9,10 +10,9 @@ import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
-import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
-import android.view.inputmethod.TextAttribute
 import android.widget.EditText
+import com.bakenative.newer.SoftInputConnection33
 
 internal fun composingText(text: CharSequence?): String? {
     val t = text as? Spannable ?: return null
@@ -215,7 +215,7 @@ internal inline fun BakeTextInput.applySoftEdit(
     }
 }
 
-private fun BakeTextInput.notifyCompositionEnded() {
+internal fun BakeTextInput.notifyCompositionEnded() {
     if (composingSent && !isComposing(text)) {
         composingSent = false
         val value = text?.toString() ?: ""
@@ -225,7 +225,7 @@ private fun BakeTextInput.notifyCompositionEnded() {
     if (!isComposing(text)) flushPendingSubmit()
 }
 
-private inline fun BakeTextInput.commitTextInternal(text: CharSequence?, apply: () -> Boolean): Boolean {
+internal inline fun BakeTextInput.commitTextInternal(text: CharSequence?, apply: () -> Boolean): Boolean {
     val data = text?.toString().orEmpty()
     val kind = BakeTextInputLogic.classifyCommitText(data, isMultiline)
     return applySoftEdit(SoftTextEdit(kind, data)) {
@@ -236,7 +236,7 @@ private inline fun BakeTextInput.commitTextInternal(text: CharSequence?, apply: 
     }
 }
 
-private fun BakeTextInput.keyEditForKeyEvent(event: KeyEvent): SoftTextEdit? {
+internal fun BakeTextInput.keyEditForKeyEvent(event: KeyEvent): SoftTextEdit? {
     val kind = when (event.keyCode) {
         KeyEvent.KEYCODE_DEL -> SoftTextEdit.Kind.DELETE_BACKWARD
         KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER ->
@@ -290,91 +290,7 @@ internal fun BakeTextInput.createSoftInputConnection(
     if (isMultiline && (imeOptions and EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_UNSPECIFIED) {
         outAttrs.imeOptions = outAttrs.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION.inv()
     }
-    val host = this
-    return object : InputConnectionWrapper(ic, false) {
-        private var keyDown: SoftTextEdit? = null
-
-        override fun finishComposingText(): Boolean =
-            super.finishComposingText().also { host.notifyCompositionEnded() }
-
-        override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
-            host.commitTextInternal(text) { super.commitText(text, newCursorPosition) }
-
-        override fun commitText(text: CharSequence, newCursorPosition: Int, attr: TextAttribute?): Boolean =
-            host.commitTextInternal(text) { super.commitText(text, newCursorPosition, attr) }
-
-        override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean =
-            host.applySoftEdit(SoftTextEdit(SoftTextEdit.Kind.COMPOSITION, text?.toString().orEmpty())) {
-                super.setComposingText(text, newCursorPosition)
-            }
-
-        override fun setComposingText(text: CharSequence, newCursorPosition: Int, attr: TextAttribute?): Boolean =
-            host.applySoftEdit(SoftTextEdit(SoftTextEdit.Kind.COMPOSITION, text.toString())) {
-                super.setComposingText(text, newCursorPosition, attr)
-            }
-
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean =
-            if (beforeLength > 0 && afterLength == 0) {
-                host.applySoftEdit(SoftTextEdit(SoftTextEdit.Kind.DELETE_BACKWARD)) {
-                    super.deleteSurroundingText(beforeLength, afterLength)
-                }
-            } else {
-                super.deleteSurroundingText(beforeLength, afterLength)
-            }
-
-        override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean =
-            if (beforeLength > 0 && afterLength == 0) {
-                host.applySoftEdit(SoftTextEdit(SoftTextEdit.Kind.DELETE_BACKWARD)) {
-                    super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
-                }
-            } else {
-                super.deleteSurroundingTextInCodePoints(beforeLength, afterLength)
-            }
-
-        override fun sendKeyEvent(event: KeyEvent): Boolean {
-            when (event.action) {
-                KeyEvent.ACTION_DOWN -> {
-                    val requested = host.keyEditForKeyEvent(event) ?: return super.sendKeyEvent(event)
-                    val composing = isComposing(host.text)
-                    keyDown = if (composing) requested.copy(kind = SoftTextEdit.Kind.COMPOSITION) else requested
-                    host.applySoftEdit(requested, sendUp = false) {
-                        if (requested.kind == SoftTextEdit.Kind.SUBMIT) {
-                            host.performSubmitAction()
-                            true
-                        } else {
-                            host.onKeyDown(event.keyCode, event)
-                        }
-                    }
-                }
-                KeyEvent.ACTION_UP -> {
-                    val action = keyDown?.takeIf { it.keyEventCode == event.keyCode }
-                        ?: host.keyEditForKeyEvent(event)
-                        ?: return super.sendKeyEvent(event)
-                    keyDown = null
-                    host.emitKeyEvent(action, down = false, composing = action.kind == SoftTextEdit.Kind.COMPOSITION)
-                }
-                else -> return super.sendKeyEvent(event)
-            }
-            return true
-        }
-
-        override fun performEditorAction(actionCode: Int): Boolean {
-            if (actionCode == EditorInfo.IME_ACTION_NEXT || actionCode == EditorInfo.IME_ACTION_PREVIOUS) {
-                return super.performEditorAction(actionCode)
-            }
-            return if (host.isMultiline) {
-                host.commitTextInternal("\n") { super.commitText("\n", 1) }
-            } else {
-                host.applySoftEdit(SoftTextEdit(SoftTextEdit.Kind.SUBMIT)) { super.performEditorAction(actionCode) }
-            }
-        }
-
-        override fun setSelection(start: Int, end: Int): Boolean =
-            super.setSelection(start, end).also { host.notifyCompositionEnded() }
-
-        override fun endBatchEdit(): Boolean =
-            super.endBatchEdit().also { host.notifyCompositionEnded() }
-    }
+    return if (Build.VERSION.SDK_INT >= 33) SoftInputConnection33(this, ic) else BakeSoftInputConnection(this, ic)
 }
 
 /**
