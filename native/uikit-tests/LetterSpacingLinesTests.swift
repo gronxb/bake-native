@@ -49,7 +49,8 @@ final class LetterSpacingLinesTests: XCTestCase {
   @MainActor private func mount<T>(
     _ text: String, script: Script, spacing: CGFloat, width: CGFloat?, css: String = "", _ body: (BakeText) throws -> T
   ) throws -> T {
-    let family = script.family.isEmpty ? "" : "font-family: '\(script.family)';"
+    // Without `font-family` the label draws Times, and not the font that `font` gives.
+    let family = "font-family: \(script.family.isEmpty ? "system-ui" : "'\(script.family)'");"
     let box = width.map { "width: \(Double($0))px;" } ?? ""
     let source = """
     (function () {
