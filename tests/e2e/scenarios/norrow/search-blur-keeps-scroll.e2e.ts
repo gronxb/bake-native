@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { box, settle } from '../../support/norrow/browse.ts';
 import { ariaRole, isMobile } from '../../support/platform.ts';
 
@@ -32,8 +33,10 @@ test(
 
     await field().first().tap();
     await settle();
-    if (mobile) expect(await device!.isKeyboardShown(), 'the keyboard is up').toBe(true);
-    else await expect(field().first(), 'the search field has the focus').toBeFocused();
+    if (mobile) {
+      expect(await device!.isKeyboardShown(), 'the keyboard is up').toBe(true);
+      await expectKeyboardWindow(device!, 'Search products tapped');
+    } else await expect(field().first(), 'the search field has the focus').toBeFocused();
 
     // The background: the product count's line (no listener), away from the field. A finger lands
     // beside the text; a pointer clicks the line itself, which every pointer engine can address.
