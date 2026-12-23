@@ -11,6 +11,7 @@
 # 60 Hz. Before each swipe no frame was drawn for 300 ms. A swipe that leaves the list standing makes the whole observation invalid: it is
 # repeated and counted, and the fourth invalid one of the whole run ends it.
 # About 75 s for each observation with its install: 15 minutes for the control, 15 for the comparison.
+# OWN_IDS=1 for the apps of moved.sh, base.apk and head.apk, whose application IDs end in the name of the file.
 # Exit status: 0 no large loss, 1 PROFILE or a failed run, 2 CANNOT ANSWER.
 set -eu
 [ $# = 3 ] && [ -f "$2" ] && [ -f "$3" ] || { sed -n 2p "$0"; exit 1; }
@@ -20,6 +21,7 @@ for f in scroll-adapter paired-runs; do git show $KIT:benchmarks/$f.mjs >"$O/$f.
 HERE=$(w "$(cd "$(dirname "$0")" && pwd)"); SERIAL=$1; invalid=0
 observation() { # <apk> <out without .json> <side>
   local try=1 status
+  [ -z "${OWN_IDS:-}" ] || export APP_ID=com.bakenative.examples.brownfield.$(basename "$1" .apk)
   while :; do
     status=0; node "$HERE/frames.mjs" "$SERIAL" "$1" "$2.json" || status=$?
     [ $status = 3 ] || return $status
