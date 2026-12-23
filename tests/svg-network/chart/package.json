@@ -1,0 +1,7 @@
+{
+  "name": "@bake-native/test-svg-chart",
+  "private": true,
+  "type": "module",
+  "description": "The chart of the styling guide, as printed",
+  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
+}

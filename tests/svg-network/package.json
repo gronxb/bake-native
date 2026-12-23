@@ -1,0 +1,7 @@
+{
+  "name": "@bake-native/test-svg-network",
+  "private": true,
+  "type": "module",
+  "description": "#695 check page: a network SVG with text is drawn without the text, with one warning in development",
+  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
+}
