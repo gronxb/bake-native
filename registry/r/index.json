@@ -8427,7 +8427,7 @@
               "platforms": [
                 "ios"
               ],
-              "sha256": "1636d9e274afd98079bb9385695ae3e831ad8a2d0853601a35cb682de0539d6c"
+              "sha256": "7702b711ccfa4a327d2bf31492c924cf89effd6c453ea80a45da75a6a88e5930"
             },
             {
               "path": "ScreenUtils.kt",
@@ -8480,7 +8480,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "ff84d515325331356a8147bb0e6f6cca721051b04c0e06d2814c963b71245ad1"
+              "sha256": "0694967ccd2c3ac82ea302eda4c98acf1b114af9bfab6c5f013e886a1c17e925"
             },
             {
               "path": "screen_utils.rs",
@@ -8491,7 +8491,7 @@
               "sha256": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
             }
           ],
-          "sha256": "0c61d65403a99ae040bad21658fd37dbb2686ab7bc74f6ee883d4fc1dfd560f7"
+          "sha256": "8e0087892cba6512d1f4a6dba303b42a73b0436f623cb70634f4d8395edbfc46"
         }
       }
     },
