@@ -89,6 +89,31 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     XCTAssertEqual(bakeMatchFontFaces(bold.reversed(), weight: 700, italic: false).first, 1, "the normal one is last")
   }
 
+  /// The upright and the slanted instance of one variable file differ on `slnt` or `ital` only.
+  func testASlantedInstanceDrawsItalicTextOnly() {
+    for (axis, slanted) in [(0x736C_6E74, -10.0), (0x6974_616C, 1.0)] {
+      let faces = [0, slanted].map { value in
+        BakeDefaultFontFaces.face(axes: [0x7767_6874: 400, axis: value], os2: (weight: 400, width: 5), traits: [])
+      }
+      for (italic, wanted) in [(false, 0), (true, 1)] {
+        let first = bakeMatchFontFaces(faces, weight: 400, italic: italic).first
+        let reversed = bakeMatchFontFaces(faces.reversed(), weight: 400, italic: italic).first
+        XCTAssertEqual(first, wanted, "axis \(String(axis, radix: 16)), italic \(italic)")
+        XCTAssertEqual(reversed, 1 - wanted, "axis \(String(axis, radix: 16)), italic \(italic), reversed")
+      }
+    }
+  }
+
+  func testABoldInstanceIsToldByItsAxis() {
+    let faces = [400.0, 700.0].map { weight in
+      BakeDefaultFontFaces.face(axes: [0x7767_6874: weight], os2: (weight: 400, width: 5), traits: [])
+    }
+    for (weight, wanted) in [(400, 0), (700, 1)] {
+      XCTAssertEqual(bakeMatchFontFaces(faces, weight: weight, italic: false).first, wanted, "\(weight)")
+      XCTAssertEqual(bakeMatchFontFaces(faces.reversed(), weight: weight, italic: false).first, 1 - wanted, "\(weight)")
+    }
+  }
+
   func testAnAppFontAsksTheCoreOncePerWeight() throws {
     let record = try record()
     let fonts = BakeBundleFonts(rules: [400, 700].enumerated().map { order, weight in
