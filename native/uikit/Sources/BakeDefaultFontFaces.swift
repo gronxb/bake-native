@@ -50,13 +50,11 @@ struct BakeDefaultFontFaces {
     )
   }
 
-  /// 0 upright, 1 italic, 2 oblique.
+  /// 0 upright, 1 italic, 2 oblique. `ital` 0 is roman (OpenType). `slnt` is only an angle: 0 leaves the file's own style.
   private static func slant(axes: [Int: Double], traits: CTFontSymbolicTraits) -> UInt8 {
-    let ital = axes[0x6974_616C]
-    let slnt = axes[0x736C_6E74]
-    if ital == nil && slnt == nil { return traits.contains(.traitItalic) ? 1 : 0 }
-    if let ital, ital > 0 { return 1 }
-    return (slnt ?? 0) != 0 ? 2 : 0
+    let italic = axes[0x6974_616C].map { $0 > 0 } ?? traits.contains(.traitItalic)
+    if italic { return 1 }
+    return (axes[0x736C_6E74] ?? 0) != 0 ? 2 : 0
   }
 
   /// The value of every variation axis. CoreText may name only the axes that are not at their default.

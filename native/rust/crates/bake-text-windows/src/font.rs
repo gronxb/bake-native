@@ -297,7 +297,7 @@ mod tests {
     use super::*;
 
     /// Geist with its weight axis renamed to `slnt`: the nine instances have the slants 0 to -8.
-    fn slanted_instances() -> IDWriteFontCollection {
+    fn slanted_instances() -> (IDWriteFontCollection, std::path::PathBuf) {
         let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/core/fonts/Geist-Variable.ttf");
         let mut font = std::fs::read(source).unwrap();
         let short = |font: &[u8], at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
@@ -319,7 +319,7 @@ mod tests {
         }
         let design_axis = stat + long(&font, stat + 8);
         font[design_axis..design_axis + 4].copy_from_slice(b"slnt");
-        let file = std::env::temp_dir().join("bake-text-windows-slanted-instances.ttf");
+        let file = std::env::temp_dir().join(format!("bake-text-windows-slanted-instances-{}.ttf", std::process::id()));
         std::fs::write(&file, font).unwrap();
         unsafe {
             let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
@@ -328,14 +328,14 @@ mod tests {
             let builder = factory.CreateFontSetBuilder().unwrap();
             builder.AddFontFile(&reference).unwrap();
             let set = builder.CreateFontSet().unwrap();
-            factory.CreateFontCollectionFromFontSet(&set).unwrap().cast().unwrap()
+            (factory.CreateFontCollectionFromFontSet(&set).unwrap().cast().unwrap(), file)
         }
     }
 
     /// DirectWrite calls an instance that is slanted by its axis normal.
     #[test]
     fn a_slanted_instance_draws_italic_text_only() {
-        let fonts = slanted_instances();
+        let (fonts, file) = slanted_instances();
         let count = unsafe { fonts.GetFontFamily(0).unwrap().GetFontCount() };
         assert!(count >= 9, "SETUP: {count} instances");
         let slant = |italic| {
@@ -346,5 +346,8 @@ mod tests {
         let (axis, synthetic) = slant(true);
         assert!(axis < 0.0, "italic text draws the slant {axis}");
         assert_eq!(synthetic, DWRITE_FONT_SIMULATIONS_NONE, "a slanted face is not slanted again");
+        drop(fonts);
+        // DirectWrite may still hold the file.
+        let _ = std::fs::remove_file(file);
     }
 }
