@@ -212,6 +212,28 @@ test('horizontal SectionList uses measured widths for later rows and measured po
   expect(scrollTo).toHaveBeenCalledTimes(2);
 });
 
+test('the gap of a horizontal SectionList follows the order of the declarations', () => {
+  const offsetOfRowTen = (contentContainerStyle) => {
+    const { root, scrollTo } = mount();
+    const ref = createRef<SectionListHandle>();
+    const props = {
+      ref,
+      horizontal: true,
+      estimatedItemSize: 50,
+      contentContainerStyle,
+      renderItem: renderers.renderItem,
+    };
+    root.render(() => h(SectionList, { ...props, sections: [{ data: Array.from({ length: 100 }, (_, i) => i) }] }), {});
+    ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 10 });
+    return scrollTo.mock.calls[0][0].left;
+  };
+  expect(offsetOfRowTen({ columnGap: 9, gap: 4 })).toBe(540);
+  expect(offsetOfRowTen([{ columnGap: 9 }, { gap: 4 }])).toBe(540);
+  expect(offsetOfRowTen({ gap: 4, columnGap: 9 })).toBe(590);
+  expect(offsetOfRowTen({ gap: 4 })).toBe(540);
+  expect(offsetOfRowTen(undefined)).toBe(500);
+});
+
 test('inverted vertical SectionList uses scrollport metrics and counts offsets from the last row', () => {
   const { root, commands, scrollTo } = mount();
   const ref = createRef<SectionListHandle>();
