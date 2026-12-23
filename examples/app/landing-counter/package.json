@@ -1,0 +1,5 @@
+{
+  "name": "@bake-native/landing-counter",
+  "private": true,
+  "type": "module"
+}

@@ -1019,6 +1019,13 @@ export function BakeStudio() {
               <span>Loading Rust WASM…</span>
             )}
           </div>
+          <a
+            href="/studio/THIRD_PARTY_NOTICES.txt"
+            title="Licenses of the third-party code in the WASM engine"
+            className="shrink-0 px-1 text-[11px] text-[var(--studio-muted)] underline hover:text-[var(--studio-text)]"
+          >
+            Licenses
+          </a>
         </div>
       </header>
 

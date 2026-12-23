@@ -4498,7 +4498,7 @@
       }
     },
     "haptics": {
-      "latest": "2.0.5",
+      "latest": "2.0.6",
       "description": "Haptic feedback: impact, notification and selection taps.",
       "versions": {
         "1.0.0": {
@@ -4989,6 +4989,82 @@
             }
           ],
           "sha256": "f549549fa6ca0807e6ba9c056681e152570f8e3d4790ada18e10c4417e6e07e9"
+        },
+        "2.0.6": {
+          "module": "Haptics",
+          "description": "Haptic feedback: impact, notification and selection taps.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac"
+          ],
+          "files": [
+            {
+              "path": "Haptics.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "060aeb9bbc7fadd26b2a485dec5238117e636a91ecda8994570967a1e4358c18"
+            },
+            {
+              "path": "Haptics.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "acf1fff2c8d74789dd5601ae515a2a8bc0f40565cb74c3f963ceb9e112be97c9"
+            },
+            {
+              "path": "Haptics.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "d317013a08ba46053ad418abf1c3b7840ea0e742101c35a0738727df41fa3955"
+            },
+            {
+              "path": "Haptics.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "0784eae01d57b9d36b12852dc7fb7e0a0143b6ee4c9a9ca99768468794bf4e12"
+            },
+            {
+              "path": "Haptics.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "f4e2de7943ab20b95c2dc533037b37ce811d5efcc471b0546b9d9a1f1141ecc0"
+            },
+            {
+              "path": "HapticsTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "649324f869bf1c399231cf1dad64944950d714a9c2b303021cc3647fbce9fd5f"
+            },
+            {
+              "path": "HapticsTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
+            }
+          ],
+          "sha256": "77644088394cb075850030778fb50b60fa2926f4fa0d06d8fa0d0289c8d873b5"
         }
       }
     },
