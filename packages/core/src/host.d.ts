@@ -237,6 +237,7 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   row(slot: ListSlot): number;
   key(index: number): string;
+  rowChange(slot: ListSlot): number | undefined;
   renderKey(index: number): string | null;
 }
 export declare function defaultListKey(item: unknown, index: number): string;

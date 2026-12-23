@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * order of commit and events. The core is a script here; its rule has its own tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 34])
+@Config(sdk = [29, 34])
 class BakeTouchStreamTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
@@ -49,7 +49,10 @@ class BakeTouchStreamTest {
     private var start = 0L
 
     init {
-        root.host.onDispatchEvent = { node, type, held, _ -> log.add("$type $node ${held.toInt()}") }
+        root.host.onDispatchEventFlags = { node, type, held, _ ->
+            log.add("$type $node ${held.toInt()}")
+            0
+        }
     }
 
     private fun send(target: ViewGroup, action: Int, x: Float = 20f, y: Float = 20f) {
@@ -62,7 +65,7 @@ class BakeTouchStreamTest {
         }
     }
 
-    private fun wait(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+    private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
 
     private fun box(): FrameLayout = FrameLayout(activity).also {
         activity.setContentView(it, ViewGroup.LayoutParams(400, 400))
@@ -79,7 +82,7 @@ class BakeTouchStreamTest {
         // Nothing ran on the main looper in between, so no frame did either.
         assertEquals(listOf("step 1 facts 0 at 0", "views", "commit", "pressin 0 0"), log)
         log.clear()
-        wait(30)
+        pass(30)
         send(box, MotionEvent.ACTION_UP)
         assertEquals(listOf("step 4 facts 0 at 30", "commit", "pressout 0 30", "views"), log)
     }
@@ -91,11 +94,11 @@ class BakeTouchStreamTest {
         val box = box()
         send(box, MotionEvent.ACTION_DOWN)
         log.clear()
-        wait(99)
+        pass(99)
         assertEquals(emptyList<String>(), log)
-        wait(1)
+        pass(1)
         assertEquals(listOf("step 5 facts 0 at 100", "commit", "pressin 0 100"), log)
-        wait(1000)
+        pass(1000)
         assertEquals(3, log.size)
     }
 
@@ -105,10 +108,10 @@ class BakeTouchStreamTest {
             answers[1] = WANTED or (100 shl 8)
             val box = box()
             send(box, MotionEvent.ACTION_DOWN)
-            wait(20)
+            pass(20)
             log.clear()
             send(box, end, y = if (end == MotionEvent.ACTION_MOVE) 60f else 20f)
-            wait(1000)
+            pass(1000)
             assertEquals(listOf("step 0 facts 0 at 20", "views"), log)
         }
     }
@@ -120,7 +123,7 @@ class BakeTouchStreamTest {
         send(box, MotionEvent.ACTION_DOWN)
         log.clear()
         stream.close()
-        wait(1000)
+        pass(1000)
         stream.tell()
         assertEquals(emptyList<String>(), log)
     }
@@ -163,24 +166,24 @@ class BakeTouchStreamTest {
         }
         fun tap() {
             event(MotionEvent.ACTION_DOWN, 300f)
-            wait(40)
+            pass(40)
             event(MotionEvent.ACTION_UP, 300f)
             main.idle()
         }
 
         event(MotionEvent.ACTION_DOWN, 600f)
         for (i in 1..8) {
-            wait(10)
+            pass(10)
             event(MotionEvent.ACTION_MOVE, 600f - 40f * i)
         }
         event(MotionEvent.ACTION_UP, 280f)
         val before = scroller.scrollY
-        wait(50)
+        pass(50)
         assertTrue("the content must still coast", scroller.scrollY != before)
         tap()
         assertEquals(0, clicks)
         val stopped = scroller.scrollY
-        wait(500)
+        pass(500)
         assertEquals(stopped, scroller.scrollY)
         tap()
         assertEquals(1, clicks)

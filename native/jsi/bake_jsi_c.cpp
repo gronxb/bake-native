@@ -460,6 +460,7 @@ int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
 int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *type,
                           double payload, const bake_jsi_value *extra) {
   if (!rt || !rt->bridge || !type) return 0;
+  if (type[0] == 'p' && std::strcmp(type, "press") == 0 && !bake_node_takes_click(node)) return 0;
   try {
     return rt->bridge->dispatchEvent(node, type, payload, extra);
   } catch (const std::exception &e) {

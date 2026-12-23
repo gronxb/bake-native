@@ -331,7 +331,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return event;
   }
 
-  const pressEvents = createPressEvents(dispatchSyntheticEvent);
+  const pressEvents = createPressEvents(dispatchSyntheticEvent, runInEventScope);
 
   // The pointer boundary (Pointer Events 3, as Chromium's BoundaryEventDispatcher sends it): per
   // pointerId, the node the host last reported under the pointer (`host`: the nearest node with
@@ -1107,6 +1107,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     removeCloseForNode,
     syncCloseTargets,
     schedulePostBatchFlush,
+    pressEvents,
     get activeElementId() {
       return activeElementId;
     },

@@ -159,6 +159,14 @@ function compose(first, second) {
   };
 }
 
+// The native press events keep `end` for the case that a List row leaves its slot while it is pressed.
+function keepsEnd(end, begin) {
+  return (event) => {
+    begin?.(event);
+    event.rowEnd = end;
+  };
+}
+
 function applyPress(host, onPress) {
   if (typeof onPress === 'function') {
     host.onClick = compose(host.onClick, (event) => onPress(makePressEvent(event)));
@@ -245,7 +253,10 @@ function pressableAttributes(props, direct = false, written = false) {
     }
   }
   // Also while disabled: a press that began before still ends.
-  if (direct && typeof props.onPressOut === 'function') host.onPressOut = props.onPressOut;
+  if (direct && typeof props.onPressOut === 'function') {
+    host.onPressOut = props.onPressOut;
+    if (disabled !== true) host.onPressIn = keepsEnd(props.onPressOut, host.onPressIn);
+  }
   if (props.children !== undefined) host.children = props.children;
   return host;
 }
@@ -458,8 +469,8 @@ function PressableDynamic(props) {
     clearLongPress();
   };
   if (direct) {
-    if (!disabled) host.onPressIn = compose((e) => begin(e, e.heldMs), host.onPressIn);
     host.onPressOut = compose(end, host.onPressOut);
+    if (!disabled) host.onPressIn = keepsEnd(host.onPressOut, compose((e) => begin(e, e.heldMs), host.onPressIn));
   } else {
     host.onPointerDown = compose((e) => begin(e, 0), host.onPointerDown);
     host.onPointerUp = compose(end, host.onPointerUp);

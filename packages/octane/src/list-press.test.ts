@@ -67,7 +67,7 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
     await send(button(), 'pressin');
     assert.deepEqual(log.splice(0), ['in row 0', 'in page']);
     assert.equal(looksPressed(), true);
-    return { root, show, list, button, send, log, looksPressed };
+    return { root, show, settle, list, button, send, log, looksPressed };
   }
 
   test('the recycler puts another row there', async () => {
@@ -76,7 +76,7 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
       await send(list, 'bind', 7);
       assert.equal(button().children[0].text, 'row 7');
       assert.equal(looksPressed(), false, 'row 7 was never pressed');
-      assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
+      assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
       await send(button(), 'pressout');
       assert.deepEqual(log, []);
     } finally {
@@ -85,12 +85,13 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
   });
 
   test('new data puts another row there', async () => {
-    const { root, show, button, send, log, looksPressed } = await setup();
+    const { root, show, settle, button, send, log, looksPressed } = await setup();
     try {
       await show(['first', ...names]);
+      await settle(); // what the end itself rendered
       assert.equal(button().children[0].text, 'first');
       assert.equal(looksPressed(), false, 'the new row was never pressed');
-      assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
+      assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
       await send(button(), 'pressout');
       assert.deepEqual(log, []);
     } finally {

@@ -19,6 +19,7 @@ class ListSlot {
     this.id = this.index = id;
     this.listener = undefined;
     this.shown = id;
+    this.rowChanges = 0;
   }
 
   // The assigned row and the row the listener has seen can differ. A
@@ -72,6 +73,16 @@ class ListWindow {
     return listRowKey(this.keyExtractor, this.data[index], index);
   }
 
+  /**
+   * How often new data put another row in this slot, for `data-bake-row-change` on its element: a
+   * touch on the old row ends. A row the host binds does not count, the host tells the core itself.
+   */
+  rowChange(slot) {
+    const now = this.state.current;
+    const changes = now && now !== this && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
+    return slot.rowChanges + changes || undefined;
+  }
+
   renderKey(index) {
     return this.recycleItems ? null : this.key(index);
   }
@@ -79,7 +90,8 @@ class ListWindow {
 
 /** Whether row `index` of `next` is another row than the one `slot` shows in `view`. */
 function getsAnotherRow(slot, view, index, next = view) {
-  return !(slot.index < view.count && index < next.count && view.key(slot.index) === next.key(index));
+  const key = (window, row) => listRowKey(window.keyExtractor, window.data[row], row, true);
+  return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
 }
 
 const empty = [];
@@ -117,6 +129,7 @@ export function createListSlotPool(initialCapacity) {
       slots[i].listener = undefined;
     }
     const retained = slots.length;
+    for (const slot of view.slots) slot.rowChanges = view.rowChange(slot) ?? 0;
     slots = view.slots;
     capacity = view.capacity;
     state.first = view.first;

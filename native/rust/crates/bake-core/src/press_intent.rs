@@ -144,6 +144,11 @@ impl<T: Copy + Eq> PressIntent<T> {
         };
     }
 
+    /// The finger is still on the target, or was at the last call that could tell.
+    pub fn holds(&self) -> bool {
+        matches!(self.state, State::Waiting { .. } | State::Held { .. } | State::Dropped { due: None, .. })
+    }
+
     /// When `tick` has something to do.
     pub fn deadline(&self) -> Option<u64> {
         match self.state {

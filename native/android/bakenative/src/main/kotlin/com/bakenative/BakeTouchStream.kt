@@ -118,6 +118,7 @@ internal class BakeTouchStream(
         val mouse = ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
         val stopped = if (mouse) null else BakeCoasting.under(container, ev.x, ev.y)
         coaster = stopped
+        println("P711 before c=${container.javaClass.simpleName} ${ev.x},${ev.y} hit=${hitTestDeepestView(container, ev.x, ev.y)} ${BakeCoasting.dbg()} stopped=$stopped")
         host.stoppedScrollDownTime = if (stopped != null) ev.downTime else Long.MIN_VALUE
         facts = when {
             mouse -> FACT_MOUSE
