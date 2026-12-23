@@ -119,7 +119,7 @@ Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake
 
 These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
 
-For a Tailwind class, the end of the error prints the line to add. This one is shortened:
+For a named Tailwind class such as `brightness-95`, the end of the error prints the line to add. This one is shortened:
 
 ```text title="bake check"
 src/App.tsx:4:27: error: `--tw-brightness: brightness(95%)` (a `filter` reads it) is not supported
@@ -140,9 +140,13 @@ css: {
 },
 ```
 
-`--tw-brightness` is the line for `brightness-95`. Other filter classes print their own, such as `--tw-drop-shadow` for `drop-shadow-sm`.
+`--tw-brightness` is the line for `brightness-95`. Other named filter classes print their own, such as `--tw-drop-shadow` for `drop-shadow-sm`.
 
-For a rule you write yourself, the error prints no line. Wrap the rule instead. This works the same in React and Octane.
+An arbitrary class such as `filter-[brightness(0.9)]` or `[filter:blur(2px)]` prints no exact line. Write it as a filter class instead: `brightness-90` or `blur-[2px]`.
+
+For a rule you write yourself, wrap the rule. This works the same in React and Octane.
+
+The error names no exact line to add. In a Tailwind stylesheet it may say that the class `generates this CSS` and suggest listing the property under `css.webOnly`. The wrapper is the narrower fix: it affects only this rule.
 
 ```css title="src/styles.css"
 @supports not (-bake-native: true) {
