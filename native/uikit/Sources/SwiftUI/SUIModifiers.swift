@@ -62,17 +62,16 @@ import AppKit
     case "font":
       if let style = m["textStyle"]?.string { return AnyView(v.modifier(SUIOtherFont(font: textStyle(style)))) }
       let weight = m["weight"]?.string
+      let css = weight.map(SUIFontTraits.cssWeight)
       if let family = m["family"]?.string {
         let size = cg(m["size"]) ?? defaultFontSize
         if model.fonts.current.bundleFont(named: family, size: size, weight: nil, italic: false) != nil {
           return AnyView(v.modifier(SUIBundleFont(
-            fonts: model.fonts, family: family, weight: weight.map(SUIFontTraits.cssWeight), size: size
+            fonts: model.fonts, family: family, weight: css, size: size
           )))
         }
-        let css = weight.map(SUIFontTraits.cssWeight) ?? 400
-        return AnyView(
-          v.fontWeight(SUIFontTraits.weight(css: css)).modifier(SUIOtherFont(font: .custom(family, size: size), weight: css))
-        )
+        // Without a weight there is no number here, so `.bold()` and a weight around the font count.
+        return AnyView(v.modifier(SUIOtherFont(font: .custom(family, size: size), kind: .installed, weight: css)))
       }
       if let size = cg(m["size"]) {
         let font = Font.system(size: size, weight: SUIFontTraits.weight(weight), design: design(m["design"]?.string))
