@@ -115,7 +115,7 @@ Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) 
 
 ### Keep a filter effect on web [#web-only-filter]
 
-Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake check` and every native build with an error.
+Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake check` and every build with an error, the web build included.
 
 These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
 

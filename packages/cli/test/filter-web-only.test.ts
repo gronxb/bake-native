@@ -1,5 +1,6 @@
-// The hand-written way to keep a `filter` on web (docs/guides/shadcn.mdx#web-only-filter, #574): a rule inside
-// `@supports not (-bake-native: true)` passes the check of every target and stays in the web stylesheet.
+// The two ways to keep a `filter` on web (docs/guides/shadcn.mdx#web-only-filter, #574): a rule inside
+// `@supports not (-bake-native: true)`, and a `css.webOnly` line in bake.config.ts. Both pass the check of
+// every target and stay in the web stylesheet.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -65,4 +66,22 @@ test('the same filter outside the wrapper is refused on every native target', ()
         ['css-filter-function', 'src/styles.css', 2],
       ],
     );
+}, 180_000);
+
+test('the css.webOnly line keeps a filter on web, and without it the web build is refused too', () => {
+  const css = '.dim { --tw-brightness: brightness(95%); filter: var(--tw-brightness,); }\n';
+  const refused = bake('build', app('tsx', css), ['web']);
+  assert.equal(refused.status, 1);
+  const [error] = refused.targets.web.errors;
+  assert.equal(error.id, 'css-filter-function');
+
+  const root = app('tsx', css);
+  const config = { targets: ['web', ...NATIVE], css: { webOnly: ['--tw-brightness'] } };
+  writeFileSync(join(root, 'bake.config.ts'), `export default ${JSON.stringify(config)};\n`);
+  const checked = bake('check', root, ['web', ...NATIVE]);
+  assert.equal(checked.status, 0, checked.stderr + checked.stdout);
+  const built = bake('build', root, ['web']);
+  assert.equal(built.status, 0, built.stderr + built.stdout);
+  const web = cssFiles(join(root, 'dist/web')).replace(/\s+/g, '');
+  assert.match(web, /\.dim\{--tw-brightness:brightness\((0?\.95|95%)\);filter:var\(--tw-brightness,\)/);
 }, 180_000);
