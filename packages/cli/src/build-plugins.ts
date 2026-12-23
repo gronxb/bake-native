@@ -90,6 +90,8 @@ export function pureModules(adapter: string | null | undefined) {
       'ui/tab-bar.tsrx',
       'ui/css-tab-bar.tsrx',
       'ui/header.tsrx',
+      'ui/css-header.tsrx',
+      'ui/native-header.tsrx',
       'ui/elements.tsrx',
       'ui/slider-css.tsrx',
       'swift-ui/index.tsrx',
@@ -106,7 +108,7 @@ export function pureModules(adapter: string | null | undefined) {
     transform: {
       order: 'post' as const,
       filter: {
-        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
+        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|css-header|native-header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
       },
       handler(code: string, id: string) {
         if (files.has(normalize(id.split('?')[0]))) return { moduleSideEffects: false };
