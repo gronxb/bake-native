@@ -200,6 +200,7 @@ Seen with `apksim` 0.1.0; compared with an API 34 emulator.
 
 | Not proven by `apksim` | What it does |
 | --- | --- |
+| Finding elements by role or test ID | Its view tree has class names, text and bounds, but no roles and no test IDs. `getByRole` and `getByTestId` find nothing, so most E2E tests fail there (#490) |
 | Live switch to dark mode | The app stays light |
 | Exact colors of images | The starter logo is blue; on the emulator it is orange |
 | On-screen keyboard | It draws none. The field has the focus, but stays where the keyboard would cover it |
