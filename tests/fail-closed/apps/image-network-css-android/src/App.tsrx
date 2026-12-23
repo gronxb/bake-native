@@ -1,6 +1,6 @@
-// expect: css-value
+// expect: (none)
 // target: android
-// A stylesheet URL is outside the supported background-image subset.
+// Every host loads a network background-image; no device test shows it yet (#647).
 import './app.css';
 import { View } from '@bake-native/octane';
 export function App() @{

@@ -3,15 +3,13 @@ package com.bakenative
 import android.content.res.AssetManager
 import android.graphics.Paint
 import android.graphics.Typeface
-import android.graphics.fonts.Font
-import android.graphics.fonts.FontFamily
-import android.graphics.fonts.FontStyle
 import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.MetricAffectingSpan
 import android.text.style.TypefaceSpan
+import com.bakenative.newer.Fonts29
 import java.io.File
 import java.util.Locale
 
@@ -370,27 +368,10 @@ internal object BakeFontRegistry {
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val base: Typeface? = if (Build.VERSION.SDK_INT >= 29) {
+            if (rule.file == null && (rule.assets == null || rule.assetPath == null)) return null
+            // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
             runCatching {
-                val bytes = when {
-                    rule.file != null -> BakeFontBytes.of(rule.file)
-                    rule.assets != null && rule.assetPath != null ->
-                        BakeFontBytes.of(rule.assets, rule.assetPackage, rule.assetPath)
-                    else -> return null
-                }
-                val fb = Font.Builder(bytes)
-                if (variation != null) {
-                    fb.setFontVariationSettings(variation)
-                }
-                val declaredWeight = targetWeight.coerceIn(100, 900)
-                val declaredSlant = if (rule.italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT
-                fb.setWeight(declaredWeight)
-                fb.setSlant(declaredSlant)
-                val font = fb.build()
-                val primary = FontFamily.Builder(font).build()
-                val tb = Typeface.CustomFallbackBuilder(primary)
-                // Attach fallback script faces (e.g. Hebrew/Arabic) if registered.
-                BakeTypefaceCache.addFallbackFamiliesTo(tb)
-                tb.build()
+                Fonts29.typeface(rule, targetWeight.coerceIn(100, 900), variation, BakeTypefaceCache.fallbackFiles())
             }.getOrNull() ?: runCatching {
                 when {
                     rule.file != null -> Typeface.createFromFile(rule.file)

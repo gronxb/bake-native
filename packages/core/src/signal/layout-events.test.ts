@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { onTestFinished, test } from 'vitest';
+import { createMockHost } from './mock-host.js';
+import { createSignalSession } from './signal-driver.js';
 import { flushNodeLayoutListeners, readParentLayoutBox, sameLayoutBox } from './layout-events.js';
 
 test('readParentLayoutBox prefers untransformed layoutFrame and falls back to rect delta', () => {
@@ -187,4 +189,60 @@ test('flushNodeLayoutListeners reads rootWindowOrigin 0 times when unchanged, <=
   assert.equal(originReads, 0, 'parentlayout-only change must make 0 rootWindowOrigin reads');
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].ev.width, 96);
+});
+
+test('zero rectangles stay silent after the layout microtask and unmount ends delivery', async () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  onTestFinished(() => session.dispose());
+  let size = 0;
+  bn.rect = () => ({ x: 10, y: 12, width: size, height: size });
+  const widths = [];
+  const root = { dispatchEvent: (_, event) => widths.push(event.width) };
+  const element = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, element);
+  apply(
+    { op: 'create', id: 1, type: 'View', props: {} },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'event', id: 1, type: 'layout', listener: { id: 1 } },
+  );
+  await Promise.resolve();
+  assert.deepEqual(widths, []);
+  size = 15;
+  session.dispatchFromNative(root, element, null, 0, 'layout');
+  assert.deepEqual(widths, [15]);
+  // A keyed move keeps its listener, even when the host detached it first.
+  size = 23;
+  apply({ op: 'remove', id: 1 }, { op: 'insert', id: 1, parent: null });
+  await Promise.resolve();
+  session.dispatchFromNative(root, element, null, 0, 'layout');
+  assert.deepEqual(widths, [15, 23]);
+  // Renderer unmount detaches the node and retires its id in the same batch.
+  apply({ op: 'remove', id: 1 }, { op: 'destroy', id: 1 });
+  size = 32;
+  await Promise.resolve();
+  session.dispatchFromNative(root, element, null, 0, 'layout');
+  assert.deepEqual(widths, [15, 23]);
+});
+
+test('a throwing layout listener leaves the box retryable and lets later listeners run', () => {
+  const calls = [];
+  const layoutListeners = new Set([{ handle: 1, listeners: new Map([['layout', new Set([1, 2])]]) }]);
+  const flush = () =>
+    flushNodeLayoutListeners({
+      bn: { rect: () => ({ width: 10, height: 20 }) },
+      layoutListeners,
+      root: {
+        dispatchEvent(id) {
+          calls.push(id);
+          if (calls.length === 1) throw new Error('first delivery failed');
+        },
+      },
+      isDisposed: () => false,
+    });
+  flush();
+  assert.deepEqual(calls, [1, 2]);
+  flush();
+  flush();
+  assert.deepEqual(calls, [1, 2, 1, 2]);
 });

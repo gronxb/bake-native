@@ -1,5 +1,6 @@
-// expect: attribute-href
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container href="https://example.com">Docs</bake-container>
+  <View href="https://example.com">Docs</View>
 }

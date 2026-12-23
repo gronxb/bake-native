@@ -377,8 +377,7 @@ const STEPS = {
       '-p',
       'bake-wasm',
     ]),
-    // Build before starting the timed tests. A nested release build can block on the
-    // workspace's cargo lock. The CSS tool is built separately to keep it free of Hermes.
+    // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
       'build',
       '--manifest-path',
@@ -401,6 +400,7 @@ const STEPS = {
       [
         'run',
         'packages/cli/test/first-screen-bake.test.ts',
+        'packages/core/src/signal/baked-headless.test.ts',
         'packages/cli/test/lazy-chunks.test.ts',
         'packages/cli/test/resumable.test.ts',
         'packages/cli/test/formatjs-resumable.test.ts',
@@ -434,15 +434,15 @@ const STEPS = {
       '--bake-bin',
       debugBinary('bake_gpui_check'),
     ]),
-    // Exercise Base UI controls on the desktop host above.
     ...(platform === 'darwin' || platform === 'win32'
       ? [
-          // Build apps in parallel and drive hosts concurrently while their scripts wait.
+          // On the programs built above. Build apps in parallel and drive hosts while their scripts wait.
           step(
-            'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
+            'Base UI, Codex Relay pairing, streaming chat, Hermes globals and the baked frame on the native programs',
             vitest,
             [
               'run',
+              'tests/native-programs/',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
               'tests/e2e/react-shadcn-base/catalog.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
@@ -456,8 +456,8 @@ const STEPS = {
       : []),
     step('direct JS/React/Octane/RN & baked adoption tests', vitest, [
       'run',
-      'packages/core/src/signal/signal.test.ts',
-      'packages/react/src/signal/reconciler.test.ts',
+      ...['signal', 'properties', 'input-props'].map((n) => `packages/core/src/signal/${n}.test.ts`),
+      'packages/react/src/native-host.test.ts',
       'packages/octane/src/signal/adapter.test.ts',
       'packages/octane/src/renderer.test.ts',
       'packages/octane/src/primitives.test.ts',
@@ -821,10 +821,10 @@ const groups = new Set<number>();
  *  to the exit status (and the stdout). */
 function spawnLogged(s, log, keep = false, stageEnv = {}, own = new Set<any>()): Promise<any> {
   return new Promise((done) => {
-    const [cmd, args] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
+    const [cmd, args, niceEnv] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
     const child = spawn(cmd, args, {
       cwd: repo,
-      env: { ...env, ...stageEnv, ...s.env },
+      env: { ...env, ...niceEnv, ...stageEnv, ...s.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

@@ -1,5 +1,6 @@
 // expect: attribute-value
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container aria-haspopup="file" />
+  <View aria-haspopup="file" />
 }

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
 import {
+  type BundledSheet,
   checkPrimitiveSelectors,
   BASELINE_LAYER,
   markSource,
@@ -11,6 +12,7 @@ import {
   usesCascadeLayers,
 } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
+import { runtimeStylesheets } from './runtime-stylesheets.ts';
 import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
 
 interface FontFaceSource {
@@ -50,12 +52,22 @@ const CONTROLS = join(here, 'controls.css');
 export const forBuildMode = (css: string, nodeEnv: string | undefined): string =>
   nodeEnv === 'development' ? css : `${css}\n${buildModeComment(nodeEnv)}`;
 const buildModeComment = (nodeEnv: string | undefined) => `/* bake-build-mode: ${nodeEnv ?? 'unset'} */\n`;
-export const withoutBuildMode = (css: string): string => css.replace(/\n?\/\* bake-build-mode: [^*]* \*\/\n?/g, '');
+/** Lines a plugin added after the comment keep their numbers. */
+export const withoutBuildMode = (css: string): string =>
+  css.replace(/\n?\/\* bake-build-mode: [^*]* \*\/\n?/g, (comment, at: number) =>
+    at + comment.length === css.length ? '' : comment.replace(/[^\n]/g, ''),
+  );
+
+/** A stylesheet the bundler puts into the app's CSS: every language it compiles (`.css`, `.scss`,
+ *  `.pcss`, …). `?inline`, `?raw` and `?url` give the module a string and add nothing to it. */
+const STYLESHEET =
+  /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:\?(?!(?:.*&)?(?:inline|raw|url|transform-only|commonjs-proxy)\b)|$)/;
 
 /**
- * Collects the CSS a native bundle carries: imported stylesheets and scoped <style> blocks.
- * `sources` holds each as written. In the bundled stylesheet each file's CSS, as the app's PostCSS
- * left it (`bundled`), follows a comment naming the file (css-lower.ts `markSource`).
+ * Collects the CSS a bundle carries: imported stylesheets and scoped <style> blocks.
+ * `sources` holds each as written. `sheets` holds each stylesheet as the app's CSS plugins left it,
+ * its `@import`s inlined, which is what the build checks. In the bundled stylesheet each one
+ * follows a comment with its name (`markSource`).
  */
 export function cssSources(root: string, web = false) {
   const check = {
@@ -71,8 +83,12 @@ export function cssSources(root: string, web = false) {
     },
   };
   const sources: CssSource[] = [];
-  const bundled = new Map<string, string>();
-  const rel = (id: string) => relative(root, id.split('?')[0]);
+  const sheets = new Map<string, BundledSheet>();
+  let merges = false;
+  let viteRoot = root;
+  const runtime = web ? null : runtimeStylesheets(root);
+  const rel = (id: string) => relative(root, id.split('?')[0]).replaceAll('\\', '/');
+  const nameOf = (id: string) => rel(id) + (/\?.*/.exec(id)?.[0] ?? '');
   function collectScoped(program: any, id: string, source: string) {
     const sheets: string[] = [];
     walk(program, (n: any) => {
@@ -89,19 +105,30 @@ export function cssSources(root: string, web = false) {
     check,
     collectScoped,
     sources,
-    bundled,
+    sheets,
+    /** Lightning CSS compiles the stylesheets: it leaves out declarations a later one overrides. */
+    get merges() {
+      return merges;
+    },
+    errors: runtime?.errors ?? [],
     baseline: rel(CONTROLS),
     plugins: [
       check,
+      ...(runtime ? [runtime.plugin] : []),
       {
         name: 'bake-css-sources:css',
         enforce: 'pre',
+        configResolved(config: { root: string; css?: { transformer?: string } }) {
+          viteRoot = config.root;
+          merges = config.css?.transformer === 'lightningcss';
+        },
         transform: {
           order: 'pre' as const,
-          filter: { id: /\.css$/ },
+          filter: { id: STYLESHEET },
           handler(code: string, id: string) {
-            if (!/\.css$/.test(id) || id.includes('?')) return;
+            if (!STYLESHEET.test(id)) return;
             sources.push({ file: rel(id), line: 1, css: code });
+            if (!/\.css$/.test(id)) return;
             return { code: forBuildMode(code, process.env.NODE_ENV), map: null };
           },
         },
@@ -110,13 +137,22 @@ export function cssSources(root: string, web = false) {
         // After the bundler's CSS plugin ran the app's PostCSS, before it collects the stylesheet.
         name: 'bake-css-sources:bundled',
         transform: {
-          filter: { id: /\.css$/ },
-          handler(code: string, id: string) {
-            if (!/\.css$/.test(id) || id.includes('?')) return;
+          filter: { id: STYLESHEET },
+          handler(this: { getCombinedSourcemap(): BundledSheet['map'] }, code: string, id: string) {
+            if (!STYLESHEET.test(id)) return;
+            const combined = this.getCombinedSourcemap();
+            // Lightning CSS names its sources from Vite's root.
+            const sources = (combined?.sources ?? []).map((s) => (!s || s.startsWith('\0') ? s : resolve(viteRoot, s)));
             code = withoutBuildMode(code);
-            bundled.set(rel(id), code);
+            const name = nameOf(id);
+            sheets.set(name, {
+              name,
+              path: id.split('?')[0],
+              css: code,
+              map: combined && { mappings: combined.mappings, sources },
+            });
             if (web) return;
-            return { code: markSource(rel(id), code), map: null };
+            return { code: markSource(name, code), map: null };
           },
         },
       },

@@ -60,6 +60,10 @@ export function devAppSources(root: string, realpath: (p: string) => string = sa
   return new RegExp(`^${base}/(?!node_modules/|\\.bake/)(?:(?!/node_modules/).)*\\.[tj]sx?$`, 'i');
 }
 
+/** What the CSS check needs of a build: source maps of compiled CSS, which the build does not write.
+ *  The check finds the file and line of a rule through them, also when an `@import` brought it in. */
+export const CHECKED_CSS = { devSourcemap: true };
+
 /** Pure Vite/Rolldown configuration builder for BakeNative native (Hermes) bundles. */
 export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig {
   const entry: Record<string, string> = params.hmr
@@ -83,6 +87,7 @@ export function createNativeBuildConfig(params: NativeBuildParams): InlineConfig
     logLevel: 'silent',
     plugins: params.plugins,
     define: params.define,
+    css: CHECKED_CSS,
     build: {
       write: false,
       minify: false,
