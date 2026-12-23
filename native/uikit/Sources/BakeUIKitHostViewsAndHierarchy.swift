@@ -173,6 +173,7 @@ extension BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_SVG {
       return createView(kind: BAKE_VIEW_KIND_SVG)
     }
+    if customTypeId >= 100 { missingViewTypes.insert(customTypeId) }
     return createView(kind: kind)
   }
 

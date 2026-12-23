@@ -87,6 +87,9 @@ export function supportMarkdown(css) {
     const what = e.internal ? `${code(`<${t}>`)} (internal to ${e.internal})` : code(`<${t}>`);
     diff.push([what, 'element', ...marks(e.targets, e.internal ? 'HTML' : YES)]);
   }
+  for (const [name, view] of Object.entries<any>(s.customViews)) {
+    if (!name.startsWith('$')) diff.push([code(name), 'built-in view', ...marks(view.targets)]);
+  }
   if (s.globals.intl.targets.length !== NATIVE.length)
     diff.push([`${code('Intl')}`, 'JS global', ...marks(s.globals.intl.targets)]);
   for (const r of css.rules) {

@@ -271,18 +271,6 @@
       "issue": 561
     },
     {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "react binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
-    },
-    {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "octane binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
-    },
-    {
       "file": "tests/native-modules/registry-modules/enriched-markdown.test.ts",
       "test": "enriched-markdown registry view: spec, GFM parser, URL sanitization, and rendering > URL sanitization blocks XSS/disallowed schemes in isSafeLinkUrl, parseInline, and MarkdownBlocks",
       "reason": "it renders with the desktop renderer and expects an <a> tag",
