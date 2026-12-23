@@ -155,7 +155,6 @@
 
     const RealDate = originals.get(g.Date) ?? g.Date;
     const getTime = RealDate.prototype.getTime;
-    const getOffset = originals.get(RealDate.prototype.getTimezoneOffset) ?? RealDate.prototype.getTimezoneOffset;
     const toUTC = RealDate.prototype.toUTCString;
     /** `Mon Jan 05 2026 20:00:00 GMT+0000`, or its `Date` or `Time` half. */
     const text = (time, offset, part = 'String') => {
@@ -175,13 +174,16 @@
     /** Milliseconds east of UTC that a local-time read gets, in a render too: `dayjs(date)` reads
      *  every local part of a date, also when only its UTC text is shown. */
     const zone = (what) => (openRead(what, 'zone') ? sample.zone * 60000 : 0);
-    const zoned = /(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})\s*(?:\(.*\))?\s*$/i;
+    // A zone written in the text: `Z`, `GMT+0900 (KST)`, `EST`, or an offset after a time. `03-08-2026` has none.
+    const zoned =
+      /(?:\dZ|\b(?:Z|UTC?|GMT|[ECMP][SD]T)|(?:\d:\d{2}(?::\d{2}(?:\.\d+)?)?(?:\s*[ap]m)?\s*|\b(?:Z|UTC?|GMT)\s*)[+-]\d{1,2}(?::?\d{2})?)\s*(?:\(.*\))?\s*$/i;
     const parse = (text) => {
       const time = RealDate.parse(text);
       if (portableDate.test(text) || zoned.test(text) || Number.isNaN(time)) return time;
-      const offset = zone('Date parsing without a portable time zone');
-      const d = new RealDate(time);
-      return time - getOffset.call(d) * 60000 - offset;
+      // Read as UTC, never in the build machine's zone, where a daylight-saving change skips an hour.
+      const what = 'Date parsing without a portable time zone';
+      const [utc] = [`${text}Z`, `${text} UTC`].map((t) => RealDate.parse(t)).filter((t) => !Number.isNaN(t));
+      return utc === undefined ? (recordRead(what), 0) : utc - zone(what);
     };
     const now = (what) => (loading ? pick(what, MOMENTS) : (recordRead(what), 0));
     function BakeDate(...args) {
