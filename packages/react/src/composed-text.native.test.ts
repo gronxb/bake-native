@@ -14,7 +14,7 @@ test('a slow render of a plain useState field keeps a Korean word whole', () => 
   function Field() {
     const [value, setValue] = useState('');
     rendered.push(value);
-    for (const end = performance.now() + 20; performance.now() < end; );
+    for (const end = performance.now() + 20; performance.now() < end;);
     return h('bake-textinput', { value, onChange: (e: any) => setValue(e.target.value) });
   }
   host.render(h(Field));

@@ -57,7 +57,7 @@ for (const [name, mode, list, fast] of steps) {
   await page.evaluate((m) => window.start(m), mode); await page.waitForSelector('input');
   const cdp = await page.context().newCDPSession(page); await page.focus('input'); console.log('\n' + name);
   const show = async (label) => { const s = await page.evaluate(() => { const i = document.querySelector('input'); return [i.value, i.selectionStart, log.splice(0).join(' ')]; });
-    console.log(`  ${label}`.padEnd(12), `"${s[0]}" caret=${s[1]}`, s[2]); };
+    console.log(`${`  ${label}`.padEnd(12)} "${s[0]}" caret=${s[1]} ${s[2]}`.trimEnd()); };
   for (const [op, arg] of list) {
     const sent = op === 'c' ? cdp.send('Input.imeSetComposition', { text: arg, selectionStart: arg.length, selectionEnd: arg.length })
       : op === 'i' ? cdp.send('Input.insertText', { text: arg })
