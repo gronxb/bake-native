@@ -21,8 +21,27 @@
   
   Existing Android activities should set `android:windowSoftInputMode="adjustNothing"` to prevent window resizing or panning.
 - 32a3872: Add controlled Overlay and Modal layers with level ordering, outside taps, focus trapping and backdrop colors. Back and Escape give active layers priority over BackHandler subscriptions.
-- cd2391e: Breaking change for native apps. Replace HTML popovers and dialogs with controlled Overlay and Modal components. Use backdropColor for the scrim and BackHandler for panel close requests. A visible Modal locks background scrolling automatically.
-- f14528d: Adopt the zero-hop `NativeHostConfig` host reconciler architecture, shared `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`), and the RN/Lynx-sized W3C CSS subset with strict W3C/WHATWG semantics: align `<View>`/`<view>` across native and web onto the three W3C UA declarations (`display: flex`, `flex-direction: column`, `box-sizing: border-box`) plus CSS initial values; isolate React Native layout overrides strictly to the opt-in `reactNativeCompat` `'react-native'` alias; add RN Tier 1 primitives (`SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, and zero-re-render GPU `Animated` via `ViewRef`); add fail-closed `classifyRnImport` compiler and Vite bundler checks; fix four `style.js` cache/validation bugs; and remove legacy document HTML layout modules (`table`, `fieldset`, `inline_ifc`, `strut`, `list_marker`, `pseudo`, `picker`, `offset_metrics`).
+- cd2391e: **Breaking change.** Native builds refuse the HTML `popover` and `popovertarget` attributes, `<dialog>`, `showPopover()`, `showModal()` and `CloseWatcher`. Keep the open state in your app and use `Modal` or `Overlay` from `@bake-native/react` or `@bake-native/octane`.
+  
+  ```diff
+  - <dialog ref={dialog}>…</dialog>
+  - dialog.current.showModal();
+  + <Modal visible={open} onRequestClose={() => setOpen(false)}>…</Modal>
+  + setOpen(true);
+  ```
+  
+  Use `backdropColor` for the scrim. For a panel that is not a `Modal`, handle Back with `BackHandler`. A visible `Modal` locks background scrolling.
+- f14528d: **Breaking change.** `View` and `Text` no longer have React Native's layout defaults. They now follow CSS: `flex-shrink` is 1 instead of 0, `min-width` is `auto` instead of 0, and `position` is `static` instead of `relative`. `View` also has `min-height: auto` instead of 0 and `align-content: normal` instead of `flex-start`. To keep the old layout, set these where you need them:
+  
+  ```tsx
+  <View style={{ flexShrink: 0, minWidth: 0, minHeight: 0, position: 'relative', alignContent: 'flex-start' }} />
+  ```
+  
+  An absolutely positioned child needs `position: 'relative'` on the parent it is placed in.
+  
+  Native builds now also refuse `display: inline` and `list-item`, `mask`, `mix-blend-mode`, `vertical-align`, and the CSS table properties. Use flex or grid containers, or put web-only rules in `@supports not (-bake-native: true)`.
+  
+  Adopt the zero-hop `NativeHostConfig` host reconciler architecture, shared `bake-services` (`TextMeasureCache`, `PrefetchStore`, `TimerScheduler`), and the RN/Lynx-sized W3C CSS subset with strict W3C/WHATWG semantics: align `<View>`/`<view>` across native and web onto the three W3C UA declarations (`display: flex`, `flex-direction: column`, `box-sizing: border-box`) plus CSS initial values; add RN Tier 1 primitives (`SectionList`, `StatusBar`, `Appearance`, `useColorScheme`, and zero-re-render GPU `Animated` via `ViewRef`); add fail-closed `classifyRnImport` compiler and Vite bundler checks; fix four `style.js` cache/validation bugs; and remove legacy document HTML layout modules (`table`, `fieldset`, `inline_ifc`, `strut`, `list_marker`, `pseudo`, `picker`, `offset_metrics`).
 - 3dcfed0: **Breaking change.** Native document listeners now support only `visibilitychange`. Replace document `pointerdown` listeners for dismissal with `onPressOutside` on a blocking Modal or Overlay. Use `onRequestClose` for Back or Escape and update `visible` to close the layer.
 - 390b080: Use lowercase primitives in Octane, including `pressable` and `svg`. Shared code rejects unsupported tags and primitive CSS type selectors. Both renderers export Slider, Svg and WebView from the root.
 - d5b860e: **Breaking:** remove the `@bake-native/react/signal` entry and its alternate reconciler. Import `List` from `@bake-native/react`. Custom Node hosts and the React testing utilities can use `reactRenderer.createRoot(driver, options)` from `@bake-native/react/renderer`. Native bundles still use `mount(App)` from that entry.
@@ -36,7 +55,9 @@
 - 3e0b11c: Use lowercase primitives in React JSX on native and web. The React native TypeScript preset scopes their types to BakeNative apps.
 - d4786fa: React: `style` takes `overflowX` and `overflowY` (`visible`, `hidden` or `scroll`), as Octane and plain JavaScript do. A checked build threw for them, and a release build left them out without a word.
 - d4786fa: React: the `style` of a `Text` takes `whiteSpace` (`normal`, `nowrap`, `pre`, `pre-wrap` or `pre-line`), as Octane and plain JavaScript do. A checked build threw for it, and a release build left it out without a word.
-- 87994da: Text inside an SVG in your app code now stops the build with a clear error on every platform, instead of being drawn differently or not at all. Place `Text` over the SVG for labels. The `svg-text` tag is gone. SVG text elements that plain JavaScript creates at run time are an error on native in development. A release build leaves them out, draws the rest and writes one console error per tag. In development, an SVG loaded at run time that contains text gives one warning.
+- 87994da: **Breaking change.** `<text>` and `<tspan>` inside an `<svg>`, which 0.12.0 drew, are refused.
+  
+  Text inside an SVG in your app code now stops the build with a clear error on every platform, instead of being drawn differently or not at all. Place `Text` over the SVG for labels. SVG text elements that plain JavaScript creates at run time are an error on native in development. A release build leaves them out, draws the rest and writes one console error per tag. In development, an SVG loaded at run time that contains text gives one warning.
 - d345b29: **Breaking change.** Native builds no longer emulate `document.documentElement` or `document.body` and now fail closed on literal and dynamic reads or writes (and throw a `TypeError` on dynamic native access instead of silently dropping writes). Several native roots can share one app, so a global `html`/`body` element has no clear owner. Web builds and `*.web.*` files continue to use the real DOM.
   
   Put theme classes or CSS custom properties on your app's top `<View>` (React) or `<view>` (Octane), and use the `Appearance` API for light and dark mode.
@@ -115,7 +136,9 @@
   - A `display` that your app sets on a part wins over `hidden`. On the web, `hidden` won before. If a hidden part shows now, remove your `display` while the part is hidden.
   - With Tailwind's preflight, `hidden` still wins on the web, because the preflight has its own `[hidden] { display: none !important }`. On native targets, which do not load the preflight, your `display` wins.
 - 577e803: Add `ref.measureInWindow(callback)` returning `(x, y, width, height)` in OS window CSS pixels (including scroll offsets and transforms, aligned with `<Modal>`) on `View`, `Text`, and `Pressable` refs across `@bake-native/react` and `@bake-native/octane`.
-- d036724: Align pointer `clientX`/`clientY` (touch, hover, and wheel) and `getBoundingClientRect()` with `ref.measureInWindow()` and `<Modal>` in OS window coordinates across page and modal surfaces (even when the root is embedded in an offset Brownfield container or below an opaque header), and migrate built-in CSS sliders and examples from mixing `onLayout` with pointer coordinates to `getBoundingClientRect()` at press. A page-scrolled `<List>` in React and Octane keeps showing the right rows in an offset root and inside a `<Modal>`.
+- d036724: **Breaking change for a root that does not start at the top left of its window,** such as an embedded card or a desktop page below the title bar. `clientX`, `clientY` and `getBoundingClientRect()` now count from the OS window, not from the root. If your app added the root's offset itself, remove that. For a position inside an element, subtract its `getBoundingClientRect()` from `clientX` and `clientY`.
+  
+  Align pointer `clientX`/`clientY` (touch, hover, and wheel) and `getBoundingClientRect()` with `ref.measureInWindow()` and `<Modal>` in OS window coordinates across page and modal surfaces (even when the root is embedded in an offset Brownfield container or below an opaque header), and migrate built-in CSS sliders and examples from mixing `onLayout` with pointer coordinates to `getBoundingClientRect()` at press. A page-scrolled `<List>` in React and Octane keeps showing the right rows in an offset root and inside a `<Modal>`.
 
 ### Patch Changes
 
@@ -169,7 +192,9 @@
 - f82a20f: `bake build --json` now reports the rule id, file, line and column when it refuses an element or an input type, as it does for other errors.
 - 60e8a8a: `Slider` in `@bake-native/react` / `@bake-native/react/ui` and `@bake-native/octane` / `@bake-native/octane/ui` now accepts and forwards `style`, `class`, and `className` across web and native targets without clobbering internal `.bake-ui-slider` / `.bake-ui-range` classes or track/thumb styles, and default slider rules stay at zero specificity so author widths cleanly override the 160px default.
 - 4b7de80: Reject unsupported SVG attributes and handlers in the direct React renderer. Preserve scoped classes on lowercase Octane primitives that render as components and report those components inside static `@for` rows.
-- 8f07c74: TextInput now calls both `onChangeText(text)` and `onChange(event)` on each edit in React and Octane, matching React Native and controlled React fields. Read `event.target.value` for the full text. Octane apps that used `onChange` for commits should use `onSubmitEditing` for Return or `onBlur` for focus loss.
+- 8f07c74: **Breaking change for Octane.** `onChange` on `TextInput` now runs on every edit, not only on commit.
+  
+  TextInput now calls both `onChangeText(text)` and `onChange(event)` on each edit in React and Octane, matching React Native and controlled React fields. Read `event.target.value` for the full text. Octane apps that used `onChange` for commits should use `onSubmitEditing` for Return or `onBlur` for focus loss.
   
   Octane consistently treats shared `<input>` as TextInput. Shared builds now suggest the appropriate control for unsupported HTML input types such as checkbox and range.
 - e56b79f: On the web, `<List>` without a `style` prop now discovers and listens to its active vertically scrolling ancestor (re-resolving as list height or container size changes and falling back to `window` for full-page apps), and `<ScreenStack>` fills definite-height host containers with `height: 100%` instead of overflowing to `100vh`. For existing full-page web apps whose `<ScreenStack>` falls back to viewport height, it now subtracts a sibling `.bake-ui-tabbar-space` (`calc(100vh - <tabbar>)`) when a tab bar is present.
