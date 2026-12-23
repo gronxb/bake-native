@@ -315,7 +315,11 @@ private fun BakeNativeRootView.updateSafeAreaForPlace() {
     val bars = windowBars ?: return
     if (!updateWindowSafeArea(windowSafeAreaPx(bars))) return
     screenStack?.syncPageHeaders()
-    if (bars.fresh && !fitsContent) viewportRequests.safeArea = true
+    if (!bars.fresh || fitsContent) return
+    // Both, as for insets that change before the layout: the commit of the new size publishes what is
+    // noted here, and `resize` goes before `safeArea`.
+    viewportRequests.resize = true
+    viewportRequests.safeArea = true
 }
 
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
