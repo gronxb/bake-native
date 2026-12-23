@@ -74,6 +74,9 @@ internal class ImeTestScreen(
 ) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val events = mutableListOf<Pair<String, Int>>()
+
+    /** [events] in one list with the insets that Android sent the page's window ("inset"), each with its time. */
+    val times = mutableListOf<Triple<String, Int, Long>>()
     lateinit var activity: Activity
     lateinit var root: BakeNativeRootView
 
@@ -99,18 +102,24 @@ internal class ImeTestScreen(
             } finally {
                 BakeNativeRootView.skipNativeInitForTest = false
             }
-            root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
+            root.imeState.keyboardEventForTest = { state, overlap ->
+                events += state to overlap
+                times += Triple(state, overlap, SystemClock.uptimeMillis())
+            }
             hostField = EditText(activity)
             val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
             column.addView(hostField, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             column.addView(root, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
             parent = object : FrameLayout(activity) {
                 @Suppress("DEPRECATION")
-                override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets = super.dispatchApplyWindowInsets(
-                    if (used == 0) insets else insets.run {
-                        replaceSystemWindowInsets(systemWindowInsetLeft, systemWindowInsetTop, systemWindowInsetRight, maxOf(0, systemWindowInsetBottom - used))
-                    },
-                )
+                override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
+                    times += Triple("inset", insets.systemWindowInsetBottom, SystemClock.uptimeMillis())
+                    return super.dispatchApplyWindowInsets(
+                        if (used == 0) insets else insets.run {
+                            replaceSystemWindowInsets(systemWindowInsetLeft, systemWindowInsetTop, systemWindowInsetRight, maxOf(0, systemWindowInsetBottom - used))
+                        },
+                    )
+                }
             }
             parent.addView(column)
             activity.setContentView(parent)
@@ -261,6 +270,25 @@ internal class ImeTestScreen(
             before = now
             now = read { events.size }
         }
+    }
+
+    /**
+     * How many movements belong to the heights that Android sent since [times] was cleared: one starts with a new height that
+     * comes while none is running. Only adjustResize has the keyboard in these insets.
+     */
+    fun movementsOfAndroid(): Int = read {
+        var count = 0
+        var isMoving = false
+        var last = 0
+        for ((what, px, _) in times) when (what) {
+            "inset" -> if (px != last) {
+                last = px
+                if (!isMoving) count++
+                isMoving = true
+            }
+            "didShow" -> isMoving = false
+        }
+        count
     }
 
     fun openKeyboard(target: View) {

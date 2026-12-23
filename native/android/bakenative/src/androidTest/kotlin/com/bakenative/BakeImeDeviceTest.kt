@@ -84,9 +84,12 @@ class BakeImeDeviceTest {
             if (toTheEnd) screen.goBehindTheBar(ignores, hidden)
             repeat(3) { round ->
                 val name = "$kind mode=$mode round=$round"
-                screen.main { screen.events.clear() }
+                screen.main { screen.events.clear(); screen.times.clear() }
                 screen.openKeyboard(screen.field)
                 screen.waitUntilQuiet()
+                note("$name times: ${screen.read { screen.times.map { (what, px, at) -> "$what $px +${at - screen.times[0].third}" } }}")
+                // With hidden bars Android can place the keyboard 63 px too high while the status bar goes, 930 for 867. It says so in the insets.
+                val movements = if (hidden && api < 30 && mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE) screen.movementsOfAndroid() else 1
                 screen.hasWindows("$name open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val keyboardTop = screen.keyboardTop()
                 val (rootEnd, screenEnd, bar) = screen.read { Triple(screen.rootEnd(), screen.decor.height, screen.decor.rootWindowInsets.stableInsetBottom) }
@@ -105,9 +108,7 @@ class BakeImeDeviceTest {
                 assertEquals("$name: closed", false to 0, open to height)
                 val phases = events.map { it.first }.filter { it != "move" }
                 if (api >= 30) return@repeat
-                // Android can place the keyboard 63 px too high for a moment when the status bar goes: a second movement, 930 for 867.
-                val again = if (hidden && phases.size == 6) listOf("willShow", "didShow") else emptyList()
-                assertEquals(name, again + listOf("willShow", "didShow", "willHide", "didHide"), phases)
+                assertEquals(name, List(movements) { listOf("willShow", "didShow") }.flatten() + listOf("willHide", "didHide"), phases)
             }
         } finally {
             screen.close()
