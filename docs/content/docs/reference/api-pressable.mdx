@@ -100,11 +100,11 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when a finger or pointer goes down.',
+    description: 'Runs when the button starts to look pressed. In content that can scroll, that is 100 ms after the touch, or when a quick tap ends.',
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the finger or pointer goes up.',
+    description: 'Runs when the button stops looking pressed: at the lift, 150 ms after a quick tap in content that can scroll, or as soon as a scroll starts.',
   },
   disabled: {
     type: 'boolean',
@@ -139,6 +139,28 @@ export function App() @{
 `Pressable` also takes `className` (or `class` in Octane), `nativeID`, `onKeyDown`, and all accessibility props of [View](/docs/reference/api-view#props), including `aria-hidden`.
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
+
+## Presses and scrolling [#presses-and-scrolling]
+
+On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` treats both cases the way a system list does:
+
+- **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
+- **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style stays for 150 ms.
+- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open.
+
+`pointerdown` and `pointerup` always come with the finger, as in a browser. To keep a text field focused while its toolbar button is pressed, cancel `onPointerDown`. `preventDefault()` in `onPressIn` does nothing on a native target:
+
+```tsx title="src/App.tsx"
+<Pressable
+  onPressIn={(event) => event.preventDefault()} // [!code --]
+  onPointerDown={(event) => event.preventDefault()} // [!code ++]
+  onPress={insertBold}
+>
+  <Text>Bold</Text>
+</Pressable>
+```
+
+When an Android `ScrollView` of your own app surrounds the BakeNative view, the touch that stops it does not reach the BakeNative view, so it sends no pointer events either.
 
 ## Layout and display [#layout-and-display]
 

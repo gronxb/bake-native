@@ -1,5 +1,6 @@
 import { expect, test, type Locator } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { ariaRole, isMobile, isWeb } from '../../support/platform.ts';
 
 const options = { tags: scenarioTags('react-shadcn-base'), timeout: 300000 };
@@ -9,6 +10,7 @@ async function reveal(screen: Fixtures['screen'], target: Locator) {
   if (!(await target.isVisible())) {
     await screen.swipe({ direction: 'down' });
     await expect(target).toBeVisible(wait);
+    await atRest(target);
   }
 }
 
