@@ -127,15 +127,25 @@ fn an_attached_node_without_a_handle_only_lowers_the_number() {
     let mut app = App::start();
     app.rt.collect_garbage();
     let before = app.external_bytes();
+    let one = bake_core::layout::NODE_NATIVE_BYTES;
     app.run("open(100)");
+    assert_eq!(
+        app.external_bytes() - before,
+        100 * one,
+        "every created node counts"
+    );
     app.rt.collect_garbage();
     assert_eq!(app.nodes_after_idle(1), 101, "the tree keeps its nodes");
-    let known = app.external_bytes().saturating_sub(before);
-    let one = bake_core::layout::NODE_NATIVE_BYTES;
-    assert!(
-        (one..2 * one).contains(&known),
-        "{known} bytes for one held node of {one}"
+    assert_eq!(
+        app.external_bytes() - before,
+        one,
+        "only the screen has a handle"
     );
+    // The removed screen gives back the rest.
+    app.run("close()");
+    app.rt.collect_garbage();
+    assert_eq!(app.nodes_after_idle(1), 1);
+    assert_eq!(app.external_bytes(), before);
 }
 
 #[test]
