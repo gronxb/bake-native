@@ -118,24 +118,8 @@ export function firstScreenBakeError(target: string, detail: string, cause?: unk
   );
 }
 
-/** The lowered bundle's name in the CSS check's input. */
-export const LOWERED_CSS = 'app.css';
-
-/**
- * Where a finding in the lowered stylesheet (css-lower.ts) is in the app. A rule the app wrote
- * is at its line in that file. A rule a build step generated (Tailwind's utilities) is at the
- * first use of its class in the app's modules.
- */
-export function loweredLocations(
-  styles: { sources: CssSource[]; bundled: Map<string, string> },
-  chunks: any[],
-  root: string,
-) {
-  const lines = (text?: string) => (text ?? '').split('\n');
-  const raw = new Map<string, string[]>(
-    styles.sources.filter((s) => /\.css$/.test(s.file)).map((s) => [s.file, lines(s.css)]),
-  );
-  const bundled = new Map<string, string[]>();
+/** Finds the first use of a class name in the app's own modules. */
+export function classUses(chunks: any[], root: string) {
   const modules = [
     ...new Set<string>(chunks.flatMap((c) => c.moduleIds ?? []).map((id: string) => id.split('?')[0])),
   ].filter(
@@ -146,7 +130,7 @@ export function loweredLocations(
       existsSync(id),
   );
   const texts = new Map<string, string>();
-  const use = (name: string) => {
+  return (name: string) => {
     for (const id of modules) {
       if (!texts.has(id)) texts.set(id, readFileSync(id, 'utf8'));
       const text = texts.get(id)!;
@@ -162,31 +146,6 @@ export function loweredLocations(
       }
     }
     return null;
-  };
-  return (finding: any) => {
-    const { selector, ...d } = finding;
-    if (d.file === null) return { ...d, file: LOWERED_CSS };
-    if (!bundled.has(d.file)) bundled.set(d.file, lines(styles.bundled.get(d.file)));
-    // The line as the app wrote it, but for its URLs (an app font's is a placeholder in the bundle).
-    const text = (line?: string) => line?.trim().replace(/url\([^)]*\)/gi, 'url()');
-    const written = raw.get(d.file)?.[d.line - 1];
-    if (written !== undefined && text(written) === text(bundled.get(d.file)![d.line - 1])) return d;
-    const escaped = /\.((?:\\[0-9a-f]{1,6}\s?|\\.|[\w-])+)/i.exec(selector ?? '')?.[1];
-    const name = escaped?.replace(/\\([0-9a-f]{1,6})\s?|\\(.)/gi, (_, hex: string | undefined, char: string) =>
-      hex ? String.fromCodePoint(parseInt(hex, 16)) : char,
-    );
-    const at = name && use(name);
-    const keep =
-      d.kind === 'property' || d.kind === 'value'
-        ? 'the property or the declaration'
-        : d.kind === 'at-rule'
-          ? 'the at-rule'
-          : 'the pseudo-class or pseudo-element';
-    return {
-      ...d,
-      ...(at ?? { line: 1, column: 1 }),
-      message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : `A build step generates this CSS`} (${d.file}). To leave it out on the native targets that cannot draw it, list ${keep} under css.webOnly in bake.config.ts.`,
-    };
   };
 }
 
@@ -475,7 +434,7 @@ export function prepareBundleCheck(
         return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
       })
     : [];
-  if (chunk.code.includes('icon')) {
+  if (chunk.code.includes('systemImage')) {
     for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
   }
   const { issues, styles, events, views } = markupIssues(program, target, { code: chunk.code, renderer, postcss });

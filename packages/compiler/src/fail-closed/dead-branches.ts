@@ -2,7 +2,7 @@
 import { VISITOR_KEYS, walkAst } from './ast-utils.ts';
 import { alwaysExits, patternNames } from './scope.ts';
 
-function constantEvaluator(resolve: (node: any) => any) {
+export function constantEvaluator(resolve: (node: any) => any) {
   const evaluate = (n: any, depth = 0): any => {
     if (!n || depth > 8) return undefined;
     n = resolve(n);

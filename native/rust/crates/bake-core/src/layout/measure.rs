@@ -40,6 +40,12 @@ impl Default for LayoutEnv {
     }
 }
 
+/// The height of a header the core lays out (`packages/core/src/header-heights.json`, which the web
+/// header reads).
+pub const HEADER_HEIGHT: f32 = 44.0;
+/// The same with a large title.
+pub const LARGE_HEADER_HEIGHT: f32 = 56.0;
+
 fn native_header_height(payload: &str, external_header: bool) -> f32 {
     let hidden = payload.contains("\"hidden\":true");
     let transparent = payload.contains("\"transparent\":true");
@@ -47,9 +53,9 @@ fn native_header_height(payload: &str, external_header: bool) -> f32 {
     if hidden || transparent || external_header {
         0.0
     } else if large {
-        56.0
+        LARGE_HEADER_HEIGHT
     } else {
-        44.0
+        HEADER_HEIGHT
     }
 }
 
@@ -346,6 +352,15 @@ mod tests {
         assert_eq!(native_tab_bar_height("", false), 50.0);
         assert_eq!(native_tab_bar_height(r#"{"hidden":true}"#, false), 0.0);
         assert_eq!(native_tab_bar_height("", true), 0.0);
+    }
+
+    #[test]
+    fn header_heights_are_the_ones_the_web_header_reads() {
+        const SHARED: &str = include_str!("../../../../../../packages/core/src/header-heights.json");
+        let shared: serde_json::Value = serde_json::from_str(SHARED).unwrap();
+        let core = serde_json::json!({ "standard": HEADER_HEIGHT as u32, "large": LARGE_HEADER_HEIGHT as u32 });
+        assert_eq!(shared, core);
+        assert_eq!((HEADER_HEIGHT.fract(), LARGE_HEADER_HEIGHT.fract()), (0.0, 0.0));
     }
 
     #[test]

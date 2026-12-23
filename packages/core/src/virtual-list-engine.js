@@ -412,8 +412,18 @@ export function createTimelineLayout({
     slotRange(initialCount) {
       return viewportHeight > 0 ? visibleRange() : { start: 0, end: Math.min(itemCount, initialCount) };
     },
-    slotKey(index, start, keyExtractor, recycleItems) {
-      return recycleItems ? String(index - start) : listRowKey(keyExtractor, lastDataRef[index], index);
+    /** One key per rendered row: the row's own, or its place with `recycleItems`. A renderer drops or
+     * doubles siblings with equal keys, so each later row of a key gets a number as well. */
+    slotKeys({ start, end }, keyExtractor, recycleItems) {
+      const seen = new Map();
+      const keys = [];
+      for (let i = start; i < end; i++) {
+        const key = recycleItems ? String(i - start) : listRowKey(keyExtractor, lastDataRef[i], i);
+        const twins = seen.get(key) ?? 0;
+        seen.set(key, twins + 1);
+        keys.push(twins ? key + '\0' + twins : key);
+      }
+      return keys;
     },
   };
 }

@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/react",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "React renderer and React Native components for BakeNative.",
   "type": "module",
   "sideEffects": [
@@ -27,8 +27,10 @@
       "types": "./src/screen-stack.d.ts",
       "default": "./src/screen-stack.js"
     },
-    "./renderer": "./src/renderer.js",
-    "./signal": "./src/signal/index.js",
+    "./renderer": {
+      "node": "./src/renderer.node.js",
+      "default": "./src/renderer.js"
+    },
     "./compiler": "./dist/compiler.js",
     "./ui": {
       "types": "./src/ui/index.d.ts",
