@@ -1,0 +1,70 @@
+name: Probe
+on: { pull_request: {} }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { what: [test, size, strict], version: [1.6.0, 1.7.2], exclude: [{ what: strict, version: 1.6.0 }] } }
+    name: ${{ matrix.what }} ${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: probe-none
+          restore-keys: android-gradle-robolectric-${{ runner.os }}-
+      - run: |
+          sed -i 's/transition:transition:1.7.2/transition:transition:${{ matrix.version }}/' native/android/bakenative/build.gradle.kts
+          grep -n transition: native/android/bakenative/build.gradle.kts
+      - if: matrix.what == 'test'
+        working-directory: native/android
+        run: |
+          set +e
+          ./gradlew :bakenative:testDebugUnitTest --tests '*BakeScreenPageReleaseTest' --continue --console=plain > out.txt 2>&1; code=$?
+          grep -E "FAILED|Error: |tests completed|Exception|^e: |BUILD|BakeScreenPageReleaseTest.kt:" out.txt
+          python3 - <<'P'
+          import glob,re
+          for f in glob.glob('bakenative/build/test-results/testDebugUnitTest/*PageRelease*.xml'):
+              for m in re.finditer(r'<testcase name="([^"]*)"[^>]*?(/>|>\s*(<failure message="([^"]*)")?)', open(f).read()):
+                  print('CASE', m.group(1), 'FAIL '+m.group(4)[:200] if m.group(4) else 'ok')
+          P
+          exit $code
+      - if: matrix.what == 'size'
+        working-directory: native/android
+        run: |
+          set +e
+          ./gradlew :bakenative:dependencies --configuration releaseRuntimeClasspath --console=plain > deps.txt 2>&1
+          grep -oE "[a-z][a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+:[^ ]+( -> [^ ]+)?" deps.txt | sed -E 's/:[^: ]+ -> /:/' | sort -u | sed 's/^/DEP /'
+          AN=$(find $ANDROID_HOME/cmdline-tools -name apkanalyzer | head -1)
+          for minify in false true; do
+            sed -i "s/isMinifyEnabled = .*/isMinifyEnabled = $minify/" bakenative-demo/build.gradle.kts
+            ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain > build-$minify.txt 2>&1 || tail -40 build-$minify.txt
+            A=$(find bakenative-demo/build/outputs/apk/release -name '*.apk' | head -1)
+            echo "SIZE minify=$minify apk=$(stat -c%s $A) dex=$(unzip -l $A | awk '/\.dex/{s+=$1}END{print s}')"
+            $AN dex references $A | sed "s/^/REFS minify=$minify /"
+            unzip -l $A | grep -c '\.so$'
+          done
+          true
+      - if: matrix.what == 'strict'
+        working-directory: native/android
+        run: |
+          set +e
+          cp bakenative-demo/build.gradle.kts app.bak
+          show() { ./gradlew :bakenative-demo:dependencyInsight --configuration releaseRuntimeClasspath --dependency $2 --console=plain 2>&1 | head -45 | sed "s/^/$1 /"; }
+          echo 'dependencies { implementation("androidx.transition:transition") { version { strictly("1.6.0") } } }' >> bakenative-demo/build.gradle.kts
+          show APPSTRICT androidx.transition:transition; show APPSTRICT dynamicanimation
+          ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain 2>&1 | tail -15 | sed 's/^/APPSTRICT-BUILD /'
+          cp app.bak bakenative-demo/build.gradle.kts
+          mkdir strictlib; echo 'include(":strictlib")' >> settings.gradle.kts
+          printf 'plugins { `java-library` }\ndependencies { api("androidx.transition:transition") { version { strictly("1.6.0") } } }\n' > strictlib/build.gradle.kts
+          echo 'dependencies { implementation(project(":strictlib")) }' >> bakenative-demo/build.gradle.kts
+          show LIBSTRICT androidx.transition:transition
+          ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain 2>&1 | tail -30 | sed 's/^/LIBSTRICT-BUILD /'
+          true
