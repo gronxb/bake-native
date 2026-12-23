@@ -95,6 +95,7 @@ final class BakeUIKitHost {
   let backdropBlurViews = NSHashTable<UIView>.weakObjects()
   var isRefreshingBackdropBlurs = false
   var styleContext: OpaquePointer?
+  let fonts = BakeRootFonts()
   var bundleDirectory: URL? {
     didSet {
       // Update any image/video views already created before bundleDirectory was assigned
