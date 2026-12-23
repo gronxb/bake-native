@@ -29,7 +29,7 @@ if (mode === 'bounds') {
   console.log('| --- | --- | --- | --- | --- | --- | --- | --- |');
   let failed = false;
   for (const kind of ['fits', 'edge']) {
-    for (const page of ['octane-keyboard', 'react-keyboard', ...(kind === 'fits' ? ['react-offset-card'] : [])]) {
+    for (const page of ['react-keyboard-plain', 'react-keyboard', ...(kind === 'fits' ? ['react-offset-card'] : [])]) {
       const lines = readFileSync(`${value}-${kind}-${page}.txt`, 'utf8').split('\n');
       const of = (name) => (lines.find((line) => line.startsWith(name + ' ')) ?? '').slice(name.length + 1);
       const [, top, , bottom] = of('open').split(' ').map(Number);
