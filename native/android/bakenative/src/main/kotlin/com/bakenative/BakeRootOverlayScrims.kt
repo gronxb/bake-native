@@ -11,7 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
-import android.view.WindowInsets
+import com.bakenative.newer.Insets30
 import kotlin.math.roundToInt
 
 internal data class FixedScrimMatch(val view: View, val argb: Int)
@@ -208,7 +208,7 @@ private fun BakeNativeRootView.areaFreeOfBars(decor: ViewGroup, decorLoc: IntArr
         // Before API 30 the bottom inset includes the keyboard, and the stable one does not.
         @Suppress("DEPRECATION")
         val bar = if (Build.VERSION.SDK_INT >= 30) bottom else minOf(bottom, insets.stableInsetBottom)
-        val keyboard = if (Build.VERSION.SDK_INT >= 30) insets.getInsets(WindowInsets.Type.ime()).bottom else bottom
+        val keyboard = if (Build.VERSION.SDK_INT >= 30) Insets30.imeBottom(insets) else bottom
         free.set(left, top, decor.width - right, bottomFreeOfBars(decor.height, bar, keyboard, rootB))
     }
     // An action bar is above the content. The content itself may reach under the system bars.
