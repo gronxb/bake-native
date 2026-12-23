@@ -140,7 +140,10 @@ Use finite, nonnegative seconds for `seek` and a volume between 0 and 1.
 See [AudioStatus](https://github.com/gronxb/bake-native/blob/main/registry/modules/audio/Audio.native.ts) for the playback fields.
 
 For recording, declare `permissions.microphone`, rebuild and request access. Await `startRecording()`, then `stopRecording()` to get the recording URI and duration.
-On iOS and Android, closing the screen stops a recording that is still running and deletes its file.
+
+On iOS and Android, closing the BakeNative root view or a development reload stops a recording that is still running and deletes its file. Going to another route does not, so call `stopRecording()` there.
+
+Playback is not stopped for you. Call `unload()` before the root view closes.
 
 ## App and OS versions [#app-info]
 
@@ -176,7 +179,9 @@ export function keepScreenOn(enabled: boolean) {
 }
 ```
 
-Release the lock with `keepScreenOn(false)`. On iOS and Android, closing the screen releases it too, and a lock that the host app set itself stays. On iOS, if the host app turns its own lock on while yours is held, it turns off with yours.
+Release the lock with `keepScreenOn(false)`, also when you go to another route. On iOS and Android, closing the BakeNative root view or a development reload releases it too. A lock that the host app had already set stays on.
+
+iOS has one keep-awake flag for the whole app. If the host app turns it on while your lock is held, releasing your lock turns it off.
 
 Use `getOrientation()` for a reading or `onOrientationChange(listener)` for updates. Windows supports readings only.
 
