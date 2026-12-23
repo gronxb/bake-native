@@ -11,4 +11,4 @@
 /* The look before text without a style used the system font at 16px (#576). */
 .page { font-family: Times; }
 .row, .check { font-family: system-ui; }
-.row { font-size: 14px; }
+.row { font-size: 0.875rem; }

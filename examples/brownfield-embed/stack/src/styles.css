@@ -29,4 +29,4 @@ body {
 
 /* The look before text without a style used the system font at 16px (#576). */
 .page .action { font-family: Times; }
-.small { font-family: system-ui; font-size: 14px; }
+.small { font-family: system-ui; font-size: 0.875rem; }

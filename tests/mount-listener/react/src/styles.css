@@ -27,4 +27,4 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 
 /* The look before text without a style used the system font at 16px (#576). */
 .tap, .var-btn { font-family: Times; }
-.note { font-size: 14px; }
+.note { font-size: 0.875rem; }
