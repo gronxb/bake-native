@@ -1,3 +1,4 @@
+import type { DesktopFixtures } from '@e2e-dev/desktop';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
@@ -6,9 +7,9 @@ import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
-// The selected target contributes either a device or a browser.
+// The selected target contributes a device, a browser or a desktop.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
-  Partial<MobileFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
+  Partial<MobileFixtures & DesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
 
 export type ScenarioSpec = {
   category: string;
