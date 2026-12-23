@@ -96,7 +96,8 @@ function findingLocator({ postcss, sheets, written: files = [], read, display, u
   const byName = new Map([...sheets, ...files].map((sheet) => [sheet.name, sheet]));
   const origins = new Map<BundledSheet, ReturnType<typeof sheetOrigin>>();
   const place = ({ path, line, column }: SheetPosition) => ({ file: display(path), line, column });
-  return ({ selector, ...d }: any) => {
+  // `webOnly`: the one css.webOnly entry that works, when neither the property nor the declaration does.
+  return ({ selector, webOnly, ...d }: any) => {
     if (d.file === null) return { ...d, file: LOWERED_CSS };
     const sheet = byName.get(d.file);
     if (!sheet) return d;
@@ -107,7 +108,7 @@ function findingLocator({ postcss, sheets, written: files = [], read, display, u
       return {
         ...d,
         ...at,
-        ...(at.file.includes('node_modules/') && { message: `${d.message} ${webOnlyHint(d.kind)}` }),
+        ...(at.file.includes('node_modules/') && { message: `${d.message} ${webOnlyHint(d.kind, webOnly)}` }),
       };
     }
     const node = nodeAt(postcss, sheet.css, d.line, d.column);
@@ -124,19 +125,21 @@ function findingLocator({ postcss, sheets, written: files = [], read, display, u
     return {
       ...d,
       ...((name && use(name)) || { file: entry, line: d.line, column: d.column }),
-      message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : 'A build step generates this CSS'} (${entry}, line ${d.line} after bundling). ${webOnlyHint(d.kind)}`,
+      message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : 'A build step generates this CSS'} (${entry}, line ${d.line} after bundling). ${webOnlyHint(d.kind, webOnly)}`,
     };
   };
 }
 
-function webOnlyHint(kind: string): string {
+function webOnlyHint(kind: string, line?: string): string {
+  const leaveOut = 'To leave it out on the native targets that cannot draw it,';
+  if (line) return `${leaveOut} add this line to css.webOnly in bake.config.ts: \`'${line}',\``;
   const entry =
     kind === 'property' || kind === 'value'
       ? 'the property or the declaration'
       : kind === 'at-rule'
         ? 'the at-rule'
         : 'the pseudo-class or pseudo-element';
-  return `To leave it out on the native targets that cannot draw it, list ${entry} under css.webOnly in bake.config.ts.`;
+  return `${leaveOut} list ${entry} under css.webOnly in bake.config.ts.`;
 }
 
 /** The first class of a selector, unescaped. */
