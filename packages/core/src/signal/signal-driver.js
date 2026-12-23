@@ -4,9 +4,7 @@
 // from `globalThis.__bnDispatch(key, type, payload, extra)` with full DOM capture/target/bubble.
 
 import {
-  HANDLER_BLUR,
   HANDLER_CHANGE,
-  HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_LAYOUT,
   HANDLER_LIST_BIND_ONLY,
@@ -23,28 +21,20 @@ import { createPropertyWriter, collectText, resetHandleProps } from './propertie
 import { createNodeStore } from './node-store.js';
 import { createElementCommands } from './element-commands.js';
 import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
-import { createLater, deferReports } from './commit-reports.js';
+import { createLater } from './commit-reports.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
-import { isCheckableRec, isTextFieldRec } from './input-props.js';
-import { isControlLabel } from './focus-tree.js';
+import { isTextFieldRec } from './input-props.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { insertNative, reportRefused, restoreViewState } from './host-tree.js';
 import { swiftUiTag } from './swift-ui.js';
+import { svgLeftOut } from './svg-left-out.js';
+import { defaultHandlers, nativeDispatch } from './native-events.js';
 
 export { composeBakeTransformMatrix };
-
-// Text fields report focus and blur for ancestor listeners and document.activeElement
-// even when the field has no handler of its own.
-const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
-
-function defaultHandlers(rec) {
-  if (rec.type === 'swiftui-button' || isControlLabel(rec) || isCheckableRec(rec)) return EVENT_TO_MASK.click;
-  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
-}
 
 export function createSignalSession(bn, opts = {}) {
   const rootHandle = bn.root();
@@ -294,6 +284,7 @@ export function createSignalSession(bn, opts = {}) {
 
   function materializeSubtree(rec, parentRec, beforeRec) {
     if (subtrees.isChildType(rec.type)) {
+      if (svgLeftOut(rec.type)) return;
       throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {
@@ -764,7 +755,7 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
-    dispatchFromNative: deferReports(later, byKey, overlayClose.dispatch),
+    dispatchFromNative: nativeDispatch(later, byKey, overlayClose.dispatch),
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
