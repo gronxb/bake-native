@@ -8,7 +8,9 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'layout-events-react');
     await expect(screen.getByText('Press widths 0/0')).toBeVisible();
-    await screen.getByRole('button', 'Probe active').tap();
+    // Held for longer than the 100 ms a press waits in content that scrolls, so the button is active before
+    // the release. A quicker tap sends onPress at the release and onPressOut after it.
+    await screen.getByRole('button', 'Probe active').longPress({ duration: 300 });
     await expect(screen.getByText('Press widths 208/144')).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
     // A tap at the center starts outside the new :active box. The original target still
