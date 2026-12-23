@@ -1,0 +1,8 @@
+{
+  "name": "@bake-native/bind-count-example",
+  "private": true,
+  "type": "module",
+  "description": "Counts the rows that iOS binds inside a commit (#638)",
+  "dependencies": { "octane": "catalog:octane" },
+  "devDependencies": { "@bake-native/octane": "workspace:*" }
+}
