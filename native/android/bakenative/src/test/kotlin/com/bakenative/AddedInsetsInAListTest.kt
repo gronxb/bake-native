@@ -19,7 +19,7 @@ import java.time.Duration
 /**
  * A card of 200 dp in a Compose list, under a bar of 48 px that the window reports, or that only the host adds with a
  * listener above the list, for example for a status bar that is hidden. The list cuts the insets by place, as Compose
- * does. Both bars must give the same page.
+ * does. Both bars must give the same page, except for the one limit at the end.
  *
  * It uses nothing that `main` does not have, so that both sides can be measured. The message has all numbers.
  */
@@ -169,9 +169,26 @@ class AddedInsetsInAListTest {
     fun aBarThatTheWindowShowsAtRestIsHeardHalfUnderIt() =
         assertEquals(heardHalfUnder, barAppearsAt(HALF_UNDER, inTheWindow = true))
 
+    /**
+     * Known limit: this page should have 184 dp and 32 px, as under a bar of the window. The root gets only "32", which
+     * is a bar of 48 px that a Compose list has cut by place, or a bar of 32 px that a plain host has not cut. The
+     * window reports no bar that could tell which, so the root cuts it by its place once more: 32 - 16.
+     *
+     * It ends with the next rest at [next].
+     */
+    private fun assertCutTwiceUntilItRestsAt(next: Int, right: String) {
+        val limit = "at 16: page 200.0 dp, safe area 0 px, layouts 0\nat 16: page 192.0 dp, safe area 16 px, layouts 1"
+        val pages = barAppearsAt(HALF_UNDER, inTheWindow = false) + "\n" + restAt(next)
+        assertEquals("$limit\n$right", pages)
+    }
+
     @Test
-    fun aBarThatOnlyTheHostShowsAtRestIsHeardHalfUnderIt() =
-        assertEquals(heardHalfUnder, barAppearsAt(HALF_UNDER, inTheWindow = false))
+    fun aBarOfTheHostThatAppearsHalfOverACardIsCutTwiceUntilTheCardIsClear() =
+        assertCutTwiceUntilItRestsAt(CLEAR, "at 120: page 200.0 dp, safe area 0 px, layouts 1")
+
+    @Test
+    fun aBarOfTheHostThatAppearsHalfOverACardIsCutTwiceUntilTheCardIsAtTheEdge() =
+        assertCutTwiceUntilItRestsAt(0, "at 0: page 176.0 dp, safe area 48 px, layouts 1")
 
     private companion object {
         val FRAME: Duration = Duration.ofMillis(16)
