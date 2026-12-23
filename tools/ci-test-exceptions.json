@@ -178,7 +178,7 @@
       "file": "tests/e2e/streaming-chat/streaming-chat.test.ts",
       "test": "streaming-chat cross-platform E2E (Desktop GPUI + Web/Mobile parity) > desktop (bake-host-gpui): IME, cursor/selection, fetch, SSE streaming, async HTTP images, a11y, and CSS transforms",
       "reason": "needs a native build: bake_gpui_check",
-      "issue": 487
+      "issue": 649
     },
     {
       "file": "tests/e2e/verify.test.ts",
@@ -193,130 +193,214 @@
       "issue": 487
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "octane native diagnostics recommend the public API for observers and navigation",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-29",
+      "reason": "product bug: Android accepts a CSS filter",
+      "error": "the build reports no error",
+      "issue": 574
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "the bake CLI for octane ships the initial content and the registry module used by its button",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-31",
+      "reason": "product bug: Android accepts a CSS filter",
+      "error": "the build reports no error",
+      "issue": 574
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > attribute-dir-rtl",
+      "reason": "it is not decided whether Text supports dir",
+      "error": "the prop `dir` on <Text>",
+      "issue": 627
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-api",
+      "reason": "product bug: the error has no id and no place",
+      "error": "ViewRef member `.getBoundingClientRect`",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-read",
+      "reason": "product bug: the error has no id and no place",
+      "error": "ViewRef member `.scrollTop`",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-write",
+      "reason": "product bug: the error has no id and no place",
+      "error": "ViewRef member `.scrollTop`",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-div",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<div> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-fieldset",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<fieldset> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-iframe",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<iframe> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-span",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<span> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-svg-filter",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<filter> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-svg-image",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<image> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-table",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<table> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-target",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<swiftui-host> on undefined is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-unknown",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<my-widget> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > inline-isolate",
+      "reason": "it is not decided whether Text supports dir",
+      "error": "the prop `dir` on <Text>",
+      "issue": 627
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > video-source",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<source> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > video-track",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<track> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-markup.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > view-video-web-branch",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<video> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/apps-ui.test.ts",
+      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > ui-swift-ui-unknown",
+      "reason": "product bug: the error has no id and no place",
+      "error": "<swiftui-carousel> is not supported",
+      "issue": 580
+    },
+    {
+      "file": "tests/fail-closed/css-rules.test.ts",
+      "test": "the Hermes globals match native-support.json",
+      "reason": "needs a native build: bake_gpui_check",
+      "error": "bake_gpui_check binary not found",
+      "issue": 649
+    },
+    {
+      "file": "tests/fail-closed/first-frame.test.ts",
+      "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
+      "reason": "needs a native build: bake_headless",
+      "error": "bake_headless ENOENT",
+      "issue": 649
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
+      "reason": "the build no longer reports an empty first screen",
+      "error": "an empty Suspense fallback builds without first-screen-empty",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires visible baked content in both device color schemes",
+      "reason": "the build no longer reports an empty first screen",
+      "error": "has a blank baked screen",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires content above a viewport cover and before an image loads",
+      "reason": "the build no longer reports an empty first screen",
+      "error": "no first-screen-empty for",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React requires visible first-frame ink alongside device-shaped SVG text",
+      "reason": "the build no longer reports an empty first screen",
+      "error": "no first-screen-empty for",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-first-screen.test.ts",
+      "test": "React box measurements keep a visible baked default and declare the parent-relative host event",
+      "reason": "the build no longer reports an empty first screen",
+      "error": "builds without first-screen-empty",
+      "issue": 560
+    },
+    {
+      "file": "tests/fail-closed/renderer-rules.test.ts",
       "test": "React native view bindings follow the generated spec and report unsupported uses at the authored element",
       "reason": "product bug: a native view that an app declares itself does not build",
+      "error": "unsupported element tag",
       "issue": 559
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a Suspense fallback needs visible first content even inside an empty layout wrapper",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires visible baked content in both device color schemes",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires content above a viewport cover and before an image loads",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React requires visible first-frame ink alongside device-shaped SVG text",
-      "reason": "the build no longer reports an empty first screen, and it refuses the <text> in this SVG",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "React box measurements keep a visible baked default and declare the parent-relative host event",
-      "reason": "the build no longer reports an empty first screen",
-      "issue": 560
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/renderer-rules.test.ts",
       "test": "React checks props spread onto a host when the element is created",
       "reason": "product bug: the error for a spread prop points to the wrong place",
+      "error": "the error for a spread prop points to",
       "issue": 561
     },
     {
-      "file": "tests/fail-closed/fail-closed.test.ts",
+      "file": "tests/fail-closed/renderer-rules.test.ts",
       "test": "React checks an element type chosen at run time and cloneElement against the real host",
       "reason": "product bug: the error for an element type chosen at run time points to the wrong place",
+      "error": "the error for <Tag",
       "issue": 561
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a stylesheet with cascade layers and CSS Color 4 reaches native and is checked at its source",
-      "reason": "it expects an older advice text for clip-path",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a web-only pseudo-class inside :is(), :where() or :not() leaves its selector out on native",
-      "reason": "its stylesheet has an svg selector, which the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean)",
-      "reason": "most of its 151 apps use internal tags that the build refuses now, and it needs more than its 60 s",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "importing a locale helper from the package root adds no unused octane code",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a mobile-only module fails at live required calls and permits a guarded desktop fallback",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "an iOS package omits signatures for its guarded Android-only module",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a library with its own installed core retains native module checks and registration",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a failed locale bake leaves no shippable native bundle",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "a requested bake records the render without running effects",
-      "reason": "its app uses internal tags that the build refuses now",
-      "issue": 487
-    },
-    {
-      "file": "tests/fail-closed/fail-closed.test.ts",
-      "test": "the Hermes globals match native-support.json",
-      "reason": "needs a native build: bake_gpui_check",
-      "issue": 487
     },
     {
       "file": "tests/native-modules/custom-view.test.ts",

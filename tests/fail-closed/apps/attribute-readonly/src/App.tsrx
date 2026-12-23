@@ -1,5 +1,6 @@
-// expect: attribute-readonly
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container readonly />
+  <View readonly />
 }

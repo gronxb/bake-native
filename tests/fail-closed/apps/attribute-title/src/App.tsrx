@@ -1,5 +1,6 @@
-// expect: attribute-title
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container title="tooltip">Hover me</bake-container>
+  <View title="tooltip">Hover me</View>
 }

@@ -1,4 +1,4 @@
-// Platform files (packages/cli/src/platform-files.ts), run by fail-closed.test.ts:
+// Platform files (packages/cli/src/platform-files.ts):
 // `import './Screen'` builds Screen.<platform>.tsx before Screen.native.tsx before Screen.tsx on
 // each target, through the built CLI, with the first frame baked. The app (platform-files/app)
 // has every variant; the test removes variants to reach the fallbacks. Each variant renders
