@@ -1,5 +1,6 @@
 .page { font-family: sans-serif; padding: 8px; gap: 4px; }
 .status { font-size: 14px; height: 20px; }
+.list { font-size: 10px; height: 40px; }
 /* The buttons are not positioned: every look here gives them another place in the paint order. As flex items
    they take a z-index. The group keeps it among themselves. */
 .group { position: relative; z-index: 0; gap: 4px; }

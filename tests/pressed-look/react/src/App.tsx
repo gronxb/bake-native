@@ -3,8 +3,8 @@ import { useState } from 'react';
 import './styles.css';
 
 // Buttons whose look changes the paint order while the finger is down (tests/e2e/scenarios/pressed-look,
-// every platform). The first line counts the events of the button used last, the second those of all
-// buttons: a tap is one of each. The same page in Octane is ../../octane.
+// every platform). The first line counts the events of the button used last. The list has every button that
+// was used, with its press-in, press and press-out: a tap is one of each. The same page in Octane is ../../octane.
 type Event = 'in' | 'press' | 'out';
 type Props = { name: string; note: (name: string, event: Event) => void };
 type Look = 'transform' | 'opacity' | 'z-index';
@@ -92,14 +92,13 @@ export default function App() {
     });
   };
   const line = (n: typeof none) => `in ${n.in} press ${n.press} out ${n.out}`;
-  const total = Object.values(counts).reduce(
-    (sum, n) => ({ in: sum.in + n.in, press: sum.press + n.press, out: sum.out + n.out }),
-    none,
-  );
+  const list = Object.entries(counts).map(([name, n]) => `${name} ${n.in}/${n.press}/${n.out}`);
   return (
     <View className="page">
       <Text className="status">{`${last}: ${line(counts[last] ?? none)}`}</Text>
-      <Text className="status">{`all: ${line(total)}`}</Text>
+      <Text className="list" testID="list">
+        {list.join(', ')}
+      </Text>
       <View className="group">
         <Buttons where="page" note={note} />
       </View>

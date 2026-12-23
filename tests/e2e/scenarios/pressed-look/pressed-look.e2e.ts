@@ -15,14 +15,13 @@ for (const id of ['pressed-look', 'pressed-look-react'] as const) {
         { tags },
         async ({ app, device, platform, screen }: Fixtures) => {
           await openScenario({ app, device, platform }, id);
-          for (const [index, look] of LOOKS.entries()) {
+          for (const look of LOOKS) {
             const button = screen.getByTestId(`${where} ${look}`);
             if (way === 'tap') await button.tap();
             else await button.longPress({ duration: 300 });
-            const n = index + 1;
-            await expect(screen.getByText(`${where} ${look}: in 1 press 1 out 1`)).toBeVisible();
-            await expect(screen.getByText(`all: in ${n} press ${n} out ${n}`)).toBeVisible();
           }
+          // Press-in, press and press-out of every button at once, so a failure names each look that loses one.
+          await expect(screen.getByTestId('list')).toHaveText(LOOKS.map((look) => `${where} ${look} 1/1/1`).join(', '));
         },
       );
     }
