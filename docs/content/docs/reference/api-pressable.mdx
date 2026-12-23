@@ -148,6 +148,8 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style stays for 150 ms.
 - **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open.
 
+On the web nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up.
+
 `pointerdown` and `pointerup` always come with the finger, as in a browser. To keep a text field focused while its toolbar button is pressed, cancel `onPointerDown`. `preventDefault()` in `onPressIn` does nothing on a native target:
 
 ```tsx title="src/App.tsx"

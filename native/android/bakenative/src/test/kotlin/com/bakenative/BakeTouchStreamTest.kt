@@ -206,6 +206,7 @@ class BakeTouchStreamTest {
             override val dragsTouch = false
             override fun stop() = Unit
             override fun takeTouch() = throw AssertionError("not under this touch")
+            override fun releaseTouch() = throw AssertionError("not under this touch")
         }
         BakeCoasting.started(behind)
         try { tap() } finally { BakeCoasting.ended(behind) }

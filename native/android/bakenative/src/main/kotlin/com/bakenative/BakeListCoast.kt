@@ -43,6 +43,10 @@ internal class BakeListCoast(private val list: BakeRecyclerList) : BakeCoaster {
         dragsTouch = false
     }
 
+    override fun releaseTouch() {
+        takesTouch = false
+    }
+
     /** True once per touch that stopped the list: from here on the finger scrolls it. */
     fun scrolled(dx: Int, dy: Int): Boolean {
         forward = if (dy != 0) dy > 0 else dx > 0

@@ -111,6 +111,7 @@ internal class BakeTouchStream(
     fun before(container: ViewGroup, ev: MotionEvent) {
         now = ev.eventTime
         if (ev.actionMasked != MotionEvent.ACTION_DOWN) return
+        release()
         this.container = container
         downTime = ev.downTime
         downX = ev.x
@@ -145,10 +146,13 @@ internal class BakeTouchStream(
                 host.dispatchPointerTouchEvent(container, ev, pointerNode)
             }
         }
-        if (ends) {
-            this.coaster = null
-            pointerNode = 0L
-        }
+        if (ends) release()
+    }
+
+    private fun release() {
+        coaster?.releaseTouch()
+        coaster = null
+        pointerNode = 0L
     }
 
     /** The document goes away: no wake-up and no event may follow. */
@@ -156,8 +160,7 @@ internal class BakeTouchStream(
         handler.removeCallbacks(wake)
         wakeSet = false
         flags = 0
-        coaster = null
-        pointerNode = 0L
+        release()
         container = null
     }
 }

@@ -16,6 +16,9 @@ internal interface BakeCoaster {
     /** The touch that is about to land stops it: take that touch, so no view inside gets it. */
     fun takeTouch()
 
+    /** That touch ended, also if a view above took it and this never saw it. */
+    fun releaseTouch()
+
     /** The touch it took scrolls now. */
     val dragsTouch: Boolean
 }

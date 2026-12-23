@@ -82,6 +82,10 @@ class BakeScroll(context: Context) : BakeView(context) {
         override fun takeTouch() {
             takesTouch = true
         }
+
+        override fun releaseTouch() {
+            takesTouch = false
+        }
     }
 
     private val frameCallback = Choreographer.FrameCallback {

@@ -234,6 +234,37 @@ class BakeStoppedFlingTest {
         assertEquals(1, clicks)
     }
 
+    /** A view of the app takes the stopping touch first, so the scroller that was to take it never sees it. */
+    private fun aTouchTakenAwayFrom(scroller: ViewGroup, offset: () -> Int) {
+        var intercepts = false
+        val app = object : FrameLayout(activity) {
+            override fun onInterceptTouchEvent(ev: MotionEvent) = intercepts
+            override fun onTouchEvent(ev: MotionEvent) = intercepts
+        }
+        page(height = 800, content = app)
+        app.addView(scroller)
+        if (scroller is BakeScroll) scroller.applyFrame(0, 0, 600, 800) else scroller.layout(0, 0, 600, 800)
+        fling(scroller)
+        assertCoasts(offset)
+        intercepts = true
+        tap(scroller)
+        intercepts = false
+        assertEquals(0, clicks)
+        pass(10_000)
+        assertStopped(offset)
+        tap(scroller)
+        assertEquals("the next touch is not the one that stopped the scroll", 1, clicks)
+    }
+
+    @Test
+    fun aStoppingTouchThatNeverReachesTheScrollerDoesNotEatTheNextTap() {
+        val scroller = BakeScroll(activity)
+        val row = pressable()
+        scroller.addView(row)
+        row.applyFrame(0, 0, 600, 40_000)
+        aTouchTakenAwayFrom(scroller) { scroller.scrollY }
+    }
+
     /**
      * A guard only. Before the fix this failed for the missing pointerdown and never showed the wrong
      * click of the row, which a real device did in 5 of 5 runs: the device run in #711 is the proof.
