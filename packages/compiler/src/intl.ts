@@ -46,3 +46,11 @@ export function intlRangeMessage(name: string, target: string): string {
     `Instead: format both ends with \`format\` and join them, or test \`typeof formatter.${method} === 'function'\` first (intl-unsupported).`
   );
 }
+
+/** The diagnostic text for a range method of an object the build does not know. */
+export function intlHiddenRangeMessage(target: string): string {
+  return (
+    `If this is an \`Intl\` formatter, the call fails on ${target}: it has no \`formatRange\` or \`formatRangeToParts\`, and \`locales\` does not add them. ` +
+    `Instead: format both ends with \`format\` and join them, or test that the method exists first (intl-unsupported).`
+  );
+}

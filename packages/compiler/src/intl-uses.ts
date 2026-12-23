@@ -21,6 +21,8 @@ export interface IntlReport {
   unknown: { start: number }[];
   /** `formatRange` and `formatRangeToParts` of a formatter, unless that very method is tested first. */
   ranges: IntlUse[];
+  /** The same methods, untested, of an object the build does not know: a parameter, a field, a call's result. */
+  hiddenRanges: { start: number }[];
 }
 
 const reports = new WeakMap<object, IntlReport>();
@@ -43,7 +45,7 @@ export function intlUses(program: any, includeBuiltins = false): IntlUse[] {
 }
 
 function analyze(program: any): IntlReport {
-  const report: IntlReport = { members: [], unknown: [], ranges: [] };
+  const report: IntlReport = { members: [], unknown: [], ranges: [], hiddenRanges: [] };
   const dead = deadBranches(program);
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
@@ -129,6 +131,13 @@ function analyze(program: any): IntlReport {
     }
     return false;
   };
+  /** Of an object whose origin is not in sight, and without a test of this method on the same path. */
+  const isHiddenRange = (node: any, method: string): boolean => {
+    const origin = resolve(node.object);
+    if (!['Identifier', 'MemberExpression', 'CallExpression'].includes(origin?.type)) return false;
+    const path = pathOf(node.object);
+    return !path || !guardedPaths.get(node)?.has(`${path}.${method}`);
+  };
   // Every operand of a condition is a test: `typeof Intl !== 'undefined' && Intl.PluralRules`.
   const tests = new WeakSet<object>();
   const markTests = (node: any): void => {
@@ -193,8 +202,11 @@ function analyze(program: any): IntlReport {
           if (!isTest(node, parent)) member(name, node.property.start, node);
         } else if (RANGE_METHODS.has(name) && !isTest(node, parent)) {
           const api = formatterApi(node.object);
-          if (api && !rangeTested(node, node.object, api, name))
-            report.ranges.push({ name: `${api}.${name}`, start: node.property.start });
+          if (api) {
+            if (!rangeTested(node, node.object, api, name))
+              report.ranges.push({ name: `${api}.${name}`, start: node.property.start });
+          } else if (parent?.type === 'CallExpression' && parent.callee === node && isHiddenRange(node, name))
+            report.hiddenRanges.push({ start: node.property.start });
         }
       } else if (node.type === 'VariableDeclarator' && node.id?.type === 'ObjectPattern' && isIntl(node.init)) {
         for (const p of node.id.properties) {
@@ -211,6 +223,17 @@ function analyze(program: any): IntlReport {
   );
   report.unknown = [...unknown].map((start) => ({ start }));
   return report;
+}
+
+/** `a.b.c` as text, when every step is a plain name. */
+function pathOf(node: any): string | undefined {
+  const n = unwrapExpr(node);
+  if (n?.type === 'Identifier') return n.name;
+  if (n?.type === 'ThisExpression') return 'this';
+  if (n?.type !== 'MemberExpression') return;
+  const object = pathOf(n.object);
+  const name = staticPropName(n.property, n.computed);
+  return object && name ? `${object}.${name}` : undefined;
 }
 
 /** The variables an assignment writes. */
