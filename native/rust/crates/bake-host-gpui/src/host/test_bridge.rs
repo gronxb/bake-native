@@ -445,13 +445,13 @@ mod tests {
         drawn.from_core(text(1));
         let dump = dumped(&host, &drawn);
         let node = |path: &str| dump["nodes"].as_array().unwrap().iter().find(|n| n["path"] == path).unwrap();
-        assert_eq!(node("0")["lines"], 1, "{dump}");
-        assert_eq!(node("0")["drawnLines"], 2, "{dump}");
-        assert_eq!(node("1")["coreLines"], true, "{dump}");
-        assert!(node("1").get("drawnLines").is_none(), "{dump}");
+        assert_eq!(node("0/0")["lines"], 1, "{dump}");
+        assert_eq!(node("0/0")["drawnLines"], 2, "{dump}");
+        assert_eq!(node("1/0")["coreLines"], true, "{dump}");
+        assert!(node("1/0").get("drawnLines").is_none(), "{dump}");
         // No painter said anything about the last one, and the dump does not make it up.
         for key in ["drawnLines", "coreLines", "notDrawn"] {
-            assert!(node("2").get(key).is_none(), "{dump}");
+            assert!(node("2/0").get(key).is_none(), "{dump}");
         }
     }
 
@@ -460,7 +460,7 @@ mod tests {
         let boxes: [(Tag, &str, &[&str]); 3] =
             [(Tag::View, "clip", &[]), (Tag::View, "clear", &["bb"]), (Tag::View, "seen", &["cc"])];
         let css = "body { margin: 0 } .clip { height: 20px; overflow: hidden } .clear { opacity: 0 } \
-                   .below { margin-top: 50px; height: 20px; overflow: hidden }";
+                   .below { margin-top: 50px; height: 20px; flex-shrink: 0; overflow: hidden }";
         let (mut host, nodes) = host_with(css, &boxes);
         unsafe {
             let below = host.doc.create_node(Tag::View);
@@ -477,9 +477,9 @@ mod tests {
             let nodes = dump["nodes"].as_array().unwrap();
             nodes.iter().find(|n| n["path"] == path).unwrap().get("notDrawn").cloned()
         };
-        assert_eq!(why("0/0"), Some("clipped".into()), "{dump}");
-        assert_eq!(why("1"), Some("transparent".into()), "{dump}");
-        assert_eq!(why("2"), None, "{dump}");
+        assert_eq!(why("0/0/0"), Some("clipped".into()), "{dump}");
+        assert_eq!(why("1/0"), Some("transparent".into()), "{dump}");
+        assert_eq!(why("2/0"), None, "{dump}");
     }
 
     #[test]
