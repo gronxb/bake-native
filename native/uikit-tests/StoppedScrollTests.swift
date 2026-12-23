@@ -192,7 +192,7 @@ final class StoppedScrollTests: XCTestCase {
   private struct Fixture {
     let root: BakeNativeRootView
     let node: OpaquePointer
-    var stream: BakeTouchStream { root.touchStream }
+    @MainActor var stream: BakeTouchStream { root.touchStream }
   }
 
   /// A listening box of 100 by 40 on a page of `height` in a window of 400.
