@@ -256,6 +256,19 @@ test('the lines of an inline box are those of the paragraph around it', () => {
   // The paragraph has no text of its own, so its drawn lines were compared with nothing.
   expect(missing('android', { lines: null, drawnLines: 2 })).toEqual(['0/0']);
 });
+test('each text of a box with several is compared with the count of the core for that text', () => {
+  const judge = (drawnTexts: unknown) => {
+    const result = compareTrees(tree({ ...sample, drawnTexts }), tree(sample), { platform: 'windows' });
+    return [result.linesNotCompared, result.paint.map((p) => [p.prop, p.native, p.web])];
+  };
+  expect(judge([[1, 1], [2, 2]])).toEqual([[], []]); // prettier-ignore
+  expect(judge([[1, 1], [2, 1]])).toEqual([[], [['drawn lines', '1 + 2 drawn', '1 + 1 laid out by the core']]]); // prettier-ignore
+  // A text without one of its counts leaves the box not compared. It hides no difference beside it.
+  expect(judge([[1, 1], [null, 1]])).toEqual([['0'], []]); // prettier-ignore
+  expect(judge([[1, 1], [1, null]])).toEqual([['0'], []]); // prettier-ignore
+  expect(judge([[2, 1], [null, 1]])[1]).toHaveLength(1); // prettier-ignore
+  for (const wrong of [[], [[1]], [[1, -1]], [['1', 1]], 1]) expect(() => judge(wrong)).toThrow(/native 0\.drawnTexts/);
+});
 test.each([-1, 1.5, NaN, null, '2'])('%s drawn lines is a measurement error', (drawnLines) => {
   expect(() => compareTrees(tree({ ...sample, drawnLines }), tree(sample))).toThrow(/native 0\.drawnLines/);
 });

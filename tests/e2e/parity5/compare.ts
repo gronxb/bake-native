@@ -407,15 +407,15 @@ export function compareTrees(native, web, o: Record<string, any> = {}) {
       fonts.push({ path: n.path, sel: w.sel, side: 'web', font: w.fonts.join(', ') });
   }
   // Every native text, also a run without an element on the web.
-  for (const n of drawnLineDifferences(native.nodes))
+  for (const { node: n, drawn, core } of drawnLineDifferences(native.nodes))
     paint.push({
       path: n.path,
       sel: webBy.get(n.path)?.sel,
       tag: n.tag,
       text: (n.text || n.field?.text || '').slice(0, 40),
       prop: 'drawn lines',
-      native: `${n.drawnLines} drawn`,
-      web: `${n.lines} laid out by the core`,
+      native: `${drawn} drawn`,
+      web: `${core} laid out by the core`,
     });
   const { missing, ...coverage } = textCoverage(native.nodes, web);
   for (const path of missing) {

@@ -150,10 +150,15 @@ fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
 }
 
 /// Adds to each text what the painters recorded: the lines they drew (`drawnLines`), that they drew
-/// the core's own lines (`coreLines`), or why they left it out (`notDrawn`). A text without any
+/// the core's own lines (`coreLines`), or why they left it out (`notDrawn`). A box with several texts
+/// drawn apart gets both counts of each (`drawnTexts`: drawn, laid out by the core). A text without any
 /// record gets nothing, and the judge says that its lines were not compared.
 #[cfg(any(test, feature = "layout-dump"))]
-unsafe fn add_drawn_text(nodes: &mut [serde_json::Value], drawn_text: &DrawnText) {
+unsafe fn add_drawn_text(
+    nodes: &mut [serde_json::Value],
+    drawn_text: &DrawnText,
+    core_lines: impl Fn(*mut Node) -> Option<u32>,
+) {
     let mut left_out = std::collections::HashMap::new();
     for n in nodes {
         let Some(obj) = n.as_object_mut() else { continue };
@@ -172,16 +177,29 @@ unsafe fn add_drawn_text(nodes: &mut [serde_json::Value], drawn_text: &DrawnText
         }
         let laid_out = obj.get("lines").and_then(|v| v.as_u64());
         if laid_out.is_none() {
+            // A paragraph of inline boxes only has no count of its own. Its boxes are drawn with it.
+            if drawn_text.is_from_core(ptr) {
+                obj.insert("coreLines".into(), true.into());
+            }
             continue;
         }
-        // A box with text of its own is drawn as its text child. Several of them have no count together.
-        let mut drawn = drawn_text.is_drawn(ptr).then_some(ptr);
-        if drawn.is_none() {
-            let mut texts = (&(*(ptr as *const Node)).children).iter().map(|&c| c as usize)
-                .filter(|&c| drawn_text.is_drawn(c) || drawn_text.why_left_out(c).is_some());
-            drawn = texts.next().filter(|_| texts.next().is_none());
+        // A box with text of its own is drawn as its text children, such as `::before` and a text run.
+        let texts: Vec<usize> = if drawn_text.is_drawn(ptr) {
+            vec![ptr]
+        } else {
+            (&(*(ptr as *const Node)).children).iter().map(|&c| c as usize)
+                .filter(|&c| drawn_text.is_drawn(c) || drawn_text.why_left_out(c).is_some()).collect()
+        };
+        if texts.len() > 1 && texts.iter().any(|&t| drawn_text.is_drawn(t)) {
+            let counts = texts.iter().map(|&t| {
+                let core = core_lines(t as *mut Node);
+                let drawn = if drawn_text.is_from_core(t) { core } else { drawn_text.drawn_lines(t, core.map(u64::from)) };
+                serde_json::json!([drawn, core])
+            });
+            obj.insert("drawnTexts".into(), counts.collect());
+            continue;
         }
-        let Some(node) = drawn else {
+        let Some(&node) = texts.first() else {
             if let Some(why) = why {
                 obj.insert("notDrawn".into(), why.name().into());
             }
@@ -219,7 +237,7 @@ impl BakeDesktopHost {
         if let Some(nodes) = val.get_mut("nodes").and_then(|v| v.as_array_mut()) {
             #[cfg(any(test, feature = "layout-dump"))]
             unsafe {
-                add_drawn_text(nodes, drawn_text);
+                add_drawn_text(nodes, drawn_text, |text| self.doc.text_lines(text));
             }
             #[cfg(not(any(test, feature = "layout-dump")))]
             let _ = drawn_text;
@@ -480,6 +498,77 @@ mod tests {
         assert_eq!(why("0/0/0"), Some("clipped".into()), "{dump}");
         assert_eq!(why("1/0"), Some("transparent".into()), "{dump}");
         assert_eq!(why("2/0"), None, "{dump}");
+    }
+
+    /// Inline boxes are drawn with their paragraph, which has no text and so no count of its own.
+    #[test]
+    fn the_layout_dump_says_that_a_paragraph_of_inline_boxes_is_drawn_from_the_core() {
+        let boxes: [(Tag, &str, &[&str]); 1] = [(Tag::Text, "p", &["aa", "bb"])];
+        let (host, nodes) = host_with("body { margin: 0 } .p { width: 200px }", &boxes);
+        let mut drawn = DrawnText::default();
+        drawn.from_core(nodes[0] as usize);
+        let dump = dumped(&host, &drawn);
+        let paragraph = &dump["nodes"][0];
+        assert!(paragraph["lines"].is_null(), "{dump}");
+        assert_eq!(paragraph["coreLines"], true, "{dump}");
+    }
+
+    #[test]
+    fn the_layout_dump_reports_each_text_of_a_box_with_several() {
+        let css = "body { margin: 0 } .a { width: 200px; flex-direction: row } .a::before { content: \"1. \" }";
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(css);
+        let texts = unsafe {
+            let root = host.doc.root;
+            let node = host.doc.create_node(Tag::View);
+            host.doc.set_class_list(node, "a");
+            let run = host.doc.create_node(Tag::Text);
+            host.doc.set_attr(run, "data-bake-text", Some(""));
+            host.doc.set_text(run, "First");
+            host.doc.insert_node(node, run, std::ptr::null_mut());
+            host.doc.insert_node(root, node, std::ptr::null_mut());
+            host.commit_current();
+            (&(*node).children).iter().map(|&c| c as usize).collect::<Vec<_>>()
+        };
+        assert_eq!(texts.len(), 2);
+        let counts = |record: &dyn Fn(&mut DrawnText)| {
+            let mut drawn = DrawnText::default();
+            record(&mut drawn);
+            dumped(&host, &drawn)["nodes"][0]["drawnTexts"].clone()
+        };
+        let one_wrong = counts(&|d| {
+            d.lines(texts[0], 1);
+            d.lines(texts[1], 2);
+        });
+        assert_eq!(one_wrong, serde_json::json!([[1, 1], [2, 1]]));
+        // A text that one painter left out has no count, and the judge does not take it for compared.
+        let one_missing = counts(&|d| {
+            d.lines(texts[0], 1);
+            d.left_out(texts[1], NotDrawn::Clipped);
+        });
+        assert_eq!(one_missing, serde_json::json!([[1, 1], [null, 1]]));
+    }
+
+    #[test]
+    fn a_field_that_a_layer_drew_is_not_left_out_with_the_page_under_it() {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        let (page, field) = unsafe {
+            let root = host.doc.root;
+            let page = host.doc.create_node(Tag::View);
+            let field = host.doc.create_node(Tag::TextInput);
+            host.doc.set_attr(field, "placeholder", Some("hint"));
+            host.doc.insert_node(page, field, std::ptr::null_mut());
+            host.doc.insert_node(root, page, std::ptr::null_mut());
+            (page as usize, field as usize)
+        };
+        host.commit_current();
+        let mut drawn = DrawnText::default();
+        drawn.left_out(page, NotDrawn::Clipped);
+        assert_eq!(dumped(&host, &drawn)["nodes"][1]["notDrawn"], "clipped");
+        drawn.lines(field, 1);
+        let dump = dumped(&host, &drawn);
+        assert!(dump["nodes"][1].get("notDrawn").is_none(), "{dump}");
+        assert_eq!(dump["nodes"][1]["drawnLines"], 1, "{dump}");
     }
 
     #[test]

@@ -70,6 +70,19 @@ impl DocCore {
         self.text_line_count(n, text, w, h)
     }
 
+    /// The lines laid out for one text drawn on its own: a text run or generated content beside others.
+    ///
+    /// # Safety
+    /// `text` must be a live node of this document.
+    pub unsafe fn text_lines(&self, text: *mut Node) -> Option<u32> {
+        let n = &*text;
+        let frame = n.applied.frame?;
+        match self.line_count(text, n.text.as_deref().unwrap_or(""), frame.w, frame.h) {
+            LineCount::Lines(lines) => Some(lines),
+            _ => None,
+        }
+    }
+
     /// The lines of a field's shown text at its content width. A single-line field has one. The
     /// empty line after a final line break is a line of a field, unlike in a paragraph.
     pub(super) unsafe fn field_line_count(&self, n: &Node, shown: &str, w: f32) -> LineCount {

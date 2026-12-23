@@ -144,6 +144,7 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 | macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
 | macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |
+| macOS, Windows | a box with several texts, such as `::before` and its own | the host, each text again | `drawnTexts`: for each text the lines drawn and the lines the core laid out |
 
 Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
 for a box whose text is in several text views. Where a host breaks the lines again and gives

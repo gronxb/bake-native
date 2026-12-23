@@ -69,7 +69,9 @@ pub(super) fn map_display_utf8_offset(raw_value: &str, display_full: &str, raw_o
     }
 }
 
-pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) {
+/// Returns the lines of text drawn, 0 for a control that shows none.
+pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Window, cx: &mut App) -> u32 {
+    let mut lines = 0;
     let ctrl_opacity = if p.disabled { p.rec.opacity * 0.45 } else { p.rec.opacity };
     let accent_color = p.accent.unwrap_or(if p.dark_mode { 0xFF99C8FF } else { 0xFF0075FF });
     match p.kind {
@@ -215,7 +217,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
         }
         ControlKind::Spinner => paint_spinner(p, window),
         ControlKind::None | ControlKind::Slider => {}
-        _ => paint_text_control(p, ctrl_opacity, window, cx),
+        _ => lines = paint_text_control(p, ctrl_opacity, window, cx),
     }
 
     if p.focused && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring {
@@ -233,6 +235,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
             BorderStyle::Solid,
         ));
     }
+    lines
 }
 
 fn paint_text_control(
@@ -240,7 +243,8 @@ fn paint_text_control(
     ctrl_opacity: f32,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
+    let mut lines = 0;
     let fs = if p.font_size > 0.0 { p.font_size } else { 14.0 };
     let resolved_color = if ((p.color_argb >> 24) & 0xFF) > 0 {
         p.color_argb
@@ -382,6 +386,7 @@ fn paint_text_control(
     window.with_content_mask(Some(ContentMask { bounds: inner }), |window| {
         if p.value.is_empty() {
             if !p.placeholder.is_empty() {
+                lines = 1;
                 let ph_w = measure_prefix(p.placeholder, &font, window);
                 let ph_x = align_x(ph_w);
                 paint_tracked(
@@ -427,6 +432,7 @@ fn paint_text_control(
 
             let mut line_byte_start = 0usize;
             for (line_idx, line_str) in field_lines(&display_full).enumerate() {
+                lines += 1;
                 let line_byte_end = line_byte_start + line_str.len();
                 let ly = base_y + px((line_idx as f32) * lh_val);
                 let line_w = measure_prefix(line_str, &font, window);
@@ -509,6 +515,7 @@ fn paint_text_control(
             }
         }
     });
+    lines
 }
 
 /// One turn of a spinner, in seconds.

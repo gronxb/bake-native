@@ -21,6 +21,8 @@ export interface MeasuredNode {
   lines?: number | null;
   /** The lines a native host that breaks lines itself really drew, from the layout it drew with. */
   drawnLines?: number;
+  /** A box with several texts drawn apart: for each, the lines drawn and the lines the core laid out. */
+  drawnTexts?: [number | null, number | null][];
   /** The host says that it drew this text from the lines the core laid out. */
   coreLines?: boolean;
   /** The host says that it did not draw this text, and why. */
@@ -107,6 +109,10 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
     // The core says why it could not count. It never leaves the count out silently.
     if (n.linesError !== undefined) invalid(label + 'lines (' + n.linesError + ')');
     if (n.drawnLines !== undefined && !isCount(n.drawnLines)) invalid(label + 'drawnLines');
+    const texts = n.drawnTexts;
+    const isPair = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((v) => v === null || isCount(v));
+    if (texts !== undefined && !(Array.isArray(texts) && texts.length > 0 && texts.every(isPair)))
+      invalid(label + 'drawnTexts');
     if (n.notDrawn !== undefined && !(typeof n.notDrawn === 'string' && n.notDrawn)) invalid(label + 'notDrawn');
     const runs = n.anonymousLines;
     if (runs !== undefined && !(Array.isArray(runs) && runs.length > 0 && runs.every((v) => isCount(v) && v > 0)))
@@ -153,7 +159,14 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
 /** Texts whose host drew another number of lines than the core laid out: a wrong break inside the
  *  native dump, whatever Chromium has. Without a line or a count of the core there is nothing to compare. */
 export function drawnLineDifferences(nodes: MeasuredNode[]) {
-  return nodes.filter((n) => n.lines && n.drawnLines !== undefined && n.drawnLines !== n.lines);
+  const sum = (counts: (number | null)[]) => counts.map((v) => v ?? 'not known').join(' + ');
+  return nodes.flatMap((n) => {
+    if (n.lines && n.drawnLines !== undefined && n.drawnLines !== n.lines)
+      return [{ node: n, drawn: String(n.drawnLines), core: String(n.lines) }];
+    const texts = n.drawnTexts ?? [];
+    if (!texts.some(([drawn, core]) => drawn !== null && core !== null && drawn !== core)) return [];
+    return [{ node: n, drawn: sum(texts.map((t) => t[0])), core: sum(texts.map((t) => t[1])) }];
+  });
 }
 
 /** Texts whose lines a host broke again without saying how many it drew: "lines not compared", which is
@@ -167,6 +180,7 @@ export function linesNotCompared(nodes: MeasuredNode[], platform?: string | null
   return nodes
     .filter((n) => {
       if (!n.lines || n.drawnLines !== undefined || n.coreLines || n.notDrawn) return false;
+      if (n.drawnTexts) return n.drawnTexts.flat().includes(null);
       let paragraph = n;
       for (let up = parentOf(n); up; up = parentOf(up)) paragraph = up;
       return !paragraph.coreLines && (!paragraph.lines || paragraph.drawnLines === undefined);

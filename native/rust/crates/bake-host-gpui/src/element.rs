@@ -254,7 +254,7 @@ fn paint_record(
                 insets,
                 dark_mode,
             } => {
-                paint_control_content(
+                let lines = paint_control_content(
                     &ControlPaintParams {
                         rec,
                         bounds,
@@ -289,6 +289,10 @@ fn paint_record(
                     window,
                     cx,
                 );
+                // An empty field shows no text, so there is nothing to compare.
+                if lines > 0 {
+                    painted(svg_cache, rec.node_ptr, lines);
+                }
             }
             PaintContent::Image {
                 src,
