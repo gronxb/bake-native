@@ -352,15 +352,22 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     override fun bringPointIntoView(offset: Int): Boolean {
         val content = layout
         if (suppressWatcher || content == null || isLayoutRequested || width <= 0 || height <= 0) return false
-        if (isFocused && revealsCaret) {
+        val reveals = isFocused && revealsCaret
+        if (reveals) {
             revealsCaret = false
             showsStart = false
-            return super.bringPointIntoView(offset)
         }
         if (isMultiline) {
             val view = height - extendedPaddingTop - extendedPaddingBottom
-            return moveTo(scrollX, BakeTextInputLogic.keepScroll(scrollY, 0, content.height, view))
+            val kept = BakeTextInputLogic.keepScroll(scrollY, 0, content.height, view)
+            if (!reveals) return moveTo(scrollX, kept)
+            // TextView goes half a line too far: the text under the next tap would be another one.
+            val line = content.getLineForOffset(offset)
+            val y = BakeTextInputLogic.revealScroll(kept, content.getLineTop(line), content.getLineBottom(line), view)
+            val moved = super.bringPointIntoView(offset)
+            return moveTo(scrollX, y) || moved
         }
+        if (reveals) return super.bringPointIntoView(offset)
         val view = width - compoundPaddingLeft - compoundPaddingRight
         val start = floor(content.getLineLeft(0)).toInt()
         val end = ceil(content.getLineRight(0)).toInt()
