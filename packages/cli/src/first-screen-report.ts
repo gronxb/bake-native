@@ -10,6 +10,8 @@
 //
 // The same read at the same place in several locales' bakes is one error listing them.
 
+import { formatImportChain } from '@bake-native/compiler';
+
 export interface SourceLocation {
   file: string;
   line: number;
@@ -50,6 +52,17 @@ export function fixFor(what: string, strong = false): string {
     return `fix: keep false in state for the first screen and look the module up in an effect, const [has, setHas] = useState(false); useEffect(() => setHas(${what}), []); ${out}`;
   const read = what.startsWith('native.') ? `${what.slice(7)}(…)` : '…';
   return `fix: keep a default in state and set the real value in an effect, const [v, setV] = useState(…); useEffect(() => setV(${read}), []); or make it async and wait in an @pending branch (@try { … } @pending { … }; in .tsx, <Suspense fallback>); ${out}`;
+}
+
+/** The two lines of a read made while a module loads. `chain`: from an app file to the package that reads. */
+function loadLines(what: string, chain: readonly string[] | null): string[] {
+  const effect = `fix: read ${what} in an effect, after the first screen`;
+  if (!chain) return ['read while the module loads, and the value is on the first screen', effect];
+  const hops = formatImportChain(chain).split(' -> ');
+  return [
+    `read while the package ${hops.at(-1)} loads, and the value is on the first screen (${hops.join(' -> ')})`,
+    `${effect}; when only the package can change that, load it there: useEffect(() => { import('${hops[1]}').then(…) }, []) instead of the import in ${chain[0]}`,
+  ];
 }
 
 /** `FirstScreenPropReads: [...]` (the root's prop reads, bake-frame) in a bake's output, or []. */
@@ -100,8 +113,12 @@ export function firstScreenErrors(
   lineOf: (file: string, line: number) => string,
   strong = false,
   fallback: SourceLocation = { file: 'app.js', line: 1, column: 1 },
+  chainOf: (file: string) => string[] | null = () => null,
 ): FirstScreenError[] {
-  const byPlace = new Map<string, { at: SourceLocation; what: string; path: string[]; locales: string[] }>();
+  const byPlace = new Map<
+    string,
+    { at: SourceLocation; what: string; path: string[]; locales: string[]; load?: boolean }
+  >();
   for (const { locale, text } of bakes) {
     for (const read of parseReads(text) ?? []) {
       const mapped = stackFrames(read.stack)
@@ -118,14 +135,14 @@ export function firstScreenErrors(
         if (/^[A-Z][\w$]*$/.test(name) && path[path.length - 1] !== name) path.push(name);
       }
       const key = `${at.file}:${at.line}:${at.column}:${read.what}`;
-      const entry = byPlace.get(key) ?? { at, what: read.what, path, locales: [] as string[] };
+      const entry = byPlace.get(key) ?? { at, what: read.what, path, locales: [] as string[], load: read.load };
       if (locale && !entry.locales.includes(locale)) entry.locales.push(locale);
       byPlace.set(key, entry);
     }
   }
   return [...byPlace.values()]
     .sort((a, b) => a.at.file.localeCompare(b.at.file) || a.at.line - b.at.line || a.at.column - b.at.column)
-    .map(({ at, what, path, locales }) => {
+    .map(({ at, what, path, locales, load }) => {
       const code = lineOf(at.file, at.line).replace(/\s+$/, '');
       const lines = [`the first render reads ${what}${locales.length ? ` [${locales.join(', ')}]` : ''}`];
       if (code) {
@@ -137,7 +154,9 @@ export function firstScreenErrors(
         lines.push(' '.repeat(gutter.length - 2) + '| ' + ' '.repeat(Math.max(0, at.column - 1)) + '^'.repeat(width));
       }
       if (path.length) lines.push(`  in ${path.join(' > ')}`);
-      lines.push(`  ${fixFor(what, strong)} (first-screen-read).`);
+      const [why, fix] = load ? loadLines(what, chainOf(at.file)) : ['', fixFor(what, strong)];
+      if (why) lines.push(`  ${why}`);
+      lines.push(`  ${fix} (first-screen-read).`);
       return { file: at.file, line: at.line, column: at.column, id: 'first-screen-read', message: lines.join('\n') };
     });
 }

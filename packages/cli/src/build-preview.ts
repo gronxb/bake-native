@@ -1,15 +1,15 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { firstScreenErrors, rootPropErrors, stackFrames } from './first-screen-report.ts';
-import { pageListIssues } from '@bake-native/compiler';
-import { rootPropParams } from '@bake-native/compiler';
+import { findImportChain, pageListIssues, rootPropParams } from '@bake-native/compiler';
 import type { BuildTools } from './build-bundle.ts';
 import { devOnlyRead, sourceLookups } from './build-hmr.ts';
 import type { NativeSources } from './build-sources.ts';
 import { createContext, runInContext } from 'node:vm';
-import { createMockHost } from '@bake-native/core/host';
+import { createMockHost, encodeBaked } from '@bake-native/core/host';
 import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintCSS } from './build-checks.ts';
 import { bakePreludeSource } from './build-hermes.ts';
+import { compareSamples, type OpenRead, type Sample } from './first-screen-samples.ts';
 
 export interface CaughtRenderError {
   message: string;
@@ -31,6 +31,7 @@ export function previewCommit(
   strong = false,
   lazyChunkCode?: Map<string, string>,
   captureCaughtErrors = true,
+  sample: Sample = {},
 ) {
   const context = createContext(Object.create(null), {
     codeGeneration: { strings: false, wasm: false },
@@ -66,6 +67,7 @@ export function previewCommit(
     // render fails with all of them (FirstScreenReads), those of module initialization included.
     context.__bakeBaking = true;
     if (strong) context.__bakeStrictBake = true;
+    context.__bakeSample = sample;
   }
   runInContext(
     `
@@ -135,6 +137,10 @@ export function previewCommit(
     hostErrors,
     reads,
     cause,
+    /** Reads that are refused only when their value is on the screen (first-screen-samples.ts). */
+    openReads: (baking
+      ? JSON.parse(runInContext('JSON.stringify(globalThis.__bakeBake.openReads)', context, { timeout: 5000 }))
+      : []) as OpenRead[],
     // The root's prop reads in the first render (bake-prelude.js bakeProps), checked against its
     // parameter defaults.
     propReads: posts
@@ -146,6 +152,26 @@ export function previewCommit(
       .filter(([channel]) => channel === 'caughtError')
       .map(([, json]) => JSON.parse(json) as CaughtRenderError),
   };
+}
+
+/** What an evaluation prepared, as text two evaluations can be compared by: the bytes of its first
+ *  screen, and the screens and errors that decide whether there is one. */
+function preparedScreen(p: ReturnType<typeof previewCommit>): string {
+  let bytes: string;
+  try {
+    bytes = Buffer.from(
+      encodeBaked(p.mockBn._root, {
+        cssSource: [p.css, ...p.mockBn._stats.stylesheets].join('\n'),
+        hbcIdentity: '0',
+        refWidth: 1,
+        refHeight: 1,
+      }),
+    ).toString('base64');
+  } catch (error) {
+    bytes = String(error);
+  }
+  const caught = p.caughtErrors.map((e) => e.message);
+  return JSON.stringify([bytes, p.registeredScreens, p.loadError, p.cause?.loadError, caught, p.propReads]);
 }
 
 /** An error the bundle's evaluation threw (from the VM's realm: read defensively). */
@@ -273,6 +299,27 @@ export function previewScreens(
         ? rootPropParams(parseAst(lookups.chunk.code), (start: number) => lookups!.at(start)?.file === rootFile)
         : null;
     const locale = opts.locale ?? null;
+    // Values of the build machine that the screen may show without a refused read: kept while a
+    // module loads, or local time. Evaluated again only when there are any.
+    const open = dev ? p.openReads.filter((r) => !devOnlyRead(r.stack, lookups!)) : p.openReads;
+    const compared = compareSamples(open, open.length ? preparedScreen(p) : '', (sample) =>
+      preparedScreen(
+        previewCommit(
+          js,
+          entry,
+          css,
+          target,
+          true,
+          vp,
+          label || undefined,
+          strong,
+          lazyChunkCode,
+          captureCaught,
+          sample,
+        ),
+      ),
+    );
+    const refused = [...(reads ?? []), ...(compared.screen === 'differs' ? compared.reads : [])];
     throwErrors(
       [
         ...rootPropErrors(
@@ -282,15 +329,23 @@ export function previewScreens(
           strong,
         ),
         ...firstScreenErrors(
-          reads?.length ? [{ locale, text: `FirstScreenReads: ${JSON.stringify(reads)}` }] : [],
+          refused.length ? [{ locale, text: `FirstScreenReads: ${JSON.stringify(refused)}` }] : [],
           lookups.where,
           lookups.lineOf,
           strong,
           react ? params?.location : undefined,
+          (file) => findImportChain(file, bundle.getImportersOf?.() ?? new Map()),
         ),
       ],
       target,
     );
+    if (compared.screen === 'unstable') {
+      const names = [...new Set(open.map((r) => r.what))].join(', ');
+      throw firstScreenBakeError(
+        target,
+        `${label ? `screen "${label}": ` : ''}${entry}:1:1: two evaluations with the same values prepared different first screens, so the build cannot tell whether a value of this machine is on it (read: ${names}).`,
+      );
+    }
     if (p.caughtErrors.length) {
       throw firstScreenBakeError(
         target,

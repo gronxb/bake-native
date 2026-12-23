@@ -30,12 +30,40 @@
   /** The app's modules are still loading: the root has not started to render. */
   let loading = false;
 
-  /** Records a read of `what` (with the stack that made it) while baking; true when it did.
-   *  `load`: a module made it while it loaded, so no component is on its stack. */
+  /** Records a read of `what` (with the stack that made it) while baking; true when it did. */
   function recordRead(what) {
     if (!globalThis.__bakeBaking) return false;
-    reads.push({ what, stack: String(new Error().stack ?? ''), ...(loading && { load: true }) });
+    reads.push({ what, stack: String(new Error().stack ?? '') });
     return true;
+  }
+
+  // Reads the build can answer in two ways: it evaluates the screen again with other samples and
+  // compares (first-screen-samples.ts), instead of refusing the read. `globalThis.__bakeSample`:
+  // { value?, zone?, only? }, what this evaluation changes.
+  const open = [];
+  const sample = globalThis.__bakeSample ?? {};
+  let count = 0;
+
+  /** Records an open read. True when this evaluation gives it the other value. */
+  function openRead(what, kind) {
+    const stack = String(new Error().stack ?? '');
+    open.push({ what, stack, kind, ...(loading && { load: true }) });
+    const changed = kind === 'zone' ? sample.zone !== undefined : sample.value === true;
+    return changed && (sample.only === undefined || sample.only === `${what}\n${stack}`);
+  }
+
+  // Every part of the two moments differs: year, month, day, weekday, hour, minute, half of the day.
+  const MOMENTS = [Date.UTC(2001, 1, 3, 4, 5, 6, 7), Date.UTC(2038, 10, 28, 17, 48, 59, 958)];
+  const pick = (what, values) => values[openRead(what, 'value') ? 1 : 0];
+  // Near 0 and near 1. Never the same twice: a loop that looks for an unused value must end.
+  const random = (what) => pick(what, [1e-4, 0.9998]) + (count = (count + 1) % 1e6) * 1e-10;
+
+  // Counted like `random`, for the same reason.
+  const uuid = (head) => head + (count = (count + 1) % 1e6).toString(16).padStart(12, '0');
+  function fill(array, first) {
+    const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = first + (count = (count + 1) % 1e6);
+    return array;
   }
 
   /** A value read can use a parameter default. The presence or enumeration of host keys cannot. */
@@ -108,58 +136,97 @@
       if (had) put(owner, key, { ...had, value }, () => Object.defineProperty(owner, key, had));
       else add(owner, key, value);
     };
-    const standIn = (what, value) =>
+    // `other`: the two answers of a read while a module loads. In a render the read is refused.
+    const standIn = (what, value, other) =>
       function () {
-        recordRead(what);
-        return typeof value === 'function' ? value.apply(this, arguments) : value;
+        const answer = loading && other ? pick(what, other) : (recordRead(what), value);
+        return typeof answer === 'function' ? answer.apply(this, arguments) : answer;
       };
 
     const RealDate = originals.get(g.Date) ?? g.Date;
+    const getTime = RealDate.prototype.getTime;
+    const getOffset = originals.get(RealDate.prototype.getTimezoneOffset) ?? RealDate.prototype.getTimezoneOffset;
+    const toUTC = RealDate.prototype.toUTCString;
+    /** `Mon Jan 05 2026 20:00:00 GMT+0000`, or its `Date` or `Time` half. */
+    const text = (time, offset, part = 'String') => {
+      if (Number.isNaN(time)) return 'Invalid Date';
+      const [, week, day, month, year, clock] = /^(\w+), (\d+) (\w+) (-?\d+) ([\d:]+)/.exec(
+        toUTC.call(new RealDate(time + offset)),
+      );
+      const minutes = Math.abs(offset / 60000);
+      const pad = (n) => String(n).padStart(2, '0');
+      const gmt = `GMT${offset < 0 ? '-' : '+'}${pad(Math.trunc(minutes / 60))}${pad(minutes % 60)}`;
+      const halves = { DateString: `${week} ${month} ${day} ${year}`, TimeString: `${clock} ${gmt}` };
+      return halves[part] ?? `${halves.DateString} ${halves.TimeString}`;
+    };
     // Only ISO date-only or explicitly zoned ISO timestamps have a portable string parse.
     const portableDate =
       /^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/i;
     const strict = g.__bakeStrictBake === true;
-    const checkDateText = (text) => {
-      if (strict && typeof text === 'string' && !portableDate.test(text))
-        recordRead('Date parsing without a portable time zone');
+    /** Minutes east of UTC a local-time read gets. Strict refuses the read in a render. */
+    const zone = (what) => {
+      if (!strict || loading) return openRead(what, 'zone') ? sample.zone * 60000 : 0;
+      recordRead(what);
+      return 0;
     };
+    const zoned = /(?:Z|GMT|UTC|[+-]\d{2}:?\d{2})\s*(?:\(.*\))?\s*$/i;
+    const parse = (text) => {
+      const time = RealDate.parse(text);
+      if (portableDate.test(text) || zoned.test(text) || Number.isNaN(time)) return time;
+      const offset = zone('Date parsing without a portable time zone');
+      const d = new RealDate(time);
+      return time - getOffset.call(d) * 60000 - offset;
+    };
+    const now = (what) => (loading ? pick(what, MOMENTS) : (recordRead(what), 0));
     function BakeDate(...args) {
       if (!new.target) {
-        recordRead('Date()');
-        return strict ? 'Thu, 01 Jan 1970 00:00:00 GMT' : new RealDate(0).toString();
+        return text(now('Date()'), 0);
       }
-      if (args.length === 0) {
-        recordRead('new Date()');
-        return Reflect.construct(RealDate, [0], new.target);
-      }
-      if (strict && args.length > 1) recordRead('new Date() with local calendar fields');
-      checkDateText(args[0]);
-      return Reflect.construct(RealDate, args, new.target);
+      let value = args;
+      if (args.length === 0) value = [now('new Date()')];
+      else if (args.length > 1) value = [RealDate.UTC(...args) - zone('new Date() with local calendar fields')];
+      else if (typeof args[0] === 'string') value = [parse(args[0])];
+      return Reflect.construct(RealDate, value, new.target);
     }
     BakeDate.prototype = RealDate.prototype;
     BakeDate.UTC = RealDate.UTC;
-    BakeDate.parse = strict
-      ? (s) => {
-          const text = String(s);
-          checkDateText(text);
-          return RealDate.parse(text);
+    BakeDate.parse = (s) => parse(String(s));
+    // Local time in the zone of the sample, never the build machine's.
+    const local = (what, method) => {
+      const [, verb, part] = /^(get|set|to)(.*)$/.exec(method);
+      return function (...args) {
+        const time = getTime.call(this);
+        const offset = zone(what);
+        if (verb === 'to') return text(time, offset, part);
+        if (part === 'TimezoneOffset') return Number.isNaN(time) ? NaN : 0 - offset / 60000;
+        const d = new RealDate(time + offset);
+        if (part === 'Year') {
+          if (verb === 'get') return d.getUTCFullYear() - 1900;
+          const y = Math.trunc(Number(args[0]));
+          d.setUTCFullYear(y >= 0 && y <= 99 ? 1900 + y : y);
+        } else {
+          const value = d[`${verb}UTC${part}`](...args);
+          if (verb === 'get') return value;
         }
-      : RealDate.parse;
-    if (strict) {
-      for (const method of Object.getOwnPropertyNames(RealDate.prototype)) {
-        if (
-          /^(?:get|set)(?:Date|Day|FullYear|Hours|Milliseconds|Minutes|Month|Seconds|TimezoneOffset|Year)$|^to(?:Date|Time)?String$/.test(
-            method,
-          )
-        ) {
-          swap(RealDate.prototype, method, standIn(`Date.prototype.${method}()`, RealDate.prototype[method]));
-        }
-      }
+        return this.setTime(d.getTime() - offset);
+      };
+    };
+    for (const method of Object.getOwnPropertyNames(RealDate.prototype)) {
+      if (
+        /^(?:get|set)(?:Date|Day|FullYear|Hours|Milliseconds|Minutes|Month|Seconds|TimezoneOffset|Year)$|^to(?:Date|Time)?String$/.test(
+          method,
+        )
+      )
+        swap(RealDate.prototype, method, local(`Date.prototype.${method}()`, method));
     }
-    BakeDate.now = standIn('Date.now()', 0);
+    BakeDate.now = function () {
+      return now('Date.now()');
+    };
     swap(g, 'Date', BakeDate);
-    swap(g.performance, 'now', standIn('performance.now()', 0));
-    swap(g.Math, 'random', standIn('Math.random()', 0));
+    swap(g.performance, 'now', standIn('performance.now()', 0, [12.5, 98765.4]));
+    swap(g.Math, 'random', function () {
+      return loading ? random('Math.random()') : (recordRead('Math.random()'), 0);
+    });
     // alert() / confirm() / prompt() show a dialog on the device; the bake's stand-in resolves as Cancel.
     swap(
       g,
@@ -193,14 +260,25 @@
       originals.set(BakeWorker, undefined);
       add(g, 'Worker', BakeWorker);
     }
-    if (g.crypto) {
-      swap(
-        g.crypto,
-        'getRandomValues',
-        standIn('crypto.getRandomValues()', (a) => a),
-      );
-      swap(g.crypto, 'randomUUID', standIn('crypto.randomUUID()', '00000000-0000-4000-8000-000000000000'));
+    // The host brings `crypto` with the app's modules, after this script: they find this one instead.
+    if (!g.crypto) {
+      const crypto = { getRandomValues: undefined, randomUUID: undefined };
+      originals.set(crypto, undefined);
+      add(g, 'crypto', crypto);
     }
+    swap(
+      g.crypto,
+      'getRandomValues',
+      standIn('crypto.getRandomValues()', (a) => a, [(a) => fill(a, 0x01), (a) => fill(a, 0xc3)]),
+    );
+    swap(
+      g.crypto,
+      'randomUUID',
+      standIn('crypto.randomUUID()', '00000000-0000-4000-8000-000000000000', [
+        () => uuid('00000000-0000-4000-8000-'),
+        () => uuid('ffffffff-ffff-4fff-bfff-'),
+      ]),
+    );
     // A formatter that formats nothing: the read is recorded when it is made.
     const formatter = {
       format: () => '',
@@ -212,15 +290,33 @@
       of: () => '',
       segment: () => [],
     };
+    // What a formatter made while a module loads answers, also later in the render: the device's
+    // language and formats decide it.
+    const answers = (label, order, options) => ({
+      format: () => label,
+      formatToParts: () => [{ type: 'literal', value: label }],
+      formatRange: () => label,
+      resolvedOptions: () => ({ ...options }),
+      select: () => (order > 0 ? 'other' : 'one'),
+      compare: (a, b) => (a < b ? -order : a > b ? order : 0),
+      of: () => label,
+      segment: (input) => (order > 0 ? [{ segment: input, index: 0, input }] : []),
+    });
+    const samples = [
+      answers('1', 1, { locale: 'en-US', timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' }),
+      answers('2', -1, { locale: 'ko-KR', timeZone: 'Asia/Seoul', calendar: 'buddhist', numberingSystem: 'thai' }),
+    ];
     // Every Intl member a render calls (a constructor, getCanonicalLocales, ...) is a read. An
     // engine without Intl (a Hermes built without it, such as an older runtime) gets a stand-in for the
     // first render, so the read is reported the same way there instead of a ReferenceError.
     const intlRead = (key) => {
-      const what = `Intl.${String(key)}`;
-      return function () {
-        recordRead(what);
-        return formatter;
-      };
+      const member = standIn(
+        `Intl.${String(key)}`,
+        () => formatter,
+        samples.map((s) => () => s),
+      );
+      member.supportedLocalesOf = (tags = []) => [].concat(tags);
+      return member;
     };
     if (g.Intl) {
       swap(
@@ -245,37 +341,34 @@
       originals.set(stub, undefined);
       add(g, 'Intl', stub);
     }
-    swap(g.Number.prototype, 'toLocaleString', standIn('Number.prototype.toLocaleString()', ''));
-    swap(g.Array.prototype, 'toLocaleString', standIn('Array.prototype.toLocaleString()', ''));
+    swap(g.Number.prototype, 'toLocaleString', standIn('Number.prototype.toLocaleString()', '', ['1', '2']));
+    swap(g.Array.prototype, 'toLocaleString', standIn('Array.prototype.toLocaleString()', '', ['1', '2']));
     for (const m of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'])
-      swap(RealDate.prototype, m, standIn(`Date.prototype.${m}()`, ''));
+      swap(RealDate.prototype, m, standIn(`Date.prototype.${m}()`, '', ['1', '2']));
     // Collation and case mapping follow the device's locale and ICU (Intl on every Hermes target),
     // so a first render that sorts or maps case with them may differ on the device. The stand-ins
     // are the deterministic forms the fix names: code point order, toUpperCase / toLowerCase.
     const S = g.String.prototype;
-    swap(
-      S,
-      'localeCompare',
-      standIn('String.prototype.localeCompare()', function (that) {
+    const order = (sign) =>
+      function (that) {
         const a = String(this),
           b = String(that);
-        return a < b ? -1 : a > b ? 1 : 0;
-      }),
-    );
-    swap(
-      S,
-      'toLocaleUpperCase',
-      standIn('String.prototype.toLocaleUpperCase()', function () {
-        return String(this).toUpperCase();
-      }),
-    );
-    swap(
-      S,
-      'toLocaleLowerCase',
-      standIn('String.prototype.toLocaleLowerCase()', function () {
-        return String(this).toLowerCase();
-      }),
-    );
+        return a < b ? -sign : a > b ? sign : 0;
+      };
+    const cased = (method, from, to) => [
+      function () {
+        return String(this)[method]();
+      },
+      // Turkish pairs i with İ and ı with I.
+      function () {
+        return String(this).replaceAll(from, to)[method]();
+      },
+    ];
+    const [upper, turkishUpper] = cased('toUpperCase', 'i', 'İ');
+    const [lower, turkishLower] = cased('toLowerCase', 'I', 'ı');
+    swap(S, 'localeCompare', standIn('String.prototype.localeCompare()', order(1), [order(1), order(-1)]));
+    swap(S, 'toLocaleUpperCase', standIn('String.prototype.toLocaleUpperCase()', upper, [upper, turkishUpper]));
+    swap(S, 'toLocaleLowerCase', standIn('String.prototype.toLocaleLowerCase()', lower, [lower, turkishLower]));
     return () => {
       for (const u of undo.reverse()) u();
     };
@@ -292,6 +385,7 @@
     bakeProps,
     takePropReads,
     throwIfRead,
+    openReads: open,
     installBakeTraps: () => {
       loading = false;
       const mount = installBakeTraps();
