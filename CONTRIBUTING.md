@@ -44,8 +44,11 @@ Create a branch from the latest `main` in your fork or this repository. Push you
 a pull request against `main`. Direct pushes to `main` are blocked, including for maintainers.
 
 - Describe the change and list the checks you ran in the PR template.
-- A draft PR skips the macOS jobs, so its `CI gate` fails as "not complete". Mark it ready for review to
-  start the full run; no push is needed.
+- A pull request, draft or ready, runs only the fast checks. Its `CI gate` stays red with "fast checks only,
+  the train runs the rest": a maintainer's merge train runs every Linux job for several pull requests at once
+  and merges them. The macOS jobs run on `main` after the merge.
+- If you change Swift, Objective-C or `native/uikit`, write in the PR which command passed on a Mac, at which
+  commit.
 - When you open a non-draft PR or mark a draft ready for review, a workflow posts
   `@codex review`. To request another review after a fix, post the same comment.
 - Pull requests publish no package previews for now: a preview does not carry its third-party notices yet.
