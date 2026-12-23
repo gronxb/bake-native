@@ -1,4 +1,5 @@
 //! What the app wants and what the host reports about the focus (#638).
+#![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::doc::Doc;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
