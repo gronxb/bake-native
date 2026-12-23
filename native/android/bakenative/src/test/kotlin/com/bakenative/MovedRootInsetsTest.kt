@@ -292,6 +292,15 @@ class MovedRootInsetsTest {
         assertEquals(once(652f), atRest())
     }
 
+    /** What the page gets at a place must not depend on where the sheet was before. */
+    @Test
+    fun aSheetThatWasHiddenGetsTheSpaceOfTheNavigationBarBelowTheStatusBar() {
+        show(top = 1400, height = 1400, pageDp = 700f)
+        move((1360 downTo 80 step 40) + 48, ::offset)
+        assertEquals("place of the root", 48, placeOfRoot())
+        assertEquals(once(652f), atRest())
+    }
+
     @Test
     fun aSheetThatItsHostMovesInItsFirstLayoutIsRightInItsFirstPicture() {
         stage.laysOutAtTheTopFirst = true
