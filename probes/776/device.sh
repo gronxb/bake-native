@@ -50,13 +50,39 @@ tap() {
 # What page $1 said last, as "loads=1 id=abc typed=hello".
 said() { screen | grep -oE "Page $1: [^\"]*" | head -1 | sed -E 's/^Page .: //; s/ +$//' || true; }
 
-# Types $1 into the web view on the screen, and closes the keyboard so that it covers no button.
+# The bounds of the first element in the dump $1 that contains $2, as "left top right bottom".
+bounds() {
+  grep -F "$2" <<< "$1" | head -1 |
+    sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' || true
+}
+
+# Types $1 into page $2, and closes the keyboard so that it covers no button.
+# Android 9 does not name the web view in the dump, so it is found by its place: it lies between the
+# line "Page A: …" and the button below it, with the same gap on both sides.
 type_text() {
-  if [[ "$(screen)" != *'class="android.webkit.WebView"'* ]]; then
-    fail "no page on the screen to type '$1' into"
+  local below="Push screen" now line button
+  if [ "$2" = B ]; then below="Hide modal"; fi
+  for _ in 1 2 3 4 5; do
+    now=$(screen)
+    line=$(bounds "$now" "Page $2: ")
+    button=$(bounds "$now" "$below")
+    [ -n "$line" ] && [ -n "$button" ] && break
+    sleep 1
+  done
+  if [ -z "$line" ] || [ -z "$button" ]; then
+    fail "page $2 is not on the screen to type '$1' into"
     return
   fi
-  tap 'class="android.webkit.WebView"'
+  local -a l b
+  read -r -a l <<< "$line"
+  read -r -a b <<< "$button"
+  if [ $((b[1] - l[3])) -lt 60 ]; then
+    fail "no room for page $2 between its line ($line) and '$below' ($button)"
+    return
+  fi
+  # Near the right end, so that the cursor goes behind the text that is there.
+  on shell input tap $((l[0] + (l[2] - l[0]) * 9 / 10)) $(((l[3] + b[1]) / 2))
+  sleep 2
   on shell input text "$1"
   sleep 1
   if on shell dumpsys input_method | grep -q "mInputShown=true"; then
@@ -83,7 +109,7 @@ first_text() {
   done
   [[ "$now" == loads=1\ id=* ]] || return 1
   id=$(sed -E 's/.*id=([a-z0-9]+).*/\1/' <<< "$now")
-  type_text "$2"
+  type_text "$2" "$1"
 }
 
 on shell am force-stop $app
@@ -91,6 +117,9 @@ on logcat -c
 on shell am start -W -n $app/.Web776Activity > /dev/null
 first_text A one || setup "page A did not load: '$(said A)'"
 a=$id
+# Nothing has left the window yet, so without this text the typing itself does not work here.
+for _ in 1 2 3 4 5; do [[ "$(said A)" == *typed=one ]] && break; sleep 1; done
+[[ "$(said A)" == *typed=one ]] || setup "the text did not reach page A: '$(said A)'"
 expect A "loads=1 id=$a typed=one" 1-typed
 
 # More text goes in after each return: the last message alone would also be there after the page died.
@@ -98,13 +127,13 @@ tap "Push screen"
 shot 2-pushed
 tap "Pop screen"
 shot 3-popped
-type_text two
+type_text two A
 expect A "loads=1 id=$a typed=onetwo" 4-popped-and-typed
 
 tap "Next tab"
 shot 5-other-tab
 tap "First tab"
-type_text three
+type_text three A
 expect A "loads=1 id=$a typed=onetwothree" 6-tab-back-and-typed
 
 # Page B is made in the page of the root, and its view moves into the window of the modal.
@@ -116,7 +145,7 @@ else
   fail "7-modal-typed: page B did not load once: '$(said B)'"
 fi
 tap "Hide modal"
-type_text four
+type_text four A
 expect A "loads=1 id=$a typed=onetwothreefour" 8-modal-closed-and-typed
 
 # The activity ends: no web view may stay. The collector of a debug app runs on signal 10.
