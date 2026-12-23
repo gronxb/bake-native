@@ -39,6 +39,11 @@ impl Surface {
         if self == Self::Clear { behind } else { self }
     }
 
+    /// The colour, 0 when it is not known.
+    pub(crate) fn color(self) -> u32 {
+        if let Self::Color(argb) = self { argb } else { 0 }
+    }
+
     /// `scheme`: what `color-scheme` makes of the page, None when the page names none.
     pub(crate) fn is_dark(self, scheme: Option<ColorScheme>, system_dark: bool) -> bool {
         match self {

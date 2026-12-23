@@ -115,7 +115,10 @@ extension BakeNativeRootView {
     }
 
     if let bg {
-      if backgroundColor != bg { backgroundColor = bg }
+      if backgroundColor != bg {
+        backgroundColor = bg
+        paintedBackground = backgroundColor
+      }
       if pageScrollView.backgroundColor != bg { pageScrollView.backgroundColor = bg }
     }
 

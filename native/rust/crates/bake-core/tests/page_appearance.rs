@@ -163,6 +163,25 @@ fn the_headers_own_background_wins_over_the_page() {
 }
 
 #[test]
+fn the_answer_names_the_color_that_paints_the_page() {
+    let css = format!(
+        "body {{ background: #0b0e14 }} .page {{ {FILL} }} .own {{ background: #f3f7f7 }} \
+         .glass {{ background: rgba(255, 255, 255, 0.5) }} .art {{ background: linear-gradient(#fff, #000) }}"
+    );
+    unsafe {
+        for (class, argb) in [("page", 0xff0b_0e14), ("page own", 0xfff3_f7f7), ("page glass", 0), ("page art", 0)] {
+            let mut doc = page(false, &css);
+            let root = doc.root;
+            let box_ = add(&mut doc, root, class);
+            doc.commit(390.0, 844.0);
+            assert_eq!(doc.page_look(box_, 0).page_argb, argb, "{class}");
+            // A bar over the page changes nothing about the page.
+            assert_eq!(doc.page_look(box_, 0xffff_0000).page_argb, argb, "{class} under a bar");
+        }
+    }
+}
+
+#[test]
 fn each_page_of_a_stack_has_its_own_answer() {
     let css = format!(
         "body {{ background: #fff }} .page {{ {FILL} }} .dark {{ background: #000 }} .light {{ background: #fff }}"

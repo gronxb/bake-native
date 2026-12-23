@@ -20,6 +20,7 @@ final class BakePageController: UIViewController {
   /// Whether text over this page needs light colors; nil before its first header sync.
   private(set) var pageIsDark: Bool?
   private(set) weak var pageView: UIView?
+  private var backgroundArgb: UInt32?
   /// The bar this page gets, known before the push puts the page under it.
   private weak var bar: UINavigationBar?
   /// The tint of the page this one was pushed from.
@@ -31,7 +32,6 @@ final class BakePageController: UIViewController {
     self.root = root
     view.isMultipleTouchEnabled = true
     viewport.isMultipleTouchEnabled = true
-    view.backgroundColor = root.backgroundColor ?? .systemBackground
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
     viewport.addSubview(page)
@@ -54,6 +54,11 @@ final class BakePageController: UIViewController {
     )
     let style = look.style
     pageIsDark = look.pageIsDark
+    if look.pageArgb != backgroundArgb {
+      // iOS 26 blurs the page under the bar into this color, and the title stands on it.
+      backgroundArgb = look.pageArgb
+      view.backgroundColor = look.pageArgb == 0 ? root.backgroundColor : bakeColor(look.pageArgb)
+    }
     let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
     if statusBarStyle != statusStyle {
       statusStyle = statusBarStyle

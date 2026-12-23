@@ -87,6 +87,16 @@ pub unsafe extern "C" fn bake_native_doc_root_bg_argb(doc: *const NativeDoc) -> 
 }
 
 /// # Safety
+/// Use a live native document or null, serialized without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_canvas_argb(doc: *const NativeDoc) -> u32 {
+    if doc.is_null() {
+        return 0;
+    }
+    (*doc).canvas_argb()
+}
+
+/// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]

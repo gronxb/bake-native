@@ -293,6 +293,8 @@ public final class BakeNativeRootView: UIView {
   var chromeSyncScheduled: Bool = false
   var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
+  /// The background this view gave itself; any other one is the host app's.
+  var paintedBackground: UIColor?
   var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
@@ -415,6 +417,7 @@ public final class BakeNativeRootView: UIView {
     // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
+    paintedBackground = backgroundColor
     setupEngine()
   }
 
