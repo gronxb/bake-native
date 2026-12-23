@@ -11,7 +11,7 @@ import { CHECKED_CSS, resolveConditionsForTarget } from '@bake-native/bundler-vi
 import { imageAssets } from './assets.ts';
 import type { BuildTools } from './build-bundle.ts';
 import { type BuildFinding, failClosed, realpathOr, throwErrors } from './build-checks.ts';
-import { cssSources, fontAssets, fontFaceBlocks } from './build-css.ts';
+import { cssSources, fontAssets } from './build-css.ts';
 import { withoutSourceMarks } from '@bake-native/compiler';
 import { checkStyles } from './css-check.ts';
 import { sha256 } from './native-chunks.ts';
@@ -111,21 +111,6 @@ export async function rebuildNativeCssIncremental(params: {
   let css = withoutSourceMarks(marked);
 
   const errors: BuildFinding[] = [];
-  // css-font-face-import: @font-face in a stylesheet reached via CSS @import is inlined as a data: URL.
-  const dataFace = (text: string) => fontFaceBlocks(text).some((b) => /url\(\s*['"]?data:/i.test(b.text));
-  if (dataFace(css) && !styles.sources.some((s) => dataFace(s.css))) {
-    const importer = styles.sources.find((s) => /\.css$/.test(s.file) && /@import\b/i.test(s.css));
-    const before = importer ? importer.css.slice(0, importer.css.search(/@import\b/i)) : '';
-    errors.push({
-      file: importer?.file ?? 'src/styles.css',
-      line: before.split('\n').length,
-      column: 1,
-      id: 'css-font-face-import',
-      message:
-        '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).',
-    });
-  }
-
   const chunks = [{ moduleIds: [...appFilePaths] }];
   const { lowering } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
   if (lowering.lowered) css = lowering.css;

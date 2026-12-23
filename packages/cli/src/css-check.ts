@@ -1,10 +1,10 @@
 // Runs the stylesheet check of @bake-native/compiler with the app's files, the linter and the caches.
 import { readFileSync } from 'node:fs';
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 import { type BundledSheet, checkStylesheets, LOWERED_CSS, lowerCss, type CssLintFinding } from '@bake-native/compiler';
 import { type BuildFinding, classUses, type CssSource, lintCSS } from './build-checks.ts';
-import { type cssSources, fontsAsWritten } from './build-css.ts';
+import { type cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
 
@@ -90,8 +90,36 @@ export function checkStyles(
     display,
     use: classUses(chunks, opts.root),
   });
-  errors.push(...findings);
+  const fonts = new Set<string>();
+  for (const found of findings) {
+    const url = /^the font source `(data:[^`]*?)(?:\.\.\.)?`/.exec(found.message)?.[1];
+    if (url === undefined || writesFont(read(resolve(opts.root, found.file)), found, url)) {
+      errors.push(found);
+      continue;
+    }
+    // The author wrote a font file. The bundler put it into the stylesheet, which hosts do not read.
+    const at = `${found.file}:${found.line}:${found.column}`;
+    if (fonts.has(at)) continue;
+    fonts.add(at);
+    errors.push({
+      file: found.file,
+      line: found.line,
+      column: found.column,
+      id: 'css-font-face-import',
+      message: FONT_IMPORT,
+    });
+  }
   return { lowering: lowering as any, lintTarget };
+}
+
+const FONT_IMPORT =
+  '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).';
+
+/** Whether the `@font-face` at a position of `css` has `url` (its start) as the author wrote it. */
+function writesFont(css: string | undefined, at: { line: number; column: number }, url: string): boolean {
+  if (css === undefined) return false;
+  const start = css.split('\n', at.line - 1).reduce((sum, line) => sum + line.length + 1, 0) + at.column - 1;
+  return fontFaceBlocks(css).some((b) => b.start <= start && start < b.end && b.text.includes(url));
 }
 
 /** The CSS files behind `sheets`, with their `@import`s, as they are written. A stylesheet in

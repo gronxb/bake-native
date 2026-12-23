@@ -210,6 +210,40 @@ for (const renderer of ['react', 'octane'] as const)
     assert.deepEqual(await findings(root, renderer, 'web'), ['css-display-table src/b.css:2']);
   }, 60_000);
 
+test('two rules of an imported stylesheet are reported once each, only where they are written', async () => {
+  const b = `${dashed('two')}.table { display: table; }\n`;
+  const root = project('react', { 'src/a.css': `@import './b.css';\n`, 'src/b.css': b }, `import './a.css';`);
+  assert.deepEqual(await findings(root, 'react', 'ios'), [`${DASHED} src/b.css:3`, 'css-display-table src/b.css:4']);
+}, 60_000);
+
+/** The bundler turns the first font's file into a `data:` URL. The author wrote the second one. */
+const FONT = '@font-face { font-family: "F"; src: url("./f.ttf"); }\n';
+const DATA_FONT = '@font-face { font-family: "D"; src: url("data:font/ttf;base64,AAEAAAAP"); }\n';
+const FONT_FILES: Files = {
+  'src/a.css': `@import './file.css';\n@import './data.css';\n`,
+  'src/file.css': `\n${FONT}`,
+  'src/data.css': `\n\n${DATA_FONT}`,
+  'src/direct.css': DATA_FONT,
+  'src/f.ttf': '\0\x01\0\0\0\x0f',
+};
+const FONT_FINDINGS = [
+  'css-font-face-format src/data.css:3',
+  'css-font-face-format src/direct.css:1',
+  'css-font-face-import src/file.css:2',
+];
+
+for (const target of NATIVE)
+  test(`${target}: a font has one error, and a data: URL is the author's only if they wrote it`, async () => {
+    const root = project('react', FONT_FILES, `import './a.css';\nimport './direct.css';`);
+    assert.deepEqual(await findings(root, 'react', target), FONT_FINDINGS);
+  }, 60_000);
+
+test('web: a font file the bundler puts into the stylesheet is no error', async () => {
+  const files = { ...FONT_FILES, 'src/a.css': `@import './file.css';\n${FONT}` };
+  const root = project('react', files, `import './a.css';`);
+  assert.deepEqual(await findings(root, 'react', 'web'), []);
+}, 60_000);
+
 test('a stylesheet two files import is reported once', async () => {
   const root = project(
     'react',
@@ -430,6 +464,11 @@ test('the CSS reload of bake dev reports what the build reports, until the file 
   };
   await assert.rejects(save(dashed('local')), (e: any) => {
     assert.deepEqual(located(e), [`${DASHED} ${IMPORT.at}`]);
+    return true;
+  });
+  write(root, { 'src/f.ttf': FONT_FILES['src/f.ttf'] });
+  await assert.rejects(save(FONT), (e: any) => {
+    assert.deepEqual(located(e), ['css-font-face-import src/local-b.css:1']);
     return true;
   });
   const fixed = await save('.local { border: 1px solid red; }\n');

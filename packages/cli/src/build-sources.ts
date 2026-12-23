@@ -30,7 +30,7 @@ import {
   realpathOr,
 } from './build-checks.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
-import { cssSources, fontAssets, fontFaceBlocks } from './build-css.ts';
+import { cssSources, fontAssets } from './build-css.ts';
 import { DEV_ONLY_MODULE, devModules } from './build-hmr.ts';
 import { withDepsFindings, viewUnits } from './build-modules.ts';
 import { checkStyles } from './css-check.ts';
@@ -80,21 +80,6 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
           "@font-face in a component <style> is not supported on native targets: hosts register fonts from the app's .css files before the first frame. Instead: declare it in a .css file the app imports (css-font-face-scoped).",
       });
     }
-  }
-  // A stylesheet reached through a CSS @import is inlined by the bundler, its font files as data:
-  // URLs no host registers (and the lint only sees the importing file as written).
-  const dataFace = (text: string) => fontFaceBlocks(text).some((b) => /url\(\s*['"]?data:/i.test(b.text));
-  if (dataFace(css) && !styles.sources.some((s) => dataFace(s.css))) {
-    const importer = styles.sources.find((s) => /\.css$/.test(s.file) && /@import\b/i.test(s.css));
-    const before = importer ? importer.css.slice(0, importer.css.search(/@import\b/i)) : '';
-    errors.push({
-      file: importer?.file ?? 'src/styles.css',
-      line: before.split('\n').length,
-      column: 1,
-      id: 'css-font-face-import',
-      message:
-        '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).',
-    });
   }
   const inline: CssSource[] = [...(jsx?.styles ?? [])];
   const events = new Set<string>(jsx?.events);
