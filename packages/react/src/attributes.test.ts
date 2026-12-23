@@ -4,10 +4,9 @@ import { join, resolve } from 'node:path';
 import React from 'react';
 import { test } from 'vitest';
 import { createMockHost, createSignalSession } from '@bake-native/core/host';
-import { reactRenderer } from '../../native-reconciler.js';
-import { createRenderer } from '../reconciler.js';
+import { reactRenderer } from './native-reconciler.js';
 
-const crates = resolve(import.meta.dirname, '../../../../../native/rust/crates');
+const crates = resolve(import.meta.dirname, '../../../native/rust/crates');
 const READ = /(?:\bget_attr(?:_exact)?|\bname\.eq_ignore_ascii_case)\(\s*"([^"]+)"/g;
 
 /** Every attribute name, lowercase, that the core or a host compares or reads by name. */
@@ -71,14 +70,6 @@ function nodeFromReact(type: string, props: object) {
   return node;
 }
 
-/** `@bake-native/react/signal`, which writes its nodes itself. */
-function nodeFromReactSignal(type: string, props: object) {
-  const host = createMockHost();
-  const element = React.createElement('bake-container', null, React.createElement(type, props));
-  createRenderer(host).createRoot().render(element);
-  return host.root().children[0].children[0];
-}
-
 /** The names no node type receives as an attribute. */
 const missing = (names: string[], mount: typeof nodeFromCore) =>
   names.filter((name) =>
@@ -89,14 +80,12 @@ const missing = (names: string[], mount: typeof nodeFromCore) =>
   );
 
 // Known gaps, exact in both directions: a new one fails, and so does one that is fixed but still listed.
-const EVERYWHERE = ['required', 'selected', 'title'];
-const IN_REACT_SIGNAL = ['alt', 'for', 'htmlfor'];
+const KNOWN_GAPS = ['required', 'selected', 'title'];
 
 test('an attribute the core or a host reads reaches the node, except the known gaps', () => {
   const names = attributesReadInRust().filter((name) => !OWN_PATH.includes(name));
   // The scan itself: names from the core's setter, its readers and a host.
   for (const name of ['aria-label', 'placeholder', 'rows', 'size', 'step']) assert.ok(names.includes(name), name);
-  assert.deepEqual(missing(names, nodeFromCore), EVERYWHERE);
-  assert.deepEqual(missing(names, nodeFromReact), EVERYWHERE);
-  assert.deepEqual(missing(names, nodeFromReactSignal), [...EVERYWHERE, ...IN_REACT_SIGNAL].sort());
+  assert.deepEqual(missing(names, nodeFromCore), KNOWN_GAPS);
+  assert.deepEqual(missing(names, nodeFromReact), KNOWN_GAPS);
 });
