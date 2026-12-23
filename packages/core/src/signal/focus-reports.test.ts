@@ -7,7 +7,7 @@ import { createSignalSession } from './signal-driver.js';
 // after the other, and reports every focus and blur, also one that a command made (#638).
 function open(platform: 'android' | 'ios' | 'macos' | 'windows') {
   const host = createMockHost();
-  const commands: [handle: object, focused: boolean][] = [];
+  const queue: (() => void)[] = [];
   const log: string[] = [];
   const names = new Map<object, string>();
   let wanted: any = null;
@@ -15,8 +15,9 @@ function open(platform: 'android' | 'ios' | 'macos' | 'windows') {
   let shown: any = null;
   const sync = () => {
     if (sent === wanted) return;
-    if (sent) commands.push([sent, false]);
-    if (wanted) commands.push([wanted, true]);
+    const [old, next] = [sent, wanted];
+    if (old) queue.push(() => shown === old && show(null));
+    if (next) queue.push(() => show(next));
     sent = wanted;
   };
   const session = createSignalSession({
@@ -76,13 +77,19 @@ function open(platform: 'android' | 'ios' | 'macos' | 'windows') {
     a: 1,
     b: 2,
     tap: (id: number) => show(session.getHandle(id)),
+    /** The commit that hides the field takes its view out of the window at once. Android reports the blur
+     * after the commit (`removeChildImpl`), and a view outside the window still takes a focus. */
+    hide(id: number) {
+      const handle = session.getHandle(id);
+      if (shown !== handle) return;
+      shown = null;
+      queue.push(() => report(handle, 'blur'));
+    },
     /** Android empties its queue in one turn, with the commands that the reports add. */
     drain() {
-      for (let steps = 0; commands.length; steps++) {
+      for (let steps = 0; queue.length; steps++) {
         if (steps === 50) throw new Error('the app hangs: ' + log.slice(0, 8).join(', '));
-        const [handle, focused] = commands.shift()!;
-        if (focused) show(handle);
-        else if (shown === handle) show(null);
+        queue.shift()!();
       }
     },
     /** macOS and Windows play no commands. After the turn they compare the core's focus with the last one
@@ -131,6 +138,15 @@ for (const platform of ['android', 'ios'] as const) {
     p.drain();
     expect(p.log).toEqual(['focus a', 'blur a', 'focus b']);
     expect(p.state()).toEqual(at('b'));
+  });
+
+  test(platform + ': a tapped field that its focus event hides hears one focus and one blur', () => {
+    const p = (page = open(platform));
+    p.on['focus a'] = () => p.hide(p.a);
+    p.tap(p.a);
+    p.drain();
+    expect(p.log).toEqual(['focus a', 'blur a']);
+    expect(p.state()).toEqual(at(null));
   });
 
   test(platform + ': the core knows a tapped field without sending a command for it', () => {
