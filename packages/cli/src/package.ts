@@ -39,7 +39,7 @@ export interface BundleABI {
   requires?: { modules?: string[]; views?: Record<string, string>; permissions?: string[] };
 }
 
-/** The runtime version: this toolchain's version (@bake-native/core). */
+/** The runtime version: this toolchain's version (BakeNativeRuntime.version in native/apple). */
 export const RUNTIME_VERSION: string = readCoreJson('package.json').version;
 
 /**
