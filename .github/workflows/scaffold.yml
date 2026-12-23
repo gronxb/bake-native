@@ -1,6 +1,7 @@
 name: Scaffold
 
-# A single pull request runs it only when it changes a file that it depends on. A merge train always does.
+# A single pull request runs it only when it changes a file that it depends on. A merge train always
+# does: the merge queue needs `success` there, and a skipped job would stop it.
 #
 # Blocks PRs when packed create-bake-app scaffolding, standalone npm install, TypeScript check,
 # web build, native iOS bundle, or standalone `bake dev` HMR fails on any template.

@@ -71,6 +71,7 @@ test('the scaffold check runs unless every file is known not to matter', () => {
   ])
     assert.equal(needsScaffold(one, ['docs/a.md', file]), true, file);
   for (const files of [null, []]) assert.equal(needsScaffold(one, files), true);
+  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed.
   for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'push', repository }]) {
     assert.equal(needsScaffold(event, ['docs/a.md']), true, event.name);
   }

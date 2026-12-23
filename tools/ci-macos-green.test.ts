@@ -12,6 +12,7 @@ import {
   type StatusRow,
   statusResults,
 } from './ci-macos-green.ts';
+import { decideMacosJob, jobBase } from './ci-parity-plan.ts';
 
 const SIGNAL = MACOS_JOBS['signal-engine-and-rust'];
 const APPLE = MACOS_JOBS['apple-host'];
@@ -182,3 +183,27 @@ test('an error of GitHub or git is an error, not a missing result', async () => 
   const broken = lookup({ runs: [run(1, 'c1')] });
   await assert.rejects(readLastResults(broken), /actions\/runs\/1\/jobs/);
 });
+
+// A (c0) passed, B (c1) changed a macOS file, C (c2) changed only a doc.
+for (const [form, jobsOfB] of [
+  ['its job was cancelled', [row(SIGNAL, 'cancelled'), row(APPLE, 'cancelled')]],
+  ['its whole run was dropped while it waited, without jobs', []],
+] as const) {
+  test(`a macOS file changed in a commit without a pass still runs the job on the next push: ${form}`, async () => {
+    const changed: Record<string, string> = { c0: 'native/jsi/a.cpp\ndocs/a.md\n', c1: 'docs/a.md\n' };
+    const decide = async (runs: object[], jobs: Record<string, JobRow[]>) => {
+      const source = lookup({ runs, jobs });
+      const git = (args: string[]) => (args[0] === 'diff' ? changed[args[3]!]! : source.git(args));
+      const last = await readLastResults(source);
+      return Object.values(last).map((result) => {
+        assert.ok('commit' in result);
+        return decideMacosJob('push', result.job, jobBase(result, git)).run;
+      });
+    };
+    const passed = [row(SIGNAL, 'success'), row(APPLE, 'success')];
+    const runs = [run(2, 'c1', { conclusion: 'cancelled' }), run(1, 'c0')];
+    assert.deepEqual(await decide(runs, { 1: passed, 2: [...jobsOfB] }), [true, true]);
+    // The same push after a pass of B skips.
+    assert.deepEqual(await decide(runs, { 1: passed, 2: passed }), [false, false]);
+  });
+}

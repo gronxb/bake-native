@@ -9,6 +9,7 @@ import { type CiEvent, planLinux } from './ci-linux-plan.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const EVENTS = ['pull_request', 'push', 'schedule', 'workflow_dispatch'];
+const MAIN = 'refs/heads/main';
 const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests'];
 const FAST = ['plan', 'js-and-rules'];
 
@@ -33,7 +34,7 @@ function fastOnly(reason = 'why'): Record<string, JobNeed> {
 
 test('passes when every job passed, for every event', () => {
   assert.deepEqual([...FAST, ...HEAVY].sort(), Object.keys(GATED_JOBS).sort());
-  for (const event of EVENTS) assert.equal(decideGate(allPassed(), event).passed, true, event);
+  for (const event of EVENTS) assert.equal(decideGate(allPassed(), event, MAIN).passed, true, event);
 });
 
 test('even a successful catalog matrix must report every shard complete', () => {
@@ -54,12 +55,12 @@ test('fails when any single job failed, was cancelled or has no result, and name
       for (const result of ['failure', 'cancelled', '']) {
         const needs = allPassed();
         needs[job] = { ...needs[job], result };
-        const { passed, summary } = decideGate(needs, event);
+        const { passed, summary } = decideGate(needs, event, MAIN);
         assert.equal(passed, false, `${job}: ${result}`);
         assert.match(summary, new RegExp(`did not pass: ${job}\\.`));
       }
       const { [job]: _, ...rest } = allPassed();
-      assert.equal(decideGate(rest, event).passed, false, `${job}: missing`);
+      assert.equal(decideGate(rest, event, MAIN).passed, false, `${job}: missing`);
     }
   }
 });
@@ -79,12 +80,30 @@ test('a single pull request is red after green fast checks, and says why and wha
   assert.doesNotMatch(red.summary, /checks passed/i);
 });
 
+test('a run by hand of a branch stays red after every job passed: only a train merges', () => {
+  for (const ref of ['refs/heads/fix/x', 'refs/heads/train/7', 'refs/heads/x/main', 'refs/tags/main', '', undefined]) {
+    const { passed, summary } = decideGate(allPassed(), 'workflow_dispatch', ref);
+    assert.equal(passed, false, String(ref));
+    assert.equal(summary, 'CI gate: every Linux job passed, only a train merges.');
+  }
+  // A red job is not hidden behind that text.
+  const red = decideGate({ ...allPassed(), android: { result: 'failure' } }, 'workflow_dispatch', 'refs/heads/fix/x');
+  assert.equal(red.summary, 'CI gate: these jobs did not pass: android.');
+});
+
+test('a run by hand of main is a real gate', () => {
+  assert.equal(decideGate(allPassed(), 'workflow_dispatch', MAIN).passed, true);
+  const red = decideGate({ ...allPassed(), android: { result: 'failure' } }, 'workflow_dispatch', MAIN);
+  assert.equal(red.passed, false);
+  assert.equal(decideGate(fastOnly(), 'workflow_dispatch', MAIN).passed, false);
+});
+
 test('main may skip the heavy jobs only when the plan says so', () => {
   const { passed, lines } = decideGate(fastOnly('passed in train #7'), 'push');
   assert.equal(passed, true);
   for (const job of HEAVY) assert.ok(lines.includes(`ok   ${job}: skipped, passed in train #7`));
   for (const event of ['schedule', 'workflow_dispatch', 'ready', '', undefined]) {
-    assert.equal(decideGate(fastOnly(), event).passed, false, String(event));
+    assert.equal(decideGate(fastOnly(), event, MAIN).passed, false, String(event));
   }
   for (const heavy of ['true', '', 'False']) {
     const needs = { ...fastOnly(), plan: { result: 'success', outputs: { heavy } } };
@@ -112,7 +131,7 @@ const bodies = new Map(
 );
 
 /** One run of parity.yml in which every job that starts passes. It evaluates the `if` of each job. */
-function runWorkflow(event: CiEvent, main?: { skip: boolean; reason: string }) {
+function runWorkflow(event: CiEvent, ref = MAIN, main?: { skip: boolean; reason: string }) {
   const { heavy, reason } = planLinux(event, main);
   const all = allPassed({ heavy: String(heavy), reason });
   const started: string[] = [];
@@ -124,7 +143,7 @@ function runWorkflow(event: CiEvent, main?: { skip: boolean; reason: string }) {
     if (runs) started.push(id);
     needs[id] = runs ? all[id]! : { result: 'skipped' };
   }
-  return { started: started.sort(), needs, passed: decideGate(needs, event.name).passed };
+  return { started: started.sort(), needs, passed: decideGate(needs, event.name, ref).passed };
 }
 
 test('the heavy jobs run for a train, the release pull request, by hand and daily, not for a single pull request', () => {
@@ -136,26 +155,31 @@ test('the heavy jobs run for a train, the release pull request, by hand and dail
     headRepository,
     headBranch,
   });
-  for (const [event, jobs, passed] of [
+  for (const [event, jobs, passed, ref] of [
     [pr('fix/x'), [...FAST].sort(), false],
     [pr('train/7', 'someone/r'), [...FAST].sort(), false],
     [pr('train/7'), EVERY, true],
     [pr('changeset-release/main'), EVERY, true],
     [{ name: 'push', repository }, EVERY, true],
     [{ name: 'workflow_dispatch', repository }, EVERY, true],
+    [{ name: 'workflow_dispatch', repository }, EVERY, false, 'refs/heads/fix/x'],
     [{ name: 'schedule', repository }, EVERY, true],
   ] as const) {
-    const run = runWorkflow(event);
-    assert.deepEqual([run.started, run.passed], [jobs, passed], JSON.stringify(event));
+    const run = runWorkflow(event, ref);
+    assert.deepEqual([run.started, run.passed], [jobs, passed], JSON.stringify([event, ref]));
     // One heavy job that was to run and did not.
     if (passed) {
       for (const job of HEAVY) {
-        assert.equal(decideGate({ ...run.needs, [job]: { result: 'skipped' } }, event.name).passed, false, job);
+        assert.equal(decideGate({ ...run.needs, [job]: { result: 'skipped' } }, event.name, MAIN).passed, false, job);
       }
     }
   }
-  const main = runWorkflow({ name: 'push', repository }, { skip: true, reason: 'passed in train #7' });
+  const main = runWorkflow({ name: 'push', repository }, MAIN, { skip: true, reason: 'passed in train #7' });
   assert.deepEqual([main.started, main.passed], [[...FAST].sort(), true]);
+  assert.match(
+    bodies.get('ci-gate')!,
+    /^ {10}EVENT: \$\{\{ github\.event_name \}\}\n {10}REF: \$\{\{ github\.ref \}\}$/m,
+  );
   // Marking a draft ready changes nothing, so it starts no run: a second result would replace a full one.
   assert.match(ci, /^ {2}pull_request:\n {2}\w/m);
 });
