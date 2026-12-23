@@ -114,6 +114,9 @@ pub struct ComputedStyle {
     pub padding: Edges<Length>,
     /// px; already 0 for sides whose border-style is none/hidden.
     pub border_width: Edges<f64>,
+    /// px; the width as specified, whatever the side's border-style. For a later layer of styles that
+    /// sets the style alone.
+    pub border_width_specified: Edges<f64>,
     pub border_color: Edges<Rgba>,
     /// CSS keywords: none, hidden, solid, dashed, dotted, double, groove, ridge, inset, outset.
     pub border_style: Edges<String>,
@@ -509,6 +512,7 @@ impl Default for ComputedStyle {
             margin: Edges::all(Length::Px(0.0)),
             padding: Edges::all(Length::Px(0.0)),
             border_width: Edges::all(0.0),
+            border_width_specified: Edges::all(3.0), // `medium`
             border_color: Edges::all(Rgba::BLACK),
             border_style: Edges::all("none".to_owned()),
             border_radius: Corners::all(Length::Px(0.0)),
@@ -607,9 +611,10 @@ impl ComputedStyle {
     /// `scale` 0, no snapping: 1).
     pub fn snap_line_widths(&mut self, scale: f64) {
         self.device_scale = if scale > 0.0 { scale } else { 1.0 };
-        let b = &mut self.border_width;
-        for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
-            *w = crate::snap_line_width(*w, scale);
+        for b in [&mut self.border_width, &mut self.border_width_specified] {
+            for w in [&mut b.top, &mut b.right, &mut b.bottom, &mut b.left] {
+                *w = crate::snap_line_width(*w, scale);
+            }
         }
         crate::rare_set!(self.fx, outline_width, crate::snap_line_width(self.fx.outline_width, scale));
     }
@@ -619,7 +624,8 @@ impl ComputedStyle {
         if self.device_scale != if scale > 0.0 { scale } else { 1.0 } {
             return false;
         }
-        let b = &self.border_width;
+        // The used widths are the specified ones or 0, which is snapped.
+        let b = &self.border_width_specified;
         [b.top, b.right, b.bottom, b.left, self.fx.outline_width].iter().all(|&w| crate::snap_line_width(w, scale) == w)
     }
 

@@ -360,6 +360,7 @@ impl StyleResolver {
         }
 
         // Post-processing.
+        s.border_width_specified = s.border_width;
         zero_unpainted_border_widths(&s.border_style, &mut s.border_width);
         s.snap_line_widths(self.environment.line_width_scale);
 
