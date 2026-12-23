@@ -443,6 +443,8 @@ pub(super) struct SharedHostState {
     pub(super) ellipsis_cmap_glyph: Option<u32>,
     pub(super) modules: HashMap<Cow<'static, str>, crate::ModuleDefinition>,
     pub(super) module_handler: Option<DesktopModuleHandler>,
+    /// Named custom views by type ID. The page may ask for one that was registered while it runs.
+    pub(super) views: HashMap<u32, crate::ViewDefinition>,
     pub(super) dialogs: crate::dialogs::Dialogs,
     pub(super) image_picker: ImagePicker,
     pub(super) host_handle: DesktopHostHandle,
@@ -487,6 +489,7 @@ impl Default for SharedHostState {
             ellipsis_cmap_glyph: None,
             modules: HashMap::new(),
             module_handler: None,
+            views: HashMap::new(),
             dialogs: Default::default(),
             image_picker: ImagePicker::default(),
             host_handle,

@@ -17,6 +17,7 @@
 // - schemaDigest = the generated Rust host ABI (what the Rust tools report in --version); batchDigest = batch-wire.js BATCH_DIGEST = the generated Rust
 //   batch reader; octane = the pnpm catalog's octane
 // - a release tag names exactly that version
+// - the version is 0.x: BakeNative does not release 1.0.0
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,11 +31,15 @@ const grab = (text, re, what) => {
   return m[1];
 };
 
+/** What is wrong with a version that leaves 0.x; [] for 0.y.z. */
+export const beyondZero = (name: string, version: string): string[] =>
+  version.startsWith('0.') ? [] : [`${name} is ${version}: BakeNative stays on 0.x, so use a minor version`];
+
 /** Mismatches between the table and the repository; [] when everything agrees. */
 export function versionIssues({ tag }: { tag?: any } = {}) {
   const t = json('packages/core/compat.json');
   const v = t['@bake-native/core'];
-  const issues = [];
+  const issues = beyondZero('@bake-native/core', v);
   const expect = (what, actual, wanted) => {
     if (String(actual) !== String(wanted)) issues.push(`${what} is ${actual}; compat.json says ${wanted}`);
   };

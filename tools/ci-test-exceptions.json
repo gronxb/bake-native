@@ -188,31 +188,10 @@
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-29",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-31",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > attribute-dir-rtl",
       "reason": "it is not decided whether Text supports dir",
       "error": "the prop `dir` on <Text>",
       "issue": 627
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-write",
-      "reason": "the renderer reports only the first of the two errors, and the check expects the older message and lines",
-      "error": "'scrollLeft'",
-      "issue": 580
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
@@ -276,18 +255,6 @@
       "reason": "product bug: the error for an element type chosen at run time points to the wrong place",
       "error": "the error for <Tag",
       "issue": 561
-    },
-    {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "react binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
-    },
-    {
-      "file": "tests/native-modules/custom-view.test.ts",
-      "test": "octane binds named props and native events to a locally defined view without a spec",
-      "reason": "the mock host of the test does not load lazy chunks",
-      "issue": 487
     },
     {
       "file": "tests/native-modules/registry-modules/enriched-markdown.test.ts",
