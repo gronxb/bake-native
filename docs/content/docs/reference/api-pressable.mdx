@@ -145,14 +145,20 @@ Setting `accessibilityState={{ disabled: true }}` disables the button too, unles
 `:disabled` and `:enabled` match a `Pressable` on every target, so Tailwind's `disabled:`, `group-disabled:` and `peer-disabled:` classes work.
 
 ```tsx
-<Pressable disabled={saving} className="bg-blue-600 px-4 py-2 disabled:bg-gray-400">
-  <Text>Save</Text>
+<Pressable disabled={saving} className="group bg-blue-600 px-4 py-2 disabled:bg-gray-400">
+  <Text className="text-white group-disabled:text-gray-600">Save</Text>
 </Pressable>
 ```
 
-`aria-disabled` alone does not match them, as in a browser. A `View` never matches them.
+`group-disabled:` styles what is inside a `Pressable` with the class `group`. `peer-disabled:` styles a sibling that comes after a `Pressable` with the class `peer`.
 
-A view you create without React or Octane is styled as a button once it has the attribute `type="button"`. The attribute `disabled` then disables it. `type` adds no role, focus or press handling.
+`aria-disabled` alone does not match them, as in a browser. A `View` component never matches them.
+
+### Without React or Octane [#disabled-without-a-renderer]
+
+On native targets, a [`<bake-container>`](/docs/reference/support) you create yourself matches `:enabled` once it has the attribute `type="button"`. It matches `:disabled` once it also has `disabled`. On the web, create a `<button>`.
+
+`type` changes nothing else: no look, role, focus or press handling. `disabled` also takes the box out of the focus order and tells assistive technology that it is disabled. It does not stop presses, so remove your press handler too.
 
 ## Layout and display [#layout-and-display]
 
