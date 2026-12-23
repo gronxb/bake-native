@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # typing.sh <adb serial>   from the repository root, with this branch's example app installed. API 28 and 34, about 30 s. For #563.
-# Does typing bring a field back that was scrolled out of view? octane/keyboard (plain ScrollView) in the window that the keyboard makes
+# Does typing bring a field back that was scrolled out of view? react/keyboard with a plain ScrollView in the window that the keyboard makes
 # smaller: focus Company, open the keyboard, scroll to the end of the form with the page's button End, type two letters.
 # The scroll comes from JavaScript, because a drag closes the keyboard and takes the focus away.
 set -eu
@@ -9,7 +9,7 @@ $A shell settings put secure show_ime_with_hard_keyboard 1
 dump() { $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true; }
 field() { dump; $A shell cat /sdcard/kb.xml | node tools/android-ime-probe/window.mjs bounds Company; }
 is_open() { $A shell dumpsys input_method | grep -q mInputShown=true || { echo "$1"; exit 1; }; }
-$A shell am force-stop $P; $A shell am start -W -n $P/.CatalogActivity --es open octane/keyboard --es window fitted >/dev/null; sleep 4
+$A shell am force-stop $P; $A shell am start -W -n $P/.CatalogActivity --es open react/keyboard --es window fitted --es BakeE2EProps "'{\"plain\":true}'" >/dev/null; sleep 4
 at=$(field); [ -n "$at" ] || { echo "FAIL: Company is not on the screen at the start"; exit 1; }
 end=$($A shell cat /sdcard/kb.xml | node tools/android-ime-probe/modal-first.mjs place End); [ -n "$end" ] || { echo "FAIL: the button End is not on the screen"; exit 1; }
 set -- $at; $A shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2.5

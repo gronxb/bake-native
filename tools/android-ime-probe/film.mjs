@@ -5,7 +5,7 @@
 //   measure <film> <open|close> <run> <scale> <screen, WxH> <keyboard's bottom> <label before> <field before> <label after> <field after>
 //                    one line for each picture. All three end with a line of JSON
 //   table <label> <file>   the results of all runs
-//   follow <film> <left top right bottom>   where something was before it came to this place, picture by picture
+//   follow <film> <WxH of the screen> <left top right bottom>   where something was before it came to this place, picture by picture
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { atNormalSpeed, readLog, readTrace } from './film-time.mjs';
@@ -136,33 +136,50 @@ function measure(film, way, run, scale, screen, bottomOfKeyboard, ...boxes) {
   console.log(JSON.stringify(result));
 }
 
-/** Backwards from the last picture, where the place is known: a page that starts has nothing to begin from. */
-function follow(film, ...box) {
+/**
+ * Where something was before it came to its place, which is known from the last picture. A window that opens also fades in, so what is
+ * compared is the pattern (normalized cross-correlation): paler or darker, it stays the same.
+ */
+function follow(film, screen, ...box) {
   const [left, top, right, bottom] = box.map(Number);
   const width = Math.min(right - left, 200);
-  const { times, bytes, size } = pictures(film, left, width);
+  const { times, bytes, size } = pictures(film, left, width, screen);
   const row = STRIP + width;
   const height = bottom - top;
   const points = [];
   for (let y = 0; y < height; y += 2) for (let x = 0; x < width; x += 2) points.push((top + y) * row + STRIP + x);
   const base = (times.length - 1) * size;
   const mean = points.reduce((sum, at) => sum + bytes[base + at], 0) / points.length;
-  const contrast = points.reduce((sum, at) => sum + Math.abs(bytes[base + at] - mean), 0) / points.length;
-  if (contrast < 5) throw new Error(`${film}: nothing to follow at ${box.join(' ')}`);
+  const pattern = points.map((at) => bytes[base + at] - mean);
+  const strength = Math.sqrt(pattern.reduce((sum, v) => sum + v * v, 0));
+  if (strength / Math.sqrt(points.length) < 5) throw new Error(`${film}: nothing to follow at ${box.join(' ')}`);
   const seen = times.map((time, picture) => {
-    let best = contrast / 2;
+    let best = 0.8;
     let found = null;
     for (let y = Math.max(0, top - 200); y <= Math.min(size / row - height, top + 200); y++) {
+      const from = picture * size + (y - top) * row;
       let sum = 0;
-      for (const at of points) sum += Math.abs(bytes[picture * size + at + (y - top) * row] - bytes[base + at]);
-      if (sum / points.length < best) [best, found] = [sum / points.length, y];
+      let squares = 0;
+      let product = 0;
+      for (let i = 0; i < points.length; i++) {
+        const v = bytes[from + points[i]];
+        sum += v;
+        squares += v * v;
+        product += v * pattern[i];
+      }
+      const spread = Math.sqrt(Math.max(0, squares - (sum * sum) / points.length));
+      // Under one level of gray it is noise of the film.
+      if (spread / Math.sqrt(points.length) < 1) continue;
+      const alike = product / (spread * strength);
+      if (alike > best) [best, found] = [alike, y];
     }
     return { time, y: found };
   });
   const first = seen.findIndex(({ y }) => y !== null);
   const places = seen.slice(first).filter(({ y }, i, all) => i === 0 || y !== all[i - 1].y);
+  const moves = places.some(({ y }) => y !== null && Math.abs(y - top) > 1);
   console.log(
-    `${film}: first seen ${Math.round(seen[first].time)} ms into the film. ${places.map(({ time, y }) => `${y === null ? 'not found' : `${y - top} px from its place`} at ${Math.round(time - seen[first].time)} ms`).join(', ')}`,
+    `${film}: ${moves ? 'MOVES' : 'does not move'}. ${places.map(({ time, y }) => `${y === null ? 'not found' : `${y - top} px from its place`} at ${Math.round(time - seen[first].time)} ms`).join(', ')}`,
   );
 }
 
