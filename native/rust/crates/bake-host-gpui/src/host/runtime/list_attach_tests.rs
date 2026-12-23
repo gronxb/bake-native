@@ -151,3 +151,23 @@ fn a_list_whose_app_starts_on_the_first_event_still_hears_every_slot() {
     assert_rows(&host, ROWS - 5..ROWS);
     assert_each_slot_reported_once(&host);
 }
+
+#[test]
+fn a_slot_that_moves_again_before_js_starts_reports_only_its_last_row() {
+    let mut host = baked_list(0);
+    let slot_rows = |host: &BakeDesktopHost| unsafe {
+        (&(*list(host)).children).iter().map(|&slot| (*slot).list_slot_row()).collect::<Vec<_>>()
+    };
+    assert!(host.scroll_container_by(list(&host), 0., 240.));
+    let first = slot_rows(&host);
+    assert!(host.scroll_container_by(list(&host), 0., 200.));
+    let last = slot_rows(&host);
+    assert!(first.iter().zip(&last).any(|(a, b)| a.is_some() && b.is_some() && a != b), "no slot moved twice");
+    host.boot_hermes_and_eval(BUNDLE.as_bytes(), "list.js").unwrap();
+    assert_rows(&host, 22..27);
+    assert_each_slot_reported_once(&host);
+    for bind in binds(&host) {
+        let (slot, row) = bind.split_once(':').unwrap();
+        assert_eq!(last[slot.parse::<usize>().unwrap()], row.parse().ok(), "{bind}");
+    }
+}
