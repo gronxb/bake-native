@@ -894,6 +894,32 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
 });
 
+test('a native List keeps the views of the rows that stay when a row comes in above (#684)', (t) => {
+  const host = modelHost(t);
+  const show = (ids: string[]) =>
+    host.render({
+      data: ids.map((id) => ({ id })),
+      itemHeight: 40,
+      style: { height: 80 },
+      keyExtractor: (item: any) => item.id,
+      renderItem: ({ item }: any) => h('bake-text', null, item.id),
+    });
+  const views = () => ['A', 'B', 'C'].map((id) => host.parent(host.find(id)).id);
+  show(['A', 'B', 'C']);
+  const before = views();
+  host.commands.length = 0;
+  show(['N', 'A', 'B', 'C']);
+  assert.deepEqual(views(), before);
+  assert.deepEqual(
+    host.commands.filter((c: any) => ['remove', 'move', 'destroy'].includes(c.op)),
+    [],
+  );
+  const list = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  assert.equal(list.props['data-bake-list-rows'], '1:1,2,3,0');
+  show(['N', 'A', 'B', 'C', 'D']);
+  assert.equal(list.props['data-bake-list-rows'], '1:1,2,3,0');
+});
+
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {
   function run(interrupt) {
     const events = [];

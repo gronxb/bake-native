@@ -41,6 +41,33 @@ test('a native Octane List drops old bindings on empty and binds fresh slots aft
   }
 });
 
+test('a native Octane List keeps the slots of the rows that stay when a row comes in above (#684)', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const renderItem = ({ item }) => item.id;
+  const show = (ids) =>
+    root.render(List, { data: [...ids].map((id) => ({ id })), itemHeight: 40, style: { height: 80 }, renderItem });
+  const texts = () => commands.filter((c) => JSON.stringify(c).includes('"A"')).length;
+  try {
+    show('ABC');
+    commands.length = 0;
+    show('NABC');
+    assert.ok(commands.some((c) => JSON.stringify(c).includes('"1:1,2,3,0"')));
+    assert.equal(texts(), 0, 'row A is not written again');
+    assert.deepEqual(
+      commands.filter((c) => ['remove', 'move', 'destroy'].includes(c.op)),
+      [],
+    );
+    commands.length = 0;
+    show('NABCD');
+    // The update of the item count carries all attributes. The rows are the ones the list knows.
+    const sent = JSON.stringify(commands).match(/"data-bake-list-rows":"[^"]*"/g) ?? [];
+    assert.deepEqual([...new Set(sent)], ['"data-bake-list-rows":"1:1,2,3,0"']);
+  } finally {
+    root.unmount();
+  }
+});
+
 test('a suspended Octane sibling cannot discard the active List window or its bindings', async () => {
   const source = `
     import { use } from 'bake:renderer';

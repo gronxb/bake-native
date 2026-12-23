@@ -258,6 +258,8 @@ export interface ListWindow<T = unknown> {
   row(slot: ListSlot): number;
   key(index: number): string;
   renderKey(index: number): string | null;
+  /** For `data-bake-list-rows` of a native list: which row each slot shows since the last data change. */
+  readonly hostRowsAttr: string | undefined;
 }
 export declare function defaultListKey(item: unknown, index: number): string;
 export declare function listRowKey<T>(

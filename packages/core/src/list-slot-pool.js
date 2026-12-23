@@ -1,4 +1,5 @@
 import { keepSlots } from './list-slot-order.js';
+import { followRows } from './list-slot-rows.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
 export function defaultListKey(item, index) {
@@ -19,6 +20,7 @@ class ListSlot {
   constructor(id) {
     this.id = this.index = id;
     this.listener = undefined;
+    this.boundAt = 0;
     this.shown = id;
   }
 
@@ -58,6 +60,32 @@ class ListWindow {
     this.capacity = capacity;
     this.keyExtractor = keyExtractor;
     this.recycleItems = recycleItems;
+    this.follows = null;
+    this.placed = null;
+  }
+
+  /** The row of each slot after a change of the data, for a native list. A bind that comes before the
+   * commit moves a slot, so the rows are found again then. */
+  hostRows() {
+    const { state, follows } = this;
+    if (!follows) return null;
+    if (this.placed?.sequence !== state.bindSequence) {
+      const oldKey = (row) => follows.keyExtractor(follows.data[row], row);
+      const newKey = (row) => this.keyExtractor(this.data[row], row);
+      const rows = followRows(follows.slots, this.slots.length, follows.count, oldKey, this.count, newKey);
+      const same = follows.slots.every((slot) => slot.id >= rows.length || slot.index === rows[slot.id]);
+      this.placed = { sequence: state.bindSequence, rows, same };
+    }
+    return this.placed;
+  }
+
+  /** What the native list has to know: `number:row,row,…`, one row for each slot. The number grows with
+   * every change, so a list applies each one once. The same text means that nothing moved. */
+  get hostRowsAttr() {
+    const { state } = this;
+    if (this === state.current) return state.rowsAttr;
+    const placed = this.hostRows();
+    return !placed || placed.same ? state.rowsAttr : `${state.rowsSequence + 1}:${placed.rows.join()}`;
   }
 
   get first() {
@@ -66,6 +94,8 @@ class ListWindow {
 
   row(slot) {
     if (this === this.state.current) return slot.index;
+    const placed = this.hostRows();
+    if (placed) return placed.rows[slot.id];
     if (this.state.hostBinds) return slot.index >= 0 && slot.index < this.count ? slot.index : slot.id;
     return virtualSlotRow(this.first, this.slots.indexOf(slot) + this.turn, this.slots.length);
   }
@@ -85,7 +115,7 @@ const empty = [];
  * rows, and a key that stays in the window keeps its slot. With it a native list picks the row of
  * each slot and reports it to `bind`. */
 export function createListSlotPool(initialCapacity, hostBinds = false) {
-  const state = { current: null, first: 0, hostBinds, bindSequence: 0 };
+  const state = { current: null, first: 0, hostBinds, bindSequence: 0, rowsSequence: 0, rowsAttr: undefined };
   let capacity = initialCapacity;
   let slots = empty;
   let created = 0;
@@ -118,6 +148,8 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     const length = Math.min(view.count, view.capacity);
     if (hostBinds || view.recycleItems) {
       view.slots = keepPlaces(length);
+      const moved = current?.data !== view.data || current.keyExtractor !== view.keyExtractor;
+      if (hostBinds && !view.recycleItems && moved && current?.count && length) view.follows = current;
     } else if (current && sameRows(view, length)) {
       view.slots = slots;
       view.turn = current.turn;
@@ -152,9 +184,14 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     if (view.slots !== previous) {
       for (const slot of previous) if (!view.slots.includes(slot)) slot.listener = undefined;
     }
+    const attr = view.hostRowsAttr;
     slots = view.slots;
     capacity = view.capacity;
-    for (const slot of slots) slot.index = view.row(slot);
+    const rows = slots.map((slot) => view.row(slot));
+    slots.forEach((slot, i) => (slot.index = rows[i]));
+    if (attr !== state.rowsAttr) state.rowsSequence++;
+    state.rowsAttr = attr;
+    view.follows = view.placed = null;
     state.current = view;
     for (const slot of slots) if (previous.includes(slot)) slot.deliver(slot.index);
     if (!hostBinds) return;
@@ -178,6 +215,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
     if (slots[id]) {
       // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
       if (index >= state.current.count) return;
+      slots[id].boundAt = ++state.bindSequence;
       return show(slots[id], index);
     }
     if (hostBinds && id >= 0 && id < capacity) {
