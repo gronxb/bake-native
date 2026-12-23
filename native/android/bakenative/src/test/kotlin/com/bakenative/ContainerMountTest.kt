@@ -178,6 +178,32 @@ class ContainerMountTest {
         activity.pause().stop().destroy()
     }
 
+    /** A screen that slides in with a translation ends at its laid-out place, where no layout follows. */
+    @Test
+    fun aScreenThatSlidesInHasItsInsetsFromTheStart() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get())
+        container.addView(root)
+        window.layout(0, 0, 420, 900)
+        val at = IntArray(2)
+        container.getLocationInWindow(at)
+        container.translationY = 900f
+        root.dispatchApplyWindowInsets(
+            WindowInsets.Builder().setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96)).build(),
+        )
+        layout(420, 900, top = container.top - at[1])
+        val page = 210f to (900 - 48 - 96) / 2f
+        assertEquals(page, root.viewportDpForTest)
+        container.translationY = 0f
+        root.getLocationInWindow(at)
+        assertEquals("the slide ends where the root is laid out", 0, at[1])
+        assertEquals(page, root.viewportDpForTest)
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
     @Test
     fun measuredContainerBootstrapsContentBeforeThereIsADocumentHeight() {
         val root = newRoot()
