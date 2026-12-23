@@ -119,3 +119,4 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octa
   }
 }
 console.log(bad ? `${bad} runs or cases not as wanted` : 'all as wanted');
+process.exitCode = bad ? 1 : 0;
