@@ -142,6 +142,8 @@ struct BakeBarLooks {
     var hostBar: Int
     var systemIsDark: Bool
     var syncsHost: Bool
+    /// The host app gave the root view a background of its own.
+    var hostColorsRoot: Bool
     var page: ObjectIdentifier?
     var screen: ObjectIdentifier?
     /// The bar under the status bar, if one is there.
@@ -206,7 +208,8 @@ extension BakeNativeRootView {
     let bar = shown.flatMap { BakeHostBar.reachesWindowTop($0) ? $0 : nil }
     let inputs = BakeBarLooks.Inputs(
       version: pageLookVersion?.pointee ?? 0, hostBar: BakeHostBar.changes, systemIsDark: systemIsDark,
-      syncsHost: syncsHostSystemChrome, page: page.map(ObjectIdentifier.init),
+      syncsHost: syncsHostSystemChrome, hostColorsRoot: backgroundColor != paintedBackground,
+      page: page.map(ObjectIdentifier.init),
       screen: screen.map(ObjectIdentifier.init), bar: bar.map(ObjectIdentifier.init), spec: spec
     )
     return barLooks.look(for: inputs) {
