@@ -87,7 +87,7 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 | Animation category | Properties | Behavior |
 |---|---|---|
 | **Compositor** | `opacity`, `transform`, `background-color` | Host compositor; interrupted/reversed transitions match Chromium |
-| **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow`, `filter` | Per-frame repaint without layout |
+| **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow` | Per-frame repaint without layout |
 | **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are transition no-ops |
 | **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
 
