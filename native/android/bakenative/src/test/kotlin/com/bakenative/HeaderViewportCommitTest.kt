@@ -25,6 +25,8 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    /** Height of the keyboard (dp) in each keyboard event. */
+    val keyboard = mutableListOf<Double>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -32,6 +34,7 @@ internal object NativeCalls {
 
     fun reset() {
         log.clear()
+        keyboard.clear()
         sizeInJs = 0f to 0f
         js = null
         inNextCommit = null
@@ -62,6 +65,15 @@ class ShadowNativeRoot : ShadowViewGroup() {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
         return null
+    }
+
+    @Implementation
+    fun nativeKeyboardFrame(
+        handle: Long, height: Double, target: Double, inset: Double, progress: Double, duration: Double,
+        phase: Int, visible: Boolean,
+    ): Boolean {
+        NativeCalls.keyboard.add(height)
+        return false
     }
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
