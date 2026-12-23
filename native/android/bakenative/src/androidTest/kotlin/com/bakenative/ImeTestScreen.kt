@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
@@ -17,7 +18,20 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 
 /** Stays the same object when the screen turns or is split. */
-class ImeTestActivity : Activity()
+open class ImeTestActivity : Activity() {
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // Before the window exists for the system.
+        intent.getIntExtra(MODE, -1).takeIf { it >= 0 }?.let(window::setSoftInputMode)
+    }
+
+    companion object {
+        const val MODE = "mode"
+    }
+}
+
+/** The same without an action bar, from its theme in the manifest. */
+class ImeTestPlainActivity : ImeTestActivity()
 
 /** Runs every case, also after one has failed, and fails at the end with all that did. */
 internal fun <T> everyCase(cases: List<T>, test: (T) -> Unit) {
@@ -32,7 +46,7 @@ internal fun <T> everyCase(cases: List<T>, test: (T) -> Unit) {
  * A page on a real device for the keyboard tests: a text field of the host above a root with a text field of its own.
  * It needs neither the JNI libraries nor a bundle. [events] is what the page would be told.
  */
-internal class ImeTestScreen(softInputMode: Int) {
+internal class ImeTestScreen(softInputMode: Int, activityClass: Class<out Activity> = ImeTestActivity::class.java, early: Boolean = false) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val events = mutableListOf<Pair<String, Int>>()
     lateinit var activity: Activity
@@ -45,7 +59,8 @@ internal class ImeTestScreen(softInputMode: Int) {
         shell("settings put secure show_ime_with_hard_keyboard 1")
         Log.i(TAG, START)
         activity = instrumentation.startActivitySync(
-            Intent(instrumentation.targetContext, ImeTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent(instrumentation.targetContext, activityClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra(ImeTestActivity.MODE, if (early) softInputMode or LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN else -1),
         )
         main {
             activity.window.setSoftInputMode(softInputMode or LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

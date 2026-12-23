@@ -128,6 +128,52 @@ class BakeImeDeviceTest {
         }
     }
 
+    /** Only logs, no keyboard: which insets reach the root, what it makes of them, and where the page's frame ends on the screen. */
+    @Suppress("DEPRECATION")
+    @Test
+    fun logTheInsetsThatReachThePage() = withoutTheFullScreenMessage {
+        val behind = View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+        val away = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        val stable = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        val flags = listOf("no flags" to 0, "behind stable" to (behind or stable), "behind" to behind, "hidden stable" to (behind or away or stable), "hidden" to (behind or away))
+        val cases = listOf(ImeTestActivity::class.java, ImeTestPlainActivity::class.java).flatMap { type ->
+            modes.flatMap { mode -> listOf(false, true).map { Triple(type, mode, it) } }
+        }
+        everyCase(cases) { (type, mode, early) ->
+            val screen = ImeTestScreen(mode, type, early)
+            try {
+                var reached = "nothing"
+                screen.main {
+                    screen.root.setOnApplyWindowInsetsListener { view, insets ->
+                        reached = "${insets.systemWindowInsetTop}/${insets.systemWindowInsetBottom} stable ${insets.stableInsetTop}/${insets.stableInsetBottom} consumed=${insets.isConsumed}"
+                        view.onApplyWindowInsets(insets)
+                    }
+                }
+                for ((name, ui) in flags) {
+                    screen.main { reached = "nothing"; screen.decor.systemUiVisibility = ui; screen.root.requestApplyInsets() }
+                    SystemClock.sleep(800)
+                    val system = screen.shell("dumpsys window windows").split(Regex(" Window\\{\\S+ [^}]*${type.simpleName}\\}:")).last()
+                        .substringAfter("mAttrs=", "").substringBefore("Requested w=")
+                    val adjust = Regex("adjust=(\\w+)").find(system)?.groupValues?.get(1)
+                    note(screen.read {
+                        val at = IntArray(2)
+                        fun View.span(): String {
+                            getLocationOnScreen(at)
+                            return "${javaClass.simpleName} ${at[1]}..${at[1] + height}"
+                        }
+                        val own = screen.root.rootWindowInsets
+                        val parents = generateSequence(screen.root.parent as? View) { it.parent as? View }.joinToString { it.span() }
+                        "INSETS bar=${screen.activity.actionBar != null} mode=$mode early=$early [$name] system's adjust=$adjust own mode=${screen.activity.window.attributes.softInputMode} | " +
+                            "reached root: $reached | rootWindowInsets: ${own.systemWindowInsetTop}/${own.systemWindowInsetBottom} stable ${own.stableInsetTop}/${own.stableInsetBottom} | " +
+                            "windowSafeBottomPx=${screen.root.windowSafeBottomPx} | ${screen.root.span()} | page ${screen.root.pageScrollView.span()} | $parents"
+                    })
+                }
+            } finally {
+                screen.close()
+            }
+        }
+    }
+
     /** Runs [change] while a field has the focus and no keyboard is open. Nothing may say that one is. */
     private fun withoutKeyboard(name: String, change: (ImeTestScreen, EveryFrame) -> Unit) {
         everyCase(modes) { mode ->
