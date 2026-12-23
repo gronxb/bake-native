@@ -16,11 +16,23 @@ import UIKit
 public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
   private let lock = NSLock()
   private var secureField: UITextField?
+  @MainActor private static var awake = KeepAwakeOwners()
 
   public init() {}
 
   @MainActor public func setKeepAwake(enabled: Bool) async throws {
-    UIApplication.shared.isIdleTimerDisabled = enabled
+    if enabled {
+      let app = UIApplication.shared
+      app.isIdleTimerDisabled = Self.awake.hold(ObjectIdentifier(self), current: app.isIdleTimerDisabled)
+    } else {
+      releaseResources()
+    }
+  }
+
+  /// The screen closed: takes back its keep-awake.
+  @MainActor public func releaseResources() {
+    let app = UIApplication.shared
+    app.isIdleTimerDisabled = Self.awake.release(ObjectIdentifier(self), current: app.isIdleTimerDisabled)
   }
 
   @MainActor public func getBrightness() async throws -> Double {

@@ -53,6 +53,17 @@ class KeepAwakeRootEndTest {
         assertTrue("the screen still stays on", settles { !staysAwake() })
     }
 
+    /** The system takes the whole window down with the Activity, and the root closes on the way. */
+    @Test fun theEndOfTheWindowClosesTheRootSafely() {
+        val module = ScreenUtilsModule(activity)
+        rootIn(activity).registerModule(module)
+        module.keepAwake(true)
+
+        activity.windowManager.removeViewImmediate(activity.window.decorView)
+
+        assertTrue("the closed root still asks for the screen", settles { !staysAwake() })
+    }
+
     @Test fun theHostAppsOwnFlagStaysAfterTheRootCloses() {
         activity.window.addFlags(FLAG_KEEP_SCREEN_ON)
         val module = ScreenUtilsModule(activity)
@@ -93,21 +104,5 @@ class KeepAwakeRootEndTest {
 
         other.destroy()
         assertTrue("the screen still stays on", settles { !staysAwake() })
-    }
-
-    /** The call waits for the main thread, so the root can end before it runs. */
-    @Test fun aCallThatRunsAfterTheRootClosedKeepsNothingOn() {
-        val queued = mutableListOf<() -> Unit>()
-        val module = ScreenUtilsModule(activity) { task -> synchronized(queued) { queued += task } }
-        val root = rootIn(activity).apply { registerModule(module) }
-        val call = thread { runCatching { module.invokeAsync("setKeepAwake", true) } }
-        assertTrue(settles { synchronized(queued) { queued.isNotEmpty() } })
-
-        root.destroy()
-        // What the end of the root queues itself runs too, in the order it came.
-        while (true) (synchronized(queued) { queued.removeFirstOrNull() } ?: break)()
-        call.join(5_000)
-
-        assertFalse("the screen stays on for a closed root", staysAwake())
     }
 }

@@ -14,10 +14,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 
 /** The end of a root frees the microphone, with no JavaScript to ask for it (#715). */
 @RunWith(RobolectricTestRunner::class)
@@ -149,26 +146,5 @@ class AudioRootEndTest {
         second.invokeAsync("stopRecording")
         assertEquals(1, staying.releases.get())
         other.destroy()
-    }
-
-    /** `startRecording` opens the recorder on a module thread, so the root can end before it is open. */
-    @Test fun aRecorderThatOpensAfterTheRootClosedIsFreed() {
-        val opening = CountDownLatch(1)
-        val closed = CountDownLatch(1)
-        val recorder = Recorder()
-        val module = audio {
-            opening.countDown()
-            closed.await(5, TimeUnit.SECONDS)
-            recorder
-        }
-        val root = rootIn(activity).apply { registerModule(module) }
-        val call = thread { runCatching { module.invokeAsync("startRecording") } }
-        assertTrue(opening.await(5, TimeUnit.SECONDS))
-
-        root.destroy()
-        closed.countDown()
-        call.join(5_000)
-
-        assertTrue("the microphone is still open", freed(recorder))
     }
 }

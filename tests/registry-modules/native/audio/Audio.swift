@@ -210,14 +210,7 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
   }
 
   public func stopRecording() async throws -> AudioRecordingResult {
-    let (rec, url, started) = lock.withLock { () -> (RecorderHandle?, URL?, Date?) in
-      let tuple = (recorder, recordingURL, recordingStart)
-      recorder = nil
-      recordingURL = nil
-      recordingStart = nil
-      return tuple
-    }
-
+    let (rec, url, started) = takeRecording()
     guard let rec, let url else {
       throw BakeNativeModuleError(code: "E_FAILED", "Audio.stopRecording: no active recording")
     }
@@ -225,6 +218,27 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     let duration = recTime > 0 ? recTime : Date().timeIntervalSince(started ?? Date())
     rec.stop()
     return AudioRecordingResult(uri: url.absoluteString, durationSeconds: max(0.0, duration))
+  }
+
+  /// The screen closed: frees the microphone and deletes the recording that nobody can receive.
+  @MainActor public func releaseResources() {
+    let (rec, url, _) = takeRecording()
+    guard let rec else { return }
+    // A recorder can take a while to stop, and this is the main thread.
+    DispatchQueue.global(qos: .userInitiated).async {
+      rec.stop()
+      if let url { try? FileManager.default.removeItem(at: url) }
+    }
+  }
+
+  private func takeRecording() -> (RecorderHandle?, URL?, Date?) {
+    lock.withLock {
+      let recording = (recorder, recordingURL, recordingStart)
+      recorder = nil
+      recordingURL = nil
+      recordingStart = nil
+      return recording
+    }
   }
 
   public func onStatusUpdate(emit: @escaping @Sendable (AudioStatus) -> Void) throws -> BakeNativeSubscription {

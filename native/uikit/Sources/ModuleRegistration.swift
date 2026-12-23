@@ -6,16 +6,20 @@ extension BakeNativeRootView {
   public func registerModule(_ module: any NativeModule) {
     (module as? BakeNativeAnchoredModule)?.anchor = self
     let definition = module.definition()
-    installModule(definition.name, definition.members)
+    installModule(definition.name, definition.members) { try module.releaseResources() }
   }
 
   /// Register a generated spec implementation and its dependencies before loading the bundle.
   public func registerModule(_ module: any BakeNativeModule) {
     (module as? BakeNativeAnchoredModule)?.anchor = self
-    installModule(type(of: module).name, module.bakeNativeMembers)
+    installModule(type(of: module).name, module.bakeNativeMembers) { try module.releaseResources() }
   }
 
-  private func installModule(_ name: String, _ definitions: [BakeNativeMember]) {
+  private func installModule(
+    _ name: String, _ definitions: [BakeNativeMember], release: @escaping @MainActor () throws -> Void
+  ) {
+    let installed = InstalledModules.Module(name: name, release: release)
+    installedModules.add(installed)
     let members = Dictionary(uniqueKeysWithValues: definitions.map { ($0.name, $0) })
     registerModuleConstants(name, constants: members.compactMapValues { $0.value?() })
     registerModule(name) { [weak self] method, args in
@@ -33,7 +37,8 @@ extension BakeNativeRootView {
       }
       return NSNull()
     }
-    registerAsyncModule(name) { method, args, complete in
+    registerAsyncModule(name) { [installedModules] method, args, settle in
+      let complete = installedModules.completion(of: installed, settle)
       do {
         guard let call = members[method]?.callAsync else { throw BakeNativeModuleError(code: "E_UNKNOWN_FUNCTION", method) }
         try call(args, BakeNativePromiseHandle(complete: complete))

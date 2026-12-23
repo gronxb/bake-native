@@ -163,6 +163,35 @@ Add `@permission camera` on a separate JSDoc line above the spec method. [Declar
 Declare a subscription as `onChange(listener: (value: string) => void): Unsubscribe`.
 Import `Unsubscribe` from `@bake-native/core` and call the returned function when the screen closes.
 
+### Release what the module holds [#release]
+
+On iOS and Android, override `releaseResources()` to let go of a recorder, a window flag or anything else that must not outlive the screen. The root calls it on the main thread when it closes, even if the app's JavaScript has failed. Register a separate module instance for each root.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+```swift
+@MainActor public func releaseResources() {
+  scanner?.stop()
+  scanner = nil
+}
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin
+override fun releaseResources() {
+    scanner?.stop()
+    scanner = null
+}
+```
+
+</Tab>
+</Tabs>
+
+Return quickly and move slow work to another thread. The root can call it more than once, and uses the module again after a development reload.
+
 ## Create a native view [#view-spec]
 
 ```npm

@@ -140,6 +140,7 @@ Use finite, nonnegative seconds for `seek` and a volume between 0 and 1.
 See [AudioStatus](https://github.com/gronxb/bake-native/blob/main/registry/modules/audio/Audio.native.ts) for the playback fields.
 
 For recording, declare `permissions.microphone`, rebuild and request access. Await `startRecording()`, then `stopRecording()` to get the recording URI and duration.
+On iOS and Android, closing the screen stops a recording that is still running and deletes its file.
 
 ## App and OS versions [#app-info]
 
@@ -175,7 +176,9 @@ export function keepScreenOn(enabled: boolean) {
 }
 ```
 
-Release the lock with `keepScreenOn(false)`. Use `getOrientation()` for a reading or `onOrientationChange(listener)` for updates. Windows supports readings only.
+Release the lock with `keepScreenOn(false)`. On iOS and Android, closing the screen releases it too, and a lock that the host app set itself stays. On iOS, if the host app turns its own lock on while yours is held, it turns off with yours.
+
+Use `getOrientation()` for a reading or `onOrientationChange(listener)` for updates. Windows supports readings only.
 
 Set brightness between 0 and 1. Brightness and capture prevention are unavailable on web and Windows. Orientation locking is unavailable on Windows.
 

@@ -56,15 +56,15 @@
     "audio": {
       "registry": "bakenative",
       "module": "Audio",
-      "version": "1.1.2",
-      "sha256": "cc4cb97208b5b9f1f3bb5fc6a8ce7564b0bd945929a88de224d8938bfc3cb414",
+      "version": "1.1.3",
+      "sha256": "e1d18e8d1d9fb33d38405ee7691e06559a32d2de669dfa4d5aaf4573a2975c9e",
       "files": {
-        "Audio.kt": "ac38e57c14167656cb98a06cc0ecc6ca0e2c4e1f2ff99f8f821928836d7fe2df",
+        "Audio.kt": "f92069c655675844037949c29615b3a49c43869f8d3a01fe7207ac6958338821",
         "Audio.native.ts": "48bc50bc37349dd7a9ba9619f6dd8dd04813ef04d36ce0b7752aa4f4cf69a487",
-        "Audio.swift": "4fa0fc01489131d9d5bf710746c3669cfe2a40fe5d95d955650cce30a2ca7b8f",
+        "Audio.swift": "1daf296457b1744377b6cb251f9b2cbd2759f1608c1851c59d5002fa47c52692",
         "Audio.web.ts": "4fa25eb9f38c3aa80e86994e0a1aa5e02bcb537247c1eca2769cb53e9247eeec",
         "AudioTest.kt": "c4c242950b75314645bd468fcabf3479defac06e281d99d6096d740b960648f9",
-        "AudioTests.swift": "329dafdbfb3ef9f753ed12693e2cf3f02d7b0987c791ac0a67478e9906d06e38",
+        "AudioTests.swift": "d79048bc8128dbc51ec2a3c1b02cc0d3538df4cded639f9f75437c2c419a68c1",
         "audio.rs": "bbd3930f32f56c4b0204eff51a02517b95435598c829a0de6b997a07d10ec7ba"
       }
     },
@@ -263,16 +263,17 @@
     "screen-utils": {
       "registry": "bakenative",
       "module": "ScreenUtils",
-      "version": "1.1.2",
-      "sha256": "70cfcb9b70c2c63eacf532be67987349b84905cdc23585082067a35cd1e5d315",
+      "version": "1.1.3",
+      "sha256": "d1a7270a61f3a1423b779b6de59a79d6fad7d900dc02991cce103a2855051a43",
       "files": {
-        "ScreenUtils.ios.swift": "56a57476dc0e8bf60228a1ea73973c83ebf653f1d2c79abcfdcf137ab5904dac",
-        "ScreenUtils.kt": "d1d2be09ac01cb98c799511271de6d5eef54b681f1b565c0410ac1edf53a5171",
+        "KeepAwakeOwners.ios.swift": "9ced1f5ff2d374eca8357cc487f6999fe5152e7b56d361dc309a1bdebca668d1",
+        "ScreenUtils.ios.swift": "1de571b8f6495cff47e66cd4318657e9cb5e7b475b38182cf233b61c6f36e002",
+        "ScreenUtils.kt": "4d7b969109bc68523d9d11f5652f1b006a0f1f3b7f2fa27fd3435547ddc6b43d",
         "ScreenUtils.mac.swift": "d7207be69fdbb256754f3083a10e2f53069e2c3b180c2640299e5371208ffdc9",
         "ScreenUtils.native.ts": "f8c838f9abb8d4e1a9a2858ca3f986e5a0b5a4b4f9aa5366a53b719e778e3426",
         "ScreenUtils.web.ts": "23510dbce88e32d981ec8448e784215a3840254e411f6549e4759472f2bcab9b",
-        "ScreenUtilsTest.kt": "966f62769341805f79ffc3940b6bbb8a9bbef5a20aedf6c6a8f32da502978e8c",
-        "ScreenUtilsTests.swift": "fd6d935fcdd18cd1b77058be69e645bc82d80203004976218a34f4975391e082",
+        "ScreenUtilsTest.kt": "c8528fcd35b50f8d3a10761924a3f4345b3b9005549a329fc046947bd34e3d5c",
+        "ScreenUtilsTests.swift": "4580617a188891db0df4d84a7acb8ca6966974442af4a0a2fa73bf5ffe555450",
         "screen_utils.rs": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
       }
     },

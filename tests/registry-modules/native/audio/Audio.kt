@@ -20,6 +20,7 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 
 /** `native.Audio`. `context`: the view's context. */
 class AudioModule(
@@ -66,6 +67,8 @@ class AudioModule(
     private var isLooping = false
     private var volume = 1.0f
 
+    /** Held only to read and write the three fields below, never while a recorder works. */
+    private val recordingLock = Any()
     private var recorder: RecorderHandle? = null
     private var recordingFile: File? = null
     private var recordingStartMs: Long = 0L
@@ -166,22 +169,18 @@ class AudioModule(
             throw BakeNativeModuleError("E_FAILED", "Audio.startRecording failed: ${e.message ?: e}")
         }
 
-        synchronized(lock) {
-            recorder?.release()
-            recorder = rec
-            recordingFile = output
-            recordingStartMs = System.currentTimeMillis()
+        val previous = synchronized(recordingLock) {
+            recorder.also {
+                recorder = rec
+                recordingFile = output
+                recordingStartMs = System.currentTimeMillis()
+            }
         }
+        previous?.release()
     }
 
     override suspend fun stopRecording(): AudioRecordingResult {
-        val (rec, file, startedMs) = synchronized(lock) {
-            val triple = Triple(recorder, recordingFile, recordingStartMs)
-            recorder = null
-            recordingFile = null
-            recordingStartMs = 0L
-            triple
-        }
+        val (rec, file, startedMs) = takeRecording()
         if (rec == null || file == null) {
             throw BakeNativeModuleError("E_FAILED", "Audio.stopRecording: no active recording")
         }
@@ -196,6 +195,32 @@ class AudioModule(
             uri = file.toURI().toString(),
             durationSeconds = durationSec,
         )
+    }
+
+    /** The screen closed: frees the microphone and deletes the recording that nobody can receive. */
+    override fun releaseResources() {
+        val (rec, file) = takeRecording()
+        if (rec == null) return
+        // A recorder can take a while to stop, and this is the main thread.
+        thread(name = "bakenative-audio-release", isDaemon = true) {
+            try {
+                rec.stop()
+            } catch (_: RuntimeException) {
+            }
+            try {
+                rec.release()
+            } catch (_: RuntimeException) {
+            }
+            file?.delete()
+        }
+    }
+
+    private fun takeRecording(): Triple<RecorderHandle?, File?, Long> = synchronized(recordingLock) {
+        Triple(recorder, recordingFile, recordingStartMs).also {
+            recorder = null
+            recordingFile = null
+            recordingStartMs = 0L
+        }
     }
 
     override fun onStatusUpdate(emit: (AudioStatus) -> Unit): BakeNativeSubscription {
