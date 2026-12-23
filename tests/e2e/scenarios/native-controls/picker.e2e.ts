@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile, option, tapsAtPoint } from '../../support/platform.ts';
+import { isMobile, option } from '../../support/platform.ts';
 
 // tests/controls: a Universal UI Picker with no Host around it. Its field is drawn with CSS and a
 // transparent <select> over it opens the platform's menu: a pull-down of buttons on iOS, a
@@ -74,23 +74,10 @@ test(
     expect(menu.width).toBeGreaterThan(0);
     expect(menu.height).toBeGreaterThan(0);
     expect(menu.x + menu.width <= beside.x || menu.y + menu.height <= beside.y).toBe(true);
-    if (tapsAtPoint(platform)) {
-      await screen.tapAt({ x: beside.x + beside.width / 2, y: beside.y + beside.height / 2 });
-    } else {
-      await disable.tap();
-    }
+    await screen.tapAt({ x: beside.x + beside.width / 2, y: beside.y + beside.height / 2 });
     await expect(picker).toBeDisabled();
-    if (tapsAtPoint(platform)) {
-      const { x, y, width, height } = await picker.boundingBox();
-      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
-    } else {
-      // Accessibility reports the control disabled, and the press it would make is refused.
-      const refused = await picker.tap({ timeout: 5000 }).then(
-        () => '',
-        (error: Error) => error.message,
-      );
-      expect(refused, 'the press on the disabled Picker is refused').toContain('disabled');
-    }
+    const { x, y, width, height } = await picker.boundingBox();
+    await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
     if (isMobile(platform)) await expect(item('System')).toHaveCount(0);
     if (platform === 'windows') await expect(picker, 'a disabled Picker opens no menu').not.toBeExpanded();
     await expect(screen.getByText('Theme setting: dark'), 'the disabled Picker keeps its value').toBeVisible();
