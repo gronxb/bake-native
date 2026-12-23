@@ -100,6 +100,25 @@ class HiddenViewStackTest : StackTestBase() {
         dialog.dismiss()
     }
 
+    /** The host takes the views out and says nothing: no `destroy()`. The page that came last goes with its root. */
+    @Test
+    fun aRootThatWasTakenOutLeavesBackToTheOtherOneAndToTheHost() {
+        val first = Screen()
+        val second = Screen()
+        val cards = listOf(first.inACard(), second.inACard())
+        first.pushed("a").pushed("b")
+        second.pushed("c")
+        stage.window.removeView(cards[1])
+        assertTrue("the root that is left takes no Back", dispatcher.hasEnabledCallbacks())
+        back()
+        assertEquals("popped", listOf(listOf("b"), emptyList()), listOf(first.popped, second.popped))
+        cards[0].removeView(first.root)
+        assertTrue("a root out of the window takes Back", !dispatcher.hasEnabledCallbacks())
+        frames(100)
+        assertTrue("a root out of the window takes Back again", !dispatcher.hasEnabledCallbacks())
+        assertEquals("popped after both left", listOf(listOf("b"), emptyList()), listOf(first.popped, second.popped))
+    }
+
     /** With a page in a tab that is not selected, and on the second tab, where Back would go to the first one. */
     @Test
     fun aHiddenRootWithTabsLeavesBackToTheHost() {
