@@ -558,3 +558,26 @@ fn an_overlay_keeps_its_field_when_the_modal_below_it_closes() {
         }
     }
 }
+
+#[test]
+fn a_button_in_an_overlay_of_a_card_is_measured_from_the_window() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            "body { margin: 0 } bake-modal { position: fixed; inset: 0; margin: 0; width: 100vw; height: 100dvh }
+             .button { width: 120px; height: 40px }",
+        );
+        let overlay = doc.create_node(Tag::Modal);
+        doc.set_attr(overlay, "data-bake-level", Some("0"));
+        doc.set_attr(overlay, "data-bake-pass", Some("true"));
+        let button = doc.create_node(Tag::View);
+        doc.set_class_list(button, "button");
+        doc.insert_node(overlay, button, null_mut());
+        doc.insert_node(doc.root, overlay, null_mut());
+        doc.show_modal(overlay);
+        doc.commit(300., 200.);
+        // The host shows this overlay in the card, and the card is at (45, 300) in the window.
+        let rect = doc.measure_in_window(button, 45., 300.);
+        assert_eq!([rect.x, rect.y, rect.w, rect.h], [45., 300., 120., 40.]);
+    }
+}
