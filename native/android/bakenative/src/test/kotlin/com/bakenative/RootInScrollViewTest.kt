@@ -174,7 +174,14 @@ class RootInScrollViewTest {
         quietStops(1400f, 900, 200, -700)
     }
 
-    /** A known limit: nothing tells a page of exactly this height from a sheet. It costs one layout, not one at every stop. */
+    /** One pixel more than a sheet: every stop leaves its end below the window. */
+    @Test
+    fun aPageOnePixelTallerThanTheWindowKeepsItsPageAtEveryStop() {
+        show(above = 1600, height = 1401, below = 2800, pageDp = 700.5f)
+        quietStops(700.5f, 900, 500, 200, 1)
+    }
+
+    /** A known limit: nothing tells a page of exactly this height from a sheet. It costs one layout in all. */
     @Test
     fun aPageExactlyAsTallAsTheWindowIsLaidOutOnceAtItsFirstStop() {
         show(above = 1600, height = 1400, below = 2800, pageDp = 700f)
