@@ -93,6 +93,12 @@ public final class BakeNativeCustomViewRegistry {
     factories.removeValue(forKey: id)
   }
 
+  /// Whether a view can be created now. An app may register views while the bundle runs.
+  func isRegistered(typeId: UInt32) -> Bool {
+    factories[typeId] != nil || Self.builtins[typeId] != nil
+      || typeId == BakeCameraView.customTypeId || typeId == BakeWebView.customTypeId
+  }
+
   public func create(typeId: UInt32) -> UIView? {
     factories[typeId]?.make()
   }

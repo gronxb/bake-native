@@ -54,6 +54,7 @@ import {
 import { androidStages } from './check-android-stages.ts';
 import { cargoDirs } from './check-cargo-dirs.ts';
 import { e2eStages } from './check-e2e-stages.ts';
+import { webStages } from './check-web-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
@@ -665,7 +666,7 @@ const STEPS = {
   licenses: () => [
     step('third-party notices: license rules, crate sources, the DevTools list (tools/release)', vitest, [
       'run',
-      ...['third-party', 'crates', 'devtools-frontend'].map((name) => `tools/release/${name}.test.ts`),
+      ...['third-party', 'crates', 'devtools-frontend', 'studio-notices', 'site-notices'].map((name) => `tools/release/${name}.test.ts`),
     ]),
     // What bake build writes into an app's outputs: the bundle's packages, the app's entries, each
     // output's layout and the check that its notices list what it contains (packages/cli/test/notices.test.ts);
@@ -717,32 +718,7 @@ const STEPS = {
   ],
   'apple-text': () => [step('Core Text backend tests (native/rust/apple)', 'sh', ['native/rust/apple/test.sh'])],
   ...e2eStages(step, vitest),
-  'web-virtual': () => [
-    step('build tests/virtual (web)', 'node', [
-      'packages/cli/dist/bake.js',
-      'build',
-      '--root',
-      'tests/virtual',
-      '--target',
-      'web',
-    ]),
-    step('List on the web (WebKit scroll positions)', 'node', ['tests/parity/virtual-web.ts']),
-  ],
-  docs: () => [
-    // Its Studio WASM and demo app builds use cargo: the tools target, not the one the Rust tests lock.
-    step(
-      'docs site build (pnpm docs:build)',
-      'pnpm',
-      ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build'],
-      {
-        env: toolsCargo,
-      },
-    ),
-    step('Bake Inspector Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [
-      'tests/e2e/bake-studio/web.ts',
-      '--skip-wasm-build',
-    ]),
-  ],
+  ...webStages(step, vitest, toolsCargo),
 };
 
 // tools/ci-tests-cli.ts reads which test files each stage names.

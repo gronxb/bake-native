@@ -42,10 +42,10 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /data-testid="summary"/);
   assert.match(html, /role="heading"/);
   for (const declaration of [
-    'flex-grow:1',
-    'flex-basis:0',
+    'flex:1 1 0px',
+    // In source order: the shorthand, then its sides. The browser ends with 4px, 12px, 4px and 8px.
+    'padding:4px',
     'padding-left:8px',
-    'padding-top:4px',
     'padding-right:12px',
     'font-size:1.125rem',
     'line-height:1.375rem',

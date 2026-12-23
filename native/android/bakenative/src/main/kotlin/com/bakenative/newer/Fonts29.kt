@@ -5,10 +5,12 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import androidx.annotation.RequiresApi
+import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
 import java.io.File
+import java.nio.ByteBuffer
 
-/** Typefaces from font files, with the fallback families that only Android 10 can attach. */
+/** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
 @RequiresApi(29)
 internal object Fonts29 {
     class Base {
@@ -32,10 +34,19 @@ internal object Fonts29 {
         return base
     }
 
+    /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
+    @JvmStatic
+    fun typeface(bytes: ByteBuffer): Typeface {
+        val font = Font.Builder(bytes).build()
+        return Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build()
+    }
+
     /** The one face of [rule]. Throws when its file cannot be read. */
     @JvmStatic
     fun typeface(rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<File>>): Typeface {
-        val font = if (rule.file != null) Font.Builder(rule.file) else Font.Builder(rule.assets!!, rule.assetPath!!)
+        val bytes = if (rule.file != null) BakeFontBytes.of(rule.file)
+        else BakeFontBytes.of(rule.assets!!, rule.assetPackage, rule.assetPath!!)
+        val font = Font.Builder(bytes)
         if (variation != null) font.setFontVariationSettings(variation)
         font.setWeight(weight)
         font.setSlant(if (rule.italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT)
@@ -50,7 +61,7 @@ internal object Fonts29 {
         val seenStyles = HashSet<Long>()
         for (file in files) {
             val font = try {
-                Font.Builder(file).build()
+                Font.Builder(BakeFontBytes.of(file)).build()
             } catch (e: Throwable) {
                 if (skipBroken) continue
                 throw e

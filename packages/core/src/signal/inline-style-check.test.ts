@@ -87,6 +87,28 @@ test('a value cannot end its declaration and start another', () => {
   assert.equal(validateInlineStyleEntry('backgroundImage', 'url(data:image/png;base64,AAAA)'), null);
 });
 
+test('a value cannot be important: a class is the place for it', () => {
+  host();
+  for (const [key, value] of [
+    ['width', '9px !important'],
+    ['padding', '1px 2px!IMPORTANT'],
+    ['color', 'red ! /* why */ important'],
+    ['--accent', 'red !important'],
+    ['fontFamily', '"!important" !important'],
+  ] as const)
+    assert.throws(
+      () => checkInlineStyle(key, value),
+      /not part of a style value\. Put the declaration into a class/,
+      value,
+    );
+  for (const [key, value] of [
+    ['fontFamily', '"a !important"'],
+    ['background', 'url(a!important.png)'],
+    ['--accent', '"!important"'],
+  ] as const)
+    checkInlineStyle(key, value);
+});
+
 test('a release bundle takes the check from the host that renders its first screen, and has none on a device', async () => {
   vi.stubGlobal('__BAKE_DEV__', false);
   vi.resetModules();

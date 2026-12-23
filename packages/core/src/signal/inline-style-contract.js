@@ -615,6 +615,16 @@ function leavesDeclaration(value) {
   return open !== '';
 }
 
+/** What is wrong with the text of a style value, whatever the property, or null. */
+function textError(value) {
+  if (typeof value !== 'string') return null;
+  if (leavesDeclaration(value)) return 'a quote, comment or bracket stays open, or the value ends early';
+  // CSSOM refuses it in a value, and HTML from a server applies it. So the two would differ.
+  if (value.includes('!') && /!\s*important\b/i.test(value.replace(CLOSED_TEXT, ' ')))
+    return '`!important` is not part of a style value. Put the declaration into a class';
+  return null;
+}
+
 /** What the shadow keys of React Native take: they have no CSS text that the engine could check. */
 function isShadowValue(k, value) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return false;
@@ -630,12 +640,10 @@ export function validateInlineStyleEntry(rawKey, value) {
   if (value === undefined || value === null) return null;
   if (typeof rawKey !== 'string' || !rawKey) return validateInlineStyleKey(rawKey);
   const k = styleKey(rawKey);
+  const wrong = textError(value);
 
   if (k.startsWith('--')) {
-    const reason =
-      typeof value === 'string' && leavesDeclaration(value)
-        ? 'a quote, comment or bracket stays open, or the value ends early'
-        : validateInlineCssVarValue(k, value);
+    const reason = wrong ?? validateInlineCssVarValue(k, value);
     if (reason === null) return null;
     return {
       id: 'inline-style-value',
@@ -645,9 +653,15 @@ export function validateInlineStyleEntry(rawKey, value) {
     };
   }
 
-  if (typeof value === 'string' && leavesDeclaration(value)) {
-    // Reported below: no property takes it.
-  } else if (isLogicalStyleKey(k)) {
+  if (wrong !== null) {
+    return {
+      id: 'inline-style-value',
+      key: rawKey,
+      cssProp: toCssPropName(k),
+      message: `Invalid inline style \`${rawKey}: ${formatValueForDiagnostic(value)}\`: ${wrong} (inline-style-value).`,
+    };
+  }
+  if (isLogicalStyleKey(k)) {
     if (formatDelegatedCssValue(k, value) !== null) return null;
     const cssProp = toCssPropName(k);
     return {

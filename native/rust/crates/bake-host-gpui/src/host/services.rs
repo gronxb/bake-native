@@ -148,6 +148,11 @@ pub(super) fn invoke(
     f: &str,
     args: &[JsiValue],
 ) -> DesktopModuleResult {
+    // Core asks when it creates the first node of a view (views.js).
+    if m == "BakeViews" && f == "isRegistered" {
+        let known = args.first().and_then(JsiValue::as_f64).is_some_and(|id| st.views.contains_key(&(id as u32)));
+        return DesktopModuleResult::Sync(Ok(JsiValue::Bool(known)));
+    }
     let result = guard_module_call(|| {
         Ok(st
             .modules

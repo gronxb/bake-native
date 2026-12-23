@@ -30,6 +30,10 @@ pnpm e2e:web --output .e2e/my-run/web                  # a report directory of y
 pnpm --filter @bake-native/e2e-tests exec e2e list --target ios   # what would run, no device
 ```
 
+A path on the command that matches no test (a misspelled folder, a file without its ending, a `file:line`
+without a test) ends the run with an error that names it, before any device or browser starts.
+A path whose tests are all for other platforms is not reported.
+
 Reports go to `tests/e2e/.e2e/` (`report.json`, `junit.xml` with `--reporter list,junit`,
 `perf-trace.json`, `perf-summary.md`, `results/` with screenshots and per-test `trace.md`, and
 `parity/` with visual diff artifacts). When several runs share one checkout, give each its own

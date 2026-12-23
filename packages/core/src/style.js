@@ -6,6 +6,7 @@ import { setStyleOverlay } from './direct-style.js';
 import { pixelScale } from './platform.js';
 import { checkInlineStyle } from './signal/inline-style-check.js';
 import { COLOR_KEYS } from './signal/style-color.js';
+import { addDeclarations, addLonghands, addWhole, overlapsStyle, webSourceOrder } from './style-order.js';
 import { Transform } from './transform.js';
 
 // How convert() writes a property's value to the host style.
@@ -24,8 +25,8 @@ function register(name, write, text = false) {
   rules[name] = { write, text };
 }
 for (const name of (
-  'width height minWidth maxWidth minHeight maxHeight aspectRatio top right bottom left ' +
-  'display position overflow pointerEvents opacity zIndex transform ' +
+  'width height minWidth maxWidth minHeight maxHeight aspectRatio inset top right bottom left ' +
+  'display position overflow overflowX overflowY pointerEvents opacity zIndex transform ' +
   'flexGrow flexShrink flexBasis flexDirection flexWrap gap rowGap columnGap ' +
   'alignContent alignItems alignSelf justifyContent backgroundColor borderStyle ' +
   'borderColor borderTopColor borderRightColor borderBottomColor borderLeftColor ' +
@@ -34,7 +35,8 @@ for (const name of (
 ).split(' '))
   register(name, AS_IS);
 // `text`: a property of Text and TextInput only.
-for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textTransform']) register(name, AS_IS, true);
+for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textTransform', 'whiteSpace'])
+  register(name, AS_IS, true);
 register('fontSize', REM, true);
 register('lineHeight', REM, true);
 register('fontFamily', FONT_FAMILY, true);
@@ -42,7 +44,6 @@ register('textAlign', TEXT_ALIGN, true);
 register('textDecorationLine', TEXT_DECORATION, true);
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const axes = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
 // A margin / padding property is expanded to its edges, flex to grow, shrink and basis.
 for (const kind of ['margin', 'padding']) {
   for (const suffix of ['', 'Horizontal', 'Vertical', ...edges]) register(kind + suffix, SPACING);
@@ -94,68 +95,6 @@ export function validateStyleProperty(key, value, component) {
 export function passesThrough(component, name) {
   const rule = rules[name];
   return rule !== undefined && rule.write === AS_IS && (!rule.text || component === 'Text');
-}
-
-// A style value the host takes. Anything else is an error where the adapter checks; where it
-// does not, the declaration is left out.
-const usable = (value) => (typeof value === 'number' || typeof value === 'string' ? value : undefined);
-
-/** The value of a side (0 top, 1 right, 2 bottom, 3 left) in a margin or padding of one to four sides. */
-function boxSide(value, side) {
-  if (typeof value !== 'string' || !/\s/.test(value)) return value;
-  const sides = [''];
-  let depth = 0;
-  for (const c of value.trim()) {
-    if (c === '(') depth++;
-    else if (c === ')') depth--;
-    if (depth > 0 || c.trim() !== '') sides[sides.length - 1] += c;
-    else if (sides.at(-1) !== '') sides.push('');
-  }
-  return sides[side] ?? sides[side - 2] ?? sides[0];
-}
-
-/** Text whose sides are not known here: a var() can hold several of them. */
-const staysWhole = (value) => typeof value === 'string' && /\bvar\(/i.test(value);
-
-const FLEX_NAMES = ['flexGrow', 'flexShrink', 'flexBasis'];
-const FLEX_WORDS = { auto: [1, 1, 'auto'], none: [0, 0, 'auto'], initial: [0, 1, 'auto'] };
-
-/**
- * The grow, shrink and basis a text `flex` stands for (CSS Flexbox 7.1.1), or null when a function holds
- * them. A renderer that updates the shorthand alone would reset the longhands next to it.
- */
-function flexParts(text) {
-  if (text.includes('(')) return null;
-  const words = text.trim().toLowerCase().split(/\s+/);
-  const [first] = words;
-  if (words.length === 1 && Object.hasOwn(FLEX_WORDS, first)) return FLEX_WORDS[first];
-  if (/^(?:inherit|unset|revert|revert-layer)$/.test(first)) return [first, first, first];
-  const factors = [];
-  let basis;
-  for (const word of words) {
-    if (word !== '' && factors.length < 2 && Number.isFinite(+word)) factors.push(+word);
-    else if (basis === undefined && /^(?:auto|content|0|[+]?[\d.]+(?:%|[a-z]+))$/.test(word)) basis = word;
-    else return null;
-  }
-  return [factors[0] ?? 1, factors[1] ?? 1, basis === '0' ? 0 : (basis ?? '0%')];
-}
-
-const SIDES = ['Horizontal', 'Vertical', ...edges];
-
-/** Throws for a longhand next to a shorthand that cannot be split. */
-function checkShorthands(style) {
-  for (const [name, parts, whole] of [
-    ['margin', SIDES.map((side) => `margin${side}`), staysWhole],
-    ['padding', SIDES.map((side) => `padding${side}`), staysWhole],
-    ['flex', FLEX_NAMES, (value) => typeof value === 'string' && !flexParts(value)],
-  ]) {
-    if (!whole(style[name])) continue;
-    const next = parts.find((part) => style[part] != null);
-    if (next)
-      throw new Error(
-        `Unsupported style \`${name}: ${JSON.stringify(style[name])}\` next to \`${next}\`: what the function holds is not known here. Write each side or part by itself, or move the rule to a className.`,
-      );
-  }
 }
 
 /** A font size or line height: a number is dp, text has a unit of its own. */
@@ -215,7 +154,8 @@ export function createStyleEngine(checked) {
 
   function mergeFlexShorthand(result, part) {
     if (!part) return;
-    if (isFlexShorthand(part.flex)) {
+    // A text can be invalid, and then sets none of them.
+    if (typeof part.flex === 'number' && isFlexShorthand(part.flex)) {
       if (part.flexGrow === undefined) delete result.flexGrow;
       if (part.flexShrink === undefined) delete result.flexShrink;
       if (part.flexBasis === undefined) delete result.flexBasis;
@@ -224,7 +164,7 @@ export function createStyleEngine(checked) {
     if (Object.hasOwn(part, '__proto__')) {
       Object.defineProperty(result, '__proto__', { writable: true, enumerable: true, configurable: true });
     }
-    Object.assign(result, part);
+    addDeclarations(result, part);
   }
 
   function flatten(style) {
@@ -260,9 +200,8 @@ export function createStyleEngine(checked) {
   function convert(kind, flat) {
     const text = kind.name === 'Text';
     const defaults = kind.defaults;
-    const result = defaults === undefined ? {} : { ...defaults };
+    const result = {};
     const names = Object.keys(flat);
-    let spacing = false;
     let hasShadow = false;
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
@@ -287,8 +226,11 @@ export function createStyleEngine(checked) {
         case AS_IS:
           result[name] = value;
           break;
+        case FLEX:
+          if (!isFlexShorthand(value)) break;
+        // falls through
         case SPACING:
-          spacing = true;
+          (native ? addLonghands : addWhole)(result, name, value);
           break;
         case REM:
           result[name] = toRem(value);
@@ -306,7 +248,6 @@ export function createStyleEngine(checked) {
           hasShadow = true;
           if (native) result[name] = value;
           break;
-        // FLEX: written below, with the grow, shrink and basis the style sets itself.
       }
     }
     if (hasShadow && !native) {
@@ -334,38 +275,9 @@ export function createStyleEngine(checked) {
         result.boxShadow = `${ox}px ${oy}px ${blur}px ${color}`;
       }
     }
-    // Yoga resolves explicit edges before axis aliases, then the all-edges shorthand.
-    if (checked) checkShorthands(flat);
-    if (spacing) {
-      for (const prefix of ['margin', 'padding']) {
-        let all = usable(flat[prefix]);
-        if (staysWhole(all)) {
-          for (const edge of edges) delete result[prefix + edge];
-          result[prefix] = all;
-          all = undefined;
-        }
-        for (let i = 0; i < 4; i++) {
-          const value = usable(flat[prefix + edges[i]]) ?? usable(flat[prefix + axes[i]]) ?? boxSide(all, i);
-          if (value !== undefined) result[prefix + edges[i]] = value;
-        }
-      }
-    }
-    const flex = flat.flex;
-    if (typeof flex === 'number' && Number.isFinite(flex)) {
-      result.flexGrow = usable(flat.flexGrow) ?? Math.max(0, flex);
-      result.flexShrink = usable(flat.flexShrink) ?? (flex === 0 ? 0 : 1);
-      result.flexBasis = usable(flat.flexBasis) ?? (flex > 0 ? 0 : 'auto');
-    } else if (typeof flex === 'string') {
-      const parts = flexParts(flex);
-      if (parts === null) result.flex = flex;
-      for (let i = 0; i < 3; i++) {
-        const name = FLEX_NAMES[i];
-        const value = usable(flat[name]) ?? parts?.[i];
-        if (value === undefined) delete result[name];
-        else result[name] = value;
-      }
-    }
-    return result;
+    const all = defaults === undefined ? result : addDeclarations({ ...defaults }, result);
+    // On native the encoder does this (signal/style-keys.js).
+    return native ? all : webSourceOrder(all);
   }
 
   function sheetHostStyle(kind, style) {
@@ -414,7 +326,8 @@ export function createStyleEngine(checked) {
                   (type !== 'number' && type !== 'string') ||
                   write === SPACING ||
                   write === FLEX ||
-                  write === SHADOW
+                  write === SHADOW ||
+                  overlapsStyle(base, name)
                 ) {
                   fallback = true;
                   break;
@@ -488,9 +401,5 @@ export function createStyleEngine(checked) {
     validateStyleProperty,
     passesThrough,
     flatten,
-    boxSide,
-    staysWhole,
-    flexParts,
-    checkShorthands,
   };
 }
