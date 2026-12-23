@@ -166,15 +166,19 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         return
     }
     if (BakeHoistedOverlays.isHoisted(child)) {
+        BakeHoistedOverlays.move(child, index)
         return
     }
     val vg = parent as? ViewGroup ?: return
     val existingParent = child.parent as? ViewGroup
-    if (existingParent === vg && vg is BakePaintGroup) {
+    if (existingParent === vg && vg is BakeView) {
         vg.move(child, index)
+        BakeStickyHelper.refreshEnclosingScrolls(child)
         return
     }
-    if (existingParent != null && existingParent !== vg) {
+    if (existingParent is BakeView && vg is BakeView) {
+        vg.adopt(child, existingParent, index)
+    } else if (existingParent != null && existingParent !== vg) {
         existingParent.removeView(child)
     }
     if (child.parent == null) {

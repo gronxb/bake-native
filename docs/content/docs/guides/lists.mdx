@@ -121,6 +121,10 @@ Give each card a width. This renders every child, so use it for short rows.
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
+Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
+
+Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
+
 By default, a [`WebView`](/docs/modules/views#web-view) in a list row closes when that row shows another item, and loads again when you scroll back.
 Text typed into its page is lost, so open a page with a form on its own screen.
 
