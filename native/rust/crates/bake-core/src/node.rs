@@ -66,6 +66,10 @@ pub struct Node {
     pub is_root: bool,
     /// The host shows this page on a screen of its own, over the root's page.
     pub(crate) on_own_screen: bool,
+    /// What the last searches for a page's background read here (`doc::page_look`).
+    pub(crate) page_search: std::cell::Cell<u8>,
+    /// Its top and size in the last layout, as that search sees them.
+    pub(crate) laid: (f32, (f32, f32)),
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -180,6 +184,8 @@ impl Node {
             kind,
             is_root,
             on_own_screen: false,
+            page_search: Default::default(),
+            laid: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),

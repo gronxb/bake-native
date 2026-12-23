@@ -18,6 +18,7 @@ impl DocCore {
                 if d != 0 {
                     mark_dirty(node, d);
                 }
+                self.page_look_painted(node);
             }
         }
         for c in &completions {
@@ -30,9 +31,16 @@ impl DocCore {
                 if d != 0 {
                     mark_dirty(c.node, d);
                 }
+                self.page_look_painted(c.node);
             }
         }
         completions
+    }
+
+    unsafe fn page_look_painted(&self, node: *const Node) {
+        if (*node).dirty & DIRTY_VISUAL != 0 {
+            self.page_look_touched(node, page_look::Signal::Motion);
+        }
     }
 }
 
@@ -66,6 +74,7 @@ impl<H: NativeHostConfig> Doc<H> {
             || (!self.root.is_null() && (*self.root).dirty != 0);
 
         for &node in &touched {
+            self.page_look_painted(node);
             let d = (*node).dirty;
             if (d & DIRTY_LAYOUT) != 0 {
                 self.layout.mark_dirty((*node).layout_id);

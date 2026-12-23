@@ -1,0 +1,380 @@
+//! The number may rise too often, never too seldom. A generated series of changes keeps the answers
+//! a host would keep and compares each with a fresh search after every step.
+use super::*;
+use crate::style_keys::UNIT_PERCENT;
+use bake_host::MockHostConfig;
+use std::ptr::null_mut;
+
+type TestDoc = Doc<MockHostConfig>;
+
+const ALL: [Signal; 11] = [
+    Signal::Document,
+    Signal::Style,
+    Signal::InlineBackground,
+    Signal::Motion,
+    Signal::InitialPaint,
+    Signal::Frame,
+    Signal::PageSize,
+    Signal::Moved,
+    Signal::Removed,
+    Signal::OwnScreen,
+    Signal::Overlay,
+];
+
+const SHEET: &str = "
+    .fill { position: absolute; top: 0; left: 0; width: 390px; height: 844px }
+    .part { position: absolute; top: 0; left: 0; width: 100%; height: 80% }
+    .half { position: absolute; top: 0; left: 0; width: 390px; height: 500px }
+    .low { position: absolute; top: 20px; left: 0; width: 390px; height: 844px }
+    .black { background: #000 } .white { background: #fff } .veil { background: rgba(0, 0, 0, 0.5) }
+    .photo { background: url(photo.png) }
+    .is-dark { color-scheme: dark } .is-light { color-scheme: light } .is-normal { color-scheme: normal }
+    .gone { display: none } .unseen { visibility: hidden }
+    .fades { transition: background-color 100ms linear }
+    .flips { animation: flip 200ms linear }
+    @keyframes flip { from { background-color: #000 } to { background-color: #fff } }";
+
+const BODIES: [&str; 5] = [
+    "",
+    ":root { color-scheme: dark }",
+    "body { background: #000 }",
+    "body { background: #fff url(photo.png) }",
+    "@media (prefers-color-scheme: dark) { body { background: #111 } }",
+];
+
+struct Rng(u64);
+
+impl Rng {
+    /// SplitMix64.
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+
+    fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())]
+    }
+
+    fn classes(&mut self) -> String {
+        [
+            self.pick(&["fill", "fill", "part", "part", "half", "low", ""]),
+            self.pick(&["", "", "black", "white", "veil", "photo"]),
+            self.pick(&["", "", "", "is-dark", "is-light", "is-normal"]),
+            self.pick(&["", "", "", "", "gone", "unseen"]),
+            self.pick(&["", "", "fades", "flips"]),
+        ]
+        .join(" ")
+    }
+}
+
+struct Kept {
+    page: *mut Node,
+    version: u64,
+    dark: bool,
+}
+
+struct World {
+    doc: Box<TestDoc>,
+    rng: Rng,
+    /// Every node in the tree but the root.
+    nodes: Vec<*mut Node>,
+    kept: Vec<Kept>,
+    /// The pages this host asks about. Null: the root.
+    pages: Vec<*mut Node>,
+    now_ms: f64,
+    size: (f32, f32),
+}
+
+fn new_doc() -> Box<TestDoc> {
+    TestDoc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
+}
+
+unsafe fn version(doc: &TestDoc) -> u64 {
+    *doc.page_look_version()
+}
+
+/// The answer of a search that leaves no marks, so that it cannot help the one under test.
+unsafe fn fresh(doc: &TestDoc, page: *mut Node) -> bool {
+    let nodes = || std::iter::once(doc.root).chain(doc.nodes.iter().copied());
+    let marks: Vec<u8> = nodes().map(|n| (*n).page_search.get()).collect();
+    let fills = doc.page_look.fills.get();
+    let dark = doc.page_is_dark(page, 0);
+    for (node, mark) in nodes().zip(marks) {
+        (*node).page_search.set(mark);
+    }
+    doc.page_look.fills.set(fills);
+    dark
+}
+
+impl World {
+    unsafe fn new(seed: u64, muted: Option<Signal>) -> Self {
+        let mut doc = new_doc();
+        doc.page_look.muted.set(muted);
+        doc.load_stylesheet(SHEET);
+        doc.commit(390., 844.);
+        let mut rng = Rng(seed);
+        // A host that never asks about the root sees changes the root's own search would report.
+        let pages = if rng.below(3) == 0 { vec![] } else { vec![null_mut()] };
+        Self { doc, rng, nodes: Vec::new(), kept: Vec::new(), pages, now_ms: 0., size: (390., 844.) }
+    }
+
+    unsafe fn inside(node: *mut Node, mut maybe: *mut Node) -> bool {
+        while !maybe.is_null() && maybe != node {
+            maybe = (*maybe).parent;
+        }
+        maybe == node
+    }
+
+    unsafe fn place(&mut self, node: *mut Node) {
+        let mut parents = vec![self.doc.root];
+        parents.extend(self.nodes.iter().copied().filter(|&n| !Self::inside(node, n)));
+        // The last nodes too: deep trees reach the wrappers inside a page.
+        let parent = if self.rng.below(2) == 0 { parents[parents.len() - 1] } else { self.rng.pick(&parents) };
+        let siblings: Vec<_> = (*parent).children.iter().copied().filter(|&c| c != node).collect();
+        let before = if siblings.is_empty() || self.rng.below(2) == 0 { null_mut() } else { self.rng.pick(&siblings) };
+        self.doc.insert_node(parent, node, before);
+    }
+
+    unsafe fn commit(&mut self) {
+        self.doc.commit(self.size.0, self.size.1);
+    }
+
+    unsafe fn step(&mut self) -> &'static str {
+        let node = if self.nodes.is_empty() { null_mut() } else { self.rng.pick(&self.nodes) };
+        match self.rng.below(20) {
+            _ if node.is_null() => self.add(),
+            0 | 1 if self.nodes.len() < 12 => self.add(),
+            2 | 3 => {
+                let gone: Vec<_> = self.nodes.iter().copied().filter(|&n| Self::inside(node, n)).collect();
+                self.nodes.retain(|n| !gone.contains(n));
+                self.pages.retain(|p| !gone.contains(p));
+                self.kept.retain(|k| !gone.contains(&k.page));
+                self.doc.remove_node((*node).parent, node);
+                "remove"
+            }
+            4 | 5 => {
+                self.place(node);
+                "move"
+            }
+            6..=8 => {
+                let classes = self.rng.classes();
+                self.doc.set_class_list(node, &classes);
+                "class"
+            }
+            9 => {
+                let node = if self.rng.below(3) == 0 { self.doc.root } else { node };
+                let argb = self.rng.pick(&[0xff00_0000u32, 0xffff_ffff, 0]);
+                self.doc.set_style(node, StyleKey::BackgroundColor, f64::from(argb), UNIT_POINT);
+                "inline background"
+            }
+            10 => {
+                self.doc.set_on_own_screen(node);
+                "own screen"
+            }
+            11 => {
+                self.doc.show_modal(node);
+                "open overlay"
+            }
+            12 => {
+                match self.rng.below(2) {
+                    0 => self.doc.hide_overlay(node),
+                    _ => {
+                        self.doc.request_close();
+                    }
+                }
+                "close overlay"
+            }
+            13 => {
+                let dark = !self.doc.dark_mode;
+                self.doc.set_environment(dark, 2., false, "en");
+                "system mode"
+            }
+            14 => {
+                let body = self.rng.pick(&BODIES);
+                self.doc.set_stylesheet("theme", body);
+                "stylesheet"
+            }
+            15 => {
+                self.size = self.rng.pick(&[(390., 844.), (844., 390.), (390., 844.3), (390., 600.)]);
+                self.commit();
+                "viewport"
+            }
+            16 | 17 => {
+                self.now_ms += 30.;
+                if self.rng.below(2) == 0 {
+                    self.doc.tick_motion_and_flush(self.now_ms);
+                } else {
+                    self.doc.tick_motion(self.now_ms);
+                }
+                "motion"
+            }
+            _ => {
+                self.commit();
+                "commit"
+            }
+        }
+    }
+
+    unsafe fn add(&mut self) -> &'static str {
+        let node = self.doc.create_node(Tag::View);
+        let classes = self.rng.classes();
+        self.doc.set_class_list(node, &classes);
+        self.place(node);
+        self.nodes.push(node);
+        if self.rng.below(3) == 0 {
+            self.pages.push(node);
+        }
+        "add"
+    }
+
+    /// The first answer that is kept and wrong.
+    unsafe fn first_wrong(&mut self, steps: usize) -> Option<String> {
+        let mut history = Vec::new();
+        for _ in 0..steps {
+            history.push(self.step());
+            let now = version(&self.doc);
+            for kept in &self.kept {
+                if kept.version == now && kept.dark != fresh(&self.doc, kept.page) {
+                    let page = if kept.page.is_null() { "the root" } else { "a page" };
+                    return Some(format!("{page} is no longer dark: {}, after {history:?}", kept.dark));
+                }
+            }
+            // Not after every step, so that one signal does not hide that another one is missing.
+            if self.pages.is_empty() || self.rng.below(2) == 0 {
+                continue;
+            }
+            let page = self.rng.pick(&self.pages);
+            self.kept.retain(|k| k.page != page);
+            self.kept.push(Kept { page, version: now, dark: self.doc.page_is_dark(page, 0) });
+        }
+        None
+    }
+}
+
+const SEEDS: u64 = 300;
+const STEPS: usize = 150;
+
+fn first_wrong(mut seeds: std::ops::Range<u64>, muted: Option<Signal>) -> Option<String> {
+    seeds.find_map(|seed| unsafe {
+        World::new(seed, muted).first_wrong(STEPS).map(|wrong| format!("seed {seed}: {wrong}"))
+    })
+}
+
+#[test]
+fn a_kept_answer_is_the_answer_of_a_fresh_search() {
+    assert_eq!(first_wrong(0..SEEDS, None), None);
+}
+
+/// Calibration: without one of the signals the generated changes find a wrong answer.
+#[test]
+fn every_signal_is_needed() {
+    let idle: Vec<_> = ALL.into_iter().filter(|&s| first_wrong(0..SEEDS, Some(s)).is_none()).collect();
+    assert_eq!(idle, [], "nobody misses these signals");
+}
+
+/// A page with a list that grows and a text under it, and a host that asked about both pages.
+unsafe fn page_with_a_list() -> (Box<TestDoc>, *mut Node, *mut Node, *mut Node) {
+    let mut doc = new_doc();
+    doc.load_stylesheet(
+        ".page { width: 390px; height: 844px; background: #000 }
+         .list { width: 390px; min-height: 844px; flex-shrink: 0 } .row { height: 60px }",
+    );
+    let page = doc.create_node(Tag::View);
+    let list = doc.create_node(Tag::View);
+    let title = doc.create_node(Tag::Text);
+    doc.set_class_list(page, "page");
+    doc.set_class_list(list, "list");
+    doc.set_text(title, "0");
+    doc.insert_node(doc.root, page, null_mut());
+    doc.insert_node(page, list, null_mut());
+    doc.insert_node(page, title, null_mut());
+    doc.commit(390., 844.);
+    assert!(doc.page_is_dark(null_mut(), 0));
+    assert!(doc.page_is_dark(page, 0));
+    (doc, page, list, title)
+}
+
+#[test]
+fn text_transforms_and_new_rows_need_no_search() {
+    unsafe {
+        let (mut doc, page, list, title) = page_with_a_list();
+        let before = version(&doc);
+        for i in 0..100 {
+            doc.set_text(title, &format!("{i} seconds"));
+            doc.commit(390., 844.);
+        }
+        assert_eq!(version(&doc), before, "text");
+        for i in 0..100 {
+            doc.set_style(page, StyleKey::TranslateX, f64::from(i), UNIT_POINT);
+            doc.commit(390., 844.);
+            doc.set_style(list, StyleKey::TranslateX, f64::from(i), UNIT_PERCENT);
+            doc.commit(390., 844.);
+        }
+        assert_eq!(version(&doc), before, "transforms");
+        for _ in 0..100 {
+            let row = doc.create_node(Tag::View);
+            doc.set_class_list(row, "row");
+            doc.insert_node(list, row, null_mut());
+            doc.commit(390., 844.);
+        }
+        assert!(doc.layout.frame((*list).layout_id).h >= 6000., "calibration: the list grew");
+        assert_eq!(version(&doc), before, "list rows");
+        for _ in 0..50 {
+            let last = *(&(*list).children).last().unwrap();
+            doc.remove_node(list, last);
+            doc.commit(390., 844.);
+        }
+        assert_eq!(version(&doc), before, "removed rows");
+        doc.set_style(list, StyleKey::BackgroundColor, f64::from(0xffff_ffffu32), UNIT_POINT);
+        assert_ne!(version(&doc), before, "calibration: the page's own colour");
+    }
+}
+
+#[test]
+fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
+    unsafe {
+        let mut doc = new_doc();
+        doc.load_stylesheet(SHEET);
+        let page = doc.create_node(Tag::View);
+        doc.set_class_list(page, "fill white fades");
+        doc.insert_node(doc.root, page, null_mut());
+        doc.commit(390., 844.);
+        assert!(!doc.page_is_dark(page, 0));
+        doc.set_class_list(page, "fill black fades");
+        doc.commit(390., 844.);
+        let mut answers = Vec::new();
+        for frame in 0..=5 {
+            let before = version(&doc);
+            doc.tick_motion_and_flush(1000. + f64::from(frame) * 20.);
+            assert_eq!(version(&doc), before + 1, "frame {frame}");
+            answers.push(doc.page_is_dark(page, 0));
+        }
+        assert_eq!((answers[0], answers[5]), (false, true), "{answers:?}");
+        let before = version(&doc);
+        for frame in 0..10 {
+            doc.tick_motion_and_flush(2000. + f64::from(frame) * 20.);
+            doc.commit(390., 844.);
+        }
+        assert_eq!(version(&doc), before);
+    }
+}
+
+#[test]
+fn each_document_has_its_own_number() {
+    unsafe {
+        let (mut one, page, ..) = page_with_a_list();
+        let (other, ..) = page_with_a_list();
+        let before = (version(&one), version(&other));
+        one.set_class_list(page, "");
+        one.commit(390., 844.);
+        assert_ne!(version(&one), before.0);
+        assert_eq!(version(&other), before.1);
+    }
+}

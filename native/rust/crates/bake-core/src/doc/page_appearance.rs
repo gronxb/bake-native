@@ -1,3 +1,4 @@
+use super::page_look::Signal;
 use super::*;
 use crate::page_appearance::{covers_page, named_scheme, Surface};
 use bake_css::ColorScheme;
@@ -14,6 +15,7 @@ impl DocCore {
     pub unsafe fn set_on_own_screen(&mut self, page: *mut Node) {
         if !page.is_null() {
             (*page).on_own_screen = true;
+            self.page_look_touched(page, Signal::OwnScreen);
         }
     }
 
@@ -27,12 +29,14 @@ impl DocCore {
         let page: *const Node = if page.is_null() { self.root } else { page };
         let (mut surface, mut scheme) = self.surface_with_ancestors(page);
         if !page.is_null() {
+            page_look::mark(page, page_look::PAGE);
             let size = if (*page).is_root {
                 (self.viewport_w, self.viewport_h)
             } else {
                 let frame = self.layout.frame((*page).layout_id);
                 (frame.w, frame.h)
             };
+            self.page_look.searched_page(size);
             if let Some(inner) = self.inner_surface(page, 0.0, size, scheme, MAX_WRAPPERS) {
                 surface = inner.0.over(surface);
                 scheme = inner.1;
@@ -46,6 +50,7 @@ impl DocCore {
         if node.is_null() {
             return self.css.page_surface();
         }
+        page_look::mark(node, page_look::READ);
         let (behind, scheme) = self.surface_with_ancestors((*node).parent);
         (node_surface(node).over(behind), node_scheme(node, scheme))
     }
@@ -64,14 +69,14 @@ impl DocCore {
         if depth == 0 {
             return None;
         }
+        page_look::mark(parent, page_look::CHILDREN);
         let mut clear = None;
         for &child in &(*parent).children {
-            if child.is_null()
-                || (*child).removed
-                || (*child).on_own_screen
-                || (*child).computed.is_hidden()
-                || self.overlays.is_open(child)
-            {
+            if child.is_null() || (*child).removed {
+                continue;
+            }
+            if (*child).on_own_screen || (*child).computed.is_hidden() || self.overlays.is_open(child) {
+                page_look::mark(child, page_look::READ);
                 continue;
             }
             let frame = self.layout.frame((*child).layout_id);
@@ -79,6 +84,7 @@ impl DocCore {
             if !covers_page(top, (frame.w, frame.h), size) {
                 continue;
             }
+            page_look::mark(child, page_look::READ);
             let own = node_surface(child);
             let scheme = node_scheme(child, scheme);
             let (inner, scheme) =
@@ -93,7 +99,7 @@ impl DocCore {
     }
 }
 
-unsafe fn node_surface(node: *const Node) -> Surface {
+pub(super) unsafe fn node_surface(node: *const Node) -> Surface {
     let computed = &(*node).computed;
     let css_image = (*node).css_computed.as_ref().is_some_and(|css| css.bg.background_image.is_some());
     let has_image = (*node).kind == Tag::Image || css_image || computed.gradient.is_active();
@@ -103,7 +109,7 @@ unsafe fn node_surface(node: *const Node) -> Surface {
     Surface::of(if copied { 0 } else { computed.background_color }, has_image)
 }
 
-unsafe fn node_scheme(node: *const Node, inherited: Option<ColorScheme>) -> Option<ColorScheme> {
+pub(super) unsafe fn node_scheme(node: *const Node, inherited: Option<ColorScheme>) -> Option<ColorScheme> {
     match (*node).css_computed.as_deref() {
         Some(css) => named_scheme(css, inherited),
         None => inherited,

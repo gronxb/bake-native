@@ -70,9 +70,43 @@ fn is_dark_argb(argb: u32) -> bool {
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) < 0.5
 }
 
+type Size = (f32, f32);
+
+/// The size from which a box fills a page. None: the page is not laid out, so nothing does.
+fn fill_size(page: Size) -> Option<Size> {
+    (page.0 > 1.0 && page.1 > 1.0).then_some((page.0 * 0.9, page.1 * 0.75))
+}
+
 /// Whether a box at `top` with this size is the page's background rather than a card in it.
-pub(crate) fn covers_page(top: f32, size: (f32, f32), page: (f32, f32)) -> bool {
-    page.0 > 1.0 && page.1 > 1.0 && top <= 16.0 && size.0 >= page.0 * 0.9 && size.1 >= page.1 * 0.75
+pub(crate) fn covers_page(top: f32, size: Size, page: Size) -> bool {
+    fill_size(page).is_some_and(|fill| top <= 16.0 && size.0 >= fill.0 && size.1 >= fill.1)
+}
+
+/// The smallest and the largest size that fills one of the pages somebody asked about. It tells a
+/// new frame that may change an answer from one that cannot, without a look at the page: a list
+/// row is too small for every page, and a page's content that grows further fills it as before.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FillRange {
+    min: Size,
+    max: Size,
+}
+
+impl FillRange {
+    /// `range` and this page.
+    pub(crate) fn with(range: Option<Self>, page: Size) -> Option<Self> {
+        let Some(fill) = fill_size(page) else { return range };
+        let Self { min, max } = range.unwrap_or(Self { min: fill, max: fill });
+        Some(Self {
+            min: (min.0.min(fill.0), min.1.min(fill.1)),
+            max: (max.0.max(fill.0), max.1.max(fill.1)),
+        })
+    }
+
+    /// What `covers_page` can tell of a box with these pages. Equal values have equal answers.
+    pub(crate) fn seen(self, top: f32, size: Size) -> Option<(f32, Size)> {
+        (size.0 >= self.min.0 && size.1 >= self.min.1)
+            .then(|| (top, (size.0.min(self.max.0), size.1.min(self.max.1))))
+    }
 }
 
 #[cfg(test)]
@@ -135,5 +169,31 @@ mod tests {
         assert!(!covers_page(0.0, (359.0, 800.0), page));
         assert!(!covers_page(0.0, (400.0, 599.0), page));
         assert!(!covers_page(0.0, (0.0, 0.0), (0.0, 0.0)));
+    }
+
+    #[test]
+    fn a_frame_seen_as_the_same_fills_the_same_pages() {
+        let pages = [(400.0, 800.0), (300.0, 400.0), (0.0, 0.0)];
+        let range = pages.iter().fold(None, |range, &page| FillRange::with(range, page)).unwrap();
+        let mut boxes = Vec::new();
+        for top in [0.0, 16.0, 17.0] {
+            for w in [0.0, 269.0, 270.0, 359.0, 360.0, 400.0] {
+                for h in [0.0, 299.0, 300.0, 599.0, 600.0, 800.0, 5000.0] {
+                    boxes.push((top, (w, h)));
+                }
+            }
+        }
+        for &a in &boxes {
+            for &b in &boxes {
+                if range.seen(a.0, a.1) == range.seen(b.0, b.1) {
+                    for page in pages {
+                        assert_eq!(covers_page(a.0, a.1, page), covers_page(b.0, b.1, page), "{a:?} {b:?} {page:?}");
+                    }
+                }
+            }
+        }
+        assert_eq!(range.seen(0.0, (400.0, 60.0)), range.seen(900.0, (400.0, 90.0)), "list rows");
+        assert_eq!(range.seen(0.0, (400.0, 900.0)), range.seen(0.0, (400.0, 5000.0)), "content that grows");
+        assert_eq!(FillRange::with(None, (0.0, 0.0)), None);
     }
 }

@@ -109,12 +109,14 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            self.page_look_laid(node, rf.y, (rf.w, rf.h));
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), (0., 0.), (0., 0.), Frame::default())
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let is_top_layer = self.overlays.is_open(node);
             let mut raw = self.layout.frame((*node).layout_id);
+            self.page_look_laid(node, raw.y, (raw.w, raw.h));
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
@@ -230,7 +232,9 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
+            let page_facts = self.page_facts(node);
             self.motion.apply_initial_paint(&mut *node);
+            self.page_facts_changed(node, page_facts, page_look::Signal::InitialPaint);
             dirty |= (*node).dirty;
         }
 

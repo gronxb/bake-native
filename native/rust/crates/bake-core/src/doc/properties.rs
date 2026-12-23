@@ -86,6 +86,9 @@ impl DocCore {
             }
             return false;
         }
+        if key == StyleKey::BackgroundColor {
+            self.page_look_touched(node, page_look::Signal::InlineBackground);
+        }
         // Direct color-only fast path for live `<Text>` nodes: update computed color without
         // forcing DIRTY_STYLE so an immediately following `set_text` can push both color and text
         // in one direct host call with zero tree commit (and if no `set_text` follows, DIRTY_TEXT

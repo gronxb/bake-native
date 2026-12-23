@@ -18,6 +18,9 @@ impl DocCore {
             (*child).refs.fetch_add(1, Ordering::Relaxed);
             (*child).attached_to_tree = true;
         }
+        if !(*child).parent.is_null() {
+            self.page_look_moved(child);
+        }
         (*child).parent = parent;
         let children = &mut (*parent).children;
         let index = if before.is_null() {
@@ -179,6 +182,7 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
+        self.page_look_touched(node, page_look::Signal::Removed);
         let children: Vec<*mut Node> = std::mem::take(&mut (*node).children);
         for c in children {
             self.detach_view(c);
