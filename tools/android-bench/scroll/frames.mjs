@@ -53,7 +53,29 @@ async function main([serial, apk, out]) {
     );
     await sleep(700);
     const dump = adb('shell', 'dumpsys', 'gfxinfo', APP, 'framestats');
-    if (n >= 4) frames.push(...fling(vsyncs(dump), Number(lift.trim().split(/\s+/)[0]) * 1e9));
+    if (n >= 4) {
+      const liftNs = Number(lift.trim().split(/\s+/)[0]) * 1e9;
+      const times = vsyncs(dump);
+      const inWindow = times.filter((t) => t >= liftNs && t < liftNs + WINDOW_NS).length;
+      if (inWindow < 10) {
+        const file = `${out}.fling-${n}.framestats.txt`;
+        writeFileSync(file, dump);
+        const uptime = adb('shell', 'cat', '/proc/uptime').trim();
+        console.error(
+          `BAD FLING ${n} of 0..11 (measured from 4), apk ${apk}, observation ${out}: ${inWindow} frames in the window; ` +
+            `lift ${lift.trim()} s, uptime now ${uptime} s, vsyncs ${times.length} from ${times[0] / 1e9} to ${times.at(-1) / 1e9} s; saved ${file}`,
+        );
+        // Only after a bad fling, just before the run stops: where the list stands.
+        try {
+          writeFileSync(`${out}.fling-${n}.png`, execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }));
+          adb('shell', 'uiautomator', 'dump', '/sdcard/fling.xml');
+          writeFileSync(`${out}.fling-${n}.xml`, adb('shell', 'cat', '/sdcard/fling.xml'));
+        } catch (error) {
+          console.error(`the state of the list was not read: ${error.message}`);
+        }
+      }
+      frames.push(...fling(times, liftNs));
+    }
     await sleep(900);
   }
   const steps = frames.map((frame) => frame[1]).sort((a, b) => a - b);
