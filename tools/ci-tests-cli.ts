@@ -132,6 +132,9 @@ function run(): void {
       join(repo, 'node_modules/vitest/vitest.mjs'),
       'run',
       ...selected,
+      // A CI runner has 4 CPUs, and one `bake build` uses them all. With 4 files at a time the same
+      // build took 2 to 3 times as long and hit its limit.
+      '--maxWorkers=2',
       ...reporters.map((r) => `--reporter=${r}`),
       `--outputFile.json=${report}`,
     ];
