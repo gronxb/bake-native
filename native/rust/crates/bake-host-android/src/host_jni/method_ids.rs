@@ -37,6 +37,8 @@ pub(crate) struct HostMethodIds {
     #[cfg(feature = "hermes")]
     pub(super) set_screen_group: JMethodID,
     #[cfg(feature = "hermes")]
+    pub(super) save_locale: JMethodID,
+    #[cfg(feature = "hermes")]
     pub(super) load_chunk: JMethodID,
     #[cfg(feature = "hermes")]
     pub(super) wake_main: JMethodID,
@@ -82,6 +84,8 @@ impl HostMethodIds {
             log_js: env.get_method_id(cls, "logJs", "(ILjava/lang/String;)V")?,
             #[cfg(feature = "hermes")]
             set_screen_group: env.get_method_id(cls, "setScreenGroup", "(Ljava/lang/String;)V")?,
+            #[cfg(feature = "hermes")]
+            save_locale: env.get_method_id(cls, "saveLocale", "(Ljava/lang/String;)V")?,
             #[cfg(feature = "hermes")]
             load_chunk: env.get_method_id(cls, "loadChunk", "(Ljava/lang/String;)[B")?,
             #[cfg(feature = "hermes")]

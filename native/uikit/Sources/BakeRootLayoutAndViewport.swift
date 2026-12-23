@@ -392,7 +392,7 @@ extension BakeNativeRootView {
     let dark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
-    let rtl: UInt8 = effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 : 0
+    let rtl: UInt8 = locale.isRightToLeft ? 1 : 0
     let fontScale = environmentFontScale()
     let envChanged = lastEnvDark != dark || lastEnvScale != scale || lastEnvRtl != rtl
     let fontChanged = abs(lastEnvFontScale - fontScale) > 0.0001

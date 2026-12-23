@@ -23,6 +23,7 @@ import { bake, buildApp, here, repo } from './fixtures.ts';
 test('Strong publishes only native frames that the device VM adopts, across targets and locales', (t) => {
   const { root, source, run } = buildApp(t);
   const config = join(root, 'bake.config.ts');
+  writeFileSync(join(root, 'package.json'), '{"name":"first-frame"}');
   writeFileSync(
     config,
     "export default { compiler: { strong: true }, targets: ['mac', 'ios'], locales: ['en', 'ko'] };",
@@ -165,6 +166,7 @@ test('a failed locale bake leaves no shippable native bundle', { timeout: 240_00
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'package.json'), '{"name":"first-frame"}');
   writeFileSync(
     join(root, 'bake.config.ts'),
     `

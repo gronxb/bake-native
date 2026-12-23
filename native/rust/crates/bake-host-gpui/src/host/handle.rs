@@ -437,6 +437,8 @@ pub(super) struct SharedHostState {
     pub(super) text_system: Option<Arc<WindowTextSystem>>,
     pub(super) bundle_dir: Option<PathBuf>,
     pub(super) screen_group_store_path: Option<PathBuf>,
+    /// Where `setLocale` saves the app's language; `None` when there is nothing to save.
+    pub(super) locale_store_path: Option<PathBuf>,
     pub(super) default_font_family: Option<SharedString>,
     pub(super) single_face_font: bool,
     pub(super) app_fonts: Rc<RefCell<crate::fonts::AppFontRegistry>>,
@@ -481,6 +483,7 @@ impl Default for SharedHostState {
             text_system: None,
             bundle_dir: None,
             screen_group_store_path: None,
+            locale_store_path: None,
             default_font_family: None,
             single_face_font: false,
             app_fonts: Rc::new(RefCell::new(crate::fonts::AppFontRegistry::default())),

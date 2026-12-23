@@ -104,6 +104,10 @@ internal class BakeScreenTimelineTransition(
     }
 }
 
+/** The page a transition moves: the container itself, or the view inside it. */
+private fun pageOf(view: View): BakePageContainer? =
+    generateSequence<Any>(view) { (it as? View)?.parent }.firstNotNullOfOrNull { it as? BakePageContainer }
+
 internal data class ScreenLayoutMetrics(
     val containerWidth: Int,
     val containerHeight: Int,
@@ -121,7 +125,7 @@ internal data class ScreenLayoutMetrics(
                 containerWidth = width,
                 containerHeight = height,
                 density = view.resources.displayMetrics.density,
-                isRTL = container.layoutDirection == View.LAYOUT_DIRECTION_RTL,
+                isRTL = pageOf(view)?.rtl ?: (container.layoutDirection == View.LAYOUT_DIRECTION_RTL),
             )
         }
     }

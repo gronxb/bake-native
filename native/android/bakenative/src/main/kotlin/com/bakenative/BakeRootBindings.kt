@@ -250,7 +250,6 @@ internal fun BakeNativeRootView.jniSetExternalChrome(h: Long, externalHeader: Bo
 internal fun BakeNativeRootView.jniSetScreen(h: Long, screen: String?) = nativeSetScreen(h, screen)
 internal fun BakeNativeRootView.jniSetScreenGroup(h: Long, group: String?) = nativeSetScreenGroup(h, group)
 internal fun BakeNativeRootView.jniSetScreenParams(h: Long, params: Any?) = nativeSetScreenParams(h, params)
-internal fun BakeNativeRootView.jniResolveScreen(manifestJson: String?, explicitScreen: String?, savedGroup: String?, explicitParamsJson: String?): Array<String?>? = nativeResolveScreen(manifestJson, explicitScreen, savedGroup, explicitParamsJson)
 internal fun BakeNativeRootView.jniPrefetchInputKeys(manifestJson: String?, resolvedScreen: String?): String? = nativePrefetchInputKeys(manifestJson, resolvedScreen)
 internal fun BakeNativeRootView.jniResolvePrefetches(manifestJson: String?, resolvedScreen: String?, frameParamsJson: String?, initialPropsJson: String?, storageJson: String?, allowHttp: Boolean): String? = nativeResolvePrefetches(manifestJson, resolvedScreen, frameParamsJson, initialPropsJson, storageJson, allowHttp)
 internal fun BakeNativeRootView.jniLayoutDumpJson(h: Long): String? = nativeLayoutDumpJson(h)
@@ -260,9 +259,8 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(cfg: Configuration = 
     val h = nativeHandle
     if (h == 0L) return false
     val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val rtl = cfg.layoutDirection == View.LAYOUT_DIRECTION_RTL
-    val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
-    nativeSetEnvironment(h, dark, density, rtl, locale)
+    val language = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
+    nativeSetEnvironment(h, dark, density, locale.rtl, language)
     val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
     return withDeferredListSync { nativeSetFontScale(h, fontScale) }
 }

@@ -37,8 +37,9 @@ final class BakePrefetchBridgeTests: XCTestCase {
       manifestData: Data(), resolvedScreen: nil, resolvedParamsJson: nil, initialProps: nil,
       allowHttpPrefetch: false, readStorage: { _ in XCTFail("No input keys"); return nil }
     ))
+    var locale = bake_app_locale()
     let screen = BakeManifestBridge.resolveScreenFromManifest(
-      manifestData: nil, explicitScreen: nil, savedGroup: nil, explicitParamsJson: nil
+      manifestData: nil, explicitScreen: nil, savedGroup: nil, explicitParamsJson: nil, locale: &locale
     )
     XCTAssertTrue(screen.ok)
     XCTAssertEqual(screen.frameRelPath, "frame.baked")

@@ -519,6 +519,7 @@ extension BakeNativeRootView {
 
       let modalVC = presentedModalVC ?? {
         let vc = BakeModalViewController()
+        locale.applyDirection(to: vc)
         vc.onViewportChange = { [weak self] size, insets in
           self?.applyModalViewportAndCommit(size: size, insets: insets)
         }

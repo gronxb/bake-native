@@ -134,6 +134,7 @@ extension BakeNativeRootView {
   func currentSheetController() -> BakeSheetViewController {
     if let presentedSheetVC { return presentedSheetVC }
     let vc = BakeSheetViewController()
+    locale.applyDirection(to: vc)
     observeActivePress(in: vc.view, surface: .sheet)
     vc.onUserDismiss = { [weak self, weak vc] in
       guard let self, let vc, self.presentedSheetVC === vc else { return }

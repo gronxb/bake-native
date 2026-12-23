@@ -29,7 +29,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     params: Map<String, String>?,
 ): String? {
     val savedGroup = readSavedScreenGroup(devState.screenGroupStorageKey)
-    val resolved = jniResolveScreen(manifestJson, screen, savedGroup, encodeParamsJson(params))
+    val resolved = resolveScreenAndLocale(handle, manifestJson, screen, savedGroup, encodeParamsJson(params))
     val activeScreen = resolved?.getOrNull(0)
     val frameRelPath = resolved?.getOrNull(1)
     val activeGroup = resolved?.getOrNull(2)

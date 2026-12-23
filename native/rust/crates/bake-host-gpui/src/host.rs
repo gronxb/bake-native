@@ -19,6 +19,7 @@ mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
+mod locale;
 mod pointer;
 mod pointer_stream;
 mod runtime;
@@ -80,6 +81,7 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
+    language: locale::HostLanguage,
     pub(crate) views: HashMap<u32, crate::ViewDefinition>,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
