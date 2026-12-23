@@ -160,7 +160,7 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 </Pressable>
 ```
 
-When an Android `ScrollView` of your own app surrounds the BakeNative view, the touch that stops it does not reach the BakeNative view, so it sends no pointer events either.
+Your own Android `ScrollView` around a BakeNative view keeps the touch that stops it. The BakeNative view then sends no pointer events for that touch.
 
 ## Layout and display [#layout-and-display]
 
