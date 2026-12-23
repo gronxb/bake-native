@@ -161,3 +161,20 @@ export function mplProblems(
         `${c.name} ${c.version ?? ''} is used under MPL-2.0 and its notice does not say where its source is${why(c) ? `: ${why(c)}` : ''}`,
     );
 }
+
+/** What is wrong with the notices of `components`: a license that is not allowed, no license text, no MPL-2.0 source. */
+export function componentProblems(
+  components: NoticeComponent[],
+  sourceMissing?: (c: NoticeComponent) => string | undefined,
+) {
+  const problems: string[] = [];
+  for (const c of components) {
+    const id = `${c.name} ${c.version ?? ''}`;
+    const verdict = c.license ? checkLicense(c.license, SCOPED[c.name]?.license) : null;
+    if (!verdict) problems.push(`${id}: no license declared`);
+    else if (!verdict.ok) problems.push(`${id} (${c.license}): ${verdict.why}`);
+    if (!c.texts.some((t) => t.text.trim()))
+      problems.push(`${id}: no license text found (a LICENSE file in its source, or tools/release/licenses/)`);
+  }
+  return [...problems, ...mplProblems(components, sourceMissing)];
+}
