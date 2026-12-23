@@ -401,29 +401,30 @@ pub unsafe extern "C" fn bake_jsi_core_set_handlers(ctx: Ctx, node: *mut Node, m
     }
 }
 
+/// Returns 0, or why nothing changed: 1 no such parent, 2 no such child, 3 `before` is not in the
+/// parent, 4 the parent is in the child. `packages/core/src/signal/host-tree.js` names them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_insert(
     handle: JsiDocHandle,
     parent: *mut Node,
     child: *mut Node,
     before: *mut Node,
-) {
+) -> u8 {
     let Some(doc) = core_owner(handle.ctx, parent) else {
-        return;
+        return 1;
     };
-    if !live(doc, child)
-        || child == doc.root
-        || before == child
-        || (!before.is_null() && (!live(doc, before) || (*before).parent != parent))
-    {
-        return;
+    if !live(doc, child) || child == doc.root {
+        return 2;
+    }
+    if !before.is_null() && (before == child || !live(doc, before) || (*before).parent != parent) {
+        return 3;
     }
     // A move must not make an ancestor its own descendant.
     if !(*child).children.is_empty() || child == parent {
         let mut ancestor = parent;
         while !ancestor.is_null() {
             if ancestor == child {
-                return;
+                return 4;
             }
             ancestor = (*ancestor).parent;
         }
@@ -433,6 +434,7 @@ pub unsafe extern "C" fn bake_jsi_core_insert(
     } else {
         ((*handle.ops).reparent)(handle.ctx, parent, child, before);
     }
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -532,7 +534,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
     ctx: Ctx,
     node: *mut Node,
     action: u8,
-    visible: u8,
+    flag: u8,
 ) {
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
@@ -541,10 +543,11 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => doc.focus_node(node, visible != 0),
-        1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
-        _ => return,
-    };
+        0 => _ = doc.focus_node(node, flag != 0),
+        1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
+        2 => doc.focus_reported(node, flag != 0),
+        _ => {}
+    }
 }
 
 unsafe extern "C" fn scroll_to<H: NativeHostConfig>(

@@ -237,6 +237,8 @@ export function resetHandleProps(rec) {
   rec.lastChartPts = null;
   rec.lastLayout = null;
   rec.lastParentLayout = null;
+  rec.scrollLeft = 0;
+  rec.scrollTop = 0;
   rec.buttonLabelHandle = null;
   rec.toggleLabelHandle = null;
 }

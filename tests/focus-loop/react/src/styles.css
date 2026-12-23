@@ -1,0 +1,6 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; gap: 8px; padding: 12px; }
+.actions { flex-direction: row; gap: 8px; }
+.btn { align-items: center; justify-content: center; height: 36px; padding: 0 12px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #f3f4f6; }
+.row { flex-direction: row; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 6px; background-color: #e5e7eb; }
+.name { width: 56px; }
+.field { height: 40px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #ffffff; font-size: 15px; }

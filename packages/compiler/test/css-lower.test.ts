@@ -142,7 +142,7 @@ describe('css/lower', () => {
     ].join('\n');
 
     const res = lowerCss(postcss, css, {
-      baseline: 'baseline.css',
+      baseline: ['baseline.css'],
       supports: (decls) => decls.map((d) => d.includes('flex')),
     });
     assert.equal(res.lowered, true);
@@ -200,11 +200,14 @@ describe('css/lower', () => {
     const p = postcss();
     const onlyBaseline = `@layer ${BASELINE_LAYER} { button { margin: 0; } }`;
     assert.equal(usesCascadeLayers(p, onlyBaseline), false);
-    assert.doesNotMatch(settleBaselineLayer(p, onlyBaseline), /@layer/);
+    assert.doesNotMatch(settleBaselineLayer(p, [onlyBaseline])[0], /@layer/);
 
     const withAuthorLayer = `@layer ${BASELINE_LAYER} { button { margin: 0; } }\n@layer theme { button { color: red; } }`;
     assert.equal(usesCascadeLayers(p, withAuthorLayer), true);
-    assert.equal(settleBaselineLayer(p, withAuthorLayer), withAuthorLayer);
+    assert.deepEqual(settleBaselineLayer(p, [onlyBaseline, withAuthorLayer]), [
+      onlyBaseline,
+      `@layer ${BASELINE_LAYER};${withAuthorLayer}`,
+    ]);
   });
 
   test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, and source locations inside @layer', () => {

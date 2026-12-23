@@ -8,7 +8,7 @@ export const withoutSourceMarks = (css: string): string => css.replace(/\/\*! ba
 export const markedSource = (text: string): string | null =>
   text.startsWith(`! ${SOURCE_MARK}`) ? text.slice(SOURCE_MARK.length + 2).trim() : null;
 
-/** The cascade layer the control baseline is in on the web when the app's stylesheet has layers. */
+/** The first cascade layer, which the default stylesheets are in when the app has layers. */
 export const BASELINE_LAYER = 'bake-controls';
 
 const MAY_NEED_LOWERING = /@layer\b|@supports\b|\binfinity\b|\\['"]/i;

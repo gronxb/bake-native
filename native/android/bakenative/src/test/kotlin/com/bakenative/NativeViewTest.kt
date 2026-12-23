@@ -1,8 +1,11 @@
 package com.bakenative
 
+import android.app.Activity
+import android.os.Looper
 import android.view.ViewGroup
-import com.bakenative.batch.HostNodeKind
+import android.widget.FrameLayout
 import android.widget.TextView
+import com.bakenative.batch.HostNodeKind
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,8 +13,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -102,7 +107,12 @@ class NativeViewTest {
             val second = host.createCustomView(9, typeId) as ViewGroup
             val label = first.getChildAt(0) as TextView
             val other = second.getChildAt(0) as TextView
+            // The app's view is measured only in a window.
+            val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+            activity.setContentView(FrameLayout(activity).apply { addView(first) })
+            shadowOf(Looper.getMainLooper()).idle()
             host.setFrame(first, 10f, 20f, 100f, 30f)
+            assertEquals(100, first.width)
             assertEquals(first.width, label.width)
             assertEquals(first.height, label.height)
             host.setHandlers(first, 7L, 1 shl 9)
