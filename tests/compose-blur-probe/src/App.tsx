@@ -9,6 +9,8 @@ const ComposeBlurProbe = defineCustomView<ProbeProps>({
   events: ['capture'],
 });
 
+const Counter = defineCustomView<ViewProps>({ name: 'ComposeBlurProbeCounter', props: [], events: [] });
+
 // The probe asks for a capture; each new count is a commit, which draws the page into the blur once.
 function Case({ name, imageInLayer }: { name: string; imageInLayer: boolean }) {
   const [captures, setCaptures] = useState(0);
@@ -21,6 +23,7 @@ function Case({ name, imageInLayer }: { name: string; imageInLayer: boolean }) {
           onCapture={() => setCaptures((n) => n + 1)}
           style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 290 }}
         />
+        <Counter style={{ position: 'absolute', left: 210, top: 0, width: 20, height: 20 }} />
         {captures > 0 ? (
           <View className="glass" />
         ) : null}

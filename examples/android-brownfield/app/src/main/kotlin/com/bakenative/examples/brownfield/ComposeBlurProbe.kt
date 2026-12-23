@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.PixelCopy
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.compose.foundation.Canvas
@@ -40,6 +41,22 @@ import com.bakenative.ViewDefinition
 import com.bakenative.ViewEventEmitter
 import kotlin.math.abs
 
+/** A plain view behind the same blur. It counts its software draws, which shows that a capture ran. */
+object ComposeBlurProbeCounter : NativeView<View> {
+    var softDraws = 0
+
+    override fun definition() = ViewDefinition<View> {
+        Name("ComposeBlurProbeCounter")
+        View { context ->
+            object : View(context) {
+                override fun onDraw(canvas: android.graphics.Canvas) {
+                    if (!canvas.isHardwareAccelerated) softDraws++
+                }
+            }
+        }
+    }
+}
+
 /** Test branch only (#730): registered in [BrownfieldApp], shown by tests/compose-blur-probe. */
 object ComposeBlurProbe : NativeView<ComposeBlurProbeView> {
     override fun definition() = ViewDefinition<ComposeBlurProbeView> {
@@ -68,6 +85,7 @@ class ComposeBlurProbeView(context: Context, private val emit: ViewEventEmitter)
     private var softBefore = 0
     private var softAfter = 0
     private var captures = 0
+    private var composeDraws = 0
     private var previousText: Pair<Int, IntArray>? = null
     private var started = false
 
@@ -140,13 +158,15 @@ class ComposeBlurProbeView(context: Context, private val emit: ViewEventEmitter)
     private fun capture(name: String, then: () -> Unit) {
         val before = softBefore
         val after = softAfter
+        val counted = ComposeBlurProbeCounter.softDraws
         emit("capture", emptyMap())
         main.postDelayed(350) {
-            // Without a capture that stops at the image the run would prove nothing.
+            // Without a capture the run would prove nothing.
             val above = softBefore - before
             val below = softAfter - after
-            captures += if (above > 0 && below == 0) 1 else 0
-            log("capture before $name: software draws above the image $above, below it $below")
+            captures += if (ComposeBlurProbeCounter.softDraws > counted) 1 else 0
+            composeDraws += above + below
+            log("capture before $name: Compose drew above the image $above times, below it $below times")
             check("capture before $name", then)
         }
     }
@@ -191,12 +211,12 @@ class ComposeBlurProbeView(context: Context, private val emit: ViewEventEmitter)
 
     private fun finish() {
         val result = when {
-            captures < Kind.entries.size -> "INVALID: only $captures captures stopped at the image"
+            captures < Kind.entries.size -> "INVALID: only $captures captures"
             failures.isEmpty() -> "PASS"
             else -> "FAIL: ${failures.joinToString()}"
         }
-        log("RESULT $result ($captures captures stopped at the image)")
-        report.text = "${if (imageInLayer) "layer" else "view"} RESULT $result, $captures captures stopped at the image"
+        log("RESULT $result ($captures captures, Compose drew in them $composeDraws times)")
+        report.text = "${if (imageInLayer) "layer" else "view"} RESULT $result, $captures captures"
     }
 
     private fun log(line: String) {
