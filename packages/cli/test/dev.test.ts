@@ -139,7 +139,7 @@ function startDev(t, root, args) {
     writeFileSync(gate, '');
     try {
       child.send(gate);
-      while (child.exitCode === null && !existsSync(`${gate}.held`)) await sleep(2);
+      while (child.exitCode === null && child.signalCode === null && !existsSync(`${gate}.held`)) await sleep(2);
       write();
     } finally {
       rmSync(`${gate}.held`, { force: true });
