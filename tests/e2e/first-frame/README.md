@@ -64,12 +64,12 @@ next to `firstFrameCommitted`.
 
 <a id="old-recorder"></a>
 
-> **Numbers from the old recorder.** The iOS times below that were read from a recording come from a
-> version that ignored the lowest 5 % of the screen. When the tapped row stood there, its highlight
-> was not seen and the time read as a false 0 ms or came out too short. No videos are linked and most
-> single runs are not listed, so they cannot be checked. Blank-frame counts and OpenTrace times are
-> not affected. New recordings are an open point of
-> [#596](https://github.com/gronxb/bake-native/issues/596).
+> **Numbers from the old recorder are not reliable:** it could miss the start of the tap when the row
+> was at the bottom, and the row's position was not noted. This is about the iOS times below that were
+> read from a recording. That version ignored the lowest 5 % of the screen; a tap there read as a false
+> 0 ms or came out too short. No videos are linked and most single runs are not listed, so they cannot
+> be checked. Blank-frame counts and OpenTrace times are not affected. New recordings are an open point
+> of [#596](https://github.com/gronxb/bake-native/issues/596).
 
 ## Why 500 ms
 
@@ -159,7 +159,7 @@ the tap.)
 ### The gate, interleaved (`FIRST_FRAME_GATE=both`, throttled)
 
 Runs alternating the gate on and off, so both see the same load, cold, throttled; tap → first
-frame ms. The 0 ms run of the padded showcase is **not reliable** ([old recorder](#old-recorder)):
+frame ms. The times are **not reliable** ([old recorder](#old-recorder)); the 0 ms run is a false one:
 
 | example | gate on | gate off |
 | --- | --- | --- |
@@ -168,8 +168,8 @@ frame ms. The 0 ms run of the padded showcase is **not reliable** ([old recorder
 | pretext | 267 283 283 | 200 200 233 |
 | padded showcase | 283 317 333 | 0 317 333 |
 
-No blank frame. The two showcase rounds disagree, the spreads overlap: no gate effect shows on the
-simulator beyond its run-to-run spread. In the slow runs the list stays on screen (the tapped row
+No blank frame. As far as these times can be used, the two showcase rounds disagree and the spreads
+overlap: no gate effect shows on the simulator beyond its run-to-run spread. In the slow runs the list stays on screen (the tapped row
 highlighted) until the screen comes in whole: the time is main's, before the push, not a late
 snapshot.
 
