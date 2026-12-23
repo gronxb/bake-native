@@ -6,6 +6,7 @@ import { test } from 'e2e';
 import { createAdb } from '@bake-native/testing/adb';
 import { analyzeFirstFrame } from '@bake-native/testing/first-frame';
 import { runFault } from './run-fault.ts';
+import { headerBottom } from './header.ts';
 import { TAP_MARK_AREA, withTapMark } from './tap-mark.ts';
 import { guardFocus } from '../android/focus.ts';
 
@@ -87,20 +88,6 @@ function androidAdb() {
     server: process.env.E2E_ADB_SERVER_SOCKET || undefined,
   });
   return adb;
-}
-
-/** Where the catalog's navigation header ends (iOS: the navigation bar; Android: the toolbar),
- *  in screen points; 0 without one. */
-async function headerBottom(screen: any): Promise<number> {
-  for (const role of ['navigation', 'toolbar']) {
-    const box = await screen
-      .getByRole(role)
-      .first()
-      .boundingBox()
-      .catch(() => undefined);
-    if (box) return box.y + box.height;
-  }
-  return 0;
 }
 
 /** Scrolls the catalog until the row is on screen and clear of the header (no scrollIntoView on
