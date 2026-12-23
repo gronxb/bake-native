@@ -234,6 +234,10 @@ class BakeStoppedFlingTest {
         assertEquals(1, clicks)
     }
 
+    /**
+     * A guard only. Before the fix this failed for the missing pointerdown and never showed the wrong
+     * click of the row, which a real device did in 5 of 5 runs: the device run in #711 is the proof.
+     */
     @Test
     fun aListThatCoastsTakesTheTouchAndItsRowStillGetsPointerdown() {
         val list = BakeRecyclerList(activity)
