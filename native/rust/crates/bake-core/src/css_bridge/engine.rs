@@ -540,4 +540,14 @@ mod tests {
         assert!(engine.lint_inline_style("box-shadow: banana;").is_some());
         assert!(engine.lint_inline_style("color: var(--broken);").is_some());
     }
+
+    #[test]
+    fn lint_inline_style_refuses_a_filter_that_draws() {
+        let mut engine = CssEngine::<DefaultCssBackend>::new();
+        engine.add_stylesheet("@keyframes enter { from { opacity: 0; filter: blur(var(--tw-enter-blur, 0)); } }");
+        assert!(engine.lint_inline_style("filter: grayscale(1);").is_some());
+        assert!(engine.lint_inline_style("--tw-enter-blur: 0px;").is_none());
+        assert!(engine.lint_inline_style("--other: 3px;").is_none());
+        assert!(engine.lint_inline_style("filter: none;").is_none());
+    }
 }
