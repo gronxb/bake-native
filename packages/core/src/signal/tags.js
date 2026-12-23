@@ -82,6 +82,13 @@ export function resolveSignalTag(type, props) {
   throw new Error('BakeNative fail-closed: unsupported element tag "' + String(type) + '"');
 }
 
+/** Only the built-in Chart takes `points`. The build (compiler markup.ts) and the property writer say so. */
+export const CUSTOM_VIEW_POINTS = {
+  what: '`points` on an app-registered custom view (type ID 100 or above)',
+  why: 'only the built-in Chart takes it, and the native view would never get the data',
+  instead: '`customPayload={{ points }}`, read in the native view',
+};
+
 // The host bridge also exposes a numeric lookup for callers that only need the kind.
 export function resolveTag(type) {
   return resolveSignalTag(type).tag;

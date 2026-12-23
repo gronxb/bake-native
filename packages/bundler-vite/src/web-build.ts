@@ -1,4 +1,5 @@
 import type { InlineConfig } from 'vite';
+import { CHECKED_CSS } from './native-build.ts';
 import type { WebBuildParams } from './types.ts';
 
 const FONT_ASSET_PATTERN = /\.(ttf|otf|woff2?)$/i;
@@ -7,6 +8,7 @@ const FONT_ASSET_PATTERN = /\.(ttf|otf|woff2?)$/i;
 export function createWebBuildConfig(params: WebBuildParams): InlineConfig {
   return {
     root: params.root,
+    publicDir: params.publicDir,
     base: './',
     configFile: false,
     resolve: { dedupe: params.isReact ? ['react', 'react-dom'] : ['octane'] },
@@ -14,6 +16,7 @@ export function createWebBuildConfig(params: WebBuildParams): InlineConfig {
     logLevel: 'silent',
     plugins: params.plugins,
     define: params.define,
+    css: CHECKED_CSS,
     build: {
       outDir: params.outDir,
       emptyOutDir: true,

@@ -30,6 +30,17 @@ export {
 export { canvasDependencies, guardCanvasOperations } from './canvas-dependencies.ts';
 
 export { mixColors, parseColor, serializeColor, type Color } from './css/color.ts';
+export { checkStylesheets, LOWERED_CSS, type OutsideCss } from './css/check.ts';
+export {
+  mayRegisterStylesheet,
+  runtimeStylesheetMessage,
+  SESSION_FUNCTION,
+  STYLESHEET_FUNCTIONS,
+  stylesheetLinks,
+  type StylesheetLinks,
+  type ValueOrigin,
+} from './css/runtime-stylesheet.ts';
+export type { BundledSheet } from './css/sheet-origin.ts';
 export { settleBaselineLayer, usesCascadeLayers } from './css/layers.ts';
 export { lowerCss, type CssLintFinding, type LowerCssOptions } from './css/lower.ts';
 export { BASELINE_LAYER, markSource, mayNeedLowering, SOURCE_MARK, withoutSourceMarks } from './css/utils.ts';
@@ -79,6 +90,10 @@ export {
   headerIconIssues,
   hostEmitIssues,
   importLine,
+  alternatives,
+  type AlternativesOptions,
+  bindings,
+  type CallRules,
   inlineStyleIssues,
   isNodeBuiltin,
   type InlineStyleFinding,
@@ -96,6 +111,7 @@ export {
   originalPosition,
   packageNameFromPath,
   patternNames,
+  propName,
   REACT_DOM_EXPORTS,
   REACT_DOM_UNSUPPORTED_SUBPATHS,
   reactDomImportIssues,
@@ -108,6 +124,7 @@ export {
   scanBundleCapabilities,
   staticPropName,
   styleCss,
+  targetSides,
   SUPPORT,
   svgCssIssues,
   swiftUiIssues,
@@ -204,5 +221,5 @@ export {
   UI_SWIFT_STYLE_KEYS,
   type UiComponentSpec,
 } from './ui-scope.ts';
-export { authoringIssue, checkPrimitiveSelectors } from './fail-closed/authoring.ts';
+export { authoringError, authoringIssue, checkPrimitiveSelectors } from './fail-closed/authoring.ts';
 export { pressableStyleDisplayWarnings, type PressableDisplayWarning } from './fail-closed/pressable-display.ts';

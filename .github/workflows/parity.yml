@@ -123,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -215,7 +215,10 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: android-gradle-robolectric-${{ runner.os }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          # sdkN: the SDK level the Robolectric tests added last. Change it when a test uses a new level:
+          # a cache whose key matches is never saved again, so every run would download that level's jar.
+          # The restore key has no version, so the old cache is still the start and only the new jar is downloaded.
+          key: android-gradle-robolectric-${{ runner.os }}-sdk28-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
       - name: pnpm check (android-host, android-api, kotlin-api)

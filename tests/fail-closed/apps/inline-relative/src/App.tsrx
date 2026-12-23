@@ -1,8 +1,10 @@
-// expect: css-display
+// expect: (none)
+// `inline-block` on nested Text is supported (docs/content/docs/reference/support.mdx).
 
+import { Text } from '@bake-native/octane';
 export function App() @{
   <>
-    <bake-text>Price <bake-text class="up">9</bake-text> <bake-text class="badge">new</bake-text></bake-text>
+    <Text>Price <Text class="up">9</Text> <Text class="badge">new</Text></Text>
     <style>.badge { display: inline-block; } .up { position: relative; top: -4px; }</style>
   </>
 }

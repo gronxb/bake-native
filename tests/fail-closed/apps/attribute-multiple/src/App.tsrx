@@ -1,5 +1,6 @@
-// expect: attribute-multiple
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container multiple />
+  <View multiple />
 }
