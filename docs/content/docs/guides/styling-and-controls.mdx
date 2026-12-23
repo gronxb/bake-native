@@ -90,7 +90,7 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 | **Repaint-only** | `color`, border colors, `outline-color`, `box-shadow` | Per-frame repaint without layout |
 | **Also supported** | `height`, `translate`, `rotate`, `scale` | Animated natively; `display` / `fill` / `stroke` are transition no-ops |
 | **Build error** | `width`, margins, padding, insets | Fails (`css-transition-property` / `css-keyframes-property`) — animate `transform` |
-| **Build error** | `filter` | Fails (`css-filter-function`) — [keep it on web only](/docs/guides/shadcn#web-only-filter) |
+| **Build error** | `filter` with a visible effect | Fails (`css-filter-function`) — [keep it on web only](/docs/guides/shadcn#web-only-filter). Naming `filter` in `transition` is allowed |
 
 - `onAnimationEnd` and `onTransitionEnd` fire on the target (non-bubbling), for example to unmount after an exit animation.
 - Native views have no inline formatting context: `display: inline` fails with `css-display` and `vertical-align` fails with `css-vertical-align`; use flex containers with `align-items` or `align-self`.
