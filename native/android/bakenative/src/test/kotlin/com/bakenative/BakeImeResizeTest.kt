@@ -1,15 +1,7 @@
 package com.bakenative
 
-import android.app.Activity
-import android.graphics.Insets
-import android.graphics.Rect
-import android.os.Build
 import android.os.Looper
-import android.view.View
-import android.view.ViewGroup
-import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
-import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,149 +10,22 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /**
  * The screen turns or is split on Android 9 and 10. The system has the new size first, and each window learns of it a
  * little later. In between `getWindowVisibleDisplayFrame` gives the new frame less the old insets, while the window has its old size.
- * The numbers are those of an Android 9 emulator: 1080 x 2400 px, a bar of 126 px, which is at the side when the screen has turned.
+ * [ImePhone] is the model, with where each of its facts comes from.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 29], qualifiers = WINDOW_400_BY_800)
 class BakeImeResizeTest {
-    /** What the system knows of the screen or of one half of it. [keyboard] is measured from the bottom edge, with the bar. */
-    private data class Screen(val name: String, val width: Int, val height: Int, val bar: Int, val keyboard: Int)
-
-    private class Case(val name: String, val mode: Int, val states: List<Screen>, val extraFirst: Boolean)
-
-    /** One window after the other, each with the size and insets that it was told last. */
-    private inner class Phone(private val case: Case) {
-        private val controller = visibleActivity()
-        private val activity: Activity = controller.get()
-        private val decor = activity.window.decorView as ViewGroup
-        private val told = HashMap<View, Screen>()
-        private var now = case.states.first()
-        private var isAsked = false
-        var refuses = false
-        var asked = 0
-        var reads = 0
-
-        /** Runs before the system answers for the window with the page. */
-        var beforeDecorAnswers: (() -> Unit)? = null
-        val events = mutableListOf<Pair<String, Int>>()
-        val root: BakeNativeRootView
-
-        init {
-            activity.window.setSoftInputMode(case.mode)
-            root = try {
-                BakeNativeRootView.skipNativeInitForTest = true
-                BakeNativeRootView(activity)
-            } finally {
-                BakeNativeRootView.skipNativeInitForTest = false
-            }
-            root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
-            root.imeState.below30.run {
-                animationsAreOn = { false }
-                visibleBottom = VisibleBottom {
-                    reads++
-                    if (it === decor) beforeDecorAnswers?.invoke()
-                    now.height - visibleInset(it)
-                }
-                layOutAgain = {
-                    asked++
-                    isAsked = !refuses
-                    isAsked
-                }
-            }
-            // Until the windows are attached and laid out by Robolectric, nothing covers them.
-            val real = root.imeState.below30.visibleBottom
-            root.imeState.below30.visibleBottom = VisibleBottom { decor.height }
-            decor.addView(root)
-            val field = EditText(activity)
-            root.pageScrollView.addView(field)
-            root.layout(0, 0, 400, 800)
-            field.layout(0, 0, 200, 40)
-            assertTrue(field.requestFocus())
-            assertEquals(case.name, case.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING, extra() != null)
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(case.name, emptyList<Any>(), events)
-            root.imeState.below30.visibleBottom = real
-            tellAll()
-            repeat(2) { frame() }
-        }
-
-        private fun extra() = BakeImeWindow.of(decor)?.view
-
-        /** PhoneWindowManager: only a window with adjustNothing is not told of the keyboard. The extra window never has that mode. */
-        private fun visibleInset(window: View): Int {
-            val screen = told.getValue(window)
-            val hears = window !== decor || case.mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            return if (hears) maxOf(screen.keyboard, screen.bar) else screen.bar
-        }
-
-        private fun tell(window: View) {
-            told[window] = now
-            val resizes = window === decor && case.mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-            insets(window, system = if (resizes) maxOf(now.keyboard, now.bar) else now.bar, stable = now.bar)
-            window.layout(0, 0, if (window === decor) now.width else 1, now.height)
-            if (window === decor) root.layout(0, 0, now.width, now.height)
-        }
-
-        /** Something lays the windows out. A window that asked for it gets what the system has by then. */
-        fun frame(next: Screen = now) {
-            if (isAsked) tell(decor)
-            isAsked = false
-            now = next
-            for (window in listOfNotNull(decor, extra())) window.viewTreeObserver.dispatchOnGlobalLayout()
-        }
-
-        fun becomes(screen: Screen) {
-            now = screen
-            repeat(3) { frame() }
-            val windows = listOfNotNull(decor, extra())
-            for (window in if (case.extraFirst) windows.reversed() else windows) {
-                tell(window)
-                repeat(2) { frame() }
-            }
-        }
-
-        fun tellAll() = listOfNotNull(decor, extra()).forEach(::tell)
-
-        fun systemHas(screen: Screen) {
-            now = screen
-        }
-
-        fun close() {
-            root.destroy()
-            controller.pause().stop().destroy()
-        }
-    }
-
-    private fun insets(window: View, system: Int, stable: Int) {
-        val none = ClassParameter.from(Boolean::class.javaPrimitiveType, false)
-        @Suppress("DEPRECATION")
-        val insets = if (Build.VERSION.SDK_INT >= 29) {
-            WindowInsets.Builder().setSystemWindowInsets(Insets.of(0, 0, 0, system)).setStableInsets(Insets.of(0, 0, 0, stable)).build()
-        } else {
-            // Android 9 has no builder.
-            ReflectionHelpers.callConstructor(
-                WindowInsets::class.java, ClassParameter.from(Rect::class.java, Rect(0, 0, 0, system)),
-                ClassParameter.from(Rect::class.java, null), ClassParameter.from(Rect::class.java, Rect(0, 0, 0, stable)), none, none,
-                ClassParameter.from(android.view.DisplayCutout::class.java, null),
-            )
-        }
-        val attachInfo = ReflectionHelpers.getField<Any>(window, "mAttachInfo")
-        ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(attachInfo, "mViewRootImpl"), "mLastWindowInsets", insets)
-    }
-
     /** The bar between two halves is dragged, and the window is one size behind in every frame, at one speed. */
     @Test
     fun aDraggedSplitEndsWithTheLastSizeAndAsksOnceForAFrame() {
         for (up in listOf(false, true)) for (keyboard in listOf(0, 300)) for (case in cases(keyboard = false).filter { "half" in it.name }) {
             val name = "${case.name}, keyboard $keyboard, up=$up"
-            val sizes = (0..30).map { Screen("size $it", 1080, 1137 + (if (up) -20 else 20) * it, 0, keyboard) }
-            val phone = Phone(Case(name, case.mode, sizes.take(1), case.extraFirst))
+            val sizes = (0..30).map { ImeScreen("size $it", 1080, 1137 + (if (up) -20 else 20) * it, 0, keyboard) }
+            val phone = ImePhone(ImeCase(name, case.mode, sizes.take(1), case.extraFirst))
             val before = phone.events.toList()
             assertEquals(name, if (keyboard > 0) listOf("didShow" to keyboard) else emptyList(), before)
             phone.asked = 0
@@ -168,10 +33,12 @@ class BakeImeResizeTest {
             sizes.drop(1).forEach(phone::frame)
             val windows = if (case.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING) 2 else 1
             println("$name: 30 sizes, asked ${phone.asked}, read ${phone.reads}")
-            assertTrue("$name: asked ${phone.asked}", phone.asked <= if (windows == 2) 0 else 30)
-            // One read for each layout of a window. With two windows a reading that looks like a change is checked with two more.
-            assertTrue("$name: read ${phone.reads}", phone.reads <= if (windows == 2) 30 * 2 * 3 else 30)
+            // Once for each size, and once more at the start, where the other window is laid out before the answer.
+            assertTrue("$name: asked ${phone.asked}", phone.asked <= 30 + 1)
+            // Each layout of a window reads each window once.
+            assertTrue("$name: read ${phone.reads}", phone.reads <= 30 * windows * windows)
             assertEquals("$name: nothing while it is dragged", before, phone.events)
+            if (windows == 2) assertEquals("$name: the host's window is left alone", 0, phone.askedPage)
             // It stands still, and the keyboard has another height there. Two layouts later the page knows it.
             val last = sizes.last().copy(keyboard = if (keyboard > 0) 340 else 0)
             phone.systemHas(last)
@@ -192,7 +59,7 @@ class BakeImeResizeTest {
     @Test
     fun aFrameThatChangesBetweenTheTwoAnswersIsNoKeyboard() {
         for (case in cases(keyboard = false).filter { it.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING }) {
-            val phone = Phone(case)
+            val phone = ImePhone(case)
             var turns = 0
             phone.systemHas(case.states[1])
             phone.beforeDecorAnswers = {
@@ -200,7 +67,7 @@ class BakeImeResizeTest {
                 phone.systemHas(case.states[0])
             }
             phone.frame()
-            assertEquals("the page's window was asked", 1, turns)
+            assertTrue("the page's window was read", turns > 0)
             phone.beforeDecorAnswers = null
             phone.becomes(case.states[0])
             assertEquals(case.name, emptyList<Any>(), phone.events)
@@ -246,7 +113,7 @@ class BakeImeResizeTest {
     @Test
     fun aQuestionThatNobodyHeardIsNotAnsweredByTheNextLayout() {
         for (case in cases(keyboard = false).filter { it.mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING }) {
-            val phone = Phone(case)
+            val phone = ImePhone(case)
             phone.refuses = true
             phone.systemHas(case.states[1])
             repeat(3) { phone.frame() }
@@ -259,11 +126,81 @@ class BakeImeResizeTest {
         }
     }
 
-    private fun cases(keyboard: Boolean): List<Case> {
+    /** Nothing turns and nothing is split. The page here goes behind the bar, so an open keyboard of the bar's height would show. */
+    @Test
+    fun aPlainOpeningAndClosingIsToldInEachMode() {
+        val closed = ImeScreen("closed", 1080, 2400, 126, 0)
+        val open = closed.copy(name = "open", keyboard = 867)
+        val wrong = cases(keyboard = false).filter { "half" in it.name }.mapNotNull { case ->
+            val phone = ImePhone(ImeCase(case.name, case.mode, listOf(closed), case.extraFirst))
+            repeat(2) {
+                phone.becomes(open)
+                phone.becomes(closed)
+            }
+            val isOpen = phone.root.imeBottomInsetPx
+            phone.close()
+            val right = listOf("didShow" to 867, "didHide" to 0, "didShow" to 867, "didHide" to 0)
+            "${case.name.substringBefore(",")}, ${case.extraFirst}: ${phone.events}, inset $isOpen".takeIf { phone.events != right || isOpen != 0 }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /**
+     * The extra window has heard of the new size and the one with the page has not. Its numbers contradict each other, so it is
+     * asked too, once for each change, and with that the page knows it.
+     */
+    @Test
+    fun aPageThatIsBehindIsAskedOnce() {
+        for (keyboard in listOf(false, true)) for (case in cases(keyboard).filter { it.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING }) {
+            val phone = ImePhone(case)
+            for (state in case.states.drop(1)) {
+                val name = "${case.name}, keyboard $keyboard, to ${state.name}"
+                phone.askedPage = 0
+                phone.systemHas(state)
+                phone.tellExtra()
+                repeat(10) { phone.frame() }
+                assertEquals("$name: the page's window", 1, phone.askedPage)
+                assertEquals(name, state.truth, phone.root.imeBottomInsetPx)
+                phone.asked = 0
+                repeat(20) { phone.frame() }
+                assertEquals("$name: nothing more", 0, phone.asked)
+            }
+            val right = if (keyboard) case.states.map { "didShow" to it.keyboard } else emptyList()
+            assertEquals(case.name, right, phone.events)
+            phone.close()
+        }
+    }
+
+    /**
+     * A known limit: that layout brought nothing new. The page is told what the two windows say, here that the keyboard ends
+     * below its old end, and no window is asked again. The next layout with other numbers corrects it.
+     */
+    @Test
+    fun aPageThatStaysBehindIsToldWhatIsMeasuredUntilItsNextLayout() {
+        for (case in cases(keyboard = true).filter { it.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING && "half" in it.name }) {
+            val (whole, half) = case.states
+            val phone = ImePhone(ImeCase(case.name, case.mode, listOf(half), case.extraFirst))
+            phone.askedPage = 0
+            phone.pageStaysBehind = true
+            phone.systemHas(whole)
+            phone.tellExtra()
+            repeat(20) { phone.frame() }
+            assertEquals("${case.name}: the page's window", 1, phone.askedPage)
+            assertEquals(case.name, listOf("didShow" to 300, "didHide" to 0), phone.events)
+            phone.pageStaysBehind = false
+            phone.tellPage()
+            repeat(3) { phone.frame() }
+            assertEquals(case.name, listOf("didShow" to 300, "didHide" to 0, "didShow" to 867), phone.events)
+            assertEquals("${case.name}: the page's window", 1, phone.askedPage)
+            phone.close()
+        }
+    }
+
+    private fun cases(keyboard: Boolean): List<ImeCase> {
         fun height(px: Int) = if (keyboard) px else 0
-        val whole = Screen("whole", 1080, 2400, 126, height(867))
-        val turned = Screen("turned", 2400, 1080, 0, height(600))
-        val half = Screen("half", 1080, 1137, 0, height(300))
+        val whole = ImeScreen("whole", 1080, 2400, 126, height(867))
+        val turned = ImeScreen("turned", 2400, 1080, 0, height(600))
+        val half = ImeScreen("half", 1080, 1137, 0, height(300))
         val modes = mapOf(
             "adjustNothing" to LayoutParams.SOFT_INPUT_ADJUST_NOTHING, "adjustPan" to LayoutParams.SOFT_INPUT_ADJUST_PAN,
             "adjustResize" to LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
@@ -271,7 +208,7 @@ class BakeImeResizeTest {
         return modes.flatMap { (name, mode) ->
             listOf(turned, half).flatMap { other ->
                 listOf(false, true).filter { !it || name == "adjustNothing" }.map { extraFirst ->
-                    Case("$name, ${other.name}, extraFirst=$extraFirst", mode, listOf(whole, other, whole, other), extraFirst)
+                    ImeCase("$name, ${other.name}, extraFirst=$extraFirst", mode, listOf(whole, other, whole, other), extraFirst)
                 }
             }
         }
@@ -280,7 +217,7 @@ class BakeImeResizeTest {
     @Test
     fun aTurnOrASplitWithoutAKeyboardSaysNothing() {
         val wrong = cases(keyboard = false).mapNotNull { case ->
-            val phone = Phone(case)
+            val phone = ImePhone(case)
             case.states.drop(1).forEach(phone::becomes)
             phone.close()
             phone.events.takeIf { it.isNotEmpty() }?.let { "${case.name}: $it" }
@@ -292,7 +229,7 @@ class BakeImeResizeTest {
     @Test
     fun aKeyboardThatStaysOpenIsNeverClosedOnTheWay() {
         val wrong = cases(keyboard = true).mapNotNull { case ->
-            val phone = Phone(case)
+            val phone = ImePhone(case)
             case.states.drop(1).forEach(phone::becomes)
             phone.close()
             "${case.name}: ${phone.events}".takeIf { phone.events != case.states.map { "didShow" to it.keyboard } }

@@ -48,7 +48,7 @@ class BakeImeBelow30Test {
         root.imeState.below30.animationsAreOn = { false }
         // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
         root.imeState.below30.layOutAgain = {
-            root.reportImeBelow30()
+            root.reportImeBelow30(it)
             true
         }
         root.imeState.below30.visibleBottom = VisibleBottom {
@@ -474,5 +474,34 @@ class BakeImeBelow30Test {
 
     private companion object {
         const val BAR = 48
+    }
+
+    /** The numbers are those of [ImeScreen]: page end, its bar, its stable inset, end and visible end of the extra window. */
+    @Test
+    fun theTwoVisibleEndsGiveTheKeyboardWithAdjustNothing() {
+        assertEquals("closed", 0, imeBottomFromExtraWindow(2400, 126, 126, 2274, 2274))
+        assertEquals("open", 867, imeBottomFromExtraWindow(2400, 126, 126, 2274, 1533))
+        assertEquals("landscape", 560, imeBottomFromExtraWindow(1080, 0, 0, 1080, 520))
+        assertEquals("hidden bar", 0, imeBottomFromExtraWindow(2400, 0, 126, 2400, 2400))
+        assertEquals("hidden bar, open", 867, imeBottomFromExtraWindow(2400, 0, 126, 2400, 1533))
+        assertEquals("only the bar comes back", 0, imeBottomFromExtraWindow(2400, 0, 126, 2400, 2274))
+        assertEquals("the page ends above the keyboard", 0, imeBottomFromExtraWindow(1200, 0, 0, 2274, 1533))
+        assertEquals("a part of the page", 200, imeBottomFromExtraWindow(1200, 0, 0, 2274, 1000))
+    }
+
+    /** The same numbers, and those of a split screen: [ImeScreen] has which of them are measured. */
+    @Test
+    fun aPageIsBehindOnlyWhileItsOwnTwoEndsDiffer() {
+        for ((name, visible) in listOf("closed" to 2274, "open" to 1533)) assertFalse("portrait, $name", isPageBehind(2400, 126, 2274, visible))
+        for ((name, visible) in listOf("closed" to 1080, "open" to 520)) assertFalse("landscape, $name", isPageBehind(1080, 0, 1080, visible))
+        for ((name, visible) in listOf("closed" to 2400, "open" to 1533)) assertFalse("hidden bar, $name", isPageBehind(2400, 0, visible, visible))
+        assertFalse("upper half", isPageBehind(1155, 0, 1155, 1155))
+        for ((name, visible) in listOf("closed" to 2274, "open" to 1533)) assertFalse("lower half, $name", isPageBehind(2400, 126, 2274, visible))
+        for ((name, visible) in listOf("closed" to 1800, "open" to 1533)) assertFalse("freeform, $name", isPageBehind(1800, 0, 1800, visible))
+
+        assertTrue("to landscape", isPageBehind(2400, 126, 1080 - 126, 1080))
+        assertTrue("to portrait", isPageBehind(1080, 0, 2400, 1533))
+        assertTrue("to the upper half", isPageBehind(2400, 126, 1155 - 126, 1155))
+        assertTrue("to the whole screen", isPageBehind(1155, 0, 2400, 2274))
     }
 }

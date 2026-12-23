@@ -82,7 +82,7 @@ class BakeImeWindowTest {
         root.imeState.below30.animationsAreOn = { false }
         // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
         root.imeState.below30.layOutAgain = {
-            root.reportImeBelow30()
+            root.reportImeBelow30(it)
             true
         }
         // Only the extra window knows. The window with the root sees no keyboard.
