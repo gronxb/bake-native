@@ -22,7 +22,7 @@
       "bake-custom": { "attributes": "*", "internal": "CustomView in the React and Octane adapters" },
       "bake-switch": { "attributes": "*", "internal": "Switch in the React and Octane adapters" },
       "bake-slider": { "attributes": "*", "internal": "Slider" },
-      "bake-webview": { "attributes": "*", "internal": "WebView" },
+      "bake-webview": { "attributes": "*", "internal": "WebView", "targets": ["ios", "android"] },
       "bake-view-video": { "attributes": "*", "internal": "Video custom view" },
       "bake-modal": { "attributes": "*", "internal": "Modal in the React and Octane adapters" },
       "bake-textinput": { "attributes": "*", "internal": "TextInput in the React and Octane adapters" },
@@ -471,6 +471,21 @@
       "build": { "apple": { "product": "BakeNativeModuleLinking", "class": "LinkingModule", "sources": "native/modules/linking" }, "windows": { "feature": "module-linking" } } },
     "@bake-native/octane/share": { "native": "Share", "id": "module-share", "targets": ["android", "ios", "mac"], "why": "this target's host does not implement the Share module yet (iOS, macOS and Android do)", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or register your own native module",
       "build": { "apple": { "product": "BakeNativeModuleShare", "class": "ShareModule", "sources": "native/modules/share" }, "android": { "project": ":modules-share", "dir": "native/android/modules-share", "class": "com.bakenative.modules.share.ShareModule" } } }
+  },
+  "customViews": {
+    "$comment": "Views BakeNative brings itself as custom views (BUILTIN_VIEWS in views.js) and the native targets whose host has them. A native bundle that uses one on any other target is a build error, unless the app brings its own implementation. The running app names a view that is not registered (requireRegisteredView).",
+    "WebView": {
+      "id": "view-web-view",
+      "targets": ["ios", "android"],
+      "why": "the desktop hosts have no web view",
+      "instead": "branch on import.meta.env.BAKE_TARGET and open the address with Linking.openURL, or register your own view with this name"
+    },
+    "CameraView": {
+      "id": "view-camera-view",
+      "targets": ["ios", "android"],
+      "why": "the desktop hosts have no camera view",
+      "instead": "branch on import.meta.env.BAKE_TARGET and offer another input, or register your own view with this name"
+    }
   },
   "views": {
     "$comment": "Built-in views of @bake-native/core (docs/design/native-views.md): one spec (views/<Name>.native.ts) per view. The web implements every one (a custom element); a native target only where its host implements the spec. A native bundle that keeps a view on any other target is a build error (view-<name>). A view with an \"element\" is the player behind that built-in element (Video: the Custom video view, bake_document::media): no JS component; rendering the element links it. An app declares its own views in native/views/<Name>.native.ts (or the older <Name>.view.json) with their implementations in package.json \"bakenative\": { \"views\": { \"<Name>\": { \"apple\" | \"android\": <path> } } }. `build`: the view's build unit per host family, as for modules: an app links a view only when its bundles use it (manifest.json requires.views, BakeNativeAppViews).",

@@ -200,6 +200,10 @@ impl NativeHostConfig for CHostVTable {
         }
     }
 
+    fn can_move_children(&self) -> bool {
+        true
+    }
+
     fn supports_transform(&self) -> bool {
         self.set_transform.is_some()
     }
