@@ -14,6 +14,10 @@ enum BakeBarStyle {
     self = pageIsDark ? .dark : systemIsDark ? .light : .system
   }
 
+  /// Over a background the header sets itself. The bar's own traits may be others than the page's
+  /// when the host fixed a style on one controller, so its defaults are never relied on here.
+  init(headerIsDark: Bool) { self = headerIsDark ? .dark : .light }
+
   var foreground: UIColor? {
     switch self {
     case .system: nil
@@ -182,7 +186,8 @@ extension BakeNativeRootView {
   var presentedStyle: UIUserInterfaceStyle { pageIsDark(screenStack?.frontPage?.pageView) ? .dark : .light }
 
   func barStyle(over page: UIView? = nil, spec: BakeHeaderSpec? = nil) -> BakeBarStyle {
-    BakeBarStyle(pageIsDark: pageIsDark(page, bar: spec?.ownBackground), systemIsDark: systemIsDark)
+    if let own = spec?.ownBackground { return BakeBarStyle(headerIsDark: pageIsDark(page, bar: own)) }
+    return BakeBarStyle(pageIsDark: pageIsDark(page), systemIsDark: systemIsDark)
   }
 
   /// `page` got a screen of its own: it no longer answers for the root's page.
@@ -209,7 +214,8 @@ extension BakeNativeRootView {
         hosts = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
       }
       let look = pageLook(page, bar: own ?? hosts)
-      let style = BakeBarStyle(pageIsDark: own == nil ? look.page_is_dark : look.bar_is_dark, systemIsDark: systemIsDark)
+      let style = own == nil
+        ? BakeBarStyle(pageIsDark: look.page_is_dark, systemIsDark: systemIsDark) : BakeBarStyle(headerIsDark: look.bar_is_dark)
       // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
       let barIsSeen = bar != nil && (own != nil || !syncsHostSystemChrome || style == .system)
       return BakeBarLook(
