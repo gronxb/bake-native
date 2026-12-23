@@ -40,9 +40,14 @@ class MovedRootInsetsTest {
     private class Stage(context: Context) : FrameLayout(context) {
         var childTop = 0
 
+        /** BottomSheetBehavior lays its sheet out at the top in every layout, then moves it to its place. */
+        var laysOutAtTheTopFirst = false
+
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val child = getChildAt(0) ?: return
-            child.layout(0, childTop, child.measuredWidth, childTop + child.measuredHeight)
+            val top = if (laysOutAtTheTopFirst) 0 else childTop
+            child.layout(0, top, child.measuredWidth, top + child.measuredHeight)
+            child.offsetTopAndBottom(childTop - top)
         }
     }
 
@@ -68,7 +73,10 @@ class MovedRootInsetsTest {
         .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard))
         .build()
 
-    /** Shows a root of [height] px at [top], and checks the page it starts with. */
+    /** The height of the page (dp) in every frame that was drawn. */
+    private val pictures = mutableListOf<Float>()
+
+    /** Shows a root of [height] px at [top], and checks the page it starts with, from its first picture on. */
     private fun show(top: Int, height: Int, pageDp: Float) {
         NativeCalls.reset()
         BakeNativeRootView.skipNativeInitForTest = true
@@ -86,8 +94,11 @@ class MovedRootInsetsTest {
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         activity.setContentView(stage)
+        // Added after the listener of the root, so it sees what the frame shows.
+        stage.viewTreeObserver.addOnPreDrawListener { pictures.add(root.viewportDpForTest.second) }
         stage.dispatchApplyWindowInsets(bars)
         frames(5)
+        assertEquals("pages in the first pictures", listOf(pageDp), pictures.distinct())
         assertEquals("height of the window", 1400, root.rootView.height)
         assertEquals("place of the root", top, placeOfRoot())
         assertEquals(400f to pageDp, root.viewportDpForTest)
@@ -233,6 +244,28 @@ class MovedRootInsetsTest {
         move(listOf(48), ::offset)
         // Its end lies below the window. The bar still covers it there, so that side stays.
         assertEquals(once(652f), atRest())
+    }
+
+    @Test
+    fun aSheetThatItsHostMovesInItsFirstLayoutIsRightInItsFirstPicture() {
+        stage.laysOutAtTheTopFirst = true
+        show(top = 800, height = 1400, pageDp = 652f)
+        assertFalse("waits for a rest", waitsForAFrame())
+    }
+
+    /** The same layout runs again for new bars, when the root was already shown. */
+    @Test
+    fun aSheetThatItsHostMovesInALaterLayoutNeverShowsTheInsetsOfTheTop() {
+        stage.laysOutAtTheTopFirst = true
+        show(top = 800, height = 1400, pageDp = 652f)
+        pictures.clear()
+        bars = WindowInsets.Builder(bars)
+            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        stage.dispatchApplyWindowInsets(bars)
+        stage.requestLayout()
+        frames(REST_FRAMES)
+        assertEquals("place of the root", 800, placeOfRoot())
+        assertEquals(listOf(676f), pictures.distinct())
     }
 
     /** The size of the page stays, so only `env(safe-area-inset-*)` changes. The order is the same. */
