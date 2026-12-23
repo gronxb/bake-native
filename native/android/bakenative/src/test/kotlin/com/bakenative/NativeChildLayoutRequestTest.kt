@@ -36,7 +36,9 @@ class ShadowRootWithViews : ShadowViewGroup() {
 
 /** A native view whose child has a height of its own, as a label or a Compose view has. */
 private class GrowingWidget(context: Context) : FrameLayout(context) {
-    private var childHeight = 40
+    var childHeight = 40
+    var measures = 0
+    var layouts = 0
     val child = object : View(context) {
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
             setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), childHeight)
@@ -46,8 +48,18 @@ private class GrowingWidget(context: Context) : FrameLayout(context) {
         addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
-    fun grow() {
-        childHeight += 40
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        measures++
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        layouts++
+        super.onLayout(changed, left, top, right, bottom)
+    }
+
+    fun grow(height: Int) {
+        childHeight = height
         child.requestLayout()
     }
 }
@@ -109,12 +121,23 @@ class NativeChildLayoutRequestTest {
         assertFalse("the window rests", activity.window.decorView.isLayoutRequested)
     }
 
-    private fun assertTheFirstRequestReachesTheWindow() {
+    /** The views from the widget's child up to the window that hold a request. */
+    private fun assertReachesTheWindow(which: String) {
         val kept = generateSequence<View>(widget.child) { it.parent as? View }
             .filter { it.isLayoutRequested }.map { it.javaClass.simpleName }.toList()
-        assertEquals("views that hold a request while the window rests", emptyList<String>(), kept)
-        widget.grow()
-        assertTrue("the window has the request", activity.window.decorView.isLayoutRequested)
+        assertEquals("$which: views that hold a request while the window rests", emptyList<String>(), kept)
+        widget.grow(widget.childHeight + 40)
+        assertTrue("$which: the window has the request", activity.window.decorView.isLayoutRequested)
+        rest()
+    }
+
+    private fun assertIsMeasuredAndLaidOut() {
+        widget.measures = 0
+        widget.layouts = 0
+        widget.grow(80)
+        rest()
+        val seen = "measures ${widget.measures > 0}, layouts ${widget.layouts > 0}, height ${widget.child.height}"
+        assertEquals("measures true, layouts true, height 80", seen)
     }
 
     @After
@@ -131,13 +154,32 @@ class NativeChildLayoutRequestTest {
     @Test
     fun theFirstRequestReachesTheWindowAfterALoadThatWaits() {
         show(0f, 0f)
-        assertTheFirstRequestReachesTheWindow()
+        assertReachesTheWindow("first")
     }
 
     @Test
     fun theFirstRequestReachesTheWindowAfterALoadOfAKnownSize() {
         show(210f, 130f)
-        assertTheFirstRequestReachesTheWindow()
+        assertReachesTheWindow("first")
+    }
+
+    @Test
+    fun theSecondRequestReachesTheWindowAfterALoadOfAKnownSize() {
+        show(210f, 130f)
+        assertReachesTheWindow("first")
+        assertReachesTheWindow("second")
+    }
+
+    @Test
+    fun theViewIsMeasuredAndLaidOutAfterALoadThatWaits() {
+        show(0f, 0f)
+        assertIsMeasuredAndLaidOut()
+    }
+
+    @Test
+    fun theViewIsMeasuredAndLaidOutAfterALoadOfAKnownSize() {
+        show(210f, 130f)
+        assertIsMeasuredAndLaidOut()
     }
 
     private companion object {
