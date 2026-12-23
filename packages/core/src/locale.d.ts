@@ -1,8 +1,9 @@
 /**
- * The tag this screen renders in, from the app's `locales` in `bake.config.ts`. A saved app
- * choice takes precedence over the user's preferred languages. If none matches, the first
- * declared locale is used. The tag stays fixed for the life of the screen and matches the
- * locale used to bake its first screen. Use it to initialize a translation table synchronously.
+ * The tag this screen renders in, from the app's `locales` in `bake.config.ts`. On the web a
+ * saved app choice comes first, then the user's preferred languages, then the first declared
+ * locale. On iOS, Android, macOS and Windows it is always the first declared locale, the one the
+ * first screen is baked in. The tag stays fixed for the life of the screen. Use it to initialize
+ * a translation table synchronously.
  */
 export function locale(): string;
 

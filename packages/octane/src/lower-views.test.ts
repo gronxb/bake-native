@@ -7,6 +7,8 @@ import {
   guardCases,
   refCases,
   refReplacements,
+  scrollReads,
+  scrollWrites,
   primitiveSource,
   valid,
 } from '../../../tests/fail-closed/element-ref-cases.ts';
@@ -1319,6 +1321,20 @@ test.each(refReplacements)('the error for $use on a View ref names its replaceme
     (error: Error) => names.every((name) => error.message.includes(name)),
   );
   lower(primitiveSource('view', 'event.currentTarget.' + use, true));
+});
+test.each(scrollWrites)('refuses $body and names scrollTo', ({ body, member, tag = 'view' }) => {
+  const source = primitiveSource(tag, body, true);
+  assert.throws(
+    () => lower(source),
+    (error: Error) =>
+      error.message.includes('element-scroll-write') &&
+      error.message.includes('.' + member) &&
+      /Instead: call scrollTo\(\{ (top|left): … \}\)/.test(error.message),
+  );
+  lower(source, 'web');
+});
+test('keeps reading a scroll offset, scrollTo and a write in a web branch', () => {
+  lower(primitiveSource('view', scrollReads, true));
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', () => {
   lower(primitiveSource('view', valid, true));
