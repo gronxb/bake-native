@@ -302,6 +302,16 @@ class MovedRootInsetsTest {
     }
 
     @Test
+    fun aSheetThatStartsBelowTheStatusBarHasTheSpaceOfTheNavigationBarWhereverItStops() {
+        show(top = 48, height = 1400, pageDp = 652f)
+        move(88..688 step 40, ::offset)
+        assertEquals("half open", nothing, atRest())
+        move(648 downTo 48 step 40, ::offset)
+        assertEquals("at full height again", nothing, atRest())
+        assertEquals(400f to 652f, root.viewportDpForTest)
+    }
+
+    @Test
     fun aSheetThatItsHostMovesInItsFirstLayoutIsRightInItsFirstPicture() {
         stage.laysOutAtTheTopFirst = true
         show(top = 800, height = 1400, pageDp = 652f)
