@@ -3,7 +3,7 @@
 // zero browser, zero jsdom, zero device, and zero test-runner dependencies.
 import { createElement, isValidElement } from 'react';
 import { createTestHarness } from '@bake-native/core/host';
-import { reactRenderer } from '@bake-native/react/signal';
+import { reactRenderer } from '@bake-native/react/renderer';
 
 function TestRoot({ element, Wrapper }) {
   return Wrapper ? createElement(Wrapper, null, element) : element;

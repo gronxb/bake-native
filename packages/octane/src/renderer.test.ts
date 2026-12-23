@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, vi } from 'vitest';
+import { createTestRoot } from '../test/host-commands.js';
 import { compile } from 'octane/compiler';
 import { createMockHost } from '../../core/src/signal/mock-host.js';
 import { STYLE_KEY, TAG_ID, UNIT_POINT } from '../../core/src/signal/style-keys.js';
@@ -492,4 +493,52 @@ test('octaneRenderer forwards onCaughtError when @try/@catch catches a render er
   assert.equal(caught.length, 1);
   assert.equal((caught[0] as Error).message, 'octane boundary boom');
   root.unmount();
+});
+
+test('Octane unmount detaches and destroys the node registered for layout', async () => {
+  const { App } = await compileApp(
+    'export function App(props) @{ <bake-container onLayout={props.layout} /> }',
+    'layout-unmount.tsrx',
+  );
+  const { root, commands } = createTestRoot();
+  root.render(App, { layout() {} });
+  const { id } = commands.find((c) => c.op === 'event' && c.type === 'onLayout');
+  commands.length = 0;
+  root.unmount();
+  const teardown = commands.filter((c) => c.id === id);
+  assert.deepEqual(
+    teardown.map((c) => c.op),
+    ['event', 'remove', 'destroy'],
+  );
+  assert.equal(teardown[0].type, 'onLayout');
+  assert.ok(teardown[0].listener == null);
+});
+
+test('Octane Switch value takes precedence over aria-checked until removed', async () => {
+  const { createSignalSession } = await import('../../core/src/signal/signal-driver.js');
+  const { App } = await compileApp(
+    'export function App(props) @{ <bake-switch value={props.value} aria-checked={true} /> }',
+    'switch-value.tsrx',
+  );
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const { root, commands } = createTestRoot();
+  const render = (props) => {
+    root.render(App, props);
+    session.applyBatch({ commands: commands.splice(0) }, root, (id) => ({ id }));
+  };
+  try {
+    render({ value: true });
+    const sw = bn.root().children[0];
+    assert.equal(sw.attrs.get('checked'), 'true');
+    render({ value: false });
+    assert.equal(sw.attrs.get('checked'), 'false');
+    assert.equal(sw.attrs.get('aria-checked'), 'true');
+    render({});
+    assert.equal(sw.attrs.has('checked'), false);
+    assert.equal(sw.attrs.get('aria-checked'), 'true');
+  } finally {
+    root.unmount();
+    session.dispose();
+  }
 });
