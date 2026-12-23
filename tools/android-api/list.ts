@@ -150,6 +150,32 @@ export function findGrowth(base: ApiList, list: ApiList): string[] {
     .map(([api, count]) => `${api}: the list only shrinks (${before.get(api) ?? 0} uses on the base, now ${count})`);
 }
 
+const LIBRARY = 'native/android/bakenative/';
+
+/**
+ * Listed uses in the library. None may be there: the check of the dex after R8 allows a call that R8
+ * moved because Lint has seen a version check in front of it, and a listed use has none.
+ */
+export function findInLibrary(list: ApiList): string[] {
+  return Object.entries(list)
+    .filter(([file]) => file.startsWith(LIBRARY))
+    .flatMap(([file, apis]) =>
+      Object.keys(apis).map(
+        (api) => `${file}: ${api} is listed. Every app gets this code, so it needs a version check`,
+      ),
+    );
+}
+
+/** One line per file, so that a passing check still names every open use. */
+export function describeList(list: ApiList): string[] {
+  return Object.entries(list).map(
+    ([file, apis]) =>
+      `  ${file}: ${Object.entries(apis)
+        .map(([api, count]) => (count > 1 ? `${api} (${count})` : api))
+        .join(', ')}`,
+  );
+}
+
 function totals(list: ApiList): Map<string, number> {
   const total = new Map<string, number>();
   for (const apis of Object.values(list)) {
