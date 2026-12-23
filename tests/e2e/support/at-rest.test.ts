@@ -47,6 +47,14 @@ test('fails while the element still moves at the limit', async () => {
   assert.match(error, /Last positions: 0,2 10x10, 0,3 10x10, .*, 0,9 10x10$/);
 });
 
+test('a page that keeps pausing for fewer reads than asked never counts as at rest', async () => {
+  // Four equal reads, then 9 px further, for longer than the limit.
+  const tops = Array.from({ length: 100 }, (_, i) => Math.floor(i / 4) * 9);
+  assert.match((await run(atRest(element(tops), 8000, 5))).error, /still moving after 8000 ms/);
+  const backAndForth = Array.from({ length: 100 }, (_, i) => (Math.floor(i / 4) % 2) * 9);
+  assert.match((await run(atRest(element(backAndForth), 8000, 5))).error, /still moving after 8000 ms/);
+});
+
 test('fails when nothing is on the screen', async () => {
   assert.match((await run(atRest(element([null])))).error, /Expected the element on screen/);
 });
