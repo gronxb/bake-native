@@ -59,6 +59,7 @@ function writes(groups: Write[]): string {
       if ('ints' in group) return lane('ints', group.ints);
       if ('floats' in group) return lane('floats', group.floats);
       if ('id' in group) return `self.wide(${group.id}.0 as u64);`;
+      if ('nodeId' in group) return `self.wide(${group.nodeId}.bits());`;
       if ('colors' in group) return `self.ints.extend(${group.colors}.map(|c| c as i32));`;
       if ('quad' in group) return `self.floats.extend(${group.quad});`;
       if ('doubles' in group)
