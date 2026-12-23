@@ -6,86 +6,81 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CAUSES, createGuard, expectedInputs, parseInput } from './input-rule.mjs';
+import { createGuard, createInvokes, parseInput } from './input-rule.mjs';
 
 const T = 1_790_000_000_000;
-const down = { kind: 'key down', key: 18, at: T };
-const up = { kind: 'key up', key: 18, at: T };
-const line = (kind, key, at) => `program ${kind},${key},${at},0`;
+const KEY = { key: 18, scan: 56 };
+const line = (kind, at, { key, scan } = KEY) => `program ${kind},${key},${scan},16,${at},0`;
+const down = (at, key) => line('key down', at, key);
+const up = (at, key) => line('key up', at, key);
 
-function guard(log, extra = {}) {
+/** Feeds `inputs` to a guard that knows the Invoke calls at `invokes`; returns why it stopped. */
+function run(invokes, inputs, options = {}) {
   const stops = [];
-  return { stops, ...{ g: createGuard({ readLog: () => log, stop: (why) => stops.push(why), later: (f) => f(), ...extra }) } };
+  const guard = createGuard({ readInvokes: () => invokes, stop: (why) => stops.push(why), key: KEY, later: (f) => f(), ...options });
+  for (const input of inputs) typeof input === 'number' ? guard.idle(input) : guard.input(input);
+  return stops;
 }
 
-test('a marked input without a line stops the run', () => {
-  const { g, stops } = guard([]);
-  g.input(line('key down', 18, T));
-  assert.equal(stops.length, 1);
-  assert.match(stops[0], /no line of the runner/);
+test('the key of an Invoke passes, once for each call', () => {
+  assert.deepEqual(run([T], [down(T), up(T + 100)]), []);
+  assert.deepEqual(run([T, T + 60], [down(T + 5), up(T + 6), down(T + 65), up(T + 66)]), []);
 });
 
-test('a marked input without a line ends a real process', async () => {
+for (const [what, invokes, inputs] of [
+  ['no Invoke at all', [], [down(T)]],
+  ['no Invoke before it', [T], [down(T - 1)]],
+  ['too late', [T], [down(T + 101)]],
+  ['a release too late', [T], [down(T), up(T + 101)]],
+  ['a second press of the key', [T], [down(T), down(T + 1)]],
+  ['a second press and release', [T], [down(T), up(T + 1), down(T + 2)]],
+  ['a second release', [T], [down(T), up(T + 1), up(T + 2)]],
+  ['a release without a press', [T], [up(T)]],
+  ['another key', [T], [down(T, { key: 17, scan: 29 })]],
+  ['another key after the right one', [T], [down(T), up(T + 1), down(T + 2, { key: 65, scan: 30 })]],
+  ['the same key with another scan code', [T], [down(T, { key: 18, scan: 0 })]],
+  ['a mouse input of a program', [T], [line('mouse', T)]],
+  ['a real keyboard at the same time', [T], ['device key']],
+  ['a real mouse at the same time', [T], ['device mouse']],
+  ['a line nobody knows', [T], ['program key down,18']],
+  ['a failed watcher', [T], ['ERROR no hook']],
+]) {
+  test(`stops the run: ${what}`, () => assert.equal(run(invokes, inputs).length, 1));
+}
+
+test('stops the run: any input while the key is not measured', () => {
+  assert.equal(run([T], [down(T)], { key: null }).length, 1);
+});
+
+test('a marked input without an Invoke ends a real process', async () => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
   const ended = new Promise((done) => child.on('exit', done));
-  createGuard({ readLog: () => [], stop: () => execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)]) }).input(line('key down', 18, T));
+  run([], [down(T)], { stop: () => execFileSync('taskkill', ['/T', '/F', '/PID', String(child.pid)]) });
   await ended;
 });
 
-test('an input with its line passes, and each line covers one input', () => {
-  const { g, stops } = guard([down, up]);
-  g.input(line('key down', 18, T + 100));
-  g.input(line('key up', 18, T + 100));
-  assert.deepEqual(stops, []);
-  g.input(line('key down', 18, T + 100));
-  assert.equal(stops.length, 1);
-});
-
-for (const [what, text] of [
-  ['another key', line('key down', 17, T)],
-  ['another kind', line('mouse', 18, T)],
-  ['the release instead of the press', line('key up', 18, T)],
-  ['101 ms late', line('key down', 18, T + 101)],
-  ['101 ms early', line('key down', 18, T - 101)],
-  ['a real keyboard at the same time', 'device key'],
-  ['a real mouse at the same time', 'device mouse'],
-  ['a line nobody knows', 'program key down,18'],
-  ['the watcher failed', 'ERROR no hook'],
-]) {
-  test(`${what} stops the run`, () => {
-    const { g, stops } = guard([down]);
-    g.input(text);
-    assert.equal(stops.length, 1);
-  });
-}
-
 test('the idle time finds an input that the hook missed', () => {
-  const missed = guard([down], { now: () => T + 200 });
-  missed.g.idle(400_000);
-  missed.g.idle(400_200);
-  assert.deepEqual(missed.stops, []);
-  missed.g.idle(150);
-  assert.equal(missed.stops.length, 1);
-
-  const seen = guard([down], { now: () => T + 200 });
-  seen.g.idle(400_000);
-  seen.g.input(line('key down', 18, T + 50));
-  seen.g.idle(150);
-  assert.deepEqual(seen.stops, []);
+  const now = () => T + 200;
+  assert.equal(run([T], [400_000, 400_200, 150], { now }).length, 1);
+  assert.deepEqual(run([T], [400_000, down(T + 50), 150], { now }), []);
 });
 
-test('a watcher that ended stops the run', () => {
-  const { g, stops } = guard([]);
-  g.blind('watch-input.ps1');
+test('stops the run: a watcher that ended', () => {
+  const stops = [];
+  createGuard({ readInvokes: () => [], stop: (why) => stops.push(why) }).blind('watch-input.ps1');
   assert.equal(stops.length, 1);
 });
 
-test('no command is known to send an input yet, so nothing passes', () => {
-  assert.deepEqual(CAUSES, {});
-  assert.deepEqual(expectedInputs('{"id":1,"cmd":"uia-act","pattern":"tap"}', T), []);
-  const causes = { 'uia-act tap': [{ kind: 'key down', key: 18 }] };
-  assert.deepEqual(expectedInputs('{"id":1,"cmd":"uia-act","pattern":"tap"}', T, causes), [down]);
-  assert.deepEqual(expectedInputs('{"id":1,"cmd":"uia-act","pattern":"SetFocus"}', T, causes), []);
+test('a tap counts as Invoke only on a node that offers it', () => {
+  const invokes = createInvokes();
+  invokes.reply(JSON.stringify({ id: 1, ok: true, root: { rid: [1], children: [{ rid: [1, 2], patterns: ['Invoke'] }, { rid: [1, 3], patterns: ['Toggle'] }] } }));
+  const asks = (request) => invokes.isInvoke(JSON.stringify(request));
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [1, 2] }), true);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [1, 3] }), false);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'tap', rid: [9] }), false);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'Invoke' }), true);
+  assert.equal(asks({ cmd: 'uia-act', pattern: 'SetFocus', rid: [1, 2] }), false);
+  assert.equal(asks({ cmd: 'uia-tree', rid: [1, 2] }), false);
 });
 
 test('the watcher compiles and its line has the time of this clock', { skip: process.platform !== 'win32' }, () => {
@@ -93,7 +88,7 @@ test('the watcher compiles and its line has the time of this clock', { skip: pro
   const before = Date.now();
   const text = execFileSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file, 'sample'], { encoding: 'utf8' }).trim();
   const input = parseInput(text);
-  assert.deepEqual({ ...input, at: 0 }, { marked: true, kind: 'key down', key: 18, at: 0 });
+  assert.deepEqual({ ...input, at: 0 }, { marked: true, kind: 'key down', key: 18, scan: 56, at: 0 });
   assert.ok(input.at >= before - 5 && input.at <= Date.now() + 5, `${before} ${text}`);
 });
 
@@ -111,7 +106,7 @@ test('the runner log names each request to the probe, and no other process', { s
       for (const [file, cmd] of [[${JSON.stringify(probe)}, 'uia-act'], [process.execPath, 'other']]) {
         const child = spawn(file, ['-e', 'process.stdin.pipe(process.stdout)'], { stdio: ['pipe', 'pipe', 'inherit'] });
         child.stdout.pipe(process.stdout);
-        child.stdin.write(JSON.stringify({ id: 1, cmd, pattern: 'tap' }) + '\\n');
+        child.stdin.write(JSON.stringify({ id: 1, cmd, pattern: 'Invoke' }) + '\\n');
         child.stdin.end();
         await new Promise((done) => child.on('close', done));
       }`;
@@ -124,7 +119,7 @@ test('the runner log names each request to the probe, and no other process', { s
     assert.equal(echoed.trim().split('\n').length, 2, 'both requests still arrive');
     const [entry, ...rest] = readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(rest, []);
-    assert.deepEqual({ ...entry, at: 0 }, { at: 0, cmd: 'uia-act', pattern: 'tap', inputs: [] });
+    assert.deepEqual({ ...entry, at: 0 }, { at: 0, cmd: 'uia-act', pattern: 'Invoke', invoke: true });
     assert.ok(entry.at >= before && entry.at <= Date.now());
   } finally {
     rmSync(dir, { recursive: true, force: true });

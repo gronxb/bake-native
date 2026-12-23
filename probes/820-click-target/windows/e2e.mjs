@@ -24,8 +24,10 @@ const stamp = Date.now();
 const runnerLog = join(out, `runner-${stamp}.jsonl`);
 let run, idle, watching;
 const guard = createGuard({
-  readLog: () =>
-    existsSync(runnerLog) ? readFileSync(runnerLog, 'utf8').trim().split('\n').flatMap((l) => (l ? JSON.parse(l).inputs : [])) : [],
+  readInvokes: () =>
+    existsSync(runnerLog)
+      ? readFileSync(runnerLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)).filter((l) => l.invoke).map((l) => l.at)
+      : [],
   stop(why) {
     say('STOPPED, no result:', why);
     if (run) execFileSync('taskkill', ['/T', '/F', '/PID', String(run.pid)], { stdio: 'ignore' });
