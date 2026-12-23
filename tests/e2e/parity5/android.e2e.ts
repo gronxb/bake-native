@@ -207,7 +207,7 @@ async function runCell(p5: any, c: Cell, os: string) {
       if (check) failures.push(`adoption check: ${check.count} difference(s); first: ${check.first}`);
       if (h1.errors?.length) failures.push(`host errors: ${h1.errors.slice(0, 2).join(' | ')}`);
       // The page's viewport is the view below the header bar (navigation) and above the native
-      // tab bar (`tabBar`: x, y, w, h), as windows.e2e.ts takes its bar off.
+      // tab bar (`tabBar`: x, y, w, h).
       const tabBar = Array.isArray(h1.tabBar) ? h1.tabBar[3] : 0;
       const expectViewport = [s.size[0], Math.round((s.size[1] - (h1.pageInView ?? 0) - tabBar) * 1000) / 1000];
       try {

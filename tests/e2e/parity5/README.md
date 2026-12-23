@@ -124,6 +124,9 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
 - snapshot frame vs hydrated screen (iOS): exact (2/255, no AA allowance), like tests/e2e/flicker
 - paint: colors within 2/255 per channel, font size, weight, line count
 - text fields: what the field shows (its value, else its placeholder) and its lines
+- exact boxes (`geometry`): every rect, clip and transform of the dump equals Chromium's, without a
+  tolerance. The report also counts per cell the boxes that are off by more than 0.5 px (they block
+  closing an issue) and by less (`geometry.boxes`: `over` and `under`). Both fail the cell
 
 A line count (`lines`) is the number of lines the Rust core laid out. A host never changes it. A host
 that breaks lines itself adds `drawnLines`, the lines of the layout it drew with. When the two differ,

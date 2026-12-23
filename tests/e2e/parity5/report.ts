@@ -34,8 +34,10 @@ if (process.argv.includes('--recompare')) {
     controlShift,
     describe,
     platformMasks,
+    platformRolesFor,
   } = await import('./compare.ts');
   const { caughtBy, strip, variantOf } = await import('./cell.ts');
+  const { exactGeometry } = await import('./exact-geometry.ts');
   for (const r of reports.filter((x) => x.structure)) {
     const f = (n) => join(r.dir, n);
     const v = variantOf(r.variant);
@@ -136,9 +138,10 @@ if (process.argv.includes('--recompare')) {
               .map((n) => n.sel)
               .join(', ')}`,
       );
+    r.geometry = exactGeometry(native.nodes, web.nodes, platformRolesFor(r.platform));
     r.structure = {
-      ok: tr.ok,
-      different: tr.different,
+      ok: tr.ok && r.geometry.ok,
+      different: tr.different || !r.geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
       compared: tr.compared,
@@ -293,6 +296,8 @@ for (const r of reports) {
     errors: 0,
     notCompared: 0,
     linesNotCompared: 0,
+    boxesOver: 0,
+    boxesUnder: 0,
     failed: 0,
     unmeasuredOnly: 0,
     mutated: 0,
@@ -306,6 +311,8 @@ for (const r of reports) {
     process.exitCode = 1;
   }
   if (r.structure?.linesNotCompared?.length) t.linesNotCompared++;
+  t.boxesOver += r.geometry?.boxes?.over.length ?? 0;
+  t.boxesUnder += r.geometry?.boxes?.under.length ?? 0;
   if (!r.structure) t.errors++;
   else if (isMut(r)) {
     t.mutated++;
@@ -342,13 +349,13 @@ const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
 const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
-  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
+  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | boxes off by more than 0.5 px / by less | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
 );
-md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
 for (const [k, t] of byTarget) {
   const n = t.cells - t.mutated - t.errors;
   md.push(
-    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
+    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
   );
 }
 // The web leg (web-cells.ts): the reference itself, deterministic and on the test face.
@@ -368,6 +375,12 @@ for (const r of reports.filter(isMut)) {
       (r.caught ?? []).map((c) => `${c.what} @${c.selector} ${c.caught ? '✓' : '✗'}`).join(', '),
   );
 }
+const offCells = reports.filter((r) => !isMut(r) && r.geometry?.boxes && !r.geometry.ok);
+md.push('', `## Boxes that are not exactly Chromium's (${offCells.length} cells)`, '');
+md.push('Both numbers fail the cell. A box off by more than 0.5 px blocks closing its issue.', '');
+md.push('| cell | off by more than 0.5 px | off by less |', '| --- | ---: | ---: |');
+for (const r of offCells)
+  md.push(`| ${r.target} ${cellOf(r)} | ${r.geometry.boxes.over.length} | ${r.geometry.boxes.under.length} |`);
 md.push('', '## Platform UI (masked across platforms, checked per device)', '');
 for (const r of reports.filter((x) => x.platformUI?.checks?.length)) {
   md.push(

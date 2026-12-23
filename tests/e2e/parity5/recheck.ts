@@ -21,6 +21,8 @@ export function recheck(roots: string[], print = console.log) {
   const maskedFields: string[] = [];
   // Cells with a text whose host does not say how many lines it drew, per platform.
   const linesNotCompared: Record<string, number> = {};
+  // Per cell with a box that is not exactly Chromium's: boxes off by more than 0.5 px, and by less.
+  const boxes: Record<string, { over: number; under: number }> = {};
   function scan(dir: string) {
     if (seen.has(dir)) return;
     seen.add(dir);
@@ -64,7 +66,9 @@ export function recheck(roots: string[], print = console.log) {
         const [role, path] = id.split(' ');
         if (role === 'input') maskedFields.push(`${dir} ${path} ${tags.get(path) ?? ''}`.trim());
       }
-      const geometry = !r.geometry || exactGeometry(dump.tree.nodes, web.nodes, platformRolesFor(platform)).ok;
+      const exact = r.geometry && exactGeometry(dump.tree.nodes, web.nodes, platformRolesFor(platform));
+      const geometry = !exact || exact.ok;
+      if (exact && !exact.ok) boxes[dir] = { over: exact.boxes.over.length, under: exact.boxes.under.length };
       if (tr.different || !geometry) failed++;
       if (tr.notCompared.length) {
         notCompared++;
@@ -87,11 +91,11 @@ export function recheck(roots: string[], print = console.log) {
     }
   }
   roots.forEach((root) => scan(resolve(root)));
-  return { cells, changed, failed, errors, notCompared, incomplete, linesNotCompared, zeroLines, maskedFields };
+  return { cells, changed, failed, errors, notCompared, incomplete, linesNotCompared, boxes, zeroLines, maskedFields };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv.length < 3) throw new Error('Pass one or more report directories');
-  const { zeroLines, maskedFields, ...result } = recheck(process.argv.slice(2));
+  const { zeroLines, maskedFields, boxes: offBoxes, ...result } = recheck(process.argv.slice(2));
   // An element that is not rendered (a closed menu) measures 0 x 0.
   const boxes = zeroLines.filter((name) => !name.endsWith(' 0 x 0'));
   console.log(`${boxes.length} nodes with text and 0 lines, too small to show half a line`);
@@ -99,6 +103,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   console.log(`${zeroLines.length - boxes.length} more have no box at all (0 x 0)`);
   console.log(`${maskedFields.length} text fields whose pixels are masked: only box, text and line count are compared`);
   for (const name of maskedFields) console.log('  ' + name);
+  const off = Object.entries(offBoxes);
+  console.log(`${off.length} cells with a box that is not exactly Chromium's (off by more than 0.5 px / by less)`);
+  for (const [cell, { over, under }] of off) console.log(`  ${cell} ${over} / ${under}`);
   console.log(result);
   if (result.errors || result.notCompared || result.incomplete || !result.cells) process.exitCode = 1;
 }

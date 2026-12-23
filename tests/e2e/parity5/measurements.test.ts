@@ -303,6 +303,20 @@ test('a replay names the nodes with 0 lines and the fields whose pixels are mask
   }
 });
 
+test('a replay gives per cell the boxes off by more than half a pixel and by less', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity-recheck-'));
+  try {
+    const save = (key: string, value: unknown) => writeFileSync(join(dir, key + '.json'), JSON.stringify(value));
+    const at = (path: string, x: number) => ({ ...sample, path, rect: [x, 0, 10, 10] });
+    save('report', { structure: { ok: false }, geometry: {}, variant: 'old' });
+    save('native', { platform: 'windows', tree: { nodes: [at('0', 0), at('1', 0.02), at('2', 3)] } });
+    save('chromium', { nodes: [at('0', 0), at('1', 0), at('2', 0)] });
+    expect(recheck([dir], () => {})).toMatchObject({ failed: 1, boxes: { [dir]: { over: 1, under: 1 } } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a cell can have a known failure and still need another measurement', () => {
   const incomplete = compareTrees(tree(button), tree(oldButton));
   const mixed = compareTrees(tree(button), tree({ ...oldButton, rect: [0, 0, 40, 10] }));
