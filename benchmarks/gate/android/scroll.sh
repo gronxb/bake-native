@@ -1,30 +1,36 @@
 #!/usr/bin/env bash
-# scroll.sh <adb serial> <base.apk> <its sha256> <head.apk> <its sha256> <fling.jar> <its sha256> work|time   from the repository root
+# scroll.sh <adb serial> <base.apk> <its sha256> <head.apk> <its sha256> <fling.jar> <its sha256> work | control <work folder> | change <control folder> <work folder>
+# From the repository root. Each step prints the folder that the next one needs.
 # Real scrolling frames of react/coin-list in the example app of two builds, judged by the scroll adapter of the shared kit
 # (origin/test/553-scroll-adapter) and the limits of #738 (judge.mjs). Each side is built whole with its own compiler and packages: "whole version, not the host alone".
 # fling.jar is built from tools/android-fling of keep/738-fling at 5280822bc. Another d8 can give another hash.
 # Both are release APKs: node examples/android-brownfield/make.ts --no-run, at each commit.
 #
-# In this order; each step has to pass before the next one starts:
-# 1. The files have the given hashes. Both APKs come from a clean commit, have the same ABIs, bytecode version and Gradle release settings (R8), and the page
-#    source of 31b367050. An APK that needs a changed page names each change in PAGE-CHANGES.md and its commit in PAGE_CHANGED=<commit>.
-# 2. The app that is installed is that file. Its hash, commit and versionName are printed. (versionName is 1.0 on both sides, so it is the
-#    hash and the commit that tell them apart.)
-# 3. The same work (work.mjs): rows and views mounted at the start and after the same drags, the distance, the number of rows and the scroll
-#    length. A difference ends the run. A reader looks at the four pictures. It also shows whether the list's position, a coast and the work times
-#    can be read on this device. "work" ends here. It comes first and on its own: after the first timing the page is not changed.
-#    A device without the columns for the work times stops here. Then WORK_TIMES=none counts only the missed frames, and the report says so.
-# 4. "time": 12 pairs of base against base, then 12 pairs of base against head, alternating which build goes first. A measure that breaks its limit
-#    with the base against itself cannot answer. The median work of a frame on the main and on the render thread decides, with 3 % on the median of
-#    the paired differences; the 90th percentile too, if base against base stays within 3 points there. At most 10 more missed frames in total, and
-#    a longer longest gap in at most 8 of 12 pairs. The display has to be fixed at 60 Hz.
-#    About 100 s for each observation, not measured: 40 minutes for the control and 40 for the comparison.
+# Every step first checks this:
+# - The files have the given hashes. Both APKs come from a clean commit, have the same ABIs, bytecode version and Gradle release settings (R8),
+#   and the page source of 31b367050. An APK that needs a changed page names each change in PAGE-CHANGES.md and its commit in PAGE_CHANGED=<commit>.
+# - The display is fixed at 60 Hz, and the app that is installed is that file. Its hash, commit and versionName are printed. (versionName is 1.0
+#   on both sides, so it is the hash and the commit that tell them apart.)
+# The three steps, in this order and each on its own:
+# work     Times nothing. The same work (work.mjs): rows and views mounted at the start and after the same drags, the distance, the number of rows
+#          and the scroll length. Each build is read twice. One that differs from itself cannot be read this way, and that says nothing about the
+#          other. Then a difference between the builds ends the run. A reader looks at the pictures. It also shows whether the list's position,
+#          a coast and the work times can be read on this device. After the first timing the page is not changed.
+#          A device without the columns for the work times stops here. Then WORK_TIMES=none, in all steps, counts only the missed frames, and the
+#          report says so.
+# control  12 pairs of base against base. A measure that breaks its limit here cannot answer.
+# change   12 pairs of base against head, alternating which build goes first. It takes only a control of the same base, fling.jar, device and
+#          scripts, and a work step of the same two builds there. The median work of a frame on the main and on the render thread decides, with
+#          3 % on the median of the paired differences; the 90th percentile too, if base against base stays within 3 points there. At most 10 more
+#          missed frames in total, and a longer longest gap in at most 8 of 12 pairs.
+# About 100 s for each observation, not measured: 40 minutes for the control and 40 for the change, without a pause.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at 60 Hz.
 # A swipe after which the list did not coast makes the whole observation invalid: it is repeated and counted, and the fourth invalid one of the
 # run ends it. Only the list's position decides that. Missing frames never make a repeat: they count against their build.
 # Exit status: 0 within the limits, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
 set -eu
-[ $# = 8 ] && { [ "$8" = work ] || [ "$8" = time ]; } && [ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { sed -n 2p "$0"; exit 1; }
+case "$#${8:-}" in 8work | 9control | 10change) ;; *) sed -n 2,3p "$0"; exit 1 ;; esac
+[ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { echo "STOP: a file is missing"; exit 1; }
 SERIAL=$1 BASE=$2 BASE_SUM=$3 HEAD=$4 HEAD_SUM=$5 JAR=$6 JAR_SUM=$7 STEP=$8
 OLD=31b3670504560800c4dc2810bbed1024900addd5; PAGE="examples/react-coin-list examples/showcase/src"
 SCALES_FROM=9d3c8c115; KIT=ca8f9279b2fee48394e2b66fc35390d98eb29ec6
@@ -74,6 +80,22 @@ fixed_rate() { # reads only: a display with other rates than 60 Hz has to be hel
 }
 fixed_rate
 
+# What has to be the same in all steps. On the device: several emulators can have one serial, so its own ID counts too.
+identity() {
+  echo "base $BASE_SUM"; echo "head $HEAD_SUM"; echo "fling.jar $JAR_SUM"; echo "work times ${WORK_TIMES:-yes}"
+  echo "device $SERIAL $($A shell 'getprop ro.build.fingerprint; settings get secure android_id; wm size; wm density' | tr -d '\r' | paste -sd' ' -)"
+  echo "scripts $(cat "$(dirname "$0")"/{scroll.sh,frames.mjs,work.mjs,judge.mjs} | shasum -a 256 | cut -d ' ' -f 1)"
+}
+identity >"$O/identity"
+passed() { echo "$STEP" >"$O/passed"; echo "passed: $STEP in $O"; }
+same_as() { # <step> <its folder> [what may differ]
+  [ "$(cat "$2/passed" 2>/dev/null)" = "$1" ] || { echo "STOP: $2 is not a $1 step that passed"; exit 1; }
+  local other; other=$(diff <(grep -v "^${3:-nothing} " "$2/identity") <(grep -v "^${3:-nothing} " "$O/identity") | sed -nE 's/^> (work times|[^ ]+) .*/\1/p' | paste -sd, -)
+  [ -z "$other" ] || { echo "STOP: the $1 step in $2 had another: $other"; exit 1; }
+}
+[ "$STEP" != control ] || same_as work "$9" head
+[ "$STEP" != change ] || { same_as control "$9" head; same_as work "${10}"; }
+
 installed() { # <side> <sha256>: what is on the device after an install
   local path at name
   path=$($A shell pm path "$APP" | tr -d '\r' | sed -n 's/^package://p'); at=$($A shell sha256sum "$path" | cut -d ' ' -f 1)
@@ -81,16 +103,23 @@ installed() { # <side> <sha256>: what is on the device after an install
   echo "installed for $1: sha256=$at versionName=$name"
   [ "$at" = "$2" ] || { echo "STOP: another build is installed"; return 1; }
 }
-for side in base head; do
-  apk=$BASE want=$BASE_SUM; [ $side = base ] || { apk=$HEAD; want=$HEAD_SUM; }
-  node "$HERE/work.mjs" look "$SERIAL" "$apk" "$JAR" "$O/work-$side.json"
-  installed $side "$want"
-done
-echo "look at: $O/work-{base,head}-{start,after}.png"
-status=0; node "$HERE/work.mjs" same "$O/work-base.json" "$O/work-head.json" || status=$?
-[ $status != 2 ] || { echo "CANNOT ANSWER: the two builds do not do the same work"; exit 2; }
-[ $status = 0 ] || { echo "STOP: nothing was timed"; exit 1; }
-[ "$STEP" = time ] || exit 0
+if [ "$STEP" = work ]; then
+  for name in base head base-again head-again; do
+    side=${name%-again} apk=$BASE want=$BASE_SUM; [ $side = base ] || { apk=$HEAD; want=$HEAD_SUM; }
+    node "$HERE/work.mjs" look "$SERIAL" "$apk" "$JAR" "$O/work-$name.json"
+    installed $side "$want"
+  done
+  echo "look at: $O/work-{base,head}-{start,after}.png"
+  for side in base head; do
+    status=0; node "$HERE/work.mjs" again $side "$O/work-$side.json" "$O/work-$side-again.json" || status=$?
+    [ $status != 2 ] || { echo "CANNOT ANSWER: $side cannot be read this way, it differs from itself. This says nothing about the other build"; exit 2; }
+    [ $status = 0 ] || exit 1
+  done
+  status=0; node "$HERE/work.mjs" same "$O/work-base.json" "$O/work-head.json" || status=$?
+  [ $status != 2 ] || { echo "CANNOT ANSWER: the two builds do not do the same work"; exit 2; }
+  [ $status = 0 ] || { echo "STOP: this step did not pass"; exit 1; }
+  passed; exit 0
+fi
 
 invalid=0
 observation() { # <apk> <out without .json> <side>
@@ -118,14 +147,19 @@ campaign() { # <name> <apk of base> <apk of head>. Each step says what a failure
     echo "$1: pair $n of 12"
   done
 }
-campaign control "$BASE" "$BASE" || { echo "FAIL: the control did not finish"; exit 1; }
-echo "== base against base"
-status=0; node "$HERE/judge.mjs" control "$O/control.jsonl" "$O/control.json" || status=$?
-[ $status != 2 ] || { echo "CANNOT ANSWER: the same build is outside the limits against itself"; exit 2; }
-[ $status = 0 ] || exit 1
+if [ "$STEP" = control ]; then
+  campaign control "$BASE" "$BASE" || { echo "FAIL: the control did not finish"; exit 1; }
+  fixed_rate || exit 1
+  echo "== base against base"
+  status=0; node "$HERE/judge.mjs" control "$O/control.jsonl" "$O/control.json" || status=$?
+  echo "invalid observations, each repeated: $invalid"
+  [ $status != 2 ] || { echo "CANNOT ANSWER: the same build is outside the limits against itself"; exit 2; }
+  [ $status = 0 ] || exit 1
+  passed; exit 0
+fi
 campaign change "$BASE" "$HEAD" || { echo "FAIL: the comparison did not finish"; exit 1; }
 fixed_rate || exit 1
 echo "== base against head: whole version, not the host alone"
-status=0; node "$HERE/judge.mjs" change "$O/change.jsonl" "$O/control.json" || status=$?
+status=0; node "$HERE/judge.mjs" change "$O/change.jsonl" "$9/control.json" || status=$?
 echo "invalid observations, each repeated: $invalid"
 exit $status

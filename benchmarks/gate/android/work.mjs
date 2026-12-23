@@ -1,5 +1,6 @@
 // For scroll.sh: the proof that two builds do the same work in react/coin-list. It measures no time.
 //   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, out-start.png and out-after.png
+//   work.mjs again <name> <1.json> <2.json>              one build read twice: exit status 0 the same, 2 it differs from itself
 //   work.mjs same <base.json> <head.json>                 exit status 0 the same work, 2 not, 3 no work times
 // It also says whether this device can be read at all: the list's position, one coast, and the columns for the work times.
 // Layout defaults differ between the versions, so a page with fewer or smaller rows would only look faster.
@@ -150,6 +151,13 @@ export async function look({ shell, sleep, height }, picture) {
 }
 
 async function main([action, ...args]) {
+  if (action === 'again') {
+    const [name, ...files] = args;
+    const [first, second] = files.map((file) => JSON.parse(readFileSync(file, 'utf8')));
+    const found = differences(first, second);
+    for (const [what, a, b] of found) console.log(`${name} VARIES by itself in ${what}: ${a}, then ${b}`);
+    return found.length ? 2 : 0;
+  }
   if (action === 'same') {
     const [base, head] = args.map((file) => JSON.parse(readFileSync(file, 'utf8')));
     const found = differences(base, head);

@@ -78,9 +78,9 @@ The report names it for each row (#738).
 | --- | --- | --- | --- |
 | `scale`, `perf` | the Rust core alone, with a mock host | core | the scenes |
 | `ios` `all`, `one`, `flex` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
-| `start` `firstCommitMs` | host and core: the first commit after the first-screen snapshot was read. The snapshot is made by that side's compiler, so its content is not the host's alone | core, iOS host, compiler, page | the bench app's code |
-| `start` `processHydratedMs` | the whole version | core, iOS host, runtime, renderer, compiler, page | |
-| `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler, page | the scripted scroll |
+| `start` `firstCommitMs` | host and core: the first commit after the first-screen snapshot was read. The snapshot is made by that side's compiler, so its content is not the host's alone | core, iOS host, compiler | the page source, that of `31b367050`, and the bench app's code |
+| `start` `processHydratedMs` | the whole version | core, iOS host, runtime, renderer, compiler | the page source and the bench app's code |
+| `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler | the page source, that of `31b367050`, and the scripted scroll |
 | Android scrolling (`android/`) | the whole version | core, Android host, runtime, renderer, compiler | the page source, that of `31b367050` |
 
 **Pages.** `build.sh` puts the page source of `31b367050` into both sides for `start` and `scroll`, and takes it out again. The new side's Norrow
@@ -92,8 +92,10 @@ pair leaves one picture for each side and page in the results folder. A reader l
 
 ## Android scrolling
 
-`android/scroll.sh` prints its arguments when it gets none. First run it with `work`, which times nothing: it proves that both builds do the same
-work and that the device can be read. Then, after both sides were read, with `time`. The limits are those of #738 and are in `android/judge.mjs`.
+`android/scroll.sh` prints its arguments when it gets none. It has three steps, each with a window of its own: `work` times nothing and proves that
+each build gives the same result twice, that both do the same work, and that the device can be read; `control` is the old side against itself;
+`change` is the comparison, and takes only a control of the same old build, `fling.jar`, device and scripts. The limits are those of #738 and are
+in `android/judge.mjs`.
 The two rows of work are judged one by one and never added up, because the threads overlap. The report has to say:
 
 - it is the whole version, not the host alone;
