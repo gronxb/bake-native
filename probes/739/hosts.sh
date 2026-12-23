@@ -47,7 +47,10 @@ step gradle sh native/android/gradlew --project-dir native/android :bakenative-d
 cp "$APK" "$OUT/hosts.apk"
 step install device install "$APP" "$OUT/hosts.apk"
 step open device open "$APP" --activity .Hosts739Activity --relaunch --no-snapshot
+step logs device logs start
 sleep 50
 step shot device screenshot "$OUT/hosts.png"
 echo "$OUT/hosts.png"
-echo "done: the sheet must begin with DONE; a sheet without it means that the app stopped"
+step result device logs read 1000
+if grep -w FAULT "$OUT/result.log"; then echo "FAULT: the probe itself went wrong"; exit 1; fi
+grep "DONE" "$OUT/result.log" || { echo "no DONE: the app stopped, see $OUT/result.log"; exit 1; }
