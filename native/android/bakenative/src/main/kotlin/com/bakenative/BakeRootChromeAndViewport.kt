@@ -93,15 +93,15 @@ private fun BakeNativeRootView.detectOpaquePageBackground(
 
 /**
  * The color behind the page. `rootBg` is the document's own background (0: none), `detected` the
- * color of a box that fills the page, `canvas` what the document paints behind everything.
+ * color of a box that fills the page, `canvas` what the document paints behind everything: its
+ * background mixed with Chromium's canvas (white unless the page opts into a dark color-scheme),
+ * never the system's dark background.
  */
 internal inline fun pageBackgroundArgb(rootBg: Int, detected: () -> Int?, canvas: () -> Int): Int {
-    if (((rootBg ushr 24) and 0xFF) > 128) return rootBg
-    return detected()
-        ?: if (((rootBg ushr 24) and 0xFF) > 0) rootBg else null
-        // Nothing the page paints: Chromium's canvas (white unless the page opts into
-        // a dark color-scheme), never the system's dark background.
-        ?: canvas()
+    val alpha = rootBg ushr 24
+    if (alpha == 0xFF) return rootBg
+    // Partly transparent, it would mix a second time with the views behind.
+    return (if (alpha > 128) null else detected()) ?: canvas()
 }
 
 internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: Int? = null) {

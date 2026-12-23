@@ -231,15 +231,27 @@ impl DocCore {
         self.css.root_background_argb()
     }
 
+    /// The color set on the root itself (ARGB, 0: none). Without one the root holds a copy of
+    /// html's or body's (restyle.rs).
+    pub(super) unsafe fn root_own_argb(&self) -> u32 {
+        if self.root.is_null() || (*self.root).style.get(StyleKey::BackgroundColor).is_none() {
+            return 0;
+        }
+        (*self.root).computed.background_color
+    }
+
     /// What the page paints behind everything (ARGB, opaque), as Chromium: the root's own
-    /// background, else html's or body's, over the `Canvas` color for the root's color-scheme
+    /// background over html's or body's, over the `Canvas` color for the root's color-scheme
     /// (white unless the page opts into dark). Hosts paint this behind the page, never a system
     /// color of their own.
     pub unsafe fn canvas_argb(&self) -> u32 {
-        match self.root_bg_argb() {
-            bg if bg >> 24 == 0xff => bg,
-            bg => over_opaque(bg, self.css.canvas_color_argb()),
+        let bg = self.root_bg_argb();
+        if bg >> 24 == 0xff {
+            return bg;
         }
+        let own = self.root_own_argb();
+        let page = if own >> 24 == 0 { bg } else { self.css.root_background_argb() };
+        over_opaque(own, over_opaque(page, self.css.canvas_color_argb()))
     }
 
     /// True when the root scrollport should be locked (root `overflow-y: hidden` or open modal overlay).

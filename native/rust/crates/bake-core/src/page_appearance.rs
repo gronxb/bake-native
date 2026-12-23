@@ -2,10 +2,11 @@
 //! page. The hosts get this answer and decide nothing themselves.
 //!
 //! In order: the header's own background, the opaque colour behind the text, `color-scheme`.
-//! A gradient, an image or a partly transparent colour says nothing reliable about what is behind
-//! the text, so `color-scheme` decides there too.
+//! The document's own colour is opaque here: it is painted mixed with the canvas. A gradient, an
+//! image or a box's partly transparent colour says nothing reliable about what is behind the text,
+//! so `color-scheme` decides there too.
 
-use bake_css::{ColorScheme, ComputedStyle as CssComputed};
+use bake_css::ColorScheme;
 
 /// What one box puts behind the text over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,11 +27,6 @@ impl Surface {
             0xff => Self::Color(argb),
             _ => Self::Unknown,
         }
-    }
-
-    pub(crate) fn of_css(css: &CssComputed) -> Self {
-        let argb = css.background_color.map_or(0, crate::css_bridge::rgba_to_argb);
-        Self::of(argb, css.bg.background_image.is_some())
     }
 
     /// This box's surface with `behind` behind it.

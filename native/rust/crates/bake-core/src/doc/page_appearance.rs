@@ -27,7 +27,7 @@ impl DocCore {
         let (surface, scheme) = self.page_surface(page);
         // Where nothing is painted the canvas shows, and its color is known.
         let surface = match surface {
-            Surface::Clear => Surface::Color(self.css.canvas_color_argb()),
+            Surface::Clear => Surface::Color(self.canvas_argb()),
             painted => painted,
         };
         Surface::of(header_argb, false).over(surface).is_dark(scheme)
@@ -64,10 +64,26 @@ impl DocCore {
         (surface, scheme)
     }
 
-    /// `node` over its ancestors, body and html.
+    /// The root over body and html. Their colors count as painted: mixed with the canvas.
+    unsafe fn document_surface(&self) -> (Surface, ColorScheme) {
+        let (image_behind, scheme) = self.css.page_image_and_scheme();
+        let root = self.root;
+        let scheme = if root.is_null() { scheme } else { node_scheme(root).unwrap_or(scheme) };
+        let covered = self.root_own_argb() >> 24 == 0xff;
+        let surface = if (!root.is_null() && has_image(root)) || (image_behind && !covered) {
+            Surface::Unknown
+        } else if self.root_bg_argb() == 0 {
+            Surface::Clear
+        } else {
+            Surface::Color(self.canvas_argb())
+        };
+        (surface, scheme)
+    }
+
+    /// `node` over its ancestors and the document.
     unsafe fn surface_of_ancestors_and(&self, node: *const Node) -> (Surface, ColorScheme) {
-        if node.is_null() {
-            return self.css.page_surface();
+        if node.is_null() || (*node).is_root {
+            return self.document_surface();
         }
         let (behind, scheme) = self.surface_of_ancestors_and((*node).parent);
         (node_surface(node).over(behind), node_scheme(node).unwrap_or(scheme))
@@ -117,13 +133,12 @@ impl DocCore {
 }
 
 unsafe fn node_surface(node: *const Node) -> Surface {
-    let computed = &(*node).computed;
+    Surface::of((*node).computed.background_color, has_image(node))
+}
+
+unsafe fn has_image(node: *const Node) -> bool {
     let css_image = (*node).css_computed.as_ref().is_some_and(|css| css.bg.background_image.is_some());
-    let has_image = (*node).kind == Tag::Image || css_image || computed.gradient.is_active();
-    // The root holds a copy of html's or body's colour (restyle.rs) without the image over it.
-    // `page_surface` already counts both, so here only a colour set on the root itself does.
-    let copied = (*node).is_root && (*node).style.get(StyleKey::BackgroundColor).is_none();
-    Surface::of(if copied { 0 } else { computed.background_color }, has_image)
+    (*node).kind == Tag::Image || css_image || (*node).computed.gradient.is_active()
 }
 
 unsafe fn node_scheme(node: *const Node) -> Option<ColorScheme> {
