@@ -28,7 +28,73 @@ pub struct TouchChange {
     pub wanted: bool,
 }
 
+/// The steps of [`DocCore::touch_step`]. 1 to 3 are a touch that lands on the page, a dialog or a sheet.
+pub const TOUCH_CANCEL: u8 = 0;
+pub const TOUCH_LIFT: u8 = 4;
+pub const TOUCH_WAKE: u8 = 5;
+/// Facts about a touch that lands.
+pub const TOUCH_MOUSE: u8 = 1 << 0;
+pub const TOUCH_STOPPED_SCROLL: u8 = 1 << 1;
+pub const TOUCH_HOST_SCROLLS: u8 = 1 << 2;
+/// What a step asks the host to do, see [`TouchChange`].
+pub const TOUCH_COMMIT: u8 = 1 << 0;
+pub const TOUCH_WANTED: u8 = 1 << 1;
+pub const TOUCH_PRESSOUT: u8 = 1 << 2;
+pub const TOUCH_PRESSIN: u8 = 1 << 3;
+pub const TOUCH_PRESSOUTSIDE: u8 = 1 << 4;
+
+/// One step as a host gets it. `node` is the target of every event in `flags`: JavaScript finds the
+/// listeners from it. `wake_ms` is the delay of the next [`TOUCH_WAKE`], 0 for none.
+#[derive(Clone, Copy, Debug)]
+pub struct TouchReport {
+    pub flags: u8,
+    pub wake_ms: u8,
+    pub node: *mut Node,
+}
+
 impl DocCore {
+    pub unsafe fn touch_step(&mut self, x: f32, y: f32, step: u8, facts: u8, now: u64) -> TouchReport {
+        let change = match step {
+            1..=3 => {
+                let facts = TouchFacts {
+                    mouse: facts & TOUCH_MOUSE != 0,
+                    stopped_scroll: facts & TOUCH_STOPPED_SCROLL != 0,
+                    host_can_scroll: facts & TOUCH_HOST_SCROLLS != 0,
+                };
+                self.touch_down(x, y, step, now, facts)
+            }
+            TOUCH_LIFT => self.touch_lift(x, y, now),
+            TOUCH_WAKE => self.touch_tick(now),
+            _ => self.touch_cancel(),
+        };
+        let mut flags = 0;
+        let mut node = std::ptr::null_mut();
+        for (flag, target) in [
+            (TOUCH_PRESSOUT, change.leave),
+            (TOUCH_PRESSIN, change.enter),
+            // The overlay is inside whatever else hears this press, so the last one wins.
+            (TOUCH_PRESSOUTSIDE, change.outside),
+        ] {
+            if !target.is_null() {
+                flags |= flag;
+                node = target;
+            }
+        }
+        if change.commit {
+            flags |= TOUCH_COMMIT;
+        }
+        if change.wanted {
+            flags |= TOUCH_WANTED;
+        }
+        let wake_ms = self.touch_deadline().map_or(0, |due| due.saturating_sub(now).clamp(1, 255) as u8);
+        TouchReport { flags, wake_ms, node }
+    }
+
+    /// What the finger is on, also while its press still waits.
+    pub fn touch_target(&self) -> *mut Node {
+        self.input.press.owner().unwrap_or_default()
+    }
+
     /// `surface` names the coordinate space, see `bake_doc_set_touch_active`. `now` is a monotonic
     /// time in milliseconds, the same clock for every call.
     pub unsafe fn touch_down(&mut self, x: f32, y: f32, surface: u8, now: u64, facts: TouchFacts) -> TouchChange {

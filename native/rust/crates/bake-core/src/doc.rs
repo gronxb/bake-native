@@ -39,7 +39,7 @@ pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
 mod touch;
-pub use touch::{TouchChange, TouchFacts};
+pub use touch::*;
 mod transitions;
 mod tree;
 

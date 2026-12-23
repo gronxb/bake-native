@@ -95,6 +95,8 @@ class BakeViewHost(
     internal val wheelViews = WeakHashMap<View, Boolean>()
     // The eventTime of the last pointerdown whose default a listener prevented.
     internal var preventedDownTime = Long.MIN_VALUE
+    // The downTime of the last touch that stopped a coasting scroll (BakeTouchStream).
+    internal var stoppedScrollDownTime = Long.MIN_VALUE
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     internal var hoverPointerNode = 0L
     internal val textRoleContainerMeta = WeakHashMap<View, Boolean>()

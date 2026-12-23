@@ -161,7 +161,8 @@ impl<T: Copy + Eq> PressIntent<T> {
         }
     }
 
-    fn owner(&self) -> Option<T> {
+    /// What the touch is on, shown or not.
+    pub fn owner(&self) -> Option<T> {
         match self.state {
             State::Idle => None,
             State::Waiting { target, .. }
