@@ -1,0 +1,129 @@
+diff --git a/crates/intl_segmenter/lib.rs b/crates/intl_segmenter/lib.rs
+index 89ed1130..f467175d 100644
+--- a/crates/intl_segmenter/lib.rs
++++ b/crates/intl_segmenter/lib.rs
+@@ -415,21 +415,51 @@ impl Segmenter {
+                     .segmenter
+                     .read()
+                     .unwrap_or_else(|e| e.into_inner());
+-                let mut iterator = guard.as_borrowed().segment_utf16(&input);
+-                let mut start = iterator.next().unwrap_or(0);
+-                while let Some(end) = iterator.next() {
+-                    boundaries.push(Boundary {
+-                        start,
+-                        end,
+-                        word_like: Some(word_like(&input[start..end])),
+-                    });
+-                    start = end;
++                let mut start = 0;
++                while start < input.len() {
++                    let base = start;
++                    let piece = &input[base..word_piece_end(&input, base)];
++                    // The first index is 0, the start of the piece.
++                    for index in guard.as_borrowed().segment_utf16(piece).skip(1) {
++                        let end = base + index;
++                        boundaries.push(Boundary {
++                            start,
++                            end,
++                            word_like: Some(word_like(&input[start..end])),
++                        });
++                        start = end;
++                    }
+                 }
+             }
+         }
+         Segments(Arc::new(SegmentsData { input, boundaries }))
+     }
+ }
++/// Where the piece of text that starts at `start` ends: Hangul syllables with the marks after
++/// them, or everything up to the next syllable. ICU joins syllables only to each other. ICU4X
++/// follows UAX #29, where they are letters, so it would make one word of `12월`.
++/// https://github.com/unicode-org/icu/blob/release-78.1/icu4c/source/data/brkitr/rules/word.txt
++fn word_piece_end(input: &[u16], start: usize) -> usize {
++    let is_hangul = |unit: &u16| (0xAC00..=0xD7A3).contains(unit);
++    let units = &input[start..];
++    let syllables = units.iter().take_while(|unit| is_hangul(unit)).count();
++    if syllables == 0 {
++        let other = units.iter().position(is_hangul);
++        return other.map_or(input.len(), |length| start + length);
++    }
++    let properties = CodePointMapData::<WordBreak>::new();
++    let marks = char::decode_utf16(units[syllables..].iter().copied())
++        .map_while(Result::ok)
++        .take_while(|&ch| {
++            matches!(
++                properties.get(ch),
++                WordBreak::Extend | WordBreak::Format | WordBreak::ZWJ
++            )
++        })
++        .map(char::len_utf16)
++        .sum::<usize>();
++    start + syllables + marks
++}
+ fn word_like(input: &[u16]) -> bool {
+     // ICU4C/J statuses use Word_Break classes, not General_Category numbers.
+     // Do not inherit ICU4X status: Format characters can retain a prior word status.
+diff --git a/crates/intl_segmenter/lib.test.rs b/crates/intl_segmenter/lib.test.rs
+index 153ad828..8f947c1e 100644
+--- a/crates/intl_segmenter/lib.test.rs
++++ b/crates/intl_segmenter/lib.test.rs
+@@ -237,3 +237,59 @@ fn lazy_word_segmenter_loads_complex_scripts_incrementally() {
+         [0, 5]
+     );
+ }
++
++/// ICU is the reference for each answer. `|` marks a break.
++#[test]
++fn hangul_is_apart_from_digits_letters_and_punctuation() {
++    let words = model("ko", Granularity::Word);
++    for expected in [
++        "가격은| |12,500|원입니다|.",
++        "2026|년| |12|월| |23|일| |오후| |3|:|45|에| |만나요|.",
++        "BakeNative|는| |iOS|와| |Android|에서| |동작합니다|.",
++        "각각|\u{1100}\u{1161}\u{11a8}| |한글",
++        "문장| |하나|.|문장| |둘|.| |3.14|는| |숫자다|.| |끝",
++        "배송비| |3,000|원|(|제주| |5,000|원|)",
++        // The punctuation that joins two letters or digits does not reach over to Hangul.
++        "A|.|가",
++        "가|.|A",
++        "1|,|가",
++        "가|'|나",
++        "가|_|나",
++        "ㅋㅋ|가",
++        // Marks and joiners stay with the syllable before them and end the word.
++        "가\u{302e}|나|A",
++        "가\u{200d}|나",
++        // Without Hangul beside it, nothing changes.
++        "test|@|example.com| |입니다",
++        "안녕하세요",
++        "3.14| |can't",
++    ] {
++        let input = units(&expected.replace('|', ""));
++        let segments = words.segment(input.clone());
++        let actual: Vec<_> = segments
++            .iter()
++            .map(|record| String::from_utf16(record.segment).unwrap())
++            .collect();
++        assert_eq!(actual.join("|"), expected);
++        let mut at = 0;
++        for record in segments.iter() {
++            assert_eq!(record.index, at);
++            for index in at..at + record.segment.len() {
++                assert_eq!(segments.containing(index).unwrap().index, at);
++            }
++            at += record.segment.len();
++        }
++        assert_eq!(at, input.len());
++    }
++}
++
++#[test]
++fn hangul_words_keep_their_word_status() {
++    let segments = model("ko", Granularity::Word).segment(units("12월, 하나.둘"));
++    let result: Vec<_> = segments
++        .iter()
++        .map(|record| record.is_word_like.unwrap())
++        .collect();
++    // 12 월 , space 하나 . 둘
++    assert_eq!(result, [true, true, false, false, true, false, true]);
++}
