@@ -116,14 +116,14 @@ internal object AndroidOverlayHostOps : OverlayHostOps {
     override fun childCount(container: Any): Int = (container as ViewGroup).childCount
     override fun childAt(container: Any, index: Int): Any? = (container as ViewGroup).getChildAt(index)
     override fun removeFromParent(parent: Any, child: Any) {
-        (parent as ViewGroup).removeView(child as View)
+        BakeCoreFocus.removeOverlay(parent as ViewGroup, child as View)
     }
     override fun addChild(container: Any, child: Any) {
-        (container as ViewGroup).addView(child as View)
+        BakeCoreFocus.addOverlay(container as ViewGroup, child as View)
     }
     override fun addChildAt(container: Any, child: Any, index: Int) {
         val g = container as ViewGroup
-        g.addView(child as View, index.coerceIn(0, g.childCount))
+        BakeCoreFocus.addOverlay(g, child as View, index.coerceIn(0, g.childCount))
     }
     override fun bringToFront(child: Any) {
         (child as View).bringToFront()

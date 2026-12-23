@@ -194,8 +194,8 @@ class BakeControlAndImeTest {
         field.requestFocus()
         assertEquals(false, cancel.isFocused)
         assertEquals(false, cancel.isFocusableInTouchMode)
-        // A focused button moved to another parent (a modal is hoisted into its dialog's window)
-        // loses focus on the way, and its taps with it.
+        // A focused button that a commit moves to another parent loses focus on the way, and is a
+        // click again. Only an overlay that moves to its dialog keeps the focus (ModalFocusTest).
         val page = cancel.parent as FrameLayout
         host.setFocus(cancel, true)
         assertTrue(cancel.isFocused)

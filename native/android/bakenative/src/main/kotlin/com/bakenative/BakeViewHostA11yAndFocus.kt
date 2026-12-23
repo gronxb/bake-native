@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -190,19 +191,51 @@ internal fun keepTapsAfterFocus(view: View, took: Boolean) {
     view.onFocusChangeListener = TouchFocusCleanupListener(view.onFocusChangeListener)
 }
 
+internal fun takeFocus(view: View): Boolean {
+    view.isFocusable = true
+    view.isFocusableInTouchMode = true
+    val took = view.requestFocus()
+    if (view !is EditText) keepTapsAfterFocus(view, took)
+    return took
+}
+
+/**
+ * Runs [action] once [field], focused in [askedIn], can have the keyboard. A field that moved into
+ * a dialog since then waits: Android ignores a request from a window without the window focus.
+ */
+private fun postWhenKeyboardCanOpen(field: View, askedIn: View, action: () -> Unit) {
+    fun openNow() {
+        if (field.isFocused && field.isShown) action()
+    }
+    field.post {
+        if (field.rootView === askedIn || field.hasWindowFocus()) {
+            openNow()
+            return@post
+        }
+        val observer = field.viewTreeObserver
+        observer.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if (!hasFocus) return
+                if (observer.isAlive) observer.removeOnWindowFocusChangeListener(this)
+                // The input method learns of the new window right after this call.
+                field.post { openNow() }
+            }
+        })
+    }
+}
+
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
+    // Before Android's focus changes: a field reports that at once, and the app may answer with a modal.
+    BakeCoreFocus.set(view, focused)
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
         // A tapped EditText already started its IME request. The focus echo
         // from the document must not start another show during that animation.
         if (view is EditText && view.isFocused) return
-        view.isFocusable = true
-        view.isFocusableInTouchMode = true
-        val took = view.requestFocus()
-        if (view !is EditText) keepTapsAfterFocus(view, took)
+        val askedIn = view.rootView
+        val took = takeFocus(view)
         if (view is EditText && took) {
-            view.post {
-                if (!view.isFocused || !view.isShown) return@post
+            postWhenKeyboardCanOpen(view, askedIn) {
                 @Suppress("DEPRECATION")
                 imm?.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
             }

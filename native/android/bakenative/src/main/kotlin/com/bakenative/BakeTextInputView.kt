@@ -132,12 +132,13 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
                 lastInputSig = (text?.toString() ?: "") to composingText(text)
-                onFocusListener?.invoke()
+                if (!BakeCoreFocus.isMoving(this)) onFocusListener?.invoke()
             } else {
                 if (composingSent) {
                     composingSent = false
                     emitCompositionEnd(lastMarkedText)
                 }
+                if (BakeCoreFocus.isMoving(this)) return@setOnFocusChangeListener
                 val cur = text?.toString() ?: ""
                 if (cur != lastCommittedValue) {
                     lastCommittedValue = cur
