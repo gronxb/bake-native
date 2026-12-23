@@ -14,6 +14,15 @@ import { markDeadBranches, walkLive } from './dead-branches.ts';
 import { freeReferences, staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
+/** What an app uses in place of `member` on the ref of a View, Text or Pressable. */
+function viewRefReplacement(member: string): string {
+  if (/^scroll/.test(member))
+    return 'read the offset in onScroll (event.currentTarget.scrollTop), and set it with scrollTo on a <ScrollView> ref';
+  if (/^(getBoundingClientRect|getClientRects|(offset|client)(Left|Top|Width|Height))$/.test(member))
+    return 'call measureInWindow((x, y, width, height) => …) on the ref, or read the size in onLayout';
+  return 'use a ViewRef method or branch on import.meta.env.BAKE_TARGET';
+}
+
 export function elementRefIssues(
   program: any,
   dead: Set<any>,
@@ -69,7 +78,7 @@ export function elementRefIssues(
             'ViewRef member `.' + prop + '`',
             null,
             'a ViewRef exposes only ' + members.join(', '),
-            'use a ViewRef method or branch on import.meta.env.BAKE_TARGET',
+            viewRefReplacement(prop),
           ),
           start,
         });

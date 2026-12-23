@@ -23,12 +23,27 @@ export const refCases = [
     expression: "if (import.meta.env.BAKE_TARGET !== 'web') event.currentTarget.matches('.x')",
   },
   { tag: 'view', member: 'getBoundingClientRect', expression: 'box.current?.getBoundingClientRect()' },
+  { tag: 'view', member: 'offsetWidth', expression: 'box.current.offsetWidth' },
+  { tag: 'view', member: 'scrollTop', expression: 'box.current.scrollTop' },
+  { tag: 'view', member: 'scrollTop', expression: 'box.current.scrollTop = 0' },
   { tag: 'view', member: 'addEventListener', expression: "box.current.addEventListener('click', fn)" },
   {
     tag: 'view',
     member: 'addEventListener',
     expression: "event.currentTarget.ownerDocument.addEventListener('click', fn)",
   },
+];
+
+/** The error of a refused View ref member names what to use in its place. */
+export const refReplacements = [
+  ...['getBoundingClientRect()', 'offsetWidth', 'clientHeight'].map((use) => ({
+    use,
+    names: ['measureInWindow(', 'onLayout'],
+  })),
+  ...['scrollTop', 'scrollHeight', 'scrollTo(0, 0)', 'scrollIntoView()'].map((use) => ({
+    use,
+    names: ['onScroll', 'scrollTo on a <ScrollView> ref'],
+  })),
 ];
 
 export function primitiveSource(tag: string, body: string, template: boolean) {
@@ -50,6 +65,8 @@ export const valid = `
   el.setOpacity(1);
   el.measureInWindow(fn);
   event.currentTarget.getBoundingClientRect();
+  event.currentTarget.scrollTop;
+  event.currentTarget.scrollTop = 0;
   event.currentTarget.ownerDocument.activeElement?.focus();
 `;
 
