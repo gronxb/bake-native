@@ -233,3 +233,31 @@ test('no connection, no answer in time and a server error are not reported as a 
     assert.doesNotMatch(error.message, /not on npm/);
   }
 });
+
+test('a first build without a network names the package, who needs it and where later builds find it', async () => {
+  fixture();
+  const registry = globalThis.fetch;
+  const offline = async () => {
+    throw new TypeError('fetch failed', { cause: Object.assign(new Error('lookup'), { code: 'ENOTFOUND' }) });
+  };
+  const wanted = { ...plan, apis: ['PluralRules', 'ListFormat'], locales: ['ko'] };
+  const failure = () => intlSdk(root, 'android', wanted).catch((e) => e.message);
+
+  vi.stubGlobal('fetch', offline);
+  const sdk = await failure();
+  assert(sdk.startsWith(`@bake-native/formatjs-android@${version} could not be downloaded. `), sdk);
+  assert.match(sdk, /needs it for Intl\.PluralRules, Intl\.ListFormat/);
+  assert.match(sdk, /because bake\.config\.ts sets `locales`/);
+  assert.match(sdk, /Could not reach registry\.npmjs\.org \(ENOTFOUND\)/);
+  assert(sdk.includes(join(root, '.bake', 'formatjs', version)), sdk);
+
+  // The library is there, the language data is not.
+  vi.stubGlobal('fetch', async (url: string) => (/formatjs-data/.test(url) ? offline() : registry(url)));
+  assert.match(await failure(), /^@bake-native\/formatjs-data@\S+ could not be downloaded\. /);
+
+  // One build with a network is enough for this app and its languages.
+  vi.stubGlobal('fetch', registry);
+  await intlSdk(root, 'android', wanted);
+  vi.stubGlobal('fetch', offline);
+  assert.equal((await intlSdk(root, 'android', wanted)).packs.length, 2);
+});

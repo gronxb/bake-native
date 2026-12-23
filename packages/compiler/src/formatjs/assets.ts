@@ -44,6 +44,9 @@ const TIMEOUT_SECONDS = 120;
 /** The server has no such file. Other failures say nothing about whether it exists. */
 class NotFoundError extends Error {}
 
+/** No usable answer: no network, a proxy, a timeout or a server error. */
+class UnreachableError extends Error {}
+
 export async function download(url: string): Promise<Buffer> {
   const { host } = new URL(url);
   let response: Response;
@@ -56,25 +59,32 @@ export async function download(url: string): Promise<Buffer> {
       error?.name === 'TimeoutError'
         ? `no answer within ${TIMEOUT_SECONDS} seconds`
         : (error?.cause?.code ?? error?.message ?? error);
-    throw new Error(
+    throw new UnreachableError(
       `Could not reach ${host} (${reason}) to download ${url}. Check the network connection and proxy, then build again.`,
       { cause: error },
     );
   }
   if (response.status === 404) throw new NotFoundError(`${host} has no ${url}`);
-  if (!response.ok) throw new Error(`${host} answered ${response.status} for ${url}. Try again later.`);
+  if (!response.ok) throw new UnreachableError(`${host} answered ${response.status} for ${url}. Try again later.`);
   return Buffer.from(bytes);
 }
 
 // The registry is the trust root, including for the per-file hashes used on the CDN.
-async function npm(part: Family | 'data', apis: string[]) {
+async function npm(part: Family | 'data', apis: string[], cache: string) {
   const name = `@bake-native/formatjs-${part}`;
+  const users = apis.map((api) => `Intl.${api}`).join(', ');
   try {
     return await npmArchive(name, version);
   } catch (error) {
+    if (error instanceof UnreachableError)
+      throw new Error(
+        `${name}@${version} could not be downloaded. This app needs it for ${users}, because bake.config.ts sets \`locales\`. ` +
+          `${error.message} Later builds of this app with the same languages use the copy in ${cache} and need no network.`,
+        { cause: error },
+      );
     if (!(error instanceof NotFoundError)) throw error;
     throw new Error(
-      `${name}@${version} is not on npm, and this app needs it for ${apis.map((api) => `Intl.${api}`).join(', ')}. ` +
+      `${name}@${version} is not on npm, and this app needs it for ${users}. ` +
         'Use a bake-native version whose FormatJS packages are published, or remove `locales` from bake.config.ts: ' +
         'the build then names a replacement for each of these APIs.',
       { cause: error },
@@ -132,7 +142,7 @@ function platform(cache: string, family: Family, apis: string[]) {
   }
   return once(dir, async () => {
     if (existsSync(dir)) return cached();
-    const bytes = await npm(family, apis);
+    const bytes = await npm(family, apis, cache);
     const manifest = member(bytes, 'index.json');
     const index = parseIndex(manifest, family);
     const asset = index.sdk[family];
@@ -148,7 +158,8 @@ function platform(cache: string, family: Family, apis: string[]) {
     try {
       const out = join(tmp, 'sdk');
       mkdirSync(out);
-      execFileSync('tar', ['-xzmf', '-', '-C', out], { input });
+      // Not -C: the tar of Git Bash reads the \r or \t in a Windows path as an escape.
+      execFileSync('tar', ['-xzmf', '-'], { input, cwd: out });
       if (readFileSync(join(out, 'version.txt'), 'utf8').trim() !== sdkVersion)
         throw new Error('Incompatible FormatJS SDK version');
       writeFileSync(join(out, 'index.json'), manifest);
@@ -223,7 +234,7 @@ export async function intlSdk(root: string, target: string, plan: IntlPlan): Pro
   // Bound concurrent downloads for large locale lists. A CDN outage should
   // fetch the full npm archive at most once, even across successive batches.
   let archive: Promise<Buffer> | undefined;
-  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm('data', plan.apis)));
+  const fallback = () => (archive ??= once(join(cache, 'data.tgz'), () => npm('data', plan.apis, cache)));
   const packs: IntlLink['packs'] = [];
   const entries = [...selected.values()];
   for (let i = 0; i < entries.length; i += 6) {
