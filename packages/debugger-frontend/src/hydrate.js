@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { CACHE_MARKER, UPSTREAM_SOURCE } from './manifest.js';
 import { getUserCacheFrontendDir, isValidFrontendDir, resolveFrontendDir } from './paths.js';
+import { stageEntries, stagingId } from './staging.js';
 import { extractTarGzEntries } from './tar.js';
 
 const inFlightHydrations = new Map();
@@ -20,14 +21,18 @@ export function verifySha512Integrity(buffer, expectedIntegrity) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-/** Check whether `targetDir` already contains the exact pinned version and integrity marker. */
+/** Check whether `targetDir` was staged from the exact pinned archive by the current staging rules. */
 export function hasMatchingMarker(targetDir, source = UPSTREAM_SOURCE) {
   if (!isValidFrontendDir(targetDir)) return false;
   const markerPath = join(targetDir, CACHE_MARKER);
   if (!existsSync(markerPath)) return false;
   try {
     const marker = JSON.parse(readFileSync(markerPath, 'utf8'));
-    return marker?.version === source.version && marker?.integrity === source.integrity;
+    return (
+      marker?.version === source.version &&
+      marker?.integrity === source.integrity &&
+      marker?.staging === stagingId(source)
+    );
   } catch {
     return false;
   }
@@ -73,7 +78,9 @@ export async function hydrateFrontend(targetDir, options = {}) {
   const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(timeoutMs) : undefined;
   const response = await fetchImpl(source.url, signal ? { signal } : undefined);
   if (!response.ok) {
-    throw new Error(`Failed to fetch Chromium DevTools frontend (${response.status} ${response.statusText}): ${source.url}`);
+    throw new Error(
+      `Failed to fetch Chromium DevTools frontend (${response.status} ${response.statusText}): ${source.url}`,
+    );
   }
   const declaredLen = Number(response.headers?.get?.('content-length') ?? 0);
   if (Number.isFinite(declaredLen) && declaredLen > MAX_DOWNLOAD_BYTES) {
@@ -87,10 +94,7 @@ export async function hydrateFrontend(targetDir, options = {}) {
     throw new Error(`SHA-512 integrity check failed for ${source.url}`);
   }
 
-  const entries = extractTarGzEntries(buffer, {
-    stripPrefix: source.stripPrefix,
-    excludedPrefixes: source.excludedPrefixes,
-  });
+  const entries = stageEntries(extractTarGzEntries(buffer, { stripPrefix: source.stripPrefix }), source);
   if (!entries.some((e) => e.relPath === source.defaultEntrypoint)) {
     throw new Error(`Archive is missing expected entrypoint "${source.defaultEntrypoint}"`);
   }
@@ -114,6 +118,7 @@ export async function hydrateFrontend(targetDir, options = {}) {
           version: source.version,
           license: source.license,
           integrity: source.integrity,
+          staging: stagingId(source),
           fileCount: entries.length,
         },
         null,
@@ -159,7 +164,7 @@ export async function hydrateFrontend(targetDir, options = {}) {
 
 /**
  * Return an existing Chromium DevTools frontend directory, or download it once into
- * `~/.bake/debugger-frontend/<version>/front_end` when `autoDownload` is not false.
+ * `~/.bake/debugger-frontend/<version>-<staging id>/front_end` when `autoDownload` is not false.
  * Concurrent calls for the same cache path share one in-flight download.
  */
 export async function ensureFrontendDir(options = {}) {
