@@ -14,6 +14,7 @@ import com.bakenative.newer.Insets29
 import com.bakenative.newer.Insets30
 import java.lang.ref.WeakReference
 import kotlin.math.max
+import kotlin.math.min
 
 internal class SavedWindowChromeState(
     val window: WeakReference<Window>,
@@ -166,7 +167,8 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
     @Suppress("DEPRECATION")
     val right = max(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
     @Suppress("DEPRECATION")
-    val bottom = max(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
+    // With adjustResize the system inset has the keyboard in it. The stable one has only the bar.
+    val bottom = max(min(insets.systemWindowInsetBottom, insets.stableInsetBottom), cutout?.safeInsetBottom ?: 0)
     @Suppress("DEPRECATION")
     val left = max(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
     return intArrayOf(top, right, bottom, left)
@@ -290,14 +292,21 @@ internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
     val hdr = pinnedHeader
     val headerVisible = (hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE) || hasActiveInlineHeader()
-    val bar = pinnedTabBar
-    val tabVisible = bar != null && bar.visibility == View.VISIBLE &&
-        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
     return computeEffectiveSafeInsetsPx(
-        fitsContent, ignoresSafeArea, headerVisible, tabVisible,
+        fitsContent, ignoresSafeArea, headerVisible, tabBarVisible(),
         windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
     )
 }
+
+private fun BakeNativeRootView.tabBarVisible(): Boolean {
+    val bar = pinnedTabBar ?: return false
+    return bar.visibility == View.VISIBLE &&
+        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
+}
+
+/** The bottom of [effectiveSafeInsetsPx] without its array, for the keyboard, which asks on each layout. */
+internal fun BakeNativeRootView.effectiveSafeBottomPx(): Int =
+    if (fitsContent || ignoresSafeArea || tabBarVisible()) 0 else windowSafeBottomPx
 
 /** A mounted root learns only from its new place in the window how much of it the bars cover. */
 private fun BakeNativeRootView.updateMountedSafeArea() {
