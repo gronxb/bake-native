@@ -231,7 +231,7 @@ class BakeImeDeviceTest {
             try {
                 var target = screen.field
                 if (name == "dialog") {
-                    target = openInDialog(screen, sheet = false)
+                    target = screen.openInDialog(sheet = false)
                 }
                 screen.openKeyboard(target)
                 assertEquals("$name: while it is open", if (api < 30) 1 else 0, screen.extraWindows())
@@ -250,26 +250,12 @@ class BakeImeDeviceTest {
         }
     }
 
-    private fun openInDialog(screen: ImeTestScreen, sheet: Boolean): BakeTextInput {
-        lateinit var field: BakeTextInput
-        screen.main {
-            val panel = BakeModalView(screen.activity)
-            field = BakeTextInput(screen.activity)
-            panel.addView(field)
-            panel.applyFrame(0, 0, screen.root.width, if (sheet) 500 else screen.decor.height)
-            field.applyFrame(0, 0, 400, 120)
-            if (sheet) screen.root.presentOrUpdateSheetDialog(panel) else screen.root.presentOrUpdateModalDialog(panel, 0)
-        }
-        screen.waitFor("the dialog has the focus") { field.hasWindowFocus() && field.width > 0 }
-        return field
-    }
-
     /** A sheet of its content's height: the system moves it above the keyboard, so nothing covers it. */
     @Test
     fun aFloatingSheetMovesUpAndBackClosesTheKeyboardFirst() {
         val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         try {
-            val field = openInDialog(screen, sheet = true)
+            val field = screen.openInDialog(sheet = true)
             val at = IntArray(2)
             fun position() = screen.read {
                 val sheet = screen.root.sheetState.container!!
