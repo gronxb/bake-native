@@ -8,6 +8,7 @@ import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import android.os.Build
 import java.io.File
+import java.nio.ByteBuffer
 
 internal object BakeTypefaceCache {
     private val cache = HashMap<Int, Typeface>()
@@ -40,7 +41,9 @@ internal object BakeTypefaceCache {
         if (added) list.add(file)
         val changed = fileTypefaces.check(file)
         val tf = fileTypefaces[path, ""]
-            ?: runCatching { Typeface.createFromFile(file) }.getOrNull()?.also { fileTypefaces[path, ""] = it }
+            ?: runCatching {
+                if (Build.VERSION.SDK_INT >= 29) typefaceOf(BakeFontBytes.of(file)) else Typeface.createFromFile(file)
+            }.getOrNull()?.also { fileTypefaces[path, ""] = it }
         if (tf != null && bundledFamilyTypefaces.put(family, tf) !== tf) puaGlyphCache.clear()
         // Every opening of a bundle comes here, and new fonts would add up.
         if (added || changed) {
@@ -50,14 +53,26 @@ internal object BakeTypefaceCache {
     }
 
     @Synchronized
-    fun registerAssetFont(family: String, assets: AssetManager, assetPath: String) {
+    fun registerAssetFont(family: String, assets: AssetManager, assetPackage: String, assetPath: String) {
         if (assetPath.isEmpty()) return
-        val dedupeKey = "$family|$assetPath"
+        val dedupeKey = "$family|$assetPackage|$assetPath"
         if (!registeredAssetPaths.add(dedupeKey)) return
-        val tf = runCatching { Typeface.createFromAsset(assets, assetPath) }.getOrNull() ?: return
+        val tf = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                typefaceOf(BakeFontBytes.of(assets, assetPackage, assetPath))
+            } else {
+                Typeface.createFromAsset(assets, assetPath)
+            }
+        }.getOrNull() ?: return
         bundledFamilyTypefaces[family] = tf
         puaGlyphCache.clear()
         BakeTextLines.fontsChanged()
+    }
+
+    /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
+    private fun typefaceOf(bytes: ByteBuffer): Typeface {
+        val font = Font.Builder(bytes).build()
+        return Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build()
     }
 
     @Synchronized
@@ -120,7 +135,7 @@ internal object BakeTypefaceCache {
                     var b: FontFamily.Builder? = null
                     val seenStyles = HashSet<Long>()
                     for (f in files) {
-                        val font = Font.Builder(f).build()
+                        val font = Font.Builder(BakeFontBytes.of(f)).build()
                         val st = font.style
                         val styleKey = (st.weight.toLong() shl 8) or st.slant.toLong()
                         if (!seenStyles.add(styleKey)) continue
@@ -157,7 +172,7 @@ internal object BakeTypefaceCache {
             var b: FontFamily.Builder? = null
             val seenStyles = HashSet<Long>()
             for (f in files) {
-                val font = runCatching { Font.Builder(f).build() }.getOrNull() ?: continue
+                val font = runCatching { Font.Builder(BakeFontBytes.of(f)).build() }.getOrNull() ?: continue
                 val st = font.style
                 val styleKey = (st.weight.toLong() shl 8) or st.slant.toLong()
                 if (!seenStyles.add(styleKey)) continue

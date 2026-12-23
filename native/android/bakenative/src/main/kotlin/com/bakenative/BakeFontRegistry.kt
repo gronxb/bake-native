@@ -37,7 +37,7 @@ internal data class BakeFontFaceRule(
     val assetPackage: String = "",
 ) {
     /** Names the font file. An asset cannot change while the app runs. */
-    val sourceId: String? = file?.absolutePath ?: assetPath?.let { "$assetPackage!$it" }
+    val sourceId: String? = file?.absolutePath ?: assetPath?.let { BakeFontBytes.assetSource(assetPackage, it) }
 
     fun coversCodePoint(cp: Int): Boolean {
         if (unicodeRanges.isEmpty()) return true
@@ -196,6 +196,7 @@ internal object BakeFontRegistry {
         if (generation != fallbackGeneration) typefaces.clear()
         fallbackGeneration = generation
         typefaces.checkAll(rules.mapNotNull { it.file })
+        BakeFontBytes.dropMissingFiles()
         BakeTextLines.fontsChanged()
         for (r in rules) {
             manifestRules.add(r)
@@ -370,11 +371,13 @@ internal object BakeFontRegistry {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val base: Typeface? = if (Build.VERSION.SDK_INT >= 29) {
             runCatching {
-                val fb = when {
-                    rule.file != null -> Font.Builder(rule.file)
-                    rule.assets != null && rule.assetPath != null -> Font.Builder(rule.assets, rule.assetPath)
+                val bytes = when {
+                    rule.file != null -> BakeFontBytes.of(rule.file)
+                    rule.assets != null && rule.assetPath != null ->
+                        BakeFontBytes.of(rule.assets, rule.assetPackage, rule.assetPath)
                     else -> return null
                 }
+                val fb = Font.Builder(bytes)
                 if (variation != null) {
                     fb.setFontVariationSettings(variation)
                 }
