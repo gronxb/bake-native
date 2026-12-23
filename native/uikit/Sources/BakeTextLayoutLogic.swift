@@ -41,7 +41,7 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
       last = max(last, underline.bottom + 1)
     }
     return Self(left: left, top: first < 0 ? max(top, ceil(-first)) : top, right: right,
-                bottom: last > boundsHeight ? max(bottom, ceil(last - boundsHeight)) : bottom,
+                bottom: bottom,
                 forceOverlay: forceOverlay)
   }
 
