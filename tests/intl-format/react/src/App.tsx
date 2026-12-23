@@ -1,9 +1,11 @@
 import { Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
 import { GROUPS as LANGUAGE_GROUPS, visible } from './languages.ts';
+import { LIBRARIES } from './libraries.ts';
 import { NUMBER_OPTIONS } from './number-options.ts';
 
-const GROUPS = { ...LANGUAGE_GROUPS, ...NUMBER_OPTIONS };
+const GROUPS: Record<string, [string, () => string][]> = { ...LANGUAGE_GROUPS, ...NUMBER_OPTIONS };
+const NAMES = [...Object.keys(GROUPS), ...Object.keys(LIBRARIES)];
 
 // Formats one fixed instant and a few numbers with explicit locales and options, as an app ported
 // from React Native does (Intl.DateTimeFormat, Intl.NumberFormat, toLocaleDateString,
@@ -74,7 +76,8 @@ export default function App() {
   useEffect(() => setRows(CASES.map(([id, f]) => [id, run(f)])), []);
   const show = (name: string) => {
     setGroup(name);
-    setRows(GROUPS[name].map(([id, f]) => [`${name}-${id}`, visible(run(f))]));
+    const cases = GROUPS[name] ?? LIBRARIES[name]();
+    setRows(cases.map(([id, f]) => [`${name}-${id}`, visible(run(f))]));
   };
   return (
     <View className="page">
@@ -84,7 +87,7 @@ export default function App() {
       {/* The buttons go once a group is chosen, so that its rows fit on a phone without scrolling. */}
       {group === 'basic' && (
         <View className="groups">
-          {Object.keys(GROUPS).map((name) => (
+          {NAMES.map((name) => (
             <View key={name} role="button" aria-label={`show ${name}`} className="group" onClick={() => show(name)}>
               <Text className="group-text">{name}</Text>
             </View>

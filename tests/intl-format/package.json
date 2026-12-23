@@ -1,0 +1,15 @@
+{
+  "name": "@bake-native/test-intl-libraries",
+  "private": true,
+  "type": "module",
+  "description": "The libraries of react/src/libraries.ts. The workspace installs tests/*, and the page in react/ finds them here.",
+  "dependencies": {
+    "@types/luxon": "^3",
+    "date-fns": "4.4.0",
+    "dayjs": "1.11.23",
+    "i18next": "27.2.16",
+    "luxon": "3.7.2",
+    "react": "catalog:react",
+    "react-intl": "13.0.0"
+  }
+}

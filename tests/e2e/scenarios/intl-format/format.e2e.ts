@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { CHROMIUM } from '../../support/intl-languages.ts';
+import { CHROMIUM_LIBRARIES } from '../../support/intl-libraries.ts';
 import { CHROMIUM_NUMBER_OPTIONS } from '../../support/intl-number-options.ts';
 
 // Intl on every host: tests/intl-format/react formats one fixed instant
@@ -86,7 +87,7 @@ test(
   },
 );
 
-for (const [group, rows] of Object.entries({ ...CHROMIUM, ...CHROMIUM_NUMBER_OPTIONS })) {
+for (const [group, rows] of Object.entries({ ...CHROMIUM, ...CHROMIUM_NUMBER_OPTIONS, ...CHROMIUM_LIBRARIES })) {
   test(
     `${group} match Chromium`,
     { tags: scenarioTags('intl-format') },
