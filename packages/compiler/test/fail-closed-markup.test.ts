@@ -137,14 +137,11 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       assert.equal(styleCss(expr(`{ width: ${value} }`)), css('width'), value);
     }
     assert.equal(styleCss(expr('{ "--gap": on ? "3px" : undefined }')), 'x { --gap: 3px }');
-    // The bundler writes `undefined` as `void 0`.
+    // The bundler writes `undefined` as `void 0`. It sets nothing.
     assert.equal(styleCss(expr('{ "--gap": on ? "3px" : void 0 }')), 'x { --gap: 3px }');
-    assert.equal(styleCss(expr('{ width: void 0 }')), 'x { width: initial }');
-    // No unknown value: the property is checked by name.
-    assert.equal(
-      styleCss(expr('{ width: undefined, transform: [{ scale: n }] }')),
-      'x { width: initial; transform: initial }',
-    );
+    assert.equal(styleCss(expr('{ width: void 0 }')), null);
+    // A value of another kind is no unknown value: the property is checked by name.
+    assert.equal(styleCss(expr('{ width: undefined, transform: [{ scale: n }] }')), 'x { transform: initial }');
     // Static custom property values with unsupported CSS functions or data URIs with `;` inside url() are emitted directly.
     assert.equal(styleCss(expr('{ "--bg": "oklch(0.6 0.2 250)" }')), 'x { --bg: oklch(0.6 0.2 250) }');
     assert.equal(

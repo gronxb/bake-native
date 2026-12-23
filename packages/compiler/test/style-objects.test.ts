@@ -89,6 +89,64 @@ universalValue(plan, [styles.a, 'x']);`;
     );
   });
 
+  for (const [title, style] of [
+    ['a member', 'one.a'],
+    ['a spread', '{ ...one.a }'],
+    ['a spread in a choice', '{ ...(on ? one.a : one.b) }'],
+    ['an array', '[one.b, one.a]'],
+    ['the same style twice in an array', '[one.a, one.a]'],
+    ['StyleSheet.compose', 'StyleSheet$1.compose(one.b, one.a)'],
+    ['both sides of a choice', 'on ? one.a : one.a'],
+  ])
+    test(`${title}: one fault is found once, also with several elements`, () => {
+      const code = `var one = { a: { userSelect: 'none' }, b: { width: 3 } };
+const plan = universalPlan('native', { kind: 'host', type: 'bake-container', bindings: [['style', 0]] });
+const App = (on) => [universalValue(plan, [${style}]), universalValue(plan, [${style}]), universalValue(plan, [one.a])];
+App();`;
+      const { issues, styles } = markupIssues(parseAst(code), 'ios', { code });
+      const at = code.indexOf("userSelect: 'none'");
+      assert.deepEqual(
+        issues.map((i: any) => [i.id, i.start]),
+        [['inline-style-property', at]],
+      );
+      const refused = styles.filter((s: any) => s.css.includes('user-select'));
+      assert.deepEqual(refused, [{ css: 'x { user-select: none }', start: at - 2 }]);
+    });
+
+  test('a property set to undefined or null sets nothing', () => {
+    for (const nothing of ['undefined', 'void 0', 'null', 'on ? undefined : null']) {
+      const none = { issues: [], css: [] };
+      assert.deepEqual(findings(`{ userSelect: ${nothing} }`), none, nothing);
+      assert.deepEqual(findings('one', [`var one = { userSelect: ${nothing} };\n`]), none, nothing);
+    }
+    assert.deepEqual(findings("{ userSelect: on ? 'none' : undefined }").css, ['x { user-select: none }']);
+  });
+
+  test('a field assigned later: its first value is checked, the later one is not', () => {
+    const check = (declared: string, style = 'one.a') => findings(style, [`var one = ${declared}\n`]);
+    const none = { issues: [], css: [] };
+    assert.deepEqual(check("{ a: { userSelect: 'none' } }; one.a = { width: 1 };").issues, [REFUSED]);
+    // No first value: nothing is known about it, and nothing is refused.
+    assert.deepEqual(check("{}; one.a = { userSelect: 'none' };"), none);
+    assert.deepEqual(check('{ a: undefined }; one.a = { width: 1 };'), none);
+    assert.deepEqual(check('{ a: null }; Object.assign(one, { a: { width: 1 } });'), none);
+    assert.deepEqual(check('{ userSelect: undefined }; one.width = 1;', 'one'), none);
+    assert.deepEqual(check('{ width: 1 }; one.height = size;', 'one'), { issues: [], css: ['x { width: 1px }'] });
+  });
+
+  test('a value is visited once, however many choices lead to it', () => {
+    const chain = Array.from({ length: 40 }, (_, i) => `var v${i + 1} = on ? v${i} : v${i};\n`).join('');
+    const { issues, css } = findings('v40', [`var v0 = { userSelect: 'none' };\n${chain}`]);
+    assert.deepEqual([issues, css], [[REFUSED], ['x { user-select: none }']]);
+  });
+
+  test('a value that refers to itself ends', () => {
+    assert.deepEqual(
+      findings('one', ["var one = on ? two : { userSelect: 'none' }; var two = on ? one : {};\n"]).issues,
+      [REFUSED],
+    );
+  });
+
   test('a supported style passes', () => {
     assert.deepEqual(findings('styles.b'), { issues: [], css: ['x { width: 3px }'] });
   });
@@ -127,8 +185,9 @@ universalValue(plan, [styles.a, 'x']);`;
 
   test('in source code, which React checks, a `var` is not followed', () => {
     const program = parseAst("var one = 'div'; const two = 'div';");
-    assert.deepEqual([...bindings(program).values.keys()], ['two']);
-    assert.deepEqual([...bindings(program, { bundled: true }).values.keys()], ['one', 'two']);
+    const followed = (scope: any) => ['one', 'two'].filter((name) => scope.values.has(name));
+    assert.deepEqual(followed(bindings(program)), ['two']);
+    assert.deepEqual(followed(bindings(program, { bundled: true })), ['one', 'two']);
   });
 
   test('a name in an inner scope hides the constant', () => {

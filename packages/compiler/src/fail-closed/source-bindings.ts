@@ -5,17 +5,27 @@ const nameOf = (node: any) => node?.name ?? node?.value;
 /** The name of an object's property, or undefined when only the program knows it. */
 export const propName = (node: any) => (node.computed && node.key.type !== 'Literal' ? undefined : nameOf(node.key));
 
+const FUNCTIONS = new Set(['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration']);
+const BLOCKS = new Set([
+  'BlockStatement',
+  'CatchClause',
+  'ForStatement',
+  'ForInStatement',
+  'ForOfStatement',
+  'SwitchStatement',
+]);
+
 // Imports and constants resolve where the expression is declared. A prop, destructured
 // parameter or local mutable binding shadows an outer constant even before its first use.
 // The bundler writes a file's own constants as `var`: in `bundled` code, a `var` that gets one value is a constant too.
 export function bindings(program: any, { bundled = false } = {}) {
-  const frames = new WeakMap();
+  const frames = new Map<any, any>();
   const frame = (parent: any) => ({ parent, names: new Map(), resolved: null });
   const root = frame(null);
   const writes: { local: any; target: any; value?: any }[] = [];
   function scan(node: any, local: any, fn: any) {
     if (!node?.type) return;
-    const functionNode = ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(node.type);
+    const functionNode = FUNCTIONS.has(node.type);
     if (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') {
       if (node.id) local.names.set(node.id.name, { value: node });
     }
@@ -23,11 +33,7 @@ export function bindings(program: any, { bundled = false } = {}) {
       local = fn = frame(local);
       if (node.id) local.names.set(node.id.name, { value: node });
       for (const param of node.params) for (const name of patternNames(param)) local.names.set(name, { param: true });
-    } else if (
-      ['BlockStatement', 'CatchClause', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement'].includes(
-        node.type,
-      )
-    ) {
+    } else if (BLOCKS.has(node.type)) {
       local = frame(local);
       if (node.param) for (const name of patternNames(node.param)) local.names.set(name, null);
     }
@@ -59,9 +65,11 @@ export function bindings(program: any, { bundled = false } = {}) {
     if (node.type === 'UpdateExpression') writes.push({ local, target: node.argument });
     if (node.type === 'ForInStatement' || node.type === 'ForOfStatement')
       writes.push({ local, target: node.left.declarations?.[0].id ?? node.left });
-    for (const child of Object.values<any>(node)) {
+    for (const key in node) {
+      const child = node[key];
+      if (typeof child !== 'object' || child === null) continue;
       if (Array.isArray(child)) for (const n of child) scan(n, local, fn);
-      else if (child?.type) scan(child, local, fn);
+      else if (child.type) scan(child, local, fn);
     }
   }
   scan(program, root, root);
@@ -71,26 +79,23 @@ export function bindings(program: any, { bundled = false } = {}) {
       while (owner && !owner.names.has(name)) owner = owner.parent;
       owner?.names.get(name)?.assigned?.push(target.type === 'Identifier' ? value : undefined);
     }
+  // Looked up through the enclosing scopes on demand: a bundle has thousands of names and of scopes.
   function resolveFrame(f: any): any {
     if (f.resolved) return f.resolved;
-    const parent = f.parent && resolveFrame(f.parent);
-    const values = new Map(parent?.values),
-      imports = new Map(parent?.imports),
-      params = new Set(parent?.params);
-    for (const [name, decl] of f.names) {
-      const value = decl?.assigned?.length === 1 ? decl.assigned[0] : decl?.value;
-      if (value) values.set(name, value);
-      else values.delete(name);
-      if (decl?.imported) imports.set(name, decl.imported);
-      else imports.delete(name);
-      if (decl?.param) params.add(name);
-      else params.delete(name);
-    }
+    const find = (name: string) => {
+      let owner = f;
+      while (owner && !owner.names.has(name)) owner = owner.parent;
+      return owner?.names.get(name);
+    };
+    const lookup = (read: (decl: any) => any) => ({
+      get: (name: string) => read(find(name)) || undefined,
+      has: (name: string) => !!read(find(name)),
+    });
     f.resolved = {
-      values,
-      imports,
-      params,
-      has: (name: string) => f.names.has(name) || !!parent?.has(name),
+      values: lookup((decl) => (decl?.assigned?.length === 1 ? decl.assigned[0] : decl?.value)),
+      imports: lookup((decl) => decl?.imported),
+      params: lookup((decl) => decl?.param),
+      has: (name: string) => find(name) !== undefined,
       at: (node: any) => resolveFrame(frames.get(node) ?? f),
     };
     return f.resolved;
@@ -116,35 +121,59 @@ export interface AlternativesOptions {
 /**
  * The values `node` can have, as far as the source shows: constants, members of constant objects,
  * both sides of a choice, and the items of an array. A value it cannot follow is returned as it is.
+ * Each value is returned once, however many ways lead to it.
  */
 export function alternatives(node: any, scope: any, options: AlternativesOptions = {}, seen = new Set<any>()): any[] {
-  if (!node || seen.has(node)) return [null];
   const { calls, expandArrays = true, includeAbsent = false } = options;
-  const { values } = scope.at(node);
-  const next = new Set(seen).add(node);
-  const choices = (child: any): any[] => alternatives(child, scope, options, next);
-  if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(node.type))
-    return choices(node.expression);
-  if (node.type === 'Identifier' && values.has(node.name)) return choices(values.get(node.name));
-  if (node.type === 'ConditionalExpression') return [...choices(node.consequent), ...choices(node.alternate)];
-  if (node.type === 'LogicalExpression') {
-    // A falsy spread preserves earlier handlers, even when reached through a field or hook.
-    if (node.operator === '&&') return includeAbsent ? [null, ...choices(node.right)] : choices(node.right);
-    return [...choices(node.left), ...choices(node.right)];
-  }
-  if (expandArrays && node.type === 'ArrayExpression') return node.elements.flatMap(choices);
-  if (node.type === 'CallExpression') return calls?.expand?.(node, choices, includeAbsent) ?? [node];
-  if (node.type === 'MemberExpression') {
-    if (calls?.opaque?.(node)) return [node];
-    const key = node.computed ? node.property.value : node.property.name;
-    if (key === undefined) return [node];
-    return choices(node.object).flatMap((found) => {
-      const object = found?.type === 'CallExpression' ? (calls?.object?.(found) ?? found) : found;
-      const field = object?.properties?.find((p: any) => p.type === 'Property' && propName(p) === key);
-      return field ? choices(field.value) : [node];
-    });
-  }
-  return [node];
+  const path = new Set(seen);
+  const known = new Map<any, any[]>();
+  // Whether a value refers to itself: what is found inside such a loop depends on where it was entered.
+  let looped = false;
+  const choices = (n: any): any[] => {
+    if (!n) return [null];
+    if (path.has(n)) {
+      looped = true;
+      return [null];
+    }
+    const before = known.get(n);
+    if (before) return before;
+    const outer = looped;
+    looped = false;
+    path.add(n);
+    const found = [...new Set(step(n))];
+    path.delete(n);
+    if (!looped) known.set(n, found);
+    looped ||= outer;
+    return found;
+  };
+  const step = (n: any): any[] => {
+    if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(n.type))
+      return choices(n.expression);
+    if (n.type === 'Identifier') {
+      const value = scope.at(n).values.get(n.name);
+      return value ? choices(value) : [n];
+    }
+    if (n.type === 'ConditionalExpression') return [...choices(n.consequent), ...choices(n.alternate)];
+    if (n.type === 'LogicalExpression') {
+      // A falsy spread preserves earlier handlers, even when reached through a field or hook.
+      if (n.operator === '&&') return includeAbsent ? [null, ...choices(n.right)] : choices(n.right);
+      return [...choices(n.left), ...choices(n.right)];
+    }
+    if (expandArrays && n.type === 'ArrayExpression') return n.elements.flatMap(choices);
+    if (n.type === 'CallExpression') return calls?.expand?.(n, choices, includeAbsent) ?? [n];
+    if (n.type === 'MemberExpression') {
+      if (calls?.opaque?.(n)) return [n];
+      const key = n.computed ? n.property.value : n.property.name;
+      if (key === undefined) return [n];
+      return choices(n.object).flatMap((found) => {
+        const object = found?.type === 'CallExpression' ? (calls?.object?.(found) ?? found) : found;
+        const field = object?.properties?.find((p: any) => p.type === 'Property' && propName(p) === key);
+        return field ? choices(field.value) : [n];
+      });
+    }
+    return [n];
+  };
+  return choices(node);
 }
 
 /**

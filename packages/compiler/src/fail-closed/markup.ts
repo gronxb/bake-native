@@ -347,14 +347,21 @@ export function markupIssues(
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
   let scope: any;
+  /** The names of the bundle, read only when a style uses one. */
+  const names = { at: (node: any) => (scope ??= bindings(program, { bundled: true })).at(node) };
   const follow = (expr: any, expandArrays = true): any[] =>
-    alternatives(expr, (scope ??= bindings(program, { bundled: true })), { calls: styleSheetCalls, expandArrays });
+    alternatives(expr, names, { calls: styleSheetCalls, expandArrays });
   const valueOf = (expr: any): any[] => follow(expr, false);
+  // A style object used by several elements is one place in the source: it is read and reported once.
+  const cssOf = new Map<any, string | null>();
+  const reported = new Set<string>();
+  const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
   const addStyle = (slot: any): void => {
     const values = rowMembers.get(slot) ?? [slot];
     // The value itself, and each style it reaches by name: a finding then points to that object.
     for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow)])) {
-      const css = styleCss(val, valueOf);
+      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, valueOf));
+      const css = cssOf.get(val);
       if (css) styles.push({ css, start: val.start });
     }
   };
@@ -364,7 +371,8 @@ export function markupIssues(
       for (const finding of inlineStyleIssues(val, { resolve: valueOf })) {
         // A style reached by name has its own place in the source. One in the slot is looked up from its element.
         const byName = finding.start < val.start || finding.start >= val.end;
-        out.push(byName ? finding : { ...finding, tag, nth });
+        if (!byName) out.push({ ...finding, tag, nth });
+        else if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
       }
     }
   };
@@ -640,5 +648,5 @@ export function markupIssues(
     ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
-  return { issues: out, styles, events, views };
+  return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

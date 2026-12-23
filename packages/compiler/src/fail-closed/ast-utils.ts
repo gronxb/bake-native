@@ -271,7 +271,7 @@ function valueBranches(node: any): any[] {
 }
 
 /** `undefined`, which the bundler writes as `void 0`. */
-const isUndefined = (n: any): boolean =>
+export const isUndefined = (n: any): boolean =>
   (n.type === 'Identifier' && n.name === 'undefined') || (n.type === 'UnaryExpression' && n.operator === 'void');
 
 /** The declaration for one value of a custom property, or null when the value leaves it unset. */
@@ -370,15 +370,12 @@ function styleValue(n: any): any {
 
 /** Whether the source shows what `n` is: a value of another kind, such as a transform list, is no unknown one. */
 const isKnown = (n: any): boolean =>
-  !n ||
-  lit(n) !== undefined ||
-  n.type === 'ObjectExpression' ||
-  n.type === 'ArrayExpression' ||
-  FUNCTION_TYPES.has(n.type) ||
-  isUndefined(n);
+  lit(n) !== undefined || n.type === 'ObjectExpression' || n.type === 'ArrayExpression' || FUNCTION_TYPES.has(n.type);
 
 /** The declarations for one value of the style property `rawKey` (`name` in CSS). */
 function propertyDecls(rawKey: string, name: string, node: any): string[] {
+  // A property set to undefined or null sets nothing.
+  if (!node || isUndefined(node) || lit(node) === null) return [];
   const v = styleValue(node);
   if (rawKey === 'pointerEvents' && (v === 'box-none' || v === 'box-only')) return [];
   if (rawKey === 'textAlign' && v === 'auto') return [];
@@ -452,7 +449,10 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
-/** CSS text for a style binding value (object, array, conditional, Pressable fn, or string literal), declarations. A value the build cannot know is passed on as unknown. */
+/**
+ * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
+ * or null when it has none. A value the build cannot know is passed on as unknown.
+ */
 export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
   const decls: string[] = [];
   collectStyleCssDecls(node, decls, resolve);

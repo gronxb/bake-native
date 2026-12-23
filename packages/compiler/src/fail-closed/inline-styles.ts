@@ -8,7 +8,7 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from '@bake-native/core/host';
-import { lit, literalPrefix, styleKeyOf } from './ast-utils.ts';
+import { isUndefined, lit, literalPrefix, styleKeyOf } from './ast-utils.ts';
 
 export interface InlineStyleFinding {
   id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
@@ -47,8 +47,8 @@ function extractStaticValue(node: any): { known: true; value: unknown } | { know
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
     return { known: true, value: lit(n) };
   }
+  if (isUndefined(n)) return { known: true, value: undefined };
   if (n.type === 'Identifier') {
-    if (n.name === 'undefined') return { known: true, value: undefined };
     if (n.name === 'NaN') return { known: true, value: Number.NaN };
     if (n.name === 'Infinity') return { known: true, value: Number.POSITIVE_INFINITY };
     return { known: false };
