@@ -4,6 +4,7 @@ import { BUNDLES, cloudMobileTarget } from '@bake-native/testing/targets';
 import { android } from './android-target';
 import { onRunExit } from './ios-target';
 import { APK } from './parity5/android-host.ts';
+import { checkAndroidRun } from './support/device-motion.ts';
 
 // A measurement pipeline, not E2E (E2E is `pnpm e2e:android`, e2e.config.ts): the Android legs of
 // the measurement suites, in the demo app's test hosts (native/android/bakenative-demo:
@@ -36,6 +37,7 @@ if (
   (session.includes(',') || !process.env.E2E_ANDROID_SERIAL || process.env.E2E_ANDROID_SERIAL.includes(','))
 )
   throw new Error('Android capture needs one leased session and its E2E_ANDROID_SERIAL on the selected adb server');
+if (session) checkAndroidRun('android-cloud', { serial: process.env.E2E_ANDROID_SERIAL });
 export default {
   tests: [
     'flicker/android.e2e.ts',
