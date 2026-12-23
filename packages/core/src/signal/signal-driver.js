@@ -32,6 +32,7 @@ import { isControlLabel } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
+import { svgLeftOut } from './svg-left-out.js';
 import { svgLoadHandlers, watchSvgLoads } from './svg-text-notice.js';
 
 export { composeBakeTransformMatrix };
@@ -274,6 +275,7 @@ export function createSignalSession(bn, opts = {}) {
 
   function materializeSubtree(rec, parentRec, beforeRec) {
     if (subtrees.isChildType(rec.type)) {
+      if (svgLeftOut(rec.type)) return;
       throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {

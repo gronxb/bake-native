@@ -1,4 +1,5 @@
 import { svgTextIssue } from '../markup-support.js';
+import { svgLeftOut } from './svg-left-out.js';
 import { TEXT_TAG_SET } from './tags.js';
 
 export const SVG_CHILD_TAGS = new Set([
@@ -231,7 +232,9 @@ export function serializeSvgNode(rec, isRoot = false) {
   if (rec.type === '#text') return escapeXml(rec.textValue || '');
   const tag = rec.type === 'Svg' ? 'svg' : rec.type;
   if (tag !== 'svg' && !SVG_CHILD_TAGS.has(tag)) {
-    const text = svgTextIssue(tag, TEXT_TAG_SET.has(tag));
+    const isText = TEXT_TAG_SET.has(tag);
+    if (svgLeftOut(tag, isText)) return '';
+    const text = svgTextIssue(tag, isText);
     throw new Error(text?.message ?? 'Unsupported SVG child: ' + tag);
   }
   let out = '<' + tag;
