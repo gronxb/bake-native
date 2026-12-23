@@ -18,7 +18,7 @@ private fun BakeNativeRootView.readWindowBars(insets: WindowInsets): BakeWindowB
     // Compose gives other insets at every place of a movement, so they count as new only without one.
     val new = old == null || !window.contentEquals(old.windowPx) ||
         (!given.contentEquals(old.givenPx) && placeWatch.placement.restsAt(laidOutPlaceInWindow()))
-    // Until a layout or a drawn frame has seen them.
+    // Until a layout has seen them.
     return BakeWindowBars(window, given, fresh = new || old?.fresh == true)
 }
 
@@ -59,12 +59,11 @@ private fun BakeNativeRootView.windowSafeAreaPx(bars: BakeWindowBars): IntArray 
     // Insets can arrive before the first layout. The root has no place yet, and the layout asks again.
     if (width <= 0 || height <= 0 || window.width <= 0 || window.height <= 0) return bars.givenPx
     val place = laidOutPlaceInWindow()
-    val placement = placeWatch.placement
-    val reads = placement.readsAtOnce(place, width, height, window.width, window.height, bars.fresh)
-    // New bars can come without a frame to draw, and they are new until one is drawn.
-    if (placement.unchecked) invalidate()
-    if (reads) return barsOverRootPx(bars, place)
-    if (!placement.unchecked) placeWatch.look(place)
+    if (placeWatch.placement.readsAtOnce(place, width, height, window.width, window.height, bars.fresh)) {
+        return barsOverRootPx(bars, place)
+    }
+    // New bars can come without a frame to draw.
+    if (placeWatch.placement.unchecked) invalidate() else placeWatch.look(place)
     return currentWindowSafeAreaPx()
 }
 
