@@ -113,7 +113,7 @@ export function checkLicense(expression, scoped?: any) {
     ? { ok: true }
     : {
         ok: false,
-        why: `${[...new Set(bad)].join(', ')} ${bad.length === 1 ? 'is' : 'are'} not on the allowlist (tools/release/third-party.ts ALLOWED)`,
+        why: `${[...new Set(bad)].join(', ')} ${bad.length === 1 ? 'is' : 'are'} not on the allowlist (tools/release/licenses.ts ALLOWED)`,
       };
 }
 
