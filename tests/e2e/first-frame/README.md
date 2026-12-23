@@ -5,9 +5,12 @@ screen recording (`app.startRecording`: simctl on iOS, screenrecord on Android),
 report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds in it:
 
 - **tap**: the first frame after 400 ms (the test taps at 600 ms) that differs from the list at
-  400 ms: the row's highlight. It is looked for down to the bottom edge, where the tapped row can
-  stand. On iOS and Android a run whose first changed frame is already the new screen (0 ms) fails
-  as "start not seen"; the macOS list has no highlight, so 0 ms is normal there;
+  400 ms. On iOS it is the row's highlight, looked for down to the bottom edge, where the tapped
+  row can stand. On Android a short tap draws no highlight, so the test switches on the system
+  setting `pointer_location` for the recording and looks for the change in its line of numbers at
+  the top (`tap-mark.ts`); the device gets its own value back afterwards. On both, a run whose
+  first changed frame is already the new screen (0 ms) fails as "start not seen", and a run without
+  the mark as "no tap seen". The macOS list has no highlight, so 0 ms is normal there;
 - **blank frames**: frames after the tap whose content area (below the bars, above the home
   indicator) is flat (98.5 % of it within 8 gray levels of one level): white, or the page's
   background before its first frame;
@@ -170,7 +173,8 @@ simulator beyond its run-to-run spread. In the slow runs the list stays on scree
 highlighted) until the screen comes in whole: the time is main's, before the push, not a late
 snapshot.
 
-Android numbers (the same test on the demo app's catalog) set their own budget when they come in.
+There are no Android numbers from this test yet. Before the tap mark (`tap-mark.ts`) it had no
+valid start on Android. Their budget is set when they come in.
 
 ## Where the bundle gate opens (iOS)
 

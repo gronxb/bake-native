@@ -32,6 +32,20 @@ test.each([
   expect(runFault(r)).toBeNull();
 });
 
+// Android: the list shows nothing on a short tap; the system's line of numbers changes a little.
+test('with a start area only the mark in it starts the clock', () => {
+  const frames = [...times(46, list()), ...times(30, screen())];
+  const line = (...ink: number[]) => new Uint8Array(1000).fill(255).fill(0, ...ink);
+  const start = [...times(36, line(100, 110)), ...times(40, line(104, 114))];
+  expect(runFault(analyzeFrames(frames, OPTIONS))).toBe('start not seen');
+  const r = analyzeFrames(frames, { ...OPTIONS, start });
+  expect(r).toMatchObject({ tapFrame: 36, contentFrame: 46, tapToContentMs: 167, blankFrames: 0 });
+  expect(runFault(r)).toBeNull();
+  // No mark: no time, although the screen changed. A highlight does not replace it.
+  const unmarked = analyzeFrames(frames, { ...OPTIONS, start: times(76, line(100, 110)) });
+  expect(runFault(unmarked)).toBe('no tap seen');
+});
+
 test('a highlight that is nowhere in the recording is "start not seen", not 0 ms', () => {
   expect(runFault(run(list(), times(30, screen())))).toBe('start not seen');
   expect(runFault(run(list(), times(30, list())))).toBe('no tap seen');

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'e2e';
 import { analyzeFirstFrame } from '@bake-native/testing/first-frame';
 import { bakedHbcHash, hbcIdentity } from '../../../packages/cli/src/bundle-files.ts';
+import { runFault } from './run-fault.ts';
 import { STALE_ROWS } from './stale-fixture.ts';
 
 // An update that replaced app.hbc and not the rest (stale-fixture.ts, built by each target's
@@ -91,7 +92,9 @@ async function recordOpen(
   if (!('path' in video)) throw new Error('needs a local recording');
   const kept = join(dir, `${name}.mp4`);
   copyFileSync(video.path, kept);
-  return { name, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400 }) };
+  const r = analyzeFirstFrame(kept, { afterMs: 400 });
+  // Only the frames are judged here. Without a visible tap (Android) there is no time.
+  return { name, video: kept, ...r, tapToContentMs: runFault(r) ? null : r.tapToContentMs };
 }
 
 function outDir(platform: string, name: string) {

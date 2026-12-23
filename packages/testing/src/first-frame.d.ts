@@ -14,6 +14,13 @@ export interface FirstFrame {
   /** Frames from the content on that differ from the last frame (another screen first). */
   jumpFrames: number;
 }
+/** A part of the picture, in shares of its width and height. */
+export interface Area {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export interface FirstFrameOptions {
   fps?: number;
   afterMs?: number;
@@ -25,10 +32,17 @@ export interface FirstFrameOptions {
   blank?: number;
   content?: number;
   band?: number;
+  /** Where the system marks the touch: only a change there starts the clock. */
+  startArea?: Area;
 }
 export const W: number;
 export const H: number;
 export function analyzeFirstFrame(video: string, options?: FirstFrameOptions): FirstFrame;
-export function analyzeFrames(frames: Uint8Array[], options?: FirstFrameOptions): FirstFrame;
+/** `start`: the frames of the start area, of any one size. */
+export function analyzeFrames(
+  frames: Uint8Array[],
+  options?: Omit<FirstFrameOptions, 'startArea'> & { start?: Uint8Array[] },
+): FirstFrame;
+export function areaFrames(video: string, area: Area, fps?: number): Uint8Array[];
 export function changedBand(a: Uint8Array, b: Uint8Array, y0: number, y1: number): number;
 export function grayFrames(video: string, fps?: number): Uint8Array[];

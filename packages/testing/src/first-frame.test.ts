@@ -82,3 +82,23 @@ test.skipIf(!ffmpeg)('tap -> content with and without blank frames', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test.skipIf(!ffmpeg)('a small mark in the start area starts the clock, the same mark elsewhere does not', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-first-frame-'));
+  try {
+    const file = join(dir, 'mark.mp4');
+    // A still list, a mark of 24 x 20 pixels from frame 20, a new screen from frame 26.
+    const list = `smptebars=s=720x1560:r=60:d=${26 / 60},drawbox=x=0:y=0:w=iw:h=160:color=white:t=fill`;
+    const mark = "drawbox=x=150:y=60:w=24:h=20:color=black:t=fill:enable='gte(n,20)'";
+    const graph = `${list},${mark}[a];testsrc2=s=720x1560:r=60:d=0.5[b];[a][b]concat=n=2:v=1[v]`;
+    const encode = ['-map', '[v]', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', file];
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-filter_complex', graph, ...encode]);
+    const at = (x) => analyzeFirstFrame(file, { startArea: { x, y: 0, width: 2 / 7, height: 0.1 } });
+    assert.equal(at(1 / 7).tapFrame, 20);
+    assert.equal(at(1 / 7).tapToContentMs, 100);
+    assert.equal(at(4 / 7).tapFrame, 26);
+    assert.equal(analyzeFirstFrame(file).tapFrame, 26);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
