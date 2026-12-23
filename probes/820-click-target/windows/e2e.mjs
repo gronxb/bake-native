@@ -1,7 +1,7 @@
 // The shared E2E of #820 on Windows, once, with no retry:
 //   node e2e.mjs --repo=<worktree with the bundles> --host=<folder of the host app> --out=<folder for logs> [--run]
 // Without --run it only checks. It opens a window, so ask first. It refuses to start before 5 minutes without input
-// or beside a build, and input-rule.mjs decides which input ends it. A stopped run is no result.
+// beside a build or on a busy PC, and input-rule.mjs decides which input ends it. A stopped run is no result.
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { createGuard } from './input-rule.mjs';
+import { QUIET_PERCENT, quietMinute } from './load.mjs';
 
 const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const [repo, host, out] = ['repo', 'host', 'out'].map((name) => option(name) ?? process.exit((console.log(`--${name} is missing`), 2)));
@@ -30,7 +31,14 @@ const guard = createGuard({
       : [],
   stop(why) {
     say('STOPPED, no result:', why);
-    if (run) execFileSync('taskkill', ['/T', '/F', '/PID', String(run.pid)], { stdio: 'ignore' });
+    if (!run) return;
+    try {
+      execFileSync('taskkill', ['/T', '/F', '/PID', String(run.pid)], { stdio: 'ignore' });
+    } catch (error) {
+      // 128: a process of the tree had already ended by itself. The others are closed.
+      say('taskkill ended with', error.status);
+      run.kill();
+    }
   },
 });
 
@@ -55,10 +63,13 @@ const readers = [
 for (let i = 0; i < 200 && !(watching && idle !== undefined); i++) await delay(50);
 
 let code = 1;
+const load = await quietMinute();
+say(`CPU load of the last minute: ${load.percent} percent, at most ${QUIET_PERCENT} to start`);
 const busy = builds();
 say('no input for', Math.round(idle / 1000), 's | builds:', busy?.join(' ') ?? 'none');
 if (busy) say('NOT STARTED: a build runs');
 else if (!watching) say('NOT STARTED: the input watcher did not start');
+else if (!load.quiet) say('NOT STARTED: the PC is busy');
 else if (!(idle >= 300_000)) say('NOT STARTED: input in the last 5 minutes');
 else if (!process.argv.includes('--run')) say('checked only');
 else {

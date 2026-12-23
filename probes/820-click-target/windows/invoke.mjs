@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { QUIET_PERCENT, quietMinute } from './load.mjs';
 
 const option = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const [hostDir, probeExe, bundle, out] = ['host', 'probe', 'bundle', 'out'].map(option);
@@ -66,8 +67,10 @@ const pathTo = (node, name, path = []) =>
 
 try {
   for (let i = 0; i < 200 && !(watching && idle !== undefined); i++) await delay(50);
+  const load = await quietMinute();
+  console.log(`CPU load of the last minute: ${load.percent} percent, at most ${QUIET_PERCENT} to start`);
   const session = await ask('session');
-  const ready = watching && session.interactive && session.shown && idle >= 300_000 && !existsSync(lock);
+  const ready = load.quiet && watching && session.interactive && session.shown && idle >= 300_000 && !existsSync(lock);
   console.log(new Date().toISOString(), 'no input for', Math.round(idle / 1000), 's | desktop', session.interactive && session.shown, '| lock held', existsSync(lock));
   if (!ready || !process.argv.includes('--open-window')) console.log(ready ? 'ready, nothing opened' : 'NOT OPENED');
   else {

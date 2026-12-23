@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { quietMinute } from './load.mjs';
 import { INVOKE_KEY, createGuard, createInvokes, parseInput } from './input-rule.mjs';
 
 const T = 1_790_000_000_000;
@@ -23,16 +24,17 @@ function run(invokes, inputs, options = {}) {
 }
 
 test('the key of an Invoke passes, once for each call', () => {
-  assert.deepEqual(run([T], [down(T), up(T + 100)]), []);
+  assert.deepEqual(run([T], [down(T), up(T + 500)]), []);
   assert.deepEqual(run([T, T + 60], [down(T + 5), up(T + 6), down(T + 65), up(T + 66)]), []);
 });
 
 for (const [what, invokes, inputs] of [
   ['no Invoke at all', [], [down(T)]],
   ['no Invoke before it', [T], [down(T - 1)]],
-  ['too late', [T], [down(T + 101)]],
-  ['a release too late', [T], [down(T), up(T + 101)]],
+  ['too late', [T], [down(T + 501)]],
+  ['a release too late', [T], [down(T), up(T + 501)]],
   ['a second press of the key', [T], [down(T), down(T + 1)]],
+  ['a second press for the same Invoke, still in time', [T], [down(T + 60), up(T + 66), down(T + 400)]],
   ['a second press and release', [T], [down(T), up(T + 1), down(T + 2)]],
   ['a second release', [T], [down(T), up(T + 1), up(T + 2)]],
   ['a release without a press', [T], [up(T)]],
@@ -89,6 +91,27 @@ test('a tap counts as Invoke only on a node that offers it', () => {
   assert.equal(asks({ cmd: 'uia-act', pattern: 'Invoke' }), true);
   assert.equal(asks({ cmd: 'uia-act', pattern: 'SetFocus', rid: [1, 2] }), false);
   assert.equal(asks({ cmd: 'uia-tree', rid: [1, 2] }), false);
+});
+
+test('a window waits for a quiet minute', async () => {
+  // Each step is 5 s: busy for the first 60 s, then at 10 percent.
+  const loads = (percents) => {
+    const now = { idle: 0, all: 0 };
+    return () => {
+      const percent = percents.length > 1 ? percents.shift() : percents[0];
+      now.all += 100;
+      now.idle += 100 - percent;
+      return { ...now };
+    };
+  };
+  let waits = 0;
+  const wait = async () => void waits++;
+  assert.deepEqual(await quietMinute({ sample: loads([10]), wait }), { quiet: true, percent: 10 });
+  assert.equal(waits, 12, 'never before one full minute');
+  waits = 0;
+  assert.equal((await quietMinute({ sample: loads([...Array(13).fill(90), 10]), wait })).quiet, true);
+  assert.ok(waits > 12, 'a busy minute is waited out');
+  assert.deepEqual(await quietMinute({ sample: loads([90]), wait, minutes: 2 }), { quiet: false, percent: 90 });
 });
 
 test('the watcher compiles and its line has the time of this clock', { skip: process.platform !== 'win32' }, () => {

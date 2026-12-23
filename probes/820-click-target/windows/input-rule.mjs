@@ -1,10 +1,11 @@
 // Which inputs a Windows run may see and still count. A run counts only when nobody touched the PC.
 // The runner's log has the time of each UI Automation `Invoke` it calls, and Windows itself sends one key for it.
 // So for each Invoke, one press and then one release of exactly that key pass, marked by Windows as sent by a
-// program, within 100 ms after the call. Everything else stops the run.
+// program, within 500 ms after the call. Everything else stops the run.
 import { basename } from 'node:path';
 
-const AFTER_INVOKE_MS = 100;
+/** The key came 60, 66, 69, 90 and 120 ms after its call in five measurements, the last on a busy PC. */
+const AFTER_INVOKE_MS = 500;
 
 /**
  * The key that `invoke.mjs` measured on Windows 11 (build 22631): one press and one release, 60 and 66 ms after one
