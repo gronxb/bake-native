@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { coasted, finger, fling, isStill, observe, position, processOf, rows, vsyncs } from './frames.mjs';
+import { coasted, finger, liftOf, fling, isStill, observe, position, processOf, rows, vsyncs } from './frames.mjs';
 
 const MS = 1e6;
 const STEP = 1e9 / 60;
@@ -127,17 +127,19 @@ function phone({ momentum = 2500, prices = false, dead = -1, frozen = -1, restar
     now = to;
   };
   const shell = (command: string) => {
-    if (command.startsWith('input swipe')) {
+    if (command.startsWith('CLASSPATH=/data/local/tmp/fling.jar app_process / Fling ')) {
       const moving = now < until;
-      const [, , , from, , to] = command.split(' ').map(Number) as [number, number, number, number, number, number];
-      until = now + 60 * MS;
-      run(60);
+      const [from, to] = command.split(' ').slice(-2).map(Number) as [number, number];
+      until = now + 104 * MS;
+      run(104);
+      const lift = now;
       const stops = moving || count === dead;
       blank = count++ === frozen;
       until = stops ? 0 : now + momentum * MS;
       at += from - to + (stops ? 0 : Math.sign(from - to) * 3000);
+      // The tool's process ends after it has said when the finger left.
       run(20);
-      return `${now / 1e9} 1.0\n`;
+      return `LIFT ${lift} late 0 ms, 12 moves\n`;
     }
     if (command.includes('uiautomator')) {
       run(2000);
@@ -186,4 +188,10 @@ test('an app that starts again during the swipes ends the run', async () => {
 test('a page that never stands still ends the run', async () => {
   const { shell, sleep } = phone({ prices: true });
   await expect(observe(shell, sleep, 2400)).rejects.toThrow('did not stand still within 10 s');
+});
+
+test('a gesture that the tool does not confirm ends the run', () => {
+  expect(liftOf('LIFT 123456789 late 1 ms, 12 moves\n')).toBe(123456789);
+  for (const said of ['', 'Error: event 3 refused', 'LIFT  late 0 ms, 12 moves'])
+    expect(() => liftOf(said)).toThrow('did not say');
 });

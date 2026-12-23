@@ -1,5 +1,5 @@
 // For scroll.sh. One observation is a new process, 4 swipes to warm up and 8 measured ones in react/rn-migration.
-//   frames.mjs <serial> <apk> <out.json>   writes [timestamp s, elapsed s, target interval s] for each frame, the input of the shared kit's
+//   frames.mjs <serial> <apk> <out.json> <fling.jar>   writes [timestamp s, elapsed s, target interval s] for each frame, the input of the shared kit's
 //                                          scroll-adapter.mjs, and beside it out.raw.json with everything the device said
 //   frames.mjs replay <out.raw.json>...    judges saved observations again, without a device
 // Exit status: 0 done, 1 failed, 3 INVALID: a swipe did not leave the list coasting, so the whole observation has to be repeated. Only the
@@ -19,6 +19,11 @@ const MEASURED_NS = 500e6;
 const STILL_NS = 300e6;
 const STILL_LIMIT_MS = 10_000;
 const FRAME_S = 1 / 60;
+/**
+ * `input swipe` does not always leave a list coasting. Fling.java of the device tools does: a move every 8 ms at constant speed, and the lift
+ * 8 ms after the last one. It prints "LIFT <ns> late <ms> ms, <n> moves", the lift on the clock of the frames.
+ */
+const TOOL = '/data/local/tmp/fling.jar';
 /** The part of the screen's height that the finger moves over, down or up again. */
 const swipe = (n) => (n % 4 === 3 ? [0.35, 0.65] : [0.75, 0.45]);
 /** Of the screen's height. Android moves a list for about 0.8 s over such a way, so it still moves when the measured time ends. */
@@ -143,6 +148,13 @@ export function rows(swipes) {
   return frames;
 }
 
+/** The lift in ns, from what the fling tool prints. */
+export function liftOf(said) {
+  const [, lift] = /^LIFT (\d+) late \d+ ms, \d+ moves\s*$/.exec(said) ?? [];
+  if (!lift) throw new Error(`the fling tool did not say when the finger left: ${said.trim()}`);
+  return Number(lift);
+}
+
 const uptime = (text) => Number(text.trim().split(/\s+/)[0]) * 1e9;
 
 /** All swipes of an open page. `shell` runs one command on the device, `sleep` waits for ms. */
@@ -169,8 +181,8 @@ export async function observe(shell, sleep, height) {
   let from = position(xml);
   for (let n = 0; n < SWIPES; n++) {
     const { x, start, end } = finger(n, xml, height);
-    // The time since boot right after the finger has left the screen: the clock of the frames, as an emulator never sleeps.
-    const lift = uptime(shell(`input swipe ${x} ${start} ${x} ${end} 60; cat /proc/uptime`));
+    const said = shell(`CLASSPATH=${TOOL} app_process / Fling ${x} ${start} ${end}`);
+    const lift = liftOf(said);
     // Long enough to have the first frame after the measured time even when some are missing.
     await sleep(800);
     const { now, dump } = read();
@@ -178,16 +190,17 @@ export async function observe(shell, sleep, height) {
     await standstill(n + 1);
     xml = look();
     const to = position(xml);
-    swipes.push({ lift, read: now, dump, from, to, height });
+    swipes.push({ lift, said, read: now, dump, from, to, height });
     from = to;
   }
   return swipes;
 }
 
-async function main([serial, apk, out]) {
+async function main([serial, apk, out, jar]) {
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const shell = (command) => adb('shell', command);
   const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+  adb('push', jar, TOOL);
   adb('install', '-r', apk);
   if (!shell(`cmd package compile -m speed -f ${APP}`).includes('Success')) throw new Error('not compiled');
   shell(`am force-stop ${APP}`);
