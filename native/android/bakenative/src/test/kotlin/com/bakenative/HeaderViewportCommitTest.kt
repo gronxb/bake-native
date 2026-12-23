@@ -26,7 +26,9 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    /** Height of the document (dp) once it is loaded; before that it has none. */
     var contentHeight = 0f
+    var loaded = false
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
     /** The manifest has one prefetch, and its URL holds the prop `user`. */
@@ -40,6 +42,7 @@ internal object NativeCalls {
         log.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
+        loaded = false
         globals.clear()
         prefetchesUser = false
         js = null
@@ -66,15 +69,17 @@ internal object NativeCalls {
 class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
+        NativeCalls.loaded = true
         NativeCalls.enter("load")
         return 0
     }
 
     @Implementation
-    fun nativeContentHeight(handle: Long): Float = NativeCalls.contentHeight
+    fun nativeContentHeight(handle: Long): Float = if (NativeCalls.loaded) NativeCalls.contentHeight else 0f
 
     @Implementation
     fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
+        NativeCalls.loaded = true
         NativeCalls.enter("start $wDp x $hDp")
         return null
     }
