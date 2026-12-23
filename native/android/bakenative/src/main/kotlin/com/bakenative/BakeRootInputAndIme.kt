@@ -30,7 +30,9 @@ internal fun BakeNativeRootView.imeOverlay(): ViewGroup? =
         ?: sheetState.container?.takeIf { sheetState.dialog?.isShowing == true }
 
 internal fun BakeNativeRootView.computeImeOverlapPx(overrideImePx: Int? = null): Int {
-    val activeModal = imeOverlay()?.takeIf { it.height > 0 && it.isAttachedToWindow }
+    val activeModal = imeOverlay()?.takeIf {
+        it.height > 0 && it.isAttachedToWindow && (Build.VERSION.SDK_INT >= 30 || !isFloatingSheetOnTop())
+    }
     val targetView: View = activeModal ?: this
     if (targetView.height <= 0 || !targetView.isAttachedToWindow) return 0
     val effBottomPx = if (activeModal != null) 0 else effectiveSafeBottomPx()
