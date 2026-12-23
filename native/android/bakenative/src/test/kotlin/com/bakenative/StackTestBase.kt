@@ -41,8 +41,11 @@ internal class StackDestroyHost : Fragment() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
 abstract class StackTestBase {
-    internal class Stage {
-        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+    /** With [saved], the activity is created again and waits for [start]. */
+    internal class Stage(saved: Bundle? = null) {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).also {
+            if (saved == null) it.setup() else it.create(saved)
+        }
         val activity: FragmentActivity = controller.get()
         val manager = activity.supportFragmentManager
         val window = FrameLayout(activity).also {
@@ -50,8 +53,10 @@ abstract class StackTestBase {
             activity.setContentView(it)
         }
 
-        fun stopAndSaveState() {
-            controller.pause().stop().saveInstanceState(Bundle())
+        fun start() = controller.start().resume().visible()
+
+        fun stopAndSaveState() = Bundle().also {
+            controller.pause().stop().saveInstanceState(it)
             assertTrue("SETUP: the state is not saved", manager.isStateSaved)
         }
     }
