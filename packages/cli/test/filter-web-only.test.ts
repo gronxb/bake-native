@@ -54,12 +54,15 @@ for (const extension of ['tsx', 'tsrx'] as const) {
 }
 
 test('the same filter outside the wrapper is refused on every native target', () => {
-  const root = app('tsx', `.dim { filter: sepia(1); }\n`);
+  const root = app('tsx', `.dim { filter: sepia(1); }\n.old { filter: brightness(0.95); }\n`);
   const { status, targets } = bake('check', root, NATIVE);
   assert.equal(status, 1);
   for (const target of NATIVE)
     assert.deepEqual(
       targets[target].errors.map((e: any) => [e.id, e.file.replaceAll('\\', '/'), e.line]),
-      [['css-filter-function', 'src/styles.css', 1]],
+      [
+        ['css-filter-function', 'src/styles.css', 1],
+        ['css-filter-function', 'src/styles.css', 2],
+      ],
     );
 }, 180_000);
