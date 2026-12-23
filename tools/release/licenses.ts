@@ -37,6 +37,10 @@ export const SCOPED = {
     license: 'GPL-3.0-or-later WITH GCC-exception-3.1',
     why: 'linked statically into the Linux hermesc (-static-libstdc++ -static-libgcc); the GCC Runtime Library Exception covers a program compiled with GCC',
   },
+  'React logo': {
+    license: 'CC-BY-4.0',
+    why: 'a picture on the website that refers to React, unchanged and with its source (tools/release/site-notices.ts)',
+  },
   'Microsoft Visual C++ runtime': {
     license: 'LicenseRef-Microsoft-VC-Runtime',
     why: 'the Windows package carries the VC++ runtime DLLs app-local and links the static CRT into hermesc.exe: Microsoft terms, not an open source license (requires a maintainer license review before redistribution)',
