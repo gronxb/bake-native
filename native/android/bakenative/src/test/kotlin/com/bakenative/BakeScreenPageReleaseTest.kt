@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.transition.Transition
+import androidx.transition.TransitionManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -30,7 +31,8 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class BakeScreenPageReleaseTest {
-    private val activity = Robolectric.buildActivity(FragmentActivity::class.java).setup().get()
+    private val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+    private val activity = controller.get()
     private val container = FrameLayout(activity).also { activity.setContentView(it) }
     private val views = mutableMapOf<String, View>("bn-screen-0" to FrameLayout(activity).also { container.addView(it) })
     private val popped = ArrayList<String>()
@@ -44,13 +46,31 @@ class BakeScreenPageReleaseTest {
     /** Frames come with the clock. By default Robolectric runs a whole animation at the first `idle`. */
     @Before
     fun framesFollowTheClock() {
+        forgetOtherTests()
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
         frames(100)
     }
 
     @After
-    fun normalSpeed() = setAnimatorScale(1f)
+    fun leaveNothingBehind() {
+        setAnimatorScale(1f)
+        controller.pause().stop().destroy()
+        forgetOtherTests()
+    }
+
+    /**
+     * AndroidX keeps running animations per thread, and Robolectric does not reset them. A test that stopped halfway
+     * would leave its animators, and a spring clock of a `Choreographer` that is gone: no later Back would end.
+     */
+    private fun forgetOtherTests() {
+        threadLocal(Transition::class.java, "sRunningAnimators").remove()
+        threadLocal(TransitionManager::class.java, "sRunningTransitions").remove()
+        threadLocal(Class.forName("androidx.dynamicanimation.animation.AnimationHandler"), "sAnimatorHandler").remove()
+    }
+
+    private fun threadLocal(owner: Class<*>, name: String) =
+        owner.getDeclaredField(name).apply { isAccessible = true }.get(null) as ThreadLocal<*>
 
     private fun frames(ms: Long) = repeat((ms / FRAME.toMillis()).toInt()) { main.idleFor(FRAME) }
 
@@ -59,9 +79,8 @@ class BakeScreenPageReleaseTest {
     }
 
     private fun running(): Set<Animator> {
-        val list = Transition::class.java.getDeclaredField("sRunningAnimators").apply { isAccessible = true }.get(null)
-        @Suppress("UNCHECKED_CAST")
-        return ((list as ThreadLocal<Map<Animator, *>?>).get() ?: emptyMap<Animator, Any>()).keys.toSet()
+        val list = threadLocal(Transition::class.java, "sRunningAnimators").get() as Map<*, *>? ?: return emptySet()
+        return list.keys.mapTo(HashSet()) { it as Animator }
     }
 
     private fun startPush(key: String) {
@@ -167,7 +186,7 @@ class BakeScreenPageReleaseTest {
             push("p$it")
             startBack()
             back.onBackPressed()
-            frames(100)
+            frames(32)
             assertTrue("SETUP: Back has ended already", manager.findFragmentByTag("p$it") != null)
             startPush("q$it")
             frames(2000)
