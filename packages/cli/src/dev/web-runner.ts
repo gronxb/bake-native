@@ -9,14 +9,13 @@ import type { DevOptions } from '../../cli/dev.js';
 import {
   type BuildFinding,
   defines,
-  errorLines,
   failClosed,
-  failureResult,
   type Preflight,
   throwErrors,
   webAppFindings,
   webPlugins,
 } from '../build.ts';
+import { errorLines, failureResult } from '../build-errors.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
   buildErrorPayload,

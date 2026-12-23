@@ -215,13 +215,6 @@
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-write",
-      "reason": "the renderer reports only the first of the two errors, and the check expects the older message and lines",
-      "error": "'scrollLeft'",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > inline-isolate",
       "reason": "it is not decided whether Text supports dir",
       "error": "the prop `dir` on <Text>",

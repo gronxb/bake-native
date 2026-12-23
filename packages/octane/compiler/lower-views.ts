@@ -470,8 +470,10 @@ function analyzeViews(
   };
   visit(program);
   if (app && hostProps.length) {
-    const [issue] = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
-    if (issue) throw authoringError(issue, app.file, app.code, issue.start);
+    const issues = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
+    const [first, ...more] = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    // A plugin can throw one error only: it carries the others of this file for the report.
+    if (first) throw Object.assign(first, { more });
   }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
