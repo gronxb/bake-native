@@ -19,7 +19,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Haptics.kt's members as JS calls them (`invoke`), verifying predefined effect mapping,
+ * Haptics.kt's members as JS calls them (`invoke`), verifying the feedback of each call,
  * graceful no-op when vibrator hardware or service is absent, and spec E_ARGUMENT enforcement.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -29,8 +29,8 @@ class HapticsTest {
 
     private fun code(block: () -> Unit) = assertThrows(BakeNativeModuleError::class.java, block).code
 
-    @Test fun impactNotificationAndSelectionMapToPredefinedEffects() {
-        val played = mutableListOf<Int>()
+    @Test fun impactNotificationAndSelectionMapToAFeedback() {
+        val played = mutableListOf<HapticsModule.Feedback>()
         val m = HapticsModule(null) { played += it }
 
         m.invoke("impact")
@@ -47,17 +47,17 @@ class HapticsTest {
 
         assertEquals(
             listOf(
-                VibrationEffect.EFFECT_CLICK,
-                VibrationEffect.EFFECT_TICK,
-                VibrationEffect.EFFECT_TICK,
-                VibrationEffect.EFFECT_CLICK,
-                VibrationEffect.EFFECT_CLICK,
-                VibrationEffect.EFFECT_HEAVY_CLICK,
-                VibrationEffect.EFFECT_CLICK,
-                VibrationEffect.EFFECT_CLICK,
-                VibrationEffect.EFFECT_DOUBLE_CLICK,
-                VibrationEffect.EFFECT_DOUBLE_CLICK,
-                VibrationEffect.EFFECT_TICK,
+                HapticsModule.Feedback.CLICK,
+                HapticsModule.Feedback.TICK,
+                HapticsModule.Feedback.TICK,
+                HapticsModule.Feedback.CLICK,
+                HapticsModule.Feedback.CLICK,
+                HapticsModule.Feedback.HEAVY_CLICK,
+                HapticsModule.Feedback.CLICK,
+                HapticsModule.Feedback.CLICK,
+                HapticsModule.Feedback.DOUBLE_CLICK,
+                HapticsModule.Feedback.DOUBLE_CLICK,
+                HapticsModule.Feedback.TICK,
             ),
             played,
         )
