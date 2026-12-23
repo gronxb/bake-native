@@ -18,7 +18,8 @@
 #
 # Sides: main; a, with the insets of #722; old, the change for #735 before it checked a place before
 # the draw; twice, the one that read the bars in the layout and again before the draw; fix, the change
-# for #735.
+# for #735;
+# before, the change for #735 without the space for a sheet that ends below the window.
 #
 # "main" is ecc1099fd (#654), whose rules for insets are those of main. So Rust is built once.
 # A sheet without system bars, with a FAULT or without DONE ends this script with an error.
@@ -32,6 +33,7 @@ MAIN=ecc1099fd
 A=752223306435eaf72e96fc8a58a624f6ce929669
 OLD=ac1450d0df39eb4c5e19917eda75669d0942cd4b
 TWICE=384aa75b3e5dc65ae94e0aca22dfb1978f056b5b
+BEFORE=43b27e7136eec83be0f9e6f0094c9d91385f653e
 SRC=native/android/bakenative/src/main
 ASSETS=native/android/bakenative-demo/src/main/assets
 APK=native/android/bakenative-demo/build/outputs/apk/debug/bakenative-demo-debug.apk
@@ -125,6 +127,7 @@ for side in $SIDES; do
     a) sources "$A" ;;
     old) sources "$OLD" ;;
     twice) sources "$TWICE" ;;
+    before) sources "$BEFORE" ;;
     fix) sources HEAD ;;
     *) echo "unknown side $side"; exit 1 ;;
   esac
