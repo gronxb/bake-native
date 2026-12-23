@@ -4,8 +4,9 @@ import { type ComponentRef, useRef, useState } from 'react';
 
 type Field = ComponentRef<typeof TextInput>;
 
-// Issue 638: one handler that moves the focus twice, or (type "z" in Field A) a field with the focus
-// that makes room for a new one with autoFocus. "Heard" lists what the app hears. "answers" turns
+// Issue 638: one handler that moves the focus twice, or ("New field", or "z" typed in Field A) a field
+// with the focus that makes room for a new one with autoFocus. A hardware key ends Android's touch mode,
+// and touch mode decides who gets the focus next: "New field" is the case a finger can reach. "Heard" lists what the app hears. "answers" turns
 // to yes one second after the press, so a page that hangs keeps "no". The log gets the first 40 events.
 export default function App() {
   const a = useRef<Field>(null);
@@ -48,6 +49,7 @@ export default function App() {
           a.current?.focus();
           b.current?.focus();
         })}
+        {button('New field', () => setSwapped(true))}
       </View>
       <Text testID="state">{`FOCUSLOOP answers ${answers} heard${heard}`}</Text>
       {swapped ? (
