@@ -428,6 +428,7 @@ impl BakeDesktopHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drawn_text::NotDrawn;
 
     #[test]
     fn the_layout_dump_keeps_the_error_of_a_failed_line_count() {
