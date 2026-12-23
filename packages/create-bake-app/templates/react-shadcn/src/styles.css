@@ -84,7 +84,8 @@
   .select-none { user-select: none; }
 }
 
-/* Not in `base`: the build moves rules there in front of the preflight, which would reset them. */
+/* Not in `base`: a production build with Tailwind moves rules there in front of the conditional preflight
+   above, which would reset them (Lightning CSS joins blocks of the same layer). */
 @layer app {
   * {
     @apply border-border outline-ring/50;
