@@ -25,7 +25,7 @@ HTML document tags (`<div>`, `<span>`, `<button>`, `<p>`) fail closed on both we
 | Primitive group | Native behavior |
 |---|---|
 | **Layout & text** (`View`, `Text`, `Pressable`, `ScrollView`) | Flex/grid layout in `bake-core`; `Pressable` lowers to an interactive `View` with accessible role and press handlers |
-| **Media & vectors** (`Image`, `Svg`) | Async off-thread image decode and `bake-svg` vector rasterization; inline `<svg>` shapes and `<svg-text>` |
+| **Media & vectors** (`Image`, `Svg`) | Async off-thread image decode and `bake-svg` vector rasterization; inline `<svg>` shapes |
 | **Native controls** (`TextInput`, `Switch`, `Slider`, `ActivityIndicator`) | Real platform controls with native IME, focus, and OS intrinsic sizes |
 | **Recycled lists & overlays** (`List`, `Modal`, `WebView`, `Custom`) | Native `UICollectionView` / `RecyclerView` / GPUI virtualization, native modal sheets, and registered custom views |
 

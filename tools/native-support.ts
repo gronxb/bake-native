@@ -144,11 +144,29 @@ export function supportMarkdown(css) {
   out.push(
     table(
       ['Element', 'Why', 'Instead'],
-      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [code(`<${t}>`), e.why, e.instead]),
+      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [
+        code(`<${t}>`) + (e.everyTarget ? ' in `<svg>`' : ''),
+        e.why,
+        e.instead,
+      ]),
     ),
     '',
   );
   out.push('Any other tag is an error too (`element-unknown`).', '');
+
+  out.push('### SVG text', '');
+  out.push(
+    'Text inside an SVG stops the build on every target, the web included. ' +
+      'The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. ' +
+      'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
+    '',
+    'The build cannot read an SVG made at run time or loaded from the network. ' +
+      'In development, such an SVG gives one warning per source, and the rest of it is drawn. Two cases on the web give no warning:',
+    '',
+    '- An SVG from a server that does not allow your page to read it (CORS). The browser draws the image but hides the file from scripts.',
+    '- SVG text that plain JavaScript creates in a production build. The browser draws it.',
+    '',
+  );
 
   out.push('## Attributes', '');
   out.push(

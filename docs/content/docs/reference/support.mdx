@@ -33,7 +33,7 @@ The native host has 14 primitives. Renderer components and internal bindings map
 
 Use `Svg` (the `<svg>` binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.
 
-`<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<text>`, `<tspan>`, `<title>`, `<desc>`.
+`<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<line>`, `<polyline>`, `<polygon>`, `<defs>`, `<symbol>`, `<use>`, `<linearGradient>`, `<radialGradient>`, `<stop>`, `<clipPath>`, `<mask>`, `<title>`, `<desc>`.
 
 <SupportTable
   columns={["Element","Note"]}
@@ -148,7 +148,9 @@ Not supported (a build error):
     ["`<pattern>`","SVG patterns are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
     ["`<filter>`","SVG filters are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
     ["`<marker>`","SVG markers are not drawn","plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`"],
-    ["`<textPath>`","SVG text on a path is not drawn","positioned SVG text, e.g. `<svg><text x=\"0\" y=\"12\">Label</text></svg>`"],
+    ["`<text>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
+    ["`<tspan>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
+    ["`<textPath>` in `<svg>`","SVG text is not drawn","place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`"],
     ["`<image>`","embedded raster images inside <svg> are not drawn on native targets","Image next to the SVG, e.g. `<Image source={url} alt=\"Photo\" />`"],
     ["`<foreignObject>`","SVG foreignObject is not drawn","a View over the SVG, e.g. `<View style={{ position: \"absolute\" }}>{content}</View>`"],
   ]}
@@ -156,13 +158,22 @@ Not supported (a build error):
 
 Any other tag is an error too (`element-unknown`).
 
+### SVG text
+
+Text inside an SVG stops the build on every target, the web included. The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).
+
+The build cannot read an SVG made at run time or loaded from the network. In development, such an SVG gives one warning per source, and the rest of it is drawn. Two cases on the web give no warning:
+
+- An SVG from a server that does not allow your page to read it (CORS). The browser draws the image but hides the file from scripts.
+- SVG text that plain JavaScript creates in a production build. The browser draws it.
+
 ## Attributes
 
 <SupportTable
   columns={["Scope","Accepted values"]}
   rows={[
     ["Every element","`class`, `className`, `id`, `style`, `key`, `ref`, `hidden`, `role`, `tabindex`, `tabIndex`, `inert`, `autoFocus`, `autofocus`, `aria-label`, `ariaLabel`, `aria-hidden`, `aria-live`, `aria-expanded`, `aria-checked`, `aria-selected`, `aria-disabled`, `aria-pressed`, `aria-labelledby`, `aria-describedby`, `aria-description`, `aria-level`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, `aria-valuetext`, `aria-modal`, `aria-current`, `aria-atomic`, `aria-required`, `aria-readonly`, `aria-haspopup`, `aria-controls`, `aria-busy`, `aria-orientation`, `aria-activedescendant`, `aria-invalid`, `aria-errormessage`, `aria-roledescription`, `testID`, `testId`, `dir`, `data-*`"],
-    ["SVG attributes","`viewBox`, `width`, `height`, `x`, `y`, `rx`, `ry`, `cx`, `cy`, `r`, `x1`, `y1`, `x2`, `y2`, `d`, `points`, `fill`, `stroke`, `stroke-width`, `strokeWidth`, `stroke-linecap`, `strokeLinecap`, `stroke-linejoin`, `strokeLinejoin`, `stroke-miterlimit`, `strokeMiterlimit`, `stroke-dasharray`, `strokeDasharray`, `stroke-dashoffset`, `strokeDashoffset`, `fill-rule`, `fillRule`, `fill-opacity`, `fillOpacity`, `stroke-opacity`, `strokeOpacity`, `opacity`, `transform`, `preserveAspectRatio`, `xmlns`, `visibility`, `display`, `color`, `overflow`, `offset`, `stop-color`, `stopColor`, `stop-opacity`, `stopOpacity`, `gradientUnits`, `gradientTransform`, `spreadMethod`, `fx`, `fy`, `clip-path`, `clipPath`, `clip-rule`, `clipRule`, `clipPathUnits`, `mask`, `maskUnits`, `maskContentUnits`, `mask-type`, `maskType`, `font-family`, `fontFamily`, `font-size`, `fontSize`, `font-weight`, `fontWeight`, `font-style`, `fontStyle`, `text-anchor`, `textAnchor`, `dominant-baseline`, `dominantBaseline`, `dx`, `dy`"],
+    ["SVG attributes","`viewBox`, `width`, `height`, `x`, `y`, `rx`, `ry`, `cx`, `cy`, `r`, `x1`, `y1`, `x2`, `y2`, `d`, `points`, `fill`, `stroke`, `stroke-width`, `strokeWidth`, `stroke-linecap`, `strokeLinecap`, `stroke-linejoin`, `strokeLinejoin`, `stroke-miterlimit`, `strokeMiterlimit`, `stroke-dasharray`, `strokeDasharray`, `stroke-dashoffset`, `strokeDashoffset`, `fill-rule`, `fillRule`, `fill-opacity`, `fillOpacity`, `stroke-opacity`, `strokeOpacity`, `opacity`, `transform`, `preserveAspectRatio`, `xmlns`, `visibility`, `display`, `color`, `overflow`, `offset`, `stop-color`, `stopColor`, `stop-opacity`, `stopOpacity`, `gradientUnits`, `gradientTransform`, `spreadMethod`, `fx`, `fy`, `clip-path`, `clipPath`, `clip-rule`, `clipRule`, `clipPathUnits`, `mask`, `maskUnits`, `maskContentUnits`, `mask-type`, `maskType`, `font-family`, `fontFamily`, `font-size`, `fontSize`, `font-weight`, `fontWeight`, `font-style`, `fontStyle`"],
     ["`role`","alert, alertdialog, article, banner, button, cell, checkbox, columnheader, combobox, complementary, contentinfo, dialog, figure, form, generic, grid, gridcell, group, heading, img, image, link, list, listbox, listitem, log, main, menu, menubar, menuitem, menuitemcheckbox, menuitemradio, meter, navigation, none, note, option, paragraph, presentation, progressbar, radio, radiogroup, region, row, search, searchbox, separator, slider, spinbutton, status, switch, tab, table, tablist, tabpanel, text, textbox, toolbar, tooltip"],
   ]}
 />
@@ -233,9 +244,6 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
     ["`marker-end`","SVG markers are not drawn","draw the arrowheads as shapes"],
     ["`markerEnd`","SVG markers are not drawn","draw the arrowheads as shapes"],
     ["`fr`","a radial gradient's focal radius is not drawn","a focal point (fx, fy) without fr"],
-    ["`textLength`","SVG text is not stretched to a length","a font size that fits"],
-    ["`lengthAdjust`","SVG text is not stretched to a length","a font size that fits"],
-    ["`rotate`","per-glyph rotation of SVG text is not drawn","a transform on the <text>"],
     ["`paint-order`","paint-order is not drawn (the fill is always under the stroke)","two shapes"],
     ["`paintOrder`","paint-order is not drawn (the fill is always under the stroke)","two shapes"],
     ["`vector-effect`","non-scaling strokes are not drawn","a stroke width in the scaled units"],
