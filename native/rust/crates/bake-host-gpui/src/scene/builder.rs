@@ -91,7 +91,7 @@ pub unsafe fn build_scene_frame_split(
         env.overlay(sheet, (bounds.x - frame.x, bounds.y - frame.y), 0x3300_0000);
         env.flush_chrome();
     }
-    env.overlays(if include_modal_overlays { Layers::All } else { Layers::BelowModal });
+    env.overlays(if include_modal_overlays { Layers::All } else { Layers::Page });
     scene
 }
 
@@ -105,15 +105,15 @@ pub unsafe fn build_modal_overlay_scene(
     let mut scene = SceneFrame { width, height, records: Vec::new() };
     if !doc.root.is_null() && !doc.overlays.entries.is_empty() {
         let vp = Frame { w: width, h: height, ..Frame::default() };
-        VisitEnv::new(doc, text_edits, &mut scene.records, vp).overlays(Layers::ModalAndAbove);
+        VisitEnv::new(doc, text_edits, &mut scene.records, vp).overlays(Layers::Window);
     }
     scene
 }
 
 enum Layers {
     All,
-    BelowModal,
-    ModalAndAbove,
+    Page,
+    Window,
 }
 
 struct VisitEnv<'a> {
@@ -145,11 +145,11 @@ impl<'a> VisitEnv<'a> {
 
     unsafe fn overlays(&mut self, layers: Layers) {
         let entries = &self.doc.overlays.entries;
-        let first_modal = entries.iter().position(|e| e.in_window).unwrap_or(entries.len());
+        let first_window_layer = entries.iter().position(|e| e.in_window).unwrap_or(entries.len());
         let stack = match layers {
             Layers::All => &entries[..],
-            Layers::BelowModal => &entries[..first_modal],
-            Layers::ModalAndAbove => &entries[first_modal..],
+            Layers::Page => &entries[..first_window_layer],
+            Layers::Window => &entries[first_window_layer..],
         };
         let page = self.viewport;
         for entry in stack {
