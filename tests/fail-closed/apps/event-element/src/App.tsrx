@@ -1,5 +1,6 @@
-// expect: event-element
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container onChange={() => {}}>Change</bake-container>
+  <View onChange={() => {}}>Change</View>
 }

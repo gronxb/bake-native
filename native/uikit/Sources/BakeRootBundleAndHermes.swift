@@ -134,7 +134,6 @@ extension BakeNativeRootView {
     let dir = hbcURL.deletingLastPathComponent()
     bundleDirectory = dir
     host.bundleDirectory = dir
-    BakeResourceLoader.registerBundleFonts(in: dir)
 
     guard let bundleData = try? Data(contentsOf: hbcURL, options: .mappedIfSafe) else { return }
     let bakedData = bakedURL.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }
@@ -159,6 +158,7 @@ extension BakeNativeRootView {
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
+      BakeBundleFonts.use(host.fonts.open(dir))
       BakeResourceLoader.registerBundleFonts(in: dir)
     }
 

@@ -26,7 +26,6 @@ import {
   uiScope,
 } from './build-bundle.ts';
 import {
-  LOWERED_CSS,
   type BuildFinding,
   type CssSource,
   failClosed,
@@ -44,6 +43,7 @@ import { hermescCompile } from './build-hermes.ts';
 import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { extractClassTokens, hasNewClassToken } from './dev-cache.ts';
 import {
+  LOWERED_CSS,
   SOURCE_MARK,
   globalUsage,
   hostEmitIssues,
@@ -210,8 +210,8 @@ function extractOrderedCssFiles(root: string, markedCss: string | undefined, sty
   const ordered: string[] = [];
   const seen = new Set<string>();
   const add = (relFile: string) => {
-    if (!/\.css$/i.test(relFile)) return;
-    const abs = realpathOr(resolve(root, relFile)).replaceAll('\\', '/');
+    if (/\.tsrx$/.test(relFile)) return;
+    const abs = realpathOr(resolve(root, relFile.split('?')[0])).replaceAll('\\', '/');
     if (!seen.has(abs) && existsSync(abs)) {
       seen.add(abs);
       ordered.push(abs);
@@ -737,7 +737,7 @@ export async function tryIncrementalNativeHmr(
   const platform = platformFiles(opts.root, target);
   const images = imageAssets(opts.root, target);
   const workers = nativeWorkersPlugin(opts.root, parseAst);
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const viewList = appViews(opts.root);
   const jsx = react?.reactChecks(opts.root, target, viewList);
   const hostCalls = react?.hostCalls;
@@ -1247,9 +1247,9 @@ export async function tryIncrementalNativeHmr(
     .map((chunk) => prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, true));
   linkNativeImports(prepared);
 
-  const checkErrors: BuildFinding[] = [];
+  const checkErrors: BuildFinding[] = [...styles.errors];
   const sourceWarnings: string[] = [];
-  const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => !/\.css$/.test(s.file))];
+  const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => /\.tsrx$/.test(s.file))];
   const patchViews = new Set<string>(jsx?.views);
 
   // css-font-face-scoped: @font-face inside component <style> is rejected on native targets.

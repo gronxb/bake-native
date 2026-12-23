@@ -137,7 +137,9 @@ test('a packages/core/** change runs signal-engine-and-rust and apple-host (and 
 test('a parity workflow or shared toolchain change runs all macOS jobs', () => {
   for (const path of [
     '.github/workflows/parity.yml',
+    '.github/actions/node-and-pnpm/action.yml',
     'tools/ci-parity-plan.ts',
+    'tools/ci-main-plan.ts',
     'tools/check.ts',
     'tools/build-hermes/Plugins/BuildHermes/plugin.swift',
     'package.json',
@@ -191,7 +193,10 @@ test('job-scoped native changes only schedule the macOS job that tests them', ()
     'packages/codegen/src/index.ts',
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
-    'packages/react/src/signal/reconciler.js',
+    'packages/react/src/native-reconciler.js',
+    'packages/react/src/native-host.test.ts',
+    'packages/react/src/renderer.node.js',
+    'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
     'examples/codex-relay/src/App.tsx',
@@ -206,8 +211,18 @@ test('job-scoped native changes only schedule the macOS job that tests them', ()
   }
 });
 
-test('push to main and workflow_dispatch always run all macOS test jobs regardless of changed files', () => {
-  for (const eventName of ['push', 'workflow_dispatch']) {
+test('only a push that a merge train tested skips the macOS jobs', () => {
+  const input = { changedFiles: null, hermesCacheHit: true, testedInTrain: 'passed in train #7' };
+  const push = decideParityJobs({ eventName: 'push', ...input });
+  assert.deepEqual([push.signalEngineAndRust, push.appleHost, push.hermes], [false, false, false]);
+  for (const eventName of ['schedule', 'workflow_dispatch', 'pull_request']) {
+    const other = decideParityJobs({ eventName, ...input });
+    assert.deepEqual([other.signalEngineAndRust, other.appleHost], [true, true], eventName);
+  }
+});
+
+test('push to main, schedule and workflow_dispatch run all macOS test jobs regardless of changed files', () => {
+  for (const eventName of ['push', 'schedule', 'workflow_dispatch']) {
     const cold = decideParityJobs({
       eventName,
       changedFiles: ['docs/content/docs/index.mdx'],

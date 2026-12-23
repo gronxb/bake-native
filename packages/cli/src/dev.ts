@@ -63,6 +63,7 @@ import { createErrorStore, dispatchControlFrame, openDevToolsForSession } from '
 import type { PendingChange, WebRunner } from './dev/types.ts';
 import {
   classifyWatchedFile,
+  createDebounce,
   isDarwinRootDirNoise,
   isStaleWatchCtime,
   mergePendingChange,
@@ -212,7 +213,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let building = false;
   let reloadRequested = false;
   let desktopPluginInvalidated = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const schedule = createDebounce(() => void kick(), opts.debounce);
 
   async function kick() {
     if (building || !pending) return;
@@ -252,11 +253,6 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       process.exit(ok && shown.every(Boolean) ? 0 : 1);
     }
     if (pending) schedule();
-  }
-
-  function schedule() {
-    clearTimeout(timer);
-    timer = setTimeout(kick, opts.debounce);
   }
 
   function changed(files: string[], structural: boolean) {

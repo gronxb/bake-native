@@ -52,3 +52,19 @@ test('imperative commands use live handles and keep keyed stylesheets per sessio
     ['', 'theme'],
   ]);
 });
+
+test('a non-translation transform writes the full matrix and schedules a commit', () => {
+  const transform = vi.fn();
+  const scheduleDirectCommit = vi.fn();
+  const commands = createElementCommands({
+    bn: { transform },
+    nodes: new Map([[2, { handle: 17 }]]),
+    byKey: new Map(),
+    scheduleDirectCommit,
+  });
+  expect(commands.setTransformDirect(2, [{ translateX: 4 }, { translateY: 7 }, { scaleX: 2 }, { scaleY: 3 }])).toBe(
+    true,
+  );
+  expect(transform.mock.calls).toEqual([[17, 2, 0, 0, 3, 4, 7]]);
+  expect(scheduleDirectCommit).toHaveBeenCalledTimes(1);
+});

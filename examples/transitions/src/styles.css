@@ -32,12 +32,14 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
   from {
     opacity: var(--tw-enter-opacity, 1);
     transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale3d(var(--tw-enter-scale, 1), var(--tw-enter-scale, 1), var(--tw-enter-scale, 1)) rotate(var(--tw-enter-rotate, 0));
+    filter: blur(var(--tw-enter-blur, 0));
   }
 }
 @keyframes exit {
   to {
     opacity: var(--tw-exit-opacity, 1);
     transform: translate3d(var(--tw-exit-translate-x, 0), var(--tw-exit-translate-y, 0), 0) scale3d(var(--tw-exit-scale, 1), var(--tw-exit-scale, 1), var(--tw-exit-scale, 1)) rotate(var(--tw-exit-rotate, 0));
+    filter: blur(var(--tw-exit-blur, 0));
   }
 }
 .animate-in { animation: enter var(--tw-duration, 150ms) var(--tw-ease, ease); }
@@ -48,6 +50,10 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
 .zoom-out-95 { --tw-exit-scale: 0.95; }
 .slide-in-from-right { --tw-enter-translate-x: 100%; }
 .slide-out-to-right { --tw-exit-translate-x: 100%; }
+/* Native targets draw no filter: the blur and the gray card stay on web. */
+@supports not (-bake-native: true) {
+  .blur-in { --tw-enter-blur: 4px; }
+}
 
 /* A modal's scrim and panels are fixed: they cover the screen, not the page box, and stay put
    while the page scrolls (a native host carries a fixed box at a viewport edge through the
@@ -73,9 +79,14 @@ body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); backgrou
 .chevron.open { transform: rotate(-135deg); }
 .panel { padding: 0 14px 12px; font-size: 13px; color: rgb(82, 82, 82); }
 
-.card { padding: 16px; border-radius: 12px; background: rgb(255, 255, 255); border: 1px solid rgb(229, 229, 229); transition: box-shadow 200ms ease, border-color 200ms ease, opacity 300ms ease; }
+.card { padding: 16px; border-radius: 12px; background: rgb(255, 255, 255); border: 1px solid rgb(229, 229, 229); transition: box-shadow 200ms ease, border-color 200ms ease, opacity 300ms ease, filter 300ms ease; }
 .card.lift { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1); border-color: rgb(212, 212, 212); }
-.card.dim { opacity: 0.5; }
+@supports not (-bake-native: true) {
+  .card.dim { filter: grayscale(1) blur(1px); }
+}
+@supports (-bake-native: true) {
+  .card.dim { opacity: 0.6; }
+}
 .pulse { width: 12px; height: 12px; border-radius: 6px; background: rgb(34, 197, 94); animation: glow 1.2s ease-in-out infinite alternate; }
 @keyframes glow { to { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25); background-color: rgb(22, 163, 74); } }
 .tint { font-size: 14px; color: rgb(82, 82, 82); transition: color 250ms linear; align-self: center; }

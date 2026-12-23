@@ -1,5 +1,6 @@
 import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
+import { encoderOrder, overlapsStyle } from '../style-order.js';
 import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
 import {
   BAKE_CSS_SUPPORTED_PROPS,
@@ -36,7 +37,7 @@ import { encodeTransform as encodeTransformEntries, encodeTransformFallbackCss }
 import { UNIT_AUTO, UNIT_POINT } from './schema.js';
 
 export * from './schema.js';
-export { TAG_ID, CUSTOM_TYPE, TEXT_TAG_SET, resolveTag, resolveSignalTag } from './tags.js';
+export { TAG_ID, CUSTOM_TYPE, CUSTOM_VIEW_POINTS, TEXT_TAG_SET, resolveTag, resolveSignalTag } from './tags.js';
 export {
   BAKE_CSS_SUPPORTED_PROPS,
   ENUM_TABLES,
@@ -200,7 +201,7 @@ function encodeOneStyleObject(obj, map, checked) {
   const overlay = getStyleOverlay(obj);
   if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base, checked);
-    if (frozenOneToOne.has(overlay.base)) {
+    if (frozenOneToOne.has(overlay.base) && !overlapsStyle(overlay.base, overlay.key)) {
       const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
       // Any other value can remove entries of the base, so the whole style is encoded below.
       if (single !== null) {
@@ -222,7 +223,8 @@ function encodeOneStyleObject(obj, map, checked) {
  * Encode a plain style object into `map`.
  * Returns bit flags: bit 0 (`1`) = mayHaveExtra, bit 1 (`2`) = encountered unencodable entry (dev only).
  */
-function encodePlainStyleObject(obj, map, checked) {
+function encodePlainStyleObject(style, map, checked) {
+  const obj = encoderOrder(style);
   const logicalMask = logicalFamilyMask(obj);
   let flags = logicalMask !== 0 ? 1 : 0;
   let extraFamilyMask = 0;

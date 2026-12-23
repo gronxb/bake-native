@@ -2918,7 +2918,7 @@
       }
     },
     "enriched-markdown": {
-      "latest": "1.0.7",
+      "latest": "1.0.8",
       "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
       "versions": {
         "1.0.0": {
@@ -3944,6 +3944,148 @@
             }
           ],
           "sha256": "7bf4b2d8fa936883c1a44daa97a9285140f16bf12736b0b5b50e447b8a89ba53"
+        },
+        "1.0.8": {
+          "module": "EnrichedMarkdown",
+          "kind": "view",
+          "description": "High-performance native rich Markdown view (UITextView + NSAttributedString on iOS, TextView + SpannableStringBuilder on Android, semantic HTML on Web, BakeNative elements on macOS and Windows) with GFM, inline spans, native selection, link events, and streaming auto-height.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "EnrichedMarkdown.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "0fc477630a91ec74d468f9d6de5d655a74268b6408d6cb064634e2604adc073e"
+            },
+            {
+              "path": "EnrichedMarkdown.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "fd921eaaa03d390e48503c628fdb55a2c177fa61f9572c42f7245b8d1f5200ee"
+            },
+            {
+              "path": "EnrichedMarkdown.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "3ce7e603b75780a6d66707a90b52c707f3ed26d0005051a54afe690ea9695dbf"
+            },
+            {
+              "path": "EnrichedMarkdownTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "5213ae62df0f72bf0bd6689f683335122fa259991ce9588d1b9a537aa49cca06"
+            },
+            {
+              "path": "index.tsrx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0"
+            },
+            {
+              "path": "index.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6"
+            },
+            {
+              "path": "markdown.portable.tsx",
+              "role": "impl",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "1b432b432c157d7fc3212a724dee7bbf3af77a402a664b69e396e917e5f85dbc"
+            },
+            {
+              "path": "markdown.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "6fd35b985a3975dfe151bac81e9a7ef7040d3840edb8f80313472d175b956f86"
+            },
+            {
+              "path": "parser.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "a6802d0774d5af1b35f677a08223170771ae714dd7bd0b903f137212a657b26a"
+            },
+            {
+              "path": "render.tsx",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "83b52d6d69842934362ff1f29d65db88eab13d40cf9ac348b14f66a1fca96441"
+            },
+            {
+              "path": "render.web.tsx",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "a249ca8aebf22c1bd9d072567a93e960a2e81a86220f370bdd756b7d798202d4"
+            },
+            {
+              "path": "types.ts",
+              "role": "client",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "717476193fcca95b6e261059ce1d16cc6090e011e55008bef4665852b03736f5"
+            }
+          ],
+          "sha256": "db0e12ea63dc78d35b0cf50292ade12859c2dea336b50f0bd7a7711289a5c1fd"
         }
       }
     },
@@ -4276,7 +4418,7 @@
       }
     },
     "haptics": {
-      "latest": "2.0.5",
+      "latest": "2.0.6",
       "description": "Haptic feedback: impact, notification and selection taps.",
       "versions": {
         "1.0.0": {
@@ -4767,6 +4909,82 @@
             }
           ],
           "sha256": "f549549fa6ca0807e6ba9c056681e152570f8e3d4790ada18e10c4417e6e07e9"
+        },
+        "2.0.6": {
+          "module": "Haptics",
+          "description": "Haptic feedback: impact, notification and selection taps.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac"
+          ],
+          "files": [
+            {
+              "path": "Haptics.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "060aeb9bbc7fadd26b2a485dec5238117e636a91ecda8994570967a1e4358c18"
+            },
+            {
+              "path": "Haptics.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "acf1fff2c8d74789dd5601ae515a2a8bc0f40565cb74c3f963ceb9e112be97c9"
+            },
+            {
+              "path": "Haptics.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "d317013a08ba46053ad418abf1c3b7840ea0e742101c35a0738727df41fa3955"
+            },
+            {
+              "path": "Haptics.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "0784eae01d57b9d36b12852dc7fb7e0a0143b6ee4c9a9ca99768468794bf4e12"
+            },
+            {
+              "path": "Haptics.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "f4e2de7943ab20b95c2dc533037b37ce811d5efcc471b0546b9d9a1f1141ecc0"
+            },
+            {
+              "path": "HapticsTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "649324f869bf1c399231cf1dad64944950d714a9c2b303021cc3647fbce9fd5f"
+            },
+            {
+              "path": "HapticsTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
+            }
+          ],
+          "sha256": "77644088394cb075850030778fb50b60fa2926f4fa0d06d8fa0d0289c8d873b5"
         }
       }
     },

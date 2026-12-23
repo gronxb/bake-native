@@ -5,11 +5,11 @@ import { useState } from 'octane';
 // - Dialog and Sheet: tw-animate enter / exit keyframes; on close the element stays mounted with
 //   the exit animation and unmounts on `animationend` (what Radix's Presence does);
 // - a disclosure that turns its chevron and fades its panel (transform / opacity, not height);
-// - a card that lifts (box-shadow, border-color) and dims (opacity), a pulsing dot (keyframes).
+// - a card that lifts (box-shadow, border-color) and dims (filter on web, opacity on native), a pulsing dot (keyframes).
 
 // Class strings by state ('open' | 'closing'): tw-animate's data-[state=open] / closed variants.
 const OVERLAY = { open: 'overlay animate-in fade-in-0', closing: 'overlay animate-out fade-out-0' };
-const DIALOG = { open: 'dialog animate-in fade-in-0 zoom-in-95', closing: 'dialog animate-out fade-out-0 zoom-out-95' };
+const DIALOG = { open: 'dialog animate-in fade-in-0 zoom-in-95 blur-in', closing: 'dialog animate-out fade-out-0 zoom-out-95' };
 const SHEET = { open: 'sheet animate-in slide-in-from-right', closing: 'sheet animate-out slide-out-to-right' };
 const CARD = { none: 'card', lift: 'card lift', dim: 'card dim', both: 'card lift dim' };
 const TINT = { off: 'tint', on: 'tint on' };
