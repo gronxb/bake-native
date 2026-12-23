@@ -57,6 +57,10 @@ impl DocCore {
         }
 
         let transitions = &css_ref.motion.transitions;
+        if transitions.is_empty() && self.motion.is_empty() {
+            // Nothing to start, hold or cancel.
+            return;
+        }
         self.sync_opacity_transition(node, transitions, old_computed, new_computed);
         self.sync_bg_color_transition(node, transitions, old_computed, new_computed);
         self.sync_text_color_transition(node, transitions, old_computed, new_computed);

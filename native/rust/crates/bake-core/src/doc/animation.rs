@@ -8,7 +8,7 @@ impl DocCore {
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {
         let completions = self.motion.tick(now_ms);
         // Bubble dirty subtree up for any nodes updated by motion
-        for node in self.motion.active_nodes() {
+        for node in self.motion.active_nodes().chain(completions.iter().map(|c| c.node)) {
             if !node.is_null() && !(*node).removed {
                 let d = (*node).dirty;
                 if (d & DIRTY_LAYOUT) != 0 {
@@ -17,18 +17,6 @@ impl DocCore {
                 }
                 if d != 0 {
                     mark_dirty(node, d);
-                }
-            }
-        }
-        for c in &completions {
-            if !c.node.is_null() && !(*c.node).removed {
-                let d = (*c.node).dirty;
-                if (d & DIRTY_LAYOUT) != 0 {
-                    self.layout.mark_dirty((*c.node).layout_id);
-                    self.layout_state.invalidate();
-                }
-                if d != 0 {
-                    mark_dirty(c.node, d);
                 }
             }
         }
@@ -48,18 +36,23 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let completions = self.motion.tick(now_ms);
 
-        let active = self.motion.active_nodes();
-        let mut touched: Vec<*mut Node> = Vec::with_capacity(active.len() + completions.len());
-        for node in active {
-            if !node.is_null() && !(*node).removed && !touched.contains(&node) {
-                touched.push(node);
-            }
-        }
-        for c in &completions {
-            if !c.node.is_null() && !(*c.node).removed && !touched.contains(&c.node) {
-                touched.push(c.node);
-            }
-        }
+        // The commit and every end handler below can free a node and reuse its address. The
+        // generational layout ID still tells whether an event's own target is alive.
+        let ended: Vec<_> = completions
+            .iter()
+            .filter(|c| !c.node.is_null())
+            .map(|c| ((*c.node).layout_id, c))
+            .collect();
+
+        // A node with several effects appears more than once. Visiting it again changes nothing:
+        // both passes that act on it depend only on its dirty bits.
+        let mut touched = std::mem::take(&mut self.motion.frame_nodes);
+        touched.extend(
+            self.motion
+                .active_nodes()
+                .chain(completions.iter().map(|c| c.node))
+                .filter(|&node| !node.is_null() && !(*node).removed),
+        );
 
         let mut needs_full_commit = self.layout_dirty()
             || self.layout_state.viewport_changed(self.viewport_w, self.viewport_h)
@@ -85,17 +78,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        let fast_flushed = if needs_full_commit {
+        if needs_full_commit {
             for &node in &touched {
                 let d = (*node).dirty;
                 if d != 0 {
                     mark_dirty(node, d);
                 }
             }
-            let w = self.viewport_w;
-            let h = self.viewport_h;
-            self.commit(w, h);
-            false
         } else {
             for &node in &touched {
                 let d = (*node).dirty;
@@ -124,13 +113,17 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
             }
-            true
-        };
+        }
+        touched.clear();
+        self.motion.frame_nodes = touched;
+        if needs_full_commit {
+            self.commit(self.viewport_w, self.viewport_h);
+        }
 
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
-            for c in &completions {
-                if !c.node.is_null() && !(*c.node).removed {
+            for (id, c) in ended {
+                if self.layout.node_context(id) == Some(c.node) && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(
@@ -148,6 +141,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.host.has_pending_commit() {
             self.host.on_commit_end();
         }
-        fast_flushed
+        !needs_full_commit
     }
 }

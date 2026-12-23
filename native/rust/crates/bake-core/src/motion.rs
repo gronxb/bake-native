@@ -142,6 +142,9 @@ pub struct MotionEngine {
     /// `sync_animations` from re-starting them on subsequent unrelated restyles and
     /// preserving `forwards` / `both` fill values across restyles and relayouts.
     completed_animations: Vec<CompletedAnimation>,
+    /// Capacity for the nodes one frame flushes. Always empty between uses, so it can never
+    /// hold a pointer to a removed node.
+    pub(crate) frame_nodes: Vec<*mut Node>,
     pub now_ms: f64,
 }
 
@@ -358,29 +361,16 @@ impl MotionEngine {
                 .any(|a| a.frames.iter().any(|f| f.color.is_some()))
     }
 
-    /// Collect all node pointers currently driven by active transitions/animations.
-    pub fn active_nodes(&self) -> Vec<*mut Node> {
-        let mut out = Vec::with_capacity(
-            self.active.len()
-                + self.active_transforms.len()
-                + self.active_heights.len()
-                + self.properties.len()
-                + self.animations.len(),
-        );
-        for tr in &self.active {
-            out.push(tr.node);
-        }
-        for tr in &self.active_transforms {
-            out.push(tr.node);
-        }
-        for tr in &self.active_heights {
-            out.push(tr.node);
-        }
-        out.extend(self.properties.iter().map(|t| t.node));
-        for anim in &self.animations {
-            out.push(anim.node);
-        }
-        out
+    /// Every node that a running transition or animation drives, without building a list.
+    /// A node with several kinds of effect comes up more than once.
+    pub(crate) fn active_nodes(&self) -> impl Iterator<Item = *mut Node> + '_ {
+        self.active
+            .iter()
+            .map(|t| t.node)
+            .chain(self.active_transforms.iter().map(|t| t.node))
+            .chain(self.active_heights.iter().map(|t| t.node))
+            .chain(self.properties.chunk_by(|a, b| a.node == b.node).map(|g| g[0].node))
+            .chain(self.animations.chunk_by(|a, b| a.node == b.node).map(|g| g[0].node))
     }
 
     /// Advance active transitions and keyframe animations to `now_ms`, applying interpolated values

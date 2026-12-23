@@ -24,55 +24,52 @@ unsafe impl std::alloc::GlobalAlloc for CountAllocations {
     }
 }
 
+/// 100 rows with a running shadow and a running filter transition each.
+unsafe fn running_effects() -> (Box<support::MockDoc>, Vec<*mut bake_core::node::Node>) {
+    let mut d = support::mock_doc();
+    d.load_stylesheet(".row{width:50px;height:2px;transition:box-shadow 800ms linear,filter 800ms linear}.on{box-shadow:8px 16px 10px 4px red;filter:blur(8px)}");
+    let mut rows = Vec::new();
+    for _ in 0..100 {
+        let v = d.create_node(Tag::View);
+        d.insert_node(d.root, v, std::ptr::null_mut());
+        d.set_class_list(v, "row");
+        rows.push(v);
+    }
+    d.commit(390., 844.);
+    for &v in &rows {
+        d.set_class_list(v, "row on");
+    }
+    d.commit(390., 844.);
+    assert_eq!(d.motion.active_count(), 200);
+    (d, rows)
+}
+
 #[test]
-fn effect_frames_keep_the_same_style_and_allocation_count() {
+fn effect_frames_keep_the_same_style_and_allocate_nothing() {
     unsafe {
-        let mut d = support::mock_doc();
-        d.load_stylesheet(".row{width:50px;height:2px;transition:box-shadow 800ms linear,filter 800ms linear}.on{box-shadow:8px 16px 10px 4px red;filter:blur(8px)}");
-        let mut rows = Vec::new();
-        for _ in 0..100 {
-            let v = d.create_node(Tag::View);
-            d.insert_node(d.root, v, std::ptr::null_mut());
-            d.set_class_list(v, "row");
-            rows.push(v);
-        }
-        d.commit(390., 844.);
-        for &v in &rows {
-            d.set_class_list(v, "row on");
-        }
-        d.commit(390., 844.);
-        assert_eq!(d.motion.active_count(), 200);
+        let (mut d, rows) = running_effects();
+        // The first frame grows the engine's buffer once.
         d.tick_motion_and_flush(0.);
-        let address = |v: *mut bake_core::node::Node| {
-            std::sync::Arc::as_ptr((*v).css_computed.as_ref().unwrap())
-        };
+        let address =
+            |v: *mut bake_core::node::Node| std::sync::Arc::as_ptr((*v).css_computed.as_ref().unwrap());
         let initial: Vec<_> = rows.iter().copied().map(address).collect();
         // The mock grows each recording buffer once on the first visible
         // shadow. Reserve its extra command before measuring the engine.
         for words in d.host.paint.values_mut() {
             words.reserve(64);
         }
-        let mut baseline = None;
         for frame in 1..40 {
             d.host.calls.clear();
             ALLOCATIONS.set(Some(0));
-            d.tick_motion_and_flush(f64::from(frame) * 20.);
+            assert!(d.tick_motion_and_flush(f64::from(frame) * 20.));
             let count = ALLOCATIONS.replace(None).unwrap();
-            assert_eq!(count, *baseline.get_or_insert(count), "frame {frame}");
+            assert_eq!(count, 0, "frame {frame} allocated while 200 effects were running");
+            assert_eq!(d.motion.active_count(), 200);
             for (&v, &original) in rows.iter().zip(&initial) {
                 assert_eq!(address(v), original, "style was replaced on frame {frame}");
                 assert!(std::sync::Arc::strong_count((*v).css_computed.as_ref().unwrap()) == 1);
             }
         }
-        assert_eq!(
-            baseline,
-            Some(2),
-            "one active-node vector and one touched-node vector"
-        );
-        eprintln!(
-            "100 shadow and filter rows: {} allocations per frame",
-            baseline.unwrap()
-        );
         d.tick_motion_and_flush(800.);
         d.host.calls.clear();
         ALLOCATIONS.set(Some(0));
@@ -81,5 +78,21 @@ fn effect_frames_keep_the_same_style_and_allocation_count() {
         }
         assert_eq!(ALLOCATIONS.replace(None), Some(0));
         assert!(d.host.calls.is_empty());
+    }
+}
+
+/// Android and the desktop hosts sample first and commit themselves.
+#[test]
+fn sampling_running_effects_without_a_flush_allocates_nothing() {
+    unsafe {
+        let (mut d, _rows) = running_effects();
+        assert!(d.tick_motion(0.).is_empty());
+        for frame in 1..40 {
+            ALLOCATIONS.set(Some(0));
+            let ended = d.tick_motion(f64::from(frame) * 20.);
+            let count = ALLOCATIONS.replace(None).unwrap();
+            assert!(ended.is_empty());
+            assert_eq!(count, 0, "frame {frame} allocated while 200 effects were running");
+        }
     }
 }
