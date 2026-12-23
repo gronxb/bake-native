@@ -19,14 +19,15 @@ function page(ms: number) {
   return { longPress, swipe, target: target as unknown as Locator, screen: screen as unknown as Screen };
 }
 
-test.each(PLATFORMS)('%s holds the press for the given time and 50 ms more', async (platform) => {
+test.each(PLATFORMS)('%s holds the press longer than asked, by 50 ms and on Windows by 150 ms', async (platform) => {
   const { longPress, swipe, target, screen } = page(350);
   await hold(screen, platform, target, 300, 'octane, page opacity');
+  const duration = platform === 'windows' ? 450 : 350;
   if (platform === 'macos' || platform === 'windows') {
-    expect(swipe.mock.calls).toEqual([[{ from: { x: 60, y: 40 }, to: { x: 60, y: 40 }, duration: 350 }]]);
+    expect(swipe.mock.calls).toEqual([[{ from: { x: 60, y: 40 }, to: { x: 60, y: 40 }, duration }]]);
     expect(longPress).not.toHaveBeenCalled();
   } else {
-    expect(longPress.mock.calls).toEqual([[{ duration: 350 }]]);
+    expect(longPress.mock.calls).toEqual([[{ duration }]]);
     expect(swipe).not.toHaveBeenCalled();
   }
 });

@@ -2,8 +2,11 @@ import type { Locator, Screen } from 'e2e';
 import { atRest } from './at-rest.ts';
 import { isDesktop } from './platform.ts';
 
-/** Held this much longer than asked: a page can hear the press-in some ms after the button went down. */
-const SPARE_MS = 50;
+/**
+ * Held this much longer than asked, because a page can hear the press-in some ms after the button went down.
+ * On Windows a slow window took it up to 93 ms late. A finger stays well below the 500 ms of a long press.
+ */
+const spareMs = (platform: string) => (platform === 'windows' ? 150 : 50);
 const HELD = /^held (\d+): events (\d+) ms, handlers (\d+) ms$/;
 
 /**
@@ -17,11 +20,12 @@ const HELD = /^held (\d+): events (\d+) ms, handlers (\d+) ms$/;
  * JavaScript gets it: they do not show that the window passed the button's down or up on late.
  */
 export async function hold(screen: Screen, platform: string, target: Locator, duration: number, name: string) {
+  const held = duration + spareMs(platform);
   await heldFor(screen, duration, name, async () => {
-    if (!isDesktop(platform)) return target.longPress({ duration: duration + SPARE_MS });
+    if (!isDesktop(platform)) return target.longPress({ duration: held });
     const { x, y, width, height } = await atRest(target);
     const point = { x: x + width / 2, y: y + height / 2 };
-    await screen.swipe({ from: point, to: point, duration: duration + SPARE_MS });
+    await screen.swipe({ from: point, to: point, duration: held });
   });
 }
 
