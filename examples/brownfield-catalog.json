@@ -353,17 +353,6 @@
       "bundle": "ui"
     },
     {
-      "id": "field-width",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 998,
-      "title": "Field width",
-      "description": "Test branch only: text fields whose width comes from their font",
-      "example": "tests/field-width",
-      "bundle": "field-width"
-    },
-    {
       "id": "scroll",
       "renderer": "react",
       "category": "layout",
@@ -1034,17 +1023,6 @@
       "bundle": "heading-button"
     },
     {
-      "id": "keyboard-plain",
-      "renderer": "react",
-      "category": "layout",
-      "section": "screen",
-      "order": 997,
-      "title": "Keyboard, plain form",
-      "description": "Test branch only: a form in a ScrollView that does not follow the keyboard (tools/android-ime-probe/typing.sh)",
-      "example": "tests/keyboard-plain",
-      "bundle": "keyboard-plain"
-    },
-    {
       "id": "web-crypto",
       "renderer": "octane",
       "category": "modules",
@@ -1173,11 +1151,33 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "keyboard-plain",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 997,
+      "title": "Keyboard, plain form",
+      "description": "Test branch only: a form in a ScrollView that does not follow the keyboard (tools/android-ime-probe/typing.sh)",
+      "example": "tests/keyboard-plain",
+      "bundle": "keyboard-plain"
+    },
+    {
+      "id": "field-width",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 998,
+      "title": "Field width",
+      "description": "Test branch only: text fields whose width comes from their font",
+      "example": "tests/field-width",
+      "bundle": "field-width"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 999,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
