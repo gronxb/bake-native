@@ -121,7 +121,7 @@ afterAll(async () => {
     await once(dev, 'exit');
   }
   if (root) rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-}, 30_000);
+}, 60_000);
 
 const about = (what: string) => said.filter((message) => /over the SVG/.test(message) && message.includes(what));
 
