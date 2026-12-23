@@ -222,6 +222,16 @@ class StackHostTest : StackTestBase() {
         assertTrue("no tab", manager.fragments.any { it is BakeTabFragment })
     }
 
+    /** A tab that waits asks again in the next frame. The end of the root ends that too. */
+    @Test
+    fun aDestroyedRootGetsNoMoreFrames() {
+        val root = Screen().show().root
+        root.host.requestRaf(1)
+        assertEquals("SETUP: frames that wait", 1, root.host.rafCallbacks.size)
+        root.destroy()
+        assertEquals("frames that wait", 0, root.host.rafCallbacks.size)
+    }
+
     /** The removal has to wait for the host's transaction. Until then nothing of the root is in the fragments. */
     @Test
     fun aRemovalThatWaitsHoldsNothing() {
