@@ -47,11 +47,18 @@ pub struct InputState {
     pub focus_visible: bool,
     pub pointer_capture: *mut Node,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
+    pub(crate) press: crate::press_intent::PressIntent<*mut Node>,
+    /// The list slot the touch landed in and the row it showed then.
+    pub(crate) pressed_row: Option<(*mut Node, u32)>,
 }
 
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
+        self.press.remove(node);
+        if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
+            self.pressed_row = None;
+        }
         if self.hovered == node {
             self.hovered = std::ptr::null_mut();
         }

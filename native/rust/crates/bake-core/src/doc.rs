@@ -38,6 +38,8 @@ mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
 mod measurement;
+mod touch;
+pub use touch::{TouchChange, TouchFacts};
 mod transitions;
 mod tree;
 
