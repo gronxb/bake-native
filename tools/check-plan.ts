@@ -59,6 +59,7 @@ export const RULES = [
   },
   // The fail-closed test type-checks with docs/node_modules/typescript.
   { test: /^docs\/package\.json$/, areas: ['docs', 'js'], why: 'docs dependencies (fail-closed uses its typescript)' },
+  { test: /^docs\/scripts\/served-registry\.ts$/, areas: ['docs', 'js'], why: 'module versions the docs site serves' },
   { test: /^docs\//, areas: ['docs'], why: 'docs site' },
   { test: /^LICENSE/, areas: [], why: 'license text' },
   // The native module registry: bake add's tests read it, the docs build serves it (registry/r).

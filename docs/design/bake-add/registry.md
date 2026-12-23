@@ -67,6 +67,8 @@ A module supports the targets it has an implementation for; tests do not count.
 
 The docs site deploys to Cloudflare (`docs/`, `pnpm deploy`); `predev` and `prebuild` run `copy-registry.ts`, which copies `registry/r` to `public/r/bake`.
 
+A merge to `main` deploys the site. A module version whose `bake` range does not include the version in `registry/published.json` waits: the site serves the newest version that fits (`docs/scripts/served-registry.ts`). After a release to npm, raise that one value.
+
 GitHub raw is not used: the repository is private, so raw URLs need a token. A URL we serve also survives a move of repository or host.
 
 Versions are pinned by path (`r/bake/<name>/<version>.json`), not by git tag. Modules have their own versions, independent of the repository; the lock's `sha256` proves the content.
