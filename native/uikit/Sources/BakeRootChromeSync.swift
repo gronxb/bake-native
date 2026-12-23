@@ -17,7 +17,8 @@ extension BakeNativeRootView {
     }
     if !isHostingExternalHeader {
       BakeHostBar.giveBack(vc.navigationItem)
-      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar) }
+      if let nav = vc.navigationController { BakeHostBar.setTint(nil, on: nav.navigationBar, by: self) }
+      restyleOtherPages(on: vc)
     }
     if !isHostingExternalHeader, vc.contentScrollView(for: .top) === pageScrollView {
       vc.setContentScrollView(nil, for: .top)
@@ -25,9 +26,9 @@ extension BakeNativeRootView {
     vc.setNeedsStatusBarAppearanceUpdate()
   }
 
-  private func restoreHeaderChrome(animated: Bool) {
-    guard let saved = savedNavBar else { return }
-    savedNavBar = nil
+  func restoreHeaderChrome(animated: Bool) {
+    guard let screen = headerScreen else { return }
+    headerScreen = nil
     lastAppliedHeaderSpec = nil
     lastAppliedHeaderStyle = .system
     let wasHostingHeader = isHostingExternalHeader
@@ -35,24 +36,12 @@ extension BakeNativeRootView {
     if wasHostingHeader {
       setNeedsLayout()
     }
-    guard let vc = hostViewController() else { return }
-    let item = vc.navigationItem
-    item.title = saved.title
-    item.titleView = nil
-    if #available(iOS 26.0, *) {
-      item.subtitle = nil
-    }
-    item.largeTitleDisplayMode = saved.largeDisplayMode
-    item.leftBarButtonItems = nil
-    item.rightBarButtonItems = nil
-    BakeHostBar.giveBack(item)
-    if let nav = vc.navigationController {
-      BakeHostBar.setTint(nil, on: nav.navigationBar)
-      nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
-      if nav.isNavigationBarHidden != saved.hidden {
-        nav.setNavigationBarHidden(saved.hidden, animated: animated)
-      }
-    }
+    BakeHostBar.giveBackTint(of: self)
+    guard let vc = screen.controller else { return }
+    BakeHostBar.giveBack(vc.navigationItem)
+    if vc.contentScrollView(for: .top) === pageScrollView { vc.setContentScrollView(nil, for: .top) }
+    screen.leave(self, animated: animated)
+    restyleOtherPages(on: vc)
   }
 
   public func restoreNavigationChrome(animated: Bool = false) {
@@ -62,15 +51,8 @@ extension BakeNativeRootView {
       // Restore shared UINavigationBar properties immediately while keeping this view's style
       // and the navigationItem appearances intact during the transition so
       // interactive swipe-back cross-fades cleanly without a seam or title flash.
-      if savedSystemChrome != nil || savedNavBar != nil, let nav = vc.navigationController {
-        BakeHostBar.setTint(nil, on: nav.navigationBar)
-      }
-      if let saved = savedNavBar, let nav = vc.navigationController {
-        nav.navigationBar.prefersLargeTitles = saved.prefersLargeTitles
-        if nav.isNavigationBarHidden != saved.hidden {
-          nav.setNavigationBarHidden(saved.hidden, animated: animated)
-        }
-      }
+      BakeHostBar.giveBackTint(of: self)
+      headerScreen?.giveBackBar(animated: animated)
       tc.animate(alongsideTransition: nil) { [weak self] context in
         guard let self else { return }
         if context.isCancelled {
@@ -241,14 +223,7 @@ extension BakeNativeRootView {
       setNeedsLayout()
     }
 
-    if savedNavBar == nil {
-      savedNavBar = SavedNavBarState(
-        title: vc.navigationItem.title,
-        largeDisplayMode: vc.navigationItem.largeTitleDisplayMode,
-        prefersLargeTitles: nav.navigationBar.prefersLargeTitles,
-        hidden: nav.isNavigationBarHidden
-      )
-    }
+    if headerScreen == nil { headerScreen = BakeHostScreen.take(vc, in: nav, for: self) }
 
     onNeedsFullScreenTopLayout?(true)
     if usesPageScrollView {
@@ -273,7 +248,7 @@ extension BakeNativeRootView {
       applyHeader(spec, from: headerView, to: vc, in: nav.navigationBar, style: style)
     }
 
-    BakeHostBar.setTint(spec.tintColor ?? syncedTint(style), on: nav.navigationBar)
+    BakeHostBar.setTint(spec.tintColor ?? syncedTint(style), on: nav.navigationBar, by: self)
     if nav.isNavigationBarHidden != spec.hidden {
       nav.setNavigationBarHidden(spec.hidden, animated: false)
       setNeedsLayout()

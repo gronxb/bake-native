@@ -257,20 +257,14 @@ public final class BakeNativeRootView: UIView {
   var hoistedSheetOriginalIndex: Int = 0
   var pendingSheetDismiss: PendingSheetDismiss?
 
-  struct SavedNavBarState {
-    var title: String?
-    var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var prefersLargeTitles: Bool
-    var hidden: Bool
-  }
-
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
   }
 
-  var savedNavBar: SavedNavBarState?
+  /// The host's screen while its bar has our `Header`.
+  var headerScreen: BakeHostScreen?
   var savedSystemChrome: SavedSystemChrome?
   /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
   var styleBeforeDarkPage: UIUserInterfaceStyle?
@@ -453,8 +447,14 @@ public final class BakeNativeRootView: UIView {
       }
       schedulePostCommitChromeSync()
     } else {
-      restoreSavedSystemChrome()
+      giveBackHostScreen()
     }
+  }
+
+  /// A view taken off a covered screen was in no window before either.
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview == nil, window == nil { giveBackHostScreen() }
   }
 
   public override func safeAreaInsetsDidChange() {

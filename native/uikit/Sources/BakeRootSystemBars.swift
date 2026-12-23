@@ -196,7 +196,7 @@ extension BakeNativeRootView {
           scrollEdge: style.scrollEdgeAppearance(tint: hostTint(of: nav?.navigationBar))
         )
       }
-      if let bar = nav?.navigationBar { BakeHostBar.setTint(syncedTint(style, barVisible: navBarVisible), on: bar) }
+      if let bar = nav?.navigationBar { BakeHostBar.setTint(syncedTint(style, barVisible: navBarVisible), on: bar, by: self) }
     }
 
     if syncsHost, let bg, vc.view.backgroundColor != bg {

@@ -109,10 +109,13 @@ enum BakeHostBar {
   private final class Tint {
     let host: UIColor?
     var ours: UIColor
+    /// The page that set it last: only it gives the shared bar back.
+    weak var page: BakeNativeRootView?
 
-    init(host: UIColor?, ours: UIColor) {
+    init(host: UIColor?, ours: UIColor, page: BakeNativeRootView) {
       self.host = host
       self.ours = ours
+      self.page = page
     }
   }
 
@@ -126,19 +129,26 @@ enum BakeHostBar {
     return nil
   }
 
-  /// Sets the page's tint, or gives the bar the host's back (nil).
-  static func setTint(_ color: UIColor?, on bar: UINavigationBar) {
+  /// Gives back every bar that has a tint of `page`, also one of a screen that was popped.
+  static func giveBackTint(of page: BakeNativeRootView) {
+    // `setTint` leaves another page's tint alone.
+    for case let bar as UINavigationBar in tints.keyEnumerator().allObjects { setTint(nil, on: bar, by: page) }
+  }
+
+  /// Sets the page's tint, or gives the bar the host's back (nil). Another page's tint stays.
+  static func setTint(_ color: UIColor?, on bar: UINavigationBar, by page: BakeNativeRootView) {
     let tint = Self.tint(of: bar)
     if let color {
       if let tint {
         tint.ours = color
+        tint.page = page
       } else {
         // A tint the bar takes from the views around it goes back to being theirs.
         let inherits = bar.superview.map { $0.tintColor == bar.tintColor } ?? false
-        tints.setObject(Tint(host: inherits ? nil : bar.tintColor, ours: color), forKey: bar)
+        tints.setObject(Tint(host: inherits ? nil : bar.tintColor, ours: color, page: page), forKey: bar)
       }
       bar.tintColor = color
-    } else if let tint {
+    } else if let tint, tint.page == nil || tint.page === page {
       tints.removeObject(forKey: bar)
       bar.tintColor = tint.host
     }

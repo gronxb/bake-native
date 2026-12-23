@@ -299,5 +299,96 @@ final class HostRestoredTests: PageAppearanceTestCase {
       }
     }
   }
+
+  /// A `Header` brings its own buttons, title view and back title. The host's come back after it.
+  func testTheHostsButtonsComeBackAfterAHeader() async throws {
+    let app = App(systemDark: false) { _, _ in }
+    let item = app.screen.navigationItem
+    let (left, right, view) = (UIBarButtonItem(systemItem: .add), UIBarButtonItem(systemItem: .edit), UILabel())
+    item.leftBarButtonItems = [left]
+    item.rightBarButtonItems = [right]
+    item.titleView = view
+    item.backButtonTitle = "Return"
+    item.largeTitleDisplayMode = .always
+    let button = #","backTitle":"Page","rightItems":[{"id":"save","title":"Save"}]"#
+    let root = try open(Self.darkPage, header: button, in: app)
+    await app.settle(root)
+    XCTAssertNotEqual(item.rightBarButtonItems, [right], "calibration: the header has its own")
+    root.removeFromSuperview()
+    await app.settle()
+    XCTAssertEqual(item.leftBarButtonItems, [left])
+    XCTAssertEqual(item.rightBarButtonItems, [right])
+    XCTAssertTrue(item.titleView === view)
+    XCTAssertEqual(item.backButtonTitle, "Return")
+    XCTAssertFalse(item.leftItemsSupplementBackButton)
+    XCTAssertEqual(item.largeTitleDisplayMode, .always)
+    root.destroy()
+    app.close()
+  }
+
+  func testAHostThatOptedInIsAsBefore() async throws {
+    for header in [nil, ""] {
+      for popped in [false, true] {
+        let what = "header \(header ?? "none"), popped: \(popped)"
+        let look: (UIViewController, UINavigationController) -> Void = { _, nav in nav.navigationBar.tintColor = .green }
+        let (app, control) = (App(systemDark: false, look: look), App(systemDark: false, look: look))
+        let root = try open(Self.darkPage, header: header, in: app)
+        root.syncsHostSystemChrome = true
+        await app.settle(root)
+        XCTAssertEqual(app.nav.navigationBar.tintColor, .white, "calibration: \(what)")
+        if popped {
+          for one in [app, control] { one.nav.popViewController(animated: false) }
+        } else {
+          root.removeFromSuperview()
+        }
+        await app.settle()
+        await control.settle()
+        assertSame(app, control, title: popped ? "List" : "Host", pageIsGone: !popped, what, line: #line)
+        root.destroy()
+        app.close()
+        control.close()
+      }
+    }
+  }
+
+  /// The upper page goes, the lower one has its own title and look back.
+  func testThePageThatStaysStylesTheBarAgain() async throws {
+    let colors = ##","backgroundColor":"#112233","tintColor":"#ff0000""##
+    let app = App(systemDark: false) { _, _ in }
+    let lower = try open(Self.darkPage, header: colors, in: app)
+    await app.settle(lower)
+    let item = app.screen.navigationItem
+    let (look, tint) = (item.standardAppearance, app.nav.navigationBar.tintColor)
+    let upper = try open(Self.lightPage, header: "", in: app)
+    await app.settle(upper)
+    XCTAssertNotEqual(item.standardAppearance, look, "calibration: the upper page's look")
+    upper.removeFromSuperview()
+    await app.settle()
+    XCTAssertEqual(item.title, "Page")
+    XCTAssertEqual(item.standardAppearance, look)
+    XCTAssertEqual(app.nav.navigationBar.tintColor, tint)
+    for root in [upper, lower] { root.destroy() }
+    app.close()
+  }
+
+  /// The host takes the view off a screen that another one covers.
+  func testAPageTakenOffACoveredScreenGivesItBack() async throws {
+    let (app, control) = (App(systemDark: false) { _, _ in }, App(systemDark: false) { _, _ in })
+    let root = try open(Self.darkPage, header: "", in: app)
+    await app.settle(root)
+    for one in [app, control] {
+      one.nav.pushViewController(UIViewController(), animated: false)
+      await one.settle()
+    }
+    root.removeFromSuperview()
+    for one in [app, control] {
+      one.nav.popViewController(animated: false)
+      await one.settle()
+    }
+    assertSame(app, control, title: "Host", "taken off while covered", line: #line)
+    root.destroy()
+    app.close()
+    control.close()
+  }
 }
 #endif

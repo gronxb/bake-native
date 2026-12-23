@@ -92,7 +92,7 @@ final class BakePageController: UIViewController {
 
   private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
     guard let nav = navigationController else { return }
-    BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar)
+    if let root { BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar, by: root) }
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
