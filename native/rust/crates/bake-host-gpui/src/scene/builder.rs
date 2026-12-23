@@ -145,7 +145,7 @@ impl<'a> VisitEnv<'a> {
 
     unsafe fn overlays(&mut self, layers: Layers) {
         let entries = &self.doc.overlays.entries;
-        let first_modal = entries.iter().position(|e| e.is_modal).unwrap_or(entries.len());
+        let first_modal = entries.iter().position(|e| e.in_window).unwrap_or(entries.len());
         let stack = match layers {
             Layers::All => &entries[..],
             Layers::BelowModal => &entries[..first_modal],
@@ -156,8 +156,8 @@ impl<'a> VisitEnv<'a> {
             if entry.node.is_null() || (*entry.node).removed {
                 continue;
             }
-            // In a combined scene only the modal itself gets the modal viewport.
-            self.viewport = if entry.is_modal && matches!(layers, Layers::All) {
+            // In a combined scene only the layers of the window get the modal viewport.
+            self.viewport = if entry.in_window && matches!(layers, Layers::All) {
                 self.doc.modal_viewport().map_or(page, |(w, h)| Frame { w, h, ..page })
             } else {
                 page

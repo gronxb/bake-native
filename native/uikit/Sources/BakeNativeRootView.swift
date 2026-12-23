@@ -142,6 +142,8 @@ public final class BakeNativeRootView: UIView {
     let isModal: Bool
     let explicit: Bool
     let trapFocus: Bool
+    /// The core's `in_window`: a modal or a layer above one. Its rect is in the window's coordinates.
+    let inWindow: Bool
   }
 
   struct HoistedOverlayRecord {
@@ -173,11 +175,8 @@ public final class BakeNativeRootView: UIView {
   var lastOverlayRootOrigin: CGPoint = .zero
   var lastOverlayViewportHeight: CGFloat = 0
   var lastOverlayContainerBounds: CGRect = .zero
-  var lastOverlayInlineRoot: ObjectIdentifier? = nil
   var lastModalBackdropArgb: UInt32 = 0
   var lastModalBackdropValid: Bool = false
-  var lastModalRootOrigin: CGPoint = .zero
-  var lastModalViewportHeight: CGFloat = 0
   var overlayReparentCount: Int = 0
   var overlayReorderCount: Int = 0
   var overlaySyncMutationCount: Int = 0
