@@ -181,7 +181,7 @@ impl PackedCommitBatch {
     #[inline(always)]
     pub(super) fn set_handlers(&mut self, view: AndroidViewId, node_id: NodeId, mask: u32) {
         self.begin(tag::SET_HANDLERS, view);
-        self.wide(node_id.0 as u64);
+        self.wide(node_id.bits());
         self.ints.push(mask as i32);
     }
 
