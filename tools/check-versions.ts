@@ -3,7 +3,7 @@
 // versions:
 //   node tools/check-versions.ts [--tag vX.Y.Z]   (pnpm check, --quick too; the release workflow
 //                                                   passes the pushed tag)
-// - @bake-native/core's version, the runtime version (Swift BakeNativeRuntime.version) and every
+// - @bake-native/core's version, the runtime version (runtime-provides.json) and every
 //   @bake-native/toolchain-* package move together; @bake-native/core lists each toolchain package as an
 //   optional dependency, each package's publishConfig os / cpu match its key (publishConfig, so pnpm
 //   install does not warn on other hosts; `pnpm pack` writes them into the tarball) and its "files" are its
@@ -12,7 +12,7 @@
 //   only), and a macOS or Linux package names its tools as executable files for `pnpm pack`;
 //   every tool is hermesc or a Rust tool with a cargo binary, every app a binary of
 //   examples/windows
-// - hostProtocol = the Rust core's and the Swift host's supported host protocol
+// - hostProtocol = the one in runtime-provides.json
 // - hermes.commit = the pin in tools/build-hermes/Plugins/BuildHermes/plugin.swift
 // - schemaDigest = the generated Rust host ABI (what the Rust tools report in --version); batchDigest = batch-wire.js BATCH_DIGEST = the generated Rust
 //   batch reader; octane = the pnpm catalog's octane

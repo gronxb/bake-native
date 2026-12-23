@@ -9,6 +9,7 @@
 //       only: `e2e list` needs neither a token nor a build.
 import { expoSimulators } from '@e2e-dev/eas';
 import { existsSync } from 'node:fs';
+import { noteUnread } from '../support/device-motion.ts';
 import type { MobilePlatform } from '../support/platform.ts';
 import { BUNDLE_ID, hostApp } from './app.ts';
 import type { ControlLayer, Env, MobileControl } from './types.ts';
@@ -49,6 +50,9 @@ export function expoControl(env: Env = process.env): ControlLayer {
     ios: control('ios', env),
     android: control('android', env),
     // Expo runs the mobile daemon and owns mobile devices; only a Windows desktop run uses this PC.
-    prepareRun: (argv = process.argv) => prepareWindowsHost(env, argv).then(() => {}),
+    prepareRun: async (argv = process.argv) => {
+      for (const platform of ['ios', 'android']) noteUnread(platform, 'Expo leases the device after this check', argv);
+      await prepareWindowsHost(env, argv);
+    },
   };
 }

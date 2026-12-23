@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentDevice } from '../agent-device-runner.ts';
+import { checkAndroidDevice } from '../support/device-motion.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, '../../..');
@@ -58,6 +59,7 @@ if (l0[2] >= 40 && !argv.includes('--force')) {
   );
 }
 
+checkAndroidDevice(serial);
 sh('wm size reset');
 sh('wm density reset');
 adb(['install', '-r', apk]);
