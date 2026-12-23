@@ -159,6 +159,10 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
     val h = nativeHandle
     if (h == 0L) return
     if (!hermesStarted) {
+        pendingFirstLoad?.let {
+            it.calls.add { sendHostEventValueImpl(name, payload) }
+            return
+        }
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }

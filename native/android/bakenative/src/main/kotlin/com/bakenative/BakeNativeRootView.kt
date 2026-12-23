@@ -363,11 +363,23 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). */
     fun evalScript(code: String, url: String = "eval.js") {
+        pendingFirstLoad?.let {
+            it.calls.add { evalScript(code, url) }
+            return
+        }
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
     /** Load a CSS stylesheet into this document. */
-    fun loadStylesheet(css: String): Boolean = nativeHandle.let { if (it != 0L) nativeLoadStylesheet(it, css) else false }
+    fun loadStylesheet(css: String): Boolean {
+        val h = nativeHandle
+        if (h == 0L) return false
+        pendingFirstLoad?.let {
+            it.calls.add { loadStylesheet(css) }
+            return true
+        }
+        return nativeLoadStylesheet(h, css)
+    }
 
     /** Current intrinsic document content height in dp. */
     fun contentHeightDp(): Float = nativeHandle.let { if (it != 0L) nativeContentHeight(it) else 0f }
@@ -382,7 +394,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /**
      * Loads a bundle at a size the host knows. With 0 x 0 the first screen waits for this root's
-     * first layout and gets the width laid out there, so no other size is ever rendered.
+     * first layout and gets the width laid out there, so no other size is ever rendered. The app
+     * does not run before that. Events, scripts and stylesheets sent until then follow in order.
      */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,
