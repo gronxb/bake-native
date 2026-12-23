@@ -104,6 +104,9 @@ This section is for a root that is the whole screen, as in [Give the screen a na
 | `syncsHostSystemChrome` | Set `true` to let the page style a navigation bar your app styled. The default is `false`. |
 
 ```swift title="ReceiptsScreen.swift"
+import BakeNativeKit
+import UIKit
+
 final class ReceiptsScreen: UIViewController {
   private let root = BakeNativeRootView()
 
@@ -115,6 +118,7 @@ final class ReceiptsScreen: UIViewController {
       self?.setNeedsStatusBarAppearanceUpdate() // [!code ++]
     } // [!code ++]
     guard let url = Bundle.main.url(forResource: "ios", withExtension: nil) else { return }
+    root.installScreenStack(in: self)
     root.loadBundle(at: url)
   }
 
@@ -145,9 +149,11 @@ The check is also true for every screen on top of `ReceiptsScreen`: a page it pu
 
 ### Use SwiftUI navigation [#swiftui-bars]
 
-Give the screen a navigation controller of its own. The bar, the status bar and a [`Header`](/docs/reference/ui-header) then work as in UIKit.
+Give the screen a navigation controller of its own. The bar, the status bar and a [`Header`](/docs/reference/ui-header) then work.
 
 ```swift title="ReceiptsView.swift"
+import SwiftUI
+
 struct ReceiptsView: UIViewControllerRepresentable {
   func makeUIViewController(context: Context) -> AppNavigationController {
     AppNavigationController(rootViewController: ReceiptsScreen()) // [!code ++]
@@ -157,11 +163,14 @@ struct ReceiptsView: UIViewControllerRepresentable {
 }
 ```
 
-Show it with `ReceiptsView().ignoresSafeArea()`. In a `NavigationStack`, also hide the bar of the stack with `.toolbar(.hidden, for: .navigationBar)`.
+Show it with `ReceiptsView().ignoresSafeArea()`. In a `NavigationStack`, also hide the bar of the stack with `.toolbar(.hidden, for: .navigationBar)`. That hides its back button too, so add your own way back: a `Header` button that calls a [native module](/docs/guides/native-modules), which runs SwiftUI's `dismiss`.
 
-<Callout type="warn">
-A view controller placed directly in a `NavigationStack` does not show the page's `Header` in the bar. The bar and the status bar do not follow the page, even with `syncsHostSystemChrome`.
-</Callout>
+Other placements in a `NavigationStack` work only in part, even with `syncsHostSystemChrome`:
+
+| Placed directly in the stack | `Header` in the bar | Bar follows the page | Status bar follows the page |
+| --- | --- | --- | --- |
+| A view controller such as `ReceiptsScreen` | No | No | No |
+| A root view, as in [Load a screen](#bakenativerootview) | Yes | Yes | No |
 
 ### What happens to your navigation bar [#host-bar]
 
@@ -169,7 +178,7 @@ What you set before the page opens decides:
 
 | You set | By default | With `syncsHostSystemChrome` |
 | --- | --- | --- |
-| An appearance or bar style | Your bar stays as it is. | The bar follows the page. Your button color stays, except over a dark page, where buttons are white. |
+| An appearance or bar style | Your bar stays as it is. | The bar follows the page. Your bar's `tintColor` stays, except over a dark page, where buttons are white. |
 | Only `tintColor` | The title follows the page. Your button color stays. | The same, but buttons are white over a dark page. |
 | Nothing | The bar follows the page. | The same. |
 
@@ -191,9 +200,11 @@ present(nav, animated: true)
 
 The page then gets `prefers-color-scheme: light`. A page that is always dark stays dark.
 
-A style fixed on a single view controller does not reach the bar. In dark mode, the bar's title is then white over a light page.
+A style fixed on a single view controller does not reach the bar. In dark mode, the bar's title is then white over a light page, unless a `Header` sets an opaque `backgroundColor` or a `titleColor`.
 
-A dark page turns the root view dark, with the menus and other native parts in it. Your view controller and its other views keep their own mode: the one you set, or the system's. A style you set on the root view itself comes back when the page goes away.
+When the root is the whole screen, a dark page turns the root view dark, with its menus and other native parts. A root added with `root.mount(in:)` keeps the mode around it.
+
+Your view controller and its other views keep their own mode. A style you set on the root view itself comes back when the page goes away.
 
 Alerts, sheets, dialogs and the built-in share sheet look light or dark as the page does. The registry's `share` module keeps the system's mode.
 
