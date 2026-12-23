@@ -22,6 +22,7 @@ mod jsi_bridge;
 mod jsi_values;
 pub(crate) mod media;
 mod methods;
+mod node_ops;
 
 pub(crate) use instance::AndroidDirectInstance;
 pub(crate) use methods::METHODS;
