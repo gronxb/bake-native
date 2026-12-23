@@ -78,8 +78,6 @@ if (mac) {
     ]);
     cpSync(join(root, 'dist/mac'), join(out, name), { recursive: true });
   }
-  // `stale-hbc` starts as build A (examples/app); assembleStale gives it B's code.
-  cpSync(join(out, 'app'), join(out, 'stale-hbc'), { recursive: true });
   assembleStale(out);
   console.log(`padded bytecode: ${bytecodeMB(join(out, 'padded'))} MB`);
   run('swift', ['build', '--package-path', join(here, 'mac'), '--product', 'FirstFrameMac']);
@@ -91,7 +89,7 @@ if (mac) {
 const extra = [
   `padded|${padded.slice(repo.length + 1)}|Padded showcase (10 MB app.hbc)|The showcase with app.hbc padded by code that never runs`,
   `stale|${stale.slice(repo.length + 1)}|${STALE_ROWS.stale.title}|${STALE_ROWS.stale.subtitle}`,
-  // A build of examples/app; its code is replaced below (assembleStale).
+  // The catalog row; assembleStale makes its bundle below.
   `stale-hbc|examples/app|${STALE_ROWS['stale-hbc'].title}|${STALE_ROWS['stale-hbc'].subtitle}`,
 ].join('\n');
 run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {

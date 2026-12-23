@@ -218,6 +218,11 @@ root mounts from JS, in every open: this repository has no frame cache
 `stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced by build B's. `build.ts`
 makes both (`stale-fixture.ts`). The tests ask each open for only build B's screen and no blank frame.
 
+A recording cannot tell a refused snapshot from a missing or broken one. So each open also proves the refusal
+(`stale-proof.ts`): the app reports that the root read `frame.baked` and did not use it, the installed file
+decodes in full, and it names build A's app.hbc instead of the one beside it. One more test opens build A, where the
+same file (byte for byte) is adopted.
+
 **iOS 26.4.1 simulator, Debug app with Hermes bytecode, December 2026.** Each open is a fresh launch:
 
 | | frames of A's screen before B's | blank frames | tap -> content |

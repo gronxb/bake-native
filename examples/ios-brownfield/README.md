@@ -216,7 +216,8 @@ Back in the catalog, **since monitor start** compares against the first sample.
 `tests/e2e/flicker` launches the app with `-BakeE2EOpen <example>` (open that example directly,
 animations off, no HUD) and `-BakeHydration manual` (hold the
 snapshot until `notifyutil -p com.bakenative.hydrate`). The screen writes its launch state to
-`Documents/bake-e2e.json`. See `OctaneScreens.swift` (`E2E`).
+`Documents/bake-e2e.json`. `-BakeE2EReport 1` writes it after hydration for a screen opened from the catalog
+too. See `OctaneScreens.swift` (`E2E`).
 
 ## Open latency trace
 

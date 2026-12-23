@@ -28,7 +28,7 @@ beforeEach(() => {
   bundles = mkdtempSync(join(tmpdir(), 'stale-fixture-'));
   bundle('app', 'a');
   bundle('stale', 'b');
-  bundle('stale-hbc', 'a');
+  bundle('stale-hbc', 'the catalog row');
   return () => rmSync(bundles, { recursive: true, force: true });
 });
 
