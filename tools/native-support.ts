@@ -440,6 +440,17 @@ export function supportMarkdown(css) {
 
   out.push('## CSS', '');
   out.push(table(['CSS', 'Names'], [['Properties', css.properties.map(code).join(', ')]]), '');
+  out.push(
+    code('filter') +
+      ' passes only while it changes nothing, such as ' +
+      code('none') +
+      ' or ' +
+      code('blur(0)') +
+      ': native hosts draw no CSS filter (' +
+      code('css-filter-function') +
+      ').',
+    '',
+  );
   out.push('Accepted without effect (rendering hints): ' + css.ignoredHints.map(code).join(', ') + '.', '');
   out.push(
     'Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):',

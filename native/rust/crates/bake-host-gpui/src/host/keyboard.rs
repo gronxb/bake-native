@@ -153,9 +153,11 @@ impl BakeDesktopHost {
 
         let focused = self.doc.input.focused;
         let id = unsafe { focused.as_ref().map(|n| u64::from(n.layout_id)) };
+        let control = unsafe { focused.as_ref().and_then(|n| n.control.as_ref()) };
         let is_composing = id
             .and_then(|id| self.text_edits.get(&id))
-            .is_some_and(|e| e.marked_range.is_some());
+            .zip(control)
+            .is_some_and(|(e, c)| e.marked_range(&c.value).is_some());
         let (norm_key, code, key_code) = normalize_key_info(key, key_char);
 
         let mut js_handled = false;
