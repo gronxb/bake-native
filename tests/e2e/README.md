@@ -189,7 +189,7 @@ Seen with `apksim` 0.1.0; compared with an API 34 emulator.
 | On-screen keyboard | It draws none. The field has the focus, but stays where the keyboard would cover it |
 | Typing through a keyboard | `input text` hands the text straight to the field; no keyboard app takes part |
 | Frame times and speed | It has no `gfxinfo`, and the app runs on the computer's processor |
-| System bars | Not drawn by default; `--system-bars` draws stand-ins |
+| System bars and their insets | By default it has no bars and every inset is 0. With `--system-bars` it draws stand-ins, and the app gets real insets from them (63 px at the top, 126 px at the bottom). Use that option for every check of insets |
 | Programs started on the device | `app_process` is not supported, and `adb shell` takes single commands only |
 
 ### Desktop hosts
