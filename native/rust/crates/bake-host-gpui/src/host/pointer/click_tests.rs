@@ -35,6 +35,7 @@ fn boot(css: &str, body: &str) -> BakeDesktopHost {
         }}
         globalThis.__bnDispatch = function(key, type) {{
             if (type === "press" || type === "pressoutside") console.log("ev=" + type + "@" + names[key]);
+            if (type === "pointerdown" && globalThis.onDown) onDown(names[key]);
             return 1;
         }};
         {body}
@@ -317,20 +318,36 @@ fn a_modal_hears_a_press_outside_only_when_both_ends_are_outside_and_it_is_no_dr
     }
 }
 
+// In the sheet's button, and beside the sheet.
+const IN_SHEET: Point = (90.0, 196.0);
+const BACKDROP: Point = (10.0, 10.0);
+
 /// An `open` dialog without a layer of its own: the host places it as a sheet, at (60, 180).
-#[test]
-fn a_sheet_closes_only_when_both_ends_are_on_its_backdrop() {
-    let sheet = || {
-        boot(
-            "bake-modal { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } .target { width: 120px; height: 40px }",
+fn sheet() -> BakeDesktopHost {
+    sheet_with("")
+}
+
+fn sheet_with(script: &str) -> BakeDesktopHost {
+    boot(
+        "bake-modal { width: 200px; height: 120px; margin: 0; padding: 0; border: 0 } .target { width: 120px; height: 40px }",
+        &format!(
             r#"
             var sheet = add(root, "sheet", "", 0, MODAL);
             __bn.attr(sheet, "open", "");
-            add(sheet, "target", "target", PRESS);
-            "#,
-        )
-    };
-    let (inside, backdrop) = ((90.0, 196.0), (10.0, 10.0));
+            var target = add(sheet, "target", "target", PRESS);
+            {script}
+            "#
+        ),
+    )
+}
+
+fn sheet_is_open(host: &BakeDesktopHost) -> bool {
+    unsafe { crate::scene::find_open_sheet_node(&host.doc) }.is_some()
+}
+
+#[test]
+fn a_sheet_closes_only_when_both_ends_are_on_its_backdrop() {
+    let (inside, backdrop) = (IN_SHEET, BACKDROP);
     for (path, open) in [
         (&[backdrop][..], false),
         (&[backdrop, (10.0, 60.0)], false),
@@ -340,7 +357,45 @@ fn a_sheet_closes_only_when_both_ends_are_on_its_backdrop() {
     ] {
         let mut host = sheet();
         press(&mut host, path);
-        let found = unsafe { crate::scene::find_open_sheet_node(&host.doc) }.is_some();
-        assert_eq!(found, open, "{path:?}");
+        assert_eq!(sheet_is_open(&host), open, "{path:?}");
+    }
+}
+
+#[test]
+fn a_press_in_a_sheet_whose_button_is_removed_does_not_close_the_sheet() {
+    let mut host = sheet_with("globalThis.onDown = function() { __bn.remove(sheet, target); __bn.commit(); };");
+    let dialog = at(&host, &[0]);
+    press(&mut host, &[IN_SHEET, BACKDROP]);
+    assert!(unsafe { (*dialog).children.is_empty() }, "the button's pointerdown removed it");
+    assert!(sheet_is_open(&host));
+    press(&mut host, &[BACKDROP]);
+    assert!(!sheet_is_open(&host), "the next click on the backdrop closes it");
+}
+
+#[test]
+fn another_button_during_a_press_decides_whether_the_backdrop_was_pressed() {
+    // Each row: where the primary button goes down, where the other one does, whether that one is
+    // released before the primary button is, on the backdrop, and whether the sheet stays open.
+    type Button = fn(&mut BakeDesktopHost, Point, bool);
+    let right: Button = |host, at, down| drop(host.handle_secondary_button(at.0, at.1, down));
+    let middle: Button = |host, at, down| host.handle_middle_button(at.0, at.1, down);
+    for (name, button) in [("right", right), ("middle", middle)] {
+        for (start, second, released, open) in [
+            (IN_SHEET, IN_SHEET, true, true),
+            (BACKDROP, BACKDROP, true, true),
+            (BACKDROP, IN_SHEET, false, true),
+            (IN_SHEET, BACKDROP, false, false),
+        ] {
+            let mut host = sheet();
+            down(&mut host, start);
+            drag(&mut host, second);
+            button(&mut host, second, true);
+            if released {
+                button(&mut host, second, false);
+            }
+            drag(&mut host, BACKDROP);
+            up(&mut host, BACKDROP);
+            assert_eq!(sheet_is_open(&host), open, "{name}: {start:?}, {second:?}, released first: {released}");
+        }
     }
 }
