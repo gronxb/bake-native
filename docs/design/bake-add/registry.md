@@ -49,12 +49,14 @@ Each file has `path`, `role`, `platforms` and `sha256`; the version's `sha256` i
 | `*.ios.swift`, `*.mac.swift` | implementation | ios, mac |
 | `*.swift` | implementation | ios and mac |
 | `*.kt` / `*.rs` | implementation | android / windows |
-| `*Tests.swift`, `*Test.swift`, `*Test.kt`, `*_test.rs`, `*.test.ts`, anything in `tests/` | test | its language's targets |
+| `*Tests.swift`, `*Test.swift`, `*Test.kt`, `*_test.rs`, `*.test.ts`, any platform's file in `tests/` | test | its language's targets |
+| `*.portable.ts`, `*.portable.tsx` in a view | implementation | every target |
 | `*.tsx`, `*.jsx`, `*.tsrx` (and `*.ts` in a view) | client code | every target |
-| `<Name>.native.json` | native dependencies ([native-deps.md](native-deps.md)) | the families it names |
+| `<Name>.native.json` | doc; declares native dependencies ([native-deps.md](native-deps.md)) | every target |
 | anything else (`README.md`) | doc | every target |
 
 A module supports the targets it has an implementation for; tests do not count.
+A view's `.rs` files also count for mac when one defines `pub fn definition(`.
 
 ### Hosting
 
@@ -71,9 +73,9 @@ A merge to `main` deploys the site, so it serves only module versions whose `bak
 
 The build does not ask npm. It stops with a message when:
 
-- that file or its version is missing;
+- `registry/published.json` is missing, or its `bake` is not a version like `1.0.0`;
 - an official module version has no `bake` range, or `*`;
-- a served module depends on one left out.
+- the `latest` served version of a module depends on a module left out.
 
 After a release, check `npm view bake-native version`, then raise `bake` in `registry/published.json`. Merging that change serves the waiting versions.
 
@@ -104,6 +106,6 @@ The lock records the alias, never a URL secret or a header value.
 |---|---|---|---|---|
 | E1 | The official registry is current | `node packages/cli/dist/bake.js registry build --check` | `✓ registry  25 modules (up to date)`, exit 0 | ✅ 2026-12-23 |
 | E2 | Build, immutability, location order and private headers | `pnpm exec vitest run packages/cli/test/bake-add.test.ts packages/codegen/test/registry.test.ts -t registry` | `14 passed`, 23 skipped | ✅ 2026-12-23 |
-| E3 | The official URL | `OFFICIAL_URL` in `packages/codegen/src/registry/types.ts` | `https://bake-native.com/r/bake`; its `index.json` answers 200 | ✅ 2026-12-23 |
+| E3 | The official URL | `OFFICIAL_URL` in `packages/codegen/src/registry/types.ts`; `curl -sI https://bake-native.com/r/bake/index.json` | `https://bake-native.com/r/bake`; status 200 | ✅ 2026-12-23 |
 | E4 | The docs build serves both generations | `node docs/scripts/copy-registry.ts` (`servedIndex`, `legacyIndexFile`) | in `docs/public/r`: `bake/index.json` is format 2, `index.json` equals `registry/legacy-index.json` | ✅ 2026-12-23 |
 | E5 | Versions that need an unreleased BakeNative wait, and missing data stops the build | `pnpm exec vitest run tools/served-registry.test.ts` | `5 passed` | ✅ 2026-12-23 |
