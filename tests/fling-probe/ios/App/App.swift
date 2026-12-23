@@ -22,9 +22,11 @@ import UIKit
 final class ProbeWindow: UIWindow {
   var onDown: ((UITouch) -> Void)?
   var onLookup: (() -> Void)?
+  var onEveryLookup: ((UIEvent) -> Void)?
   private var looked: TimeInterval = 0
   /// UIKit looks the touched view up before it sends the touch, more than once.
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if let event, event.type == .touches { onEveryLookup?(event) }
     if let event, event.type == .touches, event.timestamp != looked {
       looked = event.timestamp
       onLookup?()
@@ -36,6 +38,15 @@ final class ProbeWindow: UIWindow {
       onDown?(touch)
     }
     super.sendEvent(event)
+  }
+}
+
+/// Asked about each touch where BakeActivePressGesture is asked. Takes none.
+final class AskRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+  var onAsk: ((UITouch) -> Void)?
+  func gestureRecognizer(_: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    onAsk?(touch)
+    return false
   }
 }
 
@@ -139,11 +150,27 @@ final class ProbeController: UIViewController {
       self.beforeTouch = self.lastFrame.map { "  SCROLL lastframe \($0)" } + self.scrollers().map { "  SCROLL lookup \($0)" }
     }
     window?.onDown = { [weak self] touch in self?.down(touch) }
+    window?.onEveryLookup = { [weak self] event in
+      guard let self else { return }
+      let moving = self.scrollers().contains { $0.contains("decel=true") }
+      self.looks.append("\(event.timestamp)/\(moving ? "moving" : "still")/\(event.allTouches?.count ?? 0)")
+    }
+    window?.gestureRecognizers?.filter { $0 is AskRecognizer }.forEach { window?.removeGestureRecognizer($0) }
+    let ask = AskRecognizer()
+    ask.delegate = ask
+    ask.onAsk = { [weak self] touch in
+      guard let self else { return }
+      let moving = self.scrollers().contains { $0.contains("decel=true") }
+      Log.add("  MATCH ask=\(touch.timestamp)/\(moving ? "moving" : "still") looks=\(self.looks.joined(separator: ","))")
+      self.looks = []
+    }
+    window?.addGestureRecognizer(ask)
   }
 
   private var lastFrame: [String] = []
   private var beforeTouch: [String] = []
   private var after = 0
+  private var looks: [String] = []
 
   /// Every scroll view in the window: where it is, how far it can go, what it does.
   private func scrollers() -> [String] {

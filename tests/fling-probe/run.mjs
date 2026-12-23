@@ -44,6 +44,8 @@ function touches(text) {
         still: Number(down[4]),
         events: [],
         moved: [],
+        lift: null,
+        coast: [],
       });
       continue;
     }
@@ -53,6 +55,9 @@ function touches(text) {
     if (event) touch.events.push({ name: event[1], ms: Math.round(at - touch.at) });
     const frame = line.match(/FRAME t=\d+ y=(-?\d+)/);
     if (frame) touch.moved.push(Number(frame[1]));
+    if (frame && touch.lift !== null) touch.coast.push(Number(frame[1]));
+    const up = line.match(/UP t=\d+ y=(-?\d+)/);
+    if (up) touch.lift = Number(up[1]);
   }
   return out;
 }
@@ -85,13 +90,15 @@ function stopped(name, [fling, stop, rest, extra]) {
   const moving = stop && new Set([...stop.frames, stop.y]).size >= 3 && stop.still < 50;
   if (!rest || extra) return { skip: 'wrong number of touches' };
   if (!moving) return { skip: `the content was at rest: ${stop.frames} y=${stop.y}` };
+  // Positions after the first finger lifted: the content moves by itself, not under the finger.
+  if (fling.lift === null || new Set(fling.coast).size < 2) return { skip: `no coasting after the lift: ${fling.coast}` };
   if (rest.still < 500) return { skip: `only ${rest.still} ms of rest` };
   // The touch itself may bring the scroll up to date once.
   const stops = stop.moved.length <= 1;
   return {
     ok: count(stop) === STOP && count(rest) === REST && stops,
     text:
-      `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y} ` +
+      `fling ${count(fling)}, lift y=${fling.lift}, then ${fling.coast.join(',')} | stop: frames ${stop.frames.join(',')} touch y=${stop.y} ` +
       `moved after: ${stop.moved.join(',') || 'no'} ${count(stop)} (${times(stop)}) | ` +
       `rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`,
   };

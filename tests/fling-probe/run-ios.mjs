@@ -36,9 +36,16 @@ function touches(text) {
         movedBefore: Number(down[4]),
         events: [],
         scrolls: [],
+        match: 'no lookup seen',
       });
     }
     if (/^\s+(SCROLL|HIT)/.test(line)) out.at(-1)?.scrolls.push(line);
+    const match = line.match(/MATCH ask=([\d.]+)\/(\w+) looks=(\S*)/);
+    if (match && out.length) {
+      const looks = match[3].split(',').filter(Boolean).map((look) => look.split('/'));
+      const same = looks.filter((look) => look[0] === match[1]).length;
+      out.at(-1).match = `${same} of ${looks.length} lookups have the touch's time, lookups ${looks.map((l) => l[1]).join(' ')}, ask ${match[2]}`;
+    }
     const event = line.match(/PROBE (\w+) row=/);
     if (event) out.at(-1)?.events.push({ name: event[1], ms: at - out.at(-1).at });
   }
@@ -66,7 +73,7 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octa
     let skip;
     let stops;
     if (values.soon) {
-      const [fling, tap, extra] = run(name, [FLING, pause(wait), TAP]);
+      const [fling, tap, extra] = run(name, [values.bounce ? PULL : FLING, pause(wait), TAP]);
       if (!tap || extra) skip = 'wrong number of touches';
       else if (tap.movedBefore < 10) skip = 'the content did not coast';
       else if (tap.still < 100 || tap.still > 200) {
@@ -88,7 +95,7 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octa
         ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && (values.bounce || Math.abs(rest.y - stop.y) < 100);
         text =
           `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y}, later y=${rest.y} ` +
-          `${count(stop)} (${times(stop)}) | rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`;
+          `${count(stop)} (${times(stop)}) [${stop.match}] | rest: ${rest.still} ms still ${count(rest)} (${times(rest)}) [${rest.match}]`;
       }
     }
     if (skip) {
