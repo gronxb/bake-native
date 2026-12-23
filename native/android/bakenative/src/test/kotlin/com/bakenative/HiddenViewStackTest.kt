@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.app.Dialog
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
@@ -77,6 +78,26 @@ class HiddenViewStackTest : StackTestBase() {
         show(0)
         back()
         assertEquals("popped after the return", listOf(listOf("b", "a"), listOf("d", "c")), listOf(first.popped, second.popped))
+    }
+
+    /** The window of a dialog has its own Back. A hidden dialog has none, and the event goes to the activity. */
+    @Test
+    fun aRootInAHiddenDialogLeavesBackToTheHost() {
+        val screen = Screen()
+        val dialog = Dialog(stage.activity)
+        dialog.setContentView(FrameLayout(stage.activity).apply { addView(screen.root, FrameLayout.LayoutParams(320, 470)) })
+        dialog.show()
+        frames(100)
+        screen.pushed("a")
+        assertTrue("SETUP: the page takes no Back", dispatcher.hasEnabledCallbacks())
+        dialog.hide()
+        frames(100)
+        assertTrue("the page in the hidden dialog takes Back", !dispatcher.hasEnabledCallbacks())
+        dialog.show()
+        frames(100)
+        assertTrue("the page is gone after the return", screen.shows("a"))
+        assertTrue("the page takes no Back after the return", dispatcher.hasEnabledCallbacks())
+        dialog.dismiss()
     }
 
     /** With a page in a tab that is not selected, and on the second tab, where Back would go to the first one. */
