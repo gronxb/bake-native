@@ -184,8 +184,8 @@ class BakeImeOrderTest {
     }
 
     /**
-     * With a hidden bar the page's window hears of a keyboard for a dialog of the host also with adjustNothing. With the bar it
-     * does not, and then it is not asked. A named limit.
+     * With adjustNothing the page's window hears nothing of a keyboard for a dialog of the host, also while its bar is hidden,
+     * and then it is not asked. A named limit.
      */
     @Test
     fun aKeyboardForAnotherWindowIsToldWhereThePageCanHearOfIt() {
@@ -196,7 +196,7 @@ class BakeImeOrderTest {
             phone.asked = 0
             phone.systemHas(screen.copy(keyboard = 867))
             phone.rest()
-            val hears = mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING || screen.bar == 0
+            val hears = mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             assertEquals("$name, ${screen.name}", if (hears) 867 else 0, phone.root.imeBottomInsetPx)
             if (!hears) assertEquals("$name, ${screen.name}: asked", 0, phone.asked)
             phone.close()

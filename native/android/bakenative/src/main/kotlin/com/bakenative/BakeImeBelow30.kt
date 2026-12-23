@@ -43,9 +43,9 @@ internal fun imeBottomFromExtraWindow(
 }
 
 /**
- * The system has another frame for the page than the page was told, so its two ends differ. While a bar is hidden an open
- * keyboard is in the visible end too, and then the extra window has the same one. Only for a window that fills its frame,
- * and no other has an extra window.
+ * The system has another frame for the page than the page was told, so its two ends differ. In a window that Android has
+ * switched to adjustPan by itself an open keyboard is in the visible end too, and then the extra window has the same one:
+ * read, not measured. Only for a window that fills its frame, and no other has an extra window.
  */
 internal fun isPageBehind(windowBottomPx: Int, systemBottomPx: Int, visibleBottomPx: Int, extraVisibleBottomPx: Int): Boolean =
     visibleBottomPx != windowBottomPx - systemBottomPx && visibleBottomPx != extraVisibleBottomPx
@@ -217,7 +217,7 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     val imeWindow = BakeImeWindow.of(window)
     // Without a text editor no keyboard comes up, but an open one still has to be seen leaving. While another
     // window has the focus, for example a dialog of the host, the keyboard can be there for its field. With adjustNothing
-    // this window hears of that one only while its bar is hidden.
+    // this window hears nothing of it. A hidden bar is let through for one that Android has switched to adjustPan: from reading.
     val canHear = !window.hasWindowFocus() && (systemPx < stablePx || imeWindow?.isToldNothing() != true)
     if (imeBottomInsetPx == 0 && !canHear && window.findFocus()?.onCheckIsTextEditor() != true) return 0
     // Its first layout comes here again.

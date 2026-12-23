@@ -47,7 +47,11 @@ internal class BakeImeWindow private constructor(private val decor: View) :
         windows.remove(decor)
     }
 
-    /** Opens or closes the extra window. An open keyboard still has to be seen leaving after the focus has gone. */
+    /**
+     * Opens or closes the extra window. An open keyboard still has to be seen leaving after the focus has gone. With a floating
+     * sheet on top it depends on the moment the sheet came. A keyboard was open: the window stays, also when that keyboard
+     * closes, until the page's field loses the focus. None was open: there is no window while the sheet is on top.
+     */
     fun refresh() {
         wasToldNothing = isToldNothing()
         if (watchers.isNotEmpty() && wasToldNothing && ((view != null && keyboardIsOpen()) || hasEditor())) open() else close()
