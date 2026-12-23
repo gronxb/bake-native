@@ -12,9 +12,11 @@ import { createNativeHmrGraph, tryIncrementalNativeHmr } from '../src/native-hmr
 import { createTempProject, mountVm } from './dev-bundle.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const counter = (from: string, step: number, extra = '') => `import { useState } from '${from}';
+const counter = (own: boolean, step: number, extra = '') => `import { useState } from 'octane';
+${own ? "import { useWindowDimensions } from '@bake-native/octane';" : ''}
 ${extra}
 export function useCounter(start: number): [number, () => void] {
+  ${own ? 'useWindowDimensions();' : ''}
   const [n, set] = useState(start);
   return [n, () => set((v) => v + ${step})];
 }
@@ -27,16 +29,17 @@ export function App() @{
 `;
 
 test.for([
-  ['octane', 'ios'],
-  ['octane', 'android'],
-  ['octane', 'mac'],
-  ['octane', 'windows'],
-  ['@bake-native/octane', 'ios'],
+  ['Octane', 'ios'],
+  ['Octane', 'android'],
+  ['Octane', 'mac'],
+  ['Octane', 'windows'],
+  ['Octane and @bake-native/octane', 'ios'],
 ])(
-  'a hook in a plain module, with useState from %s, runs and reloads on %s',
+  'a hook in a plain module, with hooks from %s, runs and reloads on %s',
   { timeout: 120_000 },
   async ([from, target]) => {
-    const { root, write } = createTempProject({ 'src/App.tsrx': APP, 'src/counter.ts': counter(from, 1) });
+    const own = from !== 'Octane';
+    const { root, write } = createTempProject({ 'src/App.tsrx': APP, 'src/counter.ts': counter(own, 1) });
     const options = {
       command: 'dev',
       root,
@@ -92,7 +95,7 @@ test.for([
       [10, '', 'count 12'],
       [100, "import { createContext } from 'octane';\nexport const Box = createContext(0);", 'count 112'],
     ] as const) {
-      write('src/counter.ts', counter(from, step, extra));
+      write('src/counter.ts', counter(own, step, extra));
       let reason = '';
       const patch = await tryIncrementalNativeHmr(
         { ...round, changedFiles: ['src/counter.ts'], onIncrementalFallback: (r: string) => (reason = r) },
