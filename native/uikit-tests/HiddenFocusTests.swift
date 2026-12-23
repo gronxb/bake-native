@@ -160,6 +160,8 @@ import XCTest
   }
 
   /// The whole way: Hermes, the core and the host. The focus event hides the row and commits.
+  /// The page talks to the core below `commit-reports.js`, so this shows the order of the host: its blur comes inside
+  /// the commit. The app hears it after the commit (`tests/e2e/scenarios/keyed-move/tap.e2e.ts`).
   func testARowHiddenByTheAppInTheFocusEventReportsTheBlurToJs() async throws {
     let js = """
       var root = __bn.root();
