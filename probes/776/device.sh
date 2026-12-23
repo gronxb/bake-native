@@ -59,9 +59,11 @@ bounds() {
 
 # Types $1 into page $2, and closes the keyboard so that it covers no button.
 # Android 9 does not name the web view in the dump, so it is found by its place: it lies between the
-# line "Page A: …" and the button below it, with the same gap on both sides.
+# line "Page A: …" and the button below it, with the same gap on both sides. On its side the device shows only the
+# upper half of the web view: the tab bar covers the rest and the button. The field fills the whole page, so a tap a
+# quarter below its top is right there. The gap above it is a tenth of its height (8 and 80 in App.tsx).
 type_text() {
-  local below="Push screen" now line button
+  local below="Push screen" now line button height y
   if [ "$2" = B ]; then below="Hide modal"; fi
   for _ in 1 2 3 4 5; do
     now=$(screen)
@@ -70,17 +72,23 @@ type_text() {
     [ -n "$line" ] && [ -n "$button" ] && break
     sleep 1
   done
-  if [ -z "$line" ] || [ -z "$button" ]; then
+  height=$(sizes | sed -nE '1s/.* page [0-9]+x([0-9]+)$/\1/p')
+  if [ -z "$line" ] || [ -z "$button$height" ]; then
     setup "cannot find the place of page $2 to type '$1': its line is at '$line', '$below' at '$button'"
   fi
   local -a l b
   read -r -a l <<< "$line"
-  read -r -a b <<< "$button"
-  if [ $((b[1] - l[3])) -lt 60 ]; then
-    setup "no room for page $2 between its line ($line) and '$below' ($button)"
+  if [ -n "$button" ]; then
+    read -r -a b <<< "$button"
+    if [ $((b[1] - l[3])) -lt 60 ]; then
+      setup "no room for page $2 between its line ($line) and '$below' ($button)"
+    fi
+    y=$(((l[3] + b[1]) / 2))
+  else
+    y=$((l[3] + height * 35 / 100))
   fi
   # Near the right end, so that the cursor goes behind the text that is there.
-  on shell input tap $((l[0] + (l[2] - l[0]) * 9 / 10)) $(((l[3] + b[1]) / 2))
+  on shell input tap $((l[0] + (l[2] - l[0]) * 9 / 10)) "$y"
   sleep 2
   on shell input text "$1"
   sleep 1
