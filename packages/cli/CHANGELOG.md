@@ -4,7 +4,9 @@
 
 ### Minor Changes
 
-- 1ed63b8: Build Android apps for 32-bit ARM phones: the CLI, the generated Gradle module and the runtime AAR accept `armeabi-v7a` next to `arm64-v8a` and `x86_64`. `bake package android --standalone` still builds `arm64-v8a` and `x86_64` by default; choose the ABIs with `BAKE_ANDROID_ABIS`. A host that compiles the generated Android module for an app that needs the FormatJS `Intl` library stops with a clear message for an ABI its FormatJS SDK has no library for. An existing host app without `abiFilters` now packs a third library, so its universal APK grows by about 8 MB; an app bundle still delivers one architecture to each phone.
+- 1ed63b8: Build Android apps for 32-bit ARM phones: the CLI, the generated Gradle module and the runtime AAR accept `armeabi-v7a` next to `arm64-v8a` and `x86_64`. `bake package android --standalone` still builds `arm64-v8a` and `x86_64` by default; choose the ABIs with `BAKE_ANDROID_ABIS`. A host that compiles the generated Android module for an app that needs the FormatJS `Intl` library stops with a clear message for an ABI its FormatJS SDK has no library for. An app bundle still delivers one architecture to each phone.
+
+  **32-bit ARM is experimental:** the AAR now also has an `armeabi-v7a` library. Its core tests pass as a 32-bit program, but no complete app has run on a 32-bit system yet (#489). A host app without `abiFilters` packs this library: its universal APK grows by about 8 MB, and phones that were refused before may be able to install it. Until it is proven, leave it out with `ndk { abiFilters += listOf("arm64-v8a") }`. The lowest Android version is still 10 (API 29).
 - cd2391e: **Breaking change.** Native builds refuse the HTML `popover` and `popovertarget` attributes, `<dialog>`, `showPopover()`, `showModal()` and `CloseWatcher`. Keep the open state in your app and use `Modal` or `Overlay` from `@bake-native/react` or `@bake-native/octane`.
   
   ```diff
