@@ -27,8 +27,10 @@
       "types": "./src/screen-stack.d.ts",
       "default": "./src/screen-stack.js"
     },
-    "./renderer": "./src/renderer.js",
-    "./signal": "./src/signal/index.js",
+    "./renderer": {
+      "node": "./src/renderer.node.js",
+      "default": "./src/renderer.js"
+    },
     "./compiler": "./dist/compiler.js",
     "./ui": {
       "types": "./src/ui/index.d.ts",

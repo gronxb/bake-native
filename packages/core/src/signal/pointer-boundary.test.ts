@@ -14,7 +14,7 @@ import { HANDLER_POINTER, HANDLER_WHEEL } from './style-keys.js';
 //            ├ a(2)
 //            │  └ a1(3)
 //            └ b(4)
-function setup() {
+function setup(extraTypes: string[] = []) {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const log: string[] = [];
@@ -37,7 +37,7 @@ function setup() {
     [3, 'a1', 2],
     [4, 'b', 1],
   ];
-  const types = ['pointerenter', 'pointerleave', 'pointerover', 'pointerout'];
+  const types = ['pointerenter', 'pointerleave', 'pointerover', 'pointerout', ...extraTypes];
   for (const [id, name, parent] of tree) {
     names.set(id, name);
     commands.push({ op: 'create', id, type: 'View', props: {} });
@@ -260,4 +260,14 @@ test('a wheel bubbles from the node the host sends it to, and preventDefault() r
   const json = JSON.stringify({ deltaX: 0, deltaY: 40, deltaMode: 0, cancelable: true });
   assert.equal(session.dispatchFromNative(root, elementFn, null, bn.key(inner), 'wheel', 0, json), 3);
   assert.deepEqual(heard, ['1:40:true', '2:40:true']);
+});
+
+test('capture retargets move and up to the parent, then releases the pointer', () => {
+  const { session, send, only } = setup(['pointermove', 'pointerup']);
+  session.capturedPointers.set(5, 2);
+  for (const type of ['pointermove', 'pointerup', 'pointermove']) send(type, 3, { pointerId: 5 });
+  assert.deepEqual(
+    only('pointermove', 'pointerup').filter((line) => line.includes('@a(')),
+    ['pointermove@a(target=a,related=-)', 'pointerup@a(target=a,related=-)', 'pointermove@a(target=a1,related=-)'],
+  );
 });
