@@ -24,6 +24,7 @@ async function startApp(files: Record<string, string>, plugins: (above: string) 
   const config = createWebDevServerConfig({
     root,
     projectRoot: root,
+    publicDir: false,
     cacheDir: join(root, '.vite'),
     isReact: false,
     define: {},
