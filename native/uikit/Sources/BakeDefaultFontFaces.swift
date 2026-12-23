@@ -21,7 +21,7 @@ struct BakeDefaultFontFaces {
     self.names = names
     faces = names.map { name in
       guard let font = UIFont(name: name, size: 16).map({ $0 as CTFont }) else {
-        return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0, width_class: 0)
+        return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0, width_class: 0, width_percent: 0)
       }
       return Self.face(
         axes: CTFontCopyVariation(font) as? [Int: Double] ?? [:], os2: Self.os2(of: font),
@@ -50,7 +50,7 @@ struct BakeDefaultFontFaces {
     let weight = wght ?? os2.map { max(1, min(1000, $0.weight)) } ?? (traits.contains(.traitBold) ? 700 : 400)
     return BakeNativeFontFace(
       weight_min: weight, weight_max: weight, italic: traits.contains(.traitItalic) ? 1 : 0,
-      width_class: UInt8(clamping: os2?.width ?? 0)
+      width_class: UInt8(clamping: os2?.width ?? 0), width_percent: Float(axes[0x7764_7468] ?? 0)
     )
   }
 
