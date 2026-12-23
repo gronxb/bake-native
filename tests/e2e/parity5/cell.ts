@@ -235,6 +235,7 @@ export async function judge(c) {
   const paint = paintTree(tree, scale);
   const tr = compareTrees(paint, web, { scale, fonts: v.fonts, platform: c.platform });
   if (tr.linesNotCompared.length) notes.push(`lines not compared: ${tr.linesNotCompared.join(', ')}`);
+  if (tr.weightsNotCompared.length) notes.push(`weight not compared: ${tr.weightsNotCompared.join(', ')}`);
   // Content a platform control moved is judged where native drew it (controlShift): the capture
   // and the dump mapped into Chromium's layout, only when the structure layer explained every
   // differing box by a control.
@@ -414,6 +415,7 @@ export async function judge(c) {
       different: tr.different || !geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      weightsNotCompared: tr.weightsNotCompared,
       textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
