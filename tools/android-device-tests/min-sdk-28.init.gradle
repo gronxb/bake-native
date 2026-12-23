@@ -1,4 +1,4 @@
-// Only to build the device tests: an Android 9 device takes the test APK. The minSdk in the build files does not change.
+// Only to build the device tests (run.ts): an Android 9 device takes the test APK. The minSdk in the build files does not change.
 import org.gradle.api.Action
 
 gradle.beforeProject { project ->
