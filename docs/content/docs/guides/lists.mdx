@@ -122,7 +122,9 @@ Store selections, drafts and expanded flags outside the row, keyed by a stable i
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
 By default, a [`WebView`](/docs/modules/views#web-view) in a list row closes when that row shows another item, and loads again when you scroll back.
-Text typed into its page is lost. With `recycleItems`, the page can stay and show that text under another item. Open a page with a form on its own screen.
+Text typed into its page is lost, so open a page with a form on its own screen.
+
+With `recycleItems`, the page can stay and show that text under another item.
 
 ## List props [#list-props]
 
