@@ -251,4 +251,6 @@ test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modul
   assert.match(cssHeaderSrc, /onActivateKey/);
   assert.match(cssTabBarSrc, /tabindex=\{t\.disabled \? -1 : 0\}/);
   assert.match(cssTabBarSrc, /onKeyDown=/);
+  // The icon is core's choice (core's tab-icon-path.test.ts), as in React.
+  assert.match(cssTabBarSrc, /d=\{tabIconPath\(t, t\.id === props\.selected\)\}/);
 });

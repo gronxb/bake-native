@@ -1,5 +1,6 @@
 // The Universal UI elements that web, Android and Windows draw with ui.css
 // (packages/core/src/ui/ui.css). iOS and macOS draw SwiftUI instead (swift-host.js).
+import { TAB_ICONS } from '@bake-native/core/host';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createElement as h } from 'react';
@@ -431,6 +432,34 @@ test('Shared CSS Header and TabBar cover web, macOS, and Windows with dark mode,
         renderToStaticMarkup(h(TabBar, { tabs: [{ id: 'a', title: 'A', icon: 'home' }], selected: 'a' })),
         /^<bake-tabbar\b/,
       );
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});
+
+test('The CSS tab bar draws every tab symbol, at rest and selected, and none for an unknown name', async () => {
+  // symbol -> [path at rest, path when selected], as TAB_ICONS pairs them.
+  const symbols = new Map(
+    Object.values(TAB_ICONS).flatMap((row) => row.slice(0, 2).map((name) => [name, row.slice(2)])),
+  );
+  assert.equal(symbols.size, 26);
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { TabBar } = await import('./navigation.js');
+      const paths = (systemImage: string) => {
+        const tabs = [
+          { id: 'rest', title: 'Rest', systemImage },
+          { id: 'selected', title: 'Selected', systemImage },
+        ];
+        const html = renderToStaticMarkup(h(TabBar, { tabs, selected: 'selected' }));
+        return [...html.matchAll(/<path d="([^"]*)"/g)].map((m) => m[1]);
+      };
+      for (const [name, want] of symbols) assert.deepEqual(paths(name), want, `${target} ${name}`);
+      assert.deepEqual(paths('sparkles'), ['', ''], target);
     }
   } finally {
     vi.unstubAllGlobals();

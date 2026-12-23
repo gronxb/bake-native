@@ -21,8 +21,8 @@ import { tabIcon, tabLabel } from '@bake-native/core/host';
  * - `tabs`: `[{ id, title?, label?, icon?, systemImage?, badge?, disabled? }]`. The tab shows
  *   `label` (React Navigation's `tabBarLabel`), else `title`. `icon`: a `TAB_ICONS` name or
  *   `{ sf, sfSelected?, path, pathSelected? }` (SF Symbol; Material 24x24 SVG path); or
- *   `systemImage`: an SF Symbol name (Android draws the table's path for it; web, macOS and Windows also
- *   draw the header's names)
+ *   `systemImage`: an SF Symbol name (Android draws the table's path for it; macOS also draws the
+ *   header's names)
  * - `selected`, `onSelect(id, { reselect })`
  * - `tintColor` (`tabBarActiveTintColor`), `inactiveTintColor`, `backgroundColor`
  * - `labeled` (default true), `hidden`

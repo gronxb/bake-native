@@ -21,4 +21,4 @@
 - **A large title does not shrink when the page scrolls.** A header with `largeTitle` stays 56 px high. There is no replacement; leave out `largeTitle` for a header of 44 px.
 - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
 
-Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off. A tab's `systemImage` can now be one of the header's icon names on web and Windows too, as on macOS.
+Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
