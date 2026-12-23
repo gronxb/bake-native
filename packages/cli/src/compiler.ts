@@ -3,6 +3,7 @@ export {
   alternatives,
   bindings,
   checkElement,
+  authoringError,
   authoringIssue,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
