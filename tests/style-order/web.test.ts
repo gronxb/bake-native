@@ -27,9 +27,10 @@ globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); retur
 const APPS = {
   react: {
     entry: '/app/src/App.tsx',
-    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, List, Modal, SafeAreaView, View } from '@bake-native/react';
+    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, View } from '@bake-native/react';
 const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/>
   : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
+  : p.kind === 'KeyboardToolbar' ? <KeyboardToolbar testID="t" style={p.style}/>
   : p.kind === 'SafeAreaView' ? <SafeAreaView testID="t" style={p.style}/>
   : p.kind === 'Modal' ? <Modal visible testID="t" style={p.style}/>
   : <View testID="t" className={p.name} style={p.style}/>;
@@ -38,10 +39,11 @@ ${setup}`,
   },
   octane: {
     entry: '/app/src/App.tsrx',
-    source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, List, Modal, SafeAreaView, View } from '@bake-native/octane';
+    source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, View } from '@bake-native/octane';
 function App(p) @{
   @if (p.kind === 'List') { <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/> }
   @else if (p.kind === 'KeyboardAwareScrollView') { <KeyboardAwareScrollView testID="t" style={p.style}/> }
+  @else if (p.kind === 'KeyboardToolbar') { <KeyboardToolbar testID="t" style={p.style}/> }
   @else if (p.kind === 'SafeAreaView') { <SafeAreaView testID="t" style={p.style}/> }
   @else if (p.kind === 'Modal') { <Modal visible={true} testID="t" style={p.style}/> }
   @else { <View testID="t" class={p.name} style={p.style}/> }
@@ -116,9 +118,15 @@ for (const name of ['react', 'octane'] as const) {
   for (const dev of [false, true]) {
     describe(`${name}, ${dev ? 'development' : 'release'} build`, () => {
       let page: any;
+      // React warns when an update leaves a shorthand and one of its longhands in one style.
+      const warnings: string[] = [];
+      afterAll(() => assert.deepEqual([...new Set(warnings)], []));
       beforeAll(async () => {
         const code = await bundle(name, dev);
         page = await browser.newPage();
+        page.on('console', (message: any) => {
+          if (/style property|shorthand/i.test(message.text())) warnings.push(message.text().slice(0, 300));
+        });
         await page.setContent(`<style>:root{${VARIABLES}}${CLASSES}</style><body></body>`);
         await page.addScriptTag({ type: 'module', content: code });
         await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });
@@ -161,6 +169,8 @@ for (const name of ['react', 'octane'] as const) {
       const OWN: [string, string, any[], string][] = [
         ['List', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
         ['KeyboardAwareScrollView', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
+        ['KeyboardToolbar', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
+        ['KeyboardToolbar', 'left', [{ inset: 3 }, { inset: 5 }], '5px'],
         [
           'SafeAreaView',
           'padding-bottom',
@@ -175,13 +185,24 @@ for (const name of ['react', 'octane'] as const) {
       for (const [kind, property, styles, expected] of OWN)
         test(`${kind}: the app's ${Object.keys(styles[1]).join(' and ')}`, async () => {
           const used = await page.evaluate(
-            ([kind, property, styles]: [string, string, any[]]) => {
+            async ([kind, property, styles]: [string, string, any[]]) => {
               const { mount, show } = globalThis as any;
+              // The toolbar shows only while the keyboard covers a part of the window.
+              const keyboard = (height: number) => {
+                Object.defineProperty(visualViewport, 'height', { configurable: true, value: innerHeight - height });
+                visualViewport!.dispatchEvent(new Event('resize'));
+              };
               const index = mount();
+              show(index, styles[0], undefined, kind);
+              if (kind === 'KeyboardToolbar') {
+                keyboard(300);
+                await new Promise((resolve) => setTimeout(resolve, 50));
+              }
               for (const style of styles) show(index, style, undefined, kind);
               const all = document.querySelectorAll(kind === 'List' ? '[role=list]' : '[data-testid=t]');
               const value = getComputedStyle(all[all.length - 1]).getPropertyValue(property);
               document.querySelector('.bake-modal')?.remove();
+              if (kind === 'KeyboardToolbar') keyboard(0);
               return value;
             },
             [kind, property, styles],
