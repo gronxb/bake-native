@@ -2,7 +2,7 @@
 //! a sink that drops the finished batch. It needs no app and no JVM, so it runs from `adb shell`.
 //!
 //!     cargo ndk -t arm64-v8a -P 28 build --release -p bake-commit-bench
-//!     commit_bench                          one run: `row  median ns/op  p95 ns/op  heap bytes/op`
+//!     commit_bench                          one run: `row  median ns/op  p95 ns/op  heap bytes/op  calls/op  nodes/op`
 //!     node benchmarks/paired-runs.mjs init log.jsonl 30 mount-512 width-1-of-512 opacity-512 text-fixed-box transform-direct scroll-offset
 //!     node benchmarks/paired-runs.mjs run log.jsonl base 1 adb shell /data/local/tmp/base
 //!     node benchmarks/paired-runs.mjs run log.jsonl head 1 adb shell /data/local/tmp/head
@@ -59,6 +59,8 @@ static ALLOCATOR: Counter = Counter;
 #[derive(Default)]
 struct DropSink {
     words: Vec<u32>,
+    /// Operations of all packed batches so far.
+    batched: usize,
     flushes: usize,
     empty_flushes: usize,
     direct_writes: usize,
@@ -75,6 +77,7 @@ impl AndroidFlushSink for DropSink {
     }
     fn flush_batch(&mut self, batch: &PackedCommitBatch) {
         self.flushes += 1;
+        self.batched += batch.ops.len();
         self.empty_flushes += usize::from(self.words.is_empty() && batch.is_empty());
         black_box(self.words.as_slice());
         black_box(batch);
@@ -116,15 +119,27 @@ unsafe fn append(doc: &mut Document, kind: Tag) -> *mut Node {
     node
 }
 
-unsafe fn commit(doc: &mut Document) {
-    black_box(doc.commit(black_box(VIEWPORT.0), black_box(VIEWPORT.1)));
+/// What one operation did, as the engine counts it: calls to the host, and nodes it changed or restyled.
+/// An operation whose value got lost does less, and would look faster.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Work {
+    calls: u32,
+    nodes: u32,
 }
 
-unsafe fn mounted() -> (Document, Vec<*mut Node>) {
+unsafe fn commit(doc: &mut Document) -> Work {
+    let stats = black_box(doc.commit(black_box(VIEWPORT.0), black_box(VIEWPORT.1)));
+    Work {
+        calls: stats.host_calls,
+        nodes: stats.nodes_visited,
+    }
+}
+
+unsafe fn mounted() -> (Document, Vec<*mut Node>, Work) {
     let mut doc = document();
     let nodes = (0..CHILDREN).map(|_| append(&mut doc, Tag::View)).collect();
-    commit(&mut doc);
-    (doc, nodes)
+    let work = commit(&mut doc);
+    (doc, nodes, work)
 }
 
 /// What one operation must do. Checked once per row, outside the timed part.
@@ -141,11 +156,12 @@ struct Plan {
     samples: usize,
 }
 
-unsafe fn check(name: &str, doc: &mut Document, expect: Expect, mut op: impl FnMut(&mut Document)) {
+unsafe fn check(name: &str, doc: &mut Document, expect: Expect, mut op: impl FnMut(&mut Document) -> Work) {
     for _ in 0..2 {
         let layouts = doc.layout_runs;
         let (flushes, writes) = (doc.host.sink.flushes, doc.host.sink.direct_writes);
-        op(doc);
+        let work = op(doc);
+        assert!(work.nodes > 0, "{name}: no node reached");
         assert_eq!(
             doc.host.sink.flushes - flushes,
             expect.flushes,
@@ -175,7 +191,7 @@ fn clock_step() -> f64 {
     (0..1000).map(|_| step()).min().unwrap() as f64
 }
 
-fn run(name: &str, plan: Plan, step: f64, mut op: impl FnMut()) {
+fn run(name: &str, plan: Plan, step: f64, mut op: impl FnMut() -> Work) {
     let mut times = Vec::with_capacity(plan.samples);
     for _ in 0..plan.warmup * plan.ops {
         op();
@@ -191,10 +207,13 @@ fn run(name: &str, plan: Plan, step: f64, mut op: impl FnMut()) {
     let counted = 2 * plan.ops as u64;
     BYTES.store(0, Relaxed);
     COUNTING.store(true, Relaxed);
-    for _ in 0..counted {
-        op();
+    let work = op();
+    let mut same = true;
+    for _ in 1..counted {
+        same &= op() == work;
     }
     COUNTING.store(false, Relaxed);
+    assert!(same, "{name}: not every operation did the work of the first, {work:?}");
     let bytes = BYTES.load(Relaxed) as f64 / counted as f64;
     times.sort_unstable_by(f64::total_cmp);
     let steps = median(&times) * plan.ops as f64 / step;
@@ -204,7 +223,12 @@ fn run(name: &str, plan: Plan, step: f64, mut op: impl FnMut()) {
         plan.ops
     );
     let p95 = times[(times.len() * 95).div_ceil(100) - 1];
-    println!("{name}\t{:.1}\t{p95:.1}\t{bytes:.1}", median(&times));
+    println!(
+        "{name}\t{:.1}\t{p95:.1}\t{bytes:.1}\t{}\t{}",
+        median(&times),
+        work.calls,
+        work.nodes
+    );
     eprintln!(
         "# {name}: {} operations and {steps:.0} clock steps per sample",
         plan.ops
@@ -216,11 +240,11 @@ unsafe fn measure() {
     eprintln!("# clock step: {step} ns");
     // 1. Every operation builds, commits and drops a new document.
     let mount = || {
-        let (doc, nodes) = mounted();
+        let (doc, nodes, work) = mounted();
         black_box(&nodes);
-        doc
+        (doc, work)
     };
-    let doc = mount();
+    let (doc, _) = mount();
     assert!(doc.layout_runs > 0 && doc.host.sink.flushes == 1 && doc.host.sink.empty_flushes == 0);
     drop(doc);
     run(
@@ -231,11 +255,11 @@ unsafe fn measure() {
             samples: 40,
         },
         step,
-        || drop(black_box(mount())),
+        || black_box(mount()).1,
     );
 
     // 2. One width among 512 children.
-    let (mut doc, nodes) = mounted();
+    let (mut doc, nodes, _) = mounted();
     let mut wide = false;
     let mut width = |doc: &mut Document| {
         wide = !wide;
@@ -246,7 +270,7 @@ unsafe fn measure() {
             black_box(value),
             UNIT_POINT,
         );
-        commit(doc);
+        commit(doc)
     };
     check(
         "width-1-of-512",
@@ -270,7 +294,7 @@ unsafe fn measure() {
     );
 
     // 3. The opacity of all 512 children.
-    let (mut doc, nodes) = mounted();
+    let (mut doc, nodes, _) = mounted();
     let mut faded = false;
     let mut opacity = |doc: &mut Document| {
         faded = !faded;
@@ -278,7 +302,7 @@ unsafe fn measure() {
         for &node in &nodes {
             doc.set_style(node, StyleKey::Opacity, black_box(value), UNIT_POINT);
         }
-        commit(doc);
+        commit(doc)
     };
     check(
         "opacity-512",
@@ -316,11 +340,18 @@ unsafe fn measure() {
     let mut up = false;
     let mut text = |doc: &mut Document| {
         up = !up;
+        let batched = doc.host.sink.batched;
         doc.set_text(
             label,
             black_box(if up { "$ 64,120.55" } else { "$ 64,119.80" }),
         );
-        commit(doc);
+        // The engine puts this text into the batch at once. The commit only sends it, and counts nothing.
+        let rest = commit(doc);
+        let sent = (doc.host.sink.batched - batched) as u32;
+        Work {
+            calls: sent + rest.calls,
+            nodes: sent + rest.nodes,
+        }
     };
     check(
         "text-fixed-box",
@@ -344,7 +375,7 @@ unsafe fn measure() {
     );
 
     // 5. A direct transform write, without a commit.
-    let (mut doc, nodes) = mounted();
+    let (mut doc, nodes, _) = mounted();
     let mut x = 0.0;
     let mut transform = |doc: &mut Document| {
         x = if x == 8.0 { 16.0 } else { 8.0 };
@@ -352,7 +383,13 @@ unsafe fn measure() {
             tx: black_box(x),
             ..Default::default()
         };
+        let writes = doc.host.sink.direct_writes;
         assert!(doc.set_transform_direct(nodes[0], t));
+        let calls = (doc.host.sink.direct_writes - writes) as u32;
+        Work {
+            calls,
+            nodes: calls,
+        }
     };
     check(
         "transform-direct",
@@ -377,7 +414,7 @@ unsafe fn measure() {
 
     // 6. A scroll offset reported by the UI thread, with the node lookup of the JNI entry
     //    (nativeSetScrollOffset), next to 512 other nodes.
-    let (mut doc, _) = mounted();
+    let (mut doc, ..) = mounted();
     let scroll = append(&mut doc, Tag::ScrollView);
     commit(&mut doc);
     let id = u64::from((*scroll).layout_id);
@@ -387,6 +424,11 @@ unsafe fn measure() {
         let node = doc.node_by_id(black_box(id));
         assert!(!node.is_null());
         doc.set_scroll_offset(node, 0.0, black_box(y));
+        // The host sent this offset, so it gets no call back.
+        Work {
+            calls: 0,
+            nodes: u32::from((*node).scroll_y == y),
+        }
     };
     check(
         "scroll-offset",
