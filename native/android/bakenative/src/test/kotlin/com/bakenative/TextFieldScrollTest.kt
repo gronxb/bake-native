@@ -196,6 +196,31 @@ class TextFieldScrollTest {
     }
 
     @Test
+    fun aCommitThatChangesTheTextAndTheSizeLosesNeither() {
+        for (sizeFirst in listOf(true, false)) {
+            val area = mount(multiline = true)
+            area.type("1")
+            host.batchRegistry.commit {
+                val size = { frame(area, 120f, 54f) }
+                if (sizeFirst) size()
+                area.applyControlValue("$digits\n$lines", disabled = false)
+                // Another padding: the text gets another width in the same commit.
+                host.setText(
+                    area, "", Color.BLACK, 15f, 400, 0, 0,
+                    insetTopDp = 4f, insetRightDp = 20f, insetBottomDp = 4f, insetLeftDp = 20f,
+                )
+                if (!sizeFirst) size()
+            }
+            frames()
+            assertFalse(area.isLayoutRequested)
+            assertEquals(120 to 54, area.width to area.height)
+            assertEquals(80, checkNotNull(area.layout).width)
+            assertEquals("$digits\n$lines", area.layout.text.toString())
+            assertCaretInView(area)
+        }
+    }
+
+    @Test
     fun aFieldMountedWithoutASizeShowsTheCaretOnceItHasOne() {
         val field = mount(multiline = false, digits)
         host.batchRegistry.commit { frame(field, 0f, 0f) }
