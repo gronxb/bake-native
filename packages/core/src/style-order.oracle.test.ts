@@ -183,7 +183,13 @@ function update(element: Element, before: Record<string, unknown>, after: Record
   for (const name in after) if (before[name] !== after[name]) write(element, name, after[name], rtl);
 }
 
-type History = { family: string; before: number[]; after: number[]; form: 'object' | 'array' | 'merge'; rtl: boolean };
+type History = {
+  family: string;
+  before: number[];
+  after: number[];
+  form: 'object' | 'array' | 'merge' | 'template';
+  rtl: boolean;
+};
 const declarations = ({ family }: History, ids: number[]): Declaration[] => {
   const pool = FAMILIES[family];
   return [['opacity', 1], ['--row-gap', 3], ...ids.map((id) => pool[id % pool.length])];
@@ -191,12 +197,21 @@ const declarations = ({ family }: History, ids: number[]): Declaration[] => {
 
 /** The style as the app writes it: a name that is written again in one object keeps its place there. */
 function parts(list: Declaration[], form: History['form']): Record<string, unknown>[] {
-  if (form !== 'object') return list.map((declaration) => Object.fromEntries([declaration]));
+  if (form === 'array' || form === 'merge') return list.map((declaration) => Object.fromEntries([declaration]));
   const names = list.map(([name]) => name);
   return [Object.fromEntries(list.filter(([name], i) => names.lastIndexOf(name) === i))];
 }
 function styleOf(list: Declaration[], form: History['form']) {
   const [first, ...rest] = parts(list, form);
+  // A style in a template: the build writes it as it is when no name sets a side of a name before it.
+  if (form === 'template') {
+    const names: Record<string, number> = {};
+    for (const name in first) {
+      if (api.overlapsStyle(names, name)) return api.webSourceOrder(first);
+      names[name] = 1;
+    }
+    return first;
+  }
   if (form === 'merge') return api.webSourceOrder(api.mergeStyle(first, ...rest, undefined, false));
   return api.webSourceOrder(rest.reduce((style, part) => api.addDeclarations(style, part), { ...first }));
 }
@@ -206,7 +221,7 @@ const history = fc.record({
   family: fc.constantFrom(...Object.keys(FAMILIES)),
   before: ids,
   after: ids,
-  form: fc.constantFrom('object' as const, 'array' as const, 'merge' as const),
+  form: fc.constantFrom('object' as const, 'array' as const, 'merge' as const, 'template' as const),
   rtl: fc.boolean(),
 });
 
@@ -219,7 +234,13 @@ const pairs = Object.entries(FAMILIES).flatMap(([family, pool]) =>
         : [[i], [j], [j, i]].map((before) => ({
             name: `${family}: ${a.join(' ')}, then ${b.join(' ')}, from ${before.map((id) => pool[id].join(' ')).join(', ')}`,
             enters: [family],
-            build: (): History => ({ family, before, after: [i, j], form: 'object', rtl: i > j }),
+            build: (): History => ({
+              family,
+              before,
+              after: [i, j],
+              form: before.length > 1 ? 'template' : 'object',
+              rtl: i > j,
+            }),
           })),
     ),
   ),
@@ -241,6 +262,8 @@ oracleProperty<History, Element>({
     fixedSeeds: [20261210],
     constructed: pairs,
   },
+  // The groups of sides are a fast path: without them each pair of names is compared.
+  work: { ratio: 1.07 },
   reached: ({ family }) => [family],
   model(h) {
     const element: Element = {};

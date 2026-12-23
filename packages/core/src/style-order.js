@@ -83,21 +83,23 @@ const isSet = (value) =>
 
 const share = (a, b) => a.family === b.family && (a.whole || b.whole || a.sets.some((side) => b.sets.includes(side)));
 
-const masks = new WeakMap();
-/** Whether a name of the same group is in `style`, one of the two being a shorthand. Kept for a sheet's style. */
-function mayMeet(own, style) {
-  let known = masks.get(style);
+const groups = new WeakMap();
+
+/** The groups that `style` sets at all, more than once, and with a shorthand. Kept for a sheet's style. */
+function groupsOf(style) {
+  let known = groups.get(style);
   if (known === undefined) {
-    known = { all: 0, short: 0 };
+    known = { all: 0, twice: 0, short: 0 };
     for (const name in style) {
-      const other = describe(name);
-      if (other === null) continue;
-      known.all |= other.mask;
-      if (other.short) known.short |= other.mask;
+      const own = describe(name);
+      if (own === null) continue;
+      known.twice |= known.all & own.mask;
+      known.all |= own.mask;
+      if (own.short) known.short |= own.mask;
     }
-    if (Object.isFrozen(style)) masks.set(style, known);
+    if (Object.isFrozen(style)) groups.set(style, known);
   }
-  return (own.mask & (own.short ? known.all : known.short)) !== 0;
+  return known;
 }
 
 /**
@@ -106,16 +108,16 @@ function mayMeet(own, style) {
  */
 export function overlapsStyle(style, written, before) {
   const own = describe(written);
-  if (own === null || !mayMeet(own, style)) return false;
-  for (const name in style) {
-    if (name === written) {
-      if (before) return false;
-      continue;
-    }
-    const other = describe(name);
-    if (other !== null && share(own, other) && isSet(style[name])) return true;
-  }
-  return false;
+  if (own === null) return false;
+  const { all, short } = groupsOf(style);
+  // Most styles end here: no other name of the group, or no shorthand among them.
+  if ((own.mask & (own.short ? all : short)) === 0) return false;
+  const names = Object.keys(style);
+  if (before) names.length = names.indexOf(written);
+  return names.some((name) => {
+    const other = name === written ? null : describe(name);
+    return other !== null && share(own, other) && isSet(style[name]);
+  });
 }
 
 /** The values between the top-level spaces of a CSS text. */
@@ -162,17 +164,8 @@ export function addLonghands(style, name, value) {
 }
 
 function splitShorthands(style, before) {
-  let all = 0;
-  let short = 0;
-  let meet = false;
-  for (const name in style) {
-    const own = describe(name);
-    if (own === null) continue;
-    if ((own.mask & (own.short ? all : before ? 0 : short)) !== 0) meet = true;
-    all |= own.mask;
-    if (own.short) short |= own.mask;
-  }
-  if (!meet) return style;
+  const { twice, short } = groupsOf(style);
+  if ((twice & short) === 0) return style;
   let split = null;
   for (const name in style) {
     if (!describe(name)?.short || !isSet(style[name])) continue;
