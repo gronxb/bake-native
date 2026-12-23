@@ -733,6 +733,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       cell.boundRow = row
       reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
       if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
+      // A slot that showed this row before it had a cell gets no new frame, and no commit has to follow.
+      if cell.boundRow == row { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
     }
   }
 

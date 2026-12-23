@@ -521,6 +521,49 @@ final class BakeListUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testRowsThatAreRenderedBeforeTheirCellsExistGetTheirOwnHeights() throws {
+    // The first commit renders rows 0..<8 in their slots, so the binds that follow change nothing and commit nothing.
+    let js = """
+      var root = __bn.root();
+      var list = __bn.create(4);
+      __bn.style(list, 3, 390, 0);
+      __bn.style(list, 4, 300, 0);
+      __bn.style(list, 110, 100, 0);
+      __bn.style(list, 111, 50, 0);
+      __bn.style(list, 113, 1, 0); // BAKE_LIST_FLAG_DYNAMIC_HEIGHT
+      __bn.handlers(list, 2); // BAKE_HANDLER_SCROLL
+      for (var i = 0; i < 8; i++) {
+        var slot = __bn.create(0);
+        __bn.attr(slot, "data-testid", "first-" + i);
+        __bn.style(slot, 3, 390, 0);
+        __bn.style(slot, 4, 40 + (i % 3) * 25, 0);
+        __bn.insert(list, slot, null);
+      }
+      __bn.insert(root, list, null);
+      __bn.commit();
+    """
+    let (window, root) = try makeHostedRoot(js: js, width: 390, height: 600)
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+    let list = try XCTUnwrap(findDescendants(in: root, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList)
+    list.layoutIfNeeded()
+
+    var y: CGFloat = 0
+    for row in 0..<5 {
+      let height = CGFloat(40 + (row % 3) * 25)
+      let cell = try XCTUnwrap(list.cellForItem(at: IndexPath(item: row, section: 0)), "no cell for row \(row)")
+      let slot = try XCTUnwrap(root.transitionSource(id: "first-\(row)"), "no slot for row \(row)")
+      XCTAssertTrue(slot.isDescendant(of: cell), "row \(row) is in another cell")
+      XCTAssertEqual(cell.frame.minY, y, accuracy: 0.5, "row \(row) top")
+      XCTAssertEqual(cell.frame.height, height, accuracy: 0.5, "row \(row) height")
+      XCTAssertEqual(try XCTUnwrap(root.coreRectForTesting(slot)).minY, y, accuracy: 0.5, "row \(row) top in the core")
+      y += height
+    }
+  }
+
+  @MainActor
   func testDidEndDisplayingReuseSameRowAndShrinkToZeroUnbindsInCore() throws {
     let js = """
       var root = __bn.root();
