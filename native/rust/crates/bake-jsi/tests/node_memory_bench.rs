@@ -1,6 +1,15 @@
 //! Times of a first mount, commits and scrolling on the real Hermes, with the collections of each part (#547).
 //! For measuring only: the same file is built at two commits, and their processes run in turn.
 //! Every process prints one line per part: `<part> <samples> p50 p95 max total(ms) young full gcTime`.
+//!
+//! The plan, fixed before the first run (40 pairs, median of the pairs, `main` against the fix):
+//! - Time per closed screen: the mean time of `closed-screen`. Limit 3 %. First mount, commit and scroll
+//!   keep the same limit. It holds when the upper end of the 95 % interval is at most 3 %.
+//! - Longest pause: the slowest step of a part minus its median step. A pause is visible when the fix adds
+//!   more than 4 ms to it: a quarter of a frame at 60 Hz, for a phone that is four times slower than this
+//!   Mac. The factor is an assumption. On a device the limit is one frame, 16.7 ms.
+//! - Over a limit: measure the variant with one number for all removed nodes in the same way.
+//!
 //! `count` prints the living nodes after 20, 50 and 100 closed screens.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::doc::Doc;
@@ -65,7 +74,7 @@ const APP: &str = "
         __bn.commit();
     }
     // The host calls a step as an event, so no script is parsed for it.
-    var steps = { open: open, close: close, update: update, scroll: scroll, plain: plain, stats: stats };
+    var steps = { open: open, close: close, update: update, scroll: scroll, plain: plain, cycle: function () { open(); close(); }, stats: stats };
     __bnDispatch = function (key, type) { steps[type](); return 1; };";
 
 unsafe extern "C" fn log(ctx: *mut c_void, _level: c_int, message: *const c_char) {
@@ -142,6 +151,8 @@ fn bench() {
     main_part(&rt, doc, logs, "next-screen", 40, "close", "open");
     assert!(rt.dispatch_event(std::ptr::null_mut(), "close", 0., None));
     main_part(&rt, doc, logs, "close", 40, "open", "close");
+    // One closed screen from its first node to its removal, with every collection in between.
+    main_part(&rt, doc, logs, "closed-screen", 100, "", "cycle");
     println!("BENCH live-nodes {}", unsafe { (*doc).live_nodes });
 }
 
