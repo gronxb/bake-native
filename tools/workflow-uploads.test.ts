@@ -8,7 +8,6 @@ import {
   ALLOWED_UPLOADS,
   findUploadViolations,
   LISTED_WORKFLOWS,
-  PACKAGE_PREVIEWS,
   readStepInputs,
   UPLOAD_RULE,
 } from './workflow-uploads.ts';
@@ -96,36 +95,34 @@ describe('uploads against the list', () => {
 });
 
 describe('publishing', () => {
-  const previews = { workflow: PACKAGE_PREVIEWS.workflow, packages: ['./packages/a', './packages/b'] };
-  const run = (command: string, file = previews.workflow) =>
-    findUploadViolations(file, `      - run: |\n          ${command}\n`, [], previews).map((v) => v.match);
-  const command = 'pnpm exec pkg-pr-new publish --pnpm \\\n            ./packages/a \\\n            ./packages/b';
-
-  test('the listed packages pass from the listed workflow, over several lines and in any order', () => {
-    assert.deepEqual(run(command), []);
-    assert.deepEqual(run("npx pkg-pr-new@0.0.95 publish './packages/b' ./packages/a # previews"), []);
-    assert.deepEqual(run('echo pkg-pr-new && npm pack ./packages/c'), []);
-  });
+  const run = (command: string, file = FILE) =>
+    findUploadViolations(file, `      - run: |\n          ${command}\n`, []).map((v) => v.match);
 
   test.each([
-    ['another workflow', command, '.github/workflows/sizes.yml', /only .*pkg-pr-new\.yml runs pkg-pr-new publish/],
-    ['a package that is not listed', `${command} ./packages/c`, undefined, /"\.\/packages\/c", which is not listed/],
-    ['a pattern', `${command} './packages/*'`, undefined, /"\.\/packages\/\*", which is not listed/],
-    ['another option', `${command} --template ./examples/x`, undefined, /"--template", which is not listed/],
-    ['a listed package that is not sent', 'pkg-pr-new publish ./packages/a', undefined, /b" is listed in PACKAGE_/],
-    ['npm publish', 'npm publish a.tgz --access public', undefined, /only .*release\.yml.* publish on npm/],
-    ['npm stage publish', 'npm stage publish a.tgz', undefined, /publish on npm/],
-    ['pnpm -r publish', 'pnpm -r publish', undefined, /publish on npm/],
-    ['pnpm --filter publish', 'pnpm --filter a publish', undefined, /publish on npm/],
-    ['the release script', 'node tools/release/publish.ts --publish', undefined, /publish on npm/],
-  ])('fails on %s', (_, text, file, message) => {
-    assert.match(run(text, file)[0] ?? 'nothing found', message);
+    ['package previews', 'pnpm exec pkg-pr-new publish --pnpm ./packages/a', /no workflow publishes package previews/],
+    ['previews with a version', 'npx pkg-pr-new@0.0.95 publish ./packages/a', /no workflow publishes package previews/],
+    ['npm publish', 'npm publish a.tgz --access public', /only .*release\.yml.* publish on npm/],
+    ['npm stage publish', 'npm stage publish a.tgz', /publish on npm/],
+    ['pnpm -r publish', 'pnpm -r publish', /publish on npm/],
+    ['pnpm --filter publish', 'pnpm --filter a publish', /publish on npm/],
+    ['the release script', 'node tools/release/publish.ts --publish', /publish on npm/],
+  ])('fails on %s', (_, command, message) => {
+    assert.match(run(command)[0] ?? 'nothing found', message);
   });
 
-  test('the two release workflows may publish on npm', () => {
+  test('the two release workflows may publish on npm, but no previews', () => {
     for (const name of ['release', 'release-screens']) {
-      assert.deepEqual(run('node tools/release/publish.ts --publish', `.github/workflows/${name}.yml`), []);
+      const file = `.github/workflows/${name}.yml`;
+      assert.deepEqual(run('node tools/release/publish.ts --publish', file), []);
+      assert.match(
+        run('pnpm exec pkg-pr-new publish ./packages/a', file)[0] ?? '',
+        /no workflow publishes package previews/,
+      );
     }
+  });
+
+  test('building and packing is not publishing', () => {
+    assert.deepEqual(run('pnpm build && npm pack ./packages/a'), []);
   });
 });
 
