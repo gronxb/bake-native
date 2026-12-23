@@ -65,5 +65,29 @@ final class BakeDefaultFontWeightTests: XCTestCase {
       XCTAssertEqual(BakeFontRegistry.defaultFaces?.questions, record.asked.count, "size \(size)")
     }
   }
+
+  func testAnAppFontAsksTheCoreOncePerWeight() throws {
+    let record = try record()
+    let fonts = BakeBundleFonts(rules: [400, 700].enumerated().map { order, weight in
+      let file = "tests/e2e/parity5/fonts/BakeParitySans-\(Self.styles[weight]!).ttf"
+      return BakeFontFaceRule(
+        family: "Asked Once", familyLower: "asked once",
+        weightMin: weight, weightMax: weight, italic: false,
+        unicodeRanges: [], fileURL: Self.repository.appendingPathComponent(file), isVariable: false, order: order
+      )
+    })
+    let system = UIFont.systemFont(ofSize: 16) as CTFont
+    for size in [16, 16, 24] as [CGFloat] {
+      let drawn = record.asked.map { weight in
+        fonts.firstAvailableFont(
+          familiesCSV: "Asked Once", size: size, weight: weight, italic: false,
+          synthesis: bakeFontSynthesisAll, fallbackFont: system
+        ).map { CTFontCopyPostScriptName($0.font) as String }
+      }
+      let expected = try XCTUnwrap(record.families.first { $0.faces == [400, 700] }).drawn
+      XCTAssertEqual(drawn, expected.map { "BakeParitySans-\(Self.styles[$0]!)" }, "size \(size)")
+      XCTAssertEqual(fonts.questions, record.asked.count, "size \(size)")
+    }
+  }
 }
 #endif
