@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Is what a user typed into a <WebView> still there after a pushed screen, a modal and a tab change (#776)?
+# Is what a user typed into a <WebView> still there after a pushed screen, a modal, a tab change and a turn of
+# the device in an activity that stays (#776)? Does the page have the size of its box (#803)?
 # This branch lowers minSdk to 28, for the run only.
 #
 #   node examples/android-brownfield/make.ts --debug --no-run --only screen-stack --abis <abi of the device>
@@ -118,12 +119,56 @@ first_text() {
   type_text "$2" "$1"
 }
 
+# "box 933x210 page 933x210" for each web view of the activity.
+sizes() {
+  on shell dumpsys activity top | tr -d '\r' |
+    sed -nE 's/.*[. ](BakeWebView|WebView)\{[^ ]+ [^ ]+ [^ ]+ (-?[0-9]+),(-?[0-9]+)-(-?[0-9]+),(-?[0-9]+).*/\1 \2 \3 \4 \5/p' |
+    awk '{ printf "%s%s %dx%d", ($1 == "BakeWebView" ? (NR > 1 ? "\n" : "") "box" : " page"), "", $4 - $2, $5 - $3 } END { print "" }'
+}
+
+# Turns the device to $1 (0 upright, 1 on its side). The box must get another width, and the page the size of its box.
+# $2 names the step.
+turn() {
+  local before now
+  before=$(sizes | head -1)
+  on shell settings put system user_rotation "$1"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    sleep 1
+    now=$(sizes | head -1)
+    [ "${now%%x*}" != "${before%%x*}" ] && break
+  done
+  sleep 2
+  now=$(sizes)
+  sizes_ok "$2" "$now"
+  if [ "${now%%x*}" = "${before%%x*}" ]; then setup "$2: the box did not get another width: '$before', then '$now'"; fi
+}
+
+sizes_ok() {
+  if grep -qE '^box ([0-9]+x[0-9]+) page \1$' <<< "$2" && ! grep -qvE '^box ([1-9][0-9]*x[1-9][0-9]*) page \1$' <<< "$2"; then
+    say "ok: $1: $(tr '\n' ' ' <<< "$2")"
+  else
+    fail "$1: the page has not the size of its box: '$2'"
+  fi
+}
+
+auto=$(on shell settings get system accelerometer_rotation | tr -d '\r')
+upright=$(on shell settings get system user_rotation | tr -d '\r')
+restore() {
+  on shell settings put system user_rotation "${upright/null/0}" || true
+  on shell settings put system accelerometer_rotation "${auto/null/0}" || true
+}
+trap restore EXIT
+on shell settings put system accelerometer_rotation 0
+on shell settings put system user_rotation 0
+sleep 2
+
 on shell am force-stop $app
 on logcat -c
 on shell am start -W -n $app/.Web776Activity > /dev/null
 first_text A one || setup "page A did not load: '$(said A)'"
 a=$id
 expect A "loads=1 id=$a typed=one" 1-typed
+sizes_ok 1-size "$(sizes)"
 
 # More text goes in after each return: the last message alone would also be there after the page died.
 tap "Push screen"
@@ -151,6 +196,14 @@ tap "Hide modal"
 type_text four A
 expect A "loads=1 id=$a typed=onetwothreefour" 8-modal-closed-and-typed
 
+# The activity stays, so the page must stay too: the same id, one load. Only its size is new.
+turn 1 9-turned-size
+type_text five A
+expect A "loads=1 id=$a typed=onetwothreefourfive" 9-turned-and-typed
+turn 0 10-turned-back-size
+type_text six A
+expect A "loads=1 id=$a typed=onetwothreefourfivesix" 10-turned-back-and-typed
+
 # The activity ends: no web view may stay. The collector of a debug app runs on signal 10.
 pid=$(on shell pidof $app | tr -d '\r')
 on shell input keyevent KEYCODE_BACK
@@ -163,7 +216,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   left=$(tr -d '\r' < "$out/meminfo.txt" | sed -nE 's/.*WebViews: +([0-9]+).*/\1/p')
   [ "$left" = 0 ] && break
 done
-if [ "$left" = 0 ]; then say "ok: 9-end: no web view is left"; else fail "9-end: '$left' web views are left"; fi
+if [ "$left" = 0 ]; then say "ok: 11-end: no web view is left"; else fail "11-end: '$left' web views are left"; fi
 [ "$(on shell pidof $app | tr -d '\r')" = "$pid" ] || fail "the process ended during the run"
 
 on logcat -d > "$out/logcat.txt"
