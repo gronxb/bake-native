@@ -178,6 +178,40 @@ class TextFieldScrollTest {
     }
 
     @Test
+    fun manyLinesScrollOnlyAsFarAsTheCaretLineNeeds() {
+        val area = mount(multiline = true)
+        area.type(lines)
+        val layout = checkNotNull(area.layout)
+        val view = area.height - area.extendedPaddingTop - area.extendedPaddingBottom
+        val end = layout.height - view
+        for (from in listOf(0, end / 2, end)) {
+            for (line in 0 until layout.lineCount) {
+                // The caret starts on another line, so that each step is a caret move.
+                area.setSelection(if (line == 0) area.length() else 0)
+                frames()
+                area.scrollTo(0, from)
+                area.setSelection(layout.getLineStart(line))
+                frames()
+                val top = layout.getLineTop(line)
+                val bottom = layout.getLineBottom(line)
+                val expected = if (from > top) top else maxOf(from, bottom - view)
+                assertEquals("from $from to line $line", expected, area.scrollY)
+            }
+        }
+    }
+
+    @Test
+    fun aTapOnAPartlyVisibleLineLeavesTheLastLineUnderTheNextTap() {
+        val area = mount(multiline = true)
+        area.type(lines + "0")
+        area.tap(area.width / 4f, 16f)
+        SystemClock.sleep(1000)
+        area.tap(area.width * 3 / 4f, area.height - 9f)
+        area.type("5")
+        assertEquals(lines + "05", area.text.toString())
+    }
+
+    @Test
     fun aCaretInTheMiddleComesIntoView() {
         for ((multiline, text) in listOf(false to digits, true to lines)) {
             val field = mount(multiline, text)
