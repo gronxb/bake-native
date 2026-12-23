@@ -35,6 +35,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     if (view is BakeView) backdropBlurViews.remove(view)
     BakePointerPassThrough.clear(view)
     if (view is DefinedView<*>) view.setCustomEventEmitter(null)
+    factoryPasses.remove(view)
     viewNodePtrs.remove(view)?.let { ptr ->
         handlerBindings.remove(ptr)
         nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
@@ -57,7 +58,10 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
                 )
             }
         }
-        VIEW_KIND_LIST -> BakeRecyclerList(context).also { activeLists.add(it) }
+        VIEW_KIND_LIST -> BakeRecyclerList(context).also {
+            activeLists.add(it)
+            it.passOf = { view -> factoryPasses[view] }
+        }
         VIEW_KIND_IMAGE -> BakeImageView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
             bundleDir = this@createViewImpl.bundleDir
@@ -95,6 +99,12 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
             }
             customView.setIntrinsicSizeReporter { wDp, hDp ->
                 notifyNaturalSize(customView, wDp, hDp)
+            }
+        }
+        if (customView !is DefinedView<*>) {
+            factoryPasses[customView] = NativeViewPass(customView) {
+                customView.measureExactly(customView.width, customView.height)
+                customView.layout(customView.left, customView.top, customView.right, customView.bottom)
             }
         }
         viewsCreated++
@@ -204,6 +214,11 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     }
     (child.parent as? ViewGroup)?.removeView(child)
 }
+
+private fun View.measureExactly(width: Int, height: Int) = measure(
+    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+)
 
 internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: Float, hDp: Float) {
     val bounds = computeFrameBoundsPx(xDp, yDp, wDp, hDp, density, frameBounds)

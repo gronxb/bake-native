@@ -144,6 +144,7 @@ class ComposeChildTest {
     fun tearDown() {
         ShadowRootWithFirstScreen.createViews = null
         BakeNativeCustomViewRegistry.unregister(NAME)
+        BakeNativeCustomViewRegistry.unregister(FACTORY)
         if (::root.isInitialized) {
             root.dismissModalDialog(clearNativeViewport = false)
             root.nativeHandle = 0L
@@ -169,18 +170,28 @@ class ComposeChildTest {
         assertDrawn("400 x 200, content 40")
     }
 
+    private fun createList(views: AndroidBatchRegistry, rowType: Int) {
+        views.createView(BOX, HostNodeKind.List, 0)
+        views.createView(CHILD, HostNodeKind.Custom, rowType)
+        views.insertChild(1L, BOX, 0)
+        views.insertChild(BOX, CHILD, 0)
+        root.host.setListConfig(views.lookup(BOX)!!, 1, 100f, false)
+        views.setFrame(BOX, 0f, 0f, 200f, 100f)
+        views.setFrame(CHILD, 0f, 0f, 200f, 100f)
+    }
+
     @Test
     fun aListThatLoadsBeforeItIsAttachedDrawsItsRow() {
-        createRoot { views, typeId ->
-            views.createView(BOX, HostNodeKind.List, 0)
-            views.createView(CHILD, HostNodeKind.Custom, typeId)
-            views.insertChild(1L, BOX, 0)
-            views.insertChild(BOX, CHILD, 0)
-            val list = views.lookup(BOX) as BakeRecyclerList
-            root.host.setListConfig(list, 1, 100f, false)
-            views.setFrame(BOX, 0f, 0f, 200f, 100f)
-            views.setFrame(CHILD, 0f, 0f, 200f, 100f)
-        }
+        createRoot(::createList)
+        load()
+        attach()
+        assertDrawn("400 x 200, content 40")
+    }
+
+    @Test
+    fun aRowOfAFactoryIsDrawnWhenTheListLoadsBeforeItIsAttached() {
+        BakeNativeCustomViewRegistry.register(FACTORY) { context -> ComposeWidget(context).also { widget = it } }
+        createRoot { views, _ -> createList(views, BakeNativeCustomViewRegistry.typeIdFor(FACTORY)) }
         load()
         attach()
         assertDrawn("400 x 200, content 40")
@@ -231,6 +242,7 @@ class ComposeChildTest {
 
     private companion object {
         const val NAME = "ComposeWidget"
+        const val FACTORY = "ComposeFactory"
         const val BOX = 2L
         const val CHILD = 3L
     }
