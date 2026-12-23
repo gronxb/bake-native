@@ -145,6 +145,28 @@ final class FixedLayerInCardTests: XCTestCase {
     XCTAssertTrue(layer.isDescendant(of: root))
   }
 
+  func testACardThatFillsAChildViewControllerWithoutANavigationControllerKeepsItsLayer() throws {
+    // The card is the child's whole page, so the layer may move into the child's view, but no further.
+    let page = UIViewController()
+    page.view.backgroundColor = .white
+    show(page)
+    let button = UIView(frame: CGRect(x: 0, y: 60, width: 390, height: 44))
+    page.view.addSubview(button)
+    let child = UIViewController()
+    page.addChild(child)
+    child.view.frame = CGRect(x: 20, y: 200, width: 350, height: 240)
+    page.view.addSubview(child.view)
+    child.didMove(toParent: page)
+    let (_, layer) = try rootWithDarkLayer(child.view.bounds, in: child.view)
+    XCTAssertTrue(layer.isDescendant(of: child.view))
+    XCTAssertEqual(layer.convert(layer.bounds, to: window), child.view.frame)
+    XCTAssertTrue(window.hitTest(CGPoint(x: 40, y: 80), with: nil) === button, "a tap outside")
+    for outside in [CGPoint(x: 195, y: 190), CGPoint(x: 195, y: 450), CGPoint(x: 10, y: 320), CGPoint(x: 380, y: 320)] {
+      XCTAssertEqual(red(at: outside), 255, "a pixel outside at \(outside)")
+    }
+    XCTAssertEqual(red(at: CGPoint(x: 195, y: 320)), 128, accuracy: 3, "a pixel inside")
+  }
+
   func testARootThatShrinksToACardTakesItsLayerBack() throws {
     let owner = UIViewController()
     owner.additionalSafeAreaInsets.top = 40
