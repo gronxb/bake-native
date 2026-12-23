@@ -5,7 +5,7 @@ import { gutter, stageBox, underLoad } from '../../support/stress-views.ts';
 
 for (const renderer of ['octane', 'react']) {
   const id = renderer === 'react' ? 'stress-views-react' : 'stress-views';
-  // Touches, drags and shockwaves at points of the stage are in platform/catalog/stress-views-touch.e2e.ts.
+  // Touches, drags and shockwaves at points of the stage are in stress-views-touch.e2e.ts.
   test(
     renderer + ' settles in Touch and restarts Auto after changing the tile count',
     { tags: scenarioTags(id), timeout: 360000 },
