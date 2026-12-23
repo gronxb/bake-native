@@ -214,4 +214,15 @@ class OverlayAboveModalInCardTest {
         assertEquals("half a wo", field.text.toString())
         assertEquals("no focus event", emptyList<String>(), focusEvents)
     }
+
+    @Test
+    fun anOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses() {
+        val parent = overlay.parent
+        show(window(modal, isModal = true), window(overlay, isModal = false))
+        show(card(overlay), window(modal, isModal = true))
+        assertEquals("lowered below the modal", "the card", placeOf(overlay))
+        assertTrue(BakeHoistedOverlays.isHoisted(overlay))
+        show(window(modal, isModal = true))
+        assertSame("closed", parent, overlay.parent)
+    }
 }

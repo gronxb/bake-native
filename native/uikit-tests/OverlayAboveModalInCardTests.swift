@@ -160,6 +160,16 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     XCTAssertEqual(events, [], "no focus event")
   }
 
+  func testAnOverlayThatWasInTheModalsWindowGoesBackToItsParentWhenItCloses() throws {
+    let parent = try XCTUnwrap(try view("upper").superview)
+    try commit("open('modal'); open('upper')")
+    try commit("__bn.attr(layers.upper, 'data-bake-level', '0')")
+    XCTAssertEqual(try box("upper"), card, "lowered below the modal")
+    XCTAssertTrue(try view("upper").bakeIsHoistedOverlay)
+    try commit("close('upper')")
+    XCTAssertTrue(try view("upper").superview === parent, "closed")
+  }
+
   func testAnOverlayWithoutAModalStaysInTheCard() throws {
     try commit("open('upper')")
     XCTAssertNil(root.presentedModalVC)
