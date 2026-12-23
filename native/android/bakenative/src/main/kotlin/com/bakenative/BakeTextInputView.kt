@@ -15,6 +15,7 @@ import android.text.method.PasswordTransformationMethod
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
@@ -88,7 +89,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     private var frameB = 0
     private var suppressWatcher = false
 
-    /** An edit, a caret move or the focus asks once for the caret; nothing else moves the text under the user. */
+    /** An edit, a key or the focus asks once for the caret; nothing else moves the text under the user. */
     private var revealsCaret = false
     private var showsStart = false
     internal var lastCommittedValue = ""
@@ -338,6 +339,14 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (!suppressWatcher) revealsCaret = true
+    }
+
+    /** A tap puts the caret under the finger and moves no text, as in Chromium: the next tap hits what the user saw. */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val asked = revealsCaret
+        val handled = super.onTouchEvent(event)
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) revealsCaret = asked
+        return handled
     }
 
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
