@@ -113,27 +113,72 @@ final class Ink514Tests: XCTestCase {
       XCTAssertTrue(label.hitTest(CGPoint(x: 10, y: 12), with: nil) === label)
       XCTAssertNil(label.hitTest(CGPoint(x: 10, y: 32.5), with: nil))
       XCTAssertNil(label.hitTest(CGPoint(x: 10, y: -0.5), with: nil))
-      XCTAssertEqual(label.accessibilityFrame, UIAccessibility.convertToScreenCoordinates(label.bounds, in: label))
       XCTAssertFalse(larger.isAccessibilityElement)
       XCTAssertFalse(larger.isUserInteractionEnabled)
+      try withPlainLabel(over: label) { plain in
+        print("INK514 accessibility label=\(label.accessibilityFrame) UILabel=\(plain.accessibilityFrame)")
+        XCTAssertEqual(label.accessibilityFrame, plain.accessibilityFrame)
+      }
     }
   }
 
-  /// The number of layers and the pixels they can hold.
-  @MainActor private func surface(_ layer: CALayer) -> (layers: Int, pixels: Int) {
-    var total = (layers: 1, pixels: Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale))
-    for child in layer.sublayers ?? [] {
-      let below = surface(child)
-      total.layers += below.layers
-      total.pixels += below.pixels
+  /// UIKit computes the accessibility frame, and may give every view an empty one while no assistive
+  /// tool runs. A plain `UILabel` in the same box shows what UIKit does.
+  @MainActor private func withPlainLabel(over label: BakeText, _ body: (UILabel) throws -> Void) throws {
+    let plain = UILabel(frame: label.frame)
+    plain.text = "plain"
+    try XCTUnwrap(label.superview).addSubview(plain)
+    defer { plain.removeFromSuperview() }
+    try body(plain)
+  }
+
+  /// The frame that an assistive tool gets. Turning on UIKit's accessibility changes the whole process,
+  /// so this runs alone: `TEST_RUNNER_AX514=1 xcodebuild test -only-testing:...`.
+  @MainActor func testAssistiveToolsGetTheBox() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["AX514"] == "1", "runs alone, with AX514=1")
+    typealias Getter = @convention(c) () -> Int32
+    typealias Setter = @convention(c) (Int32) -> Void
+    let library = try XCTUnwrap(dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW))
+    let get = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSAutomationEnabled")), to: Getter.self)
+    let set = unsafeBitCast(try XCTUnwrap(dlsym(library, "_AXSSetAutomationEnabled")), to: Setter.self)
+    let before = get()
+    set(1)
+    defer { set(before) }
+    try withLabel(Self.accents, css: Self.tight) { label, _ in
+      XCTAssertNotNil(label.overflowTextView)
+      try withPlainLabel(over: label) { plain in
+        let end = Date().addingTimeInterval(5)
+        while plain.accessibilityFrame.isEmpty, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        print("INK514 assistive label=\(label.accessibilityFrame) UILabel=\(plain.accessibilityFrame)")
+        XCTAssertFalse(plain.accessibilityFrame.isEmpty, "UIKit's accessibility did not start, so this proves nothing")
+        XCTAssertEqual(label.accessibilityFrame, UIAccessibility.convertToScreenCoordinates(label.bounds, in: label))
+      }
     }
+  }
+
+  /// The layers of the label and its subviews, and the pixels they can hold. UIKit's own layer, which it
+  /// can keep in a `UILabel` for accents, is not counted. `LabelLayers514Tests` is about that one.
+  @MainActor private func surface(_ label: BakeText) -> (layers: Int, pixels: Int) {
+    var total = (layers: 0, pixels: 0)
+    @MainActor func add(_ layer: CALayer) {
+      total.layers += 1
+      total.pixels += Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale)
+      for child in layer.sublayers ?? [] where !(layer === label.layer && isUIKits(child, in: label)) { add(child) }
+    }
+    add(label.layer)
     return total
   }
 
-  @MainActor private func expectOneSurface(_ label: BakeText, _ name: String) {
+  @MainActor private func isUIKits(_ layer: CALayer, in label: BakeText) -> Bool {
+    NSStringFromClass(type(of: layer)).hasPrefix("_UI") && !label.subviews.contains { $0.layer === layer }
+  }
+
+  /// `hadAccents`: UIKit may have kept its own layer.
+  @MainActor private func expectOneSurface(_ label: BakeText, _ name: String, hadAccents: Bool = false) {
     XCTAssertNil(label.overflowTextView, name)
     XCTAssertEqual(label.inkPadding, .zero, name)
-    let found = surface(label.layer)
+    if !hadAccents { XCTAssertEqual(label.layer.sublayers?.count ?? 0, 0, name) }
+    let found = surface(label)
     XCTAssertEqual(found.layers, 1, name)
     let scale = label.layer.contentsScale
     XCTAssertEqual(found.pixels, Int(label.bounds.width * label.bounds.height * scale * scale), name)
@@ -185,13 +230,13 @@ final class Ink514Tests: XCTestCase {
   /// What one label with ink outside costs. A changed text or height must give it back.
   @MainActor func testTheLargerSurfaceComesAndGoes() throws {
     try withLabel(Self.accents, css: Self.tight) { label, _ in
-      let found = surface(label.layer)
+      let found = surface(label)
       XCTAssertEqual(found.layers, 2)
       print("INK514 larger layers=\(found.layers) pixels=\(found.pixels) box=\(label.bounds.size)")
       let meta = try XCTUnwrap(label.lastMeta), width = label.preparedWidth
       label.applyText("nose\nzoo", meta: meta)
       label.acceptPreparedText(width: width)
-      expectOneSurface(label, "other text")
+      expectOneSurface(label, "other text", hadAccents: true)
       label.applyText(Self.accents, meta: meta)
       label.acceptPreparedText(width: width)
       XCTAssertNotNil(label.overflowTextView)

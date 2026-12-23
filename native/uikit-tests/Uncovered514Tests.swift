@@ -46,7 +46,8 @@ final class Uncovered514Tests: XCTestCase {
     return filled(Array(UnsafeBufferPointer(start: gray + width * (h / 2), count: width * (h - h / 2))))
   }
 
-  /// One piece of the text. A label with several pieces is a paragraph of inline spans.
+  /// One piece of the text. A label with several pieces is a paragraph of inline spans. A piece without
+  /// `css` is a bare text node. The core ignores the style of such a node, so the others are elements.
   private struct Piece {
     var text: String
     var css = ""
@@ -112,8 +113,7 @@ final class Uncovered514Tests: XCTestCase {
     let content = pieces.count == 1 ? "n.text(label, \(literal(pieces[0].text)));" : pieces.map { piece in
       """
       var span = n.create(1);
-      n.attr(span, "data-bake-text", "1");
-      \(piece.css.isEmpty ? "" : "n.attr(span, \"style\", \"\(piece.css)\");")
+      \(piece.css.isEmpty ? "n.attr(span, \"data-bake-text\", \"1\");" : "n.attr(span, \"style\", \"\(piece.css)\");")
       n.text(span, \(literal(piece.text)));
       n.insert(label, span, null);
       """
@@ -146,7 +146,15 @@ final class Uncovered514Tests: XCTestCase {
     defer { root.destroy(); root.removeFromSuperview() }
     root.loadBundle(baked: nil, bundle: Data(source.utf8), initialSize: box.size, deferHermes: false)
     root.layoutIfNeeded()
-    return try body(XCTUnwrap(label(in: root)))
+    let mounted = try XCTUnwrap(label(in: root))
+    if let last = pieces.last, !last.css.isEmpty {
+      let value = try XCTUnwrap(mounted.attributedText)
+      let start = value.attributes(at: 0, effectiveRange: nil)
+      let end = value.attributes(at: value.length - 1, effectiveRange: nil)
+      XCTAssertFalse(start[.font] as? UIFont == end[.font] as? UIFont
+        && start[.foregroundColor] as? UIColor == end[.foregroundColor] as? UIColor, "the last piece has no style: \(last.css)")
+    }
+    return try body(mounted)
   }
 
   /// `line` is the phrase as it is drawn, for its exact width. The last word of `pieces` ends the
