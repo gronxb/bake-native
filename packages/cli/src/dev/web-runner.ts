@@ -9,14 +9,13 @@ import type { DevOptions } from '../../cli/dev.js';
 import {
   type BuildFinding,
   defines,
-  errorLines,
   failClosed,
-  failureResult,
   type Preflight,
   throwErrors,
   webAppFindings,
   webPlugins,
 } from '../build.ts';
+import { errorLines, failureResult } from '../build-errors.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
   buildErrorPayload,
@@ -24,6 +23,7 @@ import {
   symbolicateError,
   type WebFrameResolver,
 } from '../dev-symbolicate.ts';
+import { svgTextWatchSource } from '../dev-svg-text.ts';
 import { createWebDevClientSource } from '../dev-web-client.ts';
 import { renderWebWaitingPage } from '../dev-web-waiting.ts';
 import type { DevToolsServer } from '../devtools/cdp-server.ts';
@@ -57,7 +57,7 @@ import {
  * refreshes on a short timer after the last one) and two frames passed.
  */
 function devClient(react: boolean, webDevPreamble?: string): string {
-  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble });
+  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble }) + svgTextWatchSource();
 }
 
 export async function createWebRunner(

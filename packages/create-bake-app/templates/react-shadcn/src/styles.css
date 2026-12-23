@@ -90,6 +90,11 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Text fields. The preflight, which only the web loads, sets the same for `input` and `textarea`. */
+  .bake-textinput {
+    color: inherit;
+    background-color: transparent;
+  }
   body {
     margin: 0;
     @apply bg-background text-foreground;

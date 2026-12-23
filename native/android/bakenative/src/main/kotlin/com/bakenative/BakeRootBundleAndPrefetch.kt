@@ -384,7 +384,8 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                 }
             } else if (!prefix.isNullOrEmpty()) {
                 val assetPath = "$prefix/$rawUrl"
-                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
+                val assetPackage = context.packageCodePath.orEmpty()
+                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPackage, assetPath)
                 parsedRules.add(
                     BakeFontFaceRule(
                         family = entry.family,
@@ -397,6 +398,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                         assetPath = assetPath,
                         assets = context.assets,
                         isVariable = entry.isVariable,
+                        assetPackage = assetPackage,
                     ),
                 )
                 break

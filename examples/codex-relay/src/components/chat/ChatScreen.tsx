@@ -2262,7 +2262,13 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       </Modal>
       <Modal onRequestClose={() => setScannerOpen(false)} visible={isScannerOpen}>
         <View style={styles.scannerScreen}>
-          {cameraPermissionStatus !== 'denied' ? (
+          {import.meta.env.BAKE_TARGET === 'mac' || import.meta.env.BAKE_TARGET === 'windows' ? (
+            <View style={styles.scannerPermissionPanel}>
+              <ThemedText type="small" themeColor="textSecondary" style={styles.scannerPermissionCopy}>
+                Scanning is not available on desktop. Paste a pairing URL below.
+              </ThemedText>
+            </View>
+          ) : cameraPermissionStatus !== 'denied' ? (
             <CameraView
               active={isScannerOpen}
               barcodeTypes={['qr']}
