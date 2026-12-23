@@ -115,6 +115,49 @@ fn a_scroll_container_reorders_and_a_list_binds_its_slots_again() {
 }
 
 #[test]
+fn a_focused_field_that_leaves_its_list_slot_or_custom_view_is_never_asked_to_focus_again() {
+    // These parents own their children, so the view leaves the window and the platform ends the focus.
+    // Asking for it back, while the platform reports a blur and gives another field the focus, would
+    // start an exchange that never ends.
+    for (tag, same) in [(Tag::List, true), (Tag::List, false), (Tag::Custom, true), (Tag::Custom, false)] {
+        unsafe {
+            let mut doc = mock_doc();
+            let parent = doc.create_node(tag);
+            doc.insert_node(doc.root, parent, null_mut());
+            let rows = [(); 3].map(|_| child(&mut doc, parent, ""));
+            let fields = [rows[0], rows[2]].map(|row| child(&mut doc, row, ""));
+            let to = if same { parent } else { doc.root };
+            for field in fields {
+                doc.set_attr(field, "tabindex", Some("0"));
+            }
+            doc.commit(320., 480.);
+            doc.focus_node(fields[0], false);
+            doc.commit(320., 480.);
+            doc.host.calls.clear();
+            doc.insert_node(to, rows[0], null_mut());
+            doc.commit(320., 480.);
+            let asked = |doc: &MockDoc, field| {
+                let wanted = view(field);
+                doc.host.calls.iter().any(|c| matches!(c, HostCall::SetFocus { view, focused: true } if *view == wanted))
+            };
+            assert!(!asked(&doc, fields[0]), "{tag:?}, same parent {same}");
+            // What a platform reports then: the old field lost the focus, and another one has it.
+            if doc.input.focused == fields[0] {
+                doc.focus_node(null_mut(), false);
+            }
+            doc.commit(320., 480.);
+            doc.focus_node(fields[1], false);
+            doc.commit(320., 480.);
+            assert!(!asked(&doc, fields[0]), "{tag:?}, same parent {same}");
+            assert_eq!(doc.input.focused, fields[1]);
+            doc.host.calls.clear();
+            doc.commit(320., 480.);
+            assert!(!doc.host.calls.iter().any(|c| matches!(c, HostCall::SetFocus { .. })));
+        }
+    }
+}
+
+#[test]
 fn views_lifted_out_of_a_moved_row_move_with_it() {
     unsafe {
         let (mut doc, [list, _], rows) = page(".up { position: relative; z-index: 1 }", 3);
