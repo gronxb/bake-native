@@ -6,7 +6,7 @@ import XCTest
 extension XCTestCase {
   /// Exercise the same manifest reader as a packaged app.
   @MainActor
-  func loadFontManifest(_ families: [(String, String)], into registry: BakeFontFaceRegistry) throws {
+  func loadFontManifest(_ families: [(String, String)]) throws -> BakeBundleFonts {
     let files = FileManager.default
     let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -17,7 +17,7 @@ extension XCTestCase {
     }
     let manifest = try JSONSerialization.data(withJSONObject: ["fonts": entries])
     try manifest.write(to: dir.appendingPathComponent("manifest.json"))
-    registry.registerManifest(in: dir)
+    return BakeBundleFontsTable().open(dir)
   }
 }
 
@@ -83,9 +83,8 @@ final class HostFontMetricsTests: XCTestCase {
 
   func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
     BakeFontRegistry.setDefaultFamily(nil)
-    let registry = BakeFontFaceRegistry.shared
-    try loadFontManifest([("Probe", "400")], into: registry)
-    defer { registry.registerManifest(in: nil) }
+    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
+    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
@@ -127,9 +126,8 @@ final class HostFontMetricsTests: XCTestCase {
   /// The width Chromium gives an `<input>` in Bake Parity Sans at 3x, with 8px of padding and border.
   /// From the rounded advance of 'x' the 15px field was 167.667 and the 19.07px one 213.667.
   func testDefaultFieldWidthsMatchChromium() throws {
-    let registry = BakeFontFaceRegistry.shared
-    try loadFontManifest([("Probe", "400")], into: registry)
-    defer { registry.registerManifest(in: nil) }
+    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
+    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)
