@@ -129,7 +129,7 @@ replace() {
       say "FAILED: one Back after replace as $how shows $(state)"
     fi
   done
-  say "Look at both films for a flash of the library or an empty frame. push slides in for 1 s; pop plays the return of the page that leaves (zoom)."
+  say "Look at both films for a flash of the library or an empty frame. push: the new page slides in for 1 s. pop: the old page fades out in 0.3 s over the new one, which stands still (the pop of a zoom without its photo)."
 }
 
 if [ "$part" != replace ]; then kept; fi
