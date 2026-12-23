@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
@@ -174,6 +175,68 @@ internal class ModalFocusTest : OverlayFocusPage() {
             batch.setFocus(ID_NEW_BUTTON, true)
         }
         assertSame(view(ID_NEW_BUTTON), activity.window.decorView.findFocus())
+    }
+
+    /** The page has the focus, so a hardware key and Back reach it. */
+    private fun assertThePageGetsTheKeys(which: String) {
+        assertSame("$which: focused", root, activity.window.decorView.findFocus())
+        val keys = mutableListOf<Int>()
+        root.setOnKeyListener { _, code, _ -> keys.add(code) }
+        for (code in listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_BACK)) {
+            activity.window.decorView.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        }
+        root.setOnKeyListener(null)
+        assertEquals("$which: keys", listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_BACK), keys)
+    }
+
+    private fun mountAndFocus(height: Float = 40f) {
+        button(ID_NEW_BUTTON, ID_PAGE, 2)
+        batch.setFrame(ID_NEW_BUTTON, 0f, 100f, 100f, height)
+        batch.setFocus(ID_OPENER, false)
+        batch.setFocus(ID_NEW_BUTTON, true)
+    }
+
+    private fun unmount() {
+        batch.removeChild(ID_PAGE, ID_NEW_BUTTON)
+        batch.releaseView(ID_NEW_BUTTON)
+    }
+
+    @Test
+    fun outsideTouchModeThePageGetsTheKeysWhenTheFocusedViewIsRemoved() {
+        touchMode = false
+        js { mountAndFocus() }
+        assertTrue(view(ID_NEW_BUTTON).isFocused)
+        js { unmount() }
+        assertThePageGetsTheKeys("removed at rest")
+
+        js { batch.setFocus(ID_OPENER, true) }
+        turn { mountAndFocus() }
+        turn { unmount() }
+        idle()
+        assertThePageGetsTheKeys("removed before its first layout")
+    }
+
+    @Test
+    fun outsideTouchModeThePageGetsTheKeysWhenTheFocusedViewIsHidden() {
+        touchMode = false
+        for (hidden in listOf(View.GONE, View.INVISIBLE)) {
+            for (which in listOf(ID_OPENER, ID_PAGE)) {
+                js { batch.setFocus(ID_OPENER, true) }
+                assertTrue(view(ID_OPENER).isFocused)
+                view(which).visibility = hidden
+                idle()
+                assertThePageGetsTheKeys("view $which, visibility $hidden")
+                view(which).visibility = View.VISIBLE
+                idle()
+            }
+        }
+    }
+
+    @Test
+    fun outsideTouchModeThePageGetsTheKeysWhenTheFocusedViewHasNoSize() {
+        touchMode = false
+        js { mountAndFocus(height = 0f) }
+        assertThePageGetsTheKeys("no size")
     }
 
     @Test
