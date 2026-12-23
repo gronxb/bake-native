@@ -12,10 +12,12 @@ const HELD = /^held (\d+): events (\d+) ms, handlers (\d+) ms$/;
  * middle of the box to the same point keeps the button down for that time.
  *
  * Only the page knows how long it was pressed, so it shows that in a line with the test ID "held" (see
- * tests/pressed-look), and a press that was shorter than asked fails here.
+ * tests/pressed-look), and a press that was shorter than asked fails here. `name` says in that message which
+ * button it was. On macOS and Windows the host sends no time with an event, so both numbers are taken when
+ * JavaScript gets it: they do not show that the window passed the button's down or up on late.
  */
-export async function hold(screen: Screen, platform: string, target: Locator, duration: number) {
-  await heldFor(screen, duration, async () => {
+export async function hold(screen: Screen, platform: string, target: Locator, duration: number, name: string) {
+  await heldFor(screen, duration, name, async () => {
     if (!isDesktop(platform)) return target.longPress({ duration: duration + SPARE_MS });
     const { x, y, width, height } = await atRest(target);
     const point = { x: x + width / 2, y: y + height / 2 };
@@ -24,7 +26,7 @@ export async function hold(screen: Screen, platform: string, target: Locator, du
 }
 
 /** Does `press` and fails if the page did not hear one press of at least `duration` ms. */
-export async function heldFor(screen: Screen, duration: number, press: () => Promise<unknown>) {
+export async function heldFor(screen: Screen, duration: number, name: string, press: () => Promise<unknown>) {
   const line = screen.getByTestId('held');
   const before = (await line.textContent()) ?? '';
   await press();
@@ -35,16 +37,16 @@ export async function heldFor(screen: Screen, duration: number, press: () => Pro
     now = (await line.textContent()) ?? '';
   }
   const problem = heldProblem(before, now, duration);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(`${name}: ${problem}`);
 }
 
 /** What is wrong with the press between two texts of the line, or undefined. */
 export function heldProblem(before: string, now: string, duration: number): string | undefined {
-  if (now === before) return `Asked for a press of ${duration} ms, but the page heard no press end`;
+  if (now === before) return `Asked for a press of ${duration} ms, but the page heard no press-out`;
   const [, count, events, handlers] = HELD.exec(now) ?? [];
   if (!count) return `Expected the time of a press, but the page shows "${now}"`;
   const presses = Number(count) - Number(/^held (\d+):/.exec(before)?.[1]);
-  if (presses !== 1) return `Asked for one press, but the page heard ${presses} end`;
+  if (presses !== 1) return `Asked for one press, but the page heard ${presses} press-outs`;
   if (Number(events) >= duration && Number(handlers) >= duration) return undefined;
   return `Asked for a press of ${duration} ms, but the page was pressed for ${events} ms by its events and ${handlers} ms by its handlers`;
 }

@@ -19,7 +19,7 @@ for (const id of ['pressed-look', 'pressed-look-react'] as const) {
           for (const look of LOOKS) {
             const button = screen.getByTestId(`${where} ${look}`);
             if (way === 'tap') await button.tap();
-            else await hold(screen, platform, button, 300);
+            else await hold(screen, platform, button, 300, `${id}, ${where} ${look}`);
           }
           // Press-in, press and press-out of every button at once, so a failure names each look that loses one.
           await expect(screen.getByTestId('list')).toHaveText(LOOKS.map((look) => `${where} ${look} 1/1/1`).join(', '));

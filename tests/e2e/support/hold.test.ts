@@ -21,7 +21,7 @@ function page(ms: number) {
 
 test.each(PLATFORMS)('%s holds the press for the given time and 50 ms more', async (platform) => {
   const { longPress, swipe, target, screen } = page(350);
-  await hold(screen, platform, target, 300);
+  await hold(screen, platform, target, 300, 'octane, page opacity');
   if (platform === 'macos' || platform === 'windows') {
     expect(swipe.mock.calls).toEqual([[{ from: { x: 60, y: 40 }, to: { x: 60, y: 40 }, duration: 350 }]]);
     expect(longPress).not.toHaveBeenCalled();
@@ -33,8 +33,8 @@ test.each(PLATFORMS)('%s holds the press for the given time and 50 ms more', asy
 
 test.each(PLATFORMS)('%s fails when the page was pressed for a shorter time', async (platform) => {
   const { target, screen } = page(12);
-  await expect(hold(screen, platform, target, 300)).rejects.toThrow(
-    'Asked for a press of 300 ms, but the page was pressed for 12 ms by its events and 12 ms by its handlers',
+  await expect(hold(screen, platform, target, 300, 'octane, page opacity')).rejects.toThrow(
+    'octane, page opacity: Asked for a press of 300 ms, but the page was pressed for 12 ms by its events and 12 ms by its handlers',
   );
 });
 
@@ -46,7 +46,7 @@ test('a press as long as asked is a hold, one ms less by either clock is none', 
 });
 
 test('no press, two presses and a line without a time are no hold', () => {
-  expect(heldProblem(line(3, 350, 350), line(3, 350, 350), 300)).toMatch(/heard no press end/);
-  expect(heldProblem(line(3, 350, 350), line(5, 350, 350), 300)).toMatch(/heard 2 end/);
+  expect(heldProblem(line(3, 350, 350), line(3, 350, 350), 300)).toMatch(/heard no press-out/);
+  expect(heldProblem(line(3, 350, 350), line(5, 350, 350), 300)).toMatch(/heard 2 press-outs/);
   expect(heldProblem('held 0: none', 'held 1: ', 300)).toMatch(/shows "held 1: "/);
 });
