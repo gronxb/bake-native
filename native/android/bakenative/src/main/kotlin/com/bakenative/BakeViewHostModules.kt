@@ -6,13 +6,16 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.os.VibratorManager
 import android.provider.Settings
+import android.util.Log
+import androidx.annotation.RequiresApi
 import com.bakenative.modules.PromiseHandle
+import com.bakenative.newer.Vibrator31
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal fun BakeViewHost.writeStorageScalar(key: String, value: String) {
@@ -291,22 +294,47 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
     }
 }
 
+/** Whether this run of the app named the missing permission. Only tests set it back. */
+internal var missingVibrateWarned = false
+
 @Suppress("DEPRECATION")
 internal fun BakeViewHost.triggerHaptic(method: String) {
     try {
         val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= 31) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            Vibrator31.of(context)
         } else {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         }
         if (vibrator?.hasVibrator() == true) {
-            val effect = when (method) {
-                "selection" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                "notification" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
-                else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-            }
-            vibrator.vibrate(effect)
+            vibrator.vibrate(if (Build.VERSION.SDK_INT >= 29) systemHaptic(method) else timedHaptic(method))
         }
-    } catch (_: Throwable) {
+    } catch (_: SecurityException) {
+        warnMissingVibrate(context)
     }
+}
+
+/** An app without the permission gets no feedback and no error. A development build says so once. */
+private fun warnMissingVibrate(context: Context) {
+    if (missingVibrateWarned || (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+    missingVibrateWarned = true
+    Log.w(
+        "BakeNative",
+        "Haptics: nothing vibrates, because the app has no VIBRATE permission. Add " +
+            "<uses-permission android:name=\"android.permission.VIBRATE\" /> to AndroidManifest.xml, or " +
+            "'android.permission.VIBRATE' to usesPermissions in bake.config.ts.",
+    )
+}
+
+@RequiresApi(29)
+private fun systemHaptic(method: String): VibrationEffect = when (method) {
+    "selection" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+    "notification" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_DOUBLE_CLICK)
+    else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+}
+
+/** Below API 29 an app cannot ask for the system's effects: short fixed times, two for a notification. */
+private fun timedHaptic(method: String): VibrationEffect = when (method) {
+    "selection" -> VibrationEffect.createOneShot(10, VibrationEffect.DEFAULT_AMPLITUDE)
+    "notification" -> VibrationEffect.createWaveform(longArrayOf(0, 30, 100, 30), -1)
+    else -> VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE)
 }

@@ -178,6 +178,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     onSubmitEditing,
     secureTextEntry,
     maxLength,
+    size,
     keyboardType,
     returnKeyType,
     autoCapitalize,
@@ -197,6 +198,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   if (readOnly) hostProps.readOnly = true;
   if (secureTextEntry && !multiline) hostProps.type = 'password';
   if (maxLength !== undefined) hostProps.maxLength = maxLength;
+  if (size !== undefined && !multiline) hostProps.size = size;
   if (autoCapitalize !== undefined) hostProps.autoCapitalize = autoCapitalize;
   if (autoCorrect !== undefined) {
     hostProps.autoCorrect = isNative ? autoCorrect : autoCorrect ? 'on' : 'off';

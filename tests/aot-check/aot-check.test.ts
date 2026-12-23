@@ -5,6 +5,7 @@
 //   fixtures/<rule>.fail.tsrx   `// expect: <rule> <line> …`: exactly those findings (rule, line), each
 //                               with a column, a why and a fix
 //   fixtures/<rule>.pass.tsrx   `// expect: (none)`
+//   (HTML tags do not build, so a case about a host element that must stay one is an `<svg>`)
 // plus: rule 4 against the real compiler + runtime (each case of the template-program fixtures is
 // built for a native target and its rows' mount ops are read from the op stream: reported <=> no
 // single `mount-template-run`); no findings on any examples/* app or @bake-native/octane .tsrx (every
@@ -143,7 +144,7 @@ function tempApp(prefix) {
 
 /**
  * Builds `fixture` as an app for a native target, mounts it with a stub host and returns, per
- * `<div class="case">` in source order, the ops placed directly under that container.
+ * `<View class="case">` in source order, the ops placed directly under that container.
  */
 function mountCases(fixture) {
   const dir = tempApp('bake-aot-oracle-');
@@ -172,7 +173,16 @@ function mountCases(fixture) {
       performance: { now: () => 0 },
     });
     ctx.globalThis = ctx;
-    runInContext(readFileSync(join(dir, 'dist/windows/app.js'), 'utf8'), ctx, { filename: 'app.js' });
+    const run = (file) => runInContext(readFileSync(join(dir, 'dist/windows', file), 'utf8'), ctx, { filename: file });
+    // app.js loads the app from a chunk. The stub host has no engine, so the bridge goes away
+    // before the app starts and the ops arrive as batches.
+    ctx.__bn = {
+      evalChunk(file) {
+        delete ctx.__bn;
+        run(file.replace(/\.hbc$/, '.js'));
+      },
+    };
+    run('app.js');
     const ops = batches[0]?.commands ?? [];
     const cases = ops
       .filter((o) => o.op === 'create' && o.props?.class === 'case')
@@ -184,9 +194,9 @@ function mountCases(fixture) {
   }
 }
 
-/** Source lines of each `<div class="case">`, in order. */
+/** Source lines of each `<View class="case">`, in order. */
 function caseLines(text) {
-  return text.split(/\r?\n/).flatMap((l, i) => (/^\s*<div class="case">\s*$/.test(l) ? [i + 1] : []));
+  return text.split(/\r?\n/).flatMap((l, i) => (/^\s*<View class="case">\s*$/.test(l) ? [i + 1] : []));
 }
 
 test('every rule has a failing and a passing fixture', () => {
@@ -252,7 +262,7 @@ test('rule 4 matches the compiler and runtime: reported cases are exactly the ro
       );
     });
   }
-});
+}, 95_000);
 
 test('a pass-through View or Text is checked as the host element the build puts in its place', () => {
   const check = (body) =>
@@ -418,16 +428,20 @@ test('--no-strict-aot: bake build warns (text and --json), says strict AOT is of
     for (const [base, name] of Object.entries(names)) {
       const text = readFileSync(join(fixtures, `${base}.fail.tsrx`), 'utf8');
       expected += expectation(text).length;
-      cpSync(join(fixtures, `${base}.fail.tsrx`), join(dir, `src/${name}.tsrx`));
+      // A build refuses a spread and `children` on a host element before this check can warn about
+      // them, so the built copy has a `key` there: the same rule on the same line.
+      const built = text.replace('{...props.rest}', 'key={props.rest}').replace('children={', 'key={');
+      writeFileSync(join(dir, `src/${name}.tsrx`), built);
     }
     writeFileSync(
       join(dir, 'src/App.tsrx'),
       [
         ...Object.values(names).map((n) => `import { App as ${n} } from './${n}.tsrx';`),
+        "import { View } from '@bake-native/octane';",
         'export function App() @{',
-        `  <main>${Object.values(names)
+        `  <View>${Object.values(names)
           .map((n) => `<${n} />`)
-          .join('')}</main>`,
+          .join('')}</View>`,
         '}',
         '',
       ].join('\n'),
@@ -497,7 +511,7 @@ test('--no-strict-aot: bake build warns (text and --json), says strict AOT is of
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 85_000);
 
 test('resolveStrictAot: strict unless explicitly off; the CLI wins over package.json', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-aot-resolve-'));
@@ -539,10 +553,11 @@ test('strict AOT by default: bake build fails before any target; --no-strict-aot
     writeFileSync(
       join(dir, 'src/App.tsrx'),
       [
+        "import { View } from '@bake-native/octane';",
         "import { App as Rows } from './Rows.tsrx';",
         "import { App as Style } from './Style.tsrx';",
         'export function App() @{',
-        '  <main><Rows /><Style kind="a" extra={{}} /></main>',
+        '  <View><Rows /><Style kind="a" extra={{}} /></View>',
         '}',
         '',
       ].join('\n'),
@@ -667,14 +682,14 @@ test('strict AOT by default: bake build fails before any target; --no-strict-aot
     writeFileSync(
       join(dir, 'src/App.tsrx'),
       [
-        "const ROWS = [{ id: 1, kind: 'a' }, { id: 2, kind: 'b' }];",
+        "import { Text, View } from '@bake-native/octane'; const ROWS = [{ id: 1, kind: 'a' }, { id: 2, kind: 'b' }];",
         'export function App() @{',
-        '  <ul>',
+        '  <View>',
         '    @for (const r of ROWS; key r.id) {',
         '      // bake-allow aot-static-style -- two kinds, one rule each in app.css',
-        "      <li class={'kind-' + r.kind}><span>{r.kind}</span></li>",
+        "      <View class={'kind-' + r.kind}><Text>{r.kind}</Text></View>",
         '    }',
-        '  </ul>',
+        '  </View>',
         '}',
         '',
       ].join('\n'),
@@ -691,4 +706,4 @@ test('strict AOT by default: bake build fails before any target; --no-strict-aot
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 115_000);

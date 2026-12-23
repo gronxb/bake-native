@@ -1,9 +1,9 @@
-// Rule 4 (aot-template-program): each `@for` below sits in its own `<div class="case">`; the oracle
+// Rule 4 (aot-template-program): each `@for` below sits in its own `<View class="case">`; the oracle
 // test builds this file for a native target and checks that every case the checker reports mounts
 // its rows without one `mount-template-run` (and that every unreported case does).
 // expect: aot-template-program 29 37 42 47 52 57 62 67 72 77 82
 import { useState } from 'octane';
-
+import { Text, View } from '@bake-native/octane';
 const ROWS = [
   { id: 1, label: 'a', on: true, kids: [1, 2] },
   { id: 2, label: 'b', on: false, kids: [3] },
@@ -13,74 +13,74 @@ const ROWS = [
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
 function Plain(props: { t: string }) @{
-  <p class="tag"><span>{props.t}</span></p>
+  <View class="tag"><Text>{props.t}</Text></View>
 }
 
 function Pick(props: { t: string; onPick?: () => void }) @{
-  <p class="tag" onClick={props.onPick}><span>{props.t}</span></p>
+  <View class="tag" onClick={props.onPick}><Text>{props.t}</Text></View>
 }
 
 export function App() @{
   const [sel, setSel] = useState(0);
   const pick = () => setSel(sel + 1);
-  <div class="cases">
-    <div class="case">
+  <View class="cases">
+    <View class="case">
       @for (const r of ROWS; key r.id) {
         <>
-          <div class="row">{r.label}</div>
-          <div class="row-2">{r.label}</div>
+          <View class="row">{r.label}</View>
+          <View class="row-2">{r.label}</View>
         </>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row">@if (r.on) { <b>on</b> }<span>{r.label}</span></div>
+        <View class="row">@if (r.on) { <Text>on</Text> }<Text>{r.label}</Text></View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row"><Plain t={r.label} /></div>
+        <View class="row"><Plain t={r.label} /></View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row"><span ref={(e) => e}>{r.label}</span></div>
+        <View class="row"><svg ref={(e) => e} viewBox="0 0 1 1" /></View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row" onPress={pick} onClick={() => setSel(r.id)}><span>{r.label}</span></div>
+        <svg class="row" onPress={pick} onClick={() => setSel(r.id)} viewBox="0 0 1 1" />
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row" onClick={r.on ? pick : undefined}><span>{r.label}</span></div>
+        <View class="row" onClick={r.on ? pick : undefined}><Text>{r.label}</Text></View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
         <Pick t={r.label} />
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row"><span>{r.on && 'on'}</span></div>
+        <View class="row"><Text>{r.on && 'on'}</Text></View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row">@switch (r.id) { @case 1: { <b>one</b> } @default: { <i>other</i> } }</div>
+        <View class="row">@switch (r.id) { @case 1: { <Text>one</Text> } @default: { <Text>other</Text> } }</View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row">@for (const k of r.kids; key k) { <i>{k}</i> }</div>
+        <View class="row">@for (const k of r.kids; key k) { <Text>{k}</Text> }</View>
       }
-    </div>
-    <div class="case">
+    </View>
+    <View class="case">
       @for (const r of ROWS; key r.id) {
-        <div class="row">@if (WEB) { <a href="#">{r.label}</a> } @else { <span>{r.label}</span> }</div>
+        <View class="row">@if (WEB) { <Text role="link">{r.label}</Text> } @else { <Text>{r.label}</Text> }</View>
       }
-    </div>
-  </div>
+    </View>
+  </View>
 }

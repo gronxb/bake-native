@@ -192,6 +192,13 @@ const DECL_POOL: Decl[] = [
   // Unrelated standalone fast-path properties
   { key: 'opacity', val: 0.75 },
   { key: 'zIndex', val: 5 },
+  // One value over another of the same property: native, CSS text, or nothing
+  { key: 'transform', val: 'scale(2)' },
+  { key: 'transform', val: 'translate(10px, 5%)' },
+  { key: 'width', val: 6 },
+  { key: 'width', val: '5vmin' },
+  { key: 'width', val: Number.NaN },
+  { key: 'opacity', val: '  ' },
 ];
 
 // (DECL_POOL covers all families and edge cases directly via fc.integer)
@@ -359,6 +366,11 @@ function applyCssDecl(slots: Map<string, string>, rawKey: string, val: any, stri
       if (!l) return;
       slots.set('margin-top', l);
       slots.set('margin-bottom', l);
+      return;
+    }
+    case 'width': {
+      const l = normLen(val, strictCss);
+      if (l) slots.set('width', l);
       return;
     }
     case 'marginTop':
@@ -768,9 +780,9 @@ function materialize(h: InlineOrderHistory): { style: any; effectiveDecls: Decl[
     }
     Object.freeze(baseObj);
     const last = decls[decls.length - 1]!;
-    const obj: Record<string, any> = { ...baseObj };
-    if (last.key in obj) delete obj[last.key];
-    obj[last.key] = last.val;
+    // getDerivedStyle in style.js is the only production caller of setStyleOverlay and builds exactly
+    // this object: a key that the base has keeps its place. Production never moves it to the end.
+    const obj: Record<string, any> = { ...baseObj, [last.key]: last.val };
     setStyleOverlay(obj, { base: baseObj, key: last.key, val: last.val });
     return { style: obj, effectiveDecls: Object.entries(obj).map(([key, val]) => ({ key, val })) };
   }
@@ -863,6 +875,31 @@ function decodeStyleKeyEntry(name: string, entry: { value: number; unit: number 
   return entry.value;
 }
 
+// Native transform entries win over a transform in the CSS text, as every STYLE_KEY entry does. The
+// pool's transforms with a native form use one function each, so one function is written back.
+function decodeNativeTransform(map: ReadonlyMap<number, { value: number; unit: number }>): string {
+  const read = (id: number, none: number) => {
+    const e = map.get(id);
+    return e === undefined
+      ? `${none}`
+      : e.unit === UNIT_PERCENT
+        ? `${e.value}%`
+        : e.unit === UNIT_POINT
+          ? `${e.value}`
+          : '?';
+  };
+  const parts: string[] = [];
+  if (map.has(STYLE_KEY.translateX) || map.has(STYLE_KEY.translateY)) {
+    const px = (v: string) => (v.endsWith('%') ? v : `${v}px`);
+    parts.push(`translate(${px(read(STYLE_KEY.translateX, 0))}, ${px(read(STYLE_KEY.translateY, 0))})`);
+  }
+  if (map.has(STYLE_KEY.scaleX) || map.has(STYLE_KEY.scaleY)) {
+    const [x, y] = [read(STYLE_KEY.scaleX, 1), read(STYLE_KEY.scaleY, 1)];
+    parts.push(x === y ? `scale(${x})` : `scale(${x}, ${y})`);
+  }
+  return parts.join(' ');
+}
+
 function simulateMerge(
   style: any,
   effectiveDecls: Decl[],
@@ -883,6 +920,8 @@ function simulateMerge(
     }
   }
   const styleMap = encodePropsStyles({ style }, { checked: false });
+  const native = decodeNativeTransform(styleMap);
+  if (native) slots.set('transform', native);
   for (const [keyId, entry] of styleMap.entries()) {
     const name = STYLE_KEY_NAMES[keyId];
     if (!name) continue;
@@ -1305,6 +1344,27 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
     states: [...ORDER_STATES],
     runs: 120,
     fixedSeeds: [20261210],
+    fixed: [
+      {
+        name: 'an overlay replacing env() keeps the other three sides of the padding shorthand',
+        history: {
+          form: 'overlay',
+          declIds: [idx('paddingTop', 'env(safe-area-inset-top)'), idx('padding', 16), idx('paddingTop', 4)],
+        },
+      },
+      {
+        name: 'an overlay with a string transform keeps the transform',
+        history: { form: 'overlay', declIds: [idx('padding', 16), idx('transform', 'scale(2)')] },
+      },
+      {
+        name: 'an overlay with a CSS-only value replaces the native value of the base',
+        history: { form: 'overlay', declIds: [idx('width', 6), idx('width', '5vmin')] },
+      },
+      {
+        name: 'an overlay with a blank value replaces the value of the base',
+        history: { form: 'overlay', declIds: [idx('resizeMode', 'stretch'), idx('resizeMode', '   ')] },
+      },
+    ],
     constructed: constructedHistories,
   },
   model(h) {

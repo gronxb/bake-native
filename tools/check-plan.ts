@@ -24,7 +24,7 @@
 /** Rules, first match wins. `test` is a RegExp on the repo-relative path with forward slashes. */
 export const RULES = [
   // The gate itself: a change to how stages are chosen or run is checked by running all of them.
-  { test: /^tools\/check(-plan|-process|-cache)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
+  { test: /^tools\/check(-plan|-process|-cache|-cargo-dirs)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
   // The rust stage runs it against the Rust workspace's manifests.
   { test: /^tools\/check-cargo-outputs(\.test)?\.ts$/, areas: ['js', 'rust'], why: 'run by the rust stage' },
   // The Windows Rust embedding and consumer C API list, its checker and the C headers it reads:
@@ -59,6 +59,7 @@ export const RULES = [
   },
   // The fail-closed test type-checks with docs/node_modules/typescript.
   { test: /^docs\/package\.json$/, areas: ['docs', 'js'], why: 'docs dependencies (fail-closed uses its typescript)' },
+  { test: /^docs\/scripts\/served-registry\.ts$/, areas: ['docs', 'js'], why: 'module versions the docs site serves' },
   { test: /^docs\//, areas: ['docs'], why: 'docs site' },
   { test: /^LICENSE/, areas: [], why: 'license text' },
   // The native module registry: bake add's tests read it, the docs build serves it (registry/r).
@@ -77,7 +78,7 @@ export const RULES = [
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
-    areas: ['js', 'docs', 'otherhost'],
+    areas: ['js', 'docs', 'otherhost', 'android-lint'],
     why: 'registry module Kotlin (native/android/registry-modules)',
   },
   { test: /^registry\//, areas: ['js', 'docs'], why: 'native module registry (bake add, served by the docs site)' },
@@ -136,7 +137,7 @@ export const RULES = [
   // The runtime AAR's Gradle file adds the third-party notices tools/build-android-aar writes.
   {
     test: /^native\/android\/bakenative\/build\.gradle\.kts$/,
-    areas: ['otherhost', 'android', 'licenses'],
+    areas: ['otherhost', 'android', 'android-lint', 'licenses'],
     why: 'Android runtime AAR build (its third-party notices asset)',
   },
   {
@@ -146,12 +147,12 @@ export const RULES = [
   },
   {
     test: /^native\/android\//,
-    areas: ['otherhost', 'android'],
+    areas: ['otherhost', 'android', 'android-lint'],
     why: 'Android host',
   },
   {
     test: /^examples\/android(-brownfield)?\/|^tools\/build-hermes\/windows\.ps1$/,
-    areas: ['otherhost'],
+    areas: ['otherhost', 'android-lint'],
     why: 'Android / Windows host',
   },
   // The rest of benchmarks/ is not built or run by any stage (the race apps, the video tools).
@@ -160,6 +161,16 @@ export const RULES = [
     test: /^tools\/(check-kotlin-api\.ts$|kotlin-api\/)/,
     areas: ['otherhost'],
     why: 'Android Kotlin public API inventory',
+  },
+  {
+    test: /^tools\/(check-android-(api|dex)\.ts$|android-api\/)/,
+    areas: ['js', 'android-lint'],
+    why: 'Android API level check (android-api)',
+  },
+  {
+    test: /^packages\/create-bake-app\/templates\/base\/android\/app\/src\//,
+    areas: ['js', 'android-lint'],
+    why: 'Android app template (android-api checks its resources and debug Kotlin)',
   },
   // The Android runtime AAR: its registration table pairs the Kotlin host with the Rust core.
   {
@@ -251,7 +262,17 @@ export const STAGES = [
   {
     id: 'android-host',
     areas: ['android', 'rust'],
+    // Both stages compile :bakenative in native/android, so into the same build folder.
+    locks: ['native/android:gradle'],
     title: 'Android host unit and Robolectric tests',
+  },
+  {
+    id: 'android-api',
+    areas: ['android-lint'],
+    needs: ['js-build'],
+    locks: ['native/android:gradle'],
+    slow: true,
+    title: 'Android Lint and the dex after R8: no unguarded API above the lowest version',
   },
   {
     id: 'rust-apple',
@@ -390,4 +411,27 @@ export function withoutCached(run: readonly string[], cached: ReadonlySet<string
     run: run.filter((id) => need.has(id)),
     dropped: run.filter((id) => !need.has(id) && !cached.has(id)),
   };
+}
+
+/** CI runs all shards outside PRs and when Git cannot determine the changed paths. */
+export function needsCatalogBundles(files: readonly string[] | null, examples: readonly string[]): boolean {
+  return (
+    files === null ||
+    files.some((file) => {
+      const path = file.replaceAll('\\', '/');
+      const { areas } = classify(path);
+      return (
+        areas.includes('full') ||
+        (areas.includes('js') && /^(examples|packages|registry)\//.test(path)) ||
+        /^tools\/(check-catalog-bundles|ci-parity-plan)\.ts$|^tests\/e2e\/prepare\/plan\.ts$/.test(path) ||
+        /^native\/rust\/(Cargo\.(toml|lock)|crates\/bake-css(-lint)?\/)/.test(path) ||
+        examples.some((dir) => path.startsWith(dir + '/'))
+      );
+    })
+  );
+}
+
+export function catalogShard(examples: readonly string[], shard: number): string[] {
+  if (!Number.isInteger(shard) || shard < 1 || shard > 4) throw new Error('Expected shard 1 to 4');
+  return examples.filter((_, index) => index % 4 === shard - 1);
 }

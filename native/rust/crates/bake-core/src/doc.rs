@@ -5,9 +5,11 @@
 mod animation;
 mod attributes;
 mod callbacks;
+mod char_widths;
 mod commit;
 mod restyle;
 mod computed_style;
+mod dump_paints;
 mod font_metrics;
 mod host_apply;
 mod host_content;
@@ -41,7 +43,7 @@ mod transitions;
 mod tree;
 
 pub use callbacks::{
-    CanvasPresenter, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, CharAdvancesFn, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
 };
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
@@ -154,6 +156,7 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
+    field_fonts: char_widths::CharWidthCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
@@ -161,6 +164,7 @@ pub struct DocCore {
     pub run_advances: Option<RunAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
+    pub char_advances: Option<CharAdvancesFn>,
     pub layout: TaffyLayout,
     pub root: *mut Node,
     // Generated leaves removed during cascade. The host releases them before painting.
@@ -224,6 +228,7 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
+            field_fonts: Default::default(),
             keyboard: Default::default(),
             layout_runs: 0,
             paint_records: 0,
@@ -232,6 +237,7 @@ impl DocCore {
             run_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
+            char_advances: None,
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),

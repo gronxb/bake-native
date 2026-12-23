@@ -95,10 +95,15 @@ pub(super) unsafe fn gpui_styled_font_metrics(
     }
     let (ascent, descent, normal_line_height) =
         reg.line_metrics(families, default_font, font_size, weight, italic)?;
+    let (avg_char_width, max_char_width) = reg
+        .char_width_metrics(families, default_font, font_size, weight, italic)
+        .unwrap_or((0.0, 0.0));
     Some(bake_core::doc::HostFontMetrics {
         ascent,
         descent,
         normal_line_height,
+        avg_char_width,
+        max_char_width,
     })
 }
 

@@ -185,7 +185,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   private func mount(_ tag: UInt32, in root: BakeNativeRootView, mask: UInt32) throws
-    -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt) {
+    -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt64) {
     let doc = try XCTUnwrap(root.doc)
     let node = try XCTUnwrap(bake_native_node_create(doc, tag))
     bake_native_node_set_handlers(node, mask)
@@ -194,7 +194,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let handle = try XCTUnwrap(bake_native_node_view(node))
     let key = ObjectIdentifier(bakeMountedView(handle))
     let id = try XCTUnwrap(root.host.pendingBindings[key]?.1)
-    XCTAssertEqual(bake_native_doc_node_by_id(doc, UInt64(id)), node)
+    XCTAssertEqual(bake_native_doc_node_by_id(doc, id), node)
     root.host.flushPendingListUpdates()
     return (node, handle, id)
   }

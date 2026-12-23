@@ -53,6 +53,8 @@ export type BundlerOutput = BundlerChunkOutput | BundlerAssetOutput;
 /** Parameters for building the web production bundle. */
 export interface WebBuildParams {
   root: string;
+  /** The absolute path of the app's public folder (`resolvePublicDir`), or false. */
+  publicDir: string | false;
   outDir: string;
   isReact: boolean;
   sourcemap?: boolean | 'hidden';
@@ -90,6 +92,8 @@ export interface WorkerBuildParams {
 export interface WebDevServerParams {
   root: string;
   projectRoot: string;
+  /** The absolute path of the app's public folder (`resolvePublicDir`), or false. */
+  publicDir: string | false;
   cacheDir: string;
   isReact: boolean;
   define: Record<string, string>;
@@ -127,6 +131,11 @@ export interface WebDevServerSession {
   resetHotStats(): void;
   getHotStats(): HotSendStats;
   emitFileChange(file: string): void;
+  /**
+   * Tells the server that `file` was added, changed or removed, when it is in the public folder.
+   * Returns whether it is. The server lists that folder once, when it starts.
+   */
+  updatePublicFile(file: string): boolean;
   reload(): void;
   close(): Promise<void>;
 }

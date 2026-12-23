@@ -3,12 +3,16 @@ use super::text_breaks::split_hard_breaks;
 use super::text_measure::node_font_families;
 use super::*;
 
-/// A font's vertical metrics as the host lays it out ([`DocHooks::font_metrics`]), in px.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A font's metrics as the host lays it out ([`DocHooks::font_metrics`] / `styled_font_metrics`), in px.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct HostFontMetrics {
     pub ascent: f32,
     pub descent: f32,
     pub normal_line_height: f32,
+    /// Blink `SimpleFontData::AvgCharWidth()` in CSS px (`0.0` when not supplied by host).
+    pub avg_char_width: f32,
+    /// Blink `SimpleFontData::MaxCharWidth()` in CSS px (`0.0` when not supplied by host).
+    pub max_char_width: f32,
 }
 
 /// Half-leading above a line box's content area: Blink's `CalculateLeadingSpace` floors it to a
@@ -82,6 +86,7 @@ impl DocHooks {
                 ascent,
                 descent,
                 normal_line_height: normal,
+                ..Default::default()
             })
     }
 

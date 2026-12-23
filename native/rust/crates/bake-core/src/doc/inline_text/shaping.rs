@@ -32,6 +32,7 @@ impl Advances {
                 ascent,
                 descent: h - ascent,
                 normal_line_height: h,
+                ..Default::default()
             }
         });
         self.fonts.push((

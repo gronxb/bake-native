@@ -99,10 +99,12 @@ test('Slider forwards style and class/className cleanly on Web and Native withou
   assert.match(nativeStyled, /^<bake-slider class="bake-ui-range custom-slider extra-cls" style="width:100%"/);
 
   const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
-  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
-  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
-  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
-  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  const sharedControls = controlsCss.slice(0, controlsCss.indexOf('@supports not (-bake-native: true)'));
+  assert.match(sharedControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;[^}]*height:\s*28px;/);
+  assert.match(
+    sharedControls,
+    /:where\(\.bake-ui-range\)\s*\{[^}]*flex:\s*none;[^}]*width:\s*160px;[^}]*height:\s*28px;[^}]*margin:\s*0;/,
+  );
 });
 
 test('React CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
@@ -353,7 +355,7 @@ test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules 
   assert.match(darkHeader, /color:\s*#f5f5f7;/);
 
   const reactNav = readFileSync(new URL('./navigation.js', import.meta.url), 'utf8');
-  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/header.tsrx', import.meta.url), 'utf8');
+  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/css-header.tsrx', import.meta.url), 'utf8');
   assert.match(reactNav, /className:\s*'bake-ui-header'/);
   assert.doesNotMatch(reactNav, /rgba\(249,\s*249,\s*249/);
   assert.match(octaneHeader, /class="bake-ui-header"/);

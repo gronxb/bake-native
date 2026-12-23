@@ -35,7 +35,7 @@ androidComponents {
 
 dependencies {
     api("androidx.fragment:fragment:1.8.9")
-    api("androidx.transition:transition:1.6.0")
+    api("androidx.transition:transition:1.7.2")
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.zxing.core)
@@ -46,6 +46,13 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
+}
+
+// Robolectric keeps an Android framework in memory for each API level: about 550 MB in all, over Gradle's default of 512 MB.
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+    // A failed test prints its message (expected and actual), not only its line.
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 android { publishing { singleVariant("release") } }

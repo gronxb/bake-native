@@ -4,8 +4,51 @@ export function issue(id, subject, what, entry, why, instead) {
   return {
     id,
     subject,
-    message: `${what} is not supported on native targets: ${entry?.why ?? why}. Instead: ${entry?.instead ?? instead} (${id}).`,
+    message: `${what} is not supported${entry?.everyTarget ? '' : ' on native targets'}: ${entry?.why ?? why}. Instead: ${entry?.instead ?? instead} (${id}).`,
   };
+}
+
+const SVG_TEXT = SUPPORT.elements.unsupported.text;
+const svgTextTags = new Set(['svg-text']); // what <text> in an SVG was called before
+for (const [tag, entry] of Object.entries(SUPPORT.elements.unsupported)) {
+  if (entry.id === SVG_TEXT.id) svgTextTags.add(tag);
+}
+
+/** The refusal of text inside an SVG, or undefined. Text primitives count when the caller saw one in an SVG. */
+export function svgTextIssue(tag, isText = false) {
+  if (isText || svgTextTags.has(tag)) return issue(SVG_TEXT.id, tag, `<${tag}> inside <svg>`, SVG_TEXT);
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+// Comments, CDATA and instructions first, so a tag they only mention is not one.
+const XML_TOKEN =
+  /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:([\w.-]+):)?([\w.-]+)(?:"[^"]*"|'[^']*'|[^"'>])*>/g;
+
+/** Whether SVG source contains a text element. */
+export function svgHasText(xml) {
+  for (const [, prefix, tag] of xml.matchAll(XML_TOKEN)) {
+    if (!tag || !svgTextTags.has(tag)) continue;
+    if (!prefix || new RegExp(`xmlns:${prefix.replaceAll('.', '\\.')}\\s*=\\s*["']${SVG_NS}["']`).test(xml))
+      return true;
+  }
+  return false;
+}
+
+/** The SVG source of a `data:image/svg+xml` URI, or undefined. */
+export function svgDataSource(uri) {
+  const match = /^data:image\/svg\+xml([^,]*),([\s\S]*)$/i.exec(uri);
+  if (!match) return undefined;
+  try {
+    if (!/;\s*base64\s*$/i.test(match[1])) return decodeURIComponent(match[2]);
+    return typeof atob === 'function' ? atob(decodeURIComponent(match[2])) : undefined;
+  } catch {
+    return match[2]; // Not valid percent-encoding: browsers read it as written.
+  }
+}
+
+/** The error (build) or warning (development) for an SVG image with text in it. */
+export function svgImageTextMessage(name) {
+  return `the SVG ${name} contains text, and ${SVG_TEXT.why}. Instead: ${SVG_TEXT.instead} (image-svg-text).`;
 }
 
 function elementEntry(tag) {
@@ -35,6 +78,8 @@ export function valueChecked(tag, name) {
 
 /** props: [[name, value|null]], handlers: ['onClick'] -> issues ({id, subject, message}). */
 export function checkElement(tag, props, handlers, target) {
+  const svgText = svgTextIssue(tag);
+  if (svgText) return [svgText];
   const out = [];
   // A native view (the component `bake native view gen` writes marks <bake-name> with
   // data-bake-view): its props are the spec's; `bake build` checks the view per target (view-<name>).

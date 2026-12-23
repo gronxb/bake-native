@@ -1,11 +1,63 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseCssInlineString as parseCssInlineValidation } from '../css-var-validation.js';
-import { setStyleOverlay } from '../direct-style.js';
+import { getStyleOverlay, setStyleOverlay } from '../direct-style.js';
+import { createStyleEngine } from '../style.js';
 import { encodeExtraInlineCss, encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
+import { STYLE_KEY_NAMES } from './schema.js';
 import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
 import { parseCssStyleObject } from './svg.js';
 
 describe('extra-css', () => {
+  const dimensions = [
+    ['padding', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'],
+    ['margin', 'marginTop', 'marginRight', 'marginBottom', 'marginLeft'],
+    ['inset', 'top', 'right', 'bottom', 'left'],
+    ['borderWidth', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'],
+    [
+      'borderRadius',
+      'borderTopLeftRadius',
+      'borderTopRightRadius',
+      'borderBottomRightRadius',
+      'borderBottomLeftRadius',
+    ],
+    ['gap', 'rowGap', 'columnGap'],
+    ['paddingHorizontal', 'paddingLeft', 'paddingRight'],
+    ['paddingVertical', 'paddingTop', 'paddingBottom'],
+    ['marginHorizontal', 'marginLeft', 'marginRight'],
+    ['marginVertical', 'marginTop', 'marginBottom'],
+  ];
+  const sides = ['Top', 'Right', 'Bottom', 'Left'];
+  it.each([
+    ...dimensions.flatMap(([shorthand, ...keys]) =>
+      keys.flatMap((key) =>
+        ['env(safe-area-inset-top)', 'var(--value)'].map((initial) => ({ shorthand, key, initial, all: 16, val: 4 })),
+      ),
+    ),
+    ...sides.map((side) => ({
+      shorthand: 'borderColor',
+      key: `border${side}Color`,
+      initial: 'var(--value)',
+      all: 'blue',
+      val: 'red',
+    })),
+    ...sides.map((side) => ({
+      shorthand: 'borderStyle',
+      key: `border${side}Style`,
+      initial: 'var(--value)',
+      all: 'solid',
+      val: 'dashed',
+    })),
+  ])('keeps $shorthand when an unchecked overlay replaces $key: $initial', ({ shorthand, key, initial, all, val }) => {
+    const base = Object.freeze({ [key]: initial, [shorthand]: all });
+    const flat = { [shorthand]: all, [key]: val };
+    const overlay = { ...flat };
+    setStyleOverlay(overlay, { base, key, val });
+    expect(encodePropsStyles({ style: overlay }, { checked: false })).toEqual(
+      encodePropsStyles({ style: flat }, { checked: false }),
+    );
+    expect(encodeExtraInlineCss(overlay)).toBe(encodeExtraInlineCss(flat));
+  });
+
   it('preserves vendor-prefixed webkit properties in both PascalCase and camelCase', () => {
     expect(toCssPropName('WebkitLineClamp')).toBe('-webkit-line-clamp');
     expect(toCssPropName('webkitLineClamp')).toBe('-webkit-line-clamp');
@@ -197,4 +249,51 @@ describe('extra-css', () => {
     expect(encodeExtraInlineCss({ verticalAlign: '   ' })).toBe('');
     expect(encodeExtraInlineCss('vertical-align: middle; display: inline-block;')).toBe('vertical-align:middle;');
   });
+});
+
+// `style={[sheet, { key: value }]}` in a release build: the engine hands over the sheet's style with one
+// replaced value, and it must encode like the same style written as one object.
+describe('release overlay of one value', () => {
+  const padding = ['paddingBottom', 'paddingLeft', 'paddingRight', 'paddingTop'];
+  it.each([
+    { sheet: { padding: 16 }, patch: { transform: 'scale(2)' }, keys: [...padding, 'scaleX', 'scaleY'], css: '' },
+    {
+      sheet: { transform: [{ rotate: '45deg' }] },
+      patch: { transform: 'scale(2)' },
+      keys: ['scaleX', 'scaleY'],
+      css: '',
+    },
+    { sheet: { width: 6 }, patch: { width: '5vmin' }, keys: [], css: 'width:5vmin;' },
+    { sheet: { width: 6 }, patch: { width: Number.NaN }, keys: [], css: '' },
+    { sheet: { opacity: 0.5 }, patch: { opacity: '  ' }, keys: [], css: '' },
+    { sheet: { backgroundColor: 'red' }, patch: { backgroundColor: '' }, keys: [], css: '' },
+  ])('$sheet then $patch', ({ sheet, patch, keys, css }) => {
+    vi.stubGlobal('__BAKE_TARGET__', 'ios');
+    try {
+      const engine = createStyleEngine(false);
+      const base = engine.StyleSheet.create({ base: sheet }).base;
+      const style = engine.hostStyle(engine.styleKind('View'), [base, patch]) as object;
+      expect(getStyleOverlay(style)).toBeDefined();
+      const encoded = encodePropsStyles({ style }, { checked: false });
+      expect([...encoded.keys()].map((id) => STYLE_KEY_NAMES[id]).sort()).toEqual(keys);
+      expect(encodeExtraInlineCss(style)).toBe(css);
+      expect(encoded).toEqual(encodePropsStyles({ style: { ...style } }, { checked: false }));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+// `{ ...base, [key]: value }` keeps the place of the key, so a shorthand after it still wins.
+it.each([
+  [{ paddingTop: 2, padding: 16 }, { paddingTop: 4 }],
+  [{ marginBottom: 2, margin: 10 }, { marginBottom: 8 }],
+  [{ left: 2, inset: 0 }, { left: 12 }],
+  [{ backgroundColor: 'red', background: 'blue' }, { backgroundColor: 'green' }],
+])('an overlay keeps the order of a base with a shorthand: %j then %j', (base, patch) => {
+  const [[key, val]] = Object.entries(patch);
+  const style = { ...base, ...patch };
+  setStyleOverlay(style, { base: Object.freeze(base), key, val });
+  const encode = (value: object) => encodePropsStyles({ style: value }, { checked: false });
+  expect(encode(style)).toEqual(encode({ ...style }));
 });

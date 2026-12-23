@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import support from './native-support.json' with { type: 'json' };
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createMockHost } from './signal/mock-host.js';
 import { createSignalSession } from './signal/signal-driver.js';
 import { transform } from './transform.js';
 import { createFallbackViewRefs, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
+
+test('the native support list matches the methods on a ViewRef', () => {
+  const ref = createSignalViewRefs({}).ref({ id: 1 });
+  const methods = Object.getOwnPropertyNames(Object.getPrototypeOf(ref)).filter((key) => key !== 'constructor');
+  assert.deepEqual(methods.sort(), [...support.element.viewRef.members].sort());
+});
 
 test('a signal ref reuses the bound translation until the native handle changes and drops writes after removal', () => {
   const calls = [];

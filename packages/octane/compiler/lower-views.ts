@@ -22,15 +22,17 @@
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import {
+  authoringError,
   authoringIssue,
   checkElement,
+  elementRefIssues,
   parseSync,
   patternNames,
   pressableStyleDisplayWarnings,
   UI_COMPONENTS,
 } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
-import { primitiveTags } from '../src/native-primitives.js';
+import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
 // Renderer templates implement the primitives with real DOM controls on the web.
@@ -307,6 +309,18 @@ function analyzeViews(
   hostMarkup = false,
   app?: Authoring & { file: string; code: string },
 ) {
+  const hostProps: { primitive: string; attrs: any[] }[] = [];
+  function recordBindings(opening: any, primitive?: string) {
+    if (!app || target === 'web' || !primitive) return;
+    const attrs = opening.attributes.filter(
+      (a: any) => !a.name || a.name.name === 'ref' || /^on[A-Z]/.test(a.name.name),
+    );
+    if (attrs.length)
+      hostProps.push({
+        primitive,
+        attrs: attrs.map((a: any) => ({ name: a.name?.name, value: a.argument ?? a.value?.expression, node: a })),
+      });
+  }
   const importedTags = new Map<string, string>();
   const importedPrimitives = new Set<string>();
   const importedNamespaces = new Map<string, ScopedNamespace>();
@@ -393,10 +407,15 @@ function analyzeViews(
       }
       const name = n.openingElement.name.name;
       if (app && /^[a-z]/.test(name)) {
-        const message = authoringIssue(name, inSvg);
-        if (message) throw new Error(app.file + ':' + app.code.slice(0, n.start).split('\n').length + ': ' + message);
+        const issue = authoringIssue(name, inSvg);
+        if (issue) throw authoringError(issue, app.file, app.code, n.start);
       }
       const tag = tags.get(name);
+      if (!inSvg)
+        recordBindings(
+          n.openingElement,
+          tag ? primitiveName(tag) : /^[a-z]/.test(name) ? intrinsicComponent(n.openingElement) : undefined,
+        );
       if (app?.warn && tag && !warned.has(name)) {
         // The TSRX parser drops type arguments from the opening node.
         const generic = tag === 'list' && /^\s*</.test(app.code.slice(n.openingElement.name.end));
@@ -410,12 +429,12 @@ function analyzeViews(
           app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
         }
       }
-      if (inSvg && name === 'svg-text')
-        svgAliases.push({ element: n, component: 'text', hostTag: 'text', scoped: false });
       if (tag === 'svg') svgAliases.push({ element: n, component: 'Svg', hostTag: 'svg', scoped: false });
       else if (!inSvg && name !== 'svg') uses.push({ element: n, inScope, importedPrimitive: prims.has(name) });
     } else if (n.type === 'JSXElement' && n.openingElement?.name?.type === 'JSXMemberExpression') {
       const member = resolveScopedMember(n.openingElement.name, namespaces);
+      if (!inSvg && member?.source === '@bake-native/octane')
+        recordBindings(n.openingElement, primitiveName(member.prop));
       if (app?.warn && member?.source === '@bake-native/octane' && member.prop === 'Pressable') {
         for (const item of pressableStyleDisplayWarnings(n.openingElement)) {
           app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
@@ -450,6 +469,12 @@ function analyzeViews(
     }
   };
   visit(program);
+  if (app && hostProps.length) {
+    const issues = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
+    const [first, ...more] = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    // A plugin can throw one error only: it carries the others of this file for the report.
+    if (first) throw Object.assign(first, { more });
+  }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
   const scopedElements: any[] = [...memberScopedElements];
@@ -508,7 +533,7 @@ export function lowerViews(
     const value = (type.value?.expression ?? type.value)?.value;
     if (value === 'text') continue;
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
-    throw new Error(file + ':' + code.slice(0, type.start).split('\n').length + ': ' + issue.message);
+    throw authoringError(issue, file, code, type.start);
   }
   const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)

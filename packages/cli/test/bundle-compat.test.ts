@@ -1,7 +1,6 @@
 import { parseAst } from 'vite';
 import { nativeBundleUses } from '../src/native-bundle.ts';
-// Bundle compatibility, the build / CI side (compat.ts). The device side is the Rust core
-// (native/rust/crates/bake-runtime/src/compat.rs); both answer tests/compat/cases.json.
+// Bundle compatibility, the build / CI side (compat.ts), against tests/compat/cases.json.
 //   pnpm exec vitest run packages/cli/test/bundle-compat.test.ts
 import { test, onTestFinished } from 'vitest';
 import assert from 'node:assert/strict';
@@ -27,7 +26,7 @@ import {
 } from '@bake-native/compiler';
 import { BATCH_DIGEST, createBatchWriter } from '@bake-native/core/host';
 import { bakedHbcHash, bundleFilesCheck, hbcIdentity } from '../src/bundle-files.ts';
-import { packageManifest } from '../dist/internal.js';
+import { COMPAT, packageManifest } from '../dist/internal.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -82,17 +81,20 @@ test('member signatures (shared with the Swift tests)', () => {
   assert.notEqual(memberSignatures(retyped)['NorrowShare.share'], FIXTURE.share);
 });
 
-test('the runtime version is one version (package.json, Swift, Rust)', () => {
-  const pkg = JSON.parse(readFileSync(join(here, '../package.json'), 'utf8')).version;
-  const swift = readFileSync(join(repo, 'native/apple/AppPackage.swift'), 'utf8').match(
-    /public static let version = "([^"]+)"/,
-  )[1];
-  const rust = readFileSync(join(repo, 'native/rust/crates/bake-runtime/src/compat.rs'), 'utf8').match(
-    /pub const RUNTIME_VERSION: &str = "([^"]+)"/,
-  )[1];
-  assert.equal(swift, pkg);
-  assert.equal(rust, pkg);
-  assert.equal(RUNTIME_PROVIDES.runtime, pkg);
+// No native host states a version of its own: the Rust tools and the Apple runtime take it from
+// compat.json when they are built, and tools/release checks what they report.
+test('the runtime version is one version (packages, version table, runtime, packaged app)', () => {
+  const version = (path: string) => JSON.parse(readFileSync(join(repo, path), 'utf8')).version;
+  const cli = version('packages/cli/package.json');
+  assert.deepEqual(
+    {
+      core: version('packages/core/package.json'),
+      table: COMPAT.runtime.version,
+      runtime: RUNTIME_PROVIDES.runtime,
+      packaged: packageManifest(config(SHARE), ABI).runtime.built,
+    },
+    { core: cli, table: cli, runtime: cli, packaged: cli },
+  );
 });
 
 test("the batch contract is this writer's, and the runtime provides exactly it", () => {

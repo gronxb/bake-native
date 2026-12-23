@@ -1076,6 +1076,7 @@ fn styled_font_metrics_drive_line_font_and_baseline() {
                     ascent: 12.0,
                     descent: 3.0,
                     normal_line_height: 15.0,
+                    ..Default::default()
                 });
             }
             if (font_size - 16.0).abs() < 0.5 {
@@ -1083,6 +1084,7 @@ fn styled_font_metrics_drive_line_font_and_baseline() {
                     ascent: 14.0,
                     descent: 4.0,
                     normal_line_height: 18.0,
+                    ..Default::default()
                 });
             }
         }

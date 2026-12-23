@@ -54,14 +54,16 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - Keep implementation files under `src/`, build-only compiler sources under `compiler/`, and tests beside their modules or under `test/`. Reserve package roots for manifests, configuration, documentation, and release metadata. Use names that describe the module's role and avoid legacy `rn-*` filenames.
 - Declare **directories** in `package.json#files` (`src`, `dist`, `fonts`, `templates`, etc.). Adding a runtime module should never require editing `files`. Exclude colocated tests with a glob. List individual files only for required root metadata or configuration.
+- **Never write `major` in a changeset unless the user explicitly asks for it.** BakeNative stays on 0.x, and `major` would release 1.0.0. Use `patch` or `minor`; a breaking change is `minor` and starts with `**Breaking change.**`. `tools/check-changeset.ts` and `tools/check-versions.ts` refuse `major` and 1.x.
 - Check the actual `pnpm pack` tarball for missing runtime files, declarations, and assets, and for accidental inclusion of tests or build-only sources.
+- No workflow, also not on a probe branch, uploads a build that contains third-party code unless it is listed in `tools/workflow-uploads.ts`.
 
 ## Package boundaries & subpaths (minimal `@bake-native/core` exports)
 
 - **Keep `@bake-native/core` a zero-dependency runtime core.** CLI commands, build/packaging pipelines, and `@bake-native/toolchain-*` belong in `bake-native` (`bin.bake`). Shared static analysis, fail-closed checks, CSS lowering, resumable/Intl compilation, and `@tsrx/oxc` belong in `@bake-native/compiler`. Renderer-specific codegen/AOT checks belong in `@bake-native/<renderer>/compiler`.
 - **Do not proliferate `exports` subpaths.** Before adding a subpath to any published package, confirm it is forced by a distinct file format (`.css`, `.json`, `.d.ts`), a distinct runtime/macro environment, or an opt-in side effect — otherwise export from `.` or an existing consolidated entry.
 - **Never expose a subpath containing `test` in any published package's `exports`** (no `./test`, `./testing`, `./test-utils`, etc. — enforced by `test-subpath` in `tools/check-deps.ts`). Publish user-facing testing utilities as dedicated renderer-bound packages (`@bake-native/testing-react`, `@bake-native/testing-octane`, etc.) instead of adding test subpaths to runtime packages.
-- **Keep renderer exports consolidated.** Use the root for shared components and hooks, `./compiler` for build-time helpers, and `./renderer` for native mounting. Use `./signal` for direct host access without the native entry’s build-time macros. Keep individual signal modules private. Use `@bake-native/core/host` for shared scenario helpers.
+- **Keep renderer exports consolidated.** Use the root for shared components and hooks, `./compiler` for build-time helpers, and `./renderer` for native mounting. For direct host access, import `reactRenderer` from `@bake-native/react/renderer` in Node or use `@bake-native/octane/signal` for Octane. Use `@bake-native/core/host` for shared scenario helpers.
 - **Keep `@bake-native/core` bounded to its 7 exports** (enforced by `core-exports` / `core-no-bin` in `tools/check-deps.ts`):
   - `.`: shared public platform APIs and cross-renderer style/config types.
   - `./host`: the single side-effect-free internal bridge for renderers, routers, and `bake-native` — place new shared host/UI/devtools/scenario helpers here rather than minting new subpaths.

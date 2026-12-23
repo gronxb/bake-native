@@ -10,6 +10,10 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { load } from '../examples/brownfield-catalog.ts';
+import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
+import { needsCatalogBundles } from './check-plan.ts';
+import { planMain } from './ci-main-plan.ts';
 
 export interface PathRule {
   test: RegExp;
@@ -28,6 +32,8 @@ export interface ParityDecisionInput {
   eventName: string;
   changedFiles: readonly string[] | null;
   hermesCacheHit: boolean;
+  /** Set for a push to `main` whose macOS jobs a merge train already passed: the reason to skip them. */
+  testedInTrain?: string;
 }
 
 export interface ParityDecision {
@@ -68,7 +74,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/parity\.yml|tools\/ci-parity-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/parity\.yml|\.github\/actions\/.+|tools\/ci-(?:parity|main)-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'parity workflow or check harness',
@@ -164,9 +170,9 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
-  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (`signal/**`).
+  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (the native React host tests).
   {
-    test: /^packages\/react\/src\/(?:primitives\.css$|signal\/)/,
+    test: /^packages\/react\/src\/(?:primitives\.css$|native-reconciler\.js$|native-host\.test\.ts$|renderer(?:\.node)?\.js$)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'React native signal / default stylesheet',
@@ -244,12 +250,29 @@ export function classifyParityPath(filePath: string): PathClassification {
 
 /**
  * Pure job-scheduling decision for the macOS jobs in `.github/workflows/parity.yml`.
- * - Non-`pull_request` events (`push` to `main`, `workflow_dispatch`, etc.) always run both
- *   `signal-engine-and-rust` and `apple-host`.
+ * - Non-`pull_request` events (`push` to `main`, `schedule`, `workflow_dispatch`) run both
+ *   `signal-engine-and-rust` and `apple-host`, except a push that a merge train tested (`tools/ci-main-plan.ts`).
  * - `pull_request` events with unknown/empty diffs fail safe and run both.
  * - `hermes` only runs when at least one macOS job needs Hermes AND the cache missed.
  */
-export function decideParityJobs({ eventName, changedFiles, hermesCacheHit }: ParityDecisionInput): ParityDecision {
+export function decideParityJobs({
+  eventName,
+  changedFiles,
+  hermesCacheHit,
+  testedInTrain,
+}: ParityDecisionInput): ParityDecision {
+  if (eventName === 'push' && testedInTrain) {
+    return {
+      signalEngineAndRust: false,
+      appleHost: false,
+      needsHermes: false,
+      hermes: false,
+      reason: `push: ${testedInTrain}`,
+      matchedSignalEngine: [],
+      matchedAppleHost: [],
+    };
+  }
+
   if (eventName !== 'pull_request') {
     const needsHermes = true;
     return {
@@ -462,6 +485,23 @@ export function detectPrChangedFiles(opts: { baseSha?: string; headSha?: string 
   return null;
 }
 
+/** GET on the REST API of one repository. Throws unless the answer is a success. */
+function githubApi(repository: string): (path: string) => Promise<unknown> {
+  const base = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '');
+  return async (path) => {
+    const res = await fetch(`${base}/repos/${repository}/${path}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${process.env.GH_TOKEN || process.env.GITHUB_TOKEN}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${path.split('?')[0]}`);
+    return res.json();
+  };
+}
+
 async function main(): Promise<void> {
   const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const eventName = process.env.GITHUB_EVENT_NAME || 'workflow_dispatch';
@@ -478,6 +518,8 @@ async function main(): Promise<void> {
       ? detectPrChangedFiles({ baseSha: process.env.PR_BASE_SHA, headSha: process.env.PR_HEAD_SHA }, runGit)
       : null;
 
+  const catalogBundles = needsCatalogBundles(changedFiles, catalogExamples(load().rows));
+
   // Evaluate path filters first so JS/web/docs-only PRs skip even the Hermes cache API call.
   const preliminary = decideParityJobs({ eventName, changedFiles, hermesCacheHit: false });
   const cacheLookup = preliminary.needsHermes
@@ -492,14 +534,25 @@ async function main(): Promise<void> {
       })
     : { hit: false, reason: 'skipped lookup (no macOS parity job needed)' };
 
+  const main =
+    eventName === 'push' && process.env.GITHUB_REPOSITORY
+      ? await planMain(
+          { repository: process.env.GITHUB_REPOSITORY, git: runGit, api: githubApi(process.env.GITHUB_REPOSITORY) },
+          cacheLookup.hit,
+        )
+      : null;
+  if (main) console.log(`main_macos_jobs=${main.skip ? 'skip' : 'run'} (${main.reason})`);
+
   const decision = decideParityJobs({
     eventName,
     changedFiles,
     hermesCacheHit: cacheLookup.hit,
+    testedInTrain: main?.skip ? main.reason : undefined,
   });
 
   console.log(`event=${eventName}`);
   console.log(`changed_files=${changedFiles === null ? 'all' : changedFiles.length}`);
+  console.log(`catalog_bundles=${catalogBundles}`);
   console.log(`signal_engine_and_rust=${decision.signalEngineAndRust}`);
   console.log(`apple_host=${decision.appleHost}`);
   console.log(`hermes_key=${hermesKey}`);
@@ -516,6 +569,7 @@ async function main(): Promise<void> {
   const outputPath = process.env.GITHUB_OUTPUT;
   if (outputPath) {
     const lines = [
+      `catalog_bundles=${catalogBundles}`,
       `signal_engine_and_rust=${decision.signalEngineAndRust}`,
       `apple_host=${decision.appleHost}`,
       `hermes=${decision.hermes}`,

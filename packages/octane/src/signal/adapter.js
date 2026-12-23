@@ -5,6 +5,7 @@
 
 import {
   createAdoptionSession,
+  createListSlotPool,
   HANDLER_INPUT,
   HANDLER_PRESS,
   HANDLER_SCROLL,
@@ -234,31 +235,24 @@ export function createOctaneSignalAdapter(bnOverride) {
 
   function list({ data = [], itemHeight = 64, poolSize = 20, renderSlot, style }) {
     const count = data.length;
-    const actualPool = Math.min(count, poolSize);
-    const slotSignals = [];
-    for (let i = 0; i < actualPool; i++) {
-      slotSignals.push(createSignal(i));
-    }
-    const onBind = (slotIndex, rowPos) => {
-      if (slotIndex >= 0 && slotIndex < slotSignals.length) {
-        slotSignals[slotIndex].set(rowPos);
-      }
-    };
-    const onUnbind = () => {};
+    const pool = createListSlotPool(poolSize);
+    const rows = pool.update(data).slots;
 
     return element(
       'List',
       {
         style: [{ flex: 1 }, style, { listItemCount: count, listItemHeight: itemHeight }],
-        onBind,
-        onUnbind,
+        onBind: pool.bind,
+        onUnbind() {},
       },
       () => {
         const slots = [];
-        for (let i = 0; i < actualPool; i++) {
+        for (const slot of rows) {
+          const row = createSignal(slot.index);
+          slot.subscribe(row.set);
           slots.push(
             element('View', { style: { position: 'absolute', left: 0, right: 0, top: 0, height: itemHeight } }, () => [
-              renderSlot(slotSignals[i], data, i),
+              renderSlot(row, data, slot.id),
             ]),
           );
         }

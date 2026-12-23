@@ -66,9 +66,15 @@ impl CssElement for NodeCssHandle {
             match n.get_attr(name) {
                 Some(v) => Some(Cow::Borrowed(v)),
                 // A Switch is the web's `<input type="checkbox" role="switch">`: without its own
-                // `type` it matches checkbox rules, not a text field's.
+                // `type` / `role` it matches switch rules, not a text field's or bare checkbox's.
                 None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("type") => {
                     Some(Cow::Borrowed("checkbox"))
+                }
+                None if n.kind == Tag::Switch
+                    && name.eq_ignore_ascii_case("role")
+                    && n.a11y.role_override.is_none() =>
+                {
+                    Some(Cow::Borrowed("switch"))
                 }
                 None if n.kind == Tag::Slider && name.eq_ignore_ascii_case("type") => {
                     Some(Cow::Borrowed("range"))

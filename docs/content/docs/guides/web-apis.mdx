@@ -28,8 +28,8 @@ Import `platform` from `./platform` in your root component and render `<Text>{pl
 
 | Context | How to guard or allow |
 |---|---|
-| **JS / JSX / `.tsrx`** | Branch on `import.meta.env.BAKE_TARGET` — dead branches strip before checks and Hermes |
-| **Platform files** | Put browser DOM code (`document.documentElement`, `document.body`) in `*.web.*` with a `.native.*` or plain fallback so native bundles stay clean |
+| **JS / JSX / `.tsrx`** | Branch on `import.meta.env.BAKE_TARGET` — dead branches strip before checks and Hermes. A branch does not allow HTML tags |
+| **Platform files** | Put HTML tags and browser DOM code (`document.documentElement`, `document.body`) in `*.web.*` with a `.native.*` or plain fallback so native bundles stay clean |
 | **CSS** | `@supports not (-bake-native: true)` (web-only) or `@supports (-bake-native: true)` (native-only) |
 | **Single line** | `// bake-allow <rule-id>` or `/* bake-allow <rule-id> */` on the line or line above |
 | **Editor types** | Extend `@bake-native/core/tsconfig.native.json` to flag unsupported globals in TypeScript |
