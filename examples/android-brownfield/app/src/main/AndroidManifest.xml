@@ -72,9 +72,9 @@
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustNothing" />
-        <!-- Test only (#811). -->
+        <!-- Test only (#726). -->
         <activity
-            android:name=".BarIcons811Activity"
+            android:name=".TallSheet726Activity"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:exported="true" />
         <!-- Developer settings (appearance, metrics strip toggle, embedded outlines). -->
