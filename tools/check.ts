@@ -434,15 +434,15 @@ const STEPS = {
       '--bake-bin',
       debugBinary('bake_gpui_check'),
     ]),
-    // Exercise Base UI controls on the desktop host above.
     ...(platform === 'darwin' || platform === 'win32'
       ? [
-          // Build apps in parallel and drive hosts concurrently while their scripts wait.
+          // On the programs built above. Build apps in parallel and drive hosts while their scripts wait.
           step(
-            'Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
+            'Base UI, Codex Relay pairing, streaming chat, Hermes globals and the baked frame on the native programs',
             vitest,
             [
               'run',
+              'tests/native-programs/',
               'tests/e2e/codex-relay/desktop.headless.test.ts',
               'tests/e2e/react-shadcn-base/catalog.test.ts',
               'tests/e2e/react-shadcn-base/gallery.headless.test.ts',

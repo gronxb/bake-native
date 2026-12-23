@@ -25,7 +25,7 @@ import org.robolectric.shadows.ShadowChoreographer
  * order of commit and events. The core is a script here; its rule has its own tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29, 34])
+@Config(sdk = [28, 29, 34])
 class BakeTouchStreamTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {

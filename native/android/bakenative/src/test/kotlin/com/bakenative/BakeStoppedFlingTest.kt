@@ -28,7 +28,7 @@ import org.robolectric.shadows.ShadowChoreographer
  * through the window, and each test first shows that the content still moves.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29, 34], qualifiers = "w800dp-h1200dp-mdpi")
+@Config(sdk = [28, 29, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class BakeStoppedFlingTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {

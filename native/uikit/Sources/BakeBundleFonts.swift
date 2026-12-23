@@ -9,167 +9,34 @@ let bakeFontSynthesisWeight: UInt8 = 1
 let bakeFontSynthesisStyle: UInt8 = 2
 let bakeFontSynthesisAll: UInt8 = bakeFontSynthesisWeight | bakeFontSynthesisStyle
 
-/// Pure descriptor for a bundled `@font-face` rule parsed from `manifest.json`.
-struct BakeFontFaceRule: Equatable {
-  let family: String
-  let familyLower: String
-  let weightMin: Int
-  let weightMax: Int
-  let italic: Bool
-  let unicodeRanges: [ClosedRange<UInt32>]
-  let fileURL: URL?
-  let isVariable: Bool
-  let order: Int
-
-  func coversCodePoint(_ cp: UInt32) -> Bool {
-    if unicodeRanges.isEmpty { return true }
-    for r in unicodeRanges {
-      if r.contains(cp) { return true }
-    }
-    return false
-  }
-}
-
-/// Parses a CSS `font-weight` descriptor (`"400"`, `"700"`, `"100 900"`, `"bold"`, `"normal"`).
-func parseCssFontWeightRange(_ raw: String?) -> (Int, Int) {
-  guard let raw else { return (400, 400) }
-  let tokens = raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-  guard !tokens.isEmpty else { return (400, 400) }
-  func parseOne(_ tok: String) -> Int? {
-    switch tok.lowercased() {
-    case "normal": return 400
-    case "bold": return 700
-    default:
-      guard let v = Double(tok), v.isFinite else { return nil }
-      return max(1, min(1000, Int(v.rounded())))
-    }
-  }
-  guard let first = parseOne(tokens[0]) else { return (400, 400) }
-  let second = tokens.count > 1 ? (parseOne(tokens[1]) ?? first) : first
-  return (min(first, second), max(first, second))
-}
-
-/// Extracts `unicode-range` codepoint intervals from an `@font-face` CSS declaration string.
-func parseCssUnicodeRanges(_ css: String?) -> [ClosedRange<UInt32>] {
-  guard let css, !css.isEmpty else { return [] }
-  guard let range = css.range(of: #"unicode-range\s*:\s*([^;]+)"#, options: [.regularExpression, .caseInsensitive]) else {
-    return []
-  }
-  let matched = String(css[range])
-  guard let colonIdx = matched.firstIndex(of: ":") else { return [] }
-  let raw = matched[matched.index(after: colonIdx)...]
-  var out: [ClosedRange<UInt32>] = []
-  for part in raw.split(separator: ",") {
-    let tok = part.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard tok.count >= 3 else { continue }
-    let lower = tok.lowercased()
-    guard lower.hasPrefix("u+") else { continue }
-    let body = String(lower.dropFirst(2))
-    if let dash = body.firstIndex(of: "-") {
-      let loStr = String(body[..<dash])
-      let hiStr = String(body[body.index(after: dash)...])
-      if let lo = UInt32(loStr, radix: 16), let hi = UInt32(hiStr, radix: 16), lo <= hi {
-        out.append(lo...hi)
-      }
-    } else if body.contains("?") {
-      let loStr = body.replacingOccurrences(of: "?", with: "0")
-      let hiStr = body.replacingOccurrences(of: "?", with: "f")
-      if let lo = UInt32(loStr, radix: 16), let hi = UInt32(hiStr, radix: 16), lo <= hi {
-        out.append(lo...hi)
-      }
-    } else if let cp = UInt32(body, radix: 16) {
-      out.append(cp...cp)
-    }
-  }
-  return out
-}
-
-/// Splits a comma-delimited CSS `font-family` stack, stripping outer quotes and whitespace.
-func parseCssFamilyList(_ csv: String?) -> [String] {
-  guard let csv, !csv.isEmpty else { return [] }
-  let quoteSet = CharacterSet(charactersIn: "\"'").union(.whitespacesAndNewlines)
-  return csv.split(separator: ",").compactMap { part in
-    let cleaned = part.trimmingCharacters(in: quoteSet)
-    return cleaned.isEmpty ? nil : cleaned
-  }
-}
-
-/// CSS Fonts 4 §5.2 font-weight matching for a single family's style-filtered candidates.
-/// Returns all matching faces with identical best descriptor range (segmented unicode-range faces),
-/// ordered last-declared first per CSS Fonts 4 §4.5.
-func matchCssFontFaces(
-  candidates: [BakeFontFaceRule],
-  targetWeight: Int,
-  italic: Bool
-) -> [BakeFontFaceRule] {
-  guard !candidates.isEmpty else { return [] }
-  // Step 1: font-style matching (exact italic preference, else fallback).
-  let styleExact = candidates.filter { $0.italic == italic }
-  let pool = styleExact.isEmpty ? candidates : styleExact
-  let w = max(1, min(1000, targetWeight))
-
-  // Step 2: font-weight matching (CSS Fonts 4 §5.2 step 4d).
-  let directHits = pool.filter { w >= $0.weightMin && w <= $0.weightMax }
-  if !directHits.isEmpty {
-    return directHits.sorted { $0.order > $1.order }
-  }
-
-  func dist(_ rule: BakeFontFaceRule) -> Int {
-    if w < rule.weightMin { return rule.weightMin - w }
-    if w > rule.weightMax { return w - rule.weightMax }
-    return 0
-  }
-
-  let best: BakeFontFaceRule?
-  if w >= 400 && w <= 500 {
-    best = pool.filter { $0.weightMin >= w && $0.weightMin <= 500 }.min(by: { $0.weightMin < $1.weightMin })
-      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-      ?? pool.filter { $0.weightMin > 500 }.min(by: { $0.weightMin < $1.weightMin })
-  } else if w < 400 {
-    best = pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-      ?? pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
-  } else {
-    best = pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
-      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
-  }
-  guard let winner = best ?? pool.min(by: { dist($0) < dist($1) }) else { return [] }
-  return pool
-    .filter { $0.weightMin == winner.weightMin && $0.weightMax == winner.weightMax }
-    .sorted { $0.order > $1.order }
-}
-
-/// Manifest JSON representation of `manifest.json#fonts`.
-private struct ManifestFontSource: Decodable {
-  let url: String?
-  let local: String?
-}
-
-private struct ManifestFontEntry: Decodable {
-  let family: String?
-  let weight: String?
-  let style: String?
-  let sources: [ManifestFontSource]?
-  let css: String?
-}
-
-private struct ManifestFontsRoot: Decodable {
-  let fonts: [ManifestFontEntry]?
-}
-
-/// Loads `@font-face` rules from `<bundleDir>/manifest.json` using CoreText
+/// The fonts of one bundle: its `@font-face` rules and what CoreText made of their files
 /// (`CTFontManagerCreateFontDescriptorsFromData`, supporting `.ttf`, `.otf`, `.woff`, `.woff2`
 /// and variable `wght` axes via `kCTFontVariationAttribute`).
 @MainActor
-final class BakeFontFaceRegistry {
-  static let shared = BakeFontFaceRegistry()
+final class BakeBundleFonts {
+  /// The fonts of the bundle that loaded last. All roots still measure and draw with them (#564).
+  private(set) static var current = BakeBundleFonts(rules: [])
 
-  private var rulesByFamily: [String: [BakeFontFaceRule]] = [:]
+  static func use(_ fonts: BakeBundleFonts) {
+    guard fonts !== current else { return }
+    current = fonts
+    BakeTextLines.shared.clear()
+  }
+
+  let rules: [BakeFontFaceRule]
+  private let rulesByFamily: [String: [BakeFontFaceRule]]
   private var descriptorCache: [String: CTFontDescriptor] = [:]
   private var missingDescriptors: Set<String> = []
+  /// A font file was there when the bundle was opened, but reading it failed.
+  private(set) var hasUnreadFile = false
   private var ctFontCache: [String: CTFont] = [:]
   private var glyphCoverageCache: [String: Bool] = [:]
-  private var registeredBundlePath: String?
   private var lastFamilies: (csv: String, names: [String])?
+
+  init(rules: [BakeFontFaceRule]) {
+    self.rules = rules
+    rulesByFamily = Dictionary(grouping: rules, by: \.familyLower)
+  }
 
   // Layout probes the same inherited stack at multiple widths and font sizes.
   private func families(_ csv: String) -> [String] {
@@ -177,67 +44,6 @@ final class BakeFontFaceRegistry {
     let names = parseCssFamilyList(csv)
     lastFamilies = (csv, names)
     return names
-  }
-
-  /// Resets and parses `manifest.json#fonts` from `bundleDirectory`.
-  func registerManifest(in bundleDirectory: URL?) {
-    let path = bundleDirectory?.standardizedFileURL.path
-    if path == registeredBundlePath { return }
-    registeredBundlePath = path
-    BakeTextLines.shared.clear()
-    rulesByFamily.removeAll(keepingCapacity: true)
-    ctFontCache.removeAll(keepingCapacity: true)
-    glyphCoverageCache.removeAll(keepingCapacity: true)
-
-    guard let bundleDirectory else { return }
-    let manifestURL = bundleDirectory.appendingPathComponent("manifest.json")
-    guard let data = try? Data(contentsOf: manifestURL),
-          let decoded = try? JSONDecoder().decode(ManifestFontsRoot.self, from: data),
-          let entries = decoded.fonts,
-          !entries.isEmpty
-    else { return }
-
-    registerEntries(entries, bundleDirectory: bundleDirectory)
-  }
-
-  private func registerEntries(_ entries: [ManifestFontEntry], bundleDirectory: URL) {
-    for (idx, entry) in entries.enumerated() {
-      guard let rawFamily = entry.family?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !rawFamily.isEmpty
-      else { continue }
-      let (wMin, wMax) = parseCssFontWeightRange(entry.weight)
-      let isItalic = (entry.style ?? "").lowercased().contains("italic")
-        || (entry.style ?? "").lowercased().contains("oblique")
-      let ranges = parseCssUnicodeRanges(entry.css)
-
-      var resolvedURL: URL?
-      if let sources = entry.sources {
-        for src in sources {
-          if let rel = src.url, !rel.isEmpty {
-            let trimmed = rel.hasPrefix("./") ? String(rel.dropFirst(2)) : rel
-            let candidate = bundleDirectory.appendingPathComponent(trimmed)
-            if FileManager.default.fileExists(atPath: candidate.path) {
-              resolvedURL = candidate
-              break
-            }
-          }
-        }
-      }
-      guard let fileURL = resolvedURL else { continue }
-      let isVariable = wMax > wMin
-      let rule = BakeFontFaceRule(
-        family: rawFamily,
-        familyLower: rawFamily.lowercased(),
-        weightMin: wMin,
-        weightMax: wMax,
-        italic: isItalic,
-        unicodeRanges: ranges,
-        fileURL: fileURL,
-        isVariable: isVariable,
-        order: idx
-      )
-      rulesByFamily[rule.familyLower, default: []].append(rule)
-    }
   }
 
   /// CSS generic families a platform font answers (`monospace`, `serif`), so an explicit
@@ -324,7 +130,9 @@ final class BakeFontFaceRegistry {
     let key = url.standardizedFileURL.path
     if let cached = descriptorCache[key] { return cached }
     if missingDescriptors.contains(key) { return nil }
-    guard let data = try? Data(contentsOf: url),
+    let contents = try? Data(contentsOf: url)
+    if contents == nil { hasUnreadFile = true }
+    guard let data = contents,
           let arr = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor],
           let first = arr.first
     else {

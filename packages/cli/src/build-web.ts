@@ -1,7 +1,7 @@
 import { appSourcePath } from './app-source.ts';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
+import { buildWebBundle, createFindingLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
@@ -19,12 +19,13 @@ import {
   tsconfigPathsPlugin,
   appViews,
 } from './build-bundle.ts';
-import { checkStyles } from './build-sources.ts';
+import { checkStyles } from './css-check.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
 
 /** Check shared sources before the renderers introduce their own browser markup. */
 function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string, string>, intrinsic?: (opening: any) => string | undefined) {
@@ -105,9 +106,9 @@ export function webPlugins(
         }
         // Vite's intermediate asset references have no extension. Lint the resolved
         // relative URLs, leaving the actual web output to Vite.
-        const marked = [...styles.bundled]
-          .map(([file, css]) => markSource(file, css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref))))
-          .join('\n');
+        for (const sheet of styles.sheets.values())
+          sheet.css = sheet.css.replace(/__VITE_ASSET__([\w$]+?)__/g, (_, ref) => './' + this.getFileName(ref));
+        const marked = [...styles.sheets.values()].map((sheet) => markSource(sheet.name, sheet.css)).join('\n');
         if (process.env.BAKE_WEB_SKIP_CSS_LINT !== '1') {
           checkStyles(opts, 'web', postcss, styles, inline, marked, chunks, checks.errors);
         }
@@ -147,31 +148,36 @@ export function webPlugins(
   return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger };
 }
 
-/** The app's modules fail closed on the web too (a deleted locked file, an unresolved conflict). */
-export function webModuleFindings(root: string): BuildFinding[] {
-  return verifyModules(root).errors.map((message: string) => ({
+/**
+ * What `bake build` and `bake dev` refuse before they load the web app: a deleted locked file or an
+ * unresolved conflict of an app module, and a public file at the address of an output file.
+ */
+export function webAppFindings(opts: Record<string, any>): BuildFinding[] {
+  const modules = verifyModules(opts.root).errors.map((message: string) => ({
     file: LOCK_FILE,
     line: 1,
     column: 1,
     id: 'app-module',
     message,
   }));
+  return [...modules, ...publicFolderFindings(opts)];
 }
 
 export async function buildWeb(opts: Record<string, any>, gen: string, tools: BuildTools) {
   const { build, react } = tools;
   const outDir = join(opts.out, 'web');
-  throwErrors(webModuleFindings(opts.root), 'web');
+  throwErrors(webAppFindings(opts), 'web');
   rmSync(outDir, { recursive: true, force: true });
   const { plugins, images, moved, ui, removed, jsx, sources, platform, ...web } = webPlugins(opts, gen, tools, 'build');
   const checks = web.checks!;
-  await withPlatformFindings(
+  const written = await withPlatformFindings(
     platform,
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
     () =>
       ui.guard('web', () =>
         buildWebBundle(build, {
           root: gen,
+          publicDir: publicFolder(opts),
           outDir,
           isReact: Boolean(react),
           // Always hidden: the checks position findings through the maps (`sourcemap: false` drops them).
@@ -181,7 +187,13 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
         }),
       ),
   );
+  // The names the bundler gave its files, with their hashes, are known only now.
+  const outputs = [
+    ...normalizeBuildOutputs(written).map((o) => o.fileName),
+    ...[...images.assets.values()].map((a) => `assets/${a.file}`),
+  ];
   const failed = [
+    ...publicFolderFindings(opts, outputs),
     ...checks.moduleErrors,
     ...failClosed(
       [...platform.errors, ...removed.errors, ...moved.errors, ...ui.errors, ...checks.errors, ...(jsx?.errors ?? [])],

@@ -63,7 +63,7 @@ internal fun transformPointToChildLocal(
         if (!child.matrix.invert(inv)) return false
         inv.mapPoints(outPt)
     }
-    val anim = BakeStickyHelper.activeAnimationMatrix(child) ?: child.animationMatrix
+    val anim = BakeStickyHelper.animationMatrix(child)
     if (anim != null && !anim.isIdentity) {
         val inv = Matrix()
         if (!anim.invert(inv)) return false
@@ -85,7 +85,7 @@ internal fun obtainChildMotionEvent(
     val offsetX = (parent.scrollX - child.left).toFloat()
     val offsetY = (parent.scrollY - child.top).toFloat()
     val hasMatrix = !child.matrix.isIdentity
-    val anim = BakeStickyHelper.activeAnimationMatrix(child) ?: child.animationMatrix
+    val anim = BakeStickyHelper.animationMatrix(child)
     val hasAnim = anim != null && !anim.isIdentity
     var invMatrix: Matrix? = null
     if (hasMatrix) {

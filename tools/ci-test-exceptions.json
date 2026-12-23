@@ -175,12 +175,6 @@
       "issue": 542
     },
     {
-      "file": "tests/e2e/streaming-chat/streaming-chat.test.ts",
-      "test": "streaming-chat cross-platform E2E (Desktop GPUI + Web/Mobile parity) > desktop (bake-host-gpui): IME, cursor/selection, fetch, SSE streaming, async HTTP images, a11y, and CSS transforms",
-      "reason": "needs a native build: bake_gpui_check",
-      "issue": 649
-    },
-    {
       "file": "tests/e2e/verify.test.ts",
       "test": "the repository verifier runs app E2E and reports first-screen regressions",
       "reason": "its app uses <main>, which the build refuses since #235",
@@ -215,86 +209,9 @@
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-api",
-      "reason": "product bug: the error has no id and no place",
-      "error": "ViewRef member `.getBoundingClientRect`",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-read",
-      "reason": "product bug: the error has no id and no place",
-      "error": "ViewRef member `.scrollTop`",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-scroll-write",
-      "reason": "product bug: the error has no id and no place",
-      "error": "ViewRef member `.scrollTop`",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-div",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<div> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-fieldset",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<fieldset> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-iframe",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<iframe> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-span",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<span> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-svg-filter",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<filter> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-svg-image",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<image> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-table",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<table> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-target",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<swiftui-host> on undefined is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > element-unknown",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<my-widget> is not supported",
+      "reason": "the renderer reports only the first of the two errors, and the check expects the older message and lines",
+      "error": "'scrollLeft'",
       "issue": 580
     },
     {
@@ -303,48 +220,6 @@
       "reason": "it is not decided whether Text supports dir",
       "error": "the prop `dir` on <Text>",
       "issue": 627
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > video-source",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<source> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > video-track",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<track> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > view-video-web-branch",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<video> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/apps-ui.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > ui-swift-ui-unknown",
-      "reason": "product bug: the error has no id and no place",
-      "error": "<swiftui-carousel> is not supported",
-      "issue": 580
-    },
-    {
-      "file": "tests/fail-closed/css-rules.test.ts",
-      "test": "the Hermes globals match native-support.json",
-      "reason": "needs a native build: bake_gpui_check",
-      "error": "bake_gpui_check binary not found",
-      "issue": 649
-    },
-    {
-      "file": "tests/fail-closed/first-frame.test.ts",
-      "test": "Strong publishes only native frames that the device VM adopts, across targets and locales",
-      "reason": "needs a native build: bake_headless",
-      "error": "bake_headless ENOENT",
-      "issue": 649
     },
     {
       "file": "tests/fail-closed/renderer-first-screen.test.ts",
