@@ -1,6 +1,9 @@
 import { Text, View } from '@bake-native/react';
 import { useEffect, useState } from 'react';
-import { GROUPS, visible } from './languages.ts';
+import { GROUPS as LANGUAGE_GROUPS, visible } from './languages.ts';
+import { NUMBER_OPTIONS } from './number-options.ts';
+
+const GROUPS = { ...LANGUAGE_GROUPS, ...NUMBER_OPTIONS };
 
 // Formats one fixed instant and a few numbers with explicit locales and options, as an app ported
 // from React Native does (Intl.DateTimeFormat, Intl.NumberFormat, toLocaleDateString,
@@ -78,13 +81,16 @@ export default function App() {
       <Text role="paragraph" className="row" testID="state">
         {rows ? (group === 'basic' ? 'formatted' : `formatted ${group}`) : 'pending'}
       </Text>
-      <View className="groups">
-        {Object.keys(GROUPS).map((name) => (
-          <View key={name} role="button" aria-label={`show ${name}`} className="group" onClick={() => show(name)}>
-            <Text className="group-text">{name}</Text>
-          </View>
-        ))}
-      </View>
+      {/* The buttons go once a group is chosen, so that its rows fit on a phone without scrolling. */}
+      {group === 'basic' && (
+        <View className="groups">
+          {Object.keys(GROUPS).map((name) => (
+            <View key={name} role="button" aria-label={`show ${name}`} className="group" onClick={() => show(name)}>
+              <Text className="group-text">{name}</Text>
+            </View>
+          ))}
+        </View>
+      )}
       {(rows ?? []).map(([id, value]) => (
         <Text role="paragraph" key={id} className="row" testID={id}>{`${id} = ${value}`}</Text>
       ))}
