@@ -105,7 +105,7 @@ unsafe fn fresh(doc: &TestDoc, page: *mut Node) -> bool {
     let nodes = || std::iter::once(doc.root).chain(doc.nodes.iter().copied());
     let marks: Vec<u8> = nodes().map(|n| (*n).page_search.get()).collect();
     let fills = doc.page_look.fills.get();
-    let dark = doc.page_is_dark(page, 0);
+    let dark = doc.page_look(page, 0).page_is_dark;
     for (node, mark) in nodes().zip(marks) {
         (*node).page_search.set(mark);
     }
@@ -252,7 +252,7 @@ impl World {
             }
             let page = self.rng.pick(&self.pages);
             self.kept.retain(|k| k.page != page);
-            self.kept.push(Kept { page, version: now, dark: self.doc.page_is_dark(page, 0) });
+            self.kept.push(Kept { page, version: now, dark: self.doc.page_look(page, 0).page_is_dark });
         }
         None
     }
@@ -296,8 +296,8 @@ unsafe fn page_with_a_list() -> (Box<TestDoc>, *mut Node, *mut Node, *mut Node) 
     doc.insert_node(page, list, null_mut());
     doc.insert_node(page, title, null_mut());
     doc.commit(390., 844.);
-    assert!(doc.page_is_dark(null_mut(), 0));
-    assert!(doc.page_is_dark(page, 0));
+    assert!(doc.page_look(null_mut(), 0).page_is_dark);
+    assert!(doc.page_look(page, 0).page_is_dark);
     (doc, page, list, title)
 }
 
@@ -346,7 +346,7 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
         doc.set_class_list(page, "fill white fades");
         doc.insert_node(doc.root, page, null_mut());
         doc.commit(390., 844.);
-        assert!(!doc.page_is_dark(page, 0));
+        assert!(!doc.page_look(page, 0).page_is_dark);
         doc.set_class_list(page, "fill black fades");
         doc.commit(390., 844.);
         let mut answers = Vec::new();
@@ -354,7 +354,7 @@ fn a_color_animation_needs_one_search_per_frame_and_none_after_it() {
             let before = version(&doc);
             doc.tick_motion_and_flush(1000. + f64::from(frame) * 20.);
             assert_eq!(version(&doc), before + 1, "frame {frame}");
-            answers.push(doc.page_is_dark(page, 0));
+            answers.push(doc.page_look(page, 0).page_is_dark);
         }
         assert_eq!((answers[0], answers[5]), (false, true), "{answers:?}");
         let before = version(&doc);

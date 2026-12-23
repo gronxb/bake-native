@@ -1,4 +1,4 @@
-//! `Doc::page_is_dark`: whether text over a page needs light colours. In order: the header's own
+//! `Doc::page_look`: whether text over a page needs light colours. In order: the header's own
 //! background, the opaque colour behind the text, `color-scheme` (CSS Color Adjustment 1: the used
 //! scheme is light unless the page supports dark, and dark with `light dark` in a dark system).
 //! Without a `color-scheme` the system's mode stands for a surface nobody can judge, a gradient or
@@ -31,7 +31,7 @@ unsafe fn add(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
 }
 
 unsafe fn is_dark(doc: &Doc) -> bool {
-    doc.page_is_dark(std::ptr::null(), 0)
+    doc.page_look(std::ptr::null(), 0).bar_is_dark
 }
 
 /// `color-scheme`, and the used scheme in a light and in a dark system. None: the page names none.
@@ -153,11 +153,12 @@ fn the_headers_own_background_wins_over_the_page() {
     unsafe {
         let light = page(true, "body { background: #fff }");
         let dark = page(false, "body { background: #000 }");
-        assert!(light.page_is_dark(std::ptr::null(), 0xff11_2233));
-        assert!(!dark.page_is_dark(std::ptr::null(), 0xffff_ffff));
+        assert!(light.page_look(std::ptr::null(), 0xff11_2233).bar_is_dark);
+        assert!(!dark.page_look(std::ptr::null(), 0xffff_ffff).bar_is_dark);
         // A partly transparent one is not a known surface: here the system decides (light).
-        assert!(!dark.page_is_dark(std::ptr::null(), 0x8000_0000));
-        assert!(dark.page_is_dark(std::ptr::null(), 0));
+        assert!(!dark.page_look(std::ptr::null(), 0x8000_0000).bar_is_dark);
+        assert!(dark.page_look(std::ptr::null(), 0).bar_is_dark);
+        assert!(dark.page_look(std::ptr::null(), 0xffff_ffff).page_is_dark, "the page itself stays dark");
     }
 }
 
@@ -173,9 +174,9 @@ fn each_page_of_a_stack_has_its_own_answer() {
         let dark = add(&mut doc, root, "page dark");
         let light = add(&mut doc, root, "page light");
         doc.commit(390.0, 844.0);
-        assert!(!doc.page_is_dark(clear, 0), "body shows through");
-        assert!(doc.page_is_dark(dark, 0));
-        assert!(!doc.page_is_dark(light, 0));
+        assert!(!doc.page_look(clear, 0).bar_is_dark, "body shows through");
+        assert!(doc.page_look(dark, 0).bar_is_dark);
+        assert!(!doc.page_look(light, 0).bar_is_dark);
     }
 }
 
@@ -210,8 +211,8 @@ fn a_page_on_its_own_screen_does_not_answer_for_the_root() {
         assert!(is_dark(&doc), "calibration: without the mark the pushed page answers");
         doc.set_on_own_screen(pushed);
         assert!(!is_dark(&doc));
-        assert!(!doc.page_is_dark(first, 0));
-        assert!(doc.page_is_dark(pushed, 0), "its own answer stays");
+        assert!(!doc.page_look(first, 0).bar_is_dark);
+        assert!(doc.page_look(pushed, 0).bar_is_dark, "its own answer stays");
     }
 }
 
@@ -229,7 +230,7 @@ fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
             let screen = add(&mut doc, root, "fill");
             add(&mut doc, screen, classes);
             doc.commit(390.0, 844.0);
-            assert_eq!(doc.page_is_dark(screen, 0), want, "{classes}");
+            assert_eq!(doc.page_look(screen, 0).bar_is_dark, want, "{classes}");
             assert_eq!(is_dark(&doc), want, "from the root: {classes}");
         }
     }

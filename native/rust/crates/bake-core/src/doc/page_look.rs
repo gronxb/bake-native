@@ -77,7 +77,7 @@ impl PageLookVersion {
 pub(super) struct Facts(Surface, Option<ColorScheme>, Option<ColorScheme>, bool);
 
 impl DocCore {
-    /// The number to compare with the one kept next to an answer of [`Self::page_is_dark`]: while
+    /// The number to compare with the one kept next to an answer of [`Self::page_look`]: while
     /// it stays, so does the answer. The pointer is valid as long as the document.
     pub fn page_look_version(&self) -> *const u64 {
         self.page_look.version.as_ptr()

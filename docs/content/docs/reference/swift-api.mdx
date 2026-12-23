@@ -115,6 +115,8 @@ override func viewDidLoad() {
 
 By default, a navigation bar your app styled keeps its look. A bar with only a `tintColor` keeps its button color, and its title follows the page. Without a `Header`, the title follows the page only when the root fills the screen. The bar gets its own look back when the page goes away. See the [header's default colors](/docs/reference/ui-header#default-colors).
 
+Over a dark page, the root view turns dark, with the menus and other native parts in it. Your view controller and its other views keep the system's mode. Alerts, sheets and dialogs the page opens look light or dark as the page does.
+
 Style the bar before you show the page. A later change to the bar itself may show only when the system switches between light and dark, or when the page changes between light and dark.
 
 With `syncsHostSystemChrome`, a dark page replaces your bar's look and sets its tint to white. A light page replaces the look only when the system is dark, and keeps your tint. A light page in light mode leaves your bar as it is.

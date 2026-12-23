@@ -1,7 +1,7 @@
 //! UIKit document query entry points. Node handles must come from the native API.
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::style::Frame;
-use bake_core::{doc::NativeDoc, node::Node};
+use bake_core::{doc::{NativeDoc, PageLook}, node::Node};
 use std::ffi::c_char;
 use std::ffi::c_void;
 
@@ -90,15 +90,25 @@ pub unsafe extern "C" fn bake_native_doc_root_bg_argb(doc: *const NativeDoc) -> 
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_page_is_dark(
+pub unsafe extern "C" fn bake_native_doc_page_look(
     doc: *const NativeDoc,
     page: *const Node,
-    header_argb: u32,
-) -> u8 {
+    bar_argb: u32,
+) -> PageLook {
     if doc.is_null() {
-        return 0;
+        return PageLook::default();
     }
-    u8::from((*doc).page_is_dark(page, header_argb))
+    (*doc).page_look(page, bar_argb)
+}
+
+/// # Safety
+/// Use a live native document or null. The pointer is valid until the document is freed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_look_version(doc: *const NativeDoc) -> *const u64 {
+    if doc.is_null() {
+        return std::ptr::null();
+    }
+    (*doc).page_look_version()
 }
 
 /// # Safety

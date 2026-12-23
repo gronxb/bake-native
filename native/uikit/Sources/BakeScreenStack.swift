@@ -49,11 +49,12 @@ final class BakePageController: UIViewController {
   func syncHeader() {
     guard let root else { return }
     let next = root.findHeaderView(in: viewport)
-    let style = root.barStyle(over: pageView, spec: next?.spec)
-    pageIsDark = root.pageIsDark(pageView)
-    let statusBarStyle: UIStatusBarStyle =
-      root.statusBarIsDark(over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar)
-      ? .lightContent : .darkContent
+    let look = root.barLook(
+      over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
+    )
+    let style = look.style
+    pageIsDark = look.pageIsDark
+    let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
     if statusBarStyle != statusStyle {
       statusStyle = statusBarStyle
       setNeedsStatusBarAppearanceUpdate()
@@ -100,6 +101,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    root?.barLooks.readHostBarAgain()
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }

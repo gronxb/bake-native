@@ -376,9 +376,13 @@ void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
-/* 1 when text over the top of page (null: the document root) needs light colors. header_argb is the
-   header's own background, 0 when it has none. */
-uint8_t  bake_native_doc_page_is_dark(const BakeNativeDoc *doc, const bake_node *page, uint32_t header_argb);
+/* Whether text over the top of page (null: the document root), and text in a bar over it, needs
+   light colors. bar_argb is the bar's own background, 0 when the page shows through. */
+typedef struct { bool page_is_dark; bool bar_is_dark; } bake_page_look;
+bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb);
+/* A number of this document that changes when an answer of bake_native_doc_page_look may have.
+   Valid until the document is freed: read it instead of asking again. */
+const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
 /* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
 void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);

@@ -6,6 +6,14 @@ use bake_css::ColorScheme;
 /// How many boxes inside each other may stand between a page and the one that paints it.
 const MAX_WRAPPERS: u8 = 3;
 
+/// The answer of [`DocCore::page_look`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PageLook {
+    pub page_is_dark: bool,
+    pub bar_is_dark: bool,
+}
+
 impl DocCore {
     /// The host shows `page` on a screen of its own, for as long as the node lives: it no longer
     /// answers for the page it was pushed over.
@@ -19,13 +27,15 @@ impl DocCore {
         }
     }
 
-    /// Whether text over the top of `page` stands on a dark page ([`crate::page_appearance`]):
-    /// over the header's own `header_argb` (0: it has none), else over `page` with what is behind
-    /// and inside it. Null stands for the document root.
+    /// Whether text over the top of `page` and text in a bar over it stand on something dark
+    /// ([`crate::page_appearance`]): `page` with what is behind and inside it, and over that the
+    /// bar's own `bar_argb` (0: the page shows through). Null stands for the document root.
+    ///
+    /// Keep the answer until [`Self::page_look_version`] changes.
     ///
     /// # Safety
     /// `page` is null or a live node of this document.
-    pub unsafe fn page_is_dark(&self, page: *const Node, header_argb: u32) -> bool {
+    pub unsafe fn page_look(&self, page: *const Node, bar_argb: u32) -> PageLook {
         let page: *const Node = if page.is_null() { self.root } else { page };
         let (mut surface, mut scheme) = self.surface_with_ancestors(page);
         if !page.is_null() {
@@ -42,7 +52,10 @@ impl DocCore {
                 scheme = inner.1;
             }
         }
-        Surface::of(header_argb, false).over(surface).is_dark(scheme, self.dark_mode)
+        PageLook {
+            page_is_dark: surface.is_dark(scheme, self.dark_mode),
+            bar_is_dark: Surface::of(bar_argb, false).over(surface).is_dark(scheme, self.dark_mode),
+        }
     }
 
     /// `node` over the boxes around it, down to html and body.
