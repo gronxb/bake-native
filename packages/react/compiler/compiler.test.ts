@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
-import { guardCases, refCases, primitiveSource, valid } from '../../../tests/fail-closed/element-ref-cases.ts';
+import {
+  guardCases,
+  refCases,
+  refReplacements,
+  primitiveSource,
+  valid,
+} from '../../../tests/fail-closed/element-ref-cases.ts';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import React from 'react';
@@ -919,6 +925,12 @@ test.each(refCases)('checks <$tag> $expression', async ({ tag, expression, membe
     result.errors.map((e) => [e.id, e.subject]),
     [['element-ref-member', member]],
   );
+});
+test.each(refReplacements)('the error for $use on a View ref names its replacement', async ({ use, names }) => {
+  const { errors } = await checkJsx(primitiveSource('view', 'box.current.' + use, false));
+  assert.equal(errors.length, 1);
+  for (const name of names) assert.ok(errors[0].message.includes(name), errors[0].message);
+  assert.deepEqual((await checkJsx(primitiveSource('view', 'event.currentTarget.' + use, false))).errors, []);
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', async () => {
   assert.deepEqual((await checkJsx(primitiveSource('view', valid, false))).errors, []);

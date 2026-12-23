@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkAndroidDevice } from '../support/device-motion.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PKG = 'com.bakenative.demo';
@@ -28,6 +29,7 @@ const adb = (args) => execFileSync('adb', ['-s', serial, ...args], { encoding: '
 const sh = (cmd) => adb(['shell', cmd]).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+checkAndroidDevice(serial);
 const runs = [];
 for (let i = 0; i < n + 1; i++) {
   sh(`am force-stop ${PKG}`);

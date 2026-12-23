@@ -29,6 +29,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkAndroidDevice } from '../support/device-motion.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const control = process.argv.includes('--control');
@@ -104,6 +105,7 @@ const device = {
 const out = { mode, device, apk };
 
 if (apk) adb(['install', '-r', apk]);
+checkAndroidDevice(serial);
 sh('svc power stayon usb');
 sh('input keyevent KEYCODE_WAKEUP');
 try {

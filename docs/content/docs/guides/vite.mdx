@@ -1,6 +1,6 @@
 ---
 title: Configure the Vite bundler
-description: Share constants and aliases across native and web builds, then add a plugin for browser HTML.
+description: Share constants and aliases across native and web builds, add a plugin for browser HTML and publish files such as robots.txt.
 ---
 
 <Availability scope="cli" />
@@ -81,6 +81,42 @@ For editor support, merge the matching mapping into `compilerOptions`.
 
 If you use the native TypeScript preset, check the Node-based config separately with `@types/node`.
 Keep the native preset for your app source.
+
+## Serve files from a public folder
+
+Put a file in `public/` when the web needs it at a fixed address, such as `robots.txt`.
+`bake dev` serves the folder and `bake build` copies it next to `index.html`.
+
+```text
+public/
+  robots.txt                      → /robots.txt
+  .well-known/assetlinks.json     → /.well-known/assetlinks.json
+```
+
+These files are for the web only. Native bundles leave them out.
+
+To show an image, [import it](/docs/guides/media#images) instead. Then it works on every target.
+
+<Callout title="Is your site in a subfolder?">
+  On `example.com/shop/`, an address in JavaScript such as `/note.txt` still points to `example.com/note.txt`.
+  Imported files and CSS `url("/pic.png")` keep working there.
+</Callout>
+
+To use another folder, name it in your config. The path starts at the app folder, and `false` turns this off.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android', 'mac', 'windows', 'web'],
+  vite: {
+    publicDir: 'static', // [!code ++]
+  },
+});
+```
+
+The build stops when a public file has the same path as a file it writes, such as `public/index.html`.
+Rename or remove the public file.
 
 ## Which options does BakeNative manage?
 

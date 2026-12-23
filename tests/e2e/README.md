@@ -148,6 +148,34 @@ sessions:
 
 A session lasts at most 40 minutes, so set `E2E_WORKERS` to split a long suite.
 
+### Animation speed
+
+A run starts by checking that each device plays animations at normal speed, and the run's summary
+shows the result (`animation speed:` lines, `device-motion.txt`).
+
+- **Android phone:** only read, never changed. The run stops when a scale in use is not 1.
+- **Android emulator:** the three animation scales are set to 1, the values in use are read back from
+  `dumpsys window windows`, and the run stops when one is not 1. `settings get` is no proof: after
+  `settings delete` it says `null` while Android keeps the last value. A display size, density or
+  font scale that a stopped run left behind is removed too, and the line names it.
+- **iOS simulator:** the run stops when Reduce Motion or Slow Animations is on.
+- **`NOT READ`:** this machine cannot ask the device (apksim, Expo, a USB iPhone, a leased device
+  without its adb server or device set). Such a run is no evidence for motion or times.
+
+A run on a leased device whose times or pictures count needs these variables; without them the line
+says `NOT READ`. The session alone is not enough: it names neither the device set nor the adb server.
+Start the run on the machine that hosts the lease.
+
+| Lease | Variables | Where the values come from |
+| --- | --- | --- |
+| iOS | `E2E_IOS_DEVICE`, `E2E_IOS_DEVICE_SET` | The lease's `device_udid` and `ios_simulator_device_set` |
+| Android | `E2E_ANDROID_SERIAL`, `E2E_ADB_SERVER_SOCKET` | The lease's `serial` and the farm's adb server |
+
+A test that needs another speed runs only on an emulator and uses `withAnimationScales` (`support/animation-scale.ts`), which
+puts the old one back, also after a failure or a stop signal such as Ctrl+C. When the terminal is
+closed or the process is killed, the test's speed can stay in use; the next run's start check
+repairs it.
+
 ### Desktop hosts
 
 | Variable | Meaning |

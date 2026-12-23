@@ -1,4 +1,4 @@
-import { createReadStream, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -14,7 +14,7 @@ import {
   failureResult,
   type Preflight,
   throwErrors,
-  webModuleFindings,
+  webAppFindings,
   webPlugins,
 } from '../build.ts';
 import type { DevTiming, EmitFn } from '../dev-native-session.ts';
@@ -32,6 +32,7 @@ import { openFileInEditor } from '../devtools/open-editor.ts';
 import { isAllowedDevToolsOrigin } from '../devtools/ws-server.ts';
 import { cliRoot, coreRoot } from '../package-root.ts';
 import { DEV_FAVICON_URL, withFavicon } from '../web-favicon.ts';
+import { publicFolder } from '../web-public-folder.ts';
 import type { RoundResult, WebRunner } from './types.ts';
 import {
   buildWebFsAllowList,
@@ -242,8 +243,9 @@ export async function createWebRunner(
       return;
     }
     const path = decodeURIComponent(url.pathname);
-    // The app icon its pages link (web-favicon.ts); /favicon.ico for a browser that asks anyway.
-    if (path === DEV_FAVICON_URL || path === '/favicon.ico') {
+    // The app icon its pages link (web-favicon.ts); /favicon.ico for a browser that asks anyway,
+    // unless the app has that file.
+    if (path === DEV_FAVICON_URL || (path === '/favicon.ico' && !(devSession && hasPublicFile('favicon.ico')))) {
       if (!opts.webIcon) return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
       res.writeHead(200, { 'content-type': WEB_MIME_TYPES['.png'], 'cache-control': 'no-store' });
       createReadStream(opts.webIcon)
@@ -286,6 +288,10 @@ export async function createWebRunner(
     devSession.handleMiddleware(req, res, () => res.writeHead(404).end());
   };
 
+  const hasPublicFile = (name: string) => {
+    const dir = publicFolder(opts);
+    return dir !== false && existsSync(join(dir, name));
+  };
   const server = createServer(handle);
   let fellBack = false;
   port = await new Promise<number>((done, fail) => {
@@ -325,6 +331,7 @@ export async function createWebRunner(
     const rawServer = await tools.createServer(
       createWebDevServerConfig({
         root: realPathOrSelf(opts.root),
+        publicDir: publicFolder({ ...opts, root: realPathOrSelf(opts.root) }),
         projectRoot: opts.root,
         cacheDir: join(opts.root, '.bake/vite'),
         isReact: react,
@@ -419,8 +426,8 @@ export async function createWebRunner(
         return fail([]);
       };
       try {
-        const locked = webModuleFindings(opts.root);
-        if (locked.length) return findings(locked);
+        const refused = webAppFindings(opts);
+        if (refused.length) return findings(refused);
         await devServer(pre);
         const web = plugins!;
         // The generated entry is no watched file: a round that wrote another one (the app gained
@@ -429,6 +436,8 @@ export async function createWebRunner(
         if (entry !== null && entry !== generated) structural = true;
         entry = generated;
         for (const file of held) {
+          // No module names a public file: the page loads again to show it.
+          if (devSession!.updatePublicFile(file)) structural = true;
           // A changed image is another asset (its name has its hash): the modules that name it load again.
           const abs = [...web.images.assets.keys()].find(
             (a) => realPathOrSelf(a).replaceAll('\\', '/') === realPathOrSelf(file).replaceAll('\\', '/'),
