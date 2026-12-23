@@ -1474,9 +1474,9 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
   },
   reached: reachedStates,
   driver(h, observe) {
-    if (loaded.error !== undefined) throw loaded.error;
     const { style, effectiveDecls } = materialize(h);
     try {
+      if (loaded.error !== undefined) throw loaded.error;
       const { slots, independentPreserved } = simulateMerge(style, effectiveDecls);
       observe('error', null);
       observe('slots', slots);
