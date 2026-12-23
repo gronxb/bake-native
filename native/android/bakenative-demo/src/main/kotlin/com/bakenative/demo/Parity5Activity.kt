@@ -15,6 +15,8 @@ import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import com.bakenative.BakeHeaderView
@@ -250,29 +252,37 @@ class Parity5Activity : Activity() {
                 }
             }
             val dispatch: () -> Unit = {
-                val viewAt = IntArray(2).also { view.getLocationInWindow(it) }
-                val x = (viewAt[0] - decorAt[0]) + (pt[0] - curScrollX) * density
-                val y = (viewAt[1] - decorAt[1]) + (pt[1] - curScrollY) * density
-                val t = SystemClock.uptimeMillis()
-                for ((action, time) in listOf(MotionEvent.ACTION_DOWN to t, MotionEvent.ACTION_UP to t + 50)) {
-                    val e = MotionEvent.obtain(t, time, action, x, y, 0)
-                    decor.dispatchTouchEvent(e)
-                    e.recycle()
+                val rootAt = IntArray(2).also { view.getLocationInWindow(it) }
+                val x = (rootAt[0] - decorAt[0]) + (pt[0] - curScrollX) * density
+                val y = (rootAt[1] - decorAt[1]) + (pt[1] - curScrollY) * density
+                val target = view.deepestViewAt(x + decorAt[0], y + decorAt[1])
+                val problem = when {
+                    target == null || target === view -> "no view at text $label, so its state is unknown"
+                    isDisabled(target) -> "text $label is disabled"
+                    else -> null
                 }
-                if (needScroll) {
-                    main.postDelayed({
-                        view.scrollContainerForTest(null, sx0, sy0)
-                        main.postDelayed({ tapThen(ids.drop(1), then) }, 500)
-                    }, 150)
-                } else {
-                    main.postDelayed({ tapThen(ids.drop(1), then) }, 600)
+                if (problem != null) fail("--es tap: $problem") else {
+                    val t = SystemClock.uptimeMillis()
+                    for ((action, time) in listOf(MotionEvent.ACTION_DOWN to t, MotionEvent.ACTION_UP to t + 50)) {
+                        val e = MotionEvent.obtain(t, time, action, x, y, 0)
+                        decor.dispatchTouchEvent(e)
+                        e.recycle()
+                    }
+                    if (needScroll) {
+                        main.postDelayed({
+                            view.scrollContainerForTest(null, sx0, sy0)
+                            main.postDelayed({ tapThen(ids.drop(1), then) }, 500)
+                        }, 150)
+                    } else {
+                        main.postDelayed({ tapThen(ids.drop(1), then) }, 600)
+                    }
                 }
             }
             if (needScroll) main.postDelayed(dispatch, 200) else dispatch()
             return
         }
         val target = view.transitionSource(id) ?: return fail("--es tap: no view with data-testid $id")
-        if (target.createAccessibilityNodeInfo()?.isEnabled == false) return fail("--es tap: $id is disabled")
+        if (isDisabled(target)) return fail("--es tap: $id is disabled")
         val at = IntArray(2).also { target.getLocationInWindow(it) }
         val x = (at[0] - decorAt[0] + target.width / 2f)
         val y = (at[1] - decorAt[1] + target.height / 2f)
@@ -283,6 +293,20 @@ class Parity5Activity : Activity() {
             e.recycle()
         }
         main.postDelayed({ tapThen(ids.drop(1), then) }, 600)
+    }
+
+    /** Whether [target] or a view around it is disabled: a tap there does nothing. */
+    private fun isDisabled(target: View): Boolean =
+        generateSequence(target) { it.parent as? View }
+            .takeWhile { it !== view }
+            .any { it.createAccessibilityNodeInfo()?.isEnabled == false }
+
+    /** The view a finger at this point of the window touches; the topmost child wins. */
+    private fun View.deepestViewAt(x: Float, y: Float): View? {
+        val at = IntArray(2).also { getLocationInWindow(it) }
+        if (!isShown || x < at[0] || y < at[1] || x >= at[0] + width || y >= at[1] + height) return null
+        val group = this as? ViewGroup ?: return this
+        return (group.childCount - 1 downTo 0).firstNotNullOfOrNull { group.getChildAt(it).deepestViewAt(x, y) } ?: this
     }
 
     private fun scrollThenDump() {

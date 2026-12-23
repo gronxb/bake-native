@@ -73,6 +73,45 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     XCTAssertNil(label.drawnLines)
   }
 
+  /// A root inside a card: away from the window's corner and smaller than the window. The text wraps
+  /// in the root's width, and the dump counts what was drawn there.
+  func testCountsInARootThatIsOffsetAndSmallerThanTheWindow() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 120, height: 300))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+
+    let doc = try XCTUnwrap(root.doc)
+    let node = try XCTUnwrap(bake_native_node_create(doc, 1))
+    let text = "wwwwww wwwwww wwwwww"
+    bake_native_node_set_text(node, text, text.utf8.count)
+    bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+    let css = "bake-text { font-size: 16px; line-height: 20px }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    _ = bake_native_doc_commit(doc, 120, 300)
+
+    func dumped() throws -> [String: Any] {
+      let nodes = try XCTUnwrap(root.e2eLayoutDump()?["nodes"] as? [[String: Any]])
+      return try XCTUnwrap(nodes.first { $0["text"] as? String == text })
+    }
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
+    XCTAssertEqual(label.convert(label.bounds, to: nil).origin.x, 60, accuracy: 0.5)
+    label.drawnLinesRecord = nil
+    XCTAssertNil(try dumped()["drawnLines"], "not drawn yet")
+    draw(label)
+    let drawn = try dumped()
+    XCTAssertEqual(drawn["lines"] as? Int, 3)
+    XCTAssertEqual(drawn["drawnLines"] as? Int, 3)
+  }
+
   func testTheDumpGetsTheCountOfTheNodeThatHasTheText() throws {
     let raw = """
       { "nodes": [
