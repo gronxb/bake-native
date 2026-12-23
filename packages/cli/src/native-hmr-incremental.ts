@@ -44,7 +44,6 @@ import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { extractClassTokens, hasNewClassToken } from './dev-cache.ts';
 import {
   LOWERED_CSS,
-  SOURCE_MARK,
   globalUsage,
   hostEmitIssues,
   markupIssues,
@@ -60,6 +59,8 @@ import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { linkNativeImports } from './native-bundle.ts';
 import { type IncrementalCssResult, rebuildNativeCssIncremental } from './native-hmr-css.ts';
+import { detectTailwind, extractOrderedCssFiles } from './native-hmr-styles.ts';
+import { partsUsedIn, usesParts } from './ui-parts.ts';
 import { swiftUiSuspects } from './swift-ui-dev.ts';
 
 export type ModuleExportKind = 'cjs-wrapped' | 'esm';
@@ -99,6 +100,8 @@ export interface NativeHmrGraph {
   /** SHA-256 of the bundled `@font-face` file map (falls back to full build if fonts change). */
   fontFilesHash: string;
   usesTailwind: boolean;
+  /** The app has layers and does not name the ready-made parts' one: the first part is an error. */
+  partsLayerMissing: boolean;
   seenClassTokens: Set<string>;
   capabilities: NativeCapabilities;
   direct: boolean;
@@ -182,51 +185,6 @@ export function computeOptsFingerprint(opts: Record<string, any>): string {
   );
 }
 
-function detectTailwind(
-  root: string,
-  cssSourcesList: CssSource[],
-  opts?: Record<string, any>,
-  hasCascadeLayers?: boolean,
-): boolean {
-  if (hasCascadeLayers) return true;
-  for (const name of ['postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'postcss.config.ts']) {
-    if (existsSync(join(root, name))) return true;
-  }
-  const vitePlugins = Array.isArray(opts?.vite?.plugins) ? opts.vite.plugins.flat(Infinity) : [];
-  if (vitePlugins.some((p: any) => typeof p?.name === 'string' && /tailwind/i.test(p.name))) return true;
-  try {
-    const pkgPath = join(root, 'package.json');
-    if (existsSync(pkgPath)) {
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-      const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-      if (allDeps.tailwindcss || allDeps['@tailwindcss/postcss'] || allDeps['@tailwindcss/vite']) return true;
-    }
-  } catch {}
-  return cssSourcesList.some((s) => /@tailwind\b|@import\s+["']tailwindcss(?:\/[^"']*)?["']/.test(s.css));
-}
-
-/** Extracts ordered `.css` source file paths from Vite's final concatenated `markedCss`. */
-function extractOrderedCssFiles(root: string, markedCss: string | undefined, stylesSources: CssSource[]): string[] {
-  const ordered: string[] = [];
-  const seen = new Set<string>();
-  const add = (relFile: string) => {
-    if (/\.tsrx$/.test(relFile)) return;
-    const abs = realpathOr(resolve(root, relFile.split('?')[0])).replaceAll('\\', '/');
-    if (!seen.has(abs) && existsSync(abs)) {
-      seen.add(abs);
-      ordered.push(abs);
-    }
-  };
-  if (markedCss) {
-    const re = new RegExp(`\\/\\*!\\s*${SOURCE_MARK}\\s*([^*]+?)\\s*\\*\\/`, 'g');
-    for (let m = re.exec(markedCss); m; m = re.exec(markedCss)) {
-      add(m[1].trim());
-    }
-  }
-  for (const s of stylesSources) add(s.file);
-  return ordered;
-}
-
 /** Captures an incremental HMR graph snapshot from a completed full dev build. */
 export function createNativeHmrGraph(params: {
   opts: Record<string, any>;
@@ -235,6 +193,7 @@ export function createNativeHmrGraph(params: {
   stylesSources: CssSource[];
   markedCss?: string;
   hasCascadeLayers?: boolean;
+  partsLayerMissing?: boolean;
   capabilities: NativeCapabilities;
   direct: boolean;
   nativeModuleNames: Iterable<string>;
@@ -348,6 +307,7 @@ export function createNativeHmrGraph(params: {
     cssEntryFiles,
     fontFilesHash: params.fontFilesHash ?? sha256('{}'),
     usesTailwind,
+    partsLayerMissing: params.partsLayerMissing ?? false,
     seenClassTokens,
     capabilities,
     direct,
@@ -656,6 +616,7 @@ export async function tryIncrementalNativeHmr(
     if (contentHash !== f.contentHash) {
       // An edit here can render (or stop guarding) SwiftUI that `bake build` decided on.
       if (graph.swiftUiReach.has(f.abs)) return fallback(`swift-ui-reach:${f.id}`);
+      if (graph.partsLayerMissing && partsUsedIn(source).length) return fallback(`ready-made-part:${f.id}`);
       changedEntries.push({ id: f.id, abs: f.abs, contentHash, source });
     }
   }
@@ -704,7 +665,7 @@ export async function tryIncrementalNativeHmr(
     const nextState: NativeDevState = {
       ...prev,
       css: rebuiltCss.css,
-      incremental: { ...graph, cssFiles: nextCssFiles },
+      incremental: { ...graph, cssFiles: nextCssFiles, partsLayerMissing: rebuiltCss.partsLayerMissing },
     };
     return { kind: 'css', css: rebuiltCss.css, state: nextState, warnings: [] };
   }
@@ -1161,6 +1122,8 @@ export async function tryIncrementalNativeHmr(
     }
   }
 
+  if (graph.partsLayerMissing && usesParts(newlyIncludedAppFiles.values())) return fallback('ready-made-part');
+
   // If newly created/imported app files introduced unseen Tailwind tokens, ensure CSS is rebuilt too!
   if (graph.usesTailwind && newlyIncludedAppFiles.size > 0) {
     let newFileHasNewTokens = false;
@@ -1231,11 +1194,13 @@ export async function tryIncrementalNativeHmr(
 
   // Await parallel CSS rebuild (if started) so cross-source `var(--...)` linting sees the latest CSS.
   let nextCss = prev.css;
+  let { partsLayerMissing } = graph;
   if (cssRebuildPromise) {
     const settled = await cssRebuildPromise;
     if (!settled.ok) throw settled.error;
     if (!settled.value) return fallback('css-assets-or-fonts-changed');
     nextCss = settled.value.css;
+    partsLayerMissing = settled.value.partsLayerMissing;
   }
 
   // 7. Run full fail-closed bundle checks on the patch chunks (~1-2 ms).
@@ -1428,6 +1393,7 @@ export async function tryIncrementalNativeHmr(
     rolldownRuntimeExports: nextRolldownRuntimeExports,
     appFiles: nextAppFiles,
     cssFiles: nextCssFiles,
+    partsLayerMissing,
     seenClassTokens: nextSeenClassTokens,
     idByAbsPath: nextIdByAbsPath,
     moduleKind: nextModuleKind,

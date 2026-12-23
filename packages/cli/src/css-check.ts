@@ -2,11 +2,19 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { ANDROID_MIN_SDK } from '@bake-native/codegen';
-import { type BundledSheet, checkStylesheets, LOWERED_CSS, lowerCss, type CssLintFinding } from '@bake-native/compiler';
-import { type BuildFinding, classUses, type CssSource, lintCSS } from './build-checks.ts';
+import {
+  type BundledSheet,
+  checkStylesheets,
+  LOWERED_CSS,
+  lowerCss,
+  markSource,
+  type CssLintFinding,
+} from '@bake-native/compiler';
+import { type BuildFinding, classUses, type CssSource, lintCSS, realpathOr } from './build-checks.ts';
 import { type cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
+import { partsLayerFinding, partsLayerMissing } from './ui-parts.ts';
 
 /** The linter's target. Android: the app's minSdk (bake.config.ts android.minSdk) lifts the rules
  *  of older API levels. */
@@ -19,7 +27,7 @@ export function checkStyles(
   opts: Record<string, any>,
   target: string,
   postcss: () => any,
-  styles: Pick<ReturnType<typeof cssSources>, 'sheets' | 'sources' | 'baseline' | 'merges'>,
+  styles: Pick<ReturnType<typeof cssSources>, 'sheets' | 'sources' | 'baseline' | 'parts' | 'merges'>,
   inline: CssSource[],
   marked: string,
   chunks: any[],
@@ -50,6 +58,7 @@ export function checkStyles(
       variables,
       marked: text,
       baseline: styles.baseline,
+      parts: styles.parts,
       webOnly: opts.css?.webOnly,
       target,
       androidMinSdk: lintTarget.androidMinSdk,
@@ -59,6 +68,7 @@ export function checkStyles(
       const probeKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
       lowered = lowerCss(postcss, text, {
         baseline: styles.baseline,
+        parts: styles.parts,
         webOnly: opts.css?.webOnly,
         lint: lintText,
         probe: (lines: string[]) =>
@@ -90,6 +100,26 @@ export function checkStyles(
     display,
     use: classUses(chunks, opts.root),
   });
+  const modules = chunks.flatMap((chunk) => chunk.moduleIds ?? []);
+  const ours = new Set([...styles.baseline, ...styles.parts]);
+  const layers = {
+    postcss: postcss(),
+    native: target !== 'web',
+    // `marked` has the stylesheets in the order they load.
+    sheets: sheets.filter(({ name }) => !ours.has(name)).sort((a, b) => placeIn(marked, a) - placeIn(marked, b)),
+  };
+  const missing = partsLayerFinding({
+    ...layers,
+    root: opts.root,
+    modules,
+    has: (css) => {
+      const file = realpathOr(css);
+      const sheet = sheets.find(({ path }) => realpathOr(path) === file);
+      if (!sheet) return false;
+      return target === 'web' ? modules.some((id) => id.split('?')[0] === sheet.path) : placeIn(marked, sheet) >= 0;
+    },
+  });
+  if (missing) errors.push(missing);
   const fonts = new Set<string>();
   for (const found of findings) {
     const url = /^the font source `(data:[^`]*?)(?:\.\.\.)?`/.exec(found.message)?.[1];
@@ -109,8 +139,10 @@ export function checkStyles(
       message: FONT_IMPORT,
     });
   }
-  return { lowering: lowering as any, lintTarget };
+  return { lowering: lowering as any, lintTarget, partsLayerMissing: partsLayerMissing(layers) !== null };
 }
+
+const placeIn = (marked: string, { name }: BundledSheet): number => marked.indexOf(markSource(name, ''));
 
 const FONT_IMPORT =
   '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).';

@@ -146,7 +146,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
     }
   }
 
-  const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
+  const controlsCss = readFileSync(new URL('../../../core/src/ui/switch-slider.css', import.meta.url), 'utf8');
   const sharedControls = controlsCss.slice(0, controlsCss.indexOf('@supports not (-bake-native: true)'));
   assert.match(sharedControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;[^}]*height:\s*28px;/);
   assert.match(

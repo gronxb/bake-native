@@ -21,6 +21,8 @@ const CSS_ENTRY_VIRTUAL = '\0bake-hmr-css-entry.js';
 
 export interface IncrementalCssResult {
   css: string;
+  /** The app has layers and does not name the ready-made parts' one. */
+  partsLayerMissing: boolean;
 }
 
 /**
@@ -42,7 +44,7 @@ export async function rebuildNativeCssIncremental(params: {
   locate?: boolean;
 }): Promise<IncrementalCssResult | null> {
   const { opts, target, tools, cssEntryFiles, prevFontFilesHash, prevAssetPaths, appFilePaths, outDir } = params;
-  if (!cssEntryFiles.length) return { css: '' };
+  if (!cssEntryFiles.length) return { css: '', partsLayerMissing: false };
 
   const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const fonts = fontAssets(opts.root);
@@ -112,7 +114,7 @@ export async function rebuildNativeCssIncremental(params: {
 
   const errors: BuildFinding[] = [];
   const chunks = [{ moduleIds: [...appFilePaths] }];
-  const { lowering } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
+  const { lowering, partsLayerMissing } = checkStyles(opts, target, tools.postcss, styles, [], marked, chunks, errors);
   if (lowering.lowered) css = lowering.css;
   if (errors.length) {
     if (!params.locate) return rebuildNativeCssIncremental({ ...params, locate: true });
@@ -124,5 +126,5 @@ export async function rebuildNativeCssIncremental(params: {
   if (sha256(JSON.stringify(finished.files)) !== prevFontFilesHash) {
     return null;
   }
-  return { css: finished.css };
+  return { css: finished.css, partsLayerMissing };
 }

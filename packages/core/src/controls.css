@@ -1,61 +1,5 @@
-/* Shared cross-platform baseline for controls that carry the same box geometry on web and native.
-   :where() keeps every rule at (0, 0, 0) specificity so any author selector or inline style wins. */
-:where(input[type='checkbox'][role='switch']:not(.native)) {
-  box-sizing: border-box;
-  flex-shrink: 0;
-  width: 51px;
-  height: 31px;
-  margin: 0;
-  padding: 0;
-}
-
-/* Native RangeSlider (`<Slider>` on iOS/Android) and CssSlider (`<Slider>` on web/desktop) share
-   the same 160x28 footprint at zero specificity so author width/height/flex always override. */
-:where(.bake-ui-range) {
-  flex: none;
-  width: 160px;
-  height: 28px;
-  margin: 0;
-}
-:where(.bake-ui-slider) {
-  position: relative;
-  flex: none;
-  width: 160px;
-  height: 28px;
-}
-:where(.bake-ui-slider-track) {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 12px;
-  height: 4px;
-  border-radius: 2px;
-  background-color: rgba(120, 120, 128, 0.32);
-}
-:where(.bake-ui-slider-fill) {
-  position: absolute;
-  left: 0;
-  top: 12px;
-  height: 4px;
-  border-radius: 2px;
-  background-color: #007aff;
-}
-:where(.bake-ui-slider-thumb) {
-  position: absolute;
-  top: 2px;
-  width: 24px;
-  height: 24px;
-  margin-left: -12px;
-  box-sizing: border-box;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  border-radius: 12px;
-  background-color: #ffffff;
-}
-:where(.bake-ui-slider.bake-ui-disabled) {
-  opacity: 0.4;
-}
-
-/* Web-only resets and visuals. Native controls use host appearance and core UA layout defaults;
+/* The web's defaults of the controls. The look of `Switch` and `Slider` is in ui/switch-slider.css.
+   Native controls use host appearance and core UA layout defaults;
    the `.native` class opts into the browser's own button, checkbox, or text field on web. */
 @supports not (-bake-native: true) {
   /* List slots lay out their rows like native Views. In block flow an auto-width button shrinks to its content. */
@@ -105,60 +49,6 @@
     font-size: 0.875em;
     margin: 0;
   }
-  /* Web Switch paint & interaction (keeps `border: 0` web-only so native Switch retains `native_appearance`). */
-  :where(input[type='checkbox'][role='switch']:not(.native)) {
-    appearance: none;
-    -webkit-appearance: none;
-    position: relative;
-    display: inline-block;
-    border: 0;
-    border-radius: 9999px;
-    background-color: rgba(120, 120, 128, 0.32);
-    vertical-align: middle;
-    cursor: pointer;
-    transition: background-color 0.15s ease;
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native))::before {
-    content: '';
-    position: absolute;
-    top: 2px;
-    inset-inline-start: 2px;
-    height: calc(100% - 4px);
-    aspect-ratio: 1;
-    border-radius: 9999px;
-    background-color: #ffffff;
-    box-shadow:
-      0 1px 2px rgba(0, 0, 0, 0.18),
-      0 0 1px rgba(0, 0, 0, 0.08);
-    transition:
-      inset-inline-start 0.15s ease,
-      transform 0.15s ease;
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native):checked) {
-    background-color: #34c759;
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native):checked)::before {
-    inset-inline-start: calc(100% - 2px);
-    transform: translateX(-100%);
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native):dir(rtl):checked)::before {
-    transform: translateX(100%);
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native):disabled) {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-  :where(input[type='checkbox'][role='switch']:not(.native):focus-visible) {
-    outline: 2px solid #007aff;
-    outline-offset: 2px;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    :where(input[type='checkbox'][role='switch']:not(.native)),
-    :where(input[type='checkbox'][role='switch']:not(.native))::before {
-      transition: none;
-    }
-  }
-
   swiftui-host {
     display: block;
   }
@@ -180,11 +70,6 @@
     color: CanvasText;
     z-index: 1000;
     box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.25);
-  }
-
-  /* A drag on the slider moves the thumb, not the page (pointer capture does not stop panning). */
-  :where(.bake-ui-slider) {
-    touch-action: none;
   }
 
   /* Web renders its own header and tab bar. */

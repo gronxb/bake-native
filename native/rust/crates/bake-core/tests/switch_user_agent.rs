@@ -79,7 +79,7 @@ fn an_author_type_attribute_still_wins_over_the_switch_default() {
 #[test]
 fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label_width() {
     unsafe {
-        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
+        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/ui/switch-slider.css");
         let mut doc = mock_doc();
         doc.load_stylesheet(CONTROLS_CSS);
         doc.load_stylesheet(
@@ -115,7 +115,7 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         let sw_f = (*sw).applied.frame.unwrap();
         assert_eq!((sw_f.w, sw_f.h), (51.0, 31.0));
         assert_eq!(sw_f.x, 16.0 + 241.0 + 16.0);
-        // Shared controls.css Switch box rules must not set author paint props (like `border: 0`),
+        // Shared switch-slider.css Switch box rules must not set author paint props (like `border: 0`),
         // so native Switch keeps `native_appearance = true`.
         assert!((*sw).css_computed.as_ref().unwrap().native_appearance);
 

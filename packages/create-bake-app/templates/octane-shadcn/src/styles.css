@@ -1,7 +1,9 @@
 /* The utilities are in no layer, so they override the preflight and your `@layer base` rules. */
 /* The preflight has a layer of its own: a production build joins blocks of one layer, and would move your
    `@layer base` rules in front of the conditional preflight, which resets them. */
-@layer theme, preflight, base;
+/* `bake-ui` has the look of the ready-made parts, for example <switch> and <slider>: above the preflight and
+   `base`, below your utilities. */
+@layer theme, preflight, base, bake-ui;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(preflight) supports(not (-bake-native: true));
 @import "tailwindcss/utilities.css" source("./");

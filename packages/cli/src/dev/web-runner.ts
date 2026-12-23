@@ -30,6 +30,7 @@ import type { DevToolsServer } from '../devtools/cdp-server.ts';
 import { openFileInEditor } from '../devtools/open-editor.ts';
 import { isAllowedDevToolsOrigin } from '../devtools/ws-server.ts';
 import { cliRoot, coreRoot } from '../package-root.ts';
+import { partsLayerFinding } from '../ui-parts.ts';
 import { DEV_FAVICON_URL, withFavicon } from '../web-favicon.ts';
 import { publicFolder } from '../web-public-folder.ts';
 import type { RoundResult, WebRunner } from './types.ts';
@@ -460,7 +461,15 @@ export async function createWebRunner(
           for (const inv of again) if (inv.file) held.add(inv.file);
           if (again.length) ({ errors, ids } = await walk());
         }
-        const found = failClosed(web.ledger!.of(ids), opts.root);
+        const layer = partsLayerFinding({
+          root: opts.root,
+          postcss: pre.tools.postcss(),
+          native: false,
+          sheets: baseline.sheets(),
+          modules: ids,
+          has: () => true,
+        });
+        const found = failClosed([...web.ledger!.of(ids), ...(layer ? [layer] : [])], opts.root);
         // A finding says more than the error the bundler stopped at (an import that did not resolve).
         if (found.length) return findings(found);
         if (errors.length) {

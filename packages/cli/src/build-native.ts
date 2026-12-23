@@ -309,6 +309,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       stylesSources,
       markedCss: inputs.markedCss,
       hasCascadeLayers: Boolean(lowering.lowered),
+      partsLayerMissing: inputs.partsLayerMissing,
       capabilities: bundle.capabilities,
       direct: bundle.direct,
       nativeModuleNames: support.linked,

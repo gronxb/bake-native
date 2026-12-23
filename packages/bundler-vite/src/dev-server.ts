@@ -3,13 +3,7 @@ import { join, normalize, sep } from 'node:path';
 import type { InlineConfig } from 'vite';
 import type { DevModuleWalkResult, HotSendStats, WebDevServerParams, WebDevServerSession } from './types.ts';
 
-const REACT_PREBUNDLE_DEPS = [
-  'react',
-  'react-dom',
-  'react-dom/client',
-  'react/jsx-runtime',
-  'react/jsx-dev-runtime',
-];
+const REACT_PREBUNDLE_DEPS = ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'];
 
 /** Normalizes a Vite dev server module URL (unwrapping `/@id/` virtual prefixes). */
 export function normalizeDevModuleUrl(requested: string): string {
@@ -121,13 +115,13 @@ export function createWebDevSession(server: any): WebDevServerSession {
     },
     async walkModules(entryUrls): Promise<DevModuleWalkResult> {
       const env = clientEnv();
-      const seen = new Set<string>();
-      const ids = new Set<string>();
+      const seen = new Map<string, { id: string | null; loads: string[] }>();
       const errors: any[] = [];
       const visit = async (requested: string): Promise<void> => {
         const moduleUrl = normalizeDevModuleUrl(requested);
         if (seen.has(moduleUrl)) return;
-        seen.add(moduleUrl);
+        const node = { id: null as string | null, loads: [] as string[] };
+        seen.set(moduleUrl, node);
         let code: string;
         try {
           code = (await env.transformRequest(moduleUrl))?.code ?? '';
@@ -137,13 +131,25 @@ export function createWebDevSession(server: any): WebDevServerSession {
         }
         const mod = await env.moduleGraph.getModuleByUrl(moduleUrl);
         if (!mod) return;
-        if (mod.id) ids.add(mod.id);
+        node.id = mod.id;
         const loaded = [...mod.importedModules].filter((m: any) => isLoadedEdge(code, m));
-        await Promise.all(loaded.map((m: any) => visit(m.url)));
+        node.loads = loaded.map((m: any) => normalizeDevModuleUrl(m.url));
+        await Promise.all(node.loads.map(visit));
       };
       for (const entryUrl of entryUrls) {
         await visit(entryUrl);
       }
+      // A module runs after the ones it imports: the order its stylesheets come in.
+      const ids = new Set<string>();
+      const done = new Set<string>();
+      const list = (moduleUrl: string): void => {
+        const node = seen.get(moduleUrl);
+        if (!node || done.has(moduleUrl)) return;
+        done.add(moduleUrl);
+        node.loads.forEach(list);
+        if (node.id) ids.add(node.id);
+      };
+      for (const entryUrl of entryUrls) list(normalizeDevModuleUrl(entryUrl));
       return { errors, ids };
     },
     onFileChange(file) {

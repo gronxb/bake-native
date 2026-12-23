@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 
-const CONTROLS_CSS = readFileSync(new URL('./controls.css', import.meta.url), 'utf8');
+// The control baseline, and the look of `Switch` and `Slider` after it, as an app loads them.
+const CONTROLS_CSS = ['./controls.css', './ui/switch-slider.css']
+  .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8'))
+  .join('\n');
 
 function stripComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, '');

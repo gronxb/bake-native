@@ -1,5 +1,5 @@
 // An app built as `bake build` does it, opened in Chromium: the web app, and the native stylesheet on
-// the elements of the native core. For the tests of which rule wins (first-layer, ui-first-layer).
+// the elements of the native core. For the tests of which rule wins (first-layer, ui-hidden, ui-layer).
 import assert from 'node:assert/strict';
 import {
   mkdirSync,
@@ -42,9 +42,8 @@ export const TAILWIND = `@import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source('./');
 `;
 
-export function app(renderer: Renderer, files: Record<string, string>, source: string): string {
-  const root = mkdtempSync(join(tmpdir(), 'bake-first-layer-'));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+/** Links what the repository installs for an app: its own packages and Tailwind. */
+export function install(root: string): void {
   const modules = join(root, 'node_modules');
   mkdirSync(join(modules, '@tailwindcss'), { recursive: true });
   const link = (from: string, name: string) => symlinkSync(realpathSync(from), join(modules, name), 'junction');
@@ -53,6 +52,12 @@ export function app(renderer: Renderer, files: Record<string, string>, source: s
   // The shadcn example installs Tailwind (the root package does not).
   for (const name of ['tailwindcss', '@tailwindcss/postcss'])
     link(join(repo, 'examples/react-shadcn-base/node_modules', name), name);
+}
+
+export function app(renderer: Renderer, files: Record<string, string>, source: string): string {
+  const root = mkdtempSync(join(tmpdir(), 'bake-first-layer-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  install(root);
   const all = {
     'package.json': '{"name":"first-layer","private":true,"type":"module"}',
     'postcss.config.mjs': `export default { plugins: { '@tailwindcss/postcss': {} } };\n`,
@@ -66,8 +71,15 @@ export function app(renderer: Renderer, files: Record<string, string>, source: s
   return root;
 }
 
-/** Builds the app and returns the native stylesheet; the web app is in `.bake/out/web`. */
-export async function build(root: string, renderer: Renderer, mode = 'production'): Promise<string> {
+/** Builds the app and returns the native stylesheet; the web app is in `.bake/out/web`. `config`: the
+ *  build options of the app's own `bake.config.ts`. */
+export async function build(
+  root: string,
+  renderer: Renderer,
+  mode = 'production',
+  targets = ['web', 'windows'],
+  config: object = { css: { webOnly: [':host'] } },
+): Promise<string> {
   const before = process.env.NODE_ENV;
   onTestFinished(() => {
     if (before === undefined) delete process.env.NODE_ENV;
@@ -75,8 +87,9 @@ export async function build(root: string, renderer: Renderer, mode = 'production
   });
   process.env.NODE_ENV = mode;
   let css = '';
-  for (const target of ['web', 'windows']) {
+  for (const target of targets) {
     const opts = {
+      ...config,
       command: 'build',
       root,
       renderer,
@@ -89,7 +102,6 @@ export async function build(root: string, renderer: Renderer, mode = 'production
       json: true,
       locales: [],
       styles: [],
-      css: { webOnly: [':host'] },
       out: join(root, '.bake/out'),
     };
     const pre = await preflight(opts);

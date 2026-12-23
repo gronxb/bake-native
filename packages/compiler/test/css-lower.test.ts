@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { lowerCss } from '../src/css/lower.ts';
-import { settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
+import { inOwnLayer, settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
 import { evaluateCondition, parseCondition } from '../src/css/supports.ts';
 import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
 
@@ -148,7 +148,7 @@ describe('css/lower', () => {
     assert.equal(res.lowered, true);
     assert.equal(res.layers, true);
     // Native engine features stay standard CSS (no :not(#_...) or --bake-mix-N hacks).
-    assert.match(res.css, /^@layer bake-controls;/);
+    assert.match(res.css, /^@layer bake-controls, bake-ui;/);
     assert.match(res.css, /@layer bake-controls \{\s*\.ctrl \{ color: black; \}\s*\}/);
     assert.match(res.css, /@layer base, utilities;/);
     assert.match(res.css, /@property --tw-ring/);
@@ -205,9 +205,54 @@ describe('css/lower', () => {
     const withAuthorLayer = `@layer ${BASELINE_LAYER} { button { margin: 0; } }\n@layer theme { button { color: red; } }`;
     assert.equal(usesCascadeLayers(p, withAuthorLayer), true);
     assert.deepEqual(settleBaselineLayer(p, [onlyBaseline, withAuthorLayer]), [
-      onlyBaseline,
-      `@layer ${BASELINE_LAYER};${withAuthorLayer}`,
+      `@layer ${BASELINE_LAYER}, bake-ui;${onlyBaseline}`,
+      `@layer ${BASELINE_LAYER}, bake-ui;${withAuthorLayer}`,
     ]);
+  });
+
+  test('the ready-made parts are where the app names their layer, whichever stylesheet loads first', () => {
+    const p = postcss();
+    const parts = inOwnLayer('.part { color: red; }', true);
+    const line = (...sheets: string[]) =>
+      /^(?:@charset "utf-8";)?@layer ([^;]*);/.exec(settleBaselineLayer(p, sheets).at(-1)!)?.[1];
+    const names = (css: string) => line(css, parts);
+    assert.equal(names('@layer theme, base, bake-ui, components;'), 'bake-controls, theme, base, bake-ui');
+    // Its name in a block or an import counts, and so does the layer under a condition the web meets.
+    assert.equal(
+      names('@layer base { a { color: red; } } @layer bake-ui { .part { margin: 0; } }'),
+      'bake-controls, base, bake-ui',
+    );
+    assert.equal(names('@import "reset.css" layer(reset); @layer bake-ui.own;'), 'bake-controls, reset, bake-ui');
+    assert.equal(
+      names('@supports not (-bake-native: true) { @layer preflight { a { color: red; } } } @layer base, bake-ui;'),
+      'bake-controls, preflight, base, bake-ui',
+    );
+    assert.equal(
+      names('@supports (-bake-native: true) { @layer own { a { color: red; } } } @layer base, bake-ui;'),
+      'bake-controls, base, bake-ui',
+    );
+    // Across stylesheets, in the order they load.
+    assert.equal(line('@layer first;', '@layer base, bake-ui;', parts), 'bake-controls, first, base, bake-ui');
+    // Not named: right above the defaults, below every layer of the app.
+    assert.equal(names('@layer theme, base;'), 'bake-controls, bake-ui');
+    assert.equal(line('@charset "utf-8";@layer base, bake-ui;'), 'bake-controls, base, bake-ui');
+    // No layer of the app: the parts have none either.
+    assert.deepEqual(settleBaselineLayer(p, ['.app { color: red; }', parts]).join('').includes('@layer'), false);
+    assert.equal(settleBaselineLayer(p, ['@layer base, bake-ui;', parts])[1].match(/bake-ui \{/g)?.length, 1);
+  });
+
+  test('native: the parts are in their layer, in front of the app if it does not name it', () => {
+    const lower = (app: string) =>
+      lowerCss(postcss, [markSource('ui.css', '.part { color: red; }'), markSource('app.css', app)].join('\n'), {
+        parts: ['ui.css'],
+        supports: (list) => list.map(() => true),
+      }).css;
+    assert.match(
+      lower('@layer theme, base, bake-ui, utilities;'),
+      /^@layer bake-controls, theme, base, bake-ui;\s*@layer bake-ui \{\s*\.part/,
+    );
+    assert.match(lower('@layer theme, base;'), /^@layer bake-controls, bake-ui;\s*@layer bake-ui \{/);
+    assert.doesNotMatch(lower('.app { color: red; }'), /@layer/);
   });
 
   test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, and source locations inside @layer', () => {

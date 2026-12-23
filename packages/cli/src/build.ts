@@ -40,6 +40,7 @@ import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
 import { resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
 import { sha256 } from './native-chunks.ts';
+import { SWITCH_SLIDER_CSS } from './ui-parts.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
 import { unavailableModules } from './build-checks.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
@@ -164,7 +165,9 @@ export function prepare(
     ...[...configuredFontStyles(gen, fontSettings), ...styles].map((s) => `import ${JSON.stringify(s)};`),
     existsSync(join(root, 'src/styles.css')) ? `import '../src/styles.css';` : '',
   ];
-  const controls = `import ${JSON.stringify(join(here, 'controls.css'))};`;
+  const controls = [join(here, 'controls.css'), SWITCH_SLIDER_CSS]
+    .map((s) => `import ${JSON.stringify(s)};`)
+    .join('\n');
   // The adapter's own stylesheets come before the app's, on every target (React: the defaults of
   // View and Text, which the app's rules override).
   const css = [controls, ...adapterStyles.map((s) => `import ${JSON.stringify(s)};`), ...sheets].join('\n');

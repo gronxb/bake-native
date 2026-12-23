@@ -249,7 +249,16 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   for (const issue of viewIssues(views, viewList, target)) {
     errors.push({ ...issue, ...jsx?.viewLocations?.get(issue.subject) });
   }
-  const { lowering, lintTarget } = checkStyles(opts, target, postcss, styles, inline, marked, chunks, errors);
+  const { lowering, lintTarget, partsLayerMissing } = checkStyles(
+    opts,
+    target,
+    postcss,
+    styles,
+    inline,
+    marked,
+    chunks,
+    errors,
+  );
   if (lowering.lowered) css = lowering.css;
   // bake dev: SwiftUI left on a target it does not draw on is what `bake build` of the same
   // sources finds (swift-ui-dev.ts). A hot patch to a module that reaches it rebuilds in full.
@@ -304,6 +313,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     inline,
     lowering,
     lintTarget,
+    partsLayerMissing,
     events,
     support,
     calls,

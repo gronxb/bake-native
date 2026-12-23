@@ -105,7 +105,7 @@ test('Slider forwards style and class/className cleanly on Web and Native withou
   );
   assert.match(nativeStyled, /^<bake-slider class="bake-ui-range custom-slider extra-cls" style="width:100%"/);
 
-  const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
+  const controlsCss = readFileSync(new URL('../../../core/src/ui/switch-slider.css', import.meta.url), 'utf8');
   const sharedControls = controlsCss.slice(0, controlsCss.indexOf('@supports not (-bake-native: true)'));
   assert.match(sharedControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;[^}]*height:\s*28px;/);
   assert.match(

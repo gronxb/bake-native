@@ -6,7 +6,8 @@
 // build-time concerns that belong in the compiler:
 // - Folding `@supports` queries against the target engine's capability checks
 // - Folding Tailwind dev `calc(infinity * 1px)` lengths to 32-bit px limits
-// - Wrapping the default stylesheets in `@layer bake-controls` when author `@layer` rules exist
+// - Wrapping the default stylesheets in `@layer bake-controls` and the ready-made parts in
+//   `@layer bake-ui` when author `@layer` rules exist
 // - Normalizing escaped quote sequences (`\'`, `\"`) in selectors
 // - Pruning app-declared `webOnly` selectors, declarations, and at-rules
 import { INFINITY, lowerInfinity } from './infinity.ts';
@@ -80,6 +81,8 @@ export interface CssLintFinding {
 export interface LowerCssOptions {
   /** The names of the default stylesheets (`markSource`). */
   baseline?: string[];
+  /** The names of the stylesheets of the ready-made parts. */
+  parts?: string[];
   lint?: (css: string) => CssLintFinding[];
   probe?: (lines: string[]) => boolean[];
   webOnly?: string[];
@@ -89,7 +92,7 @@ export interface LowerCssOptions {
 export function lowerCss(
   postcss: any,
   css: string,
-  { baseline = [], lint, probe: customProbe, webOnly = [], supports }: LowerCssOptions = {},
+  { baseline = [], parts = [], lint, probe: customProbe, webOnly = [], supports }: LowerCssOptions = {},
 ) {
   const allow = webOnly.map((entry) => entry.trim()).filter(Boolean);
   if (!allow.length && !mayNeedLowering(css)) return { css: withoutSourceMarks(css), lowered: false as const };
@@ -138,7 +141,8 @@ export function lowerCss(
   };
   lowerValues(root);
   lowerSupports(root, supports ?? ((list) => probe(list.map((d) => `.s{${d}}`))));
-  const layers = wrapBaselineLayer(postcss, root, (node) => baseline.includes(file.get(top(node))?.name ?? ''));
+  const from = (names: string[]) => (node: any) => names.includes(file.get(top(node))?.name ?? '');
+  const layers = wrapBaselineLayer(postcss, root, from(baseline), from(parts));
   root.walkRules((rule: any) => {
     if (/\\['"]/.test(rule.selector)) rule.selector = rule.selector.replace(/\\'/g, '\\27 ').replace(/\\"/g, '\\22 ');
   });

@@ -3,7 +3,7 @@
    No preflight: tailwindcss/preflight.css is mostly rules for elements and pseudo-elements native
    does not have (::file-selector-button, ::placeholder, ::-webkit-*, abbr[title], ...). The few
    resets the components rely on are in @layer base below. */
-@layer theme, base, components, utilities;
+@layer theme, base, bake-ui, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 

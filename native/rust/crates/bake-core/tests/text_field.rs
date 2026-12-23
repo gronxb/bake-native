@@ -655,7 +655,7 @@ fn text_input_keeps_a_measured_width_of_zero() {
 #[test]
 fn controls_css_aligns_range_slider_and_keeps_text_input_width_auto_for_flex_layout() {
     unsafe {
-        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
+        const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/ui/switch-slider.css");
         let mut doc = mock_doc();
         doc.hooks_mut().measure_text = Some(measure);
         doc.load_stylesheet(CONTROLS_CSS);

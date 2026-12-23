@@ -113,6 +113,7 @@ export interface HotSendStats {
 /** Result of walking the dev server module graph from entry URLs. */
 export interface DevModuleWalkResult {
   errors: any[];
+  /** The loaded modules in the order they run. */
   ids: Set<string>;
 }
 

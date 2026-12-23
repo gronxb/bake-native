@@ -10,6 +10,8 @@ export const markedSource = (text: string): string | null =>
 
 /** The first cascade layer, which the default stylesheets are in when the app has layers. */
 export const BASELINE_LAYER = 'bake-controls';
+/** The layer of the ready-made parts (ui.css, switch-slider.css). The app names its place. */
+export const PARTS_LAYER = 'bake-ui';
 
 const MAY_NEED_LOWERING = /@layer\b|@supports\b|\binfinity\b|\\['"]/i;
 /** A cheap first answer: false means `lowerCss` returns the stylesheet as it is. */
