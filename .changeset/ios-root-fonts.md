@@ -1,8 +1,8 @@
 ---
-'@bake-native/core': major
+'@bake-native/core': minor
 ---
 
-**Breaking change (iOS).** Each root view measures and draws with the fonts of its own bundle. Before, all roots used the fonts of the bundle that loaded last. A bundle's fonts are freed with its last root.
+**Breaking change.** On iOS, each root view measures and draws with the fonts of its own bundle. Before, all roots used the fonts of the bundle that loaded last. A bundle's fonts are freed with its last root.
 
 Two things change for apps:
 
