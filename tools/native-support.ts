@@ -70,7 +70,7 @@ export function supportMarkdown(css) {
     '',
     '<Callout title="Native builds check support">',
     'On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.',
-    'Web builds use the browser’s own capabilities.',
+    'Web builds use the browser’s own capabilities, except for [text inside an SVG](#svg-text), which is an error there too.',
     '</Callout>',
     '',
     'See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).',
@@ -79,7 +79,10 @@ export function supportMarkdown(css) {
 
   // Target differences: every entry of the lists that is not the same on every native target.
   out.push('## Differences between targets', '');
-  out.push(`${YES}: supported. ${NO}: a build error on that target.`, '');
+  out.push(
+    `${YES}: supported. ${NO}: a build error on that target, or an error on every target when the whole row is ${NO}.`,
+    '',
+  );
   const diff = [];
   for (const [t, e] of supported) {
     if (!e.targets) continue;
@@ -98,6 +101,11 @@ export function supportMarkdown(css) {
       const on = NATIVE.filter((t) => byTarget[t]?.includes(v));
       if (on.length !== NATIVE.length) diff.push([code(`${p}: ${v}`), 'CSS value', ...marks(on)]);
     }
+  }
+  const refused = Object.values<any>(s.elements.unsupported).filter((e) => e.everyTarget);
+  if (refused.length) {
+    const ids = [...new Set(refused.map((e) => e.id)), 'image-svg-text'].map(code).join(', ');
+    diff.push([`Text inside an SVG (${ids})`, 'element', ...marks([], NO)]);
   }
   diff.push(['Everything under "Not supported" below that is not in this table', 'all', ...marks([])]);
   out.push(table(['What', 'Kind', ...TARGETS.map(([, l]) => l)], diff), '');
@@ -162,14 +170,29 @@ export function supportMarkdown(css) {
     '',
     'The build cannot read an SVG made at run time or loaded from the network. ' +
       'It also does not look for `data:` SVGs in the code of installed packages (`node_modules`). ' +
-      'In development, such an SVG gives one warning per source, and the rest of it is drawn.',
+      'Labels in such an SVG look right in the browser and are missing on native:',
+    '',
+    table(
+      ['SVG with text', 'Web', 'Native'],
+      [
+        [
+          'Image source: a `data:` URI the build did not read, or a network file',
+          'The browser draws the text',
+          'The text is missing, the rest is drawn',
+        ],
+        ['Elements made by plain JavaScript', 'The browser draws the text', 'An error, in release builds too'],
+      ],
+    ),
+    '',
+    'In development, each such source gives one console warning, except elements on native, which are an error. ' +
+      'Nothing warns about:',
+    '',
+    '- Any production build.',
+    '- An SVG that CSS loads at run time, such as a `background-image`, on any target.',
+    '- On the web, an SVG from a server that does not allow your page to read it (CORS). The browser still draws it.',
     '',
     'To read an SVG from the network, development downloads it a second time, after the image has loaded. ' +
-      'A release build does not. Three cases on the web give no warning:',
-    '',
-    '- An SVG from a server that does not allow your page to read it (CORS). The browser draws the image but hides the file from scripts.',
-    '- An SVG that CSS loads at run time, for example as a `background-image`. The development check reads image elements only.',
-    '- SVG text that plain JavaScript creates in a production build. The browser draws it.',
+      'A release build does not.',
     '',
   );
 

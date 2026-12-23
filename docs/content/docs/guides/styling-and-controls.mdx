@@ -181,7 +181,7 @@ The topmost blocking layer receives the close request first. Without an active l
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
-Text inside an SVG stops the build on every platform. Place `Text` over the SVG, for example for the labels of a chart axis:
+Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
 
 <FrameworkTabs label="Chart with axis labels">
 <FrameworkTab value="React">
@@ -197,11 +197,12 @@ export function HoursChart() {
       <svg viewBox="0 0 160 100" width="160" height="100">
         <path d="M8 50h24v30H8z M48 20h24v60H48z M88 40h24v40H88z M128 0h24v80H128z" fill="#3b82f6" />
       </svg>
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}> {/* [!code ++] */}
+      {/* [!code ++:5] */}
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}>
         {days.map((day) => (
           <Text key={day} style={{ flex: 1, textAlign: 'center', fontSize: 12 }}>{day}</Text>
         ))}
-      </View> {/* [!code ++] */}
+      </View>
     </View>
   );
 }
@@ -220,11 +221,12 @@ export function HoursChart() @{
     <svg viewBox="0 0 160 100" width="160" height="100">
       <path d="M8 50h24v30H8z M48 20h24v60H48z M88 40h24v40H88z M128 0h24v80H128z" fill="#3b82f6" />
     </svg>
-    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}> {/* [!code ++] */}
+    {/* [!code ++:5] */}
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row' }}>
       @for (const day of days; key day) {
         <Text style={{ flex: 1, textAlign: 'center', fontSize: 12 }}>{day}</Text>
       }
-    </View> {/* [!code ++] */}
+    </View>
   </View>
 }
 ```
@@ -233,6 +235,8 @@ export function HoursChart() @{
 </FrameworkTabs>
 
 Each label takes an equal share of the width, so it stays centered under its bar. See [SVG text](/docs/reference/support#svg-text) for SVG files and SVGs loaded at run time.
+
+For a simple line chart on iOS, Android, macOS and Windows, use [`Chart`](/docs/reference/api-chart). It draws no line on the web.
 
 Use `onLayout` on `<view>` or `<pressable>` to read parent-relative layout (`x`, `y`, `width`, `height`) after layout commits.
 Attach a `ViewRef` to `<view>`, `<text>`, or `<pressable>` to update transforms and opacity (`setTransform`, `setOpacity`) or measure window bounds on demand (`measureInWindow`).

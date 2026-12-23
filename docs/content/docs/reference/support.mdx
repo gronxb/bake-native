@@ -7,20 +7,21 @@ description: Every CSS property and value, element, attribute, event handler and
 
 <Callout title="Native builds check support">
 On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.
-Web builds use the browser’s own capabilities.
+Web builds use the browser’s own capabilities, except for [text inside an SVG](#svg-text), which is an error there too.
 </Callout>
 
 See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).
 
 ## Differences between targets
 
-✓: supported. ✗: a build error on that target.
+✓: supported. ✗: a build error on that target, or an error on every target when the whole row is ✗.
 
 <SupportTable
   columns={["What","Kind","Web","iOS","macOS","Android","Windows"]}
   rows={[
     ["`<bake-tabbar>` (internal to Universal UI)","element","HTML","✓","✓","✓","✗"],
     ["`<swiftui-*>` (internal to the SwiftUI adapters)","element","HTML","✓","✓","✗","✗"],
+    ["Text inside an SVG (`element-text`, `image-svg-text`)","element","✗","✗","✗","✗","✗"],
     ["Everything under \"Not supported\" below that is not in this table","all","✓","✗","✗","✗","✗"],
   ]}
 />
@@ -162,13 +163,23 @@ Any other tag is an error too (`element-unknown`).
 
 Text inside an SVG stops the build on every target, the web included. The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).
 
-The build cannot read an SVG made at run time or loaded from the network. It also does not look for `data:` SVGs in the code of installed packages (`node_modules`). In development, such an SVG gives one warning per source, and the rest of it is drawn.
+The build cannot read an SVG made at run time or loaded from the network. It also does not look for `data:` SVGs in the code of installed packages (`node_modules`). Labels in such an SVG look right in the browser and are missing on native:
 
-To read an SVG from the network, development downloads it a second time, after the image has loaded. A release build does not. Three cases on the web give no warning:
+<SupportTable
+  columns={["SVG with text","Web","Native"]}
+  rows={[
+    ["Image source: a `data:` URI the build did not read, or a network file","The browser draws the text","The text is missing, the rest is drawn"],
+    ["Elements made by plain JavaScript","The browser draws the text","An error, in release builds too"],
+  ]}
+/>
 
-- An SVG from a server that does not allow your page to read it (CORS). The browser draws the image but hides the file from scripts.
-- An SVG that CSS loads at run time, for example as a `background-image`. The development check reads image elements only.
-- SVG text that plain JavaScript creates in a production build. The browser draws it.
+In development, each such source gives one console warning, except elements on native, which are an error. Nothing warns about:
+
+- Any production build.
+- An SVG that CSS loads at run time, such as a `background-image`, on any target.
+- On the web, an SVG from a server that does not allow your page to read it (CORS). The browser still draws it.
+
+To read an SVG from the network, development downloads it a second time, after the image has loaded. A release build does not.
 
 ## Attributes
 
