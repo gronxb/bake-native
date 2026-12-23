@@ -233,14 +233,7 @@ internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: 
     } else if (view is BakeFramedView) {
         view.applyFrame(bounds.left, bounds.top, bounds.right, bounds.bottom)
     } else {
-        // A ViewGroup of the app lays its children out at the sizes that its measure gave them.
-        val pass = factoryPasses[view]
-        val ready = view.isAttachedToWindow
-        if (pass != null && ready) {
-            view.measureExactly(bounds.right - bounds.left, bounds.bottom - bounds.top)
-        }
         view.layout(bounds.left, bounds.top, bounds.right, bounds.bottom)
-        if (pass != null && !ready) pass.run()
     }
     if (view !is BakeView && view !is BakeText && (view.width != prevW || view.height != prevH)) {
         BakeStickyHelper.reapplyPivot(view)
