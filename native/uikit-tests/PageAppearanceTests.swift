@@ -153,6 +153,36 @@ final class PageAppearanceTests: PageAppearanceTestCase {
     }
   }
 
+  /// The page chose that surface, so its text is readable there, whatever the host fixed on the
+  /// root's controller. The bar itself keeps the system's traits.
+  func testTextOnAHeadersOwnBackgroundIsReadableUnderAFixedLook() async throws {
+    let css = "body { background-color: #ffffff } "
+      + ".next { position: absolute; top: 0; left: 0; width: 390px; height: 700px; background-color: #ffffff }"
+    for fixed in [UIUserInterfaceStyle.light, .dark] {
+      for (color, isDark) in [("#ffffff", false), ("#000000", true)] {
+        let own = "\"backgroundColor\":\"\(color)\""
+        let screen = try makeScreen(css, systemDark: fixed == .light, header: "," + own) { vc, _ in
+          vc.overrideUserInterfaceStyle = fixed
+        }
+        await screen.settle()
+        let what = "\(color), \(fixed == .light ? "light" : "dark") fixed"
+        try assertTitle("Page", in: screen, isDark: !isDark, "the root's page, \(what)")
+
+        let page = try screen.addPage(className: "next")
+        let header = BakeHeaderView(frame: .zero)
+        header.applyPayload("{\"title\":\"Next\",\(own)}")
+        page.addSubview(header)
+        page.removeFromSuperview()
+        let destination = BakePageController()
+        destination.install(page, from: screen.root, in: screen.nav)
+        screen.nav.pushViewController(destination, animated: false)
+        await screen.settle()
+        try assertTitle("Next", in: screen, isDark: !isDark, "a pushed page, \(what)")
+        screen.close()
+      }
+    }
+  }
+
   // MARK: - The host screen's own bar (no <Header>)
 
   func testTheHostScreensBarOverALightPageHasDarkTextAndIsRestored() async throws {
