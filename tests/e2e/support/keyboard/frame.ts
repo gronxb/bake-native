@@ -9,12 +9,10 @@ export function measuredKeyboard(device: Device, keyboard: Keyboard) {
   const reading = JSON.stringify(keyboard);
   if (keyboard?.kind === 'absent' || (keyboard && 'visible' in keyboard && keyboard.visible === false))
     throw new Error(`the soft keyboard is not up (${reading})`);
-  if (device.unstable_raw.platform === 'ios')
-    throw new Error(`no frame of the soft keyboard was measured (${reading}). Check the simulator's keyboard first.`);
+  const android = device.unstable_raw.platform === 'android';
   throw new Error(
-    `this device draws no keyboard: no frame was measured (${reading}). ` +
-      'This is not a fault of the app. apksim reports a keyboard as shown and draws none, and so does ' +
-      "agent-device's test keyboard. Run this test on an emulator or a phone with a real keyboard.",
+    `no keyboard frame was measured (${reading}). Most likely this device draws no keyboard` +
+      (android ? ": apksim and agent-device's test keyboard report one as shown." : '.'),
   );
 }
 

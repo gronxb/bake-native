@@ -36,18 +36,18 @@ test('a keyboard with a measured frame passes, also when it comes up late', asyn
   }
 });
 
-test('"shown" without a frame fails on Android and says that the device draws no keyboard', async () => {
+test('"shown" without a frame fails on Android and names what reports a keyboard without drawing one', async () => {
   for (const keyboard of [shown, { kind: 'unmeasurable', reason: 'keyboard-not-observed' }, undefined]) {
     const device = reading('android', keyboard);
-    expect(await failure(device)).toMatch(/^the field tapped: this device draws no keyboard.*apksim/);
-    await expect(keyboardTop(device)).rejects.toThrow(/^this device draws no keyboard.*apksim/);
+    expect(await failure(device)).toMatch(/^the field tapped: no keyboard frame was measured .*: apksim/);
+    await expect(keyboardTop(device)).rejects.toThrow(/^no keyboard frame was measured .*: apksim/);
   }
 });
 
 test('"shown" without a frame fails on iOS too, and does not name an Android tool', async () => {
   const message = await failure(reading('ios', shown));
-  expect(message).toMatch(/^the field tapped: no frame of the soft keyboard was measured/);
-  expect(message).not.toMatch(/apksim|agent-device|emulator|draws no keyboard/);
+  expect(message).toMatch(/^the field tapped: no keyboard frame was measured .*draws no keyboard\.$/);
+  expect(message).not.toMatch(/apksim|agent-device/);
 });
 
 test('a keyboard that is not up is a failure of its own', async () => {
