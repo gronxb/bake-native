@@ -80,7 +80,7 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
       });
   bind("keyboardState", 0,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-        double v[7]{};
+        double v[11]{};
         if (!bake_jsi_core_read_keyboard(doc.ctx, v)) return jsi::Value::undefined();
         static const char *keyboard[] = {"height", "targetHeight", "bottomInset", "progress", "duration"};
         static const char *phases[] = {"didHide", "didShow", "willShow", "willHide", "move"};
@@ -88,6 +88,14 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         for (int i = 0; i < 5; ++i) result.setProperty(rt, keyboard[i], v[i]);
         result.setProperty(rt, "visible", v[6] != 0);
         result.setProperty(rt, "state", jsi::String::createFromAscii(rt, phases[v[5] < 5 ? int(v[5]) : 0]));
+        if (v[7] != 0 || v[8] != 0 || v[9] > 0 || v[10] > 0) {
+          jsi::Object coords(rt);
+          coords.setProperty(rt, "screenX", v[7]);
+          coords.setProperty(rt, "screenY", v[8]);
+          coords.setProperty(rt, "width", v[9]);
+          coords.setProperty(rt, "height", v[10]);
+          result.setProperty(rt, "endCoordinates", std::move(coords));
+        }
         return result;
       });
 

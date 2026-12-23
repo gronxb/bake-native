@@ -111,6 +111,13 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  var keyboardVisible: Bool = false
+  var keyboardAnimTargetVisible: Bool = false
+  var keyboardFrameInWindow: CGRect = .zero
+  var keyboardAnimTargetFrame: CGRect = .zero
+  var lastKeyboardScreenRect: CGRect?
+  var keyboardGeometryObservations: [NSKeyValueObservation] = []
+  var isReconcilingKeyboardOverlap: Bool = false
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
@@ -509,6 +516,9 @@ public final class BakeNativeRootView: UIView {
     commitViewportIfNeeded(forceCommit: safeAreaChanged, notifySafeAreaChange: safeAreaChanged)
     if safeAreaChanged {
       sendEvent("safeArea")
+    }
+    if keyboardVisible {
+      reconcileKeyboardOverlapForCurrentSurface()
     }
     layoutUncaughtErrorPanel()
   }

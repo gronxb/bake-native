@@ -129,6 +129,10 @@ extension BakeNativeRootView {
         vc.dismiss(animated: false)
       }
     }
+    if keyboardVisible {
+      updateKeyboardGeometryObservers()
+      reconcileKeyboardOverlapForCurrentSurface()
+    }
   }
 
   func currentSheetController() -> BakeSheetViewController {
@@ -184,6 +188,10 @@ extension BakeNativeRootView {
     }
 
     sheetVC.attach(view: sheetView, frame: rawFrame)
+    if keyboardVisible {
+      updateKeyboardGeometryObservers()
+      reconcileKeyboardOverlapForCurrentSurface()
+    }
 
     if sheetVC.presentingViewController == nil && !sheetVC.isBeingPresented,
        let topVC = BakeResourceLoader.topViewController(from: self),

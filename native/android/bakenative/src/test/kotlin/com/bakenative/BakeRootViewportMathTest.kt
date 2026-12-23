@@ -269,4 +269,67 @@ class BakeRootViewportMathTest {
         )
         assertEquals(0, computeImeOverlapDisplayFramePx(2000, 0, 0, 1800, 100))
     }
+
+    @Test
+    fun android10SplitScreenDoesNotSubtractScreenAndWindowCoordinates() {
+        // Bottom split-screen window sits at screen y = 1200..2400 (window height = 1200).
+        // A 600px keyboard leaves visible display frame bottom at screen y = 1800.
+        assertEquals(
+            600,
+            computeImeOverlapDisplayFramePx(
+                targetHeightPx = 1200,
+                effBottomInsetPx = 0,
+                visibleFrameHeightPx = 600,
+                visibleFrameBottomPx = 1800,
+                targetWindowTopPx = 0,
+                targetScreenTopPx = 1200,
+            ),
+        )
+        // Embedded card inside bottom split-screen window at window y = 100..900 (screen y = 1300..2100).
+        assertEquals(
+            300,
+            computeImeOverlapDisplayFramePx(
+                targetHeightPx = 800,
+                effBottomInsetPx = 0,
+                visibleFrameHeightPx = 600,
+                visibleFrameBottomPx = 1800,
+                targetWindowTopPx = 100,
+                targetScreenTopPx = 1300,
+            ),
+        )
+        // Embedded card above the keyboard inside bottom split-screen (window y = 50..500, screen y = 1250..1700).
+        assertEquals(
+            0,
+            computeImeOverlapDisplayFramePx(
+                targetHeightPx = 450,
+                effBottomInsetPx = 0,
+                visibleFrameHeightPx = 600,
+                visibleFrameBottomPx = 1800,
+                targetWindowTopPx = 50,
+                targetScreenTopPx = 1250,
+            ),
+        )
+        assertEquals(
+            600,
+            computeDisplayFrameImeHeightPx(
+                rootWindowHeightPx = 1200,
+                visibleFrameHeightPx = 600,
+                visibleFrameBottomPx = 1800,
+                targetWindowTopPx = 100,
+                targetScreenTopPx = 1300,
+            ),
+        )
+
+        val out = DoubleArray(4)
+        computeImeWindowFrameDp(
+            rootWindowWidthPx = 1080,
+            rootWindowHeightPx = 1200,
+            imeLeftPx = 80,
+            imeRightPx = 40,
+            imeBottomPx = 600,
+            density = 2f,
+            out = out,
+        )
+        assertArrayEquals(doubleArrayOf(40.0, 300.0, 480.0, 300.0), out, 0.001)
+    }
 }

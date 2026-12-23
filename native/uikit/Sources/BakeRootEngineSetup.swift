@@ -178,7 +178,7 @@ extension BakeNativeRootView {
         self.presentedSheetVC?.view.endEditing(true)
         return true
       case "isVisible":
-        return self.keyboardOverlap > 0.5
+        return self.keyboardVisible
       case "getHeight":
         return (Double(self.keyboardOverlap) * 100.0).rounded() / 100.0
       default:
@@ -280,9 +280,13 @@ extension BakeNativeRootView {
     }
     host.docPtr = doc
     // A fresh document can mount while the keyboard is already open.
-    if let doc, keyboardCurrentRenderedH > 0 {
+    if let doc, keyboardVisible || keyboardCurrentRenderedH > 0 {
       let height = Double(keyboardCurrentRenderedH)
-      _ = bake_native_doc_keyboard(doc, height, height, Double(cssSafeInsets().bottom), 1, 0, 1, true)
+      let frame = keyboardFrameInWindow
+      _ = bake_native_doc_keyboard(
+        doc, height, height, Double(cssSafeInsets().bottom), 1, 0, 1, true,
+        Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)
+      )
     }
     syncEnvironment()
   }
