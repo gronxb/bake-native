@@ -57,7 +57,7 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.navigationBarColor = saved.navigationBarColor
     }
     BakeBarIcons.set(win, saved.barIcons)
-    syncDialogBarIcons()
+    syncModalBarIcons()
 }
 
 private fun BakeNativeRootView.detectOpaquePageBackground(
@@ -148,7 +148,7 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         win.navigationBarColor = bg
     }
     BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
-    syncDialogBarIcons()
+    syncModalBarIcons()
 }
 
 internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
