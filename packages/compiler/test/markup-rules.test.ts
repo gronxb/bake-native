@@ -12,5 +12,8 @@ test('the catalog has every markup rule once', () => {
     );
   }
   for (const id of ['element-svg-context', 'element-create', 'element-text', 'image-svg-text'])
-    assert.ok(MARKUP_RULES.some((rule) => rule.id === id), id);
+    assert.ok(
+      MARKUP_RULES.some((rule) => rule.id === id),
+      id,
+    );
 });
