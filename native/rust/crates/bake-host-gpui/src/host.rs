@@ -11,7 +11,6 @@ mod a11y_click;
 mod a11y_context_menu;
 mod a11y_scroll;
 mod callbacks;
-mod caret;
 mod commands;
 mod console_sink;
 mod control_activation;
@@ -33,6 +32,7 @@ mod slider_seek;
 mod test_bridge;
 mod text;
 mod text_commit;
+mod text_field;
 mod timers;
 
 use std::collections::HashMap;

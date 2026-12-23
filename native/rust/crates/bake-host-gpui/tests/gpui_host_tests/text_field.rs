@@ -1,0 +1,178 @@
+//! Long text in a desktop text field (#747): the caret stays in view, and a click, the wheel, Up, Down and the input
+//! method agree on where the text is. The calls are the ones GPUI makes.
+use super::*;
+
+const TOP: f32 = 40.0;
+const LEFT: f32 = 30.0;
+const WIDTH: f32 = 120.0;
+
+/// A field at (30, 40), 120 wide, on a page that scrolls.
+fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
+    let mut host = BakeDesktopHost::new(400.0, 300.0, 2.0);
+    let attrs: String = attrs
+        .iter()
+        .map(|(name, v)| format!("__bn.attr(input, {name:?}, {v:?});"))
+        .collect();
+    let js = format!(
+        r#"
+        var pad = __bn.create({view});
+        __bn.style(pad, {pt}, {TOP}, 0);
+        __bn.style(pad, {pl}, {LEFT}, 0);
+        __bn.style(pad, {h}, 900, 0);
+        var input = __bn.create({input});
+        __bn.style(input, {w}, {WIDTH}, 0);
+        __bn.style(input, {h}, {height}, 0);
+        {attrs}
+        __bn.attr(input, "value", {value:?});
+        __bn.insert(pad, input, null);
+        __bn.insert(__bn.root(), pad, null);
+        __bn.commit();
+        globalThis.__bnDispatch = function() {{ return 0; }};
+        "#,
+        view = Tag::View as u32,
+        input = Tag::TextInput as u32,
+        pt = StyleKey::PaddingTop as u32,
+        pl = StyleKey::PaddingLeft as u32,
+        w = StyleKey::Width as u32,
+        h = StyleKey::Height as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "text-field.js")
+        .expect("eval the field");
+    let _ = host.build_scene(400.0, 300.0, 2.0);
+    host.handle_click(LEFT + 10.0, TOP + 10.0);
+    assert!(host.focused_is_text_input(), "the click focuses the field");
+    host
+}
+
+fn key(host: &mut BakeDesktopHost, name: &str) {
+    assert!(host.handle_key_down(name, false), "{name}");
+}
+
+fn cursor(host: &BakeDesktopHost) -> usize {
+    host.focused_text_edit_state().expect("focus").1.cursor
+}
+
+/// Where the text of the field is drawn: how far it has scrolled.
+fn drawn_scroll(host: &mut BakeDesktopHost) -> (f32, f32) {
+    host.build_scene(400.0, 300.0, 2.0)
+        .records
+        .iter()
+        .find_map(|r| match &r.content {
+            PaintContent::Control { scroll, .. } => Some((scroll.x, scroll.y)),
+            _ => None,
+        })
+        .expect("a field is drawn")
+}
+
+/// The caret's box, as the input method gets it. It must be inside the field.
+fn caret_in_view(host: &mut BakeDesktopHost, height: f32) -> (f32, f32) {
+    let _ = drawn_scroll(host);
+    let (at, _) = host.ime_selected_text_range().expect("focus");
+    let b = host.ime_bounds_for_utf16_range(at.end..at.end).expect("bounds");
+    let inside = b.x >= LEFT && b.x <= LEFT + WIDTH && b.y >= TOP && b.y + b.h <= TOP + height;
+    assert!(inside, "caret at {}, {} (h {}) is outside the field", b.x, b.y, b.h);
+    (b.x, b.y)
+}
+
+#[test]
+fn one_long_line_follows_the_caret_and_a_click_means_the_text_under_it() {
+    let mut host = field(&[], 36.0, "");
+    for _ in 0..12 {
+        assert!(host.insert_text_at_cursor("abcde"));
+        caret_in_view(&mut host, 36.0);
+    }
+    let (x, _) = drawn_scroll(&mut host);
+    assert!(x > 100.0, "60 letters do not fit in 104: {x}");
+
+    key(&mut host, "ArrowLeft");
+    key(&mut host, "ArrowLeft");
+    let (cx, cy) = caret_in_view(&mut host, 36.0);
+    assert_eq!(drawn_scroll(&mut host).0, x, "a caret in view moves nothing");
+    let at = cursor(&host);
+    key(&mut host, "End");
+    let _ = drawn_scroll(&mut host);
+    host.handle_click(cx + 0.5, cy + 5.0);
+    assert_eq!(cursor(&host), at, "a click where the caret was");
+
+    key(&mut host, "Home");
+    assert_eq!(drawn_scroll(&mut host).0, 0.0);
+}
+
+#[test]
+fn one_line_shows_its_start_again_after_it_loses_focus() {
+    let mut host = field(&[], 36.0, "abcdefghijklmnopqrstuvwxyz0123456789");
+    key(&mut host, "End");
+    assert!(drawn_scroll(&mut host).0 > 0.0);
+    host.handle_click(300.0, 250.0);
+    assert!(!host.focused_is_text_input());
+    assert_eq!(drawn_scroll(&mut host).0, 0.0);
+}
+
+#[test]
+fn a_syllable_composed_at_the_end_of_a_full_field_stays_in_view() {
+    let mut host = field(&[], 36.0, "가나다라마바사아자차카타파하");
+    key(&mut host, "End");
+    let mut scrolls = Vec::new();
+    for syllable in ["ㅎ", "하", "한"] {
+        assert!(host.ime_replace_and_mark_text_in_range(None, syllable, Some(1..1)));
+        caret_in_view(&mut host, 36.0);
+        scrolls.push(drawn_scroll(&mut host).0);
+    }
+    assert!(scrolls[0] > 0.0);
+    assert!(scrolls.iter().all(|&x| x == scrolls[0]), "the text stands still: {scrolls:?}");
+}
+
+#[test]
+fn many_lines_follow_the_caret_and_the_wheel_moves_them_before_the_page() {
+    let mut host = field(&[("multiline", "true")], 80.0, "");
+    for line in 0..10 {
+        assert!(host.insert_text_at_cursor(&format!("{line}😀한\n")));
+        caret_in_view(&mut host, 80.0);
+    }
+    let end = drawn_scroll(&mut host).1;
+    assert!(end > 0.0);
+
+    let (x, y) = (LEFT + 10.0, TOP + 20.0);
+    assert!(host.handle_scroll(x, y, 0.0, -30.0));
+    assert_eq!(drawn_scroll(&mut host).1, end - 30.0, "the caret does not pull it back");
+    assert!(host.handle_scroll(x, y, 0.0, 500.0));
+    assert_eq!(drawn_scroll(&mut host).1, end);
+    let page = |host: &BakeDesktopHost| unsafe { (*host.document().root).scroll_y };
+    assert_eq!(page(&host), 0.0);
+    assert!(host.handle_scroll(x, y, 0.0, 25.0));
+    assert_eq!(page(&host), 25.0, "at the end of the text the page moves");
+}
+
+#[test]
+fn up_and_down_keep_their_place_through_a_short_line_and_scroll() {
+    let mut host = field(&[("multiline", "true")], 56.0, "abcdef\na\nabcdef\n\nabcdef");
+    host.handle_click(LEFT + 10.0, TOP + 10.0);
+    key(&mut host, "Home");
+    for _ in 0..4 {
+        key(&mut host, "ArrowRight");
+    }
+    let mut stops = Vec::new();
+    for name in ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"] {
+        key(&mut host, name);
+        caret_in_view(&mut host, 56.0);
+        stops.push(cursor(&host));
+    }
+    assert_eq!(stops[..5], [8, 13, 16, 21, 23]);
+    assert_eq!(stops[5], 16, "up from the end");
+    key(&mut host, "ArrowRight");
+    assert_eq!(cursor(&host), 17);
+}
+
+#[test]
+fn a_click_in_a_password_counts_bullets_and_not_the_letters_behind_them() {
+    let mut host = field(&[("type", "password")], 36.0, "iiiiWWWW");
+    key(&mut host, "Home");
+    for at in 0..=8 {
+        let (x, y) = caret_in_view(&mut host, 36.0);
+        host.handle_click(x + 0.5, y + 5.0);
+        assert_eq!(cursor(&host), at);
+        if at < 8 {
+            key(&mut host, "ArrowRight");
+        }
+    }
+}

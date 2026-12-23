@@ -7,6 +7,8 @@ mod geometry;
 mod media_chrome_paint;
 mod pointer;
 pub(crate) use pointer::is_within_click_slop;
+mod text_field_paint;
+pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
 
 use std::cell::RefCell;
@@ -249,6 +251,7 @@ fn paint_record(
                 text_align,
                 letter_spacing,
                 insets,
+                scroll,
                 dark_mode,
             } => {
                 paint_control_content(
@@ -281,6 +284,7 @@ fn paint_record(
                         text_align: *text_align,
                         letter_spacing: *letter_spacing,
                         insets: *insets,
+                        scroll: *scroll,
                         dark_mode: *dark_mode,
                     },
                     window,

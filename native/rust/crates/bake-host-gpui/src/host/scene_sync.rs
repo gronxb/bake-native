@@ -99,6 +99,7 @@ impl BakeDesktopHost {
         self.text_edits.retain(|&id, _| unsafe {
             Self::is_descendant_of(doc.node_by_id(id), doc.root)
         });
+        self.settle_field_scrolls();
         self.prune_stale_pending_select_menu();
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);

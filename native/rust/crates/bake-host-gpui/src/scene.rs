@@ -167,6 +167,8 @@ pub enum PaintContent {
         text_align: u8,
         letter_spacing: f32,
         insets: [f32; 4],
+        /// How far a text field has scrolled its text, at the scale of `bounds`.
+        scroll: crate::text_field::Scroll,
         dark_mode: bool,
     },
     Header(HeaderPaint),
