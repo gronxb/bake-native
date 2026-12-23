@@ -170,6 +170,40 @@ final class OverlayAboveModalInCardTests: XCTestCase {
     XCTAssertTrue(try view("upper").superview === parent, "closed")
   }
 
+  /// UIKit has no call that says what VoiceOver reaches. This checks what it decides by: the whole page with its
+  /// bars is the presenter, the presented view is modal, and nothing of that is left on the page after closing.
+  func testTheBarsAreBehindTheModalAndItsOverlayUntilTheModalCloses() throws {
+    let page = UIViewController()
+    let tabs = UITabBarController()
+    let navigation = UINavigationController(rootViewController: page)
+    tabs.viewControllers = [navigation]
+    window.rootViewController = tabs
+    page.view.addSubview(root)
+    window.layoutIfNeeded()
+    let bars: [UIView] = [navigation.navigationBar, tabs.tabBar]
+    func marks() -> [Bool] {
+      bars.flatMap { bar in
+        sequence(first: bar) { $0.superview }.flatMap { [$0.accessibilityViewIsModal, $0.accessibilityElementsHidden] }
+      }
+    }
+    let before = marks()
+
+    try commit("open('modal'); open('upper')")
+    let presented = try XCTUnwrap(root.presentedModalVC)
+    let surface = try XCTUnwrap(presented.viewIfLoaded)
+    XCTAssertTrue(surface.window === window)
+    XCTAssertTrue(tabs.presentedViewController === presented, "the page with both bars is behind the modal")
+    XCTAssertTrue(surface.accessibilityViewIsModal)
+    for bar in bars { XCTAssertFalse(bar.isDescendant(of: surface)) }
+    XCTAssertTrue(try isInModalWindow("upper"), "the overlay is in front of the bars too")
+
+    try commit("close('modal')")
+    XCTAssertNil(tabs.presentedViewController)
+    XCTAssertNil(surface.window)
+    XCTAssertEqual(marks(), before, "the bars are as they were")
+    XCTAssertFalse(try view("upper").accessibilityViewIsModal)
+  }
+
   func testAnOverlayWithoutAModalStaysInTheCard() throws {
     try commit("open('upper')")
     XCTAssertNil(root.presentedModalVC)
