@@ -13,7 +13,7 @@ import { PARITY5_MAC, withoutHosts } from './support/missing-host.ts';
 //   ios    examples/ios-brownfield with the fixture as an extra example (BAKE_EXTRA_EXAMPLES,
 //          BAKE_FRAME=1), both languages in one run from launch arguments (-AppleLanguages /
 //          -AppleLocale): the simulator stays en-US
-// Build: node tests/e2e/locales/build.ts [--target web,mac,ios]; then
+// Build: node tests/e2e/locales/build.ts [--target web,ios]; then
 //   BAKE_E2E_LOCALE=ko pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.locales.config.ts [--target …]
 const bundle = '../first-screen-locales/dist';
 const lang = process.env.BAKE_E2E_LOCALE ?? 'en';
