@@ -135,12 +135,12 @@ turn() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     sleep 1
     now=$(sizes | head -1)
-    [ "${now%%x*}" != "${before%%x*}" ] && break
+    [ "${now%% page*}" != "${before%% page*}" ] && break
   done
   sleep 2
   now=$(sizes)
   sizes_ok "$2" "$now"
-  if [ "${now%%x*}" = "${before%%x*}" ]; then setup "$2: the box did not get another width: '$before', then '$now'"; fi
+  if [ "${now%% page*}" = "${before%% page*}" ]; then setup "$2: the box did not get another width: '$before', then '$now'"; fi
 }
 
 sizes_ok() {
