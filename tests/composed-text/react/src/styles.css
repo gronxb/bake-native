@@ -1,0 +1,4 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.field { height: 40px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 18px; }
+.actions { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.btn { padding: 8px 12px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #f3f4f6; }

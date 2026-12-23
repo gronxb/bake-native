@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-composed-text-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react: a timer sets the value of a single-line field while a Korean syllable is open (#771).",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

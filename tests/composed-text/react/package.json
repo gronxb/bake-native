@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-composed-text",
+  "private": true,
+  "type": "module",
+  "description": "A timer sets the value of a single-line field while a Korean syllable is open (#771).",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
