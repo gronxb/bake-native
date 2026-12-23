@@ -35,6 +35,32 @@ On web, [setLocale](/docs/reference/api-locale) saves a preference when local st
 
 Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames).
 
+### `Intl` in packages [#intl]
+
+On native targets, `locales` also adds the [`Intl` APIs that are not built in](/docs/guides/web-apis#intl). Only the APIs your bundle reads are added.
+
+Some packages hide which API they read. The build then warns once per package, with the file and line. Set `intl.strict` to stop the build instead:
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android'],
+  locales: ['en', 'ko'],
+  intl: { strict: true }, // [!code ++]
+});
+```
+
+| Hidden read of `Intl` | Without `locales` | With `locales` |
+| --- | --- | --- |
+| In a package | Warning. A missing API can fail on the device. | Warning. All eight APIs are added. |
+| In a package, `intl.strict` | Build error | Build error |
+| In your code | Build error | Warning. All eight APIs are added. |
+
+When all eight are added, `bake build` prints how much language data that brings into the app. The size of the native library is not included.
+
+The first build with these APIs downloads them from `registry.npmjs.org`, and the language data from `unpkg.com` or npm. Later builds with the same languages use the copy in `.bake/formatjs`.
+
 ## Launch screens [#screens]
 
 Export a component from each file shown below. Keep the files inside the app and use paths relative to `bake.config.ts`.

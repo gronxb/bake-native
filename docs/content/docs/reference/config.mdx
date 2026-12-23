@@ -114,6 +114,10 @@ Use `css.webOnly` for styles that tooling generates. [Filter unsupported generat
 
 The first tag is the default. Omit `locales` for English. [Choose the default language and ship translated snapshots](/docs/reference/config-startup#locales).
 
+### `Intl` checks (`intl`) [#intl]
+
+Set `intl: { strict: true }` to stop native builds when a package hides which `Intl` API it reads. [See what the build reports](/docs/reference/config-startup#intl).
+
 ### Launch screens (`screens`) [#screens]
 
 Use screen IDs such as `login` in the config. [Choose a default screen and give each screen its own entry](/docs/reference/config-startup#screens).

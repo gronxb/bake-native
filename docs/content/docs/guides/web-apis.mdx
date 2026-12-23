@@ -85,6 +85,65 @@ Binary messages default to `Blob`. Keep each socket's pending sends within 16 Mi
 
 On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
+## Format dates, prices and lists [#intl]
+
+```ts title="src/format.ts"
+export function describeOrder(items: string[], total: number) {
+  const names = new Intl.ListFormat('ko').format(items);
+  const price = new Intl.NumberFormat('ko', { style: 'currency', currency: 'KRW' }).format(total);
+  return `${names}: ${price}`;
+}
+```
+
+`Intl.ListFormat` is not built into native targets. Set `locales` to add it with the data for your languages:
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['ios', 'android', 'web'],
+  locales: ['ko', 'en'], // [!code ++]
+});
+```
+
+`describeOrder(['사과', '배'], 12000)` returns `사과 및 배: ₩12,000`.
+
+Call every `Intl` API in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
+
+| `Intl` API | On native targets |
+|---|---|
+| `DateTimeFormat`, `NumberFormat`, `Collator`, `getCanonicalLocales` | Built in |
+| `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` | Added by `locales` |
+| `Segmenter`, `Locale`, `DurationFormat`, `supportedValuesOf` | Added by `locales` |
+| `formatRange`, `formatRangeToParts` | Not available, also with `locales` |
+
+Without `locales`, using one of the eight added APIs is a build error that names a replacement. This includes calls inside installed packages.
+
+Rebuild the native host when a bundle starts to use one of them. On Windows, and on macOS without local JSI headers, this needs [Rust and a BakeNative checkout](/docs/guides/desktop).
+
+### Show a date range [#intl-ranges]
+
+Test for `formatRange` and join two dates where it is missing:
+
+```ts title="src/range.ts"
+export function formatStay(from: Date, to: Date) {
+  const day = new Intl.DateTimeFormat('ko', { dateStyle: 'medium', timeZone: 'UTC' });
+  if (typeof day.formatRange === 'function') return day.formatRange(from, to); // [!code ++]
+  return `${day.format(from)} – ${day.format(to)}`; // [!code ++]
+}
+```
+
+In your own code, an untested call is a build error. When the build cannot tell what the object is, it is a warning with the file and line. The test above clears both.
+
+The build does not report `formatRange` inside an installed package. These two call it, and both need `locales` to build:
+
+| Package | On native targets | Use instead |
+|---|---|---|
+| `luxon` | `Interval.toLocaleString()` throws a `TypeError` | `Interval.toFormat()` |
+| `react-intl` | `formatDateTimeRange()` shows only the start date, unformatted, and calls `onError` | `formatDate()` for each end |
+
+[Choose what happens when a package hides which API it reads](/docs/reference/config-startup#intl).
+
 ## Generate an ID and confirm an action
 
 Generate IDs and random bytes in event handlers, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
