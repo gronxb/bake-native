@@ -335,6 +335,29 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrain
     }
 }
 
+/// Called once, after the root view takes events from the new runtime: a slot that JS moves here
+/// to another row reports its own `bind`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReportReboundListSlots<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) {
+    if handle == 0 {
+        return;
+    }
+    #[cfg(feature = "hermes")]
+    {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let _fonts = inst.services.enter();
+        if let Some(rt) = &inst.runtime {
+            rt.report_rebound_list_slots(&*inst.doc);
+        }
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion<'local>(
     _env: JNIEnv<'local>,

@@ -144,6 +144,8 @@ impl BakeDesktopHost {
         rt.eval_bundle(bundle_bytes, source_url)?;
         // On error the local runtime drops before its wake context. On success
         // join the previous runtime's workers while their context is still alive.
+        // Before the next commit measures the slots, so that each has the content of its row.
+        unsafe { rt.report_rebound_list_slots(&*self.doc) };
         self.runtime = Some(rt);
         self.worker_wake_target = Some(wake_target);
         self.flush_due_timers();

@@ -341,6 +341,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     val res = jniStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
     hermesStarted = true
     hermesStarting = false
+    // Rows bound for `stickyToBottom` or a scroll before Hermes ran, when `bind` events had no listener.
+    jniReportReboundListSlots(h)
     // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
     jniDrainWorkerEvents(h)
     val tEnd = SystemClock.uptimeMillis()

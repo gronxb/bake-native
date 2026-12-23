@@ -11,7 +11,7 @@ pub use doc_ops::{
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
-use bake_core::doc::{CommitStats, Doc};
+use bake_core::doc::{CommitStats, Doc, list_bind_payload};
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
 
@@ -623,6 +623,27 @@ impl BakeRuntime {
         extra: Option<&JsiValue>,
     ) -> bool {
         self.dispatch_event_flags(node, event_type, payload, extra) != 0
+    }
+
+    /// Tell JS the row each list slot shows now, once, after the bundle ran. A host can bind slots before
+    /// that, for `stickyToBottom` or a scroll of the `.baked` frame, when no runtime hears the events.
+    /// Returns whether JS handled one.
+    ///
+    /// # Safety
+    /// `doc` is the live document this runtime was created with.
+    pub unsafe fn report_rebound_list_slots<H: NativeHostConfig>(&self, doc: *const Doc<H>) -> bool {
+        let mut handled = false;
+        for (id, slot) in (*doc).rebound_list_slots() {
+            // An earlier `bind` may have removed the list or changed the slot.
+            let list = (*doc).node_by_id(id);
+            if !(*doc).is_connected(list) {
+                continue;
+            }
+            if let Some(row) = (*doc).rebound_row(list, slot) {
+                handled |= self.dispatch_event(list, "bind", list_bind_payload(slot, row), None);
+            }
+        }
+        handled
     }
 
     pub fn dispatch_host_event(&self, name: &str, payload: &JsiValue) {

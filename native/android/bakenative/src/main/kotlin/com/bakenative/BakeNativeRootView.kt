@@ -501,6 +501,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
     @PublishedApi internal external fun nativeDrainWorkerEvents(handle: Long): Int
+    @PublishedApi internal external fun nativeReportReboundListSlots(handle: Long)
     @PublishedApi internal external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
     @PublishedApi internal external fun nativeEvalScript(handle: Long, code: String, url: String)
     @PublishedApi internal external fun nativeRootBgArgb(handle: Long): Int

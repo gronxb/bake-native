@@ -133,6 +133,8 @@ With app-wide `bake: false`, omit `resumable` or set it to `false`.
 
 Without a snapshot, startup is immediate. `bake build` has no flag for this.
 
+In interaction mode, a `List` with `stickyToBottom` starts the app at launch when its last rows are outside the baked first rows. It needs JavaScript to show them.
+
 [Launch a release build](/docs/reference/cli#bake-run) with a button on the first screen. In interaction mode, check that mount effects wait while the screen is idle.
 
 [Octane can handle some taps](/docs/concepts/resumability) without loading the main bundle. Use `true` if an animation must start without input.

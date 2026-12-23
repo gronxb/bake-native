@@ -233,6 +233,7 @@ internal fun BakeNativeRootView.jniReset(h: Long) {
 }
 internal fun BakeNativeRootView.jniDispatchHostEvent(h: Long, name: String, payload: Any?) = withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
 internal fun BakeNativeRootView.jniDrainWorkerEvents(h: Long): Int = withDeferredListSync { nativeDrainWorkerEvents(h) }
+internal fun BakeNativeRootView.jniReportReboundListSlots(h: Long) = withDeferredListSync { nativeReportReboundListSlots(h) }
 internal fun BakeNativeRootView.jniSetGlobal(h: Long, name: String, value: Any?) = nativeSetGlobal(h, name, value)
 internal fun BakeNativeRootView.jniRootBgArgb(h: Long): Int = nativeRootBgArgb(h)
 internal fun BakeNativeRootView.jniCanvasArgb(h: Long): Int = nativeCanvasArgb(h)

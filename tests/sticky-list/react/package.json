@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-sticky-list",
+  "private": true,
+  "type": "module",
+  "description": "A List with stickyToBottom that opens at its last rows. tests/e2e/scenarios/sticky-list drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
