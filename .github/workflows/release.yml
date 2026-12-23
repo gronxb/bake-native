@@ -293,6 +293,7 @@ jobs:
         with:
           name: android-runtime
           path: build/maven/
+          retention-days: 7
           if-no-files-found: error
       # Staging also writes THIRD_PARTY_NOTICES.txt (tools/release/third-party.ts): this job has the
       # crate sources, vendor/hermes, the Rust toolchain and the VC++ redistributable it was built with.
@@ -312,6 +313,7 @@ jobs:
             packages/toolchain-${{ matrix.key }}/THIRD_PARTY_NOTICES.txt
             packages/toolchain-${{ matrix.key }}/bin/
             packages/toolchain-${{ matrix.key }}/apple/
+          retention-days: 7
           if-no-files-found: error
 
   publish:
@@ -363,6 +365,7 @@ jobs:
         with:
           name: npm-tarballs
           path: out/release/
+          retention-days: 7
       - name: Create GitHub release
         if: env.DRY_RUN != 'true'
         env:
