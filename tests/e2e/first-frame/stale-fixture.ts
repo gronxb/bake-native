@@ -1,5 +1,5 @@
-// The stale-bundle fixtures of first-frame/stale-snapshot.e2e.ts, the same on every target: each
-// host's build calls these, so iOS, Android and the rest test the same pair.
+// The stale-bundle fixtures of first-frame/stale-snapshot.e2e.ts, built by first-frame/build.ts.
+// The Android app has no stale rows yet (#665).
 //   staleSource(out)                   build B's sources: examples/app opening on Stats
 //   assembleStale(bundles, { app, stale, staleHbc })  after both are built into `bundles`
 //                                      (<bundles>/<name>/app.hbc ...): `stale` gets build A's

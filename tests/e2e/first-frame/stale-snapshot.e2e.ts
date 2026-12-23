@@ -40,6 +40,8 @@ type Ctx = { app: any; screen: any; device: any; platform: string };
 
 /** Relaunch, open `row` from the catalog while recording, analyze the recording. */
 async function recordOpen({ app, screen, device, platform }: Ctx, row: string, dir: string, name: string) {
+  // The Android app has no stale rows (first-frame/build.ts adds them on iOS).
+  if (platform === 'android') throw new Error('stale snapshot: Android is not supported yet (#665)');
   await device.openApp(BUNDLE[platform] ?? BUNDLE.ios, {
     relaunch: true,
     launchArguments: launchArguments(platform),
@@ -56,9 +58,7 @@ async function recordOpen({ app, screen, device, platform }: Ctx, row: string, d
   if (!('path' in video)) throw new Error('needs a local recording');
   const kept = join(dir, `${name}.mp4`);
   copyFileSync(video.path, kept);
-  const r = analyzeFirstFrame(kept, { afterMs: 400 });
-  // This test judges the frames. Android has no start to count a time from (#665).
-  return { name, video: kept, ...r, tapToContentMs: platform === 'android' ? null : r.tapToContentMs };
+  return { name, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400 }) };
 }
 
 function outDir(platform: string, name: string) {
