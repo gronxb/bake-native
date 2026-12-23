@@ -199,23 +199,34 @@ export async function libraryComponents(library: Library): Promise<NoticeCompone
 }
 /** Rust's own crates: its notice covers its whole source tree. */
 const RUST =
-  /^(alloc|compiler_builtins|core|panic_\w+|proc_macro|profiler_builtins|rustc_std_workspace_\w+|std|std_detect|sysroot|test|unwind)$/;
+  /^(alloc|compiler_builtins|core|panic_\w+|proc_macro|profiler_builtins|rustc_std_workspace_\w+|std|std_detect|sysroot|test|unwind|windows_link)$/;
 
 /**
- * FormatJS itself. Its SDK comes with an MIT license, and the Cargo.toml of each of its Rust crates names
- * BSD-3-Clause, without a text. Both are given. `crates`: the Cargo.toml files of its crates.
+ * FormatJS itself. Its SDK comes with an MIT license, and the Cargo.toml of most of its Rust crates names
+ * BSD-3-Clause, without a text. Both are named as written, and a note says that there is no text: we add none of
+ * our own. `crates`: the Cargo.toml files of its crates.
  */
 export function formatjsComponent(version: string, mit: string, crates: string[]): NoticeComponent {
-  const named = new Set(crates.map((toml) => toml.match(/^license = "([^"]+)"$/m)?.[1] ?? 'MIT'));
-  named.delete('MIT');
-  const others = [...named].sort();
+  const field = (toml: string, key: string) => toml.match(new RegExp(`^${key} = "([^"]+)"$`, 'm'))?.[1];
+  const licenseOf = (toml: string) => field(toml, 'license') ?? 'MIT';
+  const others = [...new Set(crates.map(licenseOf))].filter((id) => id !== 'MIT').sort();
   return {
     name: REQUIRED.formatjs,
     version,
     license: ['MIT', ...others].join(' AND '),
     url: 'https://github.com/formatjs/formatjs',
     where: WHERE,
-    texts: [{ title: 'LICENSE.md of the FormatJS Hermes SDK', text: mit }, ...others.map(canonical)],
+    texts: [
+      { title: 'LICENSE.md of the FormatJS Hermes SDK', text: mit },
+      ...others.map((id) => ({
+        title: `Note on ${id}`,
+        text: `The Cargo.toml of these Rust crates of FormatJS names ${id}. FormatJS ships no text of that license with them, so none is given here: ${crates
+          .filter((toml) => licenseOf(toml) === id)
+          .map((toml) => field(toml, 'name'))
+          .sort()
+          .join(', ')}`,
+      })),
+    ],
   };
 }
 
@@ -287,6 +298,11 @@ async function main(platform: Platform, work: string, checkout: string, sdk: str
       return target ? [[target, lines(file)]] : [];
     }),
   );
+  // Every file that is checked, before the check: the log of a stopped release shows them too.
+  for (const [target, files] of Object.entries(members)) {
+    console.log(`Checking ${target}: ${files.length} files`);
+    for (const file of files) console.log(`  ${target}: ${file}`);
+  }
   const components = await libraryComponents({
     platform,
     deps,

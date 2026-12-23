@@ -1,7 +1,7 @@
 // The notices of a FormatJS SDK (tools/release/formatjs-notices.ts), on made-up libraries: what is inside a library
 // has an entry in the version that was built, and a file that nothing accounts for stops the release.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
@@ -81,7 +81,7 @@ const library = (over: Partial<Library> = {}): Library => ({
   },
   std: [entry('Rust standard library', '1.98.0', '📦 gimli-0.32.3\n'), entry('object', '0.37.3')],
   own: [
-    formatjsComponent('2.3.3', 'MIT text', ['license = "BSD-3-Clause"\n']),
+    formatjsComponent('2.3.3', 'MIT text', ['name = "intl_b"\nlicense = "BSD-3-Clause"\n']),
     cldrComponent('49.0.0', 'Unicode text'),
   ],
   libcxx: { ndk: '27.1.1', notice: `====\n${LLVM}${LLVM}`, members: ['ios.cpp.o'] },
@@ -143,6 +143,45 @@ test('a part without an entry stops the release', async () => {
     { unpack: async (name, version) => archive(name, version, 'GPL-3.0-only') },
     /GPL-3\.0-only.*allowlist/,
   );
+});
+
+test('a file that nothing accounts for stops the release for every target', async () => {
+  const targets = {
+    android: ['aarch64-linux-android', 'armv7-linux-androideabi', 'x86_64-linux-android'],
+    apple: ['aarch64-apple-ios', 'aarch64-apple-ios-sim', 'aarch64-apple-darwin'],
+    windows: ['x86_64-pc-windows-msvc'],
+  } as const;
+  const build = readFileSync(join(import.meta.dirname, 'formatjs-build.sh'), 'utf8');
+  for (const [platform, triples] of Object.entries(targets) as [Library['platform'], readonly string[]][]) {
+    // The script checks these targets, and no others.
+    assert.ok(build.includes(`    ${platform}) slices=(${triples.join(' ')}) ;;`), platform);
+    const known = [OWN, built('serde_lite'), std('std')];
+    const all = Object.fromEntries(triples.map((triple) => [triple, known]));
+    await libraryComponents(library({ platform, members: all }));
+    for (const triple of triples)
+      for (const file of ['surprise.o', 'surprise.obj', built('surprise'), std('surprise')])
+        await assert.rejects(
+          libraryComponents(library({ platform, members: { ...all, [triple]: [...known, file] } })),
+          (error: Error) => error.message.includes(`✗ ${triple}: `) && error.message.includes('surprise'),
+        );
+  }
+});
+
+test('FormatJS itself: both licenses as written, and a note where it ships no text', () => {
+  const toml = (name: string, license: string) => `[package]\nname = "${name}"\nlicense = "${license}"\n`;
+  const own = formatjsComponent('2.3.3', 'MIT text', [
+    toml('intl_b', 'BSD-3-Clause'),
+    toml('tools', 'MIT'),
+    toml('intl_a', 'BSD-3-Clause'),
+  ]);
+  assert.equal(own.license, 'MIT AND BSD-3-Clause');
+  assert.deepEqual(own.texts, [
+    { title: 'LICENSE.md of the FormatJS Hermes SDK', text: 'MIT text' },
+    {
+      title: 'Note on BSD-3-Clause',
+      text: 'The Cargo.toml of these Rust crates of FormatJS names BSD-3-Clause. FormatJS ships no text of that license with them, so none is given here: intl_a, intl_b',
+    },
+  ]);
 });
 
 test('the files of a library, and the crates in the labels of Bazel', () => {
