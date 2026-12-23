@@ -51,7 +51,7 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
-  report: { targets: Record<string, { intlUses?: IntlUse[] }> },
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
   for (const target of opts.targets) {

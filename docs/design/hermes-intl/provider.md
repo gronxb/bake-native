@@ -21,7 +21,7 @@ The edit is idempotent, keeps line endings, and exits 1 when upstream's anchor m
 |---|---|---|
 | `HERMES_ENABLE_INTL` | `ON` | `ON` |
 | `HERMES_INTL_BACKEND_SOURCES` | `intl/PlatformIntlBake.cpp` | `intl/PlatformIntlBake.cpp;intl/bake_intl_windows.cpp` |
-| `HERMES_INTL_BACKEND_INCLUDE` | `intl` | the same |
+| `HERMES_INTL_BACKEND_INCLUDE` | `intl` | `intl`, and `native/rust/schema/generated/c`, which no longer exists and is not needed |
 
 **Contract.** Each call is `bake_intl_fn(ctx, request, request_len, out, cap, written) -> i32`; `bake_intl_provider` holds eight of them after `struct_size` and `ctx`.
 A message is a sequence of fields: a string is a u32 little-endian byte length plus UTF-8, a number an f64 little-endian (`bake_intl_message.h`).

@@ -73,7 +73,10 @@ test('an app that needs the Intl library is refused when its APK or app bundle l
   };
   const host = ['arm64-v8a/libbakenative.so', 'armeabi-v7a/libbakenative.so'];
   for (const aab of [false, true]) {
-    assert.throws(build(aab, host), /^Error: Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work.*Instead: .*arm64-v8a, armeabi-v7a/s);
+    assert.throws(
+      build(aab, host),
+      /^Error: Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work.*Instead: .*arm64-v8a, armeabi-v7a/s,
+    );
     assert.throws(build(aab, [...host, 'arm64-v8a/libbakeapp-intl.so']), /Intl\.PluralRules.*armeabi-v7a/s);
     assert.ok(build(aab, [...host, 'arm64-v8a/libbakeapp-intl.so', 'armeabi-v7a/libbakeapp-intl.so'])());
   }
@@ -89,7 +92,10 @@ test('the error begins with the API, its place in the source and what to write i
     plural,
     /^Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work in an Android package yet\. Instead: choose the plural form/,
   );
-  assert.match(list, /^Intl\.ListFormat \(node_modules\/dates\/index\.js:3:9, src\/b\.ts:1:1, src\/b\.ts:2:1 and 1 more\)/);
+  assert.match(
+    list,
+    /^Intl\.ListFormat \(node_modules\/dates\/index\.js:3:9, src\/b\.ts:1:1, src\/b\.ts:2:1 and 1 more\)/,
+  );
   assert.match(reason, /first use would throw on the phone.*\(libbakeapp-intl\.so\)\.$/);
   assert.deepEqual(rest, []);
   // Without positions, as in a cached build, the API still comes first.
