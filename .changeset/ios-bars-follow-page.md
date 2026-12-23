@@ -7,7 +7,7 @@ On iOS, the text of the header, tab bar and status bar, and the keyboard, follow
 
 A navigation bar the host app styled keeps its look over light and dark pages. A bar with only a `tintColor` keeps its button color. Before, a dark page replaced both while it was open. Set `syncsHostSystemChrome` to let the page style the bar.
 
-A dark page no longer makes the host app's view controller dark, only its own root view. Alerts, sheets and the share sheet a page opens follow the page.
+A dark page no longer makes the host app's view controller dark, only its own root view. Alerts, sheets and the built-in share sheet follow the page.
 
 On iOS 26 and later, a light page in a dark system no longer turns the buttons black in a host that set `syncsHostSystemChrome`. They keep the app's `tintColor`.
 

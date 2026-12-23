@@ -102,7 +102,7 @@ export function App() @{
 On iOS, the header's text follows the page, not the system's light or dark mode. The first rule that applies decides:
 
 1. `titleColor` and `tintColor` always win.
-2. With an opaque `backgroundColor`, the text follows that color.
+2. With an opaque `backgroundColor`, the text follows that color. With a partly transparent one, rule 4 applies.
 3. The first layer with a background decides: a box that fills the page, then `html`, then `body`. If its color is opaque, the text follows it.
 4. If that layer is a gradient, an image or partly transparent, `color-scheme` decides. Without one, the text follows the system's mode.
 5. If no layer has a background, `color-scheme` decides. Without one, the page counts as light, also when the system is dark.

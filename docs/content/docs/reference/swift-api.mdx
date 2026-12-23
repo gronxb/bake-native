@@ -103,8 +103,8 @@ This section is for a root that is the whole screen, as in [Give the screen a na
 | `restoreNavigationChrome(animated:)` | Give the navigation bar its own look back when the screen closes. |
 | `syncsHostSystemChrome` | Set `true` to let the page style a navigation bar your app styled. The default is `false`. |
 
-```swift title="ReceiptsController.swift"
-final class ReceiptsController: UIViewController {
+```swift title="ReceiptsScreen.swift"
+final class ReceiptsScreen: UIViewController {
   private let root = BakeNativeRootView()
 
   override func loadView() { view = root }
@@ -138,11 +138,12 @@ If your app already has a `UINavigationController` subclass, add `childForStatus
 
 ```swift
 override var childForStatusBarStyle: UIViewController? {
-  // Also true while a page has pushed another one on top.
-  if viewControllers.contains(where: { $0 is ReceiptsController }) { return topViewController } // [!code ++]
+  if viewControllers.contains(where: { $0 is ReceiptsScreen }) { return topViewController } // [!code ++]
   return currentChild // what your subclass returns today
 }
 ```
+
+The check is also true for every screen on top of `ReceiptsScreen`: a page it pushed, or one of your own. Add your own screen types to the check when they need the old answer.
 
 UIKit asks the child first. A `preferredStatusBarStyle` in your subclass then counts only for the screens that return no child.
 
@@ -156,7 +157,7 @@ What you set before the page opens decides:
 | Only `tintColor` | The title follows the page. Your button color stays. | The same, but buttons are white over a dark page. |
 | Nothing | The bar follows the page. | The same. |
 
-A light page in light mode always leaves your bar as it is. A [`Header` with its own colors](/docs/reference/ui-header#default-colors) replaces the bar's look in every case.
+A light page in light mode always leaves your bar as it is. A [`Header` that styles the bar](/docs/reference/ui-header#default-colors), such as with a background or title color, replaces its look in every case.
 
 `syncsHostSystemChrome` also sets the `backgroundColor` of your view controller's view to the page's color. It works for a root of any size, so set it only on a root that is the whole screen.
 
@@ -167,7 +168,7 @@ A later change to the bar itself may show only at the next update. That is when 
 To keep a page light in dark mode, fix the style before you show it. Fix it on the navigation controller, so the bar gets it too.
 
 ```swift
-let nav = AppNavigationController(rootViewController: ReceiptsController())
+let nav = AppNavigationController(rootViewController: ReceiptsScreen())
 nav.overrideUserInterfaceStyle = .light // [!code ++]
 present(nav, animated: true)
 ```
@@ -178,7 +179,7 @@ You can also fix it on a single view controller. The bar around it keeps the sys
 
 A dark page turns the root view dark, with the menus and other native parts in it. Your view controller and its other views keep their own mode: the one you set, or the system's. A style you set on the root view itself comes back when the page goes away.
 
-Alerts, sheets and dialogs the page opens look light or dark as the page does.
+Alerts, sheets, dialogs and the built-in share sheet look light or dark as the page does. The registry's `share` module keeps the system's mode.
 
 ## Read startup metrics [#bakenativemetrics]
 
