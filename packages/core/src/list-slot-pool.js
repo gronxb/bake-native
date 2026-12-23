@@ -19,6 +19,7 @@ class ListSlot {
     this.id = this.index = id;
     this.listener = undefined;
     this.shown = id;
+    this.rowChanges = 0;
   }
 
   // The assigned row and the row the listener has seen can differ. A
@@ -72,9 +73,25 @@ class ListWindow {
     return listRowKey(this.keyExtractor, this.data[index], index);
   }
 
+  /**
+   * How often new data put another row in this slot, for `data-bake-row-change` on its element: a
+   * touch on the old row ends. A row the host binds does not count, the host tells the core itself.
+   */
+  rowChange(slot) {
+    const now = this.state.current;
+    const changes = now && now !== this && getsAnotherRow(slot, now, this.row(slot), this) ? 1 : 0;
+    return slot.rowChanges + changes || undefined;
+  }
+
   renderKey(index) {
     return this.recycleItems ? null : this.key(index);
   }
+}
+
+/** Whether row `index` of `next` is another row than the one `slot` shows in `view`. */
+function getsAnotherRow(slot, view, index, next = view) {
+  const key = (window, row) => listRowKey(window.keyExtractor, window.data[row], row, true);
+  return !(slot.index < view.count && index < next.count && key(view, slot.index) === key(next, index));
 }
 
 const empty = [];
@@ -112,6 +129,7 @@ export function createListSlotPool(initialCapacity) {
       slots[i].listener = undefined;
     }
     const retained = slots.length;
+    for (const slot of view.slots) slot.rowChanges = view.rowChange(slot) ?? 0;
     slots = view.slots;
     capacity = view.capacity;
     state.first = view.first;
@@ -135,7 +153,9 @@ export function createListSlotPool(initialCapacity) {
     return view;
   }
 
-  function bind(id, index) {
+  // `endPress` is there only while a press shows in this slot. It runs before the new row is
+  // delivered, so the row that was pressed hears the end, with its own handler and data.
+  function bind(id, index, endPress) {
     const slot = slots[id];
     if (!slot) {
       if (id >= 0 && id < capacity) {
@@ -144,6 +164,7 @@ export function createListSlotPool(initialCapacity) {
       }
       return;
     }
+    if (endPress && getsAnotherRow(slot, state.current, index)) endPress();
     slot.index = index;
     slot.deliver(index);
   }
@@ -177,7 +198,7 @@ export function createListSlotPool(initialCapacity) {
     scroll,
     bind,
     onBind(event) {
-      bind(event.slot, event.position);
+      bind(event.slot, event.position, event.endPress);
     },
     dispose() {
       update(empty);

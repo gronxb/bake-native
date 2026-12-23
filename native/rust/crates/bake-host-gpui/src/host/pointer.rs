@@ -124,7 +124,7 @@ impl BakeDesktopHost {
         }
     }
 
-    fn pointer_event_value(&self, x: f32, y: f32, buttons: u8) -> JsiValue {
+    pub(super) fn pointer_event_value(&self, x: f32, y: f32, buttons: u8) -> JsiValue {
         self.button_event_value(x, y, 0, buttons)
     }
 
@@ -369,6 +369,7 @@ impl BakeDesktopHost {
             if self.send_pointer_stream_event("pointerdown", listening, false, x, y, 1) {
                 changed = true;
             }
+            changed |= self.press_in(id, x, y);
         } else if !prev_focused.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
             changed = true;
@@ -386,6 +387,7 @@ impl BakeDesktopHost {
         }
         let prev_cursor = self.hovered_cursor_style();
         let hit = unsafe { self.hit_test_desktop(x, y) };
+        let off_press = self.off_pressed_node(hit);
         let prev_hover = self.doc.input.hovered;
         unsafe { self.doc.input.set_hover(hit) };
         let mut changed = prev_hover != hit || self.hovered_cursor_style() != prev_cursor;
@@ -408,6 +410,9 @@ impl BakeDesktopHost {
         }
         if self.send_pointer_stream_event("pointermove", listening, in_press, x, y, if pressed { 1 } else { 0 }) {
             changed = true;
+        }
+        if off_press {
+            changed |= self.press_out(x, y, u8::from(pressed));
         }
         if changed {
             self.commit_current();
@@ -477,6 +482,7 @@ impl BakeDesktopHost {
         unsafe { self.doc.input.set_hover(std::ptr::null_mut()) };
         let mut changed = !prev_hover.is_null();
         changed |= self.report_pointer_over(std::ptr::null_mut(), x, y, false).unwrap_or(false);
+        changed |= self.press_out(x, y, 0);
         if changed {
             self.commit_current();
         }
@@ -540,6 +546,7 @@ impl BakeDesktopHost {
         if self.send_pointer_stream_event("pointerup", listening, in_press, x, y, 0) {
             changed = true;
         }
+        changed |= self.press_out(x, y, 0);
         if changed {
             self.commit_current();
         }

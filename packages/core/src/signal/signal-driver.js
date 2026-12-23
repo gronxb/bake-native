@@ -26,7 +26,8 @@ import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
-import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
+import { EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
+import { createEventDispatcher } from './events.js';
 import { isCheckableRec, isTextFieldRec } from './input-props.js';
 import { isControlLabel } from './focus-tree.js';
 import { composeBakeTransformMatrix } from './style-values.js';
@@ -608,6 +609,8 @@ export function createSignalSession(bn, opts = {}) {
           const nextProps = c.props || {};
           if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
+          const endPress = events.pressEvents.rowReplaced(rec, nextProps);
+          if (endPress) scheduleAfterCommit(endPress);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
           if (rec.portalHost) {

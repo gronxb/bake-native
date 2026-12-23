@@ -98,7 +98,7 @@ internal class BakeModalDialogContainer(
         if (dialog == null) return super.dispatchTouchEvent(ev)
         // Use the pre-transform origin. Core applies the dialog transform in its hit test.
         return press.dispatchPress(
-            ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
+            this, ev, BakePressSurface.MODAL, dialog.left.toFloat(), (dialog.top - scrollY).toFloat(), resources.displayMetrics.density,
         ) { super.dispatchTouchEvent(ev) }
     }
 
@@ -613,7 +613,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
     if (dlg == null || !dlg.isShowing || container == null) {
         val newContainer = object : FrameLayout(act) {
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean =
-                activePress.dispatchPress(ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
+                activePress.dispatchPress(this, ev, BakePressSurface.SHEET, 0f, 0f, resources.displayMetrics.density) {
                     super.dispatchTouchEvent(ev)
                 }
 

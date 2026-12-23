@@ -1,24 +1,9 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { flushNodeLayoutListeners } from './layout-events.js';
-import {
-  TAG_ID,
-  HANDLER_ANIMATION,
-  HANDLER_BLUR,
-  HANDLER_CHANGE,
-  HANDLER_DISMISS,
-  HANDLER_FOCUS,
-  HANDLER_INPUT,
-  HANDLER_KEY,
-  HANDLER_LAYOUT,
-  HANDLER_LOAD,
-  HANDLER_POINTER,
-  HANDLER_PRESS,
-  HANDLER_SCROLL,
-  HANDLER_SUBMIT,
-  HANDLER_TRANSITION,
-  HANDLER_WHEEL,
-} from './style-keys.js';
+import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
+import { createPressEvents } from './press-events.js';
+import { TAG_ID } from './style-keys.js';
 import { syncDimensions } from '../platform.js';
 import {
   isCheckableRec,
@@ -40,85 +25,6 @@ import {
   isRecConnectedToRoot,
   labelControl as findLabelControl,
 } from './focus-tree.js';
-
-export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
-
-export const EVENT_TO_MASK = {
-  click: HANDLER_PRESS,
-  press: HANDLER_PRESS,
-  dblclick: HANDLER_PRESS,
-  itempress: HANDLER_PRESS,
-  tabselect: HANDLER_CHANGE,
-  scroll: HANDLER_SCROLL,
-  bind: HANDLER_SCROLL,
-  unbind: HANDLER_SCROLL,
-  input: HANDLER_INPUT,
-  beforeinput: HANDLER_INPUT | HANDLER_KEY,
-  compositionstart: HANDLER_INPUT | HANDLER_KEY,
-  compositionupdate: HANDLER_INPUT | HANDLER_KEY,
-  compositionend: HANDLER_INPUT | HANDLER_KEY,
-  textchange: HANDLER_INPUT,
-  change: HANDLER_CHANGE,
-  isonchange: HANDLER_CHANGE,
-  valuechange: HANDLER_CHANGE,
-  selectionchange: HANDLER_CHANGE,
-  focus: HANDLER_FOCUS,
-  focusin: HANDLER_FOCUS,
-  blur: HANDLER_BLUR,
-  focusout: HANDLER_BLUR,
-  keydown: HANDLER_KEY,
-  keyup: HANDLER_KEY,
-  pointerdown: HANDLER_POINTER,
-  pointermove: HANDLER_POINTER,
-  pointerup: HANDLER_POINTER,
-  pointercancel: HANDLER_POINTER,
-  pointerenter: HANDLER_POINTER,
-  pointerleave: HANDLER_POINTER,
-  pointerover: HANDLER_POINTER,
-  pointerout: HANDLER_POINTER,
-  wheel: HANDLER_WHEEL,
-  submit: HANDLER_SUBMIT,
-  layout: HANDLER_LAYOUT,
-  load: HANDLER_LOAD,
-  loadedmetadata: HANDLER_LOAD,
-  play: HANDLER_LOAD,
-  pause: HANDLER_LOAD,
-  timeupdate: HANDLER_LOAD,
-  ended: HANDLER_LOAD,
-  error: HANDLER_LOAD,
-  animationend: HANDLER_ANIMATION,
-  transitionend: HANDLER_TRANSITION,
-  requestclose: HANDLER_DISMISS,
-  close: HANDLER_DISMISS,
-  cancel: HANDLER_DISMISS,
-  dismiss: HANDLER_DISMISS,
-  toggle: HANDLER_DISMISS,
-};
-const BUBBLING_EVENTS = new Set([
-  'click',
-  'press',
-  'dblclick',
-  'pointerdown',
-  'pointermove',
-  'pointerup',
-  'pointercancel',
-  'pointerover',
-  'pointerout',
-  'wheel',
-  'keydown',
-  'keyup',
-  'beforeinput',
-  'compositionstart',
-  'compositionupdate',
-  'compositionend',
-  'focus',
-  'blur',
-  'focusin',
-  'focusout',
-  'input',
-  'change',
-  'submit',
-]);
 
 // Sessions sharing a runtime can detach in any order. Keep other renderers' hooks intact.
 const viewportHooks = new WeakMap();
@@ -425,6 +331,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return event;
   }
 
+  const pressEvents = createPressEvents(dispatchSyntheticEvent, runInEventScope);
+
   // The pointer boundary (Pointer Events 3, as Chromium's BoundaryEventDispatcher sends it): per
   // pointerId, the node the host last reported under the pointer (`host`: the nearest node with
   // pointer handlers, which holds every node that listens for a boundary event above the hit) and
@@ -634,10 +542,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (!listeners?.size) return 0;
       const target = elementFn(targetRec.id);
       const slot = type === 'bind' ? Math.floor(numPayload / 16777216) : numPayload;
-      const event =
-        type === 'bind'
-          ? { type, slot, position: numPayload - slot * 16777216, target, currentTarget: target }
-          : { type, slot, target, currentTarget: target };
+      const event = { type, slot, target, currentTarget: target };
+      if (type === 'bind') event.position = numPayload - slot * 16777216;
+      if (type === 'bind') event.endPress = pressEvents.endInSlot(targetRec, slot);
       if (listeners.size === 1) {
         const id = listeners.values().next().value;
         runInEventScope(root, () => root.dispatchEvent(id, event));
@@ -664,6 +571,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return dispatchSwiftUiEvent(targetRec, target, parsedPayload, root, elementFn, externalRefListenerRunner);
     }
 
+    if (type === 'pressin' || type === 'pressout') {
+      return pressEvents.dispatch(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);
+    }
     if (type.startsWith('pointer')) parsedPayload = pointerFields(type, parsedPayload ?? {});
     // Pointer capture routing
     if (
@@ -1197,6 +1107,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     removeCloseForNode,
     syncCloseTargets,
     schedulePostBatchFlush,
+    pressEvents,
     get activeElementId() {
       return activeElementId;
     },

@@ -355,8 +355,12 @@ uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
-uint8_t bake_native_doc_set_touch_active(BakeNativeDoc *doc, float x, float y, uint8_t surface);
-bake_node *bake_native_doc_release_touch(BakeNativeDoc *doc, float x, float y, uint8_t *changed);
+/* step: 0 cancel, 1 to 3 lands on the page, a dialog or a sheet, 4 lift, 5 wake-up.
+ * facts: bit 0 mouse, 1 it stopped a coasting scroll, 2 a host scroll view around it can scroll.
+ * Returns bit 0 commit now, 1 wanted, then send to target_id: 2 pressout, 3 pressin, 4 pressoutside.
+ * From bit 8: the delay in ms of the one wake-up, 0 for none. */
+uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t step, uint8_t facts,
+                               uint64_t now_ms, uint64_t *target_id);
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);

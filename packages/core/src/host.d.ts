@@ -237,6 +237,7 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   row(slot: ListSlot): number;
   key(index: number): string;
+  rowChange(slot: ListSlot): number | undefined;
   renderKey(index: number): string | null;
 }
 export declare function defaultListKey(item: unknown, index: number): string;
@@ -258,8 +259,8 @@ export declare function createListSlotPool(capacity: number): {
   commit(view: ListWindow): void;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
-  bind(slot: number, index: number): void;
-  onBind(event: { slot: number; position: number }): void;
+  bind(slot: number, index: number, endPress?: () => void): void;
+  onBind(event: { slot: number; position: number; endPress?: () => void }): void;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

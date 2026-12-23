@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { isMobile } from '../../support/platform.ts';
 import { gutter, stageBox, underLoad } from '../../support/stress-views.ts';
 
@@ -18,14 +19,20 @@ for (const renderer of ['octane', 'react']) {
       const scroll = platform !== 'web' && !(await screen.getByTestId('count-600').isVisible());
 
       for (const count of [600, 2400]) {
-        if (scroll) await screen.swipe({ from: bottom, to: top, duration: 450 });
+        if (scroll) {
+          await screen.swipe({ from: bottom, to: top, duration: 450 });
+          await atRest(screen.getByTestId('count-' + count));
+        }
         await screen.getByTestId('count-' + count).tap();
         await screen.getByTestId('mode-auto').tap();
         await expect(screen.getByText('Speed 1.00x')).toBeVisible(underLoad);
         if (scroll) await screen.swipe({ from: top, to: bottom, duration: 450 });
         const title = count === 600 ? '600 native views' : '2,400 native views';
         await expect(hud).toHaveText([title, /^[1-9]\d*$/, '400'], underLoad);
-        if (scroll) await screen.swipe({ from: bottom, to: top, duration: 450 });
+        if (scroll) {
+          await screen.swipe({ from: bottom, to: top, duration: 450 });
+          await atRest(screen.getByTestId('mode-touch'));
+        }
         await screen.getByTestId('mode-touch').tap(underLoad);
         await expect(screen.getByTestId('hint')).toHaveText(/^Drag to part the tiles/, underLoad);
         if (scroll) await screen.swipe({ from: top, to: bottom, duration: 450 });
