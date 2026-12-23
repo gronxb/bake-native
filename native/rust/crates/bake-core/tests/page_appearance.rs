@@ -6,6 +6,7 @@
 
 mod support;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use support::mock_doc;
 use support::MockDoc as Doc;
@@ -53,17 +54,32 @@ fn a_known_surface_wins_over_color_scheme_and_nothing_else_does() {
         ("background-image: linear-gradient(#fff, #fff);", None),
         ("background-image: radial-gradient(#000, #000);", None),
         ("background: #000 url(photo.png);", None),
+        ("background: #fff url(photo.png);", None),
+        ("background: #000 linear-gradient(#fff, #fff);", None),
     ];
+    let mut wrong = Vec::new();
     for system_dark in [false, true] {
         for (scheme, in_light, in_dark) in SCHEMES {
             for (background, known) in backgrounds {
                 let css = format!(":root {{ {scheme} }} body {{ {background} }}");
                 let want = known.unwrap_or(if system_dark { in_dark } else { in_light });
-                unsafe {
-                    assert_eq!(is_dark(&page(system_dark, &css)), want, "{css} system dark: {system_dark}");
+                if unsafe { is_dark(&page(system_dark, &css)) } != want {
+                    wrong.push(format!("{css} system dark: {system_dark}, expected dark: {want}"));
                 }
             }
         }
+    }
+    assert!(wrong.is_empty(), "{} wrong answers:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_color_set_on_the_root_itself_covers_the_picture_of_the_body() {
+    unsafe {
+        let mut doc = page(false, "body { background: #fff url(photo.png) }");
+        let root = doc.root;
+        doc.set_style(root, StyleKey::BackgroundColor, 0xff00_0000u32 as f64, UNIT_POINT);
+        doc.commit(390.0, 844.0);
+        assert!(is_dark(&doc));
     }
 }
 
