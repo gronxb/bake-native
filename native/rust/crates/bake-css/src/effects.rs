@@ -33,15 +33,9 @@ pub enum CssFilterOp {
     Opacity(f64),
     Saturate(f64),
     DropShadow(CssShadow),
-    /// A filter function native does not draw (`sepia()`, `invert()`, `hue-rotate()`, `url()`):
-    /// the lint rejects it (`css-filter-function`); it draws nothing.
+    /// A filter function no host draws (`sepia()`, `invert()`, `hue-rotate()`): it draws nothing.
+    /// The lint rejects every filter that draws (`css-filter-function`).
     Unsupported,
-}
-
-impl CssFilterOp {
-    pub fn is_supported(&self) -> bool {
-        !matches!(self, CssFilterOp::Unsupported)
-    }
 }
 
 /// Resolvers: a length token to px, a color token to a color.
