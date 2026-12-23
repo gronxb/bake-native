@@ -23,7 +23,7 @@ export const FAMILIES: Record<string, Family> = {
   'padding axis': { short: ['paddingVertical', 16, 10], long: ['paddingTop', 4, 6], react: true },
   'padding and axis': { short: ['padding', 16, 10], long: ['paddingVertical', 4, 6], react: true },
   margin: { short: ['margin', 16, 10], long: ['marginLeft', 4, 6], react: true },
-  inset: { short: ['inset', 16, 10], long: ['top', 4, 6], react: false },
+  inset: { short: ['inset', 16, 10], long: ['top', 4, 6], react: true },
   borderWidth: {
     short: ['borderWidth', 3, 5],
     long: ['borderTopWidth', 2, 1],

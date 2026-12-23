@@ -7,6 +7,8 @@ type Distribution = 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'sp
 export interface ViewStyle {
   display?: 'flex' | 'none';
   position?: 'relative' | 'absolute';
+  /** The four sides at once. */
+  inset?: Dimension;
   top?: Dimension;
   bottom?: Dimension;
   left?: Dimension;

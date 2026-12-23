@@ -603,6 +603,7 @@ oracleProperty({
   reached,
   resolve({ shape, n, weight, color, opacity }) {
     const plain = {
+      inset: n + 1,
       top: -n,
       bottom: '-.5%',
       left: 0,
@@ -675,7 +676,7 @@ oracleProperty({
   },
   model({ plain, text, special, n, numeric }) {
     // The longhands come after their shorthands here, so each side has the longhand's value.
-    const { gap, borderWidth, borderRadius, borderColor, borderStyle, ...sides } = plain;
+    const { inset, gap, borderWidth, borderRadius, borderColor, borderStyle, ...sides } = plain;
     const host = {
       ...sides,
       borderStyle,

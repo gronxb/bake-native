@@ -51,7 +51,7 @@ register(
   (v) => dimension(v) || v === 'auto',
   'a number, percentage or "auto"',
 );
-register('top right bottom left', dimension, 'a number or percentage');
+register('inset top right bottom left', dimension, 'a number or percentage');
 register(
   'aspectRatio borderWidth borderTopWidth borderRightWidth borderBottomWidth borderLeftWidth borderRadius borderTopLeftRadius borderTopRightRadius borderBottomRightRadius borderBottomLeftRadius gap rowGap columnGap fontSize lineHeight flexGrow flexShrink shadowRadius elevation',
   nonnegative,
