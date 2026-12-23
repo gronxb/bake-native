@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import android.os.Looper
+import android.view.View
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -13,6 +14,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowInstrumentation
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Which field has the focus after the focused one leaves the window, in touch mode (#550). `other` comes
@@ -21,6 +23,11 @@ import org.robolectric.shadows.ShadowInstrumentation
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29, 34])
 class FocusLeavesTest {
+    // A window takes the touch mode when it is made.
+    init {
+        ShadowInstrumentation.getInstrumentation().setInTouchMode(true)
+    }
+
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val host = BakeViewHost(
         context = activity,
@@ -29,17 +36,22 @@ class FocusLeavesTest {
         onFireRaf = { _, _ -> },
         onResolveFetch = { _, _, _, _, _ -> },
     )
-    private val page = BakeView(activity)
+    private val page = BakeView(activity).also {
+        // The first view of the process reads the target of the app. Here that is 21, in our apps 36.
+        ReflectionHelpers.setStaticField(View::class.java, "sAlwaysAssignFocus", false)
+    }
     private val row = BakeView(activity)
     private val other = BakeTextInput(activity)
     private val field = BakeTextInput(activity)
     private val events = mutableListOf<String>()
 
+    /** Android before target 28: another view gets the focus also in touch mode. */
+    private fun alwaysAssigns(): Boolean = ReflectionHelpers.getStaticField(View::class.java, "sAlwaysAssignFocus")
+
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     @Before
     fun mount() {
-        ShadowInstrumentation.getInstrumentation().setInTouchMode(true)
         activity.setContentView(page)
         page.addView(other)
         page.addView(row)
@@ -49,6 +61,7 @@ class FocusLeavesTest {
         row.applyFrame(0, 80, 400, 160)
         field.applyFrame(0, 0, 400, 80)
         assertTrue(page.isInTouchMode)
+        assertEquals(false, alwaysAssigns())
         // Without this the tests would prove nothing: the other field can take the focus.
         assertTrue(other.requestFocus())
         other.clearFocus()
