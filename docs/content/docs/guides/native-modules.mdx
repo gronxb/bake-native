@@ -185,6 +185,8 @@ npx bake view gen native/badge-view/BadgeView.native.ts
 
 Edit the platform files alongside the spec. Regenerating the binding overwrites generated code.
 
+A keyed child leaves the window for a moment when it changes its place in your view, or moves into or out of it. A text field in it loses the focus.
+
 ### Register a view in an existing host [#host-registration]
 
 Starter apps register views on rebuild. For an existing app, [register the view by name](/docs/reference/native-module-specs#host-registration) before loading the bundle.

@@ -121,6 +121,8 @@ Give each card a width. This renders every child, so use it for short rows.
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
 A row can show different items as you scroll. In Octane the row component stays mounted, so local state can move to another contact.
 
+When the data changes its order, a row that gets another place is mounted again. A text field in it loses the focus, and its text if your app does not store it.
+
 ## List props [#list-props]
 
 Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows.
