@@ -4794,7 +4794,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "b2e9cd6fee794563a9af6ef160d4af092e5f29e197fcd8134536d361159da7b6"
+              "sha256": "acf1fff2c8d74789dd5601ae515a2a8bc0f40565cb74c3f963ceb9e112be97c9"
             },
             {
               "path": "Haptics.mac.swift",
@@ -4830,7 +4830,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "dd821f9c28800ea7a6a4dd4d83578cb93009e5d7c627bb2c98e490c2ce30c7bc"
+              "sha256": "649324f869bf1c399231cf1dad64944950d714a9c2b303021cc3647fbce9fd5f"
             },
             {
               "path": "HapticsTests.swift",
@@ -4842,7 +4842,7 @@
               "sha256": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
             }
           ],
-          "sha256": "da0260b2b6e1db2ad051d93c8ca94b4c60a119f261bf7ea735aa287d8b485012"
+          "sha256": "77644088394cb075850030778fb50b60fa2926f4fa0d06d8fa0d0289c8d873b5"
         }
       }
     },

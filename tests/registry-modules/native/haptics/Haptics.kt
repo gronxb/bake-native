@@ -5,10 +5,12 @@
 package bakenative.app.haptics
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.os.Build
+import android.util.Log
 import com.bakenative.generated.HapticsSpec
 import com.bakenative.generated.ImpactStyle
 import com.bakenative.generated.NotificationType
@@ -56,13 +58,25 @@ class HapticsModule(
             player.invoke(feedback)
             return
         }
-        val v = vibrator ?: return
-        if (!v.hasVibrator()) return
         try {
-            v.vibrate(effect(feedback))
+            val v = vibrator ?: return
+            if (v.hasVibrator()) v.vibrate(effect(feedback))
         } catch (_: SecurityException) {
-            // The app has no VIBRATE permission.
+            warnMissingVibrate()
         }
+    }
+
+    /** An app without the permission gets no feedback and no error. A development build says so once. */
+    private fun warnMissingVibrate() {
+        val flags = context?.applicationInfo?.flags ?: return
+        if (missingVibrateWarned || (flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        missingVibrateWarned = true
+        Log.w(
+            "BakeNative",
+            "Haptics: nothing vibrates, because the app has no VIBRATE permission. Add " +
+                "<uses-permission android:name=\"android.permission.VIBRATE\" /> to AndroidManifest.xml, or " +
+                "'android.permission.VIBRATE' to usesPermissions in bake.config.ts.",
+        )
     }
 
     // Sync members, on the JS thread: the Vibrator service takes the call from any thread.
@@ -76,4 +90,9 @@ class HapticsModule(
         play(if ((type ?: NotificationType.SUCCESS) == NotificationType.SUCCESS) Feedback.CLICK else Feedback.DOUBLE_CLICK)
 
     override fun selection() = play(Feedback.TICK)
+
+    companion object {
+        /** Whether this run of the app named the missing permission. Only tests set it back. */
+        internal var missingVibrateWarned = false
+    }
 }
