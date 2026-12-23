@@ -530,9 +530,10 @@ function webCrashApp(sourcemap?: boolean | 'hidden'): string {
   writeFileSync(
     join(root, 'src/App.tsx'),
     [
+      `import { Pressable } from '@bake-native/react';`,
       `import { explodeCrash } from './crash';`,
       'export default function App() {',
-      '  return <button onClick={() => explodeCrash(-1)}>Run</button>;',
+      '  return <Pressable onPress={() => explodeCrash(-1)}>Run</Pressable>;',
       '}',
     ].join('\n') + '\n',
   );
