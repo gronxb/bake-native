@@ -38,9 +38,7 @@ function CardShell({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-fd-foreground">{title}</span>
           {badge && (
-            <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
-              {badge}
-            </span>
+            <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">{badge}</span>
           )}
         </div>
         {rightBadge && (
@@ -68,7 +66,9 @@ function Pill({
     rose: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
     neutral: 'bg-fd-secondary text-fd-muted-foreground',
   }[tone];
-  return <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium ${cls}`}>{children}</span>;
+  return (
+    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium ${cls}`}>{children}</span>
+  );
 }
 
 /**
@@ -80,7 +80,9 @@ export function StartupOrderDiagram() {
       <div className="space-y-3">
         <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3.5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-fd-muted-foreground">Traditional JS-first native framework</span>
+            <span className="text-xs font-semibold text-fd-muted-foreground">
+              Traditional JS-first native framework
+            </span>
             <Pill tone="rose">Blank screen while JS boots</Pill>
           </div>
           <div className="grid grid-cols-4 gap-1.5 text-center text-[11px]">
@@ -154,7 +156,7 @@ export function SnapshotAdaptDiagram() {
               items: ['CoreText / SF Pro', 'Dynamic notch insets', 'Live Light / Dark'],
             },
             {
-              name: 'Android 10+',
+              name: 'Android 9+',
               tone: 'emerald' as const,
               items: ['Minikin / Roboto', 'Display cutout & DPR', 'System theme & RTL'],
             },
@@ -194,9 +196,7 @@ export function AdoptVsRebuildDiagram() {
           <div className="space-y-1.5 text-xs text-fd-muted-foreground">
             <div>1. Paint placeholder snapshot views</div>
             <div>2. JS boots and constructs a second tree</div>
-            <div className="font-medium text-rose-700 dark:text-rose-300">
-              3. Tear down Frame 0 and recreate views
-            </div>
+            <div className="font-medium text-rose-700 dark:text-rose-300">3. Tear down Frame 0 and recreate views</div>
           </div>
         </div>
 
@@ -249,7 +249,9 @@ export function OneEngineStackDiagram() {
 
           <div className="space-y-2 rounded-lg border border-sky-500/35 bg-fd-background/40 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-fd-foreground">Native targets (iOS · Android · macOS · Windows)</span>
+              <span className="text-xs font-semibold text-fd-foreground">
+                Native targets (iOS · Android · macOS · Windows)
+              </span>
               <Pill tone="sky">No JSON bridge</Pill>
             </div>
 
@@ -261,7 +263,9 @@ export function OneEngineStackDiagram() {
             </div>
 
             <div className="rounded-md bg-emerald-500/12 px-3 py-2 text-xs">
-              <span className="font-semibold text-emerald-700 dark:text-emerald-300">Shared Rust Engine (bake-core)</span>
+              <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                Shared Rust Engine (bake-core)
+              </span>
               <span className="ml-2 text-fd-muted-foreground">
                 Zero-clone CSS cascade · Taffy 0.16.1 layout · Blink defaults · unified a11y.rs · 14-bit dirty mask
               </span>
@@ -270,7 +274,7 @@ export function OneEngineStackDiagram() {
             <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
               {[
                 { os: 'iOS 16+', host: 'UIKit · CoreText' },
-                { os: 'Android 10+', host: 'Views · Minikin' },
+                { os: 'Android 9+', host: 'Views · Minikin' },
                 { os: 'macOS 14+', host: 'GPUI · Metal' },
                 { os: 'Windows x64', host: 'GPUI · DX11' },
               ].map((p) => (
@@ -324,7 +328,9 @@ export function DirectFastPathDiagram() {
           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
             {['JS (__bn.* handle)', 'bake-core (dirty subtrees only)', 'OS View commit'].map((s, idx) => (
               <span key={s} className="flex items-center gap-1.5">
-                <span className="rounded bg-sky-500/15 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-300">{s}</span>
+                <span className="rounded bg-sky-500/15 px-2 py-0.5 font-medium text-sky-700 dark:text-sky-300">
+                  {s}
+                </span>
                 {idx < 2 && <span className="text-fd-muted-foreground">→</span>}
               </span>
             ))}
@@ -363,7 +369,8 @@ export function FailClosedPillarsCard() {
           <Pill tone="rose">1. Build-time checks</Pill>
           <div className="mt-2 text-xs font-semibold text-fd-foreground">Unsupported API = build error</div>
           <p className="mt-1 text-xs text-fd-muted-foreground">
-            Every native build validates elements, CSS, and globals against native-support.json with exact file and line.
+            Every native build validates elements, CSS, and globals against native-support.json with exact file and
+            line.
           </p>
         </div>
 
@@ -371,7 +378,8 @@ export function FailClosedPillarsCard() {
           <Pill tone="sky">2. Strict Octane AOT</Pill>
           <div className="mt-2 text-xs font-semibold text-fd-foreground">One-pass templates verified</div>
           <p className="mt-1 text-xs text-fd-muted-foreground">
-            Static .tsrx templates compile into one-pass programs; bake check --aot flags patterns that fall off the fast path.
+            Static .tsrx templates compile into one-pass programs; bake check --aot flags patterns that fall off the
+            fast path.
           </p>
         </div>
 
@@ -379,7 +387,8 @@ export function FailClosedPillarsCard() {
           <Pill tone="emerald">3. Safe OTA contracts</Pill>
           <div className="mt-2 text-xs font-semibold text-fd-foreground">requires ⊆ provides</div>
           <p className="mt-1 text-xs text-fd-muted-foreground">
-            Hosts verify manifest.json capabilities and frame.baked pairing before activating updates (bake release check).
+            Hosts verify manifest.json capabilities and frame.baked pairing before activating updates (bake release
+            check).
           </p>
         </div>
       </div>
@@ -408,8 +417,12 @@ export function ResumabilityTimelineDiagram() {
   const qrlLoadedKb = (oq?.loadedChunksBytes ?? 7268) / 1024;
   const qrlRatio = Math.max(1, Math.round(reactLoadedKb / Math.max(0.1, qrlLoadedKb)));
 
-  const qrlPct = oq ? (((oq.loadedChunksBytes ?? 0) / (oq.bootHbcBytes + oq.lazyChunksBytes)) * 100).toFixed(2) : '0.32';
-  const reactPct = ri ? (((ri.loadedChunksBytes ?? 0) / (ri.bootHbcBytes + ri.lazyChunksBytes)) * 100).toFixed(1) : '26.3';
+  const qrlPct = oq
+    ? (((oq.loadedChunksBytes ?? 0) / (oq.bootHbcBytes + oq.lazyChunksBytes)) * 100).toFixed(2)
+    : '0.32';
+  const reactPct = ri
+    ? (((ri.loadedChunksBytes ?? 0) / (ri.bootHbcBytes + ri.lazyChunksBytes)) * 100).toFixed(1)
+    : '26.3';
 
   return (
     <CardShell
@@ -451,7 +464,9 @@ export function ResumabilityTimelineDiagram() {
                   <span className={row.highlight ? 'font-semibold text-fd-foreground' : 'text-fd-muted-foreground'}>
                     {row.label}
                   </span>
-                  <span className={`font-mono tabular-nums ${row.highlight ? 'font-semibold text-sky-600 dark:text-sky-400' : 'text-fd-foreground'}`}>
+                  <span
+                    className={`font-mono tabular-nums ${row.highlight ? 'font-semibold text-sky-600 dark:text-sky-400' : 'text-fd-foreground'}`}
+                  >
                     {row.valueLabel}
                   </span>
                 </div>
@@ -511,11 +526,15 @@ export function ResumabilityTimelineDiagram() {
         <div className="grid gap-3 md:grid-cols-2">
           <div className="rounded-lg border border-amber-500/30 bg-fd-background/40 p-3.5">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-fd-foreground">React: skips 19 screens, must hydrate the active one</span>
+              <span className="text-xs font-semibold text-fd-foreground">
+                React: skips 19 screens, must hydrate the active one
+              </span>
               <Pill tone="amber">Hydration required</Pill>
             </div>
             <p className="text-xs text-fd-muted-foreground">
-              React hooks, Context, and useEffect cannot run without booting the React runtime (vendor) and hydrating the active screen ({reactLoadedKb.toFixed(1)} KiB). Waking right after the baked frame hides that {reactIdleMs.toFixed(2)} ms work after Frame 0 settles.
+              React hooks, Context, and useEffect cannot run without booting the React runtime (vendor) and hydrating
+              the active screen ({reactLoadedKb.toFixed(1)} KiB). Waking right after the baked frame hides that{' '}
+              {reactIdleMs.toFixed(2)} ms work after Frame 0 settles.
             </p>
           </div>
 
@@ -525,7 +544,9 @@ export function ResumabilityTimelineDiagram() {
               <Pill tone="sky">{qrlRatio}× less code than React</Pill>
             </div>
             <p className="text-xs text-fd-muted-foreground">
-              The compiler extracts pure state, patchers, and handlers into one ~1 KiB QRL chunk per screen. First tap runs directly on live native nodes ({qrlLoadedKb.toFixed(1)} KiB total) while vendor and app-main stay unloaded.
+              The compiler extracts pure state, patchers, and handlers into one ~1 KiB QRL chunk per screen. First tap
+              runs directly on live native nodes ({qrlLoadedKb.toFixed(1)} KiB total) while vendor and app-main stay
+              unloaded.
             </p>
           </div>
         </div>
@@ -555,12 +576,14 @@ export function DeltaOtaDiagram() {
   const monoKb = ((rm?.otaDeltaBytes ?? 2033766) / 1024).toFixed(1);
   const reactDeltaKb = ((ri?.otaDeltaBytes ?? 93491) / 1024).toFixed(1);
   const qrlDeltaKb = ((oq?.otaDeltaBytes ?? 96087) / 1024).toFixed(1);
-  const reactSave = rm && ri && rm.otaDeltaBytes && ri.otaDeltaBytes
-    ? (((ri.otaDeltaBytes - rm.otaDeltaBytes) / rm.otaDeltaBytes) * 100).toFixed(1)
-    : '-95.4';
-  const qrlSave = om && oq && om.otaDeltaBytes && oq.otaDeltaBytes
-    ? (((oq.otaDeltaBytes - om.otaDeltaBytes) / om.otaDeltaBytes) * 100).toFixed(1)
-    : '-95.1';
+  const reactSave =
+    rm && ri && rm.otaDeltaBytes && ri.otaDeltaBytes
+      ? (((ri.otaDeltaBytes - rm.otaDeltaBytes) / rm.otaDeltaBytes) * 100).toFixed(1)
+      : '-95.4';
+  const qrlSave =
+    om && oq && om.otaDeltaBytes && oq.otaDeltaBytes
+      ? (((oq.otaDeltaBytes - om.otaDeltaBytes) / om.otaDeltaBytes) * 100).toFixed(1)
+      : '-95.1';
 
   return (
     <CardShell title="Zero-cascade Delta OTA: editing 1 of 20 screens" badge="Logical chunk IDs prevent hash cascades">
@@ -574,7 +597,8 @@ export function DeltaOtaDiagram() {
             <Pill tone="emerald">Screens 2–20 · byte-identical</Pill>
           </div>
           <p className="mt-2.5 text-[11px] text-fd-muted-foreground">
-            Chunks import each other by stable logical IDs. Only the tiny app.hbc boot shell maps logical names to hashed files.
+            Chunks import each other by stable logical IDs. Only the tiny app.hbc boot shell maps logical names to
+            hashed files.
           </p>
         </div>
 
@@ -631,7 +655,9 @@ export function MicroNativeArchitectureDiagram() {
       </div>
       <div className="grid gap-3 text-center sm:grid-cols-2">
         <div>
-          <div aria-hidden="true" className="py-1 text-fd-muted-foreground">↓</div>
+          <div aria-hidden="true" className="py-1 text-fd-muted-foreground">
+            ↓
+          </div>
           <div className="space-y-3 rounded-lg border border-emerald-500/35 bg-fd-background/40 p-3">
             <Pill tone="emerald">Greenfield</Pill>
             <div className="text-sm font-semibold">Standalone chat app</div>
@@ -640,7 +666,9 @@ export function MicroNativeArchitectureDiagram() {
           </div>
         </div>
         <div>
-          <div aria-hidden="true" className="py-1 text-fd-muted-foreground">↓</div>
+          <div aria-hidden="true" className="py-1 text-fd-muted-foreground">
+            ↓
+          </div>
           <div className="space-y-3 rounded-lg border border-amber-500/35 bg-fd-background/40 p-3">
             <Pill tone="amber">Brownfield</Pill>
             <div className="text-sm font-semibold">Existing shopping app</div>

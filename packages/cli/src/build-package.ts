@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { basename, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 import { mergeComponents, NOTICES_JSON, placedAt, readNoticesJson, writeOutputNotices } from './notices.ts';
 import {
   buildAppXCFramework,
@@ -66,7 +67,7 @@ export async function writeAppPackages(
         pkg,
         bundleDir,
         manifest,
-        minSdk: opts.androidMinSdk ?? 29,
+        minSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK,
         permissions: opts.permissions,
         work: join(opts.root, '.bake/package', target),
         outDir,

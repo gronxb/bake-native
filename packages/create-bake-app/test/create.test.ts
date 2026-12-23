@@ -41,7 +41,6 @@ const BASE_FILES = [
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/kotlin/MainActivity.kt',
   'android/app/src/main/res/values/themes.xml',
-  'android/app/src/main/res/values-v29/themes.xml',
   'android/build.gradle.kts',
   'android/gradle.properties',
   'android/gradle/libs.versions.toml',
@@ -488,14 +487,7 @@ test('standalone create-bake-app scaffolds macOS and Windows for prebuilt execut
   }
   const result = spawnSync(
     process.execPath,
-    [
-      join(isolated, 'dist/bin.js'),
-      'desk-app',
-      '--targets',
-      'mac,windows',
-      '--registry',
-      join(repo, 'registry/r'),
-    ],
+    [join(isolated, 'dist/bin.js'), 'desk-app', '--targets', 'mac,windows', '--registry', join(repo, 'registry/r')],
     { cwd: parent, encoding: 'utf8', env: registryEnv(parent) },
   );
   assert.equal(result.status, 0, result.stderr);
