@@ -34,7 +34,8 @@ class BakeScreenPageReleaseTest {
     private val container = FrameLayout(activity).also { activity.setContentView(it) }
     private val views = mutableMapOf<String, View>("bn-screen-0" to FrameLayout(activity).also { container.addView(it) })
     private val popped = ArrayList<String>()
-    private val stack = BakeScreenStack(activity, container, views::get, popped::add)
+    private val entered = ArrayList<String>()
+    private val stack = BakeScreenStack(activity, container, views::get, popped::add, entered::add)
     private val manager = activity.supportFragmentManager
     private val back = activity.onBackPressedDispatcher
     private val main = shadowOf(Looper.getMainLooper())
@@ -60,7 +61,7 @@ class BakeScreenPageReleaseTest {
     private fun running(): Set<Animator> {
         val list = Transition::class.java.getDeclaredField("sRunningAnimators").apply { isAccessible = true }.get(null)
         @Suppress("UNCHECKED_CAST")
-        return ((list as ThreadLocal<Map<Animator, *>?>).get() ?: emptyMap()).keys.toSet()
+        return ((list as ThreadLocal<Map<Animator, *>?>).get() ?: emptyMap<Animator, Any>()).keys.toSet()
     }
 
     private fun startPush(key: String) {
@@ -75,7 +76,7 @@ class BakeScreenPageReleaseTest {
         startPush(key)
         frames(1000)
         remember(key)
-        assertEquals("SETUP: animators after push $key", emptySet<Animator>(), running())
+        assertTrue("$key was pushed but never entered", key in entered)
     }
 
     private fun remember(key: String) {
@@ -85,9 +86,10 @@ class BakeScreenPageReleaseTest {
 
     /** As the system sends it, for the gesture and for the Back key. */
     private fun startBack() {
+        val before = running()
         back.dispatchOnBackStarted(BackEventCompat(0f, 0f, 0f, BackEventCompat.EDGE_LEFT))
         frames(100)
-        assertTrue("SETUP: Back does not seek", running().any { it is AnimatorSet })
+        assertTrue("SETUP: Back does not seek", (running() - before).any { it is AnimatorSet })
     }
 
     private fun assertFreed(rounds: Int) {
@@ -96,15 +98,13 @@ class BakeScreenPageReleaseTest {
         assertEquals("SETUP: popped pages", rounds, popped.toSet().size)
         assertEquals("SETUP: pages to look at", rounds, pages.size)
         views.keys.removeAll(popped.toSet())
-        assertEquals("animators in AndroidX's list", 0, running().size)
-        // What is on its way out of the last round may still be held by the framework.
-        repeat(20) {
-            if (alive() <= 1) return
+        for (attempt in 1..20) {
+            if (alive() == 0) break
             System.gc()
             frames(48)
             Thread.sleep(20)
         }
-        assertTrue("${alive()} of $rounds popped pages are still there", alive() <= 1)
+        assertEquals("popped pages alive, animators in AndroidX's list", 0 to 0, alive() to running().size)
     }
 
     private fun alive() = pages.count { it.get() != null }
@@ -168,7 +168,7 @@ class BakeScreenPageReleaseTest {
             startBack()
             back.onBackPressed()
             frames(100)
-            assertTrue("SETUP: Back has ended already", running().isNotEmpty())
+            assertTrue("SETUP: Back has ended already", manager.findFragmentByTag("p$it") != null)
             startPush("q$it")
             frames(2000)
             remember("q$it")
@@ -201,6 +201,35 @@ class BakeScreenPageReleaseTest {
             frames(2000)
         }
         assertFreed(ROUNDS)
+    }
+
+    /** On API 29 Back runs the transition, there is no seeking. */
+    @Test
+    @Config(sdk = [29])
+    fun poppedByTheBackKeyOnAndroid10() {
+        repeat(ROUNDS) {
+            push("p$it")
+            back.onBackPressed()
+            frames(2000)
+        }
+        assertFreed(ROUNDS)
+    }
+
+    @Test
+    fun everyPushArrivesAfterManyBacks() = assertEveryPushArrives()
+
+    @Test
+    fun everyPushArrivesAfterManyBacksWithAnimationsOff() {
+        setAnimatorScale(0f)
+        assertEveryPushArrives()
+    }
+
+    private fun assertEveryPushArrives() = repeat(25) {
+        push("p$it")
+        startBack()
+        back.onBackPressed()
+        frames(2000)
+        assertEquals("closed pages", it + 1, popped.size)
     }
 
     private companion object {
