@@ -5,15 +5,15 @@
     "haptics": {
       "registry": "bakenative",
       "module": "Haptics",
-      "version": "2.0.5",
-      "sha256": "f549549fa6ca0807e6ba9c056681e152570f8e3d4790ada18e10c4417e6e07e9",
+      "version": "2.0.6",
+      "sha256": "da0260b2b6e1db2ad051d93c8ca94b4c60a119f261bf7ea735aa287d8b485012",
       "files": {
         "Haptics.ios.swift": "060aeb9bbc7fadd26b2a485dec5238117e636a91ecda8994570967a1e4358c18",
-        "Haptics.kt": "ae85c91325f96f0c8e9696cdbe6441fbcd9b63735b3523bc743130f2b5be209e",
+        "Haptics.kt": "b2e9cd6fee794563a9af6ef160d4af092e5f29e197fcd8134536d361159da7b6",
         "Haptics.mac.swift": "d317013a08ba46053ad418abf1c3b7840ea0e742101c35a0738727df41fa3955",
         "Haptics.native.ts": "0784eae01d57b9d36b12852dc7fb7e0a0143b6ee4c9a9ca99768468794bf4e12",
         "Haptics.web.ts": "f4e2de7943ab20b95c2dc533037b37ce811d5efcc471b0546b9d9a1f1141ecc0",
-        "HapticsTest.kt": "78d7c368d153cae83d40a90c02a6d2b1db2478709459ac7b98f50720732bf3e8",
+        "HapticsTest.kt": "dd821f9c28800ea7a6a4dd4d83578cb93009e5d7c627bb2c98e490c2ce30c7bc",
         "HapticsTests.swift": "03cda86442c3b7807afdf87900626ede518c2f67442815dd850cfcbc36907eaa"
       }
     }
