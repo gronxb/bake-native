@@ -138,6 +138,7 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
         VIEW_KIND_SVG, VIEW_KIND_MODAL, VIEW_KIND_IMAGE,
         VIEW_KIND_SCROLL, VIEW_KIND_LIST, VIEW_KIND_TEXT -> createView(viewKind)
         else -> {
+            if (customTypeId >= 100) missingViewTypes.add(customTypeId)
             viewsCreated++
             BakeView(context)
         }

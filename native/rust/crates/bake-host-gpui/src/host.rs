@@ -81,7 +81,6 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
-    pub(crate) views: HashMap<u32, crate::ViewDefinition>,
     synced_images: HashMap<u64, String>,
     bundle_image_sizes: Option<HashMap<String, (f32, f32)>>,
     decoded_image_notified: HashMap<u64, String>,

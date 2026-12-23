@@ -20,7 +20,7 @@ test(
     const strip = screen.getByTestId('paint-strip');
     await expect(strip).toBeVisible();
     const on = sample(await strip.screenshot('filtered-grid'));
-    // Grayscale red and a green ::after bracket a black-white edge softened by the glass.
+    // A gray ::before and a green ::after bracket a black-white edge softened by the glass.
     for (const channel of on.before) {
       expect(channel).toBeGreaterThan(35);
       expect(channel).toBeLessThan(80);

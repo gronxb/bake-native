@@ -10,6 +10,7 @@ import java.io.File
 internal object BakeTypefaceCache {
     private val cache = HashMap<Int, Typeface>()
     private val registeredFiles = LinkedHashMap<String, MutableList<File>>()
+    private val fileTypefaces = BakeFontFileCache<Typeface>()
     private val registeredAssetPaths = HashSet<String>()
     private val bundledFamilyTypefaces = LinkedHashMap<String, Typeface>()
     private val puaGlyphCache = HashMap<Int, Typeface?>()
@@ -23,27 +24,43 @@ internal object BakeTypefaceCache {
     @Volatile
     private var customHasItalicFace: Boolean = false
 
+    /** Changes with [fallbackFiles]. */
+    @Volatile
+    var fallbackGeneration = 0
+        private set
+
     @Synchronized
     fun registerFont(family: String, file: File) {
         if (!file.isFile) return
         val list = registeredFiles.getOrPut(family) { ArrayList() }
-        if (list.none { it.absolutePath == file.absolutePath }) {
-            list.add(file)
+        val path = file.absolutePath
+        val added = list.none { it.absolutePath == path }
+        if (added) list.add(file)
+        val changed = fileTypefaces.check(file)
+        val tf = fileTypefaces[path, ""]
+            ?: runCatching {
+                if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(BakeFontBytes.of(file)) else Typeface.createFromFile(file)
+            }.getOrNull()?.also { fileTypefaces[path, ""] = it }
+        if (tf != null && bundledFamilyTypefaces.put(family, tf) !== tf) puaGlyphCache.clear()
+        // Every opening of a bundle comes here, and new fonts would add up.
+        if (added || changed) {
+            fallbackGeneration++
+            rebuildBaseLocked()
         }
-        val tf = runCatching { Typeface.createFromFile(file) }.getOrNull()
-        if (tf != null) {
-            bundledFamilyTypefaces[family] = tf
-            puaGlyphCache.clear()
-        }
-        rebuildBaseLocked()
     }
 
     @Synchronized
-    fun registerAssetFont(family: String, assets: AssetManager, assetPath: String) {
+    fun registerAssetFont(family: String, assets: AssetManager, assetPackage: String, assetPath: String) {
         if (assetPath.isEmpty()) return
-        val dedupeKey = "$family|$assetPath"
+        val dedupeKey = "$family|$assetPackage|$assetPath"
         if (!registeredAssetPaths.add(dedupeKey)) return
-        val tf = runCatching { Typeface.createFromAsset(assets, assetPath) }.getOrNull() ?: return
+        val tf = runCatching {
+            if (Build.VERSION.SDK_INT >= 29) {
+                Fonts29.typeface(BakeFontBytes.of(assets, assetPackage, assetPath))
+            } else {
+                Typeface.createFromAsset(assets, assetPath)
+            }
+        }.getOrNull() ?: return
         bundledFamilyTypefaces[family] = tf
         puaGlyphCache.clear()
         BakeTextLines.fontsChanged()
@@ -84,7 +101,9 @@ internal object BakeTypefaceCache {
 
     @Synchronized
     fun setDefaultFamily(family: String?) {
+        if (family == defaultFamily) return
         defaultFamily = family
+        fallbackGeneration++
         rebuildBaseLocked()
     }
 

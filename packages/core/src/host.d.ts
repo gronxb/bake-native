@@ -154,7 +154,11 @@ export declare function submitOnKey(
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
+/** Views BakeNative brings itself. A host may lack one. */
+export declare const BUILTIN_VIEWS: readonly string[];
 export declare function customViewBindings(spec: {
+  readonly name?: string;
+  readonly typeId?: number;
   readonly props?: readonly string[];
   readonly events?: readonly string[];
   readonly serializePayload?: (props: any) => unknown;
