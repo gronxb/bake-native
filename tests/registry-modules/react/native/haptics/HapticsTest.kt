@@ -4,6 +4,8 @@ package bakenative.app.haptics
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import com.bakenative.modules.BakeNativeModuleError
@@ -11,12 +13,17 @@ import com.bakenative.modules.invoke
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowVibrator
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * Haptics.kt's members as JS calls them (`invoke`), verifying the feedback of each call,
@@ -117,6 +124,14 @@ class HapticsTest {
         }
     }
 
+    /** The one built-in effect played last. From API 31 Robolectric keeps it as a segment, not in `effectId`. */
+    private fun playedEffect(): Int {
+        if (Build.VERSION.SDK_INT < 31) return vibrator().effectId
+        val segments: List<Any> =
+            ReflectionHelpers.getStaticField(ShadowVibrator::class.java, "vibrationEffectSegments")
+        return ReflectionHelpers.callInstanceMethod(segments.single(), "getEffectId")
+    }
+
     @Test
     @Config(sdk = [29, 34])
     fun newerVersionsPlayTheEffectsOfTheSystem() {
@@ -128,12 +143,54 @@ class HapticsTest {
         )
         for ((style, effect) in effects) {
             mod.invoke("impact", style)
-            assertEquals(style, effect, vibrator().effectId)
+            assertEquals(style, effect, playedEffect())
         }
         mod.invoke("notification", "error")
-        assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, vibrator().effectId)
+        assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, playedEffect())
         mod.invoke("selection")
-        assertEquals(VibrationEffect.EFFECT_TICK, vibrator().effectId)
+        assertEquals(VibrationEffect.EFFECT_TICK, playedEffect())
+    }
+
+    @Before
+    fun aNewRunOfTheApp() {
+        HapticsModule.missingVibrateWarned = false
+    }
+
+    private fun withoutPermission(debuggable: Boolean) = object : ContextWrapper(context) {
+        @Suppress("DEPRECATION")
+        override fun getSystemService(name: String): Any? =
+            if (name == Context.VIBRATOR_MANAGER_SERVICE || name == Context.VIBRATOR_SERVICE) throw SecurityException("VIBRATE")
+            else super.getSystemService(name)
+
+        override fun getApplicationInfo() = ApplicationInfo(super.getApplicationInfo()).apply {
+            flags = if (debuggable) flags or ApplicationInfo.FLAG_DEBUGGABLE else flags and ApplicationInfo.FLAG_DEBUGGABLE.inv()
+        }
+    }
+
+    private fun warnings() = ShadowLog.getLogsForTag("BakeNative").map { it.msg }.filter { "VIBRATE" in it }
+
+    /** An app without the permission gets no feedback and no error. A development build says once what to add. */
+    @Test
+    @Config(sdk = [28, 34])
+    fun aDevelopmentBuildNamesTheMissingPermissionOnce() {
+        val mod = HapticsModule(withoutPermission(debuggable = true))
+        mod.invoke("impact", "light")
+        mod.invoke("selection")
+        assertEquals(1, warnings().size)
+        val line = "<uses-permission android:name=\"android.permission.VIBRATE\" />"
+        assertTrue(warnings().single(), line in warnings().single())
+    }
+
+    @Test
+    fun aReleaseBuildDoesNotNameIt() {
+        HapticsModule(withoutPermission(debuggable = false)).invoke("selection")
+        assertEquals(emptyList<String>(), warnings())
+    }
+
+    @Test
+    fun anAppWithThePermissionHearsNothing() {
+        HapticsModule(context).invoke("selection")
+        assertEquals(emptyList<String>(), warnings())
     }
 
     @Test fun badArgumentsFailClosed() {
