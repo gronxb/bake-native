@@ -26,10 +26,41 @@ test('Studio kit saves a brief and announces the draft', options, async ({ app, 
   const save = screen.getByRole('button', 'Save brief');
   if (!isWeb(platform)) await reveal(screen, save);
   await save.tap();
+  // The toast closes by itself, so look for it first.
+  await expect(screen.getByText('Brief saved')).toBeVisible(wait);
   if (!isWeb(platform)) await reveal(screen, screen.getByText('Saved Orbit refresh'));
   await expect(screen.getByText('Saved Orbit refresh')).toBeVisible(wait);
-  await expect(screen.getByText('Brief saved')).toBeVisible(wait);
 });
+
+test(
+  'Studio kit toast stays put while the page scrolls, then closes',
+  options,
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'react-shadcn-base');
+    await screen.getByRole('button', 'Studio kit').tap();
+    // The open field and the line that a save adds leave the page room to scroll down on every target.
+    const access = screen.getByRole('button', 'Access code');
+    if (!isWeb(platform)) await reveal(screen, access);
+    await access.tap();
+    const save = screen.getByRole('button', 'Save brief');
+    await expect(save).toBeVisible(wait);
+    await save.tap();
+    const toast = screen.getByText('Brief saved');
+    await expect(toast).toBeVisible(wait);
+    // The web toast slides in for half a second.
+    if (isWeb(platform)) await new Promise((done) => setTimeout(done, 800));
+    const [toastBefore, pageBefore] = [await toast.boundingBox(), await save.boundingBox()];
+    // A full swipe on a phone would take the button that shows the scroll off the screen.
+    const from = { x: pageBefore!.x + pageBefore!.width / 2, y: pageBefore!.y + pageBefore!.height / 2 };
+    if (isMobile(platform))
+      await screen.swipe({ from, to: { ...from, y: from.y - pageBefore!.width / 3 }, duration: 350 });
+    else await screen.swipe({ direction: 'down' });
+    const [toastAfter, pageAfter] = [await toast.boundingBox(), await save.boundingBox()];
+    expect(pageBefore!.y - pageAfter!.y, 'the page scrolled').toBeGreaterThan(20);
+    expect(Math.abs(toastAfter!.y - toastBefore!.y), 'the toast moved').toBeLessThanOrEqual(2);
+    await expect(toast).not.toBeVisible(wait);
+  },
+);
 
 test('Studio kit sends a reply and records a palette vote', options, async ({ app, device, platform, screen }) => {
   await openScenario({ app, device, platform }, 'react-shadcn-base');
