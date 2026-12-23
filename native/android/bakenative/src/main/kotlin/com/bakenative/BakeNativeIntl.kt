@@ -2,7 +2,6 @@ package com.bakenative
 
 import android.icu.text.DateFormat
 import android.icu.text.DateTimePatternGenerator
-import android.icu.text.NumberFormat
 import android.icu.text.NumberingSystem
 import android.icu.text.RuleBasedCollator
 import android.icu.text.SimpleDateFormat
@@ -239,25 +238,23 @@ internal object BakeNativeIntl {
         val x = r.num().let { if (it.isNaN()) Double.NaN else it }
         val key = "$tag\u0000$skeleton"
         val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, locale(tag)) } }
-        val text = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN -> Numbers37.format(f, x)
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Numbers31.format(f, x)
-                else -> error("no newer formatter on API ${Build.VERSION.SDK_INT}")
-            }
+        val number = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
+            check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "no newer formatter on API ${Build.VERSION.SDK_INT}" }
+            Numbers31.format(f, x)
         }
-        val out = Answer()
-        if (text != null) {
-            val percentUnit = Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN && "measure-unit/concentr-percent" in skeleton
-            parts(text, out) { attrs -> numberType(attrs, x).let { if (percentUnit && it == "percentSign") "unit" else it } }
+        val parts = if (number != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Numbers31.parts(number, x)
         } else {
             // The older formatter stays for the next numbers. Another thread can have put it there already.
             val older = f as? OlderNumberFormat ?: synchronized(numberFormats) {
                 numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, locale(tag)).also { numberFormats[key] = it }
             }
-            val parts = older.format(x)
-            for (i in parts.types.indices) out.part(parts.types[i], parts.texts[i])
+            older.format(x)
         }
+        val percentUnit = number != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN && "measure-unit/concentr-percent" in skeleton
+        val out = Answer()
+        for (i in parts.types.indices)
+            out.part(parts.types[i].let { if (percentUnit && it == "percentSign") "unit" else it }, parts.texts[i])
         out
     }
 
@@ -269,30 +266,6 @@ internal object BakeNativeIntl {
     }
 
     private fun olderFormat(skeleton: String, locale: ULocale) = OlderNumberFormat(locale, NumberOptions.read(skeleton), ::unitOf)
-
-    internal fun numberType(attrs: Set<AttributedCharacterIterator.Attribute>, x: Double): String {
-        // The most specific field wins: a group separator is also inside the integer.
-        val order = listOf(
-            NumberFormat.Field.GROUPING_SEPARATOR to "group",
-            NumberFormat.Field.DECIMAL_SEPARATOR to "decimal",
-            NumberFormat.Field.EXPONENT_SYMBOL to "exponentSeparator",
-            NumberFormat.Field.EXPONENT_SIGN to "exponentMinusSign",
-            NumberFormat.Field.EXPONENT to "exponentInteger",
-            NumberFormat.Field.SIGN to (if (x < 0 || (x == 0.0 && 1.0 / x < 0)) "minusSign" else "plusSign"),
-            NumberFormat.Field.PERCENT to "percentSign",
-            NumberFormat.Field.PERMILLE to "permilleSign",
-            NumberFormat.Field.CURRENCY to "currency",
-            NumberFormat.Field.FRACTION to "fraction",
-            NumberFormat.Field.INTEGER to (if (x.isNaN()) "nan" else if (x.isInfinite()) "infinity" else "integer"),
-        )
-        for ((field, type) in order) if (field in attrs) return type
-        // Both fields are public from API 31. API 30 has them hidden, so an app must not read them there.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (NumberFormat.Field.COMPACT in attrs) return "compact"
-            if (NumberFormat.Field.MEASURE_UNIT in attrs) return "unit"
-        }
-        return "literal"
-    }
 
     /** `type-subtype` (the skeleton's measure unit) as a MeasureUnit; null when this Android version has no such unit. */
     private fun unitOf(id: String): MeasureUnit? {

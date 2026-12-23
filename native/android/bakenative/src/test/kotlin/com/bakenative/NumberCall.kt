@@ -3,13 +3,17 @@ package com.bakenative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** One number through the function that Hermes calls: the parts as type and text, or null for no answer. */
-internal fun numberParts(locale: String, skeleton: String, bits: Long): List<Pair<String, String>>? {
+/** The message that Hermes sends for one number. */
+internal fun numberRequest(locale: String, skeleton: String, bits: Long): ByteArray {
     val strings = listOf(locale, skeleton).map { it.toByteArray() }
     val request = ByteBuffer.allocate(strings.sumOf { it.size + 4 } + 8).order(ByteOrder.LITTLE_ENDIAN)
     for (s in strings) request.putInt(s.size).put(s)
-    request.putLong(bits)
-    val answer = ByteBuffer.wrap(BakeNativeIntl.numberFormat(request.array()) ?: return null).order(ByteOrder.LITTLE_ENDIAN)
+    return request.putLong(bits).array()
+}
+
+/** One number through the function that Hermes calls: the parts as type and text, or null for no answer. */
+internal fun numberParts(locale: String, skeleton: String, bits: Long): List<Pair<String, String>>? {
+    val answer = ByteBuffer.wrap(BakeNativeIntl.numberFormat(numberRequest(locale, skeleton, bits)) ?: return null).order(ByteOrder.LITTLE_ENDIAN)
     fun str() = ByteArray(answer.int).also { answer.get(it) }.toString(Charsets.UTF_8)
     return buildList { while (answer.hasRemaining()) add(str() to str()) }
 }

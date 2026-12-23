@@ -53,9 +53,16 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     private val plain = !named && !percentUnit && o.notation == Notation.STANDARD
     private val style = style().also(::setDigits)
     private val symbols = style.decimalFormatSymbols
-    private val decimal by lazy { decimal().also(::setDigits) }
+    private val decimal by lazy { if (named || (o.currency == null && !o.percent && !percentUnit)) style else decimal().also(::setDigits) }
     private val exponent by lazy { decimal().apply { isGroupingUsed = false } }
     private val compact by lazy { CompactDecimalFormat.getInstance(locale, compactStyle()).also(::setDigits) }
+    /** For [halfUp]: the whole digits that a compact number has. */
+    private val wholeCompact by lazy {
+        CompactDecimalFormat.getInstance(locale, compactStyle()).apply {
+            maximumFractionDigits = 0
+            roundingMode = BigDecimal.ROUND_DOWN
+        }
+    }
     /** Money can have separators of its own: "1.234,50 €" and "1 234,50" in de-AT. Every form of an amount has them. */
     private val moneySeparators: Map<String, String> by lazy {
         if (o.currency == null) return@lazy emptyMap()
@@ -66,7 +73,10 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         parts.types.zip(parts.texts).filter { it.first == "group" || it.first == "decimal" }.toMap()
     }
     private val around = arrayOfNulls<NumberParts>(3)
-    private val names = HashMap<Int, (BigDecimal) -> String>()
+    /** By the number of fraction digits. A small number with significant digits can have hundreds of them, so few are kept. */
+    internal val names: MutableMap<Int, (BigDecimal) -> String> = object : LinkedHashMap<Int, (BigDecimal) -> String>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, (BigDecimal) -> String>) = size > 8
+    }
 
     /** One number at a time: threads share a kept formatter, and Android's older ones are documented as not safe for that. */
     @Synchronized
@@ -146,7 +156,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         if (o.percent) v = v.movePointRight(2)
         if (v.signum() == 0) v = BigDecimal.ZERO
         val out = when (o.notation) {
-            Notation.STANDARD -> parts(decimal, v, 1.0)
+            Notation.STANDARD -> decimal(v)
             Notation.SCIENTIFIC -> power(v, 1)
             Notation.ENGINEERING -> power(v, 3)
             else -> compact(v)
@@ -158,11 +168,11 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     /** [v] as a number below 10^[step] and an exponent that is a multiple of [step]. */
     private fun power(v: BigDecimal, step: Int): NumberParts {
         var e = if (v.signum() == 0) 0 else Math.floorDiv(v.precision() - v.scale() - 1, step) * step
-        var out = parts(decimal, v.scaleByPowerOfTen(-e), 1.0)
+        var out = decimal(v.scaleByPowerOfTen(-e))
         // 9.9996 rounds to 10.
         if (checkNotNull(out.shownValue()) >= BigDecimal.TEN.pow(step)) {
             e += step
-            out = parts(decimal, v.scaleByPowerOfTen(-e), 1.0)
+            out = decimal(v.scaleByPowerOfTen(-e))
         }
         out.exponent = e
         out.add("exponentSeparator", symbols.exponentSeparator)
@@ -178,23 +188,37 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         return out
     }
 
+    /** The digits of [v], which is not negative, without a notation. */
+    private fun decimal(v: BigDecimal): NumberParts {
+        val text = decimal.format(v)
+        return NumberParts().apply { addDigits(text, checkNotNull(digitRange(text))) }
+    }
+
+    /**
+     * The digits and separators in this [range] of [text]. Nothing else can stand between two digits, so this needs no
+     * AttributedCharacterIterator, which makes 10,000 bytes of maps and sets for a number.
+     */
+    private fun NumberParts.addDigits(text: String, range: IntRange) {
+        var type = "integer"
+        var from = range.first
+        for (i in range) {
+            if (Character.isDigit(text.codePointAt(i)) || Character.isLowSurrogate(text[i])) continue
+            add(type, text.substring(from, i))
+            val point = text[i] == symbols.decimalSeparator
+            if (point) type = "fraction"
+            add(if (point) "decimal" else "group", text[i].toString())
+            from = i + 1
+        }
+        add(type, text.substring(from, range.last + 1))
+    }
+
     /** ICU has no public field for the word of a compact number here, so its digits are found in the text. */
     private fun compact(v: BigDecimal): NumberParts {
         val text = compact.format(halfUp(v))
         val out = NumberParts()
         val digits = digitRange(text) ?: return out.apply { addTrimmed("compact", text) }
         out.addTrimmed("compact", text.substring(0, digits.first))
-        var type = "integer"
-        var from = digits.first
-        for (i in digits) {
-            if (Character.isDigit(text.codePointAt(i)) || Character.isLowSurrogate(text[i])) continue
-            out.add(type, text.substring(from, i))
-            val point = text[i] == symbols.decimalSeparator
-            if (point) type = "fraction"
-            out.add(if (point) "decimal" else "group", text[i].toString())
-            from = i + 1
-        }
-        out.add(type, text.substring(from, digits.last + 1))
+        out.addDigits(text, digits)
         out.addTrimmed("compact", text.substring(digits.last + 1))
         // The plural form follows the whole value: "2 million days", not "two days".
         val shown = out.shownValue()
@@ -205,10 +229,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     /** Without digit options, a compact number ignores the rounding mode: 12.5 would be 12, not 13. */
     private fun halfUp(v: BigDecimal): BigDecimal {
         if (o.minimumDigits >= 0 || v.signum() == 0 || v.stripTrailingZeros().unscaledValue().toLong() % 5 != 0L) return v
-        val whole = CompactDecimalFormat.getInstance(locale, compactStyle())
-        whole.maximumFractionDigits = 0
-        whole.roundingMode = BigDecimal.ROUND_DOWN
-        return v.round(MathContext(maxOf(2, whole.format(v).codePoints().filter(Character::isDigit).count().toInt()), RoundingMode.HALF_UP))
+        return v.round(MathContext(maxOf(2, wholeCompact.format(v).codePoints().filter(Character::isDigit).count().toInt()), RoundingMode.HALF_UP))
     }
 
     private fun parts(format: NumberFormat, value: Any, x: Double): NumberParts {
@@ -218,7 +239,7 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
         var c = it.first()
         while (c != CharacterIterator.DONE) {
             val limit = it.runLimit
-            val type = BakeNativeIntl.numberType(it.attributes.keys, x)
+            val type = NumberFields.type(it.attributes.keys, x)
             text.setLength(0)
             while (it.index < limit) {
                 text.append(c)
