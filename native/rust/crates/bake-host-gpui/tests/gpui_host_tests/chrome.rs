@@ -290,7 +290,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     );
 
     let scene = host.build_scene(320.0, 480.0, 2.0);
-    assert!(host.doc.has_visible_banner());
+    assert!(host.document().has_visible_banner());
 
     // 2. `<a class="link">` container children laid out (not collapsed blank)
     let has_starter = scene.records.iter().any(|r| {
@@ -432,7 +432,7 @@ fn gpui_css_tabbar_position_fixed_pins_to_smaller_offset_root_not_window() {
     // window's bottom (y = 743, w = 600), stay pinned across scroll, and receive clicks.
     let mut host = BakeDesktopHost::new(320.0, 400.0, 1.0);
     host.set_root_window_origin(40.0, 60.0);
-    host.doc.set_modal_viewport(600.0, 800.0, 0.0, 0.0, 0.0, 0.0);
+    unsafe { host.document_mut() }.set_modal_viewport(600.0, 800.0, 0.0, 0.0, 0.0, 0.0);
     host.load_stylesheet(
         "body { margin: 0 } \
          .tall { width: 320px; height: 1200px; } \
