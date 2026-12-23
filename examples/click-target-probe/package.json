@@ -1,0 +1,1 @@
+{ "name": "@bake-native/click-6px", "private": true, "type": "module", "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" } }
