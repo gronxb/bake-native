@@ -116,7 +116,7 @@ The first tag is the default. Omit `locales` for English. [Choose the default la
 
 ### `Intl` checks (`intl`) [#intl]
 
-Set `intl: { strict: true }` to stop native builds when a package hides which `Intl` API it reads. [See what the build reports](/docs/reference/config-startup#intl).
+Set `intl: { strict: true }` to stop native builds when a package hides which `Intl` API it reads or calls `formatRange` or `formatRangeToParts` on an `Intl` formatter. [See what the build reports](/docs/reference/config-startup#intl).
 
 ### Launch screens (`screens`) [#screens]
 

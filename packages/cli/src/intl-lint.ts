@@ -15,9 +15,13 @@ import {
 } from '@bake-native/compiler';
 import type { BuildFinding, PreparedBundleCheck } from './build-checks.ts';
 
-/** A use of `Intl` the build cannot follow: a member, or a range method of an object it does not know. */
+/**
+ * A use of `Intl` that is judged with the others of its package: a member the build cannot follow, or a
+ * range method, whose `name` is known only when the build knows the object is a formatter.
+ */
 export interface HiddenIntl {
   kind: 'member' | 'range';
+  name?: string;
   file: string;
   line: number;
   column: number;
@@ -39,18 +43,19 @@ export function intlFindings(
   if (!HERMES_TARGETS.has(target)) return { errors: [], hidden: [], named: [] };
   const { members, unknown, ranges, hiddenRanges } = intlReport(program);
   const found = (start: number, message: string) => ({ ...where(start), id: 'intl-unsupported', message });
+  const inApp = ranges.filter(({ start }) => !packageOf(where(start).file));
   return {
     errors: [
       ...intlUses(program)
         .filter(({ name }) => !linked || !isExtension(name))
         .map(({ name, start }) => found(start, intlMessage(name, target))),
-      // In a library the device error names the method: nobody can change the call here.
-      ...ranges
-        .map(({ name, start }) => found(start, intlRangeMessage(name, target)))
-        .filter(({ file }) => !packageOf(file)),
+      ...inApp.map(({ name, start }) => found(start, intlRangeMessage(name, target))),
     ],
     hidden: [
       ...unknown.map(({ start }) => ({ ...where(start), kind: 'member' as const })),
+      ...ranges
+        .filter((use) => !inApp.includes(use))
+        .map(({ name, start }) => ({ ...where(start), kind: 'range' as const, name })),
       ...hiddenRanges.map(({ start }) => ({ ...where(start), kind: 'range' as const })),
     ],
     named: [...new Set(members.map(({ name }) => name).filter(isExtension))],
@@ -69,9 +74,8 @@ function packageOf(file: string): string | undefined {
  * | | app code | a library |
  * |---|---|---|
  * | `Intl` itself | error; with `locales`, which add every member, a note | one warning, or errors with `strict` |
+ * | a range method of a known formatter | error, from intlFindings | one warning, or errors with `strict` |
  * | a range method of an unknown object | warning at the line | nothing |
- *
- * A range method of a known formatter is an error in app code and nothing in a library, see intlFindings.
  */
 export function judgeHiddenIntl(
   hidden: HiddenIntl[],
@@ -80,11 +84,15 @@ export function judgeHiddenIntl(
 ): { errors: BuildFinding[]; warnings: string[] } {
   const errors: BuildFinding[] = [];
   const ranges: string[] = [];
+  const calls = new Map<string, HiddenIntl[]>();
   const members = new Map<string, HiddenIntl[]>();
   for (const use of hidden) {
     const name = packageOf(use.file);
-    const { kind, ...at } = use;
-    if (kind === 'range') {
+    const { kind, name: method, ...at } = use;
+    if (kind === 'range' && method && name) {
+      if (strict) errors.push({ ...at, id: 'intl-unsupported', message: intlRangeMessage(method, target) });
+      else calls.set(name, [...(calls.get(name) ?? []), use]);
+    } else if (kind === 'range') {
       if (!name) ranges.push(`${at.file}:${at.line}:${at.column}: warning: ${intlHiddenRangeMessage(target)}`);
     } else if (name ? strict : !locales) {
       errors.push({ ...at, id: 'intl-unsupported', message: intlUnknownMessage(target) });
@@ -93,18 +101,34 @@ export function judgeHiddenIntl(
       members.set(owner, [...(members.get(owner) ?? []), use]);
     }
   }
-  return { errors, warnings: [...[...members].map(([name, uses]) => warning(name, uses, target, locales)), ...ranges] };
+  const warnings = [
+    ...[...members].map(([name, uses]) => memberWarning(name, uses, target, locales)),
+    ...[...calls].map(([name, uses]) => rangeWarning(name, uses, target)),
+    ...ranges,
+  ];
+  return { errors, warnings };
 }
 
-function warning(name: string, [first, ...rest]: HiddenIntl[], target: string, locales: boolean): string {
+const STRICT = 'To stop the build here instead, set `intl: { strict: true }` in bake.config.ts (intl-unsupported).';
+
+/** `src/a.js:3 and 2 more places`. */
+function places([first, ...rest]: HiddenIntl[]): string {
   const more = rest.length ? ` and ${rest.length} more ${rest.length === 1 ? 'place' : 'places'}` : '';
+  return `${first.file}:${first.line}${more}`;
+}
+
+function rangeWarning(name: string, uses: HiddenIntl[], target: string): string {
+  return `${name}: It calls \`Intl.${uses[0].name}\`, which ${target} lacks and \`locales\` does not add, so the call fails on the device. At ${places(uses)}. ${STRICT}`;
+}
+
+function memberWarning(name: string, uses: HiddenIntl[], target: string, locales: boolean): string {
   const effect = locales
     ? 'The build cannot tell which `Intl` APIs it reads, so all eight that Hermes lacks are added.'
     : `The build cannot tell which \`Intl\` APIs it reads. One that ${target} lacks can fail on the device; \`locales\` in bake.config.ts adds them.`;
-  const text = `${effect} At ${first.file}:${first.line}${more}.`;
+  const text = `${effect} At ${places(uses)}.`;
   if (!name)
     return `${text} Name the API there, such as \`Intl.PluralRules\`, to add only that one (intl-unsupported).`;
-  return `${name}: ${text} To stop the build here instead, set \`intl: { strict: true }\` in bake.config.ts (intl-unsupported).`;
+  return `${name}: ${text} ${STRICT}`;
 }
 
 /**

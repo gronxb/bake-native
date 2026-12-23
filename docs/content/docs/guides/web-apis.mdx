@@ -135,14 +135,14 @@ export function formatStay(from: Date, to: Date) {
 
 In your own code, an untested call is a build error. When the build cannot tell what the object is, it is a warning with the file and line. The test above clears both.
 
-The build does not report `formatRange` inside an installed package. These two call it, and both need `locales` to build:
+When an installed package calls `formatRange` on an `Intl` formatter, the build warns once per package, with the file and line. Set `intl.strict` to [stop the build on this warning](/docs/reference/config-startup#intl).
+
+The build stays silent when it cannot tell what the object is. That is the case in these two packages, so check for them yourself. Both need `locales` to build:
 
 | Package | On native targets | Use instead |
 |---|---|---|
 | `luxon` | `Interval.toLocaleString()` throws a `TypeError` | `Interval.toFormat()` |
 | `react-intl` | `formatDateTimeRange()` shows only the start date, unformatted, and calls `onError` | `formatDate()` for each end |
-
-[Choose what happens when a package hides which API it reads](/docs/reference/config-startup#intl).
 
 ## Generate an ID and confirm an action
 

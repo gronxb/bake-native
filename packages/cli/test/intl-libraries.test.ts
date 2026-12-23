@@ -1,6 +1,7 @@
 // pnpm exec vitest run packages/cli/test/intl-libraries.test.ts
 // What the build cannot follow (#505). `Intl` itself: an error in app code, one warning per library.
-// `formatRange` of an object it does not know: a warning in app code, nothing in a library.
+// `formatRange` of a formatter: an error in app code, one warning per library. Of an object it does
+// not know: a warning in app code, nothing in a library.
 import assert from 'node:assert/strict';
 import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
@@ -127,18 +128,46 @@ describe('what the build can follow', () => {
     assert.deepEqual(check([[LUXON, code]], { locales: true }), { errors: [], warnings: [] });
   });
 
-  test.each([
-    [false, false],
-    [false, true],
-    [true, false],
-    [true, true],
-  ])('a range on a known formatter stops app code only, locales %s, strict %s', (locales, strict) => {
+  describe.each([false, true])('a range on a known formatter, locales %s', (locales) => {
     const code = "console.log(new Intl.DateTimeFormat('ko').formatRange(1, 2));";
-    assert.deepEqual(check([[LUXON, code]], { locales, strict }), { errors: [], warnings: [] });
-    const app = check([['src/App.tsx', code]], { locales, strict });
-    assert.equal(app.errors.length, 1);
-    assert.match(app.errors[0].message, /formatRange/);
-    assert.deepEqual(app.warnings, []);
+
+    test.each([false, true])('is an error in app code, strict %s', (strict) => {
+      const { errors, warnings } = check([['src/App.tsx', code]], { locales, strict });
+      assert.deepEqual(
+        errors.map((e) => [e.id, e.file, e.line]),
+        [['intl-unsupported', 'src/App.tsx', 1]],
+      );
+      assert.match(errors[0].message, /`Intl\.DateTimeFormat\.formatRange` is not supported/);
+      assert.deepEqual(warnings, []);
+    });
+
+    test('is one warning per library, with the first place and the setting that makes it an error', () => {
+      const { errors, warnings } = check(
+        [
+          [LUXON, code],
+          [LUXON, code],
+          ['node_modules/other/index.js', code],
+        ],
+        { locales },
+      );
+      assert.deepEqual(errors, []);
+      assert.equal(warnings.length, 2);
+      assert.match(
+        warnings[0],
+        /^luxon: .*`Intl\.DateTimeFormat\.formatRange`.* and 1 more place\b.*`intl: \{ strict: true \}`/,
+      );
+      assert(warnings[0].includes(`${LUXON}:1`), warnings[0]);
+      assert.match(warnings[1], /^other: .*node_modules\/other\/index\.js:3/);
+    });
+
+    test('is an error at its line in a library with `intl.strict`', () => {
+      const { errors, warnings } = check([[LUXON, code]], { locales, strict: true });
+      assert.deepEqual(
+        errors.map((e) => [e.id, e.file, e.line]),
+        [['intl-unsupported', LUXON, 1]],
+      );
+      assert.deepEqual(warnings, []);
+    });
   });
 
   test.each([

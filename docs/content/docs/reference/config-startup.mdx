@@ -39,7 +39,12 @@ Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames
 
 On native targets, `locales` also adds the [`Intl` APIs that are not built in](/docs/guides/web-apis#intl). Only the APIs your bundle reads are added.
 
-Some packages hide which API they read. The build then warns once per package, with the file and line. Set `intl.strict` to stop the build instead:
+The build warns once per package for each of these, with the file and line:
+
+- The package hides which API it reads.
+- It calls [`formatRange` or `formatRangeToParts`](/docs/guides/web-apis#intl-ranges) on an object the build knows is an `Intl` formatter.
+
+Set `intl.strict` to stop the build instead:
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
