@@ -120,7 +120,8 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octa
   let valid = 0;
   for (let tries = 0; valid < RUNS && tries < RUNS * 3; tries++) {
     // The page says REST about 65 ms after the last move.
-    const wait = `logcat -T 1 -m 1 -e REST -s FlingProbe:I > /dev/null`;
+    // Without the pause the tap comes 72 to 123 ms after the move. A window that opens late never says REST.
+    const wait = `timeout 10 logcat -T 1 -m 1 -e REST -s FlingProbe:I > /dev/null; sleep 0.045`;
     const result = soon
       ? soonAfter(name, await run(name, `${FLING}; ${wait}; ${TAP}; sleep 1`))
       : stopped(name, await run(name, `${FLING}; ${TAP}; sleep 1.5; ${TAP}; sleep 1`));
