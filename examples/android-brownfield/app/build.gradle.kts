@@ -45,6 +45,8 @@ android {
         // The iOS app's bundle id (examples/ios-brownfield/project.yml; examples/brownfield-catalog.ts APP).
         applicationId = "com.bakenative.examples.brownfield"
         if (relayPush) applicationId = "com.gronstudio.codexrelay"
+        // Test branch only: several builds side by side on one device.
+        providers.environmentVariable("BAKE_BENCH_ID").orNull?.takeIf { it.isNotEmpty() }?.let { applicationIdSuffix = it }
         minSdk = 28
         targetSdk = 36
         versionCode = 1
@@ -63,6 +65,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isDebuggable = providers.environmentVariable("BAKE_BENCH_DEBUGGABLE").isPresent
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // An example: the debug key keeps the release APK installable.
