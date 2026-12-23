@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseArgs } from 'node:util';
+import { parseArgs, stripVTControlCharacters } from 'node:util';
 import {
   assignmentProblems,
   assignTests,
@@ -102,7 +102,7 @@ interface JsonReport {
   testResults: {
     name: string;
     status: string;
-    assertionResults: { ancestorTitles: string[]; title: string; status: string }[];
+    assertionResults: { ancestorTitles: string[]; title: string; status: string; failureMessages?: string[] }[];
   }[];
 }
 
@@ -115,6 +115,7 @@ function readReport(file: string): FileResult[] {
     tests: r.assertionResults.map((t) => ({
       name: [...t.ancestorTitles, t.title].join(' > '),
       status: t.status === 'passed' || t.status === 'failed' ? t.status : 'skipped',
+      error: stripVTControlCharacters((t.failureMessages ?? []).join('\n')),
     })),
   }));
 }
@@ -131,6 +132,9 @@ function run(): void {
       join(repo, 'node_modules/vitest/vitest.mjs'),
       'run',
       ...selected,
+      // A CI runner has 4 CPUs, and one `bake build` uses them all. With 4 files at a time the same
+      // build took 2 to 3 times as long and hit its limit.
+      '--maxWorkers=2',
       ...reporters.map((r) => `--reporter=${r}`),
       `--outputFile.json=${report}`,
     ];

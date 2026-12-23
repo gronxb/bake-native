@@ -1,5 +1,5 @@
 import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
-import { appSourcePath } from './app-source.ts';
+import { appSourcePath, projectError } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
 import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
@@ -403,24 +403,29 @@ export function builtInViews(
       const app = opts && appSourcePath(opts.root, file);
       const library = !app && libraryIntrinsics(file, opts?.renderer);
       if (opts && !app && !library) checkRendererPeer(code, file, opts.root, opts.renderer);
-      const lowered = lowerViews(
-        code,
-        file,
-        target,
-        target === 'web',
-        app || library
-          ? {
-              importSource: library && react ? privateReact : undefined,
-              warn: library
-                ? undefined
-                : (message: string) => {
-                    if (opts?.vite?.reactNativeCompat && /: prefer <[^>]+> to <[^>]+>\.$/.test(message)) return;
-                    warn(message);
-                  },
-              checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
-            }
-          : null,
-      );
+      let lowered: ReturnType<typeof lowerViews>;
+      try {
+        lowered = lowerViews(
+          code,
+          file,
+          target,
+          target === 'web',
+          app || library
+            ? {
+                importSource: library && react ? privateReact : undefined,
+                warn: library
+                  ? undefined
+                  : (message: string) => {
+                      if (opts?.vite?.reactNativeCompat && /: prefer <[^>]+> to <[^>]+>\.$/.test(message)) return;
+                      warn(message);
+                    },
+                checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
+              }
+            : null,
+        );
+      } catch (error) {
+        throw opts ? projectError(error, opts.root) : error;
+      }
       return lowered ? { code: lowered.code, map: lowered.map ?? null } : null;
     },
   };

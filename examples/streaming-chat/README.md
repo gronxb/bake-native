@@ -16,8 +16,12 @@ node packages/core/bake.ts build --target web,windows --root examples/streaming-
 node examples/streaming-chat/server.ts
 ```
 
-## Run the cross-platform E2E suite
+## Test
+
+The web flow, and the same flow on the desktop host:
 
 ```sh
-pnpm --filter @bake-native/e2e-tests exec vitest run streaming-chat/streaming-chat.test.ts
+pnpm exec vitest run tests/e2e/streaming-chat
+cargo build --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check
+pnpm exec vitest run tests/native-programs/streaming-chat.test.ts
 ```

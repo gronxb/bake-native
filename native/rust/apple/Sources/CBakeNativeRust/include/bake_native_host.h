@@ -195,7 +195,7 @@ typedef struct BakeCHostVTable {
   void (*set_opacity_direct)(void *, void *, float opacity);
   void (*set_list_config)(void *, void *, const BakeListConfig *);
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
-  void (*set_handlers)(void *, void *, uintptr_t node_id, uint32_t mask);
+  void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);

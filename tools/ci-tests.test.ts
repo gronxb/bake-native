@@ -153,6 +153,14 @@ describe('a run', () => {
     assert.deepEqual(runProblems([F], [{ file: F, failed: true, tests: [] }], [known(F, WHOLE_FILE)]), []);
   });
 
+  test('fails when a listed test fails for another reason', () => {
+    const failed = [
+      { file: F, failed: true, tests: [{ name: 's > t', status: 'failed' as const, error: 'Error: no row 3' }] },
+    ];
+    assert.deepEqual(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no row' }]), []);
+    assert.match(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no column' }]).join(), /another reason/);
+  });
+
   test('fails when a listed test passes, is skipped or is gone', () => {
     assert.match(runProblems([F], result('passed'), [known(F, 's > t')]).join(), /passes now/);
     assert.match(runProblems([F], result('passed'), [known(F, WHOLE_FILE)]).join(), /passes now/);

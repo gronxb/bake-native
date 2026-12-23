@@ -71,7 +71,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/parity\.yml|tools\/ci-parity-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/parity\.yml|\.github\/actions\/.+|tools\/ci-parity-plan\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'parity workflow or check harness',
@@ -167,9 +167,9 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: false,
     reason: 'compiler / codegen / bundler / Octane native integration',
   },
-  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (`signal/**`).
+  // React files directly tested by `bake-css` (`primitives.css`) or `signal-engine` (the native React host tests).
   {
-    test: /^packages\/react\/src\/(?:primitives\.css$|signal\/)/,
+    test: /^packages\/react\/src\/(?:primitives\.css$|native-reconciler\.js$|native-host\.test\.ts$|renderer(?:\.node)?\.js$)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'React native signal / default stylesheet',

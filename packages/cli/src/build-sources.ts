@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
-  ANDROID_MIN_SDK,
   LOCK_FILE,
   appCustomViewUnits,
   appModuleSources,
@@ -15,7 +14,7 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { annotateVendorFindings, isVendorPath, lowerCss, withoutSourceMarks } from '@bake-native/compiler';
+import { annotateVendorFindings, isVendorPath, withoutSourceMarks } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -23,10 +22,7 @@ import {
   throwErrors,
   type CssSource,
   swiftUiTarget,
-  LOWERED_CSS,
-  loweredLocations,
   intlLint,
-  lintCSS,
   moduleSupport,
   nativeRegistryChunks,
   prepareBundleCheck,
@@ -34,18 +30,11 @@ import {
   realpathOr,
 } from './build-checks.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
-import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
+import { cssSources, fontAssets } from './build-css.ts';
 import { DEV_ONLY_MODULE, devModules } from './build-hmr.ts';
 import { withDepsFindings, viewUnits } from './build-modules.ts';
-import {
-  cachedProbeLines,
-  chunkCheckCache,
-  chunkCheckCacheKey,
-  cssLintCache,
-  cssLoweringCache,
-  cssLoweringCacheKey,
-} from './dev-cache.ts';
-import { sha256 } from './native-chunks.ts';
+import { checkStyles } from './css-check.ts';
+import { chunkCheckCache, chunkCheckCacheKey } from './dev-cache.ts';
 import { buildFindings, reaching, swiftUiSuspects, withBuildSwiftUiFindings } from './swift-ui-dev.ts';
 
 export type NativeSources = Awaited<ReturnType<typeof buildNativeSources>>;
@@ -77,6 +66,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     .map((o: any) => (typeof o.source === 'string' ? o.source : Buffer.from(o.source).toString('utf8')))
     .join('\n');
   let css = withoutSourceMarks(marked);
+  errors.push(...styles.errors);
   // Fail closed: every check runs, then every finding is reported at once.
   // A component <style> is registered by JS at runtime, after the host registered fonts.
   for (const s of styles.sources) {
@@ -90,21 +80,6 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
           "@font-face in a component <style> is not supported on native targets: hosts register fonts from the app's .css files before the first frame. Instead: declare it in a .css file the app imports (css-font-face-scoped).",
       });
     }
-  }
-  // A stylesheet reached through a CSS @import is inlined by the bundler, its font files as data:
-  // URLs no host registers (and the lint only sees the importing file as written).
-  const dataFace = (text: string) => fontFaceBlocks(text).some((b) => /url\(\s*['"]?data:/i.test(b.text));
-  if (dataFace(css) && !styles.sources.some((s) => dataFace(s.css))) {
-    const importer = styles.sources.find((s) => /\.css$/.test(s.file) && /@import\b/i.test(s.css));
-    const before = importer ? importer.css.slice(0, importer.css.search(/@import\b/i)) : '';
-    errors.push({
-      file: importer?.file ?? 'src/styles.css',
-      line: before.split('\n').length,
-      column: 1,
-      id: 'css-font-face-import',
-      message:
-        '@font-face in a stylesheet loaded with a CSS @import is not supported on native targets: the bundler inlines its font file as a data: URL, which hosts do not register. Instead: declare the font in bake.config.ts or import the local @font-face stylesheet from JS (css-font-face-import).',
-    });
   }
   const inline: CssSource[] = [...(jsx?.styles ?? [])];
   const events = new Set<string>(jsx?.events);
@@ -317,92 +292,4 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     moduleCheck,
     sourceWarnings,
   };
-}
-
-/** Web checks the same CSS inputs without replacing the browser's stylesheet. */
-export function checkStyles(
-  opts: Record<string, any>,
-  target: string,
-  postcss: () => any,
-  styles: ReturnType<typeof cssSources>,
-  inline: CssSource[],
-  marked: string,
-  chunks: any[],
-  errors: any[],
-) {
-  const seen = new Set<string>();
-  const unique = [...styles.sources, ...inline].filter((s) => {
-    const k = `${s.file}:${s.line}:${s.css}`;
-    return !seen.has(k) && seen.add(k);
-  });
-  // Android: the app's minSdk (bake.config.ts android.minSdk) lifts the rules of older API levels.
-  const lintTarget =
-    target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
-  // A stylesheet written for current browsers (cascade layers, registered properties, CSS Color 4:
-  // Tailwind v4) is lowered to what the engine reads, and the result is what the check reads.
-  // Any other stylesheet is checked as its sources are written.
-  const outside = unique.filter((s) => !/\.css$/.test(s.file));
-  // The check reads an app font as the app wrote it, a relative URL, not the bundler's placeholder;
-  // what it reports is moved back to its place in `text`.
-  const lintLowered = (text: string) => {
-    const read = fontsAsWritten(text);
-    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
-      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
-    );
-  };
-  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
-  const lowerKey = cssLoweringCacheKey({
-    marked,
-    baseline: styles.baseline,
-    webOnly: opts.css?.webOnly,
-    target,
-    androidMinSdk: lintTarget.androidMinSdk,
-  });
-  let lowering: any = cssLoweringCache.get(lowerKey);
-  if (!lowering) {
-    const computed = lowerCss(postcss, marked, {
-      baseline: styles.baseline,
-      webOnly: opts.css?.webOnly,
-      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
-      probe: (lines: string[]) =>
-        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
-    });
-    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
-    cssLoweringCache.set(lowerKey, lowering);
-  }
-  if (lowering.lowered) {
-    const css = lowering.css;
-    const where = loweredLocations(styles, chunks, opts.root);
-    let loweredFindings = lowering.findings;
-    let outsideErrors: any[] = [];
-    if (outside.length) {
-      // Lint `LOWERED_CSS` and `outside` together so `bake-css-lint` collects CSS custom properties
-      // (`--*`) across both sources before validating `var(--...)` references in either direction.
-      const read = fontsAsWritten(css);
-      const outsideHasVarDefs = outside.some((s) => /--[a-zA-Z0-9_-]+\s*:/.test(s.css));
-      const outKey = sha256(JSON.stringify([lintTarget, sha256(read.css), outside]));
-      let combined = cssLintCache.get(outKey);
-      if (!combined) {
-        combined = lintCSS({
-          sources: [{ file: LOWERED_CSS, line: 1, css: read.css }, ...outside],
-          ...lintTarget,
-        }).map((d: any) => (d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d));
-        cssLintCache.set(outKey, combined);
-      }
-      if (outsideHasVarDefs) {
-        loweredFindings = combined.filter((d: any) => d.file === LOWERED_CSS);
-      }
-      outsideErrors = combined.filter((d: any) => d.file !== LOWERED_CSS);
-    }
-    errors.push(...loweredFindings.map(where), ...outsideErrors);
-  } else {
-    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
-    let plainErrors = cssLintCache.get(plainKey);
-    if (!plainErrors) {
-      plainErrors = lintCSS({ sources: unique, ...lintTarget });
-      cssLintCache.set(plainKey, plainErrors);
-    }
-    errors.push(...plainErrors);
-  }
-  return { lowering, lintTarget };
 }
