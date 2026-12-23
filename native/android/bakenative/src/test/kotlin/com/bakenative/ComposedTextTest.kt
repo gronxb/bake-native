@@ -65,28 +65,34 @@ class ComposedTextTest {
         assertEquals("$events", "한 caret=1 composed=0..1", state())
     }
 
-    /** A render that is one key behind the keyboard, as after an asynchronous state update. */
+    /**
+     * An app that sets an older value after the newest key. The app's value wins and ends the syllable, without a
+     * compositionend. A keyboard that goes on with the syllable starts a new one behind it. React in Chromium does the
+     * same: src/test/chromium/composed-text.txt, "app sets an older value".
+     */
     @Test
-    fun anOlderValueFromJavaScriptDoesNotDoubleASyllable() {
+    fun anOlderValueFromJavaScriptWinsAndEndsTheSyllable() {
         compose("ㅎ")
         compose("하")
         field.applyControlValue("ㅎ", false)
-        val between = state()
+        assertEquals("ㅎ caret=1 composed=-1..-1", state())
         compose("한")
-        keyboard.finishComposingText()
-        assertEquals("after the older value: $between; events: $events", "한", field.text.toString())
+        assertEquals("ㅎ한 caret=2 composed=1..2", state())
+        assertEquals(listOf("compositionstart:", "input:ㅎ", "input:하", "compositionstart:", "input:ㅎ한"), events)
     }
 
+    /** The same in the second syllable: "app sets an older value, second syllable". */
     @Test
-    fun anOlderValueAfterAFinishedSyllableDoesNotDoubleTheNextOne() {
+    fun anOlderValueKeepsTheFinishedSyllable() {
         compose("한")
         commit("한")
         compose("ㄱ")
         compose("그")
+        events.clear()
         field.applyControlValue("한ㄱ", false)
-        val between = state()
+        assertEquals("한ㄱ caret=2 composed=-1..-1", state())
         compose("글")
-        keyboard.finishComposingText()
-        assertEquals("after the older value: $between; events: $events", "한글", field.text.toString())
+        assertEquals("한ㄱ글 caret=3 composed=2..3", state())
+        assertEquals(listOf("compositionstart:", "input:한ㄱ글"), events)
     }
 }
