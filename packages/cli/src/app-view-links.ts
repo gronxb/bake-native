@@ -42,7 +42,9 @@ export function linkedAppViews(
       const signature = signatures[view.module];
       const other = seen.get(view.module);
       if (other && signature !== undefined && other.signature !== signature)
-        throw new Error(`view ${view.module}: two apps declare different specs (${other.dir}, ${dir})`);
+        throw new Error(
+          `view ${view.module}: two apps declare different specs (${other.dir}, ${dir}). Rename one of them, or give both the same spec.`,
+        );
       if (other) return false;
       if (signature !== undefined) {
         assertViewSignature(manifests, view.module, signature);
