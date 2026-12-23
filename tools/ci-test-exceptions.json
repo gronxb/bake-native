@@ -307,6 +307,11 @@
       "issue": 487
     },
     {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DefaultFontWeightDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
       "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DialogHostedAlertTest.kt",
       "reason": "needs an Android device",
       "issue": 546

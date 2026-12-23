@@ -22,6 +22,7 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeDeletedFontFileTest {
     @get:Rule val folder = TemporaryFolder()
+    @get:Rule val core = CoreFontAnswers()
 
     private val repository = generateSequence(File("").absoluteFile) { it.parentFile }
         .first { File(it, "packages/core/fonts").isDirectory }

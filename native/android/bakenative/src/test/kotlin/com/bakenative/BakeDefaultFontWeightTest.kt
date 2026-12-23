@@ -1,13 +1,17 @@
 package com.bakenative
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -15,12 +19,15 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import kotlin.math.ceil
 
 /** The app's default font draws every weight with the file that Chromium draws it with. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeDefaultFontWeightTest {
+    @get:Rule val core = CoreFontAnswers()
+
     private val repository = generateSequence(File("").absoluteFile) { it.parentFile }
         .first { File(it, "packages/core/fonts").isDirectory }
     private val record =
@@ -33,30 +40,14 @@ class BakeDefaultFontWeightTest {
     }
     private val cuts = mapOf(400 to "Regular", 500 to "Medium", 700 to "Bold")
         .mapValues { File(repository, "tests/e2e/parity5/fonts/BakeParitySans-${it.value}.ttf") }
-    private val native = BakeFontMatch.matcher
-
-    private var questions = 0
 
     private fun JSONArray.ints() = List(length()) { getInt(it) }
 
     private fun width(typeface: Typeface?) =
         Paint().apply { textSize = 40f; this.typeface = typeface }.measureText("Hamburgefonstiv 0123")
 
-    /** No native library here, so the core's answers come from the record it is tested against. */
-    @Before
-    fun answersOfTheCore() {
-        BakeFontMatch.matcher = BakeFontMatch.Matcher { faces, weight, _ ->
-            questions++
-            val weights = faces.toList().chunked(3) { it[0] }
-            weights.indexOf(families.getValue(weights.sorted())[asked.indexOf(weight)])
-        }
-    }
-
     @After
-    fun reset() {
-        BakeFontMatch.matcher = native
-        BakeTypefaceCache.setDefaultFamily(null)
-    }
+    fun noDefaultFont() = BakeTypefaceCache.setDefaultFamily(null)
 
     private fun drawn(family: String, files: List<Int>): List<Int?> {
         for (weight in files) BakeTypefaceCache.registerFont(family, cuts.getValue(weight))
@@ -74,13 +65,40 @@ class BakeDefaultFontWeightTest {
     @Test
     fun theCoreIsAskedOncePerWeightAndNeverWhileMeasuring() {
         drawn("Asked once", listOf(400, 700))
-        assertEquals("one question for each weight", asked.size, questions)
+        assertEquals("one question for each weight", asked.size, core.questions)
         val host = createPointerTestHost(Robolectric.buildActivity(Activity::class.java).setup().get())
         for (text in listOf("first", "second", "third")) for (weight in asked) {
             host.measureText(text, 16f, weight, 0, -1f)
             BakeTypefaceCache.get(weight)
         }
-        assertEquals("a later text asks nothing", asked.size, questions)
+        assertEquals("a later text asks nothing", asked.size, core.questions)
+    }
+
+    /** A regular file alone is emboldened for bold text. Its lines must stay as the core laid them out. */
+    @Test
+    fun anEmboldenedLineThatJustFitsStaysWholeAndOnOneLine() {
+        BakeTypefaceCache.registerFont("Regular only", cuts.getValue(400))
+        BakeTypefaceCache.setDefaultFamily("Regular only")
+        val host = createPointerTestHost(Robolectric.buildActivity(Activity::class.java).setup().get())
+        val text = "Hamburgefonstiv 0123"
+        val inks = listOf(400, 700).associateWith { weight ->
+            val measured = Float.fromBits((host.measureText(text, 16f, weight, 0, -1f) ushr 32).toInt()) * host.density
+            val view = host.createViewImpl(VIEW_KIND_TEXT) as BakeText
+            view.applyText(text, Color.BLACK, 16f * host.density, weight, 0, 0)
+            val width = ceil(measured).toInt()
+            view.layout(0, 0, width, 200)
+            assertEquals("lines at $weight", 1, view.ensureLayout(width).lineCount)
+            val drawn = view.ensureLayout(width).paint.measureText(text)
+            assertEquals("drawn as measured at $weight", measured, drawn, 1f / 64 + 0.001f)
+            fun ink(columns: Int): Int {
+                val pixels = Bitmap.createBitmap(columns, 200, Bitmap.Config.ARGB_8888)
+                view.drawBakeText(Canvas(pixels))
+                return IntArray(columns * 200).also { pixels.getPixels(it, 0, columns, 0, 0, columns, 200) }.sumOf { it ushr 24 }
+            }
+            assertEquals("nothing is cut off at $weight", ink(width + 40), ink(width))
+            ink(width)
+        }
+        assertTrue("SETUP: bold is darker, $inks", inks.getValue(700) > inks.getValue(400) * 1.05)
     }
 
     /** `fonts/` is read by name, so the bold file comes first. */
