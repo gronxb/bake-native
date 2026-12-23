@@ -9,12 +9,14 @@ import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
+import android.text.Layout
 import android.text.TextWatcher
 import android.text.method.KeyListener
 import android.text.method.PasswordTransformationMethod
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.BaseInputConnection
@@ -88,9 +90,10 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     private var frameB = 0
     private var suppressWatcher = false
 
-    /** An edit, a caret move or the focus asks once for the caret; nothing else moves the text under the user. */
+    /** An edit, a key or the focus asks once for the caret; nothing else moves the text under the user. */
     private var revealsCaret = false
     private var showsStart = false
+    private val caretRect = Rect()
     internal var lastCommittedValue = ""
     internal var isMultiline = multiline
     private var traits = BakeTextInputTraits(isMultiline = multiline)
@@ -312,11 +315,14 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             lp.width = w
             lp.height = h
         }
+        // The keyboard can take height from the field: a caret that is in view stays in view.
+        val keepsCaret = isMultiline && isFocused && h in 1 until height && layout?.let(::showsCaretLine) == true
         measure(
             MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
         )
         layout(l, t, r, b)
+        if (keepsCaret) layout?.let { showLine(it, it.getLineForOffset(selectionEnd)) }
     }
 
     /**
@@ -342,6 +348,15 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         if (!suppressWatcher) revealsCaret = true
     }
 
+    /** A tap puts the caret under the finger and moves no text, as in Chromium: the next tap hits what the user saw. */
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Only a field with the focus can wait to show its caret; what it asked for before is over.
+        val asked = isFocused && revealsCaret
+        val handled = super.onTouchEvent(event)
+        if (event.actionMasked != MotionEvent.ACTION_MOVE) revealsCaret = asked
+        return handled
+    }
+
     override fun onFocusChanged(focused: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(focused, direction, previouslyFocusedRect)
         revealsCaret = focused
@@ -354,15 +369,22 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     override fun bringPointIntoView(offset: Int): Boolean {
         val content = layout
         if (suppressWatcher || content == null || isLayoutRequested || width <= 0 || height <= 0) return false
-        if (isFocused && revealsCaret) {
+        val reveals = isFocused && revealsCaret
+        if (reveals) {
             revealsCaret = false
             showsStart = false
-            return super.bringPointIntoView(offset)
         }
         if (isMultiline) {
-            val view = height - extendedPaddingTop - extendedPaddingBottom
-            return moveTo(scrollX, BakeTextInputLogic.keepScroll(scrollY, 0, content.height, view))
+            if (!reveals) return moveTo(scrollX, BakeTextInputLogic.keepScroll(scrollY, 0, content.height, viewHeight))
+            // As TextView does, but it scrolls half a line too far.
+            val line = content.getLineForOffset(offset)
+            val moved = showLine(content, line)
+            val x = compoundPaddingLeft + content.getPrimaryHorizontal(offset).toInt()
+            caretRect.set(x - 2, content.getLineTop(line), x + 2, content.getLineBottom(line))
+            caretRect.offset(0, extendedPaddingTop)
+            return requestRectangleOnScreen(caretRect) || moved
         }
+        if (reveals) return super.bringPointIntoView(offset)
         val view = width - compoundPaddingLeft - compoundPaddingRight
         val start = floor(content.getLineLeft(0)).toInt()
         val end = ceil(content.getLineRight(0)).toInt()
@@ -371,6 +393,19 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             return super.bringPointIntoView(0)
         }
         return moveTo(BakeTextInputLogic.keepScroll(scrollX, start, end, view), scrollY)
+    }
+
+    private val viewHeight get() = height - extendedPaddingTop - extendedPaddingBottom
+
+    private fun showLine(content: Layout, line: Int): Boolean {
+        val kept = BakeTextInputLogic.keepScroll(scrollY, 0, content.height, viewHeight)
+        val y = BakeTextInputLogic.revealScroll(kept, content.getLineTop(line), content.getLineBottom(line), viewHeight)
+        return moveTo(scrollX, y)
+    }
+
+    private fun showsCaretLine(content: Layout): Boolean {
+        val line = content.getLineForOffset(selectionEnd)
+        return content.getLineBottom(line) > scrollY && content.getLineTop(line) < scrollY + viewHeight
     }
 
     private fun moveTo(x: Int, y: Int): Boolean {
