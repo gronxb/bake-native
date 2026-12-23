@@ -395,7 +395,7 @@ fn another_button_during_a_press_decides_whether_the_backdrop_was_pressed() {
     // Each row: where the primary button goes down, where the other one does, whether that one is
     // released before the primary button is, on the backdrop, and whether the sheet stays open.
     type Button = fn(&mut BakeDesktopHost, Point, bool);
-    let right: Button = |host, at, down| drop(host.handle_secondary_button(at.0, at.1, down));
+    let right: Button = |host, at, down| _ = host.handle_secondary_button(at.0, at.1, down);
     let middle: Button = |host, at, down| host.handle_middle_button(at.0, at.1, down);
     for (name, button) in [("right", right), ("middle", middle)] {
         for (start, second, released, open) in [
