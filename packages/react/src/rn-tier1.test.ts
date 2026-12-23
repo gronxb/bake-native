@@ -60,6 +60,12 @@ test('row padding and gaps apply once in visual order, with a flow fallback for 
   expect(rowInsets({ justifyContent: 'center' })).toBeNull();
 });
 
+test('the insets of the rows follow the order of the declarations', () => {
+  expect(rowInsets({ paddingTop: 20, padding: 10 })(0, 1, false)).toMatchObject({ paddingTop: 10, paddingBottom: 10 });
+  expect(rowInsets({ paddingLeft: 1, paddingHorizontal: 6 })(0, 1, false)).toMatchObject({ paddingLeft: 6 });
+  expect(rowInsets({ rowGap: 9, gap: 4 })(0, 2, false)).toMatchObject({ paddingBottom: 4 });
+});
+
 test('SectionList renders only visible slots and honors headers, empty content, footers and separating elements', () => {
   const { root, commands } = mount();
   const renderItem = vi.fn(({ item }) => h('span', null, item));
