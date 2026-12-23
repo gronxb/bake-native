@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.UiAutomation
+import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -303,6 +304,7 @@ class BakeImeDeviceTest {
             var loaded = false
             screen.main {
                 web = WebView(screen.activity)
+                web.settings.javaScriptEnabled = true
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
                         loaded = true
@@ -316,16 +318,34 @@ class BakeImeDeviceTest {
             }
             screen.waitFor("the page of the WebView is loaded", 20_000) { loaded }
             SystemClock.sleep(1000)
+            /** What the page itself knows: its size, the field's place, what is under each tap, and every event it got. */
+            fun page(moment: String) {
+                var said: String? = null
+                screen.main { web.evaluateJavascript(STATE) { said = it } }
+                val answered = screen.comes(3000) { said != null }
+                val view = screen.read {
+                    val at = IntArray(2).also(web::getLocationOnScreen)
+                    val seen = Rect().also(web::getGlobalVisibleRect)
+                    "at=${at.toList()} size=${web.width}x${web.height} visible=$seen focus=${web.hasFocus()} window=${web.hasWindowFocus()} layoutRequested=${web.isLayoutRequested}"
+                }
+                note("probe $moment: $view page=${if (answered) said else "NO ANSWER in 3 s"}")
+            }
             fun tap(part: Double) {
                 val at = IntArray(2)
                 val y = screen.read { web.getLocationOnScreen(at); at[1] + (web.height * part).toInt() }
-                screen.shell("input tap ${at[0] + 200} $y")
+                page("before the tap at ${at[0] + 200},$y")
+                val output = screen.shell("input tap ${at[0] + 200} $y")
                 SystemClock.sleep(1000)
+                page("1 s after it (input said '${output.trim()}')")
             }
             tap(0.25)
             screen.waitFor("the WebView has the focus") { web.hasFocus() }
             assertFalse("no keyboard for a text", screen.keyboardIsShown())
             tap(0.75)
+            if (!screen.keyboardIsShown()) {
+                SystemClock.sleep(7000)
+                page("8 s after it, keyboard=${screen.keyboardIsShown()}")
+            }
             screen.waitForKeyboard(true)
             val (open, height) = screen.read { screen.isOpen() to screen.height() }
             note("field in a focused WebView: open=$open height=$height events=${screen.events}")
@@ -338,6 +358,10 @@ class BakeImeDeviceTest {
 
     private companion object {
         const val PAGE = "<body style='margin:0'><div style='height:50vh'>Text</div>" +
-            "<input style='display:block;width:100%;height:50vh;box-sizing:border-box'></body>"
+            "<input style='display:block;width:100%;height:50vh;box-sizing:border-box'></body>" +
+            "<script>window.got=[];for(const n of ['pointerdown','pointerup','pointercancel','click','focusin','focusout','resize'])" +
+            "addEventListener(n,e=>got.push([Math.round(performance.now()),n,e.target.tagName||'window',Math.round(e.clientX||0),Math.round(e.clientY||0)].join(' ')),true)</script>"
+        const val STATE = "(()=>{const b=document.querySelector('input').getBoundingClientRect();return [Math.round(performance.now()),document.readyState," +
+            "innerWidth+'x'+innerHeight,'dpr '+devicePixelRatio,'field '+[b.left,b.top,b.right,b.bottom].map(Math.round),'active '+document.activeElement.tagName,got.join('; ')].join(' | ')})()"
     }
 }
