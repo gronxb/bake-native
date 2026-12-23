@@ -65,7 +65,6 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
     }
     /** Money can have separators of its own: "1.234,50 €" and "1 234,50" in de-AT. Every form of an amount has them. */
     private val moneySeparators: Map<String, String> by lazy {
-        if (o.currency == null) return@lazy emptyMap()
         val f = NumberFormat.getInstance(locale, NumberFormat.CURRENCYSTYLE)
         f.currency = Currency.getInstance(o.currency)
         f.minimumFractionDigits = 1
@@ -161,7 +160,10 @@ internal class OlderNumberFormat(private val locale: ULocale, private val o: Num
             Notation.ENGINEERING -> power(v, 3)
             else -> compact(v)
         }
-        for ((type, text) in moneySeparators) for (i in out.types.indices) if (out.types[i] == type) out.texts[i] = text
+        // An amount without a separator does not need their formatter.
+        if (o.currency != null) for (i in out.types.indices) {
+            if (out.types[i] == "group" || out.types[i] == "decimal") moneySeparators[out.types[i]]?.let { out.texts[i] = it }
+        }
         return out
     }
 
