@@ -1,0 +1,122 @@
+//! The app's Intl library on macOS: a separate library with its own copy of `jsi.cpp`, opened by the
+//! runtime's own loader (`native/jsi/bake_jsi_web.cpp`). A stand-in takes the place of FormatJS.
+//! The loader keeps the first library of a process, so every library runs in its own process: the
+//! test starts itself again with `BAKE_APP_INTL_LIB` and the script of the case.
+#![cfg(target_os = "macos")]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
+use bake_jsi::{BakeRuntime, JsiEnvC};
+
+const HOST_JSI: &str = "f7b0b8632a92";
+
+fn cli() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../packages/cli")
+}
+
+/// Compiles the stand-in with `defines`. Nothing may stay undefined except system symbols: the link
+/// fails if the library needs a JSI symbol of the host.
+fn stand_in(name: &str, defines: &[&str]) -> PathBuf {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("lib{name}.dylib"));
+    let cli = cli();
+    let output = Command::new("xcrun")
+        .args(["--sdk", "macosx", "clang++", "-std=c++17", "-O1", "-shared", "-fvisibility=hidden", "-DJSI_EXPORT="])
+        .args(["-mmacosx-version-min=14.0", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"])
+        .args(defines)
+        .arg("-I").arg(cli.join("native/intl"))
+        .arg("-isystem").arg(cli.join("vendor/jsi"))
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/intl_stand_in.cpp"))
+        .arg(cli.join("vendor/jsi/jsi/jsi.cpp"))
+        .arg("-o").arg(&out)
+        .output()
+        .expect("xcrun clang++");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    out
+}
+
+/// Runs `script` in a new process whose runtime loads `library`. The error is the process output.
+fn run(library: &Path, script: &str) -> Result<(), String> {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "script_of_a_case", "--ignored", "--nocapture"])
+        .env("BAKE_APP_INTL_LIB", library)
+        .env("BAKE_INTL_SCRIPT", script)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
+    if output.status.success() && text.contains("1 passed") { Ok(()) } else { Err(text) }
+}
+
+#[test]
+#[ignore = "started by the other tests of this file"]
+fn script_of_a_case() {
+    let Ok(script) = std::env::var("BAKE_INTL_SCRIPT") else { return };
+    let env = JsiEnvC { platform_os: c"macos".as_ptr(), ..Default::default() };
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390.0, 844.0, 2.0) };
+    rt.eval_bundle(script.as_bytes(), "case.js").unwrap();
+}
+
+const ERRORS: &str = r#"
+__bnPrepareIntl('1', ['ko'], ['Locale']);
+var L = Intl.Locale;
+function caught(f) { try { f(); } catch (e) { return { e: e }; } throw new Error('CASE nothing thrown'); }
+function is(name, f, type, message) {
+  var e = caught(f).e;
+  if (!(e instanceof type) || e.name !== type.name || e.message !== message) throw new Error('CASE ' + name + ': ' + e);
+}
+function same(name, got, want) { if (got !== want) throw new Error('CASE ' + name + ': ' + String(got)); }
+is('range', L.throwRange, RangeError, 'bad locale');
+is('type', L.throwType, TypeError, 'bad receiver');
+is('plain', L.throwPlain, Error, 'Expected plural locale JSON');
+is('std', L.throwStd, Error, 'Exception in HostFunction: std text');
+var own = Object.freeze({ code: 1 });
+same('own object', caught(function () { L.throwValue(own); }).e, own);
+same('number', caught(function () { L.throwValue(7); }).e, 7);
+var fromJs = new RangeError('from js');
+same('callback', caught(function () { L.callBack(function () { throw fromJs; }); }).e, fromJs);
+is('nested', function () { L.callBack(function () { L.callBack(L.throwRange); }); }, RangeError, 'bad locale');
+is('replaced', function () { L.replaceError(function () { throw fromJs; }); }, RangeError, 'replaced');
+same('record', L.readRecord(L.makeRecord()), 42);
+is('no record', function () { L.readRecord({}); }, Error, 'Invalid record');
+is('late', L.makeThrower(), RangeError, 'late');
+for (var i = 0; i < 10000; i++) if (!(caught(L.throwRange).e instanceof RangeError)) throw new Error('CASE repeat ' + i);
+"#;
+
+#[test]
+fn errors_of_the_library_keep_their_type_and_message() {
+    let (with, without) = std::thread::scope(|s| {
+        let without = s.spawn(|| stand_in("intl_without_wrapper", &["-DSTAND_IN_WITHOUT_WRAPPER"]));
+        (stand_in("intl_with_wrapper", &[]), without.join().unwrap())
+    });
+    run(&with, ERRORS).unwrap();
+    // The control: the same library without the wrapper must fail these cases.
+    let error = run(&without, ERRORS).unwrap_err();
+    assert!(error.contains("CASE range: Error: Exception in HostFunction: bad locale"), "{error}");
+    // An error while the library installs itself also reaches the app unchanged.
+    run(&with, r#"
+      __bnPrepareIntl('2', ['ko'], ['Locale']);
+      var got; try { Intl.Locale; } catch (e) { got = e; }
+      if (!(got instanceof RangeError) || got.message !== 'Rebuild the host for this version') throw new Error('CASE ' + got);
+    "#).unwrap();
+}
+
+#[test]
+fn a_library_built_from_another_jsi_is_refused() {
+    let (other, missing) = std::thread::scope(|s| {
+        let missing = s.spawn(|| stand_in("intl_no_jsi_version", &["-DSTAND_IN_WITHOUT_VERSION"]));
+        (stand_in("intl_other_jsi", &["-DSTAND_IN_JSI=\"0123456789ab\""]), missing.join().unwrap())
+    });
+    for (library, built) in [(other, "0123456789ab"), (missing, "an unknown version")] {
+        // Twice: the refusal stays, and the getter stays in place for it.
+        run(&library, &format!(r#"
+          __bnPrepareIntl('1', ['ko'], ['Locale']);
+          for (var i = 0; i < 2; i++) {{
+            var got = 'loaded'; try {{ Intl.Locale; }} catch (e) {{ got = String(e); }}
+            if (got.indexOf('{built}') < 0 || got.indexOf('{HOST_JSI}') < 0 || got.indexOf('Use the same BakeNative version') < 0) throw new Error('CASE ' + got);
+          }}
+        "#)).unwrap();
+    }
+}

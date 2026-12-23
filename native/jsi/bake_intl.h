@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bake_jsi_version.h>
+#include <cstring>
 #include <jsi/jsi.h>
 #include <memory>
 #include <string>
@@ -8,6 +10,22 @@
 namespace bake::intl {
 namespace jsi = facebook::jsi;
 using Install = void (*)(jsi::Runtime &, const std::string &, jsi::Array &, jsi::Array &);
+
+// The installer of a separately built Intl library, and the JSI version that library was compiled
+// from (its `bake_app_intl_jsi`). The library brings its own copy of jsi.cpp, so its calls fit this
+// host only when both use the same JSI headers.
+struct Library {
+  Install install = nullptr;
+  const char *jsi = nullptr;
+};
+
+/** The library's installer, or null when none was found. Throws before the first call into a library of another JSI. */
+inline Install accept(jsi::Runtime &rt, const Library &library) {
+  if (!library.install || (library.jsi && !std::strcmp(library.jsi, BAKE_JSI_VERSION))) return library.install;
+  throw jsi::JSError(rt, std::string("This app's Intl library was built with JSI ") +
+      (library.jsi ? library.jsi : "of an unknown version") + ", and this host has JSI " BAKE_JSI_VERSION
+      ". Use the same BakeNative version for the bake-native package and the host, then rebuild the app.");
+}
 
 // No JSI roots in a getter's captures. The host may run several independent bundles.
 struct Plan {

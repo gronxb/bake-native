@@ -21,11 +21,7 @@ import {
   WINDOWS_VC_DLLS,
   type DesktopManifestSummary,
 } from '../src/desktop-host-plan.ts';
-import {
-  buildDesktopIntlPlugin,
-  resolveDesktopJsiInclude,
-  type DesktopIntlBuildResult,
-} from '../src/desktop-intl-build.ts';
+import { buildDesktopIntlPlugin, desktopIntlLibrary, type DesktopIntlBuildResult } from '../src/desktop-intl-build.ts';
 import {
   buildDesktopModulePlugin,
   resolveDesktopPluginUnits,
@@ -486,14 +482,6 @@ export function desktopPackager(
     }));
     const pluginResolution = resolveDesktopPluginUnits(root, target);
     const availablePluginModules = pluginResolution.units.map((u) => u.module);
-    const jsiInclude =
-      target === 'mac' && arch === 'arm64'
-        ? resolveDesktopJsiInclude({
-            env,
-            toolchainDir: prebuiltHost?.toolchainDir ?? getToolchainDir(),
-            repoCheckout,
-          })
-        : null;
     const customRequirements = inspectDesktopCustomRequirements({
       target,
       manifest: bundleManifest,
@@ -501,7 +489,7 @@ export function desktopPackager(
       availablePluginModules,
       unsupportedPluginModules: pluginResolution.unsupported,
       customViews: customViewCandidates,
-      supportsDynamicIntl: Boolean(jsiInclude),
+      supportsDynamicIntl: desktopIntlLibrary(target, arch),
     });
 
     const buildPlan = decideDesktopBuildMode({
@@ -554,12 +542,11 @@ export function desktopPackager(
             runTool,
           });
         }
-        if (buildPlan.dynamicIntl && bundleManifest?.intl && jsiInclude) {
+        if (buildPlan.dynamicIntl && bundleManifest?.intl) {
           intlPlugin = await buildDesktopIntlPlugin({
             root,
             target,
             plan: bundleManifest.intl as any,
-            jsiInclude,
             minOs: target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined,
             arch,
             env,

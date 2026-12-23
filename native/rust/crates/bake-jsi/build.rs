@@ -22,6 +22,28 @@ fn find_hermes_artifacts(native_dir: &std::path::Path) -> PathBuf {
     );
 }
 
+/// The files of `packages/cli/vendor/jsi` this host's own Hermes headers must equal: the app's Intl
+/// library is compiled from that copy, and its objects cross into this host.
+const JSI_COPY: &[&str] = &["decorator.h", "hermes-interfaces.h", "instrumentation.h", "jsi-inl.h", "jsi.h"];
+
+fn check_jsi_copy(include: &std::path::Path, copy: &std::path::Path) {
+    let read = |file: PathBuf| {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
+        text.replace("\r\n", "\n")
+    };
+    for name in JSI_COPY {
+        let (own, pinned) = (include.join("jsi").join(name), copy.join("jsi").join(name));
+        assert!(
+            read(own.clone()) == read(pinned.clone()),
+            "{} differs from {}. Build the pinned Hermes again (`pnpm hermes`), or update the copy after a new pin \
+             (`node tools/vendor-jsi.ts`)",
+            own.display(),
+            pinned.display()
+        );
+    }
+}
+
 fn strip_win_verbatim(p: PathBuf) -> PathBuf {
     let s = p.display().to_string();
     PathBuf::from(s.trim_start_matches(r"\\?\"))
@@ -128,6 +150,10 @@ fn main() {
     }
     println!("cargo:rerun-if-changed={}", bake_core_inc.join("bake_core.h").display());
 
+    let cli = strip_win_verbatim(native_dir.join("../packages/cli").canonicalize().unwrap());
+    let (jsi_version, jsi_copy) = (cli.join("native/intl"), cli.join("vendor/jsi"));
+    println!("cargo:rerun-if-changed={}", jsi_version.join("bake_jsi_version.h").display());
+
     let artifacts = find_hermes_artifacts(&native_dir);
     let target = env::var("TARGET").unwrap();
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
@@ -167,6 +193,7 @@ fn main() {
         let jsi_clean = PathBuf::from(jsi_dir.display().to_string().trim_start_matches(r"\\?\"));
         let inc_clean = PathBuf::from(bake_core_inc.display().to_string().trim_start_matches(r"\\?\"));
 
+        check_jsi_copy(&dir_clean.join("include"), &jsi_copy);
         let mut objs = Vec::new();
         for src in sources {
             let obj_path = out.join(src.file_name().unwrap()).with_extension("obj");
@@ -182,6 +209,7 @@ fn main() {
                 .arg(format!("/I{}", dir_clean.join("include").display()))
                 .arg(format!("/I{}", jsi_clean.display()))
                 .arg(format!("/I{}", inc_clean.display()))
+                .arg(format!("/I{}", jsi_version.display()))
                 .arg(&src)
                 .arg(format!("/Fo{}", obj_path.display()))
                 .status()
@@ -293,6 +321,9 @@ fn main() {
             extra_cxxflags.push(format!("--target={triple}{ANDROID_API}"));
         }
 
+        // The compiler takes jsi.h from the first of these that has it.
+        let include = candidate_incs.iter().find(|dir| dir.join("jsi/jsi.h").exists());
+        check_jsi_copy(include.expect("Hermes has no jsi/jsi.h for Android. Run `pnpm hermes`"), &jsi_copy);
         let mut objs = Vec::new();
         for src in JSI_CPP_SOURCES {
             let obj_path = out.join(src).with_extension("o");
@@ -309,6 +340,8 @@ fn main() {
                 .arg(&jsi_dir)
                 .arg("-I")
                 .arg(&bake_core_inc)
+                .arg("-I")
+                .arg(&jsi_version)
                 .arg(jsi_dir.join(src))
                 .arg("-o")
                 .arg(&obj_path)
@@ -355,6 +388,7 @@ fn main() {
     assert!(sdk_out.status.success(), "xcrun --sdk {sdk} failed");
     let sdk_path = String::from_utf8(sdk_out.stdout).unwrap();
 
+    check_jsi_copy(&artifacts.join("include"), &jsi_copy);
     let mut objs = Vec::new();
     for src in sources {
         let obj_path = out.join(src.file_name().unwrap()).with_extension("o");
@@ -366,7 +400,9 @@ fn main() {
             .arg("-I")
             .arg(&jsi_dir)
             .arg("-I")
-            .arg(&bake_core_inc);
+            .arg(&bake_core_inc)
+            .arg("-I")
+            .arg(&jsi_version);
         if let Some(plan) = &intl {
             cmd.arg("-DBAKE_APP_INTL")
                 .arg("-I")

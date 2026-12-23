@@ -12,6 +12,8 @@ on:
       - 'tools/build-hermes/**'
       - 'native/hermes/**'
       - 'native/jsi/**'
+      - 'packages/cli/native/intl/**'
+      - 'packages/cli/vendor/jsi/**'
       - 'native/rust/Cargo.lock'
       - 'native/rust/Cargo.toml'
       - 'native/rust/crates/bake-jsi/build.rs'

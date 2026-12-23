@@ -101,33 +101,38 @@ void installIntl(jsi::Runtime &rt) {
   // resident while a runtime may still own its host functions and finalizers.
   intl::bind(rt, [](jsi::Runtime &rt, const std::string &version, jsi::Array &locales, jsi::Array &apis) {
 #if defined(__ANDROID__)
-    static void *library = dlopen("libbakeapp-intl.so", RTLD_NOW | RTLD_LOCAL);
-    static auto install = library ? reinterpret_cast<intl::Install>(dlsym(library, "bake_app_install_intl")) : nullptr;
+    static const intl::Library library = [] {
+      void *lib = dlopen("libbakeapp-intl.so", RTLD_NOW | RTLD_LOCAL);
+      if (!lib) return intl::Library{};
+      return intl::Library{reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl")),
+                           static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
+    }();
+    intl::Install install = intl::accept(rt, library);
 #elif defined(__APPLE__)
     intl::Install install = bake_app_install_intl;
 #if TARGET_OS_OSX
     std::string load_error;
     if (!install) {
-      static intl::Install cached_install = nullptr;
-      if (!cached_install) {
-        auto try_load = [&](const char *path, bool record_error) -> intl::Install {
-          if (!path || !path[0]) return nullptr;
+      static intl::Library cached;
+      if (!cached.install) {
+        auto try_load = [&](const char *path, bool record_error) -> intl::Library {
+          if (!path || !path[0]) return {};
           void *lib = dlopen(path, RTLD_NOW | RTLD_LOCAL);
           if (!lib) {
             if (record_error) {
               const char *err = dlerror();
               load_error = std::string("failed to load ") + path + ": " + (err ? err : "unknown dlopen error");
             }
-            return nullptr;
+            return {};
           }
           auto fn = reinterpret_cast<intl::Install>(dlsym(lib, "bake_app_install_intl"));
           if (!fn && record_error) {
             load_error = std::string(path) + " is missing symbol bake_app_install_intl";
           }
-          return fn;
+          return {fn, static_cast<const char *>(dlsym(lib, "bake_app_intl_jsi"))};
         };
         if (const char *env_path = std::getenv("BAKE_APP_INTL_LIB"); env_path && env_path[0]) {
-          cached_install = try_load(env_path, true);
+          cached = try_load(env_path, true);
           // Explicit BAKE_APP_INTL_LIB fails closed rather than silently loading a packaged dylib.
         } else {
           uint32_t size = 0;
@@ -142,35 +147,36 @@ void installIntl(jsi::Runtime &rt) {
                 auto contents_slash = macos_dir.rfind('/');
                 if (contents_slash != std::string::npos) {
                   auto fw = macos_dir.substr(0, contents_slash) + "/Frameworks/libbakeapp-intl.dylib";
-                  cached_install = try_load(fw.c_str(), false);
+                  cached = try_load(fw.c_str(), false);
                 }
               }
             }
           }
-          if (!cached_install) {
-            cached_install = try_load("libbakeapp-intl.dylib", false);
+          if (!cached.install) {
+            cached = try_load("libbakeapp-intl.dylib", false);
           }
         }
       }
-      install = cached_install;
+      install = intl::accept(rt, cached);
     }
     if (!install && !load_error.empty()) {
       throw jsi::JSError(rt, "Rebuild the native host with the bundle's Intl extensions (" + load_error + ")");
     }
 #endif
 #elif defined(_WIN32)
-    static intl::Install cached_install = nullptr;
-    if (!cached_install) {
-      auto try_load = [](const std::wstring &path) -> intl::Install {
-        if (path.empty()) return nullptr;
+    static intl::Library cached;
+    if (!cached.install) {
+      auto try_load = [](const std::wstring &path) -> intl::Library {
+        if (path.empty()) return {};
         HMODULE lib = LoadLibraryW(path.c_str());
-        if (!lib) return nullptr;
-        return reinterpret_cast<intl::Install>(GetProcAddress(lib, "bake_app_install_intl"));
+        if (!lib) return {};
+        return {reinterpret_cast<intl::Install>(GetProcAddress(lib, "bake_app_install_intl")),
+                reinterpret_cast<const char *>(GetProcAddress(lib, "bake_app_intl_jsi"))};
       };
       wchar_t env_buf[32768];
       DWORD env_len = GetEnvironmentVariableW(L"BAKE_APP_INTL_LIB", env_buf, 32768);
       if (env_len > 0 && env_len < 32768) {
-        cached_install = try_load(std::wstring(env_buf, env_len));
+        cached = try_load(std::wstring(env_buf, env_len));
       } else {
         wchar_t exe_buf[32768];
         DWORD exe_len = GetModuleFileNameW(nullptr, exe_buf, 32768);
@@ -178,15 +184,15 @@ void installIntl(jsi::Runtime &rt) {
           std::wstring exe(exe_buf, exe_len);
           auto slash = exe.find_last_of(L"\\/");
           if (slash != std::wstring::npos) {
-            cached_install = try_load(exe.substr(0, slash + 1) + L"bakeapp-intl.dll");
+            cached = try_load(exe.substr(0, slash + 1) + L"bakeapp-intl.dll");
           }
         }
-        if (!cached_install) {
-          cached_install = try_load(L"bakeapp-intl.dll");
+        if (!cached.install) {
+          cached = try_load(L"bakeapp-intl.dll");
         }
       }
     }
-    intl::Install install = cached_install;
+    intl::Install install = intl::accept(rt, cached);
 #endif
     if (!install) throw jsi::JSError(rt, "Rebuild the native host with the bundle's Intl extensions");
     install(rt, version, locales, apis);

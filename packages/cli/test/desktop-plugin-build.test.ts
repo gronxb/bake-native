@@ -13,7 +13,8 @@ import {
   WINDOWS_DESKTOP_PLUGIN_FILE,
   windowsCargoPluginArgs,
 } from '../src/desktop-plugin-build.ts';
-import { macIntlClangArgs, resolveDesktopJsiInclude } from '../src/desktop-intl-build.ts';
+import { desktopIntlLibrary, macIntlClangArgs } from '../src/desktop-intl-build.ts';
+import { intlLibraryFiles } from '../src/intl-library-files.ts';
 
 function tempDir(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
@@ -208,19 +209,16 @@ test('buildDesktopModulePlugin compiles standalone Windows Rust cdylib without b
   assert.equal(readFileSync(lockPath, 'utf8'), '# preserved lock\n');
 });
 
-test('resolveDesktopJsiInclude and macIntlClangArgs locate JSI headers and construct clang++ args', () => {
-  const root = tempDir('bake-intl-jsi-');
-  const includeDir = join(root, 'hermes/include');
-  mkdirSync(join(includeDir, 'jsi'), { recursive: true });
-  writeFileSync(join(includeDir, 'jsi/jsi.h'), '// jsi');
-
-  assert.equal(resolveDesktopJsiInclude({ env: { BAKE_HERMES_ARTIFACTS: join(root, 'hermes') } }), includeDir);
-  assert.equal(resolveDesktopJsiInclude({ env: {}, toolchainDir: null, repoCheckout: null }), null);
+test('the macOS Intl library is compiled with its own JSI and leaves no symbol to the host', () => {
+  assert.equal(desktopIntlLibrary('mac', 'arm64'), true);
+  assert.equal(desktopIntlLibrary('mac', 'x64'), false);
+  assert.equal(desktopIntlLibrary('windows', 'arm64'), false);
+  for (const file of [intlLibraryFiles.source, join(intlLibraryFiles.include[0]!, 'bake_intl_library.h')])
+    assert.ok(existsSync(file), file);
 
   const args = macIntlClangArgs({
     arch: 'arm64',
     minOs: '14.0',
-    jsiInclude: includeDir,
     sdkDir: '/sdk',
     sources: ['/work/install.cpp', '/sdk/src/pluralrules.cpp'],
     outPath: '/work/libbakeapp-intl.dylib',
@@ -229,14 +227,16 @@ test('resolveDesktopJsiInclude and macIntlClangArgs locate JSI headers and const
   assert.equal(args[1], 'macosx');
   assert.equal(args[2], 'clang++');
   assert.ok(args.includes('-shared'));
-  assert.ok(args.includes('dynamic_lookup'));
+  assert.ok(!args.includes('dynamic_lookup'));
+  assert.ok(args.includes(intlLibraryFiles.source));
+  assert.ok(args.includes('-Wl,-exported_symbol,_bake_app_install_intl'));
+  assert.ok(args.includes('-Wl,-exported_symbol,_bake_app_intl_jsi'));
   assert.ok(args.includes(join('/sdk', 'src')));
   assert.ok(args.includes(join('/sdk', 'lib/aarch64-apple-darwin/libformatjs_intl_hermes.a')));
   assert.throws(
     () =>
       macIntlClangArgs({
         arch: 'x64',
-        jsiInclude: includeDir,
         sdkDir: '/sdk',
         sources: [],
         outPath: '/work/libbakeapp-intl.dylib',

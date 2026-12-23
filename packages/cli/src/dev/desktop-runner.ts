@@ -4,9 +4,8 @@ import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
 import type { DevOptions } from '../../cli/dev.js';
-import { toolchainDir } from '../compat.js';
 import { GPUI_BUILTIN_METHODS, GPUI_BUILTIN_MODULES } from '../desktop-host-plan.ts';
-import { buildDesktopIntlPlugin, resolveDesktopJsiInclude } from '../desktop-intl-build.ts';
+import { buildDesktopIntlPlugin, desktopIntlLibrary } from '../desktop-intl-build.ts';
 import { desktopLaunch } from '../desktop-launch.ts';
 import {
   buildDesktopModulePlugin,
@@ -158,20 +157,12 @@ export function desktopRunner(
           if (!intl) {
             host = normal(extraEnv);
           } else {
-            const jsiInclude =
-              target === 'mac' && process.arch === 'arm64'
-                ? resolveDesktopJsiInclude({
-                    toolchainDir: toolchainDir(),
-                    repoCheckout: existsSync(join(repo, 'native/rust/Cargo.toml')) ? repo : null,
-                  })
-                : null;
-            if (target === 'mac' && jsiInclude) {
+            if (desktopIntlLibrary(target)) {
               emit({ event: 'notice', message: `${target}  building dynamic FormatJS Intl library` });
               const builtIntl = await buildDesktopIntlPlugin({
                 root: opts.root,
                 target,
                 plan: intl,
-                jsiInclude,
               });
               if (gen !== loadGen) return false;
               extraEnv.BAKE_APP_INTL_LIB = builtIntl.libPath;

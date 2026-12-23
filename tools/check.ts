@@ -253,7 +253,7 @@ function rustApple({ log }) {
       else hash.update(sub).update(readFileSync(join(repo, sub)));
     }
   };
-  walkAll('native/jsi');
+  for (const dir of ['native/jsi', 'packages/cli/native/intl']) walkAll(dir);
   hash.update('tools/build-rust-apple.sh').update(readFileSync(join(repo, 'tools/build-rust-apple.sh')));
   const digest = hash.digest('hex');
   const framework = join(repo, 'native/rust/artifacts/BakeNativeRust.xcframework');

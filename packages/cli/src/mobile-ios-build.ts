@@ -21,7 +21,9 @@ function needsAppleBuild(checkout: string, device: boolean) {
       return changed(join(path, child.name));
     });
   };
-  return ['native/rust', 'native/jsi', 'tools/build-rust-apple.sh'].some((path) => changed(join(checkout, path)));
+  return ['native/rust', 'native/jsi', 'packages/cli/native/intl', 'tools/build-rust-apple.sh'].some((path) =>
+    changed(join(checkout, path)),
+  );
 }
 
 // create-bake-app writes a single app target whose scheme and product match the project name.

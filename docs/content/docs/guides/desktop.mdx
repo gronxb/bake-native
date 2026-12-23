@@ -81,7 +81,7 @@ A local BakeNative source checkout is required for:
 - Custom Rust GPUI views (`ViewDefinition`).
 - Required desktop modules without a local plugin implementation in `native/<name>/` (such as Rust Host DSL `ModuleDefinition` modules in `src/main.rs` or macOS modules requiring SwiftPM packages).
 - Custom Rust window or tray hosts.
-- FormatJS desktop Intl builds on Windows, or on macOS when local JSI headers (`jsi/jsi.h`) are unavailable.
+- FormatJS desktop Intl builds on Windows, or on a Mac with an Intel processor.
 
 Install Rust and [prepare a BakeNative checkout](/docs/installation#build-from-source). Then pass the checkout path from `macos/Cargo.toml` or `windows/Cargo.toml` (default `../bakenative`):
 

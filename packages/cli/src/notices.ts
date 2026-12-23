@@ -96,6 +96,18 @@ export const ASSETS: Record<string, any[]> = {
       ],
     },
   ],
+  'bake-native': [
+    {
+      name: 'JSI (of the Hermes JavaScript engine)',
+      version: { file: 'vendor/jsi/upstream.json', pattern: '"commit": "([0-9a-f]{40})"' },
+      license: 'MIT',
+      url: 'https://github.com/facebook/hermes',
+      files: ['decorator.h', 'hermes-interfaces.h', 'instrumentation.h', 'jsi-inl.h', 'jsi.cpp', 'jsi.h'].map(
+        (name) => `vendor/jsi/jsi/${name}`,
+      ),
+      texts: [{ file: 'vendor/jsi/LICENSE' }],
+    },
+  ],
   '@bake-native/react': [
     {
       name: '@vitejs/plugin-react (React Fast Refresh runtime)',

@@ -20,6 +20,7 @@ import {
   type ResolvedPermissions,
 } from '@bake-native/codegen';
 import { materializeAppleRuntime } from './apple-runtime.ts';
+import { intlLibraryFiles } from './intl-library-files.ts';
 import { repo } from './toolchain.js';
 import { throwErrors } from './build-checks.ts';
 
@@ -85,6 +86,7 @@ export function linkModules(
   const files = registrationFiles(target, names, {
     desktopHost: host === 'desktop',
     intl,
+    intlLibrary: intlLibraryFiles,
     bakenative: bakenative ? checkoutRelative(dir, bakenative) : undefined,
     views: views as any,
     customViews,
