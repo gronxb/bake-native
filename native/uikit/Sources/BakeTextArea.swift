@@ -15,6 +15,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
+  private var lastVisual: bake_applied_visual?
   private var lastCornerRadius: CGFloat = 0
   private var explicitA11yLabel: String?
   private var suppressTextChange: Bool = false
@@ -56,10 +57,42 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     layer.cornerRadius = lastCornerRadius
   }
 
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview == nil {
+      bakeDetachOuterRing(of: self)
+    } else {
+      bakeLayoutOuterRing(of: self)
+    }
+  }
+
+  /// The text scrolls inside the box, so the box always clips it. What the box paints outside (its shadow,
+  /// outline and ring) is in layers behind this view.
   func applyVisual(_ visual: bake_applied_visual) {
-    bakeApplyLayers(self, visual)
+    lastVisual = visual
+    bakeApplyLayers(self, visual, alwaysClips: true)
+    if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
+      bakeSuppressNativeBoxPaint(of: self)
+      bakeLayoutEffectsHostLayer(of: self)
+    }
     lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
     layer.cornerRadius = lastCornerRadius
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat, padTop: CGFloat, padRight _: CGFloat, padBottom _: CGFloat,
+    widthPx: Int, heightPx: Int, rgba: UnsafePointer<UInt8>, rgbaLen: Int, scale: CGFloat
+  ) {
+    guard bakeApplySuperlayerEffectsBitmap(
+      to: self, padLeft: padLeft, padTop: padTop, widthPx: widthPx, heightPx: heightPx,
+      rgba: rgba, rgbaLen: rgbaLen, scale: scale
+    ) else { return }
+    bakeSuppressNativeBoxPaint(of: self)
+  }
+
+  func clearEffectsBitmap() {
+    guard bakeClearSuperlayerEffectsBitmap(of: self), let lastVisual else { return }
+    applyVisual(lastVisual)
   }
 
   func applyA11yLabel(_ label: String?) {

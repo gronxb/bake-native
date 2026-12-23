@@ -120,7 +120,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     lastVisual = visual
     bakeApplyLayers(self, visual)
     if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
-      suppressNativeBoxPaintForEffects()
+      bakeSuppressNativeBoxPaint(of: self)
       bakeLayoutEffectsHostLayer(of: self)
     }
   }
@@ -148,7 +148,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       rgbaLen: rgbaLen,
       scale: scale
     ) else { return }
-    suppressNativeBoxPaintForEffects()
+    bakeSuppressNativeBoxPaint(of: self)
   }
 
   func clearEffectsBitmap() {
@@ -156,17 +156,6 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     if let v = lastVisual {
       bakeApplyLayers(self, v)
     }
-  }
-
-  private func suppressNativeBoxPaintForEffects() {
-    backgroundColor = .clear
-    layer.borderWidth = 0
-    layer.shadowOpacity = 0
-    bakePaddingBoxBackground(of: self)?.isHidden = true
-    for sub in subviews where sub is BakeBorderRing {
-      sub.isHidden = true
-    }
-    bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
   }
 
   func setScrollHandler(_ handler: (@MainActor (CGPoint, CGSize) -> Void)?) {

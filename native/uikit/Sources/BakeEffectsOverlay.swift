@@ -224,6 +224,19 @@ func bakeApplySuperlayerEffectsBitmap(
   return true
 }
 
+/// Hides the box paint of `view` itself: its superlayer-hosted bitmap already holds the background, border and shadow.
+@MainActor
+func bakeSuppressNativeBoxPaint(of view: UIView) {
+  view.backgroundColor = .clear
+  view.layer.borderWidth = 0
+  view.layer.shadowOpacity = 0
+  bakePaddingBoxBackground(of: view)?.isHidden = true
+  for sub in view.subviews where sub is BakeBorderRing {
+    sub.isHidden = true
+  }
+  bakeAuxState(for: view, create: false)?.outerRingLayer?.isHidden = true
+}
+
 /// Removes a superlayer-hosted CSS paint-effects bitmap from `view`, returning whether one existed.
 @MainActor
 @discardableResult
@@ -234,6 +247,11 @@ func bakeClearSuperlayerEffectsBitmap(of view: UIView) -> Bool {
   state.effectsHostLayer?.removeFromSuperlayer()
   state.effectsHostLayer = nil
   state.effectsImageLayer = nil
+  // Undo bakeSuppressNativeBoxPaint for the parts that applying the visual again keeps as they are.
+  bakePaddingBoxBackground(of: view)?.isHidden = false
+  for sub in view.subviews where sub is BakeBorderRing {
+    sub.isHidden = false
+  }
   return true
 }
 #endif

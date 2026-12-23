@@ -289,8 +289,12 @@ func bakePaddingBoxBackground(of view: UIView) -> BakePaddingBoxBackground? {
 /// subviews and sublayers), on every view but a label: a label draws its text into its own layer,
 /// under every subview, so `BakeText` paints the padding box itself (`paddingBox` false).
 /// `drawsGradient`: the view draws a gradient background in the padding-box subview's layer.
+/// `alwaysClips`: the view scrolls its own content, so it clips also with `overflow: visible`.
 @MainActor
-func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: Bool = true, drawsGradient: Bool = false) {
+func bakeApplyLayers(
+  _ view: UIView, _ visual: bake_applied_visual,
+  paddingBox: Bool = true, drawsGradient: Bool = false, alwaysClips: Bool = false
+) {
   let bgAlpha = (visual.bg_argb >> 24) & 0xFF
   view.backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
   if paddingBox && bakeSyncPaddingBoxBackground(view, visual, color: !drawsGradient || visual.gradient.stop_count < 2) {
@@ -300,7 +304,7 @@ func bakeApplyLayers(_ view: UIView, _ visual: bake_applied_visual, paddingBox: 
   let r = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
   view.layer.cornerRadius = r
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
-  view.clipsToBounds = visual.overflow_clip != 0
+  view.clipsToBounds = alwaysClips || visual.overflow_clip != 0
   view.layer.zPosition = CGFloat(visual.z_index)
   let borderStyleKind = visual.border_style & 0x0F
   let borderSides = (visual.border_style >> 4) & 0x0F

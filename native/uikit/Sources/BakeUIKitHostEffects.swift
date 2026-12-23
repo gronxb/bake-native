@@ -16,6 +16,7 @@ extension BakeView: BakePaintTarget {}
 extension BakeText: BakePaintTarget {}
 extension BakeScrollView: BakePaintTarget {}
 extension BakeTextInput: BakePaintTarget {}
+extension BakeTextArea: BakePaintTarget {}
 
 extension BakeUIKitHost {
   nonisolated static func documentHost(_ context: UnsafeMutableRawPointer?) -> BakeUIKitHost? {
