@@ -63,7 +63,7 @@ final class AuthorSelectTests: XCTestCase {
   private func makeSelect() -> (BakeUIKitHost, BakeCHostVTable, BakeControlContainer, UnsafeMutableRawPointer) {
     let host = BakeUIKitHost()
     let cb = host.nativeHost.makeVTable()
-    let ctrl = host.adoptForTesting(BakeControlContainer())
+    let ctrl = BakeControlContainer()
     let ptr = Unmanaged.passUnretained(ctrl).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 160, 32)
     return (host, cb, ctrl, ptr)
@@ -133,7 +133,7 @@ final class AuthorSelectTests: XCTestCase {
     send(cb, ptr, payload: payload, type: BAKE_CUSTOM_TYPE_AUTHOR_CONTROL)
     sendText(cb, ptr, "Banana")
 
-    let text = host.adoptForTesting(BakeText())
+    let text = BakeText()
     let textPtr = Unmanaged.passUnretained(text).toOpaque()
     cb.set_frame?(cb.ctx, textPtr, 0, 0, 160, 32)
     sendText(cb, textPtr, "Banana")

@@ -5,6 +5,12 @@ import UIKit
 
 extension BakeUIKitHost {
   func createView(kind: UInt32) -> UIView {
+    let view = makeView(kind: kind)
+    assert(BakeHostText.fonts(of: view).map { $0 === fonts } ?? true, "a text view of a root without the fonts of the root")
+    return view
+  }
+
+  private func makeView(kind: UInt32) -> UIView {
     viewsCreated += 1
     switch kind {
     case BAKE_VIEW_KIND_TEXT:

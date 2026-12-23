@@ -50,7 +50,7 @@ final class TextFieldInsetsTests: XCTestCase {
     let host = BakeUIKitHost()
     let cb = host.nativeHost.makeVTable()
     defer { withExtendedLifetime(host) {} }
-    let tf = host.adoptForTesting(BakeTextInput())
+    let tf = BakeTextInput()
     let ptr = Unmanaged.passUnretained(tf).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 240, 36)
     sendStyle(cb, ptr)
@@ -83,7 +83,7 @@ final class TextFieldInsetsTests: XCTestCase {
     let host = BakeUIKitHost()
     let cb = host.nativeHost.makeVTable()
     defer { withExtendedLifetime(host) {} }
-    let ta = host.adoptForTesting(BakeTextArea())
+    let ta = BakeTextArea()
     let ptr = Unmanaged.passUnretained(ta).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, 240, 80)
     sendStyle(cb, ptr)

@@ -28,7 +28,7 @@ final class SpinnerTests: XCTestCase {
   private func make(side: CGFloat) -> (BakeUIKitHost, BakeCHostVTable, BakeControlContainer, UnsafeMutableRawPointer) {
     let host = BakeUIKitHost()
     let cb = host.nativeHost.makeVTable()
-    let ctrl = host.adoptForTesting(BakeControlContainer())
+    let ctrl = BakeControlContainer()
     let ptr = Unmanaged.passUnretained(ctrl).toOpaque()
     cb.set_frame?(cb.ctx, ptr, 0, 0, Float(side), Float(side))
     return (host, cb, ctrl, ptr)

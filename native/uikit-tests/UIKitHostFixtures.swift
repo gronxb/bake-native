@@ -52,18 +52,6 @@ extension BakeText {
 }
 
 extension BakeUIKitHost {
-  /// A view that a test makes itself, with the fonts that `createView` gives a view of this host.
-  func adoptForTesting<V: UIView>(_ view: V) -> V {
-    switch view {
-    case let text as BakeText: text.fonts = fonts
-    case let field as BakeTextInput: field.fonts = fonts
-    case let area as BakeTextArea: area.fonts = fonts
-    case let control as BakeControlContainer: control.fonts = fonts
-    default: break
-    }
-    return view
-  }
-
   func setStickyForTesting(
     view: UIView,
     edgeMask: UInt32,
