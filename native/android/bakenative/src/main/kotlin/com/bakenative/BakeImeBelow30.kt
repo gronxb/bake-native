@@ -91,6 +91,14 @@ internal class ImeBelow30State {
     /** A reading that does not count yet. See [SystemVisibleBottom]. */
     val question = ImeQuestion()
 
+    var hostLayout: BakeImeHostLayout? = null
+
+    /** To the end of the main thread's queue, in place of the same one that is still there. */
+    var post: (View, Runnable) -> Unit = { view, action ->
+        view.removeCallbacks(action)
+        view.post(action)
+    }
+
     /**
      * Lays the window out once more with the frame and the insets that the system has by then. Only new attributes make
      * the view root ask for them, so it gets its own again. A plain requestLayout() would keep the old ones. False when no layout comes.
@@ -232,7 +240,8 @@ private fun BakeNativeRootView.readFromExtraWindow(extra: View, window: View, bo
     val isKnown = readPx == imeBottomInsetPx && !state.question.isOpen
     if (isPageBehind(bottomPx, systemPx, visiblePx, extraVisiblePx)) {
         // It is told soon. If not, the last question goes to its window.
-        state.question.unsure(FOLLOW_UPS + 1, visiblePx, extraVisiblePx, bottomPx - systemPx, extraBottomPx, last = window)
+        val last = window.takeIf { mayLayOutHost(it) }
+        state.question.unsure(if (last == null) FOLLOW_UPS else FOLLOW_UPS + 1, visiblePx, extraVisiblePx, bottomPx - systemPx, extraBottomPx, last)
     } else if (!agree || !isKnown) {
         state.question.unsure(if (agree) 1 else FOLLOW_UPS, visiblePx, extraVisiblePx, bottomPx - systemPx, extraBottomPx)
     }
@@ -259,7 +268,12 @@ internal fun BakeNativeRootView.reportImeBelow30(laidOut: View?) {
         ImeQuestion.Next.WAIT -> return
         ImeQuestion.Next.ASK -> {
             // A question that nobody heard has no answer.
-            if (!state.layOutAgain(question.window as View)) question.close()
+            if (question.isLast) {
+                val host = state.hostLayout ?: BakeImeHostLayout(this).also { state.hostLayout = it }
+                host.ask(window)
+            } else if (!state.layOutAgain(ask)) {
+                question.close()
+            }
             return
         }
         ImeQuestion.Next.TELL -> Unit

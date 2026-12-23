@@ -1,15 +1,18 @@
 package com.bakenative
 
 import android.os.Looper
+import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.lang.reflect.Modifier
 
 /**
  * The screen turns or is split on Android 9 and 10. The system has the new size first, and each window learns of it a
@@ -91,13 +94,22 @@ class BakeImeResizeTest {
             state.layOutAgain(window.decorView)
             assertTrue("a layout comes", window.decorView.isLayoutRequested)
             shadowOf(Looper.getMainLooper()).idle()
+            assertSame("still the host's own", window.attributes, window.decorView.layoutParams)
             for (after in listOf(window.attributes, window.decorView.layoutParams as LayoutParams)) {
+                assertEquals("every attribute", fields(before), fields(after))
                 assertEquals("no attribute differs", 0, LayoutParams().apply { copyFrom(before) }.copyFrom(after))
                 assertEquals(before.toString(), after.toString())
             }
         }
         controller.pause().stop().destroy()
     }
+
+    /** All of them, also the ones that copyFrom() and toString() leave out. */
+    private fun fields(params: LayoutParams): Map<String, Any?> =
+        generateSequence<Class<*>>(params.javaClass) { it.superclass }.takeWhile { it != Any::class.java }
+            .flatMap { it.declaredFields.asSequence() }
+            .filter { !Modifier.isStatic(it.modifiers) && !it.isSynthetic && !it.name.startsWith("$$") }
+            .associate { it.isAccessible = true; it.name to it.get(params).let { value -> if (value is IntArray) value.toList() else value } }
 
     /** Android throws for a view that is no window any more. */
     @Test
@@ -194,6 +206,88 @@ class BakeImeResizeTest {
             assertEquals("${case.name}: the page's window", 1, phone.askedPage)
             phone.close()
         }
+    }
+
+    /** A page that is behind, just before its window is asked. */
+    private fun beforeTheLastQuestion(): ImePhone {
+        val case = cases(keyboard = true).first { it.mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING && "half" in it.name }
+        val (whole, half) = case.states
+        val phone = ImePhone(ImeCase(case.name, case.mode, listOf(half), false))
+        phone.askedPage = 0
+        phone.systemHas(whole)
+        phone.tellExtra()
+        phone.layOut(phone.windows().last())
+        while (!phone.hasPosted) assertTrue("a question comes", phone.followUp())
+        assertEquals("not from inside a layout", 0, phone.askedPage)
+        return phone
+    }
+
+    @Test
+    fun aNewChangeTakesThePlaceOfTheQuestionThatIsOnItsWay() {
+        val phone = beforeTheLastQuestion()
+        phone.systemHas(phone.now.copy(keyboard = 700))
+        phone.tellExtra()
+        phone.windows().forEach(phone::layOut)
+        repeat(10) { phone.frame() }
+        assertEquals(1, phone.askedPage)
+        assertEquals("didShow" to 700, phone.events.last())
+        phone.close()
+    }
+
+    @Test
+    fun aPageThatHasGoneAsksNothing() {
+        val phone = beforeTheLastQuestion()
+        (phone.root.parent as ViewGroup).removeView(phone.root)
+        phone.runPosted()
+        assertEquals(0, phone.askedPage)
+        phone.close()
+    }
+
+    @Test
+    fun aPageThatIsToldInTheMeantimeAsksNothing() {
+        val phone = beforeTheLastQuestion()
+        phone.tellPage()
+        phone.layOut(phone.windows().first())
+        repeat(5) { phone.frame() }
+        assertEquals(0, phone.askedPage)
+        assertEquals("didShow" to 867, phone.events.last())
+        phone.close()
+    }
+
+    /** Other attributes than the owner's could change the window, and a page that closes needs nothing. What is measured is told. */
+    @Test
+    fun onlyAWindowWithItsOwnAttributesThatStaysIsAsked() {
+        val changes = mapOf<String, (ImePhone) -> Unit>(
+            "other attributes" to { it.setDecorParams(LayoutParams().apply { copyFrom(it.controller.get().window.attributes) }) },
+            "finishing" to { it.controller.get().finish() },
+        )
+        for ((name, change) in changes) {
+            val phone = beforeTheLastQuestion()
+            assertTrue(phone.root.mayLayOutHost(phone.windows().first()))
+            change(phone)
+            assertFalse(name, phone.root.mayLayOutHost(phone.windows().first()))
+            repeat(10) { phone.frame() }
+            assertEquals(name, 0, phone.askedPage)
+            assertEquals(name, "didHide" to 0, phone.events.last())
+            phone.asked = 0
+            repeat(10) { phone.frame() }
+            assertEquals("$name: no more questions", 0, phone.asked)
+            phone.close()
+        }
+    }
+
+    /** The real queue: not at once, and one that is still there is replaced. */
+    @Test
+    fun whatIsPostedTwiceRunsOnceAndLater() {
+        val controller = visibleActivity()
+        var runs = 0
+        val action = Runnable { runs++ }
+        val state = ImeBelow30State()
+        repeat(2) { state.post(controller.get().window.decorView, action) }
+        assertEquals(0, runs)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, runs)
+        controller.pause().stop().destroy()
     }
 
     private fun cases(keyboard: Boolean): List<ImeCase> {

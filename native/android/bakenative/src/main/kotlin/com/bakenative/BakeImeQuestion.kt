@@ -14,7 +14,13 @@ internal class ImeQuestion {
     private val told = IntArray(4)
     private var hasTold = false
     private var answers = 0
-    private var isPending = false
+
+    /** The window that was asked has not been laid out since. */
+    var isPending = false
+        private set
+
+    /** It is the one that is only asked when one answer is left. */
+    val isLast: Boolean get() = window != null && window === last
 
     /** How many more layouts have to show the same numbers. 0: nothing is mixed in the last reading. */
     private var needs = 0

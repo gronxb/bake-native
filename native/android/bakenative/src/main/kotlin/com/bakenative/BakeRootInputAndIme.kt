@@ -103,8 +103,11 @@ private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
 
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
     if (Build.VERSION.SDK_INT < 30) {
-        reportImeBelow30(laidOut = null)
-        devState.imeWatcher?.refresh()
+        // A page that is hidden or goes away asks nothing. One that comes back reads it again.
+        devState.imeWatcher?.takeIf { it.isWatching }?.let { watcher ->
+            reportImeBelow30(laidOut = null)
+            watcher.refresh()
+        }
         if (isAttachedToWindow) requestApplyInsets()
         return
     }

@@ -11,6 +11,7 @@ import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
 import android.widget.EditText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
@@ -74,10 +75,12 @@ internal class ImeCase(val name: String, val mode: Int, val states: List<ImeScre
 
 /** The page's window and the extra one, each with the size and insets that it was told last. */
 internal class ImePhone(private val case: ImeCase) {
-    private val controller = visibleActivity()
+    val controller = visibleActivity()
     private val decor = controller.get().window.decorView as ViewGroup
     private val told = HashMap<View, ImeScreen>()
     private var toAnswer: View? = null
+    private var posted: Runnable? = null
+    private var isInLayout = false
     var now = case.states.first()
         private set
     var refuses = false
@@ -110,7 +113,9 @@ internal class ImePhone(private val case: ImeCase) {
             animationsAreOn = { false }
             // Until the windows are attached and laid out by Robolectric, nothing covers them.
             visibleBottom = VisibleBottom { decor.height }
+            post = { _, action -> posted = action }
             layOutAgain = {
+                if (it === decor && extra() != null) assertFalse("asked from inside a layout", isInLayout)
                 asked++
                 if (it === decor) askedPage++
                 toAnswer = it.takeIf { !refuses }
@@ -171,7 +176,23 @@ internal class ImePhone(private val case: ImeCase) {
 
     fun tellPage() = tell(decor)
 
-    fun layOut(window: View) = window.viewTreeObserver.dispatchOnGlobalLayout()
+    fun layOut(window: View) {
+        isInLayout = true
+        window.viewTreeObserver.dispatchOnGlobalLayout()
+        isInLayout = false
+    }
+
+    val hasPosted get() = posted != null
+
+    /** Without the layout that a View asks for with new ones. */
+    fun setDecorParams(params: LayoutParams) = ReflectionHelpers.setField(View::class.java, decor, "mLayoutParams", params)
+
+    /** The main thread comes to what was posted. */
+    fun runPosted() {
+        val action = posted ?: return
+        posted = null
+        action.run()
+    }
 
     /** Something lays the windows out. A window that asked for it gets what the system has by then. */
     fun frame(next: ImeScreen = now) {
@@ -182,6 +203,7 @@ internal class ImePhone(private val case: ImeCase) {
 
     /** The system tells the window that asked what it has by now. */
     private fun answer(): View? {
+        runPosted()
         val window = toAnswer?.takeIf { it in windows() } ?: return null
         toAnswer = null
         if (window !== decor || !pageStaysBehind) tell(window)
