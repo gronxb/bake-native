@@ -2,8 +2,17 @@
 // `bake check` with packages that look up the global object (#700), on every native target. The
 // shapes and the rule itself: packages/compiler/test/umd-wrappers.test.ts.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,8 +68,7 @@ async function check(renderer: keyof typeof APPS, packages: Record<string, strin
 
 describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
   test('packages that work without `self` build on every native target', async () => {
-    // lodash also calls Function('return this')(), which cannot run while the first screen is baked.
-    const { lodash: _, ...packages } = RUNS;
+    const packages = { ...RUNS };
     // esbuild's file is for a <script>: it sets a global variable and exports nothing.
     packages.esbuild += '\nmodule.exports = lib;';
     for (const found of await check(renderer, packages))
@@ -71,3 +79,50 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
     for (const found of await check(renderer, FAILS)) assert.deepEqual(found.self, Object.keys(FAILS).sort());
   });
 });
+
+/** Builds an app for `target` whose first screen shows `value`; the texts of its prepared screen, or its errors. */
+function build(renderer: keyof typeof APPS, target: string, head: string, value: string) {
+  const root = mkdtempSync(join(tmpdir(), 'bake-global-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  mkdirSync(join(root, 'node_modules'));
+  for (const name of readdirSync(join(repo, 'node_modules')))
+    symlinkSync(join(repo, 'node_modules', name), join(root, 'node_modules', name), 'junction');
+  symlinkSync(join(repo, 'packages/cli/node_modules/lodash'), join(root, 'node_modules/lodash'), 'junction');
+  mkdirSync(join(root, 'src'));
+  const [file, app] = APPS[renderer];
+  const text = renderer === 'react' ? `import { Text } from '@bake-native/react';\n` : '';
+  writeFileSync(join(root, file), `${text}${head}\n${app(value)}\n`);
+  const run = spawnSync(
+    process.execPath,
+    [join(repo, 'packages/cli/dist/bake.js'), 'build', '--root', root, '--target', target, '--json'],
+    { encoding: 'utf8', cwd: repo },
+  );
+  const report = JSON.parse(run.stdout).targets[target];
+  const frame = join(root, 'dist', target, 'frame.baked');
+  return {
+    errors: (report.errors ?? []).map((e: any) => `${e.id} ${e.file}:${e.line} ${e.message.split('\n')[0]}`),
+    frame: existsSync(frame) ? readFileSync(frame).toString('utf8') : '',
+  };
+}
+
+// With React, lodash's `Date.now()` while it loads still stops the first screen (#701).
+test('octane: the real lodash builds for Android and its result is on the first screen', () => {
+  const r = build('octane', 'android', `import _ from 'lodash';`, `_.kebabCase('Hello World') + _.VERSION`);
+  assert.deepEqual(r.errors, []);
+  assert.match(r.frame, /hello-world4\.17\.21/);
+}, 60_000);
+
+test.each(['react', 'octane'] as const)(
+  '%s: `global.x` in app code is checked and runs as `globalThis.x`',
+  (renderer) => {
+    const works = build(renderer, 'android', 'const max = global.Math.max(41, 42);', 'max');
+    assert.deepEqual(works.errors, []);
+    assert.match(works.frame, /42/);
+    const [there, here] = ['globalThis', 'global'].map((name) =>
+      build(renderer, 'android', `const store = ${name}.localStorage;`, 'store'),
+    );
+    assert.match(here.errors[0], /globalThis\.localStorage is not supported/);
+    assert.deepEqual(here.errors, there.errors);
+  },
+  60_000,
+);
