@@ -1,6 +1,7 @@
 //! Viewport-pinned native `<Header>` / `<TabBar>` chrome parsing and collection.
 
 use crate::host::DesktopDoc as Doc;
+use bake_core::layout::{HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::tags::{VIEW_KIND_HEADER, VIEW_KIND_TABBAR};
@@ -84,11 +85,11 @@ pub(super) fn header_bar_bounds(payload: &str, raw_h: f32, viewport_w: f32, root
     let large = payload.contains("\"largeTitle\":true");
     let transparent = payload.contains("\"transparent\":true");
     let vis_h = if transparent {
-        if large && root_sy < 24.0 { 56.0 } else { 44.0 }
+        if large && root_sy < 24.0 { LARGE_HEADER_HEIGHT } else { HEADER_HEIGHT }
     } else if raw_h > 0.0 {
-        if large && root_sy >= 24.0 { 44.0 } else { raw_h }
+        if large && root_sy >= 24.0 { HEADER_HEIGHT } else { raw_h }
     } else {
-        44.0
+        HEADER_HEIGHT
     };
     Frame {
         x: 0.0,
