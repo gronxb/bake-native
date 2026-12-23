@@ -104,13 +104,11 @@ On iOS, the header's text stays readable over the page in light and dark mode. T
 1. `titleColor` and `tintColor` always win.
 2. With an opaque `backgroundColor`, the text follows that color.
 3. With an opaque page color, the text follows the page. A box that fills the page comes first, then `html`, then `body`.
-4. Otherwise `color-scheme` decides. Without one the page counts as light, also when the system is dark. Gradients, images and partly transparent colors belong here.
+4. Otherwise `color-scheme` decides. Without one the page is light, also when the system is dark. Gradients, images and partly transparent colors belong here.
 
 A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count.
 
-<Callout type="warn">
-Set a background on a dark page. With only `color-scheme: dark`, iOS shows a white title on a page that is still white.
-</Callout>
+A page without a background is painted white, or near black with `:root { color-scheme: dark }`. Setting `color-scheme` on a box inside the page does not change this, as in a browser.
 
 In a brownfield app, a header without colors keeps a bar the host app styled. These props replace that look while the header is shown: `backgroundColor`, `titleColor`, `transparent`, `blurEffect` and `shadowVisible={false}`. The host can also [let the page style its bar](/docs/reference/swift-api#system-bars).
 

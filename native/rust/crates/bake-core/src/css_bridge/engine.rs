@@ -418,11 +418,13 @@ impl<B: CssBackend> CssEngine<B> {
         })
     }
 
-    /// What the page paints behind everything (ARGB, opaque): [`Self::root_background_argb`],
-    /// else the `Canvas` color for the root's color-scheme — white unless the page opts into
-    /// dark, as in Chromium.
-    pub fn canvas_argb(&self) -> u32 {
-        self.with_resolver(|r| rgba_to_argb(r.canvas_background()))
+    /// The `Canvas` color for the root's color-scheme (ARGB, opaque), which a page without a
+    /// background shows: white unless the page opts into dark, as in Chromium.
+    pub fn canvas_color_argb(&self) -> u32 {
+        if self.sheets.is_empty() {
+            return 0xffff_ffff;
+        }
+        self.with_resolver(|r| rgba_to_argb(r.html_style().canvas_color()))
     }
 
     /// What html and body put behind the page, and the page's used `color-scheme`.

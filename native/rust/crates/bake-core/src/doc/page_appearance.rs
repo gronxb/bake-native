@@ -13,18 +13,31 @@ impl DocCore {
     /// # Safety
     /// `page` is null or a live node of this document.
     pub unsafe fn page_is_dark(&self, page: *const Node, header_argb: u32) -> bool {
+        let (surface, scheme) = self.page_surface(page);
+        // Where nothing is painted the canvas shows, and its color is known.
+        let surface = match surface {
+            Surface::Clear => Surface::Color(self.css.canvas_color_argb()),
+            painted => painted,
+        };
+        Surface::of(header_argb, false).over(surface).is_dark(scheme)
+    }
+
+    /// The opaque color the app paints behind `page` (ARGB, null: the document root): the page's
+    /// own, else the root's, html's or body's. 0 when it paints none: [`Self::canvas_argb`] shows.
+    ///
+    /// # Safety
+    /// `page` is null or a live node of this document.
+    pub unsafe fn page_background_argb(&self, page: *const Node) -> u32 {
+        match self.page_surface(page).0 {
+            Surface::Color(argb) => argb,
+            _ if self.root_bg_argb() != 0 => self.canvas_argb(),
+            _ => 0,
+        }
+    }
+
+    unsafe fn page_surface(&self, page: *const Node) -> (Surface, ColorScheme) {
         let page: *const Node = if page.is_null() { self.root } else { page };
-        let (mut surface, mut scheme) = self.css.page_surface();
-        let mut path = Vec::new();
-        let mut node = page;
-        while !node.is_null() {
-            path.push(node);
-            node = (*node).parent;
-        }
-        for &node in path.iter().rev() {
-            surface = node_surface(node).over(surface);
-            scheme = node_scheme(node).unwrap_or(scheme);
-        }
+        let (mut surface, mut scheme) = self.surface_of_ancestors_and(page);
         if !page.is_null() {
             let size = if (*page).is_root {
                 (self.viewport_w, self.viewport_h)
@@ -37,7 +50,16 @@ impl DocCore {
                 scheme = inner.1;
             }
         }
-        Surface::of(header_argb, false).over(surface).is_dark(scheme)
+        (surface, scheme)
+    }
+
+    /// `node` over its ancestors, body and html.
+    unsafe fn surface_of_ancestors_and(&self, node: *const Node) -> (Surface, ColorScheme) {
+        if node.is_null() {
+            return self.css.page_surface();
+        }
+        let (behind, scheme) = self.surface_of_ancestors_and((*node).parent);
+        (node_surface(node).over(behind), node_scheme(node).unwrap_or(scheme))
     }
 
     /// The surface and scheme of the boxes in `parent` that fill the page: an app often paints its

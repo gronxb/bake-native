@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bake_css::{
     ComputedStyle as CssComputed, CssElement, ElementState, InvalidationIndex, MediaEnvironment,
-    PseudoElement, Rgba, SafeAreaInsets, StyleResolver, StyleSheet,
+    PseudoElement, SafeAreaInsets, StyleResolver, StyleSheet,
 };
 use roxmltree::Node as XmlNode;
 
@@ -43,10 +43,6 @@ impl CssBackendResolver for StyleResolver {
 
     fn root_style(&self) -> &CssComputed {
         StyleResolver::root_style(self)
-    }
-
-    fn canvas_background(&self) -> Rgba {
-        StyleResolver::canvas_background(self)
     }
 
     fn reads_safe_area(&self) -> bool {

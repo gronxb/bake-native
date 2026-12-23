@@ -320,6 +320,11 @@ extension BakeNativeRootView {
         return windowStyle
       }
     }
+    // Under a pushed page this view is out of the window, where UIKit no longer updates its traits.
+    if window == nil, let page = screenStack?.frontPage, page.viewIfLoaded?.window != nil {
+      let own = hostViewController()?.overrideUserInterfaceStyle ?? .unspecified
+      return own == .unspecified ? page.traitCollection.userInterfaceStyle : own
+    }
     return traitCollection.userInterfaceStyle
   }
 

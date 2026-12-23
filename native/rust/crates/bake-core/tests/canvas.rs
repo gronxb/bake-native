@@ -55,6 +55,15 @@ fn a_dark_color_scheme_paints_the_dark_canvas_in_dark_mode() {
 }
 
 #[test]
+fn a_partly_transparent_background_lies_over_the_canvas_color() {
+    unsafe {
+        let css = |scheme: &str| format!(":root {{ {scheme} }} body {{ background: rgba(255, 0, 0, 0.2) }}");
+        assert_eq!(canvas(false, Some(&css(""))), 0xffff_cccc);
+        assert_eq!(canvas(false, Some(&css("color-scheme: dark"))), 0xff41_0e0e);
+    }
+}
+
+#[test]
 fn html_background_wins_over_body_background() {
     unsafe {
         let both = "html { background: #ff0000 } body { background: #0000ff }";

@@ -51,6 +51,16 @@ fn is_dark_argb(argb: u32) -> bool {
     0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0) < 0.5
 }
 
+/// `argb` painted over the opaque `behind`, as an opaque color.
+pub(crate) fn over_opaque(argb: u32, behind: u32) -> u32 {
+    let alpha = argb >> 24;
+    let channel = |shift: u32| {
+        let (front, back) = ((argb >> shift) & 0xff, (behind >> shift) & 0xff);
+        ((front * alpha + back * (255 - alpha) + 127) / 255) << shift
+    };
+    0xff00_0000 | channel(16) | channel(8) | channel(0)
+}
+
 /// Whether a box at `top` with this size is the page's background rather than a card in it.
 pub(crate) fn covers_page(top: f32, size: (f32, f32), page: (f32, f32)) -> bool {
     page.0 > 1.0 && page.1 > 1.0 && top <= 16.0 && size.0 >= page.0 * 0.9 && size.1 >= page.1 * 0.75
@@ -92,6 +102,14 @@ mod tests {
         assert_eq!(Surface::Clear.over(behind), behind);
         assert_eq!(Surface::Unknown.over(behind), Surface::Unknown);
         assert_eq!(Surface::Color(0xffff_ffff).over(behind), Surface::Color(0xffff_ffff));
+    }
+
+    #[test]
+    fn a_color_over_an_opaque_one_is_opaque() {
+        assert_eq!(over_opaque(0, 0xff12_1212), 0xff12_1212);
+        assert_eq!(over_opaque(0xff01_0203, 0xffff_ffff), 0xff01_0203);
+        assert_eq!(over_opaque(0x8000_0000, 0xffff_ffff), 0xff7f_7f7f);
+        assert_eq!(over_opaque(0x33ff_0000, 0xff00_00ff), 0xff33_00cc);
     }
 
     #[test]

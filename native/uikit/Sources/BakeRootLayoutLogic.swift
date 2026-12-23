@@ -204,20 +204,6 @@ enum BakeRootLayoutLogic {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
   }
 
-  /// Checks whether a candidate child view's geometry covers the full viewport near the top.
-  static func isOpaquePageBackgroundCandidate(
-    frameInPage: CGRect,
-    viewportWidth: CGFloat,
-    viewportHeight: CGFloat
-  ) -> Bool {
-    guard viewportWidth > 1, viewportHeight > 1 else { return false }
-    let minW = viewportWidth * 0.9
-    let minH = viewportHeight * 0.75
-    return frameInPage.minY <= 16.0
-      && frameInPage.width >= minW
-      && frameInPage.height >= minH
-  }
-
   /// Pure predicate for whether a fixed view matches a dark full-viewport backdrop scrim.
   static func matchesFixedScrimMetrics(
     frame: CGRect,
