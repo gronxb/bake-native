@@ -38,6 +38,12 @@ pub enum CssFilterOp {
     Unsupported,
 }
 
+impl CssFilterOp {
+    pub fn is_supported(&self) -> bool {
+        !matches!(self, CssFilterOp::Unsupported)
+    }
+}
+
 /// Resolvers: a length token to px, a color token to a color.
 pub(crate) type LenFn<'a> = &'a dyn Fn(&str) -> Option<f64>;
 pub(crate) type ColorFn<'a> = &'a dyn Fn(&str) -> Option<Rgba>;
