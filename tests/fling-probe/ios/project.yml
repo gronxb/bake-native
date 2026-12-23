@@ -27,6 +27,8 @@ targets:
           - CFBundleURLName: dev.probe.fling
             CFBundleURLSchemes: [flingprobe]
         UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.probe.fling
