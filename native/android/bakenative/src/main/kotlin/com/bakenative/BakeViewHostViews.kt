@@ -161,8 +161,8 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
     }
     val vg = parent as? ViewGroup ?: return
     val existingParent = child.parent as? ViewGroup
-    if (existingParent === vg && vg is BakePaintGroup) {
-        vg.move(child, index)
+    if (existingParent === vg && vg is BakeView) {
+        vg.moveChild(child, index)
         return
     }
     if (existingParent != null && existingParent !== vg) {

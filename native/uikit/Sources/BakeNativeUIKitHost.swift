@@ -63,6 +63,7 @@ final class BakeNativeUIKitHost {
   func makeVTable() -> BakeCHostVTable {
     var table = BakeCHostVTable()
     table.ctx = Unmanaged.passUnretained(self).toOpaque()
+    table.moves_children = 1
     table.create_view = { ctx, kind, customType in
       let owner = host(ctx)
       let bits = MainActor.assumeIsolated {

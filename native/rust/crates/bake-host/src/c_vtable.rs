@@ -120,6 +120,8 @@ pub struct CHostVTable {
             items: *const PaintItem, count: u32, bytes: usize, index: u32,
         ),
     >,
+    /// Non-zero: see [`NativeHostConfig::can_move_children`].
+    pub moves_children: u32,
 }
 
 impl Default for CHostVTable {
@@ -152,6 +154,7 @@ impl Default for CHostVTable {
             start_http: None,
             invoke_module: None,
             apply_paint: None,
+            moves_children: 0,
         }
     }
 }
@@ -159,6 +162,10 @@ impl Default for CHostVTable {
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
+
+    fn can_move_children(&self) -> bool {
+        self.moves_children != 0
+    }
 
     fn with_link(
         &mut self, parent: Self::View, child: Self::View, index: u32,

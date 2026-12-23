@@ -66,6 +66,7 @@ fn build_c_vtable<const SCOPED: bool>(ctx: *mut c_void) -> CHostVTable {
     CHostVTable {
         ctx,
         apply_paint: None,
+        moves_children: 0,
         create_view: Some(Callbacks::<SCOPED>::create_view),
         release_view: Some(Callbacks::<SCOPED>::release_view),
         insert_child: Some(Callbacks::<SCOPED>::insert_child),

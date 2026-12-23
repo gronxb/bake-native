@@ -162,17 +162,20 @@ internal class BakePaintGroup(context: Context) : BakeView(context) {
         canvas.restoreToCount(save)
         return false
     }
-
-    // Moving an attached child must not clear focus or dispatch a window detach.
-    fun move(child: View, index: Int) {
-        if (getChildAt(index) === child) return
-        detachViewFromParent(child)
-        attachViewToParent(child, index, child.layoutParams)
-        invalidate()
-    }
 }
 
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
+    /**
+     * Gives an attached child another place in the paint order. It never leaves the window, so a
+     * press under the finger, focus and a running scroll go on.
+     */
+    internal fun moveChild(child: View, index: Int) {
+        if (getChildAt(index) === child) return
+        detachViewFromParent(child)
+        attachViewToParent(child, index.coerceIn(0, childCount), child.layoutParams)
+        invalidate()
+    }
+
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0

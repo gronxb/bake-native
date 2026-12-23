@@ -146,6 +146,15 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     syncPointerInteraction()
   }
 
+  /// Inserts `subview`, or moves it if it is already here. `index` does not count the view itself.
+  func placePlainSubview(_ subview: UIView, at index: Int) {
+    let moves = subview.superview === self
+    let count = (plainSubviewCount ?? subviews.count) - (moves ? 1 : 0)
+    insertSubview(subview, at: min(max(0, index), count))
+    // UIKit reports a move as a view added, and none removed.
+    if moves, plainSubviewCount != nil { plainSubviewCount = count + 1 }
+  }
+
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
     super.willRemoveSubview(subview)

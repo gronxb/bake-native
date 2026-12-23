@@ -308,24 +308,31 @@ extension BakeUIKitHost {
     if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
       return
     }
-    if child.superview !== parent {
-      let index = (rootView as? BakeNativeRootView)?.fixedParentInsertionIndex(index, in: parent) ?? index
-      child.removeFromSuperview()
-      // The core's index counts children only: a background the view draws in a subview
-      // (padding-box background, background image) is not one.
-      if let count = (parent as? BakeView)?.plainSubviewCount {
-        parent.insertSubview(child, at: min(max(0, index), count))
-      } else {
-        let subviews = parent.subviews
-        if index < subviews.count,
-           let before = subviews.lazy.filter({ !($0 is BakeDecorationView) }).dropFirst(max(0, index)).first {
-          parent.insertSubview(child, belowSubview: before)
-        } else {
-          parent.addSubview(child)
-        }
-      }
-      updateStickyOwners(in: child)
+    let root = rootView as? BakeNativeRootView
+    if child.superview != nil { root?.willRemoveFixedSibling(child, from: parent) }
+    let index = root?.fixedParentInsertionIndex(index, in: parent) ?? index
+    let moves = child.superview === parent
+    if !moves { child.removeFromSuperview() }
+    // The core's index counts children only: a background the view draws in a subview
+    // (padding-box background, background image) is not one.
+    if let box = parent as? BakeView, box.plainSubviewCount != nil {
+      box.placePlainSubview(child, at: index)
+    } else if let before = parent.subviews.lazy.filter({ $0 !== child && !($0 is BakeDecorationView) })
+      .dropFirst(max(0, index)).first {
+      parent.insertSubview(child, belowSubview: before)
+    } else {
+      parent.addSubview(child)
     }
+    // A move is only another place in the paint order. The view stays in its window, so UIKit keeps its
+    // running gesture, focus and scrolling.
+    if !moves { didAttach(child, to: parent) }
+    if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
+      sui.portalContentDidLayout(parent)
+    }
+  }
+
+  private func didAttach(_ child: UIView, to parent: UIView) {
+    updateStickyOwners(in: child)
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
     }
@@ -334,9 +341,6 @@ extension BakeUIKitHost {
     }
     if let sv = findScrollView(for: child, isFixed: false) {
       sv.markContentSizeDirty()
-    }
-    if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
-      sui.portalContentDidLayout(parent)
     }
   }
 

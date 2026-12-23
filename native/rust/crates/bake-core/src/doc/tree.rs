@@ -107,6 +107,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
+        n.place_changed = false;
         n.applied.lifted = None;
         if self.host.supports(|h| h.remove_child.is_some()) {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {

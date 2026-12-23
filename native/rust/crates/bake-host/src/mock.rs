@@ -27,6 +27,8 @@ pub struct MockHostConfig {
     pub frame_requests: u32,
     pub direct_gpu_calls: u32,
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
+    /// Takes the insertion of a view that is already a child as a move, as iOS and Android do.
+    pub moves_children: bool,
     next_id: usize,
 }
 
@@ -52,6 +54,7 @@ impl MockHostConfig {
             frame_requests: 0,
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
+            moves_children: false,
             next_id: 2,
         }
     }
@@ -164,8 +167,15 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::ReleaseView { view });
     }
 
+    fn can_move_children(&self) -> bool {
+        self.moves_children
+    }
+
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
         if let Some(state) = self.views.get_mut(&parent) {
+            if self.moves_children {
+                state.children.retain(|&c| c != child);
+            }
             let idx = (index as usize).min(state.children.len());
             state.children.insert(idx, child);
         }

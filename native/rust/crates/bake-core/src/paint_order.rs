@@ -176,13 +176,16 @@ pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Ve
     items.into_iter().map(|(n, _, _)| n).collect()
 }
 
+/// Stack level of the first open overlay.
+pub(crate) const TOP_LAYER: i32 = 100_000;
+
 pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack, order: i32) -> (i32,bool,i32) {
     let style = &(*c).computed;
     let positioned = paints_above_flow(&*c)
         || (matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
             && (*c).parent as *const Node == parent
             && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));
-    let z = overlays.top_layer_rank(c).map_or(style.z_index, |rank| 100_000 + rank as i32 * 10);
+    let z = overlays.top_layer_rank(c).map_or(style.z_index, |rank| TOP_LAYER + rank as i32 * 10);
     (z, z == 0 && positioned, order)
 }
 

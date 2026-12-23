@@ -207,6 +207,10 @@ typedef struct BakeCHostVTable {
    * Otherwise count items precede the stop bytes. Zero items retain local paint. */
   void (*apply_paint)(void *, void *, const BakePaintProperties *, const BakePaintItem *,
                       uint32_t count, size_t bytes, uint32_t index);
+  /* Non-zero: a link or insertion of a view that is already a child of that parent moves it, and
+   * index counts the other children. The view must not leave its window: it keeps its running
+   * gesture, focus and scrolling. Zero: such a view is removed first and inserted again. */
+  uint32_t moves_children;
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
