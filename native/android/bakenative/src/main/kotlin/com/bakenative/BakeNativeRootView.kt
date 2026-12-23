@@ -215,7 +215,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var hostToolbar: Toolbar? = null
     /** Invoked on the main thread when the measured document content height (dp) changes. */
     var onContentHeight: ((Float) -> Unit)? = null
-    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. */
+    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. Set it before loading. */
     var initialProps: Map<String, Any?>? = null
     /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
     var allowHttpPrefetch: Boolean = false

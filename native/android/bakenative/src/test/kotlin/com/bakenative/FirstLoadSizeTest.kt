@@ -10,13 +10,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.Duration
 
 /**
@@ -31,6 +34,9 @@ import java.time.Duration
     instrumentedPackages = ["com.bakenative"],
 )
 class FirstLoadSizeTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val container = FrameLayout(RuntimeEnvironment.getApplication())
     private lateinit var root: BakeNativeRootView
 
@@ -130,6 +136,24 @@ class FirstLoadSizeTest {
         assertEquals(140, root.height)
     }
 
+    /** The host hears the content height inside the layout, where Android drops its new height. */
+    @Test
+    fun aCardWhoseHostSetsItsHeightFromTheContentGetsItInAWindow() {
+        showInWindow()
+        newRoot()
+        root.layoutParams = FrameLayout.LayoutParams(420, 0)
+        root.onContentHeight = { dp ->
+            root.layoutParams = root.layoutParams.apply { height = (dp * 2).toInt() }
+        }
+        NativeCalls.contentHeight = 70f
+        load(baked = ByteArray(1))
+        assertEquals(emptyList<String>(), calls("load"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, calls("load").size)
+        assertEquals(140, root.height)
+        assertEquals(210f to 70f, root.viewportDpForTest)
+    }
+
     /** The first render gets the real width and 1 dp; the real height follows as one resize. */
     @Test
     fun aHeightOfZeroStillStarts() {
@@ -154,6 +178,23 @@ class FirstLoadSizeTest {
         root.visibility = View.VISIBLE
         layout(420, 260)
         assertEquals(listOf("start 210.0 x 130.0"), calls("start"))
+    }
+
+    @Test
+    fun aHiddenCardInAScrollViewStartsWhenItIsShown() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        activity.get().setContentView(ScrollView(activity.get()).apply { addView(container) })
+        newRoot(fitsContent = true)
+        root.visibility = View.GONE
+        NativeCalls.contentHeight = 70f
+        load(baked = ByteArray(1))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), calls("load"))
+
+        root.visibility = View.VISIBLE
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, calls("load").size)
+        assertEquals(140, root.height)
     }
 
     @Test
@@ -249,17 +290,52 @@ class FirstLoadSizeTest {
         assertEquals(listOf("load", "css sheet", "eval one", "start", "event"), order())
     }
 
-    @Test
-    fun theAppStartsWithThePropsSetLastBeforeTheFirstLayout() {
+    /** Loads a folder with one prefetch for "old", sets [later] at once, and starts the app. */
+    private fun startWithLaterProps(baked: Boolean, sizeKnown: Boolean, later: Map<String, Any?>) {
         newRoot()
+        NativeCalls.prefetchesUser = true
+        val dir = folder.newFolder()
+        File(dir, "app.hbc").writeBytes(ByteArray(1))
+        File(dir, "manifest.json").writeText("{}")
+        if (baked) File(dir, "frame.baked").writeBytes(ByteArray(1))
         root.initialProps = mapOf("user" to "old")
-        load(baked = null)
-        root.initialProps = mapOf("user" to "new")
-        assertNull(NativeCalls.globals["__bakeInitialProps"])
-
+        if (sizeKnown) root.loadBundle(dir, 210f, 130f) else root.loadBundle(dir, 0f, 0f)
+        assertEquals(1, root.metrics.prefetchesStarted)
+        root.initialProps = later
         layout(420, 260)
+        root.hydrate()
         assertEquals(1, calls("start").size)
-        assertEquals(mapOf("user" to "new"), NativeCalls.globals["__bakeInitialProps"])
+        assertEquals(if (baked) 1 else 0, calls("load").size)
+    }
+
+    /** Without a baked frame the app belongs to the load, so waiting for a size changes nothing. */
+    @Test
+    fun anAppWithoutABakedFrameStartsWithThePropsOfItsLoad() {
+        for (sizeKnown in listOf(true, false)) {
+            startWithLaterProps(baked = false, sizeKnown, later = mapOf("user" to "new"))
+            assertEquals(mapOf("user" to "old"), NativeCalls.globals["__bakeInitialProps"])
+            assertEquals(1, root.metrics.prefetchesStarted)
+        }
+    }
+
+    /** Over a baked frame the app starts later, with the props set by then. */
+    @Test
+    fun anAppWithABakedFrameDropsThePrefetchOfOlderProps() {
+        for (sizeKnown in listOf(true, false)) {
+            startWithLaterProps(baked = true, sizeKnown, later = mapOf("user" to "new"))
+            assertEquals(mapOf("user" to "new"), NativeCalls.globals["__bakeInitialProps"])
+            assertEquals(0, root.metrics.prefetchesStarted)
+        }
+    }
+
+    @Test
+    fun aPropThatNoPrefetchReadsKeepsThePrefetch() {
+        for (sizeKnown in listOf(true, false)) {
+            val later = mapOf("user" to "old", "tab" to "second")
+            startWithLaterProps(baked = true, sizeKnown, later)
+            assertEquals(later, NativeCalls.globals["__bakeInitialProps"])
+            assertEquals(1, root.metrics.prefetchesStarted)
+        }
     }
 
     @Test
