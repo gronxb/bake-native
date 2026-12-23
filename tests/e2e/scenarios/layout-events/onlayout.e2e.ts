@@ -1,6 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { tapsAtPoint } from '../../support/platform.ts';
+import { isMobile, tapsAtPoint } from '../../support/platform.ts';
 
 test(
   'a press activates the target and its ancestors until release',
@@ -24,6 +24,21 @@ test(
       await shrink.tap();
     }
     await expect(screen.getByText('Shrunk width 64')).toBeVisible();
+  },
+);
+
+test(
+  'a quick tap shows the pressed look, and a touch presses before that look ends',
+  { tags: scenarioTags('layout-events-react') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'layout-events-react');
+    await expect(screen.getByText('Press widths 0/0')).toBeVisible();
+    await screen.getByRole('button', 'Probe active').tap();
+    // onPressIn measures the button, onPressOut measures it again and keeps it, and onPress measures what
+    // onPressOut kept. In content that scrolls, a touch sends onPress at the release and onPressOut 150 ms
+    // later, so onPress finds nothing kept. A mouse sends onPressOut first.
+    await expect(screen.getByText(`Press widths 208/${isMobile(platform) ? 0 : 144}`)).toBeVisible();
+    await expect(screen.getByText('Pointer up width 144')).toBeVisible();
   },
 );
 
