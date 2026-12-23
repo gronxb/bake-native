@@ -38,6 +38,11 @@ for (const id of ['pressed-look', 'pressed-look-react'] as const) {
       const box = await under.boundingBox();
       const over = await screen.getByTestId('over').boundingBox();
       const covered = { x: (over.x - box.x + box.width) / 2, y: (over.y - box.y + box.height) / 2 };
+      // Left and top edge of "Over", right and bottom edge of "Under": the point lies in both.
+      expect(covered.x).toBeGreaterThan(over.x - box.x);
+      expect(covered.y).toBeGreaterThan(over.y - box.y);
+      expect(covered.x).toBeLessThan(box.width);
+      expect(covered.y).toBeLessThan(box.height);
       await under.tap({ position: { x: (over.x - box.x) / 3, y: box.height / 4 } });
       await expect(screen.getByText(/^under: in 0 press 1 out 0$/)).toBeVisible();
       await under.tap({ position: covered });
