@@ -15,8 +15,9 @@ import { guardFocus } from '../android/focus.ts';
 // Heavy screens on purpose: the bug shows with a big bundle and a heavy first screen
 // (showcase, norrow, shadcn, pretext, and a showcase whose app.hbc is padded to 10 MB).
 // Three states, FIRST_FRAME_REPEAT (10) launches each:
-//   cold       the device frame cache emptied at launch: the bundle's baked frame.baked
-//   cached     the screen opened once before, so the frame cache has its frame
+//   cold       the first open: the bundle's frame.baked
+//   cached     the screen opened once in an earlier launch. There is no frame cache in this repository, so
+//              this is the bundle's frame.baked again; the name is from a version that had one
 //   installed  the app installed again before each launch (FIRST_FRAME_APP: the .app / .apk):
 //              its first Octane screen after an install, when the OS caches hold none of it
 // Same test on iOS (examples/ios-brownfield) and Android (examples/android-brownfield), pipeline.first-frame.config.ts.
@@ -138,7 +139,7 @@ for (const example of EXAMPLES) {
         const runs = [];
         for (let i = 0; i < REPEAT; i++) {
           if (cache === 'cached') {
-            // Open it once so the frame cache stores its frame, then launch again with that cache.
+            // Open it once, then launch again.
             await device.openApp(bundleId, { relaunch: true, launchArguments: launchArguments(platform, i === 0) });
             await (await reveal(screen, row)).tap();
             await new Promise((r) => setTimeout(r, 2500));

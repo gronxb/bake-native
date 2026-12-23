@@ -19,9 +19,9 @@ report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds i
   another screen (`jumpFrames`), which no recording showed.
 
 The screen is pushed without the slide (`-BakeE2ENoTransitions 1`), so a frame shows one screen
-whole. Each test runs `FIRST_FRAME_REPEAT` (10) fresh launches; `cold` empties the frame cache
-first (`-BakeE2EClearFrames 1`: the bundle's baked `frame.baked`), `cached` opens the screen once so
-the device cache has its frame. The hosts start Hermes after the baked frame commits.
+whole. Each test runs `FIRST_FRAME_REPEAT` (10) fresh launches; `cold` is the first open
+after a launch, `cached` opens the screen once in an earlier launch. There is no frame cache in this repository, so both
+draw the bundle's `frame.baked`; the name `cached` is from a version that had one. The hosts start Hermes after the baked frame commits.
 The gate A/B measurements below describe the earlier worker-thread runtime.
 
 ## macOS
@@ -204,6 +204,10 @@ pair checked at adoption only, the order before):
 | pairing checked before the first screen | 0/4 | 1 or 2 (JS mounting) |
 
 The check itself, measured from brownfield OpenTrace: 60 to 80 µs the first time after an install, 21 to 28 µs after.
+
+**Old numbers:** the next table is from a version with a frame cache. This repository has none
+([native hosts](../../../docs/design/first-screen-locales/native-hosts.md)), so every open mounts from JS. The test now
+asks each open for only build B's screen and no blank frame.
 
 The frame cache, after a refused snapshot (the same fixtures for every target: `stale-fixture.ts`;
 `stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced, so its cache key,
