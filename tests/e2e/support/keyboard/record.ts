@@ -7,6 +7,7 @@ import { createAdb } from '@bake-native/testing/adb';
 import { resolveCloudBinary } from '@bake-native/testing/providers';
 import type { Device } from '@e2e-dev/mobile';
 
+/** `scale`: how much slower Android's animations ran in the recording. */
 export async function recordKeyboard<T>(device: Device, action: () => Promise<T>) {
   const { client, platform } = device.unstable_raw;
   const dir = process.env.AGENT_TMP ?? tmpdir();
@@ -30,7 +31,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
       ]);
       const path = name + '.h264';
       writeFileSync(path, video);
-      return { path, result };
+      return { path, result, scale: 4 };
     } finally {
       await adb.shell(
         !prior || prior === 'null'
@@ -57,7 +58,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
   };
   await record('start');
   try {
-    return { path, result: await capture() };
+    return { path, result: await capture(), scale: 1 };
   } finally {
     await record('stop');
   }
