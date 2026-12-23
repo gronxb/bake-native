@@ -8,7 +8,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     // A detach can be a move. Count live chrome until the slot is retired.
     if (view is BakeHeaderView) headerViewCount--
     if (view is BakeTabBarView) tabBarViewCount--
-    BakeCoreFocus.set(view, false)
+    BakeCoreFocus.set(this, view, false)
     if (view is BakeControlView) {
         view.onPick = null
         view.dismissPicker()

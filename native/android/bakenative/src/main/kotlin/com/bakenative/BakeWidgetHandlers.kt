@@ -82,6 +82,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
             fun focusHandler(flag: Int, type: String): (() -> Unit)? {
                 if (!hasHandlerFlag(mask, flag)) return null
                 return {
+                    BakeCoreFocus.set(this, view, active = flag == HANDLER_FOCUS)
                     batchRegistry.afterBatch {
                         if (viewNodePtrs[view] == nodePtr) onDispatchEvent(nodePtr, type, 0.0, null)
                     }

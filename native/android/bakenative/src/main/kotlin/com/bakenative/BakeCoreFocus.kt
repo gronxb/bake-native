@@ -6,19 +6,29 @@ import android.widget.EditText
 import java.util.WeakHashMap
 
 /**
- * The views the core counts as focused, at most one per root. The core owns the focus. An overlay
- * that moves into a dialog's window and back is a move only for Android: a view that leaves its
- * parent loses its Android focus, so the focus is given back once the view is in its new place.
+ * The views the core counts as focused, at most one per root: the last one it gave the focus, or the
+ * text field that the user focused since. The core notes such a report and sends no command back, so
+ * the host has to note it too.
  *
- * An entry goes when the core takes the focus away, releases the view, or the document ends. The
- * keys are weak, so a view that misses all three is not kept alive either.
+ * An overlay that moves into a dialog's window and back is a move only for Android: a view that
+ * leaves its parent loses its Android focus, so the focus is given back once the view is in its new
+ * place.
+ *
+ * An entry goes when the core or the user takes the focus away, another view of the root gets it, the
+ * view is released, or the document ends. The keys are weak, so a view that misses all of these is
+ * not kept alive either.
  */
 internal object BakeCoreFocus {
     private val focused = WeakHashMap<View, Boolean>()
     private var moving: View? = null
 
-    fun set(view: View, active: Boolean) {
-        if (active) focused[view] = true else focused.remove(view)
+    fun set(host: BakeViewHost, view: View, active: Boolean) {
+        if (!active) {
+            focused.remove(view)
+            return
+        }
+        focused.keys.removeAll { it !== view && it in host.viewNodePtrs }
+        focused[view] = true
     }
 
     /** The document of [host] ends: what its overlays hold loses the focus for good, with its events. */

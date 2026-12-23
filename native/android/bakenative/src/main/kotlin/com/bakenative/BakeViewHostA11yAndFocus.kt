@@ -226,7 +226,7 @@ private fun postWhenKeyboardCanOpen(field: View, askedIn: View, action: () -> Un
 
 internal fun BakeViewHost.setFocusImpl(view: View, focused: Boolean) {
     // Before Android's focus changes: a field reports that at once, and the app may answer with a modal.
-    BakeCoreFocus.set(view, focused)
+    BakeCoreFocus.set(this, view, focused)
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
     if (focused) {
         // A tapped EditText already started its IME request. The focus echo
