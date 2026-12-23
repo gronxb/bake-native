@@ -77,11 +77,24 @@ export function printReport(
     if (tc.skipped) {
       ui.line('info', `typecheck · skipped (${tc.reason})`, `- typecheck  skipped (${tc.reason})`);
     } else {
-      const plain = `${tc.ok ? '✓' : '✗'} ${'typecheck'.padEnd(8)} ${tc.ms.toFixed(0).padStart(5)} ms${tc.tool ? '  ' + tc.tool : ''}`;
+      const unchecked = tc.unchecked ?? [];
+      const mark = !tc.ok ? '✗' : unchecked.length ? '!' : '✓';
+      const plain = `${mark} ${'typecheck'.padEnd(8)} ${tc.ms.toFixed(0).padStart(5)} ms${tc.tool ? '  ' + tc.tool : ''}`;
       const rich = ['typecheck', tc.tool, tc.ms.toFixed(0) + ' ms'].filter(Boolean).join(' · ');
-      ui.line(tc.ok ? 'success' : 'error', rich, plain, tc.ok ? process.stdout : process.stderr);
+      ui.line(
+        !tc.ok ? 'error' : unchecked.length ? 'warn' : 'success',
+        rich,
+        plain,
+        tc.ok ? process.stdout : process.stderr,
+      );
       const say = tc.ok ? console.log : console.error;
       for (const d of tc.diagnostics) say('    ' + d);
+      if (unchecked.length) {
+        const files = unchecked.length === 1 ? '1 .tsrx file was' : `${unchecked.length} .tsrx files were`;
+        say(`    ${files} not type checked: ${tc.tool ?? 'TypeScript'} cannot read .tsrx.`);
+        for (const file of unchecked.slice(0, 10)) say('      ' + file);
+        if (unchecked.length > 10) say(`      and ${unchecked.length - 10} more`);
+      }
       if (!tc.ok && opts.verbose && opts.root && tc.errors.length) {
         for (const err of tc.errors) {
           const frame = formatCodeFrame(readSource(err.file), err.line, err.column);

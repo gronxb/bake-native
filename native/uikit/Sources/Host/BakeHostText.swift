@@ -10,7 +10,7 @@ enum BakeHostText {
   private static func font(_ ptr: UnsafePointer<UInt8>?, _ len: Int, _ size: Float,
                            _ weight: UInt16, _ italic: UInt8) -> UIFont {
     let fallback = bakeFont(size: CGFloat(size), weight: weight, italic: italic != 0)
-    guard len > 0, let face = BakeFontFaceRegistry.shared.firstAvailableFont(
+    guard len > 0, let face = BakeBundleFonts.current.firstAvailableFont(
       familiesCSV: BakeHostPayloads.string(ptr, len), size: CGFloat(size),
       weight: weight, italic: italic != 0, synthesis: bakeFontSynthesisAll, fallbackFont: fallback as CTFont
     ) else { return fallback }
