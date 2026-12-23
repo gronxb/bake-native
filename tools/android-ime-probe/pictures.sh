@@ -2,7 +2,7 @@
 # pictures.sh <adb serial> <label>   from the repository root. The example app must be installed with
 #   sed -i.bak '51s/adjustNothing/adjustResize/' examples/android-brownfield/app/src/main/AndroidManifest.xml
 # Use API 28 and one of 30 to 34: from 35 on the example (target SDK 36) is always edge-to-edge.
-# On this branch octane/keyboard is the same form as react/keyboard, but in a plain ScrollView and without the toolbar.
+# react/keyboard with `plain` is the same form in a plain ScrollView; its toolbar stays, it is not part of the form.
 # The same form in plain Android is form.sh. The state before the keyboard is *-closed.png.
 # Opens the keyboard in three screens and writes build/ime-pictures/<label>-<screen>-{closed,open,back}.png and the window's numbers.
 set -eu
@@ -14,9 +14,9 @@ bounds() { # by text, hint or content description: left top right bottom
 }
 shot() { $A exec-out screencap -p >"$L-$1.png"; }
 # A field fixed to the bottom, a form in a plain ScrollView (field in the lower half), the same form in KeyboardAwareScrollView.
-for c in 'octane/keyboard-focus|Raw message' 'octane/keyboard|Company' 'react/keyboard|Company'; do
-  IFS='|' read -r screen field <<<"$c"; name=${screen/\//-}
-  $A shell am force-stop $P; $A shell am start -W -n $P/.CatalogActivity --es open "$screen" >/dev/null; sleep 4
+for c in 'octane/keyboard-focus|Raw message' 'react/keyboard|Company|plain' 'react/keyboard|Company'; do
+  IFS='|' read -r screen field plain <<<"$c"; name=${screen/\//-}${plain:+-plain}; props=(); [ -z "$plain" ] || props=(--es BakeE2EProps "'{\"plain\":true}'")
+  $A shell am force-stop $P; $A shell am start -W -n $P/.CatalogActivity --es open "$screen" ${props[@]+"${props[@]}"} >/dev/null; sleep 4
   b=$(bounds "$field"); [ -n "$b" ] || { echo "FAIL $screen: '$field' is not on the screen"; continue; }
   shot "$name-closed"; set -- $b; $A shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
   shot "$name-open"; o=$(bounds "$field")
