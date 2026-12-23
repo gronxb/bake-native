@@ -4,6 +4,8 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AnimationUtils
@@ -15,7 +17,6 @@ import androidx.transition.Transition
 import androidx.transition.TransitionValues
 import androidx.transition.Visibility
 import java.util.EnumMap
-import java.util.WeakHashMap
 
 /**
  * AndroidX [Visibility] transition executing an RNS v5 [ScreenTimeline].
@@ -50,10 +51,10 @@ internal class BakeScreenTimelineTransition(
         if (exitZOrder != ScreenZOrder.UNDER) {
             return super.onDisappear(sceneRoot, startValues, startVisibility, endValues, endVisibility)
         }
-        val underlay = UnderlayPool.acquire(sceneRoot)
+        val underlay = ScreenUnderlay.acquire(sceneRoot)
         val animator = super.onDisappear(underlay, startValues, startVisibility, endValues, endVisibility)
         if (animator == null) {
-            UnderlayPool.release(sceneRoot, underlay)
+            underlay.release()
             return null
         }
         addListener(
@@ -64,8 +65,9 @@ internal class BakeScreenTimelineTransition(
                     if (released) return
                     released = true
                     removeListener(this)
-                    // Post so Visibility's own overlay listener removes the view first.
-                    sceneRoot.post { UnderlayPool.release(sceneRoot, underlay) }
+                    // Post so Visibility's own overlay listener removes the view first. Not with
+                    // View.post: a closed root would hold the task until it is attached again.
+                    Handler(Looper.getMainLooper()).post { underlay.release() }
                 }
 
                 override fun onTransitionStart(transition: Transition) = Unit
@@ -96,7 +98,7 @@ internal class BakeScreenTimelineTransition(
         view: View,
         sceneRoot: ViewGroup,
     ): Animator {
-        val realContainer = UnderlayPool.realContainerOf(sceneRoot)
+        val realContainer = ScreenUnderlay.realContainerOf(sceneRoot)
         val metrics = ScreenLayoutMetrics.of(view, realContainer)
         return createTimelineAnimator(view, timeline, metrics, rootTransition)
     }
@@ -421,47 +423,46 @@ private class TimelineAnimatorListener(
     }
 }
 
-private object UnderlayPool {
-    private class Entry(val view: FrameLayout, var refCount: Int = 0)
+/**
+ * Child `0` of a scene root while `UNDER` transitions run in it. The scene root is its only owner, so
+ * closing the root in the middle of a transition frees both.
+ */
+private class ScreenUnderlay(context: Context) : FrameLayout(context) {
+    private var transitions = 0
 
-    private val entries = WeakHashMap<ViewGroup, Entry>()
-
-    fun acquire(sceneRoot: ViewGroup): FrameLayout {
-        val entry =
-            entries[sceneRoot]?.takeIf { it.view.parent === sceneRoot }
-                ?: Entry(
-                    FrameLayout(sceneRoot.context).apply {
-                        clipChildren = false
-                        clipToPadding = false
-                        isTransitionGroup = false
-                    },
-                ).also {
-                    entries[sceneRoot] = it
-                    sceneRoot.addView(it.view, 0)
-                }
-        entry.refCount++
-        val w = maxOf(0, sceneRoot.width)
-        val h = maxOf(0, sceneRoot.height)
-        entry.view.measure(
-            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
-        )
-        entry.view.layout(0, 0, w, h)
-        return entry.view
+    init {
+        clipChildren = false
+        clipToPadding = false
+        isTransitionGroup = false
     }
 
-    fun release(sceneRoot: ViewGroup, underlay: FrameLayout) {
-        val entry = entries[sceneRoot] ?: return
-        if (entry.view !== underlay) return
-        entry.refCount = (entry.refCount - 1).coerceAtLeast(0)
-        if (entry.refCount == 0 && underlay.parent === sceneRoot) {
-            sceneRoot.removeView(underlay)
-            entries.remove(sceneRoot)
+    fun release() {
+        transitions--
+        if (transitions == 0) (parent as? ViewGroup)?.removeView(this)
+    }
+
+    companion object {
+        fun acquire(sceneRoot: ViewGroup): ScreenUnderlay {
+            val underlay = find(sceneRoot) ?: ScreenUnderlay(sceneRoot.context).also { sceneRoot.addView(it, 0) }
+            underlay.transitions++
+            val w = maxOf(0, sceneRoot.width)
+            val h = maxOf(0, sceneRoot.height)
+            underlay.measure(
+                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+            )
+            underlay.layout(0, 0, w, h)
+            return underlay
         }
-    }
 
-    fun realContainerOf(sceneRoot: ViewGroup): ViewGroup {
-        val parent = sceneRoot.parent as? ViewGroup ?: return sceneRoot
-        return if (entries[parent]?.view === sceneRoot) parent else sceneRoot
+        private fun find(sceneRoot: ViewGroup): ScreenUnderlay? {
+            for (i in 0 until sceneRoot.childCount) {
+                (sceneRoot.getChildAt(i) as? ScreenUnderlay)?.let { return it }
+            }
+            return null
+        }
+
+        fun realContainerOf(sceneRoot: ViewGroup): ViewGroup =
+            (sceneRoot as? ScreenUnderlay)?.parent as? ViewGroup ?: sceneRoot
     }
 }

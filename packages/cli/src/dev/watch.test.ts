@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import {
   classifyWatchedFile,
+  createDebounce,
   isDarwinRootDirNoise,
   isStaleWatchCtime,
   mergePendingChange,
@@ -220,5 +221,39 @@ describe('macOS FSEvents filters and pending change coalescing', () => {
     const third = mergePendingChange(second, ['src/Button.tsx'], false, 1020);
     assert.equal(third.structural, true);
     assert.deepEqual(third.files, ['src/App.tsx', 'src/styles.css', 'src/Button.tsx']);
+  });
+});
+
+describe('createDebounce', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  // One turn of Node's loop: the timer that is due, the changes that waited to be read, setImmediate.
+  const timerIsDue = () => vi.advanceTimersByTime(50);
+  const immediate = () => vi.advanceTimersToNextTimer();
+
+  test('a change read just after the time is up is part of the same round', () => {
+    const run = vi.fn();
+    const change = createDebounce(run, 50);
+    change();
+    timerIsDue();
+    change();
+    vi.advanceTimersByTime(49);
+    assert.equal(run.mock.calls.length, 0, 'the round started before the waiting change was read');
+    vi.advanceTimersByTime(1);
+    immediate();
+    assert.equal(run.mock.calls.length, 1);
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
+  test('a single change starts one round in the turn its time is up', () => {
+    const run = vi.fn();
+    createDebounce(run, 50)();
+    vi.advanceTimersByTime(49);
+    assert.equal(run.mock.calls.length, 0);
+    vi.advanceTimersByTime(1);
+    immediate();
+    assert.equal(run.mock.calls.length, 1);
+    assert.equal(vi.getTimerCount(), 0);
   });
 });

@@ -33,7 +33,7 @@ All 15 `04e8435e6` full-run failures (4 Windows, 1 macOS, 9 iOS, 1 Android) pass
 
 | ID | Target & metric | Baseline (`f01f2bc65`) | Branch | Gate |
 |---|---|---|---|---|
-| A1 | macOS Starter launch med / p95 (40 pairs, 100% adopt) | 164.3 / 176.2 ms | +1.18% / −0.31% | PASS |
+| A1 | macOS Starter launch med / p95 (40 pairs, 100% adopt; machine not recorded) | 164.3 / 176.2 ms | +1.18% / −0.31% | PASS |
 | A2 | iOS CoinList gaps >25 ms (5 unloaded runs) | `[0,0,0,0,0]` | `[0,0,1,0,0]` (`04e8435e6`); `[0,0,0,0,0]` (`6359d5e65`) | Issue #238 |
 | A3 | iOS Bouncing Balls (5 runs, 100/100 moving) | 59.94 fps / 0 drops | `layout_runs=[0,0,0,0,0]`, 0 drops | PASS |
 | A4 | Layout & text measure cache (60 pairs) | 5.43 ms / 3,000 calls | 4.56 ms (−16.2%) / 100 calls | PASS |

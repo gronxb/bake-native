@@ -15,6 +15,7 @@ import { defineConfig } from 'e2e';
 import { controlLayer } from './control/index.ts';
 import { singleSimulator } from './control/ios-policy.ts';
 import { workerCount } from './control/workers.ts';
+import { deviceMotionReporter } from './support/device-motion.ts';
 import { perfTraceReporter, resolveTraceMode } from './support/perf-trace/index.ts';
 import { androidTarget } from './targets/android.ts';
 import { iosTarget } from './targets/ios.ts';
@@ -47,5 +48,5 @@ export default defineConfig({
   // As the runner does in CI: one retry, and a test that passes only on it is reported as flaky.
   retries: 1,
   trace: resolveTraceMode(process.env),
-  reporters: ['list', perfTraceReporter()],
+  reporters: ['list', perfTraceReporter(), deviceMotionReporter()],
 });

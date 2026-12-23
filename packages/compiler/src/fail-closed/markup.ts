@@ -1,5 +1,5 @@
 // Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
-import { CUSTOM_TYPE, issue } from '@bake-native/core/host';
+import { CUSTOM_TYPE, CUSTOM_VIEW_POINTS, issue } from '@bake-native/core/host';
 import type { PostcssLoader } from '../list-layout.ts';
 import { elementRefIssues } from './api-rules.ts';
 import {
@@ -16,10 +16,12 @@ import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
 import { inlineStyleIssues } from './inline-styles.ts';
+import { alternatives, bindings, type CallRules, referencedStyles } from './source-bindings.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
 import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+import { targetSides } from './target-sides.ts';
 
 function emittedName(node: any): string | undefined {
   return node?.type === 'MemberExpression' ? node.property?.name : node?.name;
@@ -34,23 +36,39 @@ function canvasId(node: any): boolean {
   );
 }
 
-// React JSX and Octane component calls carry the same prop in different forms.
-function canvasCall(node: any): boolean {
-  if (node.type !== 'CallExpression') return false;
+/** An ID that only an app-registered view has: a number from 100, or the ID made from the view's name. */
+function appViewId(node: any): boolean {
+  return (
+    Number(lit(node)) >= 100 ||
+    (node?.type === 'CallExpression' && /^customViewTypeId(?:\$\d+)?$/.test(emittedName(node.callee) ?? ''))
+  );
+}
+
+const customViewPointsIssue = (start: number) => {
+  const { what, why, instead } = CUSTOM_VIEW_POINTS;
+  return { ...issue('custom-view-points', 'points', what, null, why, instead), start };
+};
+
+/** The props of a custom view's call. React JSX and Octane component calls carry them in different forms. */
+function customCallProps(node: any): Map<any, any> | null {
+  if (node.type !== 'CallExpression') return null;
   const args = node.arguments;
   const offset = lit(args[0]) === 'native' ? 1 : 0;
   const view = args[offset];
-  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return false;
+  if (lit(view) !== 'bake-custom' && !/^CustomView(?:\$\d+)?$/.test(emittedName(view) ?? '')) return null;
   const props = args[offset + 1];
   if (isPropsCall(props)) {
-    return props.arguments[0].elements.some(
-      ({ elements: [, key, val] }: any) => lit(key) === 'customTypeId' && canvasId(val),
-    );
+    return new Map(props.arguments[0].elements.map(({ elements: [, key, val] }: any) => [lit(key), val]));
   }
-  return (
-    props?.type === 'ObjectExpression' &&
-    props.properties.some((p: any) => (p.key?.name ?? lit(p.key)) === 'customTypeId' && canvasId(p.value))
-  );
+  if (props?.type !== 'ObjectExpression') return null;
+  return new Map(props.properties.map((p: any) => [p.key?.name ?? lit(p.key), p.value]));
+}
+
+function checkCustomCall(node: any, views: Set<string>, out: any[]): void {
+  const props = customCallProps(node);
+  if (!props) return;
+  if (canvasId(props.get('customTypeId'))) views.add('canvas');
+  if (props.has('points') && appViewId(props.get('customTypeId'))) out.push(customViewPointsIssue(node.start));
 }
 
 /**
@@ -277,6 +295,25 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
   }
 }
 
+/** `StyleSheet` of @bake-native/octane in the bundle, which may have renamed it. */
+const styleSheetMethod = (call: any): string | undefined =>
+  /^StyleSheet(?:\$\d+)?$/.test(call.callee.object?.name ?? '') ? call.callee.property.name : undefined;
+
+const styleSheetCalls: CallRules = {
+  expand: (call, choices) =>
+    ['flatten', 'compose'].includes(styleSheetMethod(call) ?? '') ? call.arguments.flatMap(choices) : undefined,
+  object: (call) => (styleSheetMethod(call) === 'create' ? call.arguments[0] : undefined),
+};
+
+/** BakeNative's `Platform` in a bundle: the object of that name whose `OS` is a getter. */
+const isBundledPlatform = (node: any, scope: any): boolean =>
+  node.type === 'Identifier' &&
+  /^Platform(?:\$\d+)?$/.test(node.name) &&
+  !!scope
+    .at(node)
+    .values.get(node.name)
+    ?.properties?.some((p: any) => p.kind === 'get' && p.key.name === 'OS');
+
 /**
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
@@ -298,7 +335,7 @@ export function markupIssues(
       walkLive(
         program,
         (n) => {
-          if (canvasCall(n)) views.add('canvas');
+          checkCustomCall(n, views, out);
         },
         dead,
       );
@@ -319,17 +356,38 @@ export function markupIssues(
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
   const rowMembers = new WeakMap<any, any[]>();
+  let scope: any;
+  /** The names of the bundle, read only when a style uses one. */
+  const allNames = () =>
+    (scope ??= bindings(program, {
+      bundled: true,
+      sides: (root) => targetSides(root, { target, isPlatform: isBundledPlatform }),
+    }));
+  const names = { at: (node: any) => allNames().at(node), sides: (choice: any) => allNames().sides(choice) };
+  const follow = (expr: any, expandArrays = true): any[] =>
+    alternatives(expr, names, { calls: styleSheetCalls, expandArrays });
+  const reading = { resolve: (expr: any): any[] => follow(expr, false), sides: names.sides };
+  // A style object used by several elements is one place in the source: it is read and reported once.
+  const cssOf = new Map<any, string | null>();
+  const reported = new Set<string>();
+  const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
   const addStyle = (slot: any): void => {
-    for (const val of rowMembers.get(slot) ?? [slot]) {
-      const css = styleCss(val);
+    const values = rowMembers.get(slot) ?? [slot];
+    // The value itself, and each style it reaches by name: a finding then points to that object.
+    for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
+      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
+      const css = cssOf.get(val);
       if (css) styles.push({ css, start: val.start });
     }
   };
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
     if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
-      for (const finding of inlineStyleIssues(val)) {
-        out.push({ ...finding, tag, nth });
+      for (const finding of inlineStyleIssues(val, reading)) {
+        // A style reached by name has its own place in the source. One in the slot is looked up from its element.
+        const byName = finding.start < val.start || finding.start >= val.end;
+        if (!byName) out.push({ ...finding, tag, nth });
+        else if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
       }
     }
   };
@@ -338,7 +396,7 @@ export function markupIssues(
   walkLive(
     program,
     (n, parent) => {
-      if (canvasCall(n)) views.add('canvas');
+      checkCustomCall(n, views, out);
       if (opts?.postcss && n.type === 'CallExpression' && /^registerUniversalStyles(?:\$\d+)?$/.test(n.callee.name)) {
         const registered = value(n.arguments[1]);
         if (Array.isArray(registered)) {
@@ -431,6 +489,7 @@ export function markupIssues(
       if (h.kind === 'host') {
         const custom = h.type === 'bake-custom';
         if (custom && Number(h.props?.customTypeId) === CUSTOM_TYPE.Canvas) viewPlans.push([name, 'canvas']);
+        let appView = custom && Number(h.props?.customTypeId) >= 100;
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -474,7 +533,10 @@ export function markupIssues(
             continue;
           }
           const vals = values.map((v) => v.elements[slot]);
-          if (custom && k === 'customTypeId' && vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+          if (custom && k === 'customTypeId') {
+            if (vals.some(canvasId)) viewPlans.push([name, 'canvas']);
+            appView ||= vals.some(appViewId);
+          }
           const same = vals.length && vals.every((v) => typeof lit(v) === 'string' && lit(v) === lit(vals[0]));
           props.push([k, same ? lit(vals[0]) : null]);
           if (k === 'style') {
@@ -519,7 +581,10 @@ export function markupIssues(
                 continue;
               }
               const key = lit(k);
-              if (custom && key === 'customTypeId' && canvasId(val)) viewPlans.push([name, 'canvas']);
+              if (custom && key === 'customTypeId') {
+                if (canvasId(val)) viewPlans.push([name, 'canvas']);
+                appView ||= appViewId(val);
+              }
               if (typeof key !== 'string') continue;
               if (/^on[A-Z]/.test(key)) {
                 handlers.push(key);
@@ -547,6 +612,7 @@ export function markupIssues(
         }
         const findings = nativeMarkupIssues(h.type, props, handlers, target, inSvg);
         findings.push(...checkStyles(h.type, props, inSvg, inText));
+        if (appView && props.some(([k]) => k === 'points')) findings.push(customViewPointsIssue(at));
         for (const i of findings) {
           const k = `${i.id}:${i.subject}`;
           if (!seen.has(k)) {
@@ -597,5 +663,5 @@ export function markupIssues(
     ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
   );
-  return { issues: out, styles, events, views };
+  return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

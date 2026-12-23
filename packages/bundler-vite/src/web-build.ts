@@ -7,6 +7,7 @@ const FONT_ASSET_PATTERN = /\.(ttf|otf|woff2?)$/i;
 export function createWebBuildConfig(params: WebBuildParams): InlineConfig {
   return {
     root: params.root,
+    publicDir: params.publicDir,
     base: './',
     configFile: false,
     resolve: { dedupe: params.isReact ? ['react', 'react-dom'] : ['octane'] },

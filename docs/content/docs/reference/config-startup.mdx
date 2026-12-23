@@ -21,7 +21,11 @@ export default defineConfig({
 });
 ```
 
-List distinct BCP 47 tags, fallback first. Omitting `locales` gives you English. Your app supplies the translations.
+List distinct BCP 47 tags, default first. Omitting `locales` gives you English. Your app supplies the translations.
+
+<Callout type="warn">
+  Only the web follows the user's language today. On iOS, Android, macOS and Windows, `locale()` always returns the first tag, and the first screen is baked in it. Follow [issue #693](https://github.com/gronxb/bake-native/issues/693).
+</Callout>
 
 ```ts title="src/greeting.ts"
 import { locale } from '@bake-native/core';
@@ -31,7 +35,7 @@ export const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello';
 
 Import `greeting` from `./greeting` and render it in your heading. [Run the web app](/docs/quick-start#run-the-counter) with Korean selected and look for **안녕하세요**.
 
-On web, [setLocale](/docs/reference/api-locale) saves a preference when local storage is available. The standard native hosts do not persist this choice.
+On web, [setLocale](/docs/reference/api-locale) saves a preference when local storage is available. On iOS, Android, macOS and Windows it saves nothing.
 
 Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames).
 

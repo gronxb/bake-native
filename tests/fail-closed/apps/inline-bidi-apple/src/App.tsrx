@@ -1,9 +1,10 @@
 // expect: (none)
 // target: mac
 
+import { Text } from '@bake-native/octane';
 export function App() @{
   <>
-    <bake-text>שלום <bake-text class="badge">3</bake-text></bake-text>
+    <Text>שלום <Text class="badge">3</Text></Text>
     <style>.badge { font-weight: bold; }</style>
   </>
 }

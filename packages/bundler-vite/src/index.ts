@@ -1,4 +1,4 @@
-export { mergeViteConfig, validateViteConfig } from './config.ts';
+export { mergeViteConfig, resolvePublicDir, validateViteConfig } from './config.ts';
 export { createWebDevServerConfig, createWebDevSession, normalizeDevModuleUrl } from './dev-server.ts';
 export {
   buildNativeBundle,
