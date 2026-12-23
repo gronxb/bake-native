@@ -92,7 +92,7 @@ test('the support list names the targets on which each CSS rule stops a build', 
   // The check of every build (build-web.ts and the native builds) on each rule's fixture.
   const stops = new Map(rules.map(({ id }) => [id, [] as string[]]));
   const check = (sheets: { name: string; path: string; css: string }[], outside: { file: string; css: string }[]) => {
-    const styles = { sheets: new Map(sheets.map((s) => [s.path, s])), sources: [], baseline: '', merges: undefined };
+    const styles = { sheets: new Map(sheets.map((s) => [s.path, s])), sources: [], baseline: [], merges: undefined };
     const marked = sheets.map((sheet) => markSource(sheet.name, sheet.css)).join('\n');
     const inline = outside.map((source) => ({ ...source, line: 1 }));
     for (const target of ['web', 'ios', 'mac', 'android', 'windows']) {

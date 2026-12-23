@@ -53,7 +53,7 @@ function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string,
 export function webPlugins(
   opts: Record<string, any>,
   gen: string,
-  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss, compile }: BuildTools,
+  { octane, parseAst, react, compiler: rendererCompiler, adapter, adapterStyles = [], postcss, compile }: BuildTools,
   mode: 'build' | 'dev',
 ) {
   const dev = mode === 'dev';
@@ -72,7 +72,7 @@ export function webPlugins(
   }
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
-  const styles = cssSources(opts.root, true);
+  const styles = cssSources(opts.root, adapterStyles, true);
   const templates = new Map<string, string>();
   const support = {
     name: 'bake-web-support',
@@ -118,7 +118,7 @@ export function webPlugins(
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
   // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
   const platform = platformFiles(opts.root, 'web', { cache: !dev });
-  const baseline = dev ? devBaselineLayer(postcss) : null;
+  const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
     ledger ? ledger.wrap(plugin) : plugin;
@@ -134,7 +134,7 @@ export function webPlugins(
     own(images.plugin),
     pureModules(adapter),
     ...(dev ? [styles.check] : [...styles.plugins, support]),
-    ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
+    ...(baseline ? [baseline.plugin] : baselineLayer(postcss, adapterStyles)),
     builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react),
     react?.hostCalls?.(false),
     compiler,
