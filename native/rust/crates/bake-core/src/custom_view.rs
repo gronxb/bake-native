@@ -127,6 +127,10 @@ mod tests {
         let em = custom_view_type_id("EnrichedMarkdown");
         let cam = custom_view_type_id("CameraView");
         let wv = custom_view_type_id("WebView");
+        for row in include_str!("../../../../../tests/fixtures/custom-view-type-ids.tsv").lines() {
+            let (id, name) = row.split_once('\t').unwrap();
+            assert_eq!(custom_view_type_id(name), id.parse::<u32>().unwrap(), "{name}");
+        }
         for id in [em, cam, wv] {
             assert!(id >= 1000 && id < 61_000, "id {id} out of range");
         }
