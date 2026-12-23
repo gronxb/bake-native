@@ -92,7 +92,7 @@ class CheckoutActivity : ComponentActivity() {
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
 
-If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root.
+If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root. To show the screen again, create a new root.
 
 </Tab>
 <Tab value="Jetpack Compose">
@@ -144,6 +144,15 @@ root.installScreenStack(this)
 
 For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
 Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
+
+If the root is inside one of your Fragments, make that Fragment the primary navigation fragment in the transaction that adds it:
+
+```kotlin
+.setPrimaryNavigationFragment(fragment)
+```
+
+Android 14 and newer then show the previous screen while the user swipes back. AndroidX looks for it only in primary navigation fragments.
+Without this line, Back still closes the screen, but the swipe has no preview.
 
 <Callout type="warn" title="Keep AndroidX Transition at 1.7.1 or newer">
   BakeNative brings `androidx.transition:transition` 1.7.2. If your app pins a version below 1.7.1, for example with `strictly("1.6.0")`, it still builds,

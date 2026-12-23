@@ -131,7 +131,7 @@ internal class BakeTabStacks(
         val tab = known?.takeIf { it.host.isAdded } ?: mount(id) ?: return false
         if (action == "activate") {
             for (other in tabs.values) other.host.isSelected = other === tab
-            if (!tab.host.takePrimary()) return false
+            if (!tab.host.select()) return false
             active = id
             tab.host.fit()
             show(tab.page ?: find(tab.host.rootKey))

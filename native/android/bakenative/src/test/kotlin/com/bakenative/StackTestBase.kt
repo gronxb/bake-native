@@ -170,6 +170,21 @@ abstract class StackTestBase {
 
         fun activateTab(): Any = stack.call("stack", listOf("home", "activate"))
 
+        /** Something of JavaScript that Back closes, as `<Modal>` and `CloseWatcher` report it. Counts the closings. */
+        fun openModal() {
+            root.backPressOverrideForTest = {
+                modalsClosed++
+                closeTargets(false)
+                true
+            }
+            closeTargets(true)
+        }
+
+        var modalsClosed = 0
+            private set
+
+        private fun closeTargets(open: Boolean) = root.host.invokeModule("BakeCloseRequest", "setHasTargets", listOf(open))
+
         fun shows(key: String) = views.getValue(key).isAttachedToWindow
         fun leave() = place.window.removeView(root)
     }
