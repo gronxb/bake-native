@@ -13,7 +13,7 @@ android {
     buildFeatures { buildConfig = true }
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 28
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "BAKENATIVE_RUNTIME_AAR", runtimeAar.toString())
         consumerProguardFiles("consumer-rules.pro")
