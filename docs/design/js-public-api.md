@@ -46,7 +46,7 @@ The inventory compares exported names only. Type checks and renderer tests verif
 The CLI reads the host protocol from `compat.json`, batch encoding from `src/batch-contract.json` and supported features from `src/native-support.json`.
 These files ship inside `@bake-native/core` without public exports. The CLI reads its own version from its exported `./package.json`.
 
-The build imports `controls.css` by path. Both renderers import `@bake-native/core/host-runtime`.
+The build imports `controls.css` and `ui/switch-slider.css` by path. Both renderers import `@bake-native/core/host-runtime`.
 
 Checkout tests import internal helpers directly. The private `@bake-native/testing` package imports the inspect client from `packages/cli/cli/client.ts`.
 The CLI excludes `dist/internal.js` from its package.

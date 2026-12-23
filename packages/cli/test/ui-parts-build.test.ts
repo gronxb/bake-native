@@ -25,7 +25,12 @@ for (const renderer of RENDERERS) {
     ['Tailwind without a part', LINE + TAILWIND, none, null],
     ['Tailwind with only Switch', LINE + TAILWIND, switches, '`Switch` needs'],
     ['Tailwind with only Slider', LINE + TAILWIND, slider, '`Slider` needs'],
-    ['Tailwind with only the tag of a switch', LINE + TAILWIND, source(renderer, '<switch value={false} />', ''), '`<switch>` needs'],
+    [
+      'Tailwind with only the tag of a switch',
+      LINE + TAILWIND,
+      source(renderer, '<switch value={false} />', ''),
+      '`<switch>` needs',
+    ],
     ['no layers', PLAIN, switches, null],
     ['the layer named', NAMED + TAILWIND, switches, null],
   ] as const)

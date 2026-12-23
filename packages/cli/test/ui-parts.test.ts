@@ -14,7 +14,8 @@ const tailwind = createRequire(example).resolve('@tailwindcss/postcss');
 const postcss = createRequire(tailwind)('postcss');
 
 test('the parts a module uses', () => {
-  const used = (source: string) => partsUsedIn(source)
+  const used = (source: string) =>
+    partsUsedIn(source)
       .map(({ name }) => name.replaceAll('`', ''))
       .sort();
   const cases: [string, string[]][] = [

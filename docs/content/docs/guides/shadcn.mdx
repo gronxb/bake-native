@@ -120,6 +120,29 @@ The web is not affected. Add this rule inside the existing `@layer base` block:
 
 Inside the layer, your own classes still win, for example `text-red-500` or `bg-muted`.
 
+## Give ready-made parts a place in your layers [#bake-ui-layer]
+
+`<switch>`, `<slider>` and the [Universal UI](/docs/guides/ui) components bring their own look in the cascade layer `bake-ui`.
+Name it after your reset and before your own classes. A new shadcn app has the line already.
+
+In an app you created earlier, add `bake-ui` to the existing line at the top of `src/styles.css`:
+
+```css title="src/styles.css"
+@layer theme, preflight, base; /* [!code --] */
+@layer theme, preflight, base, bake-ui; /* [!code ++] */
+```
+
+With the layer order from the Tailwind documentation, write this line above your imports:
+
+```css title="src/styles.css"
+@layer theme, base, bake-ui, components, utilities;
+```
+
+The reset then leaves the parts alone, and your classes still change them, for example `w-20` on a `<switch>`.
+
+Without the line, an app that has layers and uses such a part stops with the error `css-parts-layer`. The error prints the line for your app.
+A stylesheet without `@layer` needs nothing.
+
 ## Check additional components [#overlays]
 
 ```npm

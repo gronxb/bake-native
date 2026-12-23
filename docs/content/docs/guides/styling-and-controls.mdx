@@ -127,6 +127,8 @@ Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-f
 
 These lowercase controls need no imports in either renderer. Import components such as `Picker`, `Header` and `TabBar` from [Universal UI](/docs/guides/ui).
 
+If your stylesheet uses `@layer`, [name the layer of these parts](/docs/guides/shadcn#bake-ui-layer).
+
 | Control | iOS (UIKit) | Android (Views) | Desktop (GPUI) |
 |---|---|---|---|
 | `<switch>` | `UISwitch` | `BakeControlView` (`Switch`) | GPUI toggle |
