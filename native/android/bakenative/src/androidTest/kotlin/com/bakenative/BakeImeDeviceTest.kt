@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.Dialog
 import android.app.UiAutomation
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.text.InputType
 import android.os.SystemClock
 import android.util.Log
@@ -15,6 +16,7 @@ import android.view.WindowManager.LayoutParams
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,11 +53,48 @@ class BakeImeDeviceTest {
         fun stop() {
             running = false
         }
+
+        /** Waits until the page has been drawn [count] times more, so that a state was really on the screen. */
+        fun draw(count: Int, state: String) {
+            val from = screen.read { frames }
+            screen.waitFor("$count frames $state") { frames >= from + count }
+        }
+    }
+
+    /** The plain case, three times with each mode: the page is told the part that the keyboard covers, and that it has gone. */
+    @Test
+    fun openingAndClosingTheKeyboardIsTold() = everyCase(modes) { mode ->
+        val screen = ImeTestScreen(mode)
+        try {
+            repeat(3) { round ->
+                val name = "plain mode=$mode round=$round"
+                screen.main { screen.events.clear() }
+                screen.openKeyboard(screen.field)
+                val keyboardTop = screen.keyboardTop()
+                val at = IntArray(2)
+                val covered = screen.read {
+                    screen.root.getLocationOnScreen(at)
+                    maxOf(0, at[1] + screen.root.height - keyboardTop)
+                }
+                note("$name open: covered=$covered height=${screen.read { screen.height() }} events=${screen.read { screen.events.toList() }}")
+                assertTrue("$name: open", screen.read { screen.isOpen() })
+                assertEquals("$name: covered", "didShow" to covered, screen.read { screen.events.last() })
+                screen.back()
+                screen.waitForKeyboard(false)
+                val (open, height, events) = screen.read { Triple(screen.isOpen(), screen.height(), screen.events.toList()) }
+                note("$name closed: open=$open height=$height events=$events")
+                assertEquals("$name: closed", false to 0, open to height)
+                val phases = events.map { it.first }.filter { it != "move" }
+                if (api < 30) assertEquals(name, listOf("willShow", "didShow", "willHide", "didHide"), phases)
+            }
+        } finally {
+            screen.close()
+        }
     }
 
     /** Runs [change] while a field has the focus and no keyboard is open. Nothing may say that one is. */
-    private fun withoutKeyboard(name: String, change: (ImeTestScreen) -> Unit) {
-        for (mode in modes) {
+    private fun withoutKeyboard(name: String, change: (ImeTestScreen, EveryFrame) -> Unit) {
+        everyCase(modes) { mode ->
             val screen = ImeTestScreen(mode)
             try {
                 screen.main { assertTrue(screen.field.requestFocus()) }
@@ -63,7 +102,7 @@ class BakeImeDeviceTest {
                 assertFalse("no keyboard at the start", screen.keyboardIsShown())
                 val watch = EveryFrame(screen)
                 screen.main { Choreographer.getInstance().postFrameCallback(watch) }
-                change(screen)
+                change(screen, watch)
                 SystemClock.sleep(500)
                 screen.main { watch.stop() }
                 note("$name mode=$mode frames=${watch.frames} open=${watch.open} events=${screen.events}")
@@ -79,7 +118,7 @@ class BakeImeDeviceTest {
 
     @Suppress("DEPRECATION")
     @Test
-    fun hidingAndShowingTheBarsIsNoKeyboard() = withoutKeyboard("bars") { screen ->
+    fun hidingAndShowingTheBarsIsNoKeyboard() = withoutKeyboard("bars") { screen, _ ->
         val bar = screen.read { screen.decor.rootWindowInsets.systemWindowInsetBottom }
         assertTrue("the device has a navigation bar", bar > 0)
         repeat(3) {
@@ -96,7 +135,7 @@ class BakeImeDeviceTest {
     }
 
     @Test
-    fun turningTheScreenIsNoKeyboard() = withoutKeyboard("rotation") { screen ->
+    fun turningTheScreenIsNoKeyboard() = withoutKeyboard("rotation") { screen, _ ->
         val automation = screen.instrumentation.uiAutomation
         val portrait = screen.read { screen.decor.height > screen.decor.width }
         try {
@@ -119,20 +158,22 @@ class BakeImeDeviceTest {
         withoutKeyboard("split", ::split)
     }
 
-    private fun split(screen: ImeTestScreen) {
+    private fun split(screen: ImeTestScreen, watch: EveryFrame) {
         val automation = screen.instrumentation.uiAutomation
         val full = screen.read { screen.decor.height }
         fun toggle() = assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN))
         toggle()
         screen.waitFor("the screen is split") { screen.activity.isInMultiWindowMode && screen.decor.height < full }
-        SystemClock.sleep(1000)
+        watch.draw(20, "in the split screen")
+        assertTrue("still split", screen.read { screen.activity.isInMultiWindowMode && screen.decor.height < full })
         toggle()
         screen.waitFor("the page has the whole screen again") { !screen.activity.isInMultiWindowMode && screen.decor.height == full }
+        watch.draw(20, "on the whole screen again")
     }
 
     @Test
     fun aKeyboardThatIsAlreadyOpenIsReportedWhenAFieldGetsTheFocus() {
-        for (mode in modes) {
+        everyCase(modes) { mode ->
             val screen = ImeTestScreen(mode)
             try {
                 screen.openKeyboard(screen.hostField)
@@ -159,7 +200,7 @@ class BakeImeDeviceTest {
      */
     @Test
     fun theKeyboardOfAHostDialogIsReportedAndAnAlertIsNot() {
-        for (mode in modes) for (ours in listOf(true, false)) {
+        everyCase(modes.flatMap { listOf(it to true, it to false) }) { (mode, ours) ->
             val name = "host dialog mode=$mode, our field has the focus=$ours"
             val screen = ImeTestScreen(mode)
             try {
@@ -224,7 +265,7 @@ class BakeImeDeviceTest {
      */
     @Test
     fun aKeyboardThatChangesItsHeightOnTheWayUpIsOneMovement() {
-        for (mode in modes) {
+        everyCase(modes) { mode ->
             val screen = ImeTestScreen(mode)
             try {
                 for ((name, type) in listOf(
@@ -258,12 +299,13 @@ class BakeImeDeviceTest {
 
     /**
      * To be sure of a change the host's window gets its own attributes again. A host without bars that keeps the screen on
-     * keeps all of it: what the system has for the window, what the window has itself, and the bars.
+     * keeps all of it: what the system has for the window, what the window has itself, and the bars. With adjustNothing the
+     * extra window is asked in its place.
      */
     @Suppress("DEPRECATION")
     @Test
-    fun anImmersiveHostKeepsItsFlagsAndBars() {
-        for (mode in listOf(LayoutParams.SOFT_INPUT_ADJUST_PAN, LayoutParams.SOFT_INPUT_ADJUST_RESIZE)) {
+    fun anImmersiveHostKeepsItsFlagsAndBars() = withoutTheFullScreenMessage {
+        everyCase(modes) { mode ->
             val screen = ImeTestScreen(mode)
             try {
                 val bars = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
@@ -277,8 +319,15 @@ class BakeImeDeviceTest {
                 }
                 SystemClock.sleep(1000)
                 fun state(): String {
-                    val system = screen.shell("dumpsys window windows").substringAfter("ImeTestActivity}:", "").substringAfter("mAttrs=", "").substringBefore("Requested w=")
-                    assertTrue("the system lists the window", system.isNotEmpty())
+                    // The window of the test before can still be in the list for a moment.
+                    val end = SystemClock.uptimeMillis() + 5000
+                    var windows: List<String>
+                    do {
+                        windows = screen.shell("dumpsys window windows").split("ImeTestActivity}:").drop(1)
+                    } while (windows.size != 1 && SystemClock.uptimeMillis() < end)
+                    assertEquals("windows of the test in the system's list", 1, windows.size)
+                    val system = windows.single().substringAfter("mAttrs=", "").substringBefore("Requested w=")
+                    assertTrue("the system lists the attributes", system.isNotEmpty())
                     return system.replace(Regex("\\s+"), " ") + screen.read {
                         val own = screen.activity.window.attributes
                         " own flags=${own.flags} mode=${own.softInputMode} ui=${screen.decor.windowSystemUiVisibility} insets=" +
@@ -289,7 +338,7 @@ class BakeImeDeviceTest {
                 val ask = screen.root.imeState.below30.layOutAgain
                 screen.main {
                     screen.root.imeState.below30.layOutAgain = { window ->
-                        asked++
+                        if (window === screen.decor) asked++
                         ask(window)
                     }
                 }
@@ -309,12 +358,27 @@ class BakeImeDeviceTest {
                 val phases = screen.read { screen.events.map { it.first }.filter { it != "move" } }
                 note("immersive mode=$mode closed again: asked=$asked phases=$phases")
                 assertEquals("mode $mode: as before the keyboard", closed, state())
-                if (api >= 30) continue
+                if (api >= 30) return@everyCase
                 assertEquals("mode $mode", listOf("willShow", "didShow", "willHide", "didHide"), phases)
                 if (mode == LayoutParams.SOFT_INPUT_ADJUST_PAN) assertTrue("the window was asked", asked > 0)
+                else assertEquals("mode $mode: the window was asked", 0, asked)
             } finally {
                 screen.close()
             }
+        }
+    }
+
+    /** Android's "Viewing full screen" has the focus while it is there, so no keyboard comes up on the page behind it. */
+    private fun withoutTheFullScreenMessage(test: () -> Unit) {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        fun shell(command: String) =
+            ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
+        val before = shell("settings get secure $FULL_SCREEN_MESSAGE")
+        shell("settings put secure $FULL_SCREEN_MESSAGE confirmed")
+        try {
+            test()
+        } finally {
+            shell(if (before == "null" || before.isEmpty()) "settings delete secure $FULL_SCREEN_MESSAGE" else "settings put secure $FULL_SCREEN_MESSAGE $before")
         }
     }
 
@@ -327,7 +391,7 @@ class BakeImeDeviceTest {
             "dialog" to { it.main { it.root.dismissModalDialog(clearNativeViewport = false) } },
             "finish" to { it.close() },
         )
-        for ((name, end) in ends) {
+        everyCase(ends) { (name, end) ->
             val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             try {
                 var target = screen.field
@@ -448,6 +512,8 @@ class BakeImeDeviceTest {
     }
 
     private companion object {
+        const val FULL_SCREEN_MESSAGE = "immersive_mode_confirmations"
+
         /**
          * A text above a field, each [half] CSS pixels high. Not in `vh`: in the WebView of this test that came out as
          * no height, and every tap missed the field.

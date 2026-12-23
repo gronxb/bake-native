@@ -19,6 +19,15 @@ import org.junit.Assert.assertTrue
 /** Stays the same object when the screen turns or is split. */
 class ImeTestActivity : Activity()
 
+/** Runs every case, also after one has failed, and fails at the end with all that did. */
+internal fun <T> everyCase(cases: List<T>, test: (T) -> Unit) {
+    val failures = cases.mapNotNull { case -> runCatching { test(case) }.exceptionOrNull()?.let { case to it } }
+    if (failures.isEmpty()) return
+    val all = AssertionError(failures.joinToString("\n") { (case, failure) -> "$case: $failure" })
+    failures.forEach { (_, failure) -> all.addSuppressed(failure) }
+    throw all
+}
+
 /**
  * A page on a real device for the keyboard tests: a text field of the host above a root with a text field of its own.
  * It needs neither the JNI libraries nor a bundle. [events] is what the page would be told.

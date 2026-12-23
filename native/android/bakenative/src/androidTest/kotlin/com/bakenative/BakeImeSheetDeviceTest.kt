@@ -89,7 +89,7 @@ class BakeImeSheetDeviceTest {
     }
 
     private fun takeover(close: String, action: (ImeTestScreen, BakeTextInput) -> Unit) {
-        for (mode in modes) {
+        everyCase(modes) { mode ->
             val name = "takeover mode=$mode $close"
             val plainStays = plainKeyboardStays(mode)
             val screen = ImeTestScreen(mode)
@@ -113,7 +113,7 @@ class BakeImeSheetDeviceTest {
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
-                if (api >= 30) continue
+                if (api >= 30) return@everyCase
                 assertEquals("$name: $after", after.shown, after.open)
                 if (after.shown) {
                     // The page's field has the focus again and can keep the keyboard.
@@ -145,7 +145,7 @@ class BakeImeSheetDeviceTest {
 
     @Test
     fun afterASheetFieldThePageFieldReportsAgain() {
-        for (mode in modes) {
+        everyCase(modes) { mode ->
             val name = "sheet first mode=$mode"
             val screen = ImeTestScreen(mode)
             try {
