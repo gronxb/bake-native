@@ -8,9 +8,15 @@ import { onTestFinished, test } from 'vitest';
 import { checkAar } from '../src/aar-check.ts';
 import { writeZip } from '../src/build-android-package.ts';
 import { buildAndroidApp } from '../src/mobile-android-build.ts';
+import { missingIntlMessage } from '../src/missing-intl-library.ts';
 import { resolveAppPackageConfig } from '../src/package.ts';
 
 const intl = { version: '2.3.3-bake.1', locales: ['ko', 'en'], apis: ['PluralRules', 'ListFormat'] };
+
+const intlUses = [
+  { api: 'PluralRules', file: 'src/App.tsx', line: 12, column: 5 },
+  { api: 'ListFormat', file: 'node_modules/dates/index.js', line: 3, column: 9 },
+];
 
 function tempDir() {
   const dir = mkdtempSync(join(tmpdir(), 'bake-missing-intl-'));
@@ -61,14 +67,31 @@ test('an app that needs the Intl library is refused when its APK or app bundle l
     const env = { ANDROID_HOME: join(root, 'sdk'), BAKE_ANDROID_MAVEN: join(root, 'maven') };
     return () =>
       buildAndroidApp(
-        { root, aab, abi: 'arm64-v8a,armeabi-v7a' } as Parameters<typeof buildAndroidApp>[0],
+        { root, aab, abi: 'arm64-v8a,armeabi-v7a', intlUses } as Parameters<typeof buildAndroidApp>[0],
         { env, platform: 'linux', exec } as unknown as Parameters<typeof buildAndroidApp>[1],
       );
   };
   const host = ['arm64-v8a/libbakenative.so', 'armeabi-v7a/libbakenative.so'];
   for (const aab of [false, true]) {
-    assert.throws(build(aab, host), /Intl\.PluralRules, Intl\.ListFormat.*arm64-v8a, armeabi-v7a/s);
+    assert.throws(build(aab, host), /^Error: Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work.*Instead: .*arm64-v8a, armeabi-v7a/s);
     assert.throws(build(aab, [...host, 'arm64-v8a/libbakeapp-intl.so']), /Intl\.PluralRules.*armeabi-v7a/s);
     assert.ok(build(aab, [...host, 'arm64-v8a/libbakeapp-intl.so', 'armeabi-v7a/libbakeapp-intl.so'])());
   }
+});
+
+test('the error begins with the API, its place in the source and what to write instead; the library comes last', () => {
+  const missing = { apis: ['PluralRules', 'ListFormat'], library: 'libbakeapp-intl.so' };
+  const [plural, list, reason, ...rest] = missingIntlMessage(missing, 'Android', [
+    ...intlUses,
+    ...[1, 2, 3].map((line) => ({ api: 'ListFormat', file: 'src/b.ts', line, column: 1 })),
+  ]).split('\n');
+  assert.match(
+    plural,
+    /^Intl\.PluralRules \(src\/App\.tsx:12:5\) does not work in an Android package yet\. Instead: choose the plural form/,
+  );
+  assert.match(list, /^Intl\.ListFormat \(node_modules\/dates\/index\.js:3:9, src\/b\.ts:1:1, src\/b\.ts:2:1 and 1 more\)/);
+  assert.match(reason, /first use would throw on the phone.*\(libbakeapp-intl\.so\)\.$/);
+  assert.deepEqual(rest, []);
+  // Without positions, as in a cached build, the API still comes first.
+  assert.match(missingIntlMessage(missing, 'iOS'), /^Intl\.PluralRules does not work in an iOS package yet\./);
 });

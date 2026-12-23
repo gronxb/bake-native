@@ -3,7 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { parseAndroidAbis } from '@bake-native/codegen';
 import { readZip } from './aar-check.ts';
 import { androidRuntime } from './android-runtime.ts';
-import { missingIntlLibrary } from './missing-intl-library.ts';
+import { missingIntlLibrary, missingIntlMessage } from './missing-intl-library.ts';
 import { androidSdk } from './mobile-android.js';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
@@ -100,6 +100,6 @@ export function buildAndroidApp(opts: MobileBuildOptions, tools: MobileBuildTool
     if (!files.has(lib)) throw new Error(`${file} is missing ${lib}. Use a BakeNative runtime built for ${abi}.`);
   }
   const intl = missingIntlLibrary(entries, `${opts.aab ? 'base/' : ''}lib/`, selected);
-  if (intl) throw new Error(`${file}: ${intl.message}. Instead: ${intl.fix}`);
+  if (intl) throw new Error(missingIntlMessage(intl, 'Android', opts.intlUses));
   return product;
 }
