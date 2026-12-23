@@ -190,13 +190,32 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
     );
   }, 60_000);
 
+  // 1 January, 00:20 UTC: another year, day, hour and minute west of it.
+  test('a year, day, hour or minutes in local time are each refused when shown, with the way out', async () => {
+    const parts = ['getFullYear', 'getDate', 'getHours', 'getMinutes'];
+    const lines = parts.map((part, i) => `const v${i} = new Date(1767226800000).${part}();`).join('\n');
+    const r = await build({ [file]: app(lines, parts.map((_, i) => `v${i}`).join(` + ' ' + `)) });
+    const expected = parts.map((part, i) => [file, i + 1, `the first render reads Date.prototype.${part}()`]);
+    assert.deepEqual(r.reads, expected, r.text);
+    assert.match(r.messages, /show it from an effect, after the first screen, or format it in UTC by hand/);
+  }, 60_000);
+
   test('the time zone of the build machine never changes the prepared screen', async () => {
     const [seoul, newYork] = await Promise.all(
       ['Asia/Seoul', 'America/New_York'].map((tz) =>
-        build({ [file]: app('const at = new Date(1760000000000);\nconst day = typeof at.getDate();', 'day') }, { tz }),
+        build(
+          {
+            [file]: app(
+              'const at = new Date(1760000000000);\nconst day = typeof at.getDate();',
+              'at.toISOString() + day',
+            ),
+          },
+          { tz },
+        ),
       ),
     );
     assert.equal(seoul.baked, true, seoul.text);
+    assert.match(seoul.frame.toString('utf8'), /2025-10-09T08:53:20\.000Znumber/);
     assert.deepEqual(seoul.frame, newYork.frame);
   }, 60_000);
 

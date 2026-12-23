@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { compareSamples, type OpenRead, readKey, type Sample } from '../src/first-screen-samples.ts';
+import { ZONES, compareSamples, type OpenRead, readKey, type Sample } from '../src/first-screen-samples.ts';
 
 const read = (what: string, kind: OpenRead['kind'] = 'value'): OpenRead => ({ what, stack: `at ${what}`, kind });
 const CLOCK = read('Date.now()');
@@ -53,4 +53,37 @@ test('a time zone that changes the screen at one end only is found, and apart fr
 test('a screen that differs with the same values cannot be compared', () => {
   let n = 0;
   assert.deepEqual(run([CLOCK], () => `${n++}`).result, { screen: 'unstable' });
+});
+
+test('what a real time zone changes of a moment, one of the samples changes too', () => {
+  // The furthest zones with people, and minutes that are neither 0 nor 30: Asia/Kathmandu is UTC+5:45.
+  const names = ['Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kathmandu', 'Asia/Kolkata', 'Asia/Seoul'];
+  const parts = {
+    year: (d: Date) => d.getUTCFullYear(),
+    month: (d: Date) => d.getUTCMonth(),
+    date: (d: Date) => d.getUTCDate(),
+    weekday: (d: Date) => d.getUTCDay(),
+    hour: (d: Date) => d.getUTCHours(),
+    minutes: (d: Date) => d.getUTCMinutes(),
+  };
+  const offsetOf = (name: string, at: number) => {
+    const local = new Date(at).toLocaleString('sv-SE', { timeZone: name }).replace(' ', 'T');
+    return (Date.parse(`${local}Z`) - at) / 60_000;
+  };
+  const offsets = names.map((name) => offsetOf(name, Date.UTC(2026, 0, 1)));
+  assert.deepEqual(offsets, [840, -660, 345, 330, 540]);
+  const changes = new Map(Object.keys(parts).map((part) => [part, 0]));
+  // Every minute of the three days around a year's end.
+  for (let at = Date.UTC(2025, 11, 31); at < Date.UTC(2026, 0, 3); at += 60_000) {
+    for (const [part, of] of Object.entries(parts)) {
+      const differs = (minutes: number) => of(new Date(at + minutes * 60_000)) !== of(new Date(at));
+      if (!offsets.some(differs)) continue;
+      changes.set(part, changes.get(part)! + 1);
+      assert.ok(ZONES.some(differs), `${part} at ${new Date(at).toISOString()}`);
+    }
+  }
+  assert.ok(
+    [...changes.values()].every((n) => n > 0),
+    JSON.stringify([...changes]),
+  );
 });

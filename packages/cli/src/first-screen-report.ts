@@ -54,6 +54,10 @@ export function fixFor(what: string, strong = false): string {
   return `fix: keep a default in state and set the real value in an effect, const [v, setV] = useState(…); useEffect(() => setV(${read}), []); or make it async and wait in an @pending branch (@try { … } @pending { … }; in .tsx, <Suspense fallback>); ${out}`;
 }
 
+/** Local time of a date: the device's zone decides it, the build knows only UTC. */
+const ZONE_FIX =
+  "fix: show it from an effect, after the first screen, or format it in UTC by hand (getUTCHours(), toISOString()); it follows the device's time zone, which the build does not know";
+
 /** Who read a value while a module loaded or inside a package, and the fix. `chain`: from an app file to the
  *  package that reads, null when the app itself does. */
 function sourceLines(what: string, load: boolean, chain: readonly string[] | null): string[] {
@@ -130,7 +134,7 @@ export function firstScreenErrors(
 ): FirstScreenError[] {
   const byPlace = new Map<
     string,
-    { at: SourceLocation; what: string; path: string[]; locales: string[]; load?: boolean; compared: boolean }
+    { at: SourceLocation; what: string; path: string[]; locales: string[]; load?: boolean; kind?: 'value' | 'zone' }
   >();
   for (const { locale, text } of bakes) {
     for (const read of parseReads(text) ?? []) {
@@ -154,18 +158,18 @@ export function firstScreenErrors(
         path,
         locales: [] as string[],
         load: read.load,
-        compared: Boolean(read.kind),
+        kind: read.kind,
       };
       if (locale && !entry.locales.includes(locale)) entry.locales.push(locale);
       byPlace.set(key, entry);
     }
   }
   // `new Date(Date.now()).getFullYear()`: once Date.now() is refused, the local time of its stand-in says nothing.
-  const refused = new Set([...byPlace.values()].filter((e) => !e.compared).map((e) => `${e.at.file}:${e.at.line}`));
+  const refused = new Set([...byPlace.values()].filter((e) => !e.kind).map((e) => `${e.at.file}:${e.at.line}`));
   return [...byPlace.values()]
-    .filter((e) => !e.compared || !refused.has(`${e.at.file}:${e.at.line}`))
+    .filter((e) => !e.kind || !refused.has(`${e.at.file}:${e.at.line}`))
     .sort((a, b) => a.at.file.localeCompare(b.at.file) || a.at.line - b.at.line || a.at.column - b.at.column)
-    .map(({ at, what, path, locales, load }) => {
+    .map(({ at, what, path, locales, load, kind }) => {
       const code = lineOf(at.file, at.line).replace(/\s+$/, '');
       const lines = [`the first render reads ${what}${locales.length ? ` [${locales.join(', ')}]` : ''}`];
       if (code) {
@@ -180,7 +184,7 @@ export function firstScreenErrors(
       const chain = chainOf(at.file);
       const [why, fix] = load || chain ? sourceLines(what, Boolean(load), chain) : ['', fixFor(what, strong)];
       if (why) lines.push(`  ${why}`);
-      lines.push(`  ${fix} (first-screen-read).`);
+      lines.push(`  ${kind === 'zone' && !chain ? ZONE_FIX : fix} (first-screen-read).`);
       return { file: at.file, line: at.line, column: at.column, id: 'first-screen-read', message: lines.join('\n') };
     });
 }

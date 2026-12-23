@@ -23,8 +23,9 @@ export interface Sample {
   only?: string;
 }
 
-// 25.5 hours apart, so a fixed moment falls on two dates, and half an hour off, so minutes differ too.
-const ZONES = [-690, 840];
+// The first screen has UTC. Of any moment, UTC-11:30 has another hour and other minutes, and the two are 25.5
+// hours apart, so one of them has another date (and year, at its end). They find what any real zone changes.
+export const ZONES = [-690, 840];
 
 /** The name bake-prelude.js knows a read by: reads of one place are changed together. */
 export const readKey = ({ what, stack }: Pick<OpenRead, 'what' | 'stack'>): string => `${what}\n${stack}`;
