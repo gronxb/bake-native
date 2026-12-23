@@ -79,6 +79,9 @@ class MovedRootInsetsTest {
     /** The commits that the draw listeners of the root made, for every frame. */
     private val commitsBeforeDraw = mutableListOf<Int>()
 
+    /** Where the root was in the window in every frame that was drawn. */
+    private val placesDrawn = mutableListOf<Int>()
+
     private fun commits() = NativeCalls.log.count { it.startsWith("commit") }
 
     /** Shows a root of [height] px at [top], and checks the page it starts with, from its first picture on. */
@@ -105,6 +108,7 @@ class MovedRootInsetsTest {
         // Added after the listener of the root, so it sees what the frame shows.
         stage.viewTreeObserver.addOnPreDrawListener {
             commitsBeforeDraw.add(commits() - commitsOfLayout)
+            placesDrawn.add(placeOfRoot())
             pictures.add(root.viewportDpForTest.second)
         }
         stage.dispatchApplyWindowInsets(bars)
@@ -139,8 +143,14 @@ class MovedRootInsetsTest {
         slot.offsetTopAndBottom(top - slot.top)
     }
 
-    /** A ScrollView: no layout, no insets, and the bounds of its children stay. */
-    private fun scroll(top: Int) = stage.scrollTo(0, stage.childTop - top)
+    /**
+     * A ScrollView: no layout, no insets, and the bounds of its children stay. A device draws after every step of a
+     * scroll. Here that was seen to be missing in some frames, so this asks the window for the draw, not for a layout.
+     */
+    private fun scroll(top: Int) {
+        stage.scrollTo(0, stage.childTop - top)
+        ReflectionHelpers.callInstanceMethod<Any?>(stage.rootView.parent, "invalidate")
+    }
 
     private fun move(places: Iterable<Int>, to: (Int) -> Unit) {
         for (place in places) {
@@ -310,11 +320,13 @@ class MovedRootInsetsTest {
     fun aRootThatOnlyScrollsNeverCommitsBeforeTheDraw() {
         show(top = 160, height = 400, pageDp = 200f)
         commitsBeforeDraw.clear()
-        move(140 downTo -440 step 20, ::scroll)
-        move(-420..160 step 20, ::scroll)
+        placesDrawn.clear()
+        val places = (140 downTo -440 step 20) + (-420..160 step 20)
+        move(places, ::scroll)
+        // One frame for every place, so each of them shows the root where it was not before.
+        assertEquals("places in the drawn frames", places, placesDrawn.toList())
         atRest()
-        assertTrue("frames", commitsBeforeDraw.size >= 50)
-        assertEquals(0, commitsBeforeDraw.sum())
+        assertEquals("commits before the draws", 0, commitsBeforeDraw.sum())
     }
 
     /** The same layout runs again for new bars, when the root was already shown. */
