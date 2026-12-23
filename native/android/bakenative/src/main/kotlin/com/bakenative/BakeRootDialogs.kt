@@ -405,6 +405,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     var dlg = modalState.dialog
     var container = modalState.container
     var backdrop = modalState.backdropView
+    syncDialogBarIcons()
     if (dlg != null &&
         dlg.isShowing &&
         container != null &&
@@ -530,6 +531,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         dlg = newDialog
         container = newContainer
         backdrop = newBackdrop
+        syncDialogBarIcons()
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
@@ -714,6 +716,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
         sheetView.translationY = 0f
         container.addView(sheetView)
     }
+    syncDialogBarIcons()
     if (!dlg.isShowing) dlg.show()
     container.requestLayout()
 }
