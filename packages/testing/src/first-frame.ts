@@ -88,7 +88,7 @@ export function changedBand(a, b, y0, y1) {
   return first < 0 ? 0 : (last - first + 1) / (y1 - y0);
 }
 
-export function analyzeFirstFrame(video, options = {}) {
+export function analyzeFirstFrame(video, options: any = {}) {
   return analyzeFrames(grayFrames(video, options.fps), options);
 }
 
