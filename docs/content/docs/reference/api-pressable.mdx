@@ -146,7 +146,7 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 
 - **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style stays for 150 ms.
-- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open.
+- **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
 
 On the web nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up.
 

@@ -58,7 +58,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     // Update before descendant pointerdown callbacks can synchronously read the layout.
     primary = ObjectIdentifier(touch)
     press.began(at: touch.location(in: nil), fingers: 1)
-    let stops = touch.type != .indirectPointer && BakeCoasting.stops(at: touch.view)
+    let stops = touch.type != .indirectPointer && BakeCoasting.stops(at: touch.view, time: touch.timestamp)
     if stops { takeOver(touch) }
     update(.down(touch.location(in: view), stoppedScroll: stops), touch)
     return true
@@ -69,7 +69,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     stopper = ObjectIdentifier(touch)
     guard let taker = touch.view else { return }
     let content = taker.hitTest(touch.location(in: taker), with: nil)
-    BakeCoasting.stopInner(from: content, upTo: taker)
+    BakeCoasting.stopInner(from: content, upTo: taker, time: touch.timestamp)
     let handler = BakePointerRecognizer.pointerView(over: content, root: taker)
     // A handler on or around the scroll view gets the touch from UIKit itself.
     guard let handler, handler !== taker else { return }
@@ -127,6 +127,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
 
   override func reset() {
     clear()
+    if stopper != nil { BakeCoasting.forget() }
     stopper = nil
     relay = nil
     press = BakePressTracker()

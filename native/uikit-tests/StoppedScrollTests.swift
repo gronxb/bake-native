@@ -80,7 +80,7 @@ final class StoppedScrollTests: XCTestCase {
     XCTAssertNil(scroller.hitTest(CGPoint(x: 20, y: 400), with: finger))
     // The scroll ended by itself, at the end of the content or on a page.
     coasting = []
-    XCTAssertTrue(scroller.hitTest(at, with: finger) === content)
+    XCTAssertTrue(scroller.hitTest(at, with: Event(time: 1)) === content)
   }
 
   func testAMouseAndALookupWithoutAnEventReachTheContent() {
