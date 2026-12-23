@@ -181,8 +181,8 @@ test('web dev rejects invalid shared tags and CSS on save, then recovers', async
   const round = (n: number) => dev.next((e) => e.event === 'build' && e.build === n, 'build ' + n);
   assert.equal((await round(1)).ok, true);
   const changes: [() => void, string | null][] = [
-    [() => save(root, source('<svg><text>Title</text></svg>')), 'Use <svg-text> inside <svg>.'],
-    [() => save(root, source('<svg><svg-text>Title</svg-text></svg>')), null],
+    [() => save(root, source('<svg><text>Title</text></svg>')), 'place `Text` over the SVG'],
+    [() => save(root, source('<view><svg /><text>Title</text></view>')), null],
     [() => css('view'), 'use a class selector'],
     [() => css('.view'), null],
   ];

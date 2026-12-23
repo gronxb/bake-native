@@ -54,7 +54,7 @@ Import `AlbumArt` in your root component. Render `<AlbumArt avatarUrl={avatarUrl
 
 | Feature | Behavior |
 |---|---|
-| **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` fail builds) |
+| **Sources & formats** | Local `./path` (content-hashed into `assets/`), `https://`, `data:image/…`; PNG, JPEG, WebP, GIF (frame 1), SVG (`image-format`/`image-missing`/`image-outside` and [`image-svg-text`](/docs/reference/support#svg-text) fail builds) |
 | **Sizing & clipping** | Give remote images `width`/`height` or `aspect-ratio`; supports `resizeMode` (`cover`/`contain`/`stretch`/`center`), `object-fit` and `object-position` (in React, only in a `className`), `border-radius`, single-layer `background-image` |
 | **Loading & callbacks** | Native decodes images off-thread; `onLoad` / `onError` report completion; React first screens still need visible text/foreground |
 
