@@ -353,6 +353,17 @@
       "bundle": "ui"
     },
     {
+      "id": "field-width",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 998,
+      "title": "Field width",
+      "description": "Test branch only: text fields whose width comes from their font",
+      "example": "tests/field-width",
+      "bundle": "field-width"
+    },
+    {
       "id": "scroll",
       "renderer": "react",
       "category": "layout",

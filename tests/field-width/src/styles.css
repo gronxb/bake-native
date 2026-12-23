@@ -1,0 +1,6 @@
+.page { flex: 1; padding: 8px; gap: 8px; background-color: #ffffff; }
+.ruler { align-self: flex-start; font-size: 14px; line-height: 20px; color: #6b7280; }
+.field { align-self: flex-start; height: 36px; font-size: 14px; color: #111827; background-color: #eef0f3; }
+.fixed { width: 200px; }
+.mono { font-family: monospace; }
+.bold { font-weight: 700; }
