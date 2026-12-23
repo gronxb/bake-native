@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.snapshots.Snapshot
 import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -68,13 +69,13 @@ class NativeViewFrameTest {
             View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
         )
         holder.layout(0, 0, 420, 260)
-        assertEquals("the native view has its size before the attach", 400, box.width)
+        assertEquals("the width of the native view", 400, box.width)
     }
 
-    private fun assertDrawn() {
+    private fun assertDrawn(content: Int = 40) {
         rest()
         widget.draw(Canvas(Bitmap.createBitmap(400, 200, Bitmap.Config.ARGB_8888)))
-        assertEquals("every drawn frame", listOf("400 x 200, content 40"), widget.drawn.distinct())
+        assertEquals("every drawn frame", listOf("400 x 200, content $content"), widget.drawn.distinct())
     }
 
     @Test
@@ -105,6 +106,60 @@ class NativeViewFrameTest {
         assertEquals("the native view has no size while it is gone", 0, box.width)
         holder.visibility = View.VISIBLE
         assertDrawn()
+    }
+
+    /** The engine gives a frame to a view that is in the window already, without a layout pass. */
+    @Test
+    fun aViewThatGetsItsSizeAfterTheAttachIsDrawn() {
+        page.addQuietly(holder)
+        assertEquals("the native view has no size yet", 0, box.width)
+        giveSize()
+        assertDrawn()
+    }
+
+    @Test
+    fun contentThatGrowsAfterAnAttachWithoutALayoutPassIsDrawn() {
+        giveSize()
+        page.addQuietly(holder)
+        assertDrawn()
+        widget.drawn.clear()
+        widget.contentHeight.value = 80
+        Snapshot.sendApplyNotifications()
+        rest()
+        widget.drawn.clear()
+        assertDrawn(content = 80)
+    }
+
+    /**
+     * The view is attached during a layout, so the frame lays it out before it draws, and the callback
+     * for the next frame finds nothing to do. After that the page rests.
+     */
+    @Test
+    fun aStillPageAsksForNoFurtherFrameAfterAnAttach() {
+        val looper = shadowOf(Looper.getMainLooper())
+        var passes = 0
+        val view = View(activity)
+        NativeViewPass(view) { passes++ }
+        view.layout(0, 0, 400, 200)
+        looper.idleFor(Duration.ofSeconds(10))
+        val waitingBefore = looper.nextScheduledTaskTime
+        val passesAtFrame = mutableListOf<Int>()
+        page.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                page.removeOnLayoutChangeListener(this)
+                page.addQuietly(view)
+                // After the listener of the view, which came with the attach.
+                page.viewTreeObserver.addOnPreDrawListener { passesAtFrame.add(passes) }
+            }
+        })
+        page.requestLayout()
+        rest()
+        assertEquals("the first frame draws the view laid out", 1, passesAtFrame.firstOrNull())
+        passesAtFrame.clear()
+        looper.idleFor(Duration.ofSeconds(5))
+        assertEquals("frames of the still page", 0, passesAtFrame.size)
+        assertEquals("layouts of the view", 1, passes)
+        assertEquals("the next task that waits", waitingBefore, looper.nextScheduledTaskTime)
     }
 
     private companion object {

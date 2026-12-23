@@ -198,6 +198,17 @@ class ComposeChildTest {
         assertDrawn("400 x 200, content 40")
     }
 
+    /** The view is in the window first, and gets its frame after that. */
+    @Test
+    fun aViewOfAFactoryInAnAttachedRootIsDrawn() {
+        BakeNativeCustomViewRegistry.register(FACTORY) { context -> ComposeWidget(context).also { widget = it } }
+        createRoot { views, _ -> createChild(views, BakeNativeCustomViewRegistry.typeIdFor(FACTORY)) }
+        attach()
+        rest()
+        load()
+        assertDrawn("400 x 200, content 40")
+    }
+
     @Test
     fun aScreenWithoutALifecycleOwnerNamesTheCause() {
         controller.pause().stop().destroy()
