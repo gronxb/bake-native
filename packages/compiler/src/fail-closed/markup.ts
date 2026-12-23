@@ -1,4 +1,4 @@
-// Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
+// Bundle markup analysis: host plans, root prop params, row record styles, and markupIssues.
 import { CUSTOM_TYPE, issue } from '@bake-native/core/host';
 import type { PostcssLoader } from '../list-layout.ts';
 import { elementRefIssues } from './api-rules.ts';
@@ -92,87 +92,6 @@ export function rootPropParams(
     found = { keys, whole };
   });
   return found;
-}
-
-/** Scroll offsets are read-only on native element handles. Resolve known JSX refs and const aliases. */
-function elementScrollWrites(program: any, dead: Set<any>, hostRefs: any[]): any[] {
-  if (!hostRefs.length) return [];
-  const writes: any[] = [];
-  const consts: any[] = [];
-  const property = (n: any): any => (n.computed ? lit(n.property) : n.property.name);
-  const visitTarget = (n: any): void => {
-    if (!n) return;
-    if (n.type === 'MemberExpression') {
-      if (['scrollLeft', 'scrollTop'].includes(property(n))) writes.push(n);
-    } else if (n.type === 'ArrayPattern') n.elements.forEach(visitTarget);
-    else if (n.type === 'ObjectPattern') n.properties.forEach((p: any) => visitTarget(p.value ?? p.argument));
-    else if (n.type === 'RestElement') visitTarget(n.argument);
-    else if (n.type === 'AssignmentPattern') visitTarget(n.left);
-  };
-  walkLive(
-    program,
-    (n, parent) => {
-      if (n.type === 'AssignmentExpression' || n.type === 'ForOfStatement' || n.type === 'ForInStatement')
-        visitTarget(n.left);
-      if (n.type === 'UpdateExpression') visitTarget(n.argument);
-      if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && parent?.kind === 'const') consts.push(n);
-    },
-    dead,
-  );
-  if (!writes.length) return [];
-
-  const scopes = new WeakMap<any, Set<string> | undefined>();
-  freeReferences(program, undefined, scopes);
-  const bindings = new Map<Set<string>, Map<string, any>>();
-  for (const { id, init } of consts) {
-    const scope = scopes.get(id);
-    if (!scope) continue;
-    if (!bindings.has(scope)) bindings.set(scope, new Map());
-    bindings.get(scope)!.set(id.name, init);
-  }
-  const refs = new Map<Set<string>, Set<string>>();
-  for (const id of hostRefs) {
-    if (id?.type !== 'Identifier') continue;
-    const scope = scopes.get(id);
-    if (!scope) continue;
-    if (!refs.has(scope)) refs.set(scope, new Set());
-    refs.get(scope)!.add(id.name);
-  }
-  const isElement = (receiver: any): boolean => {
-    const seen = new Set<any>();
-    while (receiver?.type === 'Identifier' && !seen.has(receiver)) {
-      seen.add(receiver);
-      const s = scopes.get(receiver);
-      receiver = s ? bindings.get(s)?.get(receiver.name) : undefined;
-    }
-    if (receiver?.type === 'ChainExpression') receiver = receiver.expression;
-    const objScope =
-      receiver?.type === 'MemberExpression' && receiver.object.type === 'Identifier'
-        ? scopes.get(receiver.object)
-        : undefined;
-    return (
-      receiver?.type === 'MemberExpression' &&
-      property(receiver) === 'current' &&
-      receiver.object.type === 'Identifier' &&
-      Boolean(objScope && refs.get(objScope)?.has(receiver.object.name))
-    );
-  };
-  return writes
-    .filter((n) => isElement(n.object))
-    .map((n) => {
-      const name = property(n);
-      return {
-        ...issue(
-          'element-scroll-write',
-          name,
-          `assigning to an element's \`${name}\``,
-          null,
-          'native element handles expose scroll offsets as read-only',
-          'read the offset or keep the assignment in a web-only branch on import.meta.env.BAKE_TARGET',
-        ),
-        start: n.property.start,
-      };
-    });
 }
 
 // Search in assignment order from the end. A spread or an unknown computed key can
@@ -287,22 +206,19 @@ export function markupIssues(
   opts?: { code?: string; renderer?: string; postcss?: PostcssLoader },
 ): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
   const code = opts?.code;
-  const hasScrollWrite = !code || code.includes('scrollTop') || code.includes('scrollLeft');
   const hasBakeList = !code || code.includes('bake-list');
   const views = new Set<string>();
   if (opts?.renderer === 'react') {
     const out: any[] = [];
     const hasCustom = !code || code.includes('customTypeId');
-    const dead = hasScrollWrite || hasCustom ? deadBranches(program) : new Set<any>();
     if (hasCustom)
       walkLive(
         program,
         (n) => {
           if (canvasCall(n)) views.add('canvas');
         },
-        dead,
+        deadBranches(program),
       );
-    if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
     if (hasBakeList) out.push(...listIssues(program));
     return { issues: out, styles: [], events: new Set<string>(), views };
   }
@@ -314,7 +230,6 @@ export function markupIssues(
     events = new Set<string>();
   const viewPlans: [string, string][] = [];
   const sheets: string[] = [];
-  const hostRefs: any[] = [];
   const hostBindings: HostProps[] = [];
   const components = new Map<string, Map<string, number>>();
   const componentProps = new Set<any>();
@@ -448,7 +363,6 @@ export function markupIssues(
         for (const [k, slot] of h.bindings ?? []) {
           if (k === 'ref') {
             for (const v of values) {
-              hostRefs.push(v.elements[slot]);
               record(v, { name: k, value: v.elements[slot] });
             }
           }
@@ -592,7 +506,6 @@ export function markupIssues(
     if (live || (refs.get(plan) ?? 0) > inside) views.add(tag);
   }
   out.push(
-    ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),

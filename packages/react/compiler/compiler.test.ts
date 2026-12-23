@@ -3,6 +3,8 @@ import {
   guardCases,
   refCases,
   refReplacements,
+  scrollReads,
+  scrollWrites,
   primitiveSource,
   valid,
 } from '../../../tests/fail-closed/element-ref-cases.ts';
@@ -931,6 +933,18 @@ test.each(refReplacements)('the error for $use on a View ref names its replaceme
   assert.equal(errors.length, 1);
   for (const name of names) assert.ok(errors[0].message.includes(name), errors[0].message);
   assert.deepEqual((await checkJsx(primitiveSource('view', 'event.currentTarget.' + use, false))).errors, []);
+});
+test.each(scrollWrites)('refuses $body and names scrollTo', async ({ body, member, tag = 'view' }) => {
+  const { errors } = await checkJsx(primitiveSource(tag, body, false));
+  assert.deepEqual(
+    errors.map((e) => [e.id, e.subject]),
+    [['element-scroll-write', member]],
+  );
+  assert.match(errors[0].message, /Instead: call scrollTo\(\{ (top|left): … \}\)/);
+  assert.deepEqual((await checkJsx(primitiveSource(tag, body, false), 'src/App.tsx', 'web')).errors, []);
+});
+test('keeps reading a scroll offset, scrollTo and a write in a web branch', async () => {
+  assert.deepEqual((await checkJsx(primitiveSource('view', scrollReads, false))).errors, []);
 });
 test('keeps ViewRef writers, event handles, feature tests and web branches', async () => {
   assert.deepEqual((await checkJsx(primitiveSource('view', valid, false))).errors, []);
