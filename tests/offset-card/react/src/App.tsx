@@ -81,7 +81,7 @@ export default function App() {
         </Pressable>
         {/* Two focus moves in one handler once hung the app (#638). The timer runs only if it still answers. */}
         <Pressable
-          accessibilityLabel="Focus then blur"
+          accessibilityLabel={answers ? 'Answers' : 'Focus then blur'}
           style={{
             width: 100,
             height: 30,
@@ -97,7 +97,7 @@ export default function App() {
             inputRef.current?.blur();
           }}
         >
-          <Text testID="offset-card-focus">{answers ? 'Answers' : 'Focus, blur'}</Text>
+          <Text>{answers ? 'Answers' : 'Focus, blur'}</Text>
         </Pressable>
       </View>
       <ScrollView
