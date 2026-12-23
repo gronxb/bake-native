@@ -130,7 +130,7 @@ Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
 
 <Callout type="info" title="When the host handles system bars">
-  The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space. It uses the place from the layout, so a `translationY` that stays on the root or its parent does not count: the space stays as it is until the place in the layout changes.
+  The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space. It uses the place from the layout, so a `translationY` that stays on the root or its parent does not count. The space then stays as it is until the place in the layout changes.
 
   While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
 
