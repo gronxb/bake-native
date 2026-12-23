@@ -73,6 +73,7 @@ class BrownfieldApp : Application() {
         com.bakenative.BakeNativeCustomViewRegistry.register("EnrichedMarkdown") { ctx ->
             bakenative.app.enrichedmarkdown.EnrichedMarkdownView(ctx)
         }
+        com.bakenative.BakeNativeCustomViewRegistry.register(ComposeBlurProbe)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
                 if (activity is ExampleActivity) return

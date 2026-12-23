@@ -1,0 +1,9 @@
+.glass {
+  position: absolute;
+  left: 200px;
+  right: 0;
+  top: 0;
+  height: 240px;
+  backdrop-filter: blur(6px);
+  background-color: rgba(255, 255, 255, 0.2);
+}

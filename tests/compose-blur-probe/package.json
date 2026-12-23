@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-compose-blur-probe",
+  "private": true,
+  "type": "module",
+  "description": "Test branch only (#730): Compose content with a hardware bitmap behind a backdrop blur. The native side (ComposeBlurProbe.kt) changes the content after each capture and checks the screen's pixels.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
