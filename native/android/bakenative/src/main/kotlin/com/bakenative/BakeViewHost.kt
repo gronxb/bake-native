@@ -68,6 +68,9 @@ class BakeViewHost(
     >()
     internal val nodeViews = HashMap<Long, WeakReference<View>>()
     internal val viewNodePtrs = WeakHashMap<View, Long>()
+
+    /** Views of `BakeNativeCustomViewRegistry.register(name) { … }`, until they are released. */
+    internal val factoryPasses = java.util.IdentityHashMap<View, NativeViewPass>()
     // Each view/node binding has its own identity, even if a released address is reused.
     internal class HandlerBinding(val nodePtr: Long)
     internal val handlerBindings = HashMap<Long, HandlerBinding>()
