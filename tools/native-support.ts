@@ -70,7 +70,8 @@ export function supportMarkdown(css) {
     '',
     '<Callout title="Native builds check support">',
     'On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.',
-    'Web builds use the browser’s own capabilities, except for [text inside an SVG](#svg-text), which is an error in your app code there too.',
+    'In your app code, unsupported tags, SVG attributes and CSS are errors on the web too, such as `<div>` or [text inside an SVG](#svg-text).',
+    'Not checked there: JavaScript globals and tags in `.web.*` files.',
     '</Callout>',
     '',
     'See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).',
@@ -79,7 +80,7 @@ export function supportMarkdown(css) {
 
   // Target differences: every entry of the lists that is not the same on every native target.
   out.push('## Differences between targets', '');
-  out.push(`${YES}: supported. ${NO}: a build error on that target.`, '');
+  out.push(`${YES}: supported. ${NO}: a build error on that target. For the web: in your app code.`, '');
   const diff = [];
   for (const [t, e] of supported) {
     if (!e.targets) continue;
@@ -104,7 +105,11 @@ export function supportMarkdown(css) {
     const ids = [...new Set(refused.map((e) => e.id)), 'image-svg-text'].map(code).join(', ');
     diff.push([`Text inside an SVG (${ids})`, 'element', ...marks([], NO)]);
   }
-  diff.push(['Everything under "Not supported" below that is not in this table', 'all', ...marks([])]);
+  // What the web build checks too, in app code (build-web.ts: the same tag, SVG and CSS checks as native).
+  diff.push(['Other elements under "Not supported" below', 'element', ...marks([], NO)]);
+  diff.push(['Other CSS under "Not supported" below', 'CSS', ...marks([], NO)]);
+  diff.push(['Attributes and event handlers under "Not supported" below', 'attribute, event', ...marks([], 'Some ✗')]);
+  diff.push(['JavaScript globals and element APIs that are not listed below', 'JS', ...marks([])]);
   out.push(table(['What', 'Kind', ...TARGETS.map(([, l]) => l)], diff), '');
 
   out.push('## Elements', '');
@@ -195,7 +200,7 @@ export function supportMarkdown(css) {
     'src/App.tsx:7:53: error: <text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, … (element-text).',
     '```',
     '',
-    'Recharts, Victory, Nivo and visx build for the web only, even when their labels are turned off. ' +
+    'Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) build for the web only, even when their labels are turned off. ' +
       'Their code also uses HTML elements or browser objects such as `window`. ' +
       'The [guide](/docs/guides/styling-and-controls#element-apis) shows what to do instead.',
     '',

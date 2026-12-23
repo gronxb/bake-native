@@ -179,7 +179,7 @@ The topmost blocking layer receives the close request first. Without an active l
 ## Draw SVG and measure views [#element-apis]
 
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
-Filters, patterns, markers and embedded `<image>` elements are build errors on iOS, Android, macOS and Windows.
+Filters, patterns, markers and embedded `<image>` elements in your app code are build errors on every platform. Only a `.web.*` file may use them.
 
 Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) in your app code stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
 
@@ -238,7 +238,7 @@ export function HoursChart() @{
 
 Each label takes an equal share of the width, so it stays centered under its bar.
 
-Recharts, Victory, Nivo and visx do not build for iOS, Android, macOS and Windows. The web build passes, and the browser draws their charts and labels.
+Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) do not build for iOS, Android, macOS and Windows. The web build passes, and the browser draws their charts and labels.
 
 Turning the labels off does not help, because the build checks all library code in the app. That code also uses HTML elements or browser objects such as `window`.
 
