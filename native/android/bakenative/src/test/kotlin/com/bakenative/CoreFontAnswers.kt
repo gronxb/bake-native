@@ -6,7 +6,7 @@ import org.junit.rules.ExternalResource
  * The core's font matching for JVM tests, which run without the native library: the answers in
  * `font-answers.json`, written from the core by `font_answers.rs` in bake-text, which also keeps them equal.
  */
-internal class CoreFontAnswers : ExternalResource() {
+class CoreFontAnswers : ExternalResource() {
     private class Family(val upright: List<Int>, val italic: List<Int>)
 
     private val text = CoreFontAnswers::class.java.getResource("/font-answers.json")!!.readText()
