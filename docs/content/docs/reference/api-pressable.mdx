@@ -104,7 +104,7 @@ export function App() @{
   },
   onPressOut: {
     type: '(event) => void',
-    description: 'Runs when the button stops looking pressed: at the lift, 150 ms after a quick tap in content that can scroll, or as soon as a scroll starts.',
+    description: 'Runs when the button stops looking pressed: at the lift, up to 150 ms after it for a quick tap in content that can scroll, or as soon as a scroll starts.',
   },
   disabled: {
     type: 'boolean',
@@ -145,12 +145,17 @@ Setting `accessibilityState={{ disabled: true }}` disables the button too, unles
 On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` treats both cases the way a system list does:
 
 - **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come at all if the content scrolls first. Where nothing can scroll, they come at once.
-- **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style stays for 150 ms.
+- **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
 - **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
 
 On the web nothing waits: `onPressIn` comes when the pointer goes down, and `onPressOut` when it goes up.
 
-So after a quick tap in content that can scroll, `onPress` comes before `onPressOut` on iOS and Android. On the web and on desktop, `onPressOut` comes first. Do not read in `onPress` what `onPressOut` stores:
+The order of the last two events differs too:
+
+- **iOS and Android:** `onPress` comes before `onPressOut` if the content can scroll and the finger lifts within 250 ms. That is the 100 ms wait plus 150 ms of pressed style.
+- **Everywhere else, and after a longer hold:** `onPressOut` comes first.
+
+Do not read in `onPress` what `onPressOut` stores:
 
 - Use `onPress` alone for the action.
 - Use `onPointerUp` for the moment the finger or the mouse button lifts.

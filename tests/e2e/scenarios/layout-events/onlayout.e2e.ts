@@ -34,9 +34,10 @@ test(
     await openScenario({ app, device, platform }, 'layout-events-react');
     await expect(screen.getByText('Press widths 0/0')).toBeVisible();
     await screen.getByRole('button', 'Probe active').tap();
-    // onPressIn measures the button, onPressOut measures it again and keeps it, and onPress measures what
-    // onPressOut kept. In content that scrolls, a touch sends onPress at the release and onPressOut 150 ms
-    // later, so onPress finds nothing kept. A mouse sends onPressOut first.
+    // The page's onPress measures the element that its onPressOut stored, so the second number tells which came
+    // first. #711: in content that scrolls, a touch shows its press for at least 150 ms, and onPressOut marks the
+    // end of that. onPress does not wait for it, so on iOS and Android it finds nothing stored yet: 0. A mouse
+    // press ends at the release, so on the web and on desktop onPressOut comes first: 144.
     await expect(screen.getByText(`Press widths 208/${isMobile(platform) ? 0 : 144}`)).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
   },
