@@ -328,7 +328,15 @@ class TextFieldScrollTest {
         // Far below the field, because Android selects some way above the finger.
         for (step in 1..14) {
             touch(MotionEvent.ACTION_MOVE, area.height / 2f + step * 10)
+            val before = area.scrollY
             frames()
+            val text = checkNotNull(area.layout)
+            val line = text.getLineForOffset(area.selectionEnd)
+            println(
+                "DRAG sdk ${android.os.Build.VERSION.SDK_INT} ${step * 10} px: selected ${area.selectionStart} to " +
+                    "${area.selectionEnd}, line ${line + 1} from ${text.getLineTop(line)} to ${text.getLineBottom(line)}, " +
+                    "view ${area.viewHeight}, scroll $before to ${area.scrollY}",
+            )
         }
         assertTrue("${area.selectionStart} to ${area.selectionEnd}", area.selectionEnd - area.selectionStart > 2)
         assertTrue("scroll ${area.scrollY}, selected to ${area.selectionEnd}", area.scrollY > 0)
