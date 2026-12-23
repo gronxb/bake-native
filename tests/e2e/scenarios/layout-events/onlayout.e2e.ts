@@ -7,13 +7,13 @@ test(
   { tags: scenarioTags('layout-events-react') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'layout-events-react');
-    await expect(screen.getByText(/^Press order$/)).toBeVisible();
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order');
     // A finger holds for longer than the 100 ms a press waits in content that scrolls, so the button is active
     // before the release. A quicker tap sends onPress at the release and onPressOut after it. A mouse never waits.
     const probe = screen.getByRole('button', 'Probe active');
     if (isMobile(platform)) await probe.longPress({ duration: 300 });
     else await probe.tap();
-    await expect(screen.getByText('Press order in out press')).toBeVisible();
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order in out press');
     await expect(screen.getByText('Press widths 208/144')).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
     // A tap at the center starts outside the new :active box. The original target still
@@ -35,13 +35,13 @@ test(
   { tags: scenarioTags('layout-events-react') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'layout-events-react');
-    await expect(screen.getByText(/^Press order$/)).toBeVisible();
+    await expect(screen.getByTestId('press-order')).toHaveText('Press order');
     await screen.getByRole('button', 'Probe active').tap();
     // #711: in content that scrolls, as this page does, a touch shows its press for at least 150 ms, and onPressOut
     // marks the end of that. onPress does not wait for it, so on iOS and Android it comes first. A mouse press ends
     // at the release, so on the web and on desktop onPressOut comes first.
     const order = isMobile(platform) ? 'in press out' : 'in out press';
-    await expect(screen.getByText(`Press order ${order}`)).toBeVisible();
+    await expect(screen.getByTestId('press-order')).toHaveText(`Press order ${order}`);
     await expect(screen.getByText(/^Press widths 208\//)).toBeVisible();
     await expect(screen.getByText('Pointer up width 144')).toBeVisible();
   },

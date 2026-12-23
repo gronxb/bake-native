@@ -166,7 +166,9 @@ export default function App() {
       </Text>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
-        <Text style={{ fontSize: 14 }}>{`Press order${pressOrder}`}</Text>
+        <Text testID="press-order" style={{ fontSize: 14 }}>
+          {`Press order${pressOrder}`}
+        </Text>
       </View>
       <Pressable
         nativeID="shrink-probe"
