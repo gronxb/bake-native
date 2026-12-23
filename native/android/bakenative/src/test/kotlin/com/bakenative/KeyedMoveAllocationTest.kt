@@ -14,9 +14,11 @@ import org.robolectric.annotation.Config
 import java.lang.management.ManagementFactory
 
 /**
- * A row that moves between two parents costs no allocation of ours, with the focus in it and without.
- * Robolectric allocates in Android's own methods (56 B for one `invalidate()`), so the bare Android
- * calls of a move are measured in the same way, and the host may not add a byte to them.
+ * A row that moves, under its parent or to another one, costs no allocation of ours, with the focus in
+ * it and without. Robolectric allocates in Android's own methods (56 B for one `invalidate()`), so the
+ * bare Android calls of a move are measured in the same way, and the host may not add a byte to them.
+ * The compiler can remove an allocation inside those methods in one of the two loops, so fewer bytes
+ * are fine, and the lowest of some rounds counts. An object of ours is in every round.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -31,11 +33,21 @@ class KeyedMoveAllocationTest {
             if (focused) requestChildFocus(child, child.getChildAt(0))
             invalidate()
         }
+
+        fun reorder(child: BakeView, index: Int) {
+            detachViewFromParent(child)
+            attachViewToParent(child, index, child.layoutParams)
+            invalidate()
+        }
     }
+
+    private enum class Mover { ANDROID, HOST, HOST_AND_ONE_OBJECT }
+
+    @Volatile private var kept: Any? = null
 
     private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
 
-    private fun bytesPerMove(focused: Boolean, bare: Boolean): Double {
+    private fun bytesPerMove(focused: Boolean, sameParent: Boolean, mover: Mover): Double {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val page = BakeScroll(activity)
         val groups = Array(2) { BareGroup(activity) }
@@ -44,6 +56,7 @@ class KeyedMoveAllocationTest {
         activity.setContentView(page)
         groups.forEach(page::addView)
         groups[0].addView(row)
+        if (sameParent) groups[0].addView(BakePaintGroup(activity))
         row.addView(field)
         field.layout(0, 0, 400, 80)
         if (focused) assertTrue(field.requestFocus())
@@ -58,26 +71,41 @@ class KeyedMoveAllocationTest {
             var i = 0
             while (i < count) {
                 val to = (i + 1) and 1
-                if (bare) groups[to].take(row, groups[1 - to], focused) else host.insertChild(groups[to], row, 0)
+                val parent = groups[if (sameParent) 0 else to]
+                val index = if (sameParent) to else 0
+                if (mover != Mover.ANDROID) host.insertChild(parent, row, index)
+                else if (sameParent) parent.reorder(row, index)
+                else parent.take(row, groups[1 - to], focused)
+                if (mover == Mover.HOST_AND_ONE_OBJECT) kept = Any()
                 i++
             }
         }
         repeat(10) { move(10_000) }
-        val start = bean.currentThreadAllocatedBytes
-        move(1_000)
-        val bytes = bean.currentThreadAllocatedBytes - start
+        var lowest = Long.MAX_VALUE
+        repeat(5) {
+            val start = bean.currentThreadAllocatedBytes
+            move(1_000)
+            lowest = minOf(lowest, bean.currentThreadAllocatedBytes - start)
+        }
         assertSame(groups[0], row.parent)
         assertEquals(focused, field.isFocused)
-        return bytes / 1000.0
+        return lowest / 1000.0
+    }
+
+    private fun check(sameParent: Boolean) {
+        for (focused in listOf(false, true)) {
+            val android = bytesPerMove(focused, sameParent, Mover.ANDROID)
+            val ours = bytesPerMove(focused, sameParent, Mover.HOST)
+            val more = bytesPerMove(focused, sameParent, Mover.HOST_AND_ONE_OBJECT)
+            println("keyed move, sameParent=$sameParent focused=$focused: Android $android B, host $ours B, host and one object $more B")
+            assertTrue("The host adds ${ours - android} B to one move, focused=$focused", ours <= android)
+            assertTrue("One object of 16 B in each move must be seen, focused=$focused", more > android)
+        }
     }
 
     @Test
-    fun aMoveToAnotherParentAddsNoAllocation() {
-        for (focused in listOf(false, true)) {
-            val android = bytesPerMove(focused, bare = true)
-            val ours = bytesPerMove(focused, bare = false)
-            println("keyed move, focused=$focused: Android $android B, host $ours B")
-            assertEquals("Bytes that the host adds to one move, focused=$focused", 0.0, ours - android, 0.0)
-        }
-    }
+    fun aMoveToAnotherParentAddsNoAllocation() = check(sameParent = false)
+
+    @Test
+    fun aMoveUnderTheSameParentAddsNoAllocation() = check(sameParent = true)
 }
