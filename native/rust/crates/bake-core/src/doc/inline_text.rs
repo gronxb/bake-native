@@ -43,7 +43,7 @@ pub(crate) struct ParagraphState {
     paint: Vec<PaintFragment>,
     atoms: Vec<Atom>,
     /// Inline-blocks inside another one, each with the offset of its box indexes. Only their lines
-    /// are read from here: the paragraph paints their content through the outer one.
+    /// are read from here, by the layout dump: the paragraph paints their content through the outer one.
     nested: Vec<(usize, Atom)>,
     basis: f32,
     positioned: bool,
@@ -55,7 +55,7 @@ struct Atom {
     item: usize,
     offset: usize,
     geometry: geometry::AtomicBox,
-    /// Its own lines. A fragment in `boxes` names one of them.
+    /// Its own lines, kept for the layout dump. A fragment in `boxes` names one of them.
     lines: Vec<InlineLine>,
     boxes: Vec<BoxFragment>,
     paint: Vec<PaintFragment>,

@@ -19,6 +19,8 @@ export interface MeasuredNode {
   fontWeight: number;
   lineHeight?: string;
   lines?: number | null;
+  /** The lines a native host that breaks lines itself really drew, from the layout it drew with. */
+  drawnLines?: number;
   /** Lines of each text run beside flex items or blocks (native: the `#k` children). */
   anonymousLines?: number[];
   /** An inline box that a clamp left on no line: it has text and `lines` is null. */
@@ -92,6 +94,7 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
     if (typeof n.path !== 'string' || !n.path) invalid(label + 'path');
     // The core says why it could not count. It never leaves the count out silently.
     if (n.linesError !== undefined) invalid(label + 'lines (' + n.linesError + ')');
+    if (n.drawnLines !== undefined && !isCount(n.drawnLines)) invalid(label + 'drawnLines');
     const runs = n.anonymousLines;
     if (runs !== undefined && !(Array.isArray(runs) && runs.length > 0 && runs.every((v) => isCount(v) && v > 0)))
       invalid(label + 'anonymousLines');
@@ -132,6 +135,12 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
       colors.forEach((c, i) => color(c, label + key + '[' + i + ']'));
     }
   }
+}
+
+/** Texts whose host drew another number of lines than the core laid out: a wrong break inside the
+ *  native dump, whatever Chromium has. Without a line or a count of the core there is nothing to compare. */
+export function drawnLineDifferences(nodes: MeasuredNode[]) {
+  return nodes.filter((n) => n.lines && n.drawnLines !== undefined && n.drawnLines !== n.lines);
 }
 
 // Coverage is independent of the verdict. A missing measurement cannot erase a known difference.

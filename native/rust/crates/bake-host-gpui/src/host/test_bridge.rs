@@ -8,7 +8,7 @@ use bake_core::style_keys::HANDLER_PRESS;
 use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
 
-use super::BakeDesktopHost;
+use super::{BakeDesktopHost, field_lines};
 
 pub(super) unsafe fn find_live_node(
     node: *mut Node,
@@ -174,6 +174,18 @@ impl BakeDesktopHost {
                     if has_text && is_text_role {
                         obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
                     }
+                    // Fields break lines themselves. An inline paragraph is drawn from the core's lines,
+                    // and a plain text is broken again while painting, which keeps no count.
+                    let field = obj.get("field");
+                    let part = |key: &str| field.and_then(|f| f.get(key)).and_then(|v| v.as_str());
+                    let drawn = match (part("shows"), part("text")) {
+                        (Some("value"), Some(value)) => Some(field_lines(value).count()),
+                        (Some("placeholder"), _) => Some(1),
+                        _ => None,
+                    };
+                    if let Some(drawn) = drawn {
+                        obj.insert("drawnLines".into(), drawn.into());
+                    }
                     obj.remove("node_ptr");
                     obj.remove("text_node_ptr");
                 }
@@ -335,5 +347,29 @@ mod tests {
         let node = &dump["nodes"][0];
         assert_eq!(node["linesError"], "no content width", "{dump}");
         assert!(node.get("lines").is_none(), "{dump}");
+    }
+
+    #[test]
+    fn the_layout_dump_reports_the_lines_a_text_field_draws() {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(".f { width: 300px; height: 90px }");
+        let cases = [("a\nb\n", "", Some(3)), ("one", "", Some(1)), ("", "hint", Some(1)), ("", "", None)];
+        for (value, placeholder, _) in cases {
+            unsafe {
+                let root = host.doc.root;
+                let field = host.doc.create_node(Tag::TextInput);
+                host.doc.set_class_list(field, "f");
+                host.doc.set_attr(field, "multiline", Some("true"));
+                host.doc.set_attr(field, "value", Some(value));
+                host.doc.set_attr(field, "placeholder", Some(placeholder));
+                host.doc.insert_node(root, field, std::ptr::null_mut());
+            }
+        }
+        host.commit_current();
+        let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
+        for (i, (.., drawn)) in cases.into_iter().enumerate() {
+            let node = &dump["nodes"][i];
+            assert_eq!(node.get("drawnLines").and_then(|v| v.as_u64()), drawn, "{node}");
+        }
     }
 }

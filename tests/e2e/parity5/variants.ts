@@ -558,7 +558,7 @@ export const VARIANTS = {
         replace: `    initialData: ${JSON.stringify(EDITOR_FILE)},\n    staleTime: Infinity,`,
       },
       // The desktop editor on every target: a text field instead of a web page in a WebView, whose
-      // pixels are not compared.
+      // pixels are not compared. No cell covers the WebView editor that phones really show.
       {
         file: 'src/components/chat/workspace-preview/WorkspaceCodeWebView.tsx',
         find: 'if (import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows") {',

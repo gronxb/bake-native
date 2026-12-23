@@ -16,7 +16,15 @@
 // attributed to the deepest node that contains it, so a pixel failure also names nodes.
 // Only glyph pixels get an allowance (TEXT_AA, `textAA`); every other pixel is exact within the
 // channel threshold (no neighbour or blur tolerance: a 1 px box shift fails at 1x too).
-import { type MeasuredNode, finite, unmeasuredField, validateTree, validateGeometry, vector } from './measurements.ts';
+import {
+  type MeasuredNode,
+  drawnLineDifferences,
+  finite,
+  unmeasuredField,
+  validateTree,
+  validateGeometry,
+  vector,
+} from './measurements.ts';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -395,6 +403,17 @@ export function compareTrees(native, web, o = {}) {
     if (w.fonts && w.fonts.some((f) => !expected(f)))
       fonts.push({ path: n.path, sel: w.sel, side: 'web', font: w.fonts.join(', ') });
   }
+  // Every native text, also a run without an element on the web.
+  for (const n of drawnLineDifferences(native.nodes))
+    paint.push({
+      path: n.path,
+      sel: webBy.get(n.path)?.sel,
+      tag: n.tag,
+      text: (n.text || n.field?.text || '').slice(0, 40),
+      prop: 'drawn lines',
+      native: `${n.drawnLines} drawn`,
+      web: `${n.lines} laid out by the core`,
+    });
   // Web elements with a box that native does not draw (and that are not inline content of a
   // native text / button / SVG node or under platform UI).
   for (const w of web.nodes) {

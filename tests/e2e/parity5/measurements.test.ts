@@ -192,6 +192,35 @@ test('a text field without its shown text on one side or both is not compared', 
   ])
     expect(compareTrees(tree(n), tree({ ...w, role: undefined })).notCompared).toEqual(['0.field']);
 });
+test('a host that draws other lines than the core laid out fails, whatever Chromium has', () => {
+  const props = (n: object, w: object = sample) => compareTrees(tree(n), tree(w)).paint.map((p) => p.prop);
+  const native = { ...sample, lines: 2, drawnLines: 3 };
+  const tr = compareTrees(tree(native), tree({ ...sample, lines: 2 }));
+  expect(cellOutcome(tr)).toEqual({ passed: false, failed: true, notCompared: false });
+  expect(tr.paint.map((p) => [p.path, p.prop, p.native, p.web])).toEqual([
+    ['0', 'drawn lines', '3 drawn', '2 laid out by the core'],
+  ]);
+  expect(props(native, { ...sample, lines: 3 })).toEqual(['line count', 'drawn lines']);
+  expect(compareTrees(tree({ ...native, drawnLines: 2 }), tree({ ...sample, lines: 2 })).ok).toBe(true);
+});
+test('drawn lines of a text run beside flex items are compared too', () => {
+  const box = { ...sample, text: '', lines: null };
+  const run = { ...sample, path: '0/#0', tag: '#text', role: 'text', drawnLines: 2 };
+  const web = tree({ ...box, ownText: 'a', anonymousLines: [1] });
+  expect(compareTrees({ nodes: [box, run] }, web).paint.map((p) => [p.path, p.prop])).toEqual([
+    ['0/#0', 'drawn lines'],
+  ]);
+  expect(compareTrees({ nodes: [box, { ...run, drawnLines: 1 }] }, web).ok).toBe(true);
+});
+test('drawn lines are not compared where the core has no line or no count', () => {
+  const small = { ...sample, rect: [0, 0, 1, 1], lines: 0 };
+  expect(compareTrees(tree({ ...small, drawnLines: 1 }), tree(small)).ok).toBe(true);
+  const none = { ...sample, text: '', lines: null };
+  expect(compareTrees(tree({ ...none, drawnLines: 1 }), tree(none)).ok).toBe(true);
+});
+test.each([-1, 1.5, NaN, null, '2'])('%s drawn lines is a measurement error', (drawnLines) => {
+  expect(() => compareTrees(tree({ ...sample, drawnLines }), tree(sample))).toThrow(/native 0\.drawnLines/);
+});
 test('matched descendants keep independent line checks', () => {
   const child = { ...sample, path: '0/0' };
   const tr = compareTrees({ nodes: [button, child] }, { nodes: [button, { ...child, lines: 2 }] });

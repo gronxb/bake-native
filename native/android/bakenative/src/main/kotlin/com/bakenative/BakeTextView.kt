@@ -437,6 +437,20 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
 
+    /**
+     * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
+     * changed or was not drawn since: the dump never makes a layout. As in the core's count, a box that
+     * clips leaves out the lines of a mixed paragraph whose middle is below it.
+     */
+    internal fun drawnLines(): Int? {
+        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
+        if (textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
+        if (canUseDirectSingleLine) return 1
+        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == contentW } ?: return null
+        if (styledText == null || !box.overflowClip) return sl.lineCount
+        return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
+    }
+
     override fun onDraw(canvas: Canvas) {
         drawBakeText(canvas)
     }

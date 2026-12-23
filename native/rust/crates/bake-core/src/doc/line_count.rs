@@ -1,5 +1,6 @@
 //! How many lines a node's text takes, for the layout dump only. The numbers are the core's own line
-//! breaking; a host that breaks lines itself can draw another number.
+//! breaking. A host that breaks lines itself can draw another number. Where it knows that number, it adds
+//! it as `drawnLines`, and the parity judge compares the two.
 use super::*;
 
 pub(super) enum LineCount {

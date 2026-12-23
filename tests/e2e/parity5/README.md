@@ -125,9 +125,29 @@ same per element with `getBoundingClientRect` and `getComputedStyle`. `compare.t
 - paint: colors within 2/255 per channel, font size, weight, line count
 - text fields: what the field shows (its value, else its placeholder) and its lines
 
-A line count is the number of lines the Rust core laid out. Hosts pass it on and never count
-themselves, so a host that breaks a line elsewhere shows up in the pixels, not here. An inline
-box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
+A line count (`lines`) is the number of lines the Rust core laid out. A host never changes it. A host
+that breaks lines itself adds `drawnLines`, the lines of the layout it drew with. When the two differ,
+the cell fails with `drawn lines`, whatever Chromium has. They are not compared where `lines` is 0 or
+`null`.
+
+| Target | Text | Who breaks the lines that are drawn | `drawnLines` |
+| --- | --- | --- | --- |
+| Android | plain text and paragraphs with inline children | the host, again (`StaticLayout`, or one direct line) | yes |
+| Android | field value | the host, again (`EditText`) | yes |
+| Android | field placeholder | the host, again | no: Android keeps that layout private |
+| iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
+| iOS | justified text, paragraphs with inline children | the host, again (`UILabel`) | no: it has no line count |
+| iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
+| macOS, Windows | paragraphs with inline children | the core: its lines are drawn directly | not needed |
+| macOS, Windows | plain text | the host, again (while painting) | no: the lines are not kept |
+| macOS, Windows | text fields | the host, at line feeds only | yes |
+
+Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
+for a box whose text is in several text views. Where a text has no `drawnLines`, only the pixels can show
+a wrong break. The pixels of text fields are masked, so in an iOS field or an Android placeholder nothing
+shows it.
+
+An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
 counts the lines laid out in the inline-block. `null` means that no count applies; a
 failed count (`linesError`) stops the comparison at that node. Chromium's side groups text
 fragments into lines (`text-lines.ts`) and lays a textarea's text out again in a box of its width.

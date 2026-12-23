@@ -8,6 +8,8 @@ import kotlin.math.roundToInt
 internal data class DumpNodeViewMetrics(
     val onScreen: Boolean,
     val dumpFontFamily: String? = null,
+    /** The lines the view really drew. Null: the view has not drawn this text, or keeps no layout of it. */
+    val drawnLines: Int? = null,
 )
 
 internal fun enrichLayoutDumpJson(
@@ -22,7 +24,8 @@ internal fun enrichLayoutDumpJson(
         val textPtr = n.optLong("text_node_ptr", ptr)
         val metrics = if (ptr != 0L) lookupMetrics(ptr, textPtr) else null
         if (metrics != null) {
-            // `lines` stays the core's, `null` included: a view never counts lines itself.
+            // `lines` stays the core's, `null` included. The view's own line breaking goes beside it.
+            metrics.drawnLines?.let { n.put("drawnLines", it) }
             // Keep core's CSS rect. Android view bounds have already been snapped for paint.
             n.put("onScreen", metrics.onScreen)
             if (metrics.dumpFontFamily != null) {

@@ -42,7 +42,8 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
 
 impl DocCore {
     /// Deterministic parity5 layout dump JSON matching `tests/e2e/parity5/compare.ts`. Capture only:
-    /// a commit or a draw never calls it.
+    /// a commit or a draw never calls it. Two fields that only this dump reads are the exception: an
+    /// ordinary layout keeps `ParagraphState::nested` and `Atom::lines`.
     pub unsafe fn layout_dump_json(&self) -> String {
         use std::fmt::Write;
         let mut out = String::with_capacity(4096);

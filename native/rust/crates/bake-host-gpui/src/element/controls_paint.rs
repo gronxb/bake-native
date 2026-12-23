@@ -7,6 +7,7 @@ use gpui::{
     PathBuilder, Pixels, SharedString, TextRun, Window, point, px, quad, rgba, size,
 };
 
+use crate::host::field_lines;
 use crate::scene::PaintRecord;
 
 use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
@@ -425,7 +426,7 @@ fn paint_text_control(
             });
 
             let mut line_byte_start = 0usize;
-            for (line_idx, line_str) in display_full.split('\n').enumerate() {
+            for (line_idx, line_str) in field_lines(&display_full).enumerate() {
                 let line_byte_end = line_byte_start + line_str.len();
                 let ly = base_y + px((line_idx as f32) * lh_val);
                 let line_w = measure_prefix(line_str, &font, window);

@@ -26,7 +26,7 @@ class BakeRootGeometryLogicTest {
                 when (ptr) {
                     100L -> {
                         assertEquals(101L, textPtr)
-                        DumpNodeViewMetrics(onScreen = true, dumpFontFamily = "Inter")
+                        DumpNodeViewMetrics(onScreen = true, dumpFontFamily = "Inter", drawnLines = 3)
                     }
                     200L -> DumpNodeViewMetrics(onScreen = false, dumpFontFamily = "Mono")
                     else -> null
@@ -47,12 +47,14 @@ class BakeRootGeometryLogicTest {
         )
         assertTrue(n0.getBoolean("onScreen"))
         assertEquals(2, n0.getInt("lines"))
+        assertEquals(3, n0.getInt("drawnLines"))
         assertEquals("Inter", n0.getString("font"))
 
         val n1 = nodes.getJSONObject(1)
         assertFalse(n1.getBoolean("onScreen"))
         assertTrue(n1.has("lines") && n1.isNull("lines"))
         assertEquals("Mono", n1.getString("font"))
+        assertFalse(n1.has("drawnLines"))
 
         val n2 = nodes.getJSONObject(2)
         assertFalse(n2.has("node_ptr"))

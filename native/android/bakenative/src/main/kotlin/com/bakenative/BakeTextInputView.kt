@@ -185,6 +185,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         onSubmitListener = listener
     }
 
+    /** The lines of the value's layout, for the parity dump. Null for a placeholder: Android keeps its layout private. */
+    internal fun drawnLines(): Int? = if (text.isNullOrEmpty()) null else layout?.lineCount
+
     fun applyPlaceholder(placeholder: String) {
         if (hint?.toString() != placeholder) {
             hint = placeholder
