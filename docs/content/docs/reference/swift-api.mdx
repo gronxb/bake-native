@@ -152,6 +152,7 @@ import UIKit
 final class ReceiptBadge: UILabel {
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    text = "$42.00"
     guard let root = BakeNativeRootView.root(of: self) else { return }
     font = root.font(family: "Brand", size: 16, weight: .bold, italic: true)
       ?? .systemFont(ofSize: 16, weight: .bold)
@@ -204,19 +205,21 @@ final class ReceiptAmountView: UIView {
 }
 ```
 
-Register `ReceiptAmountView` at launch, as in the UIKit tab.
+Register `ReceiptAmountView` at launch. In a SwiftUI `App`, call `register` in its `init()`.
 
 For SwiftUI outside the page, call `root.font` after `loadBundle` and then create the view. A font that arrives later does not redraw it.
 
 </Tab>
 </Tabs>
 
+Use the registered name in a [view specification](/docs/guides/native-modules#view-spec), and give the view a width and a height on the page. Without a size it shows nothing.
+
 Ask in `didMoveToWindow`. In `init` the view is not in a root yet. The size is fixed, so scale it yourself to follow the user's text size.
 
-- **Name:** `family` is the name in `@font-face`, or the family, full or PostScript name inside a TTF or OTF file. The bundle's fonts come first, then the installed ones. In CSS, use the `@font-face` name, as on the web. This method takes the names inside a file too, because it replaces `UIFont(name:)`. So does `family` in the SwiftUI `font` modifier.
+- **Name:** `family` is the name in `@font-face`, or the family, full or PostScript name inside a TTF or OTF file. The bundle's fonts come first, then the installed ones. In CSS, use the `@font-face` name, as on the web. This method takes the names inside a file too, because it replaces `UIFont(name:)`. So does `font({ family })` in a SwiftUI [`Host`](/docs/guides/swift-ui).
 - **Weight:** You get the closest face the family has. Bold is never faked: with only a regular file, `.bold` returns regular, not `nil`. Without `weight`, a family is regular and a name such as `Brand-Bold` keeps its own weight. A `weight` that you pass replaces it.
 - **Italic:** `italic: true` picks the italic face. If the family has none, the upright face is slanted.
-- **Variable font:** Use `family: "Brand", weight: .bold`. `Brand-Bold` is found only when it is a file of its own.
+- **Variable font:** Declare its range in `@font-face`, such as `font-weight: 100 900`. Without the range, `.bold` returns regular, not `nil`. Then use `family: "Brand", weight: .bold`. `Brand-Bold` is found only when it is a file of its own.
 - **No font:** The result is `nil` when no such font exists, and for the bundle's fonts before loading and after `destroy()`.
 - **Live reload:** The page's views are made again. Ask again for a font that you keep outside the page.
 
