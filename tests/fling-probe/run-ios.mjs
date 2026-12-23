@@ -24,6 +24,8 @@ const pause = (durationMs) => ({ command: 'wait', input: { kind: 'duration', dur
 
 function touches(text) {
   const out = [];
+  // UIKit asks the recognizers before it sends the touch, so this line comes before its DOWN.
+  let asked = 'no lookup seen';
   for (const line of text.split(/\n|\\n/)) {
     const at = Number(line.match(/(\d+) (?:DOWN|PROBE)/)?.[1]);
     const down = line.match(/DOWN y=(-?\d+) frames=([-\d,]*) still=(\d+) moves=(\d+)/);
@@ -36,15 +38,16 @@ function touches(text) {
         movedBefore: Number(down[4]),
         events: [],
         scrolls: [],
-        match: 'no lookup seen',
+        match: asked,
       });
+      asked = 'no lookup seen';
     }
     if (/^\s+(SCROLL|HIT)/.test(line)) out.at(-1)?.scrolls.push(line);
     const match = line.match(/MATCH ask=([\d.]+)\/(\w+) looks=(\S*)/);
-    if (match && out.length) {
+    if (match) {
       const looks = match[3].split(',').filter(Boolean).map((look) => look.split('/'));
       const same = looks.filter((look) => look[0] === match[1]).length;
-      out.at(-1).match = `${same} of ${looks.length} lookups have the touch's time, lookups ${looks.map((l) => l[1]).join(' ')}, ask ${match[2]}`;
+      asked = `${same} of ${looks.length} lookups have the touch's time, lookups ${looks.map((l) => l[1]).join(' ')}, ask ${match[2]}`;
     }
     const event = line.match(/PROBE (\w+) row=/);
     if (event) out.at(-1)?.events.push({ name: event[1], ms: at - out.at(-1).at });
