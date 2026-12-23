@@ -2,6 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { cssScale } from '../../support/css-box.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 
 for (const [id, opener, field, action] of [
@@ -45,6 +46,7 @@ for (const [id, opener, field, action] of [
       const before = await measure(false);
       await input.tap();
       await keyboard(true);
+      await expectKeyboardWindow(device!, `${field} tapped`);
       const after = await measure(true);
       for (const [i, box] of after.entries()) {
         for (const key of ['x', 'y', 'width', 'height'] as const)

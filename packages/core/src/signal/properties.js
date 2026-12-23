@@ -16,6 +16,7 @@ import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
+import { noticeSvgText } from './svg-text-notice.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
@@ -473,6 +474,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       if (rec.kind === TAG_ID.Image) {
         const imgSrc = resolveImageUrl(props);
         if (imgSrc !== null && imgSrc !== rec.lastImageSrc) {
+          if (IS_DEV) noticeSvgText(rec, imgSrc);
           bn.image(h, imgSrc);
           rec.lastImageSrc = imgSrc;
         }
