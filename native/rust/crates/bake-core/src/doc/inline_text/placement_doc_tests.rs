@@ -331,7 +331,8 @@ fn a_text_is_one_host_measurement_whatever_directions_it_has() {
             let last = *(*m.p).children.last().unwrap();
             m.doc.set_text(m.lead, lead);
             m.doc.set_text(last, end);
-            for text in [short, long, short] {
+            // The setup has the short text already, and a commit without a change measures nothing.
+            for text in [long, short, long] {
                 MEASURED.set(0);
                 m.doc.set_text(m.span, text);
                 m.commit();
