@@ -128,3 +128,27 @@ fn a_late_value_equal_to_the_text_keeps_the_syllable_open() {
     assert_eq!(text(&host), "한");
     assert_eq!(events(&host), ["compositionstart", "late value"]);
 }
+
+#[test]
+fn an_end_from_the_keyboard_is_told_only_while_the_syllable_is_open() {
+    let mut host = field("ㅎ");
+    compose(&mut host, "하");
+    set_late_value(&mut host);
+    assert!(host.ime_marked_text_range().is_none());
+    assert!(
+        !host.ime_unmark_text(),
+        "the app's value has already ended it"
+    );
+    compose(&mut host, "가");
+    assert!(host.ime_unmark_text(), "the user ends this one");
+    assert_eq!(text(&host), "ㅎ가");
+    assert_eq!(
+        events(&host),
+        [
+            "compositionstart",
+            "late value",
+            "compositionstart",
+            "compositionend"
+        ]
+    );
+}
