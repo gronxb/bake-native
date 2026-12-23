@@ -30,6 +30,32 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     }
   });
 
+  test('refuses points on an app-registered custom view and names customPayload', () => {
+    const found = (code: string, options = {}) =>
+      markupIssues(parseAst(code), 'ios', options).issues.filter((i) => i.id === 'custom-view-points');
+    for (const code of [
+      'jsx(CustomView, { customTypeId: 100, points: data })',
+      'jsx("bake-custom", { customTypeId: customViewTypeId("spark"), points: data })',
+      'component("native", CustomView, props([["set", "customTypeId", 201], ["set", "points", data]]))',
+      'const p = plan("native", {kind:"host", type:"bake-custom", props:{customTypeId:100}, bindings:[["points",0]]}); use(p, [data])',
+      'const p = plan("native", {kind:"host", type:"bake-custom", bindings:[["customTypeId",0],["points",1]]}); use(p, [100, data])',
+      'const p = plan("native", {kind:"host", type:"bake-custom", propsSlot:0}); use(p, [props([["set","customTypeId",100],["set","points",data]])])',
+    ]) {
+      assert.equal(found(code).length, 1, code);
+      assert.match(found(code)[0].message, /customPayload/);
+      if (code.startsWith('jsx(')) assert.equal(found(code, { renderer: 'react', code }).length, 1, code);
+    }
+    for (const code of [
+      'jsx(Chart, { points: data })',
+      'jsx(CustomView, { customTypeId: 1, points: data })',
+      'jsx(CustomView, { customTypeId: 100, customPayload: { points: data } })',
+      'jsx(Other, { customTypeId: 100, points: data })',
+    ]) {
+      assert.deepEqual(found(code), [], code);
+      assert.deepEqual(found(code, { renderer: 'react', code }), [], code);
+    }
+  });
+
   test('checks scoped SVG and nested text rules only where their classes match', () => {
     const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
     const code = `

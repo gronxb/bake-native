@@ -79,7 +79,7 @@ function requiredFields(platform) {
   );
 }
 
-test('rows outside the catalog have every field the apps require', () => {
+test('a row outside the catalog has every field the apps require (one missing field removes every Octane row on iOS)', () => {
   const cli = (args, input = '') =>
     JSON.parse(
       execFileSync(process.execPath, [resolve(root, 'examples/brownfield-catalog.ts'), 'ios', ...args], {
