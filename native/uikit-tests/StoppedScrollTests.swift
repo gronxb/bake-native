@@ -271,6 +271,9 @@ final class StoppedScrollTests: XCTestCase {
   }
 
   func testTheWakeUpRunsWhileTheRunLoopTracksATouch() throws {
+    // In an app UIKit makes tracking a common mode. This process has no UIApplication, so without
+    // this no timer in the common modes runs while tracking, not even a plain one.
+    CFRunLoopAddCommonMode(CFRunLoopGetMain(), CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString))
     var seen: [String] = []
     let f = try fixture(height: 2000) { seen.append($0) }
     defer { f.root.destroy() }
