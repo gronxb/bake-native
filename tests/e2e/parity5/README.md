@@ -143,9 +143,11 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 | macOS, Windows | text fields | the host, at line feeds only | yes |
 
 Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
-for a box whose text is in several text views. Where a text has no `drawnLines`, only the pixels can show
-a wrong break. The pixels of text fields are masked, so in an iOS field or an Android placeholder nothing
-shows it.
+for a box whose text is in several text views. Where a host breaks the lines again and gives
+no `drawnLines`, the result says "lines not compared" with the nodes (`structure.linesNotCompared`), and
+`report.ts` and `recheck.ts` give the number of such cells per platform. That is no pass of the line
+check, and it does not make the cell fail. Only the pixels can show a wrong break there. The pixels of
+text fields are masked, so in an iOS field or an Android placeholder nothing shows it.
 
 An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
 counts the lines laid out in the inline-block. `null` means that no count applies; a

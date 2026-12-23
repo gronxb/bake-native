@@ -19,6 +19,8 @@ export function recheck(roots: string[], print = console.log) {
   // By name, for the reader of a capture: `<cell> <side> <node>`.
   const zeroLines: string[] = [];
   const maskedFields: string[] = [];
+  // Cells with a text whose host does not say how many lines it drew, per platform.
+  const linesNotCompared: Record<string, number> = {};
   function scan(dir: string) {
     if (seen.has(dir)) return;
     seen.add(dir);
@@ -51,6 +53,7 @@ export function recheck(roots: string[], print = console.log) {
       validateTree(dump.tree, 'native');
       const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
       const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
+      if (tr.linesNotCompared.length) linesNotCompared[platform] = (linesNotCompared[platform] ?? 0) + 1;
       for (const [side, tree] of [
         ['native', dump.tree],
         ['web', web],
@@ -84,7 +87,7 @@ export function recheck(roots: string[], print = console.log) {
     }
   }
   roots.forEach((root) => scan(resolve(root)));
-  return { cells, changed, failed, errors, notCompared, incomplete, zeroLines, maskedFields };
+  return { cells, changed, failed, errors, notCompared, incomplete, linesNotCompared, zeroLines, maskedFields };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv.length < 3) throw new Error('Pass one or more report directories');

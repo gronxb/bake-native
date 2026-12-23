@@ -143,6 +143,27 @@ export function drawnLineDifferences(nodes: MeasuredNode[]) {
   return nodes.filter((n) => n.lines && n.drawnLines !== undefined && n.drawnLines !== n.lines);
 }
 
+/** Texts whose lines a host broke again without saying how many it drew: "lines not compared", which is
+ *  no pass of the line check and no failure of the cell. Desktop draws a paragraph with inline children
+ *  from the core's lines. Elsewhere the inline boxes are drawn with the paragraph around them, so its
+ *  comparison is theirs. Without a platform no host drew the tree. */
+export function linesNotCompared(nodes: MeasuredNode[], platform?: string | null) {
+  if (!platform) return [];
+  const desktop = /^(mac|win)/i.test(platform);
+  const texts = new Map(nodes.filter((n) => n.tag === 'bake-text').map((n) => [n.path, n]));
+  const parentOf = (n: MeasuredNode) => texts.get(n.path.slice(0, Math.max(0, n.path.lastIndexOf('/'))));
+  const withChildren = new Set(nodes.map(parentOf));
+  return nodes
+    .filter((n) => {
+      if (!n.lines || n.drawnLines !== undefined) return false;
+      let paragraph = n;
+      for (let up = parentOf(n); up; up = parentOf(up)) paragraph = up;
+      if (desktop) return paragraph === n && !withChildren.has(n);
+      return !paragraph.lines || paragraph.drawnLines === undefined;
+    })
+    .map((n) => n.path);
+}
+
 // Coverage is independent of the verdict. A missing measurement cannot erase a known difference.
 export function cellOutcome(
   structure: { ok: boolean; different?: boolean; notCompared?: string[] },

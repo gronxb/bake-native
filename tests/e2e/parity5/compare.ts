@@ -19,6 +19,7 @@
 import {
   type MeasuredNode,
   drawnLineDifferences,
+  linesNotCompared,
   finite,
   unmeasuredField,
   validateTree,
@@ -530,6 +531,7 @@ export function compareTrees(native, web, o = {}) {
     compared,
     cascades,
     notCompared,
+    linesNotCompared: linesNotCompared(native.nodes, o.platform ?? native.source),
     documentDelta: docDelta,
     shape,
     rects,

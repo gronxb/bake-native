@@ -218,6 +218,35 @@ test('drawn lines are not compared where the core has no line or no count', () =
   const none = { ...sample, text: '', lines: null };
   expect(compareTrees(tree({ ...none, drawnLines: 1 }), tree(none)).ok).toBe(true);
 });
+test('a text whose host reports no drawn lines says so, and the cell keeps its verdict', () => {
+  const missing = (nodes: object[], platform: string) =>
+    compareTrees({ nodes }, { nodes }, { platform }).linesNotCompared;
+  for (const platform of ['ios', 'android', 'mac', 'windows']) {
+    const tr = compareTrees(tree(sample), tree(sample), { platform });
+    expect(tr.linesNotCompared).toEqual(['0']);
+    expect(cellOutcome(tr)).toEqual({ passed: true, failed: false, notCompared: false });
+    expect(missing([{ ...sample, drawnLines: 1 }], platform)).toEqual([]);
+    expect(missing([{ ...sample, text: '', lines: null }], platform)).toEqual([]);
+    expect(missing([{ ...sample, rect: [0, 0, 1, 1], lines: 0 }], platform)).toEqual([]);
+  }
+  // No host drew the headless tree.
+  expect(compareTrees(tree(sample), tree(sample)).linesNotCompared).toEqual([]);
+});
+test('the lines of an inline box are those of the paragraph around it', () => {
+  const paragraph = { ...sample, tag: 'bake-text', role: 'text', text: '', lines: 2 };
+  const child = { ...sample, path: '0/0', tag: 'bake-text', role: 'text' };
+  const web = { nodes: [paragraph, child].map((n) => ({ ...n, tag: 'span', ownText: 'a' })) };
+  const missing = (platform: string, p: object) =>
+    compareTrees({ nodes: [{ ...paragraph, ...p }, child] }, web, { platform }).linesNotCompared;
+  // Desktop draws the core's lines, Android reports the paragraph's own, iOS reports none.
+  expect(missing('windows', {})).toEqual([]);
+  expect(missing('mac', {})).toEqual([]);
+  expect(missing('android', { drawnLines: 2 })).toEqual([]);
+  expect(missing('android', {})).toEqual(['0', '0/0']);
+  expect(missing('ios', {})).toEqual(['0', '0/0']);
+  // The paragraph has no text of its own, so its drawn lines were compared with nothing.
+  expect(missing('android', { lines: null, drawnLines: 2 })).toEqual(['0/0']);
+});
 test.each([-1, 1.5, NaN, null, '2'])('%s drawn lines is a measurement error', (drawnLines) => {
   expect(() => compareTrees(tree({ ...sample, drawnLines }), tree(sample))).toThrow(/native 0\.drawnLines/);
 });
@@ -254,7 +283,7 @@ test('read-only replay separates obsolete captures, changed results and measurem
   }
 });
 
-test('a replay names the nodes with 0 lines and the fields whose pixels are masked', () => {
+test('a replay names the nodes with 0 lines and the fields whose pixels are masked, and counts lines not compared', () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity-recheck-'));
   try {
     const save = (key: string, value: unknown) => writeFileSync(join(dir, key + '.json'), JSON.stringify(value));
@@ -263,8 +292,10 @@ test('a replay names the nodes with 0 lines and the fields whose pixels are mask
     save('report', { structure: { ok: true }, variant: 'old' });
     save('native', { platform: 'windows', tree: { nodes: [hidden, { ...field, role: 'input' }] } });
     save('chromium', { nodes: [{ ...hidden, sel: 'span.sr-only' }, field] });
-    const { errors, notCompared, zeroLines, maskedFields } = recheck([dir], () => {});
-    expect({ errors, notCompared }).toEqual({ errors: 0, notCompared: 0 });
+    const { errors, failed, notCompared, linesNotCompared, zeroLines, maskedFields } = recheck([dir], () => {});
+    expect({ errors, failed, notCompared }).toEqual({ errors: 0, failed: 0, notCompared: 0 });
+    // The field has a line, but this host did not say how many it drew.
+    expect(linesNotCompared).toEqual({ windows: 1 });
     expect(zeroLines).toEqual([dir + ' native 0 1 x 1', dir + ' web span.sr-only 1 x 1']);
     expect(maskedFields).toEqual([dir + ' 1 textarea']);
   } finally {
