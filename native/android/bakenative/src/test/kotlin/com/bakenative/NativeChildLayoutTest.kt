@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.content.pm.ApplicationInfo
-import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
@@ -347,7 +346,7 @@ class NativeChildLayoutTest : NativeChildTest() {
     }
 
     private fun openModal() {
-        root.presentOrUpdateModalDialog(views.lookup(HOLDER)!!, Color.TRANSPARENT)
+        ShadowRootWithModal.show(root, views.lookup(HOLDER)!!)
         assertNotSame("the modal has a window of its own", activity.window.decorView, widget.rootView)
     }
 }

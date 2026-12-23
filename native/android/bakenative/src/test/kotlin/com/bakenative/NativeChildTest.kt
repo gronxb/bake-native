@@ -16,11 +16,10 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowViewGroup
 
 /** Stands in for the JNI library. Loading the bundle creates the views of its first screen. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
-class ShadowRootWithViews : ShadowViewGroup() {
+class ShadowRootWithViews : ShadowRootWithModal() {
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         createViews?.invoke()
@@ -151,6 +150,7 @@ abstract class NativeChildTest {
     fun tearDown() {
         ShadowRootWithViews.createViews = null
         ShadowRootWithViews.commits = 0
+        ShadowRootWithModal.reset()
         BakeNativeCustomViewRegistry.unregister(NAME)
         if (::root.isInitialized) {
             root.dismissModalDialog(clearNativeViewport = false)
