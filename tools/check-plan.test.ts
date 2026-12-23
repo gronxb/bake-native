@@ -166,6 +166,15 @@ test('Android public API inventory and checker changes run the kotlin-api stage'
   }
 });
 
+test('the app themes run the Android host tests', () => {
+  for (const app of ['examples/android-brownfield', 'packages/create-bake-app/templates/base/android']) {
+    for (const folder of ['values', 'values-night']) {
+      const file = `${app}/app/src/main/res/${folder}/themes.xml`;
+      assert.ok(ran([file]).includes('android-host'), file);
+    }
+  }
+});
+
 test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
   for (const file of [
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
