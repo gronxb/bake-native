@@ -54,11 +54,14 @@ final class BakePageController: UIViewController {
     )
     let style = look.style
     pageIsDark = look.pageIsDark
-    if look.pageArgb != backgroundArgb || (look.pageArgb == 0 && view.backgroundColor != root.backgroundColor) {
-      // iOS 26 blurs the page under the bar into this color, and the title stands on it.
-      backgroundArgb = look.pageArgb
-      view.backgroundColor = look.pageArgb == 0 ? root.backgroundColor : bakeColor(look.pageArgb)
+    // iOS 26 blurs the page under the bar into this color, and the title stands on it.
+    if look.pageArgb == 0 {
+      let hosts = root.backgroundColor ?? .systemBackground
+      if view.backgroundColor != hosts { view.backgroundColor = hosts }
+    } else if look.pageArgb != backgroundArgb {
+      view.backgroundColor = bakeColor(look.pageArgb)
     }
+    backgroundArgb = look.pageArgb
     let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
     if statusBarStyle != statusStyle {
       statusStyle = statusBarStyle
