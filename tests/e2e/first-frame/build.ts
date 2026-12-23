@@ -52,7 +52,7 @@ const stale = staleSource(join(e2e, '.out/first-frame/stale-app'));
 const extra = [
   `padded|${padded.slice(repo.length + 1)}|Padded showcase (10 MB app.hbc)|The showcase with app.hbc padded by code that never runs`,
   `stale|${stale.slice(repo.length + 1)}|${STALE_ROWS.stale.title}|${STALE_ROWS.stale.subtitle}`,
-  // A build of examples/app; its code is replaced below (assembleStale).
+  // The catalog row; assembleStale makes its bundle below.
   `stale-hbc|examples/app|${STALE_ROWS['stale-hbc'].title}|${STALE_ROWS['stale-hbc'].subtitle}`,
 ].join('\n');
 run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
