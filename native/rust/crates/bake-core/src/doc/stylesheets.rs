@@ -93,6 +93,8 @@ impl DocCore {
             self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
             if dark_changed {
                 self.motion.active.clear();
+                self.motion.properties.clear();
+                self.motion.active_transforms.clear();
                 self.motion.active_heights.clear();
                 self.mark_all_dirty_reset_css();
             } else {
