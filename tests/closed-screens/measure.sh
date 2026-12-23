@@ -1,7 +1,7 @@
 #!/bin/sh
-# Memory of 20 closed screens in one living root (#547). About 3 minutes for one run.
+# Memory of 20 closed screens in one living root (#547). About 70 seconds for one run.
 #   sh tests/closed-screens/measure.sh <serial> <app.apk> <output directory> <none|collect|purge|both>
-# After the 20 screens and 60 s without work the app does nothing, collects, purges the allocator, or both.
+# After the 20 screens and 20 s without work the app does nothing, collects, purges the allocator, or both.
 # The numbers of Hermes come from the app's log, the others from `dumpsys meminfo`. No screenshots, no taps.
 set -eu
 serial=$1; apk=$2; out=$3; mode=$4

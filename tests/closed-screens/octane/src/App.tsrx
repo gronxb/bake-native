@@ -42,24 +42,24 @@ export function App() @{
       await wait(3000);
       await round();
       await settle('start');
-      await wait(6000);
+      await wait(3000);
       // One open screen, for the native memory of a node with its view.
       setOpen(true);
       await wait(2000);
       setLine(report('open'));
-      await wait(6000);
+      await wait(3000);
       setOpen(false);
       await wait(1000);
       await settle('again');
-      await wait(6000);
+      await wait(3000);
       for (let i = 1; i <= ROUNDS; i++) {
         await round();
         report('round-' + i);
       }
       setLine(report('closed'));
-      await wait(60000);
-      report('idle');
       await wait(20000);
+      report('idle');
+      await wait(4000);
       // The four cases differ only in these two calls. All of them make the same commits and waits.
       const native = typeof __bn547 !== 'undefined' ? __bn547 : null;
       const mode = native ? native() : 'missing';
