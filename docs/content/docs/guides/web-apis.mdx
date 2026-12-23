@@ -85,6 +85,49 @@ Binary messages default to `Blob`. Keep each socket's pending sends within 16 Mi
 
 On Android, `bufferedAmount` tracks handoff to OkHttp. Native WebSocket events inherit from `Event`, and `extensions` returns an empty string.
 
+## Format dates and prices [#intl]
+
+```ts title="src/format.ts"
+export function describeOrder(day: Date, total: number) {
+  const date = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'long', timeZone: 'Asia/Seoul' });
+  const price = new Intl.NumberFormat('ko-KR', { style: 'currency', currency: 'KRW' });
+  return `${date.format(day)}: ${price.format(total)}`;
+}
+```
+
+`describeOrder(new Date('2026-12-23T06:00:00Z'), 12000)` returns `2026년 12월 23일: ₩12,000`. Call it in an event handler or effect, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
+
+| `Intl` API | On native targets |
+|---|---|
+| `DateTimeFormat`, `NumberFormat`, `Collator`, `getCanonicalLocales` | Built in |
+| `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames` | Build error that names a replacement |
+| `Segmenter`, `Locale`, `DurationFormat`, `supportedValuesOf` | Build error that names a replacement |
+| `formatRange`, `formatRangeToParts` | Missing. A call throws a `TypeError` |
+
+On Android, the built-in APIs and the missing `formatRange` were checked on Android 9 (API 28), Android 14 (API 34) and API 37.
+
+<Callout title="Text can differ between phones">
+Android formats with the phone's own language data. The same amount in `en-DE` is `1.234,50` on Android 9 and `1,234.50` in Chrome. Show formatted text, but never read a number back from it.
+</Callout>
+
+The build error starts like this:
+
+```text
+`Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target
+```
+
+Use the replacement after `Instead:`. For plurals, choose the form in your translations.
+
+The error also suggests setting `locales`, which links these APIs from FormatJS packages. They are not on npm yet, so the build then stops with:
+
+```text
+@bake-native/formatjs-android@2.3.3-bake.1 is not on npm, and this app needs it for Intl.PluralRules.
+```
+
+<Callout title="Android apps that use the AAR">
+An Android app that adds BakeNative as an [AAR](/docs/guides/binary-distribution#android-aar) has no way to add these eight APIs. Use the replacements.
+</Callout>
+
 ## Generate an ID and confirm an action
 
 Generate IDs and random bytes in event handlers, after the [initial render](/docs/concepts/instant-first-frame#runtime-values).
