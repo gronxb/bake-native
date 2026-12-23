@@ -308,6 +308,13 @@ export function supportMarkdown(css) {
             .map(code)
             .join(', '),
         ],
+        [
+          'Regular expression flags',
+          s.globals.regexpFlags.map(code).join(', ') +
+            ' (no ' +
+            code('v') +
+            '). Flags held in a variable are not checked.',
+        ],
         ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
         ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
         ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],

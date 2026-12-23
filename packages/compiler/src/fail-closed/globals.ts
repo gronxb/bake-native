@@ -11,6 +11,7 @@ import {
   globalMemberIssues,
   timerStringIssues,
 } from './api-rules.ts';
+import { regexpFlagIssues } from './regexp-rules.ts';
 import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
@@ -213,6 +214,7 @@ export function globalIssues(
   if (refNames.has('getComputedStyle')) out.push(...computedStyleIssues(program, dead, refs));
   out.push(...memberFindings);
   if (refNames.has('setTimeout') || refNames.has('setInterval')) out.push(...timerStringIssues(program, dead, refs));
+  if (refNames.has('RegExp')) out.push(...regexpFlagIssues(program, dead, refs, guardedPaths));
   if (refNames.has('FormData')) out.push(...formDataArgIssues(program, dead, refs));
   out.push(...fetchAndBodyIssues(program, dead, refs, scopes));
   out.push(...apiEventListenerIssues(program, dead, refs, scopes));

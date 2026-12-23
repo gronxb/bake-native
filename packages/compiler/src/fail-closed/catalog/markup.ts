@@ -1,8 +1,6 @@
-// The fail-closed rules of markup: elements, attributes and primitives (part of FAIL_CLOSED_RULES).
-import type { FailClosedRuleSpec } from './rules-catalog.ts';
+import { type FailClosedRuleSpec, SUPPORT_DOCS } from './spec.ts';
 
-const SUPPORT_DOCS = '/docs/reference/support';
-
+/** Markup, Attributes & Primitives. */
 export const MARKUP_RULES: readonly FailClosedRuleSpec[] = [
   {
     id: 'element-svg-context',
