@@ -12,6 +12,8 @@ const MAX_WRAPPERS: u8 = 3;
 pub struct PageLook {
     pub page_is_dark: bool,
     pub bar_is_dark: bool,
+    /// The opaque colour that paints the page (ARGB). 0: none does, or it is not one colour.
+    pub page_argb: u32,
 }
 
 impl DocCore {
@@ -55,6 +57,7 @@ impl DocCore {
         PageLook {
             page_is_dark: surface.is_dark(scheme, self.dark_mode),
             bar_is_dark: Surface::of(bar_argb, false).over(surface).is_dark(scheme, self.dark_mode),
+            page_argb: surface.color(),
         }
     }
 

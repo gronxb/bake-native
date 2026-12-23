@@ -127,6 +127,8 @@ struct BakePageLooks {
 struct BakeBarLook {
   var style: BakeBarStyle
   var pageIsDark: Bool
+  /// The opaque color behind the page. 0: the one the host app gave the root view.
+  var pageArgb: UInt32
   /// The status bar lies over the header's own background, or over an opaque bar the host styled, or
   /// over the page. A bar lower in the window is not behind it.
   var statusBarIsDark: Bool
@@ -219,9 +221,16 @@ extension BakeNativeRootView {
       // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
       let barIsSeen = bar != nil && (own != nil || !syncsHostSystemChrome || style == .system)
       return BakeBarLook(
-        style: style, pageIsDark: look.page_is_dark, statusBarIsDark: barIsSeen ? look.bar_is_dark : look.page_is_dark
+        style: style, pageIsDark: look.page_is_dark, pageArgb: argbBehind(look),
+        statusBarIsDark: barIsSeen ? look.bar_is_dark : look.page_is_dark
       )
     }
+  }
+
+  /// The page's own color. A page without one shows the document's canvas, never the root's page.
+  private func argbBehind(_ look: bake_page_look) -> UInt32 {
+    if look.page_argb != 0 { return look.page_argb }
+    return backgroundColor == paintedBackground ? bake_native_doc_canvas_argb(doc) : 0
   }
 
   /// The buttons' color the host app chose. A dark page has its own on a host that opted in.
