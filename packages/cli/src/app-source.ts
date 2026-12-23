@@ -7,3 +7,12 @@ export function appSourcePath(root: string, id: string) {
   if (isAbsolute(file) || /^(?:\.\.\/|\.bake\/|native\/views\/generated\/)|(?:^|\/)node_modules\//.test(file)) return;
   return file;
 }
+
+/** A renderer's error with its file relative to the project and its position in `loc` only, like every other finding. */
+export function projectError(error: any, root: string) {
+  if (!error?.rule || !error.loc) return error;
+  const { file, line } = error.loc;
+  error.message = error.message.replace(`${file}:${line}: `, '');
+  error.loc = { ...error.loc, file: relative(realpathOr(root), realpathOr(file)).replaceAll('\\', '/') };
+  return error;
+}
