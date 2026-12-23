@@ -1,8 +1,12 @@
-# Language and direction on a phone, today (#693)
+# Language and direction on an iPhone, with the change (#693)
 
 One small app with three language lists. It shows a title, two boxes (**1** yellow, **2** blue), and after start the values that JavaScript gets.
 
-**This is a proof of what `main` does today, not a gate.** A wrong result is a valid result: send the pictures, fix nothing.
+**This branch has the change.** `started` must show the last column of the table in every case.
+
+**`first` in cases 1, 2 and 2b:** the language is not the first of the list, so there is no baked screen. The picture is empty, or it already shows the screen after start in the right language. It is wrong if it shows Korean in case 1 or English in cases 2 and 2b.
+
+**`first` in cases 3 and 3b:** the baked English screen, box 1 on the left, "not started".
 
 ## Cases
 
@@ -60,4 +64,4 @@ The script sets the language for this app only (`cmd locale set-app-locales`) an
   | --- | --- | --- | --- |
 
 - The commit of the installed app, and the OS version of the device.
-- **A run does not count** if `first` does not say "not started", if `started` does not say "started", or if the catalog or an error is on the picture. Then send that picture's text, not a result.
+- **A run does not count** if `first` of case 3 or 3b does not say "not started", if `started` does not say "started", or if the catalog or an error is on the picture. Then send that picture's text, not a result.
