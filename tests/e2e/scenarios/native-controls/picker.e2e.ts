@@ -78,6 +78,14 @@ test(
     await expect(picker).toBeDisabled();
     const { x, y, width, height } = await picker.boundingBox();
     await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    if (platform === 'macos') {
+      // Accessibility reports the control disabled, and the press it would make is refused.
+      const refused = await picker.tap({ timeout: 5000 }).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      expect(refused, 'the press on the disabled Picker is refused').toContain('disabled');
+    }
     if (isMobile(platform)) await expect(item('System')).toHaveCount(0);
     if (platform === 'windows') await expect(picker, 'a disabled Picker opens no menu').not.toBeExpanded();
     await expect(screen.getByText('Theme setting: dark'), 'the disabled Picker keeps its value').toBeVisible();
