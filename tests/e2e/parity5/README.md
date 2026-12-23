@@ -395,8 +395,8 @@ large `<button>`s whose labels Chromium places by `text-align` (block), `justify
 `align-items` (flex, row and column) and `place-items` (grid), and an `<svg>` whose descendants
 take their `color` (`currentColor`) from classes.
 
-Hit order (`pnpm --filter @bake-native/e2e-tests parity5:hit`, after `build.ts --targets
-web,mac`): for each variant with `hitProbes` (`app-layout`: its overlapping cards), the element a
+Hit order (does not run now: its macOS host was removed, [#669](https://github.com/gronxb/bake-native/issues/669)); `pnpm --filter @bake-native/e2e-tests parity5:hit`, after `build.ts --targets
+web,mac`: for each variant with `hitProbes` (`app-layout`: its overlapping cards), the element a
 click hits at the middle of where two elements overlap, Chromium's `elementFromPoint` against
 the macOS host's view hit test (`Parity5Mac --hit-check`). `Parity5Mac --click-check <label>`
 clicks an element and prints the form controls' applied state and platform slider value
