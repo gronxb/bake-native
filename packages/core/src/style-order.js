@@ -7,7 +7,7 @@
 const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
 
 // Shorthand → its longhands, and how many values it takes. An axis takes one, whatever its text is.
-const SHORTHANDS = Object.create(null);
+const SHORTHANDS = {};
 for (const name of ['padding', 'margin']) {
   SHORTHANDS[name] = [SIDES.map((side) => name + side), 4];
   SHORTHANDS[name + 'Vertical'] = [[name + 'Top', name + 'Bottom'], 1];
@@ -74,7 +74,7 @@ const share = (a, b) => a.family === b.family && (a.whole || b.whole || a.sets.s
  * Whether another name in `style` sets a side that the property `written` sets, one of the two being a
  * shorthand. With `before`, only the names in front of it count.
  */
-export function overlapsStyle(style, written, before = false) {
+export function overlapsStyle(style, written, before) {
   const own = describe(written);
   if (own === null) return false;
   for (const name in style) {
@@ -158,7 +158,7 @@ function splitShorthands(style, before) {
 }
 
 /** `style`, with a side that two names set written once, by the later one. The same object when there is none. */
-export const inSourceOrder = (style) => splitShorthands(style, false);
+export const inSourceOrder = (style) => splitShorthands(style);
 
 /**
  * For the encoder: only a shorthand after a longhand is split. The core reads a longhand over its

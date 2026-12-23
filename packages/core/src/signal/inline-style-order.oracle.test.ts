@@ -1386,6 +1386,25 @@ type ExpectedResult = {
   independentPreserved: boolean;
 };
 
+// A blank or invalid value after a longhand and its shorthand sets nothing (CSS Syntax 3: it is dropped).
+const unsetHistories = (
+  [
+    ['paddingRight', '   '],
+    ['paddingLeft', Number.NaN],
+  ] as const
+).map(([key, value]) => ({
+  name: `an unset ${key} (${String(value).trim()}) after paddingTop and padding`,
+  enters: ['longhand-before-shorthand'] as OrderState[],
+  build: () => ({
+    form: 'object' as const,
+    declIds: [
+      idx('paddingTop', 4),
+      idx('padding', 16),
+      DECL_POOL.findIndex((d) => d.key === key && Object.is(d.val, value)),
+    ],
+  }),
+}));
+
 oracleProperty<InlineOrderHistory, ExpectedResult>({
   id: 'inline-style-declaration-order',
   owns: ['packages/core/src/signal/style-families.js', 'packages/core/src/style-order.js'],
@@ -1423,7 +1442,7 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
         history: { form: 'overlay', declIds: [idx('resizeMode', 'stretch'), idx('resizeMode', '   ')] },
       },
     ],
-    constructed: constructedHistories,
+    constructed: [...constructedHistories, ...unsetHistories],
   },
   model(h) {
     const { effectiveDecls } = materialize(h);
