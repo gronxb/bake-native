@@ -310,6 +310,39 @@ final class BakeNativePaintTests: XCTestCase {
     XCTAssertEqual(root.pageContentView.subviews, expected)
   }
 
+  func testFixedSiblingMovesBehindTheScrimAndInFrontAgain() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 520))
+    let owner = UIViewController()
+    // The root is the whole page below a 40 pt bar, so its scrim is hoisted.
+    owner.additionalSafeAreaInsets.top = 40
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    window.layoutIfNeeded()
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 40, width: 320, height: 480))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    defer { root.destroy(); window.isHidden = true }
+    let scrim = try add("scrim", to: root)
+    let still = try add("still", to: root)
+    let moving = try add("moving", to: root)
+    for z in [3, -1, 1, 3] {
+      try commit(root, """
+        .scrim {position:fixed;inset:0;background-color:rgba(0,0,0,0.5)}
+        .still, .moving {position:fixed;top:0;left:0;width:160px;height:80px}
+        .still {z-index:2}
+        .moving {z-index:\(z)}
+        """)
+      root.syncFixedScrimTopBand()
+      let container = try XCTUnwrap(root.fixedOverlayContainer)
+      let backdrop = try view(scrim), kept = try view(still), moved = try view(moving)
+      let order = z == 3 ? [backdrop, kept, moved] : z == 1 ? [backdrop, moved, kept] : [backdrop, kept]
+      XCTAssertEqual(container.subviews, order)
+      XCTAssertEqual(moved.superview === root.pageContentView, z == -1)
+    }
+    root.teardownFixedOverlay()
+    XCTAssertEqual(root.pageContentView.subviews, [try view(scrim), try view(still), try view(moving)])
+  }
+
   func testPaintOrderDoesNotSwapCustomContainerSlots() throws {
     final class Panes: UIView, BakeNativeChildContainer {
       var onCustomEvent: (@MainActor (String, String?) -> Void)?

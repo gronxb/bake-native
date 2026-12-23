@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UPSTREAM_SOURCE } from './manifest.js';
+import { stagingId } from './staging.js';
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,10 +39,10 @@ export function getPackageFrontendDir() {
   return join(PACKAGE_ROOT, 'dist', 'front_end');
 }
 
-/** Per-user cache directory (`~/.bake/debugger-frontend/<version>/front_end`). */
+/** Per-user cache directory (`~/.bake/debugger-frontend/<version>-<staging id>/front_end`): other staging rules, other directory. */
 export function getUserCacheFrontendDir(options = {}) {
   const home = options.homeDir ?? homedir();
-  const version = options.version ?? UPSTREAM_SOURCE.version;
+  const version = options.version ?? `${UPSTREAM_SOURCE.version}-${stagingId(UPSTREAM_SOURCE)}`;
   return join(home, '.bake', 'debugger-frontend', version, 'front_end');
 }
 
@@ -55,7 +56,7 @@ export function isValidFrontendDir(dir) {
  * Resolve an existing Chromium DevTools frontend directory without touching the network:
  *   1. Explicit `overrideDir` option or `BAKE_DEBUGGER_FRONTEND_PATH` env var
  *   2. Package-bundled `dist/front_end` (present after `build` and in published npm tarballs)
- *   3. User cache `~/.bake/debugger-frontend/<version>/front_end`
+ *   3. User cache (`getUserCacheFrontendDir`)
  */
 export function resolveFrontendDir(options = {}) {
   const env = options.env ?? process.env;

@@ -101,6 +101,25 @@ Edit the existing `--primary` variable in `src/styles.css`. The starter maps thi
 
 Use the default button variant to see the primary color. The secondary variant uses `--secondary` instead.
 
+## Color a text field
+
+A new shadcn app gives every `TextInput` the text color of the theme and a transparent background on all five platforms.
+
+In an app you created earlier, typed text is black in the dark theme on iOS, Android, macOS and Windows.
+The web is not affected. Add this rule inside the existing `@layer base` block:
+
+```css title="src/styles.css"
+@layer base {
+  /* Keep the rules that are already here. */
+  .bake-textinput { /* [!code ++] */
+    color: inherit; /* [!code ++] */
+    background-color: transparent; /* [!code ++] */
+  } /* [!code ++] */
+}
+```
+
+Inside the layer, your own classes still win, for example `text-red-500` or `bg-muted`.
+
 ## Check additional components [#overlays]
 
 ```npm
@@ -112,6 +131,70 @@ Run this after adding a component. BakeNative checks each platform listed in `ba
 If a browser selector fails, review [web-only CSS rules](/docs/reference/config#css).
 
 Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) in `bake.config.ts`.
+
+### Keep a filter effect on web [#web-only-filter]
+
+Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake check` and every build with an error, the web build included.
+
+These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
+
+For a named Tailwind class such as `brightness-95`, the end of the error prints the line to add. This one is shortened. It comes from the `data-nested-drawer-open:brightness-95` class in shadcn's drawer:
+
+```text title="bake check"
+src/App.tsx:4:27: error: `--tw-brightness: brightness(95%)` (a `filter` reads it) is not supported
+on native targets: native hosts draw no CSS filter. … (css-filter-function). The class
+`data-nested-drawer-open:brightness-95` generates this CSS (src/styles.css, line 2 after bundling).
+To leave it out on the native targets that cannot draw it, add this line to css.webOnly in bake.config.ts: `'--tw-brightness',`
+```
+
+Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
+
+```ts title="bake.config.ts"
+css: {
+  webOnly: [
+    '--tw-brightness', // [!code ++]
+    '::file-selector-button',
+    // ...the other entries stay
+  ],
+},
+```
+
+`--tw-brightness` is the line for `brightness-95`. Other named filter classes print their own, such as `--tw-drop-shadow` for `drop-shadow-sm`.
+
+An arbitrary class such as `filter-[brightness(0.9)]` or `[filter:blur(2px)]` prints no exact line. Write it as a filter class instead, such as `brightness-90` or `blur-[2px]`. Then run `bake check` again and add the line it prints (`'--tw-blur',` for `blur-[2px]`).
+
+For a rule you write yourself, wrap the rule. This works the same in React and Octane.
+
+```css title="src/styles.css"
+@supports not (-bake-native: true) {
+  .dim { filter: brightness(0.95); }
+}
+```
+
+The error may suggest listing `filter` under `css.webOnly`. That drops every unsupported `filter` on native. The wrapper affects only this rule.
+
+Use the class on any element.
+
+<FrameworkTabs label="Class">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+<view className="dim" />
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+<view class="dim" />
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+An inline `style` prints no line either. Move its `filter` to a wrapped rule, or to a Tailwind class and add the line its error prints.
+
+The web build keeps the effect. Native targets show the component without it. See [CSS for web only](/docs/reference/config-styles#css).
 
 <Callout type="info" title="Design for touch">
   Give menus and tooltips a tap target. A hover-only trigger is unreachable on a touch screen.

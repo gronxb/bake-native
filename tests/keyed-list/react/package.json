@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-keyed-list",
+  "private": true,
+  "type": "module",
+  "description": "A text field in every row of a List whose rows change their order while the user types. tests/e2e/scenarios/keyed-list drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

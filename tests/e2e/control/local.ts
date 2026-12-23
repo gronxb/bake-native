@@ -80,7 +80,7 @@ export async function prepareLocalRun(
     if (!steps.includes('ios-preflight')) checkIosLease(env, argv);
   });
   if (steps.includes('android-daemon')) ensureLocalDaemon('android', plans.android.kind === 'device');
-  checkAndroidRun('android', { env, argv });
+  checkAndroidRun('android', { env, argv, realKeyboard: true });
   await prepareWindowsHost(env, argv);
 }
 

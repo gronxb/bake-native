@@ -106,19 +106,21 @@ impl BakeDesktopHost {
         self.modal_insets
     }
 
-    /// Register a GPUI view factory using the same stable type ID as defineCustomView.
+    pub(crate) fn views(&self) -> &std::collections::HashMap<u32, crate::ViewDefinition> {
+        &self.state.views
+    }
+
+    /// Register a GPUI view factory using the same stable type ID as defineCustomView, before the
+    /// page first shows the view. The bundle may already run.
     pub fn register_view(&mut self, view: crate::ViewDefinition) -> Result<(), String> {
-        if self.runtime.is_some() {
-            return Err("register views before loading the bundle".into());
-        }
         if view.name.is_empty() {
             return Err("expected a nonempty native view name".into());
         }
         let id = bake_core::custom_view::custom_view_type_id(view.name);
-        if let Some(existing) = self.views.get(&id) {
+        if let Some(existing) = self.state.views.get(&id) {
             return Err(format!("native views {} and {} share type ID {id}", existing.name, view.name));
         }
-        self.views.insert(id, view);
+        self.state.views.insert(id, view);
         Ok(())
     }
 
