@@ -272,49 +272,43 @@ function buildApp(t, name, targets) {
 }
 
 // About 160 s on Linux in CI. A busy Windows PC took about 400 s, so it can time out there.
-test(
-  'bake build records exactly the first-party modules each app uses, and generates their registration',
-  { timeout: 240_000 },
-  (t) => {
-    for (const name of readdirSync(apps).sort()) {
-      const text = readFileSync(join(apps, name, 'src/App.tsrx'), 'utf8');
-      const header = text.match(/modules:\s*(.+)/)[1].trim();
-      const want =
-        header === '(none)'
-          ? []
-          : header
-              .split(/[\s,]+/)
-              .filter(Boolean)
-              .sort();
-      const hasOwned = existsSync(join(apps, name, 'native'));
-      const wantRuntime = hasOwned ? [] : want;
-      const targets = ['ios', 'mac'];
-      const { root, report } = buildApp(t, name, targets);
-      for (const target of targets) {
-        const r = report.targets[target];
-        assert.ok(r?.ok, `${name} (${target}): ${(r?.diagnostics ?? []).join('\n')}`);
-        const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
-        assert.deepEqual(manifest.requires.modules, wantRuntime, `${name} (${target}) requires.modules`);
-        assert.deepEqual(r.registration.modules, wantRuntime);
-        if (hasOwned) {
-          const nativeMods = [
-            ...new Set(Object.keys(manifest.requires.native ?? {}).map((k) => k.split('.')[0])),
-          ].sort();
-          assert.deepEqual(nativeMods, want, `${name} (${target}) requires.native owned modules`);
-        }
-        const swift = readFileSync(
-          join(root, '.bake/native', target, 'Sources/BakeNativeAppModules/BakeNativeAppModules.swift'),
-          'utf8',
-        );
-        assert.match(
-          swift,
-          new RegExp(`names: \\[String\\] = \\[${wantRuntime.map((n) => `"${n}"`).join(', ')}\\]`),
-          `${name} (${target}) registration`,
-        );
+test('bake build records exactly the first-party modules each app uses, and generates their registration', { timeout: 240_000 }, (t) => {
+  for (const name of readdirSync(apps).sort()) {
+    const text = readFileSync(join(apps, name, 'src/App.tsrx'), 'utf8');
+    const header = text.match(/modules:\s*(.+)/)[1].trim();
+    const want =
+      header === '(none)'
+        ? []
+        : header
+            .split(/[\s,]+/)
+            .filter(Boolean)
+            .sort();
+    const hasOwned = existsSync(join(apps, name, 'native'));
+    const wantRuntime = hasOwned ? [] : want;
+    const targets = ['ios', 'mac'];
+    const { root, report } = buildApp(t, name, targets);
+    for (const target of targets) {
+      const r = report.targets[target];
+      assert.ok(r?.ok, `${name} (${target}): ${(r?.diagnostics ?? []).join('\n')}`);
+      const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
+      assert.deepEqual(manifest.requires.modules, wantRuntime, `${name} (${target}) requires.modules`);
+      assert.deepEqual(r.registration.modules, wantRuntime);
+      if (hasOwned) {
+        const nativeMods = [...new Set(Object.keys(manifest.requires.native ?? {}).map((k) => k.split('.')[0]))].sort();
+        assert.deepEqual(nativeMods, want, `${name} (${target}) requires.native owned modules`);
       }
+      const swift = readFileSync(
+        join(root, '.bake/native', target, 'Sources/BakeNativeAppModules/BakeNativeAppModules.swift'),
+        'utf8',
+      );
+      assert.match(
+        swift,
+        new RegExp(`names: \\[String\\] = \\[${wantRuntime.map((n) => `"${n}"`).join(', ')}\\]`),
+        `${name} (${target}) registration`,
+      );
     }
-  },
-);
+  }
+});
 
 test('bake native link: the union of several bundles, unchanged on a second run', (t) => {
   const share = buildApp(t, 'share', ['android']);
