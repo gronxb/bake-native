@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
+import { layerCuts } from './layer-paint.ts';
 
 export const RECT_TOLERANCE = 0.5;
 export const COLOR_TOLERANCE = 2;
@@ -655,12 +656,13 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   // show beside it, far from its own glyphs (sticky's "Edge": ink moved 1.14 px on rows' AA).
   const owner = new Int32Array(W * H).fill(-1);
   const order = nodes.map((_, k) => k).sort((p, q) => nodes[q].area - nodes[p].area);
-  // A box painted over a text node (`occluders` in the web dump: a fixed footer over a row that
+  // A box painted over a text node (`layers` in the web dump: a fixed footer over a row that
   // scrolled under it) keeps its pixels in both passes: the row's ink is only what is visible of
   // the row, not the footer's own glyphs (they are the footer's text node's).
+  // Dumps saved before `layers` have `occluders`: the outermost boxes, cut whole.
   const [sx, sy] = web.scroll ?? [0, 0];
   const occluders = nodes.map((n) =>
-    (n.w.occluders ?? []).map((r) => [
+    (n.w.layers?.flatMap((l) => layerCuts(l, web.nodes, native.nodes)) ?? n.w.occluders ?? []).map((r) => [
       Math.floor((r[0] - sx) * scale),
       Math.floor((r[1] - sy) * scale),
       Math.ceil((r[0] + r[2] - sx) * scale),

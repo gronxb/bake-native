@@ -160,6 +160,10 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
     val h = nativeHandle
     if (h == 0L) return
     if (!hermesStarted) {
+        pendingFirstLoad?.let {
+            it.calls.add { sendHostEventValueImpl(name, payload) }
+            return
+        }
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
@@ -437,6 +441,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
+    pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
     devState.devShown = null
@@ -516,6 +521,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
+    pendingFirstLoad = null
+    pendingHbc = null
     mountedInsets = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()

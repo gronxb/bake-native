@@ -22,7 +22,7 @@ Unlike web Qwik, chunks are local files in the app bundle. Evaluating one is syn
 
 | Tier | File | Runs when | Bench size or time |
 |---|---|---|---|
-| 0 | `frame.baked` | launch: native views and tap recognizers, 0 B JS | 0.63–0.87 ms |
+| 0 | `frame.baked` | launch: native views and tap recognizers, 0 B JS | 0.63–0.87 ms (machine not recorded) |
 | 1 | `app.hbc` (resumable shell) | Hermes boot; loads 0 chunks | 2.5–6.5 KiB |
 | 2 | `chunks/qrl-screen[-<slug>]-<hash8>.hbc` | first tap on an Octane QRL screen: 1 `evalChunk`, patches baked nodes in place | ~1 KiB per screen |
 | 3 | `chunks/<name>-<hash8>.hbc` | a dynamic `import()` or a route screen is reached | per module |

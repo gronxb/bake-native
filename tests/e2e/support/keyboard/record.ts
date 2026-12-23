@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { createAdb } from '@bake-native/testing/adb';
 import { resolveCloudBinary } from '@bake-native/testing/providers';
 import type { Device } from '@e2e-dev/mobile';
+import { withAnimationScales } from '../animation-scale.ts';
+import { adbShell } from '../device-motion.ts';
 
 export async function recordKeyboard<T>(device: Device, action: () => Promise<T>) {
   const { client, platform } = device.unstable_raw;
@@ -21,9 +23,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
   const { E2E_ANDROID_SERIAL: serial, E2E_ADB_SERVER_SOCKET: server } = process.env;
   if (platform === 'android' && serial && server && !serial.includes(',')) {
     const adb = createAdb({ serial, server });
-    const prior = await adb.shell('settings get global animator_duration_scale');
-    try {
-      await adb.shell('settings put global animator_duration_scale 4');
+    return withAnimationScales(adbShell(serial, server), { animator: 4 }, async () => {
       const [video, result] = await Promise.all([
         adb.execOut('screenrecord --output-format=h264 --time-limit 8 -'),
         capture(),
@@ -31,13 +31,7 @@ export async function recordKeyboard<T>(device: Device, action: () => Promise<T>
       const path = name + '.h264';
       writeFileSync(path, video);
       return { path, result };
-    } finally {
-      await adb.shell(
-        !prior || prior === 'null'
-          ? 'settings delete global animator_duration_scale'
-          : `settings put global animator_duration_scale ${prior}`,
-      );
-    }
+    });
   }
 
   // The attached-session proxy does not serve the SDK's artifact download endpoint.

@@ -1,4 +1,6 @@
 // expect: (none)
+// An HTML tag is refused in any branch (view-video-web-branch).
+import { View, Text } from '@bake-native/octane';
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
 export function App() @{
@@ -7,19 +9,16 @@ export function App() @{
   const hasFetch = typeof fetch !== 'undefined';
   const nav = globalThis.navigator ? 'nav' : 'none';
   <>
-  <bake-container class="m">
+  <View class="m">
     @if (WEB) {
-      <>
-        <img src="web.png" />
-        <a href="https://example.com">Docs</a>
-      </>
+      <Text>{'web ' + hasFetch + nav}</Text>
     } @else {
-      <bake-text>{'native ' + hasFetch + nav}</bake-text>
+      <Text>{'native ' + hasFetch + nav}</Text>
     }
-    <bake-container title="kept for the web build">Tip</bake-container> // bake-allow attribute-title
+    <View title="kept for the web build">Tip</View> // bake-allow view-prop-unknown
     // bake-allow event-onPointer
-    <bake-container onPointerMove={() => {}}>Drag</bake-container>
-  </bake-container>
+    <View onPointerMove={() => {}}>Drag</View>
+  </View>
   <style>
     .m { display: flex; flex-direction: column; }
     @supports not (-bake-native: true) {

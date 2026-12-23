@@ -25,6 +25,9 @@ import org.robolectric.shadows.ShadowViewGroup
 internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
+    var contentHeight = 0f
+    /** What the host set on `globalThis` before the app starts. */
+    val globals = mutableMapOf<String, Any?>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -33,6 +36,8 @@ internal object NativeCalls {
     fun reset() {
         log.clear()
         sizeInJs = 0f to 0f
+        contentHeight = 0f
+        globals.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -56,12 +61,41 @@ internal object NativeCalls {
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
+    fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
+        NativeCalls.enter("load")
+        return 0
+    }
+
+    @Implementation
+    fun nativeContentHeight(handle: Long): Float = NativeCalls.contentHeight
+
+    @Implementation
+    fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
+        NativeCalls.enter("start $wDp x $hDp")
+        return null
+    }
+
+    @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
         NativeCalls.enter("commit $wDp x $hDp") {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
         return null
+    }
+
+    @Implementation
+    fun nativeSetGlobal(handle: Long, name: String, value: Any?) {
+        NativeCalls.globals[name] = value
+    }
+
+    @Implementation
+    fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
+
+    @Implementation
+    fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
+        NativeCalls.enter("css $css")
+        return true
     }
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
