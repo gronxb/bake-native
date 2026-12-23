@@ -22,6 +22,11 @@ impl FieldView {
         self.goal_x = None;
     }
 
+    /// The selection changed without a move of the caret to show, so the next Up or Down begins anew.
+    pub fn forget_goal(&mut self) {
+        self.goal_x = None;
+    }
+
     /// The x that the next Up or Down aims for, when the key before was one of them.
     pub fn goal_x(&self) -> Option<f32> {
         self.goal_x

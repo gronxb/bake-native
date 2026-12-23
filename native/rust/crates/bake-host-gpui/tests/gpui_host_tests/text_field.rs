@@ -224,6 +224,24 @@ fn up_and_down_keep_their_place_through_a_short_line_and_scroll() {
     assert_eq!(cursor(&host), 17);
 }
 
+/// Chromium 159 on Windows: 1, Down 8, Ctrl+A 0..27, Up 20, and Down stays at 27.
+#[test]
+fn up_after_select_all_starts_from_the_end_of_the_text_and_not_from_the_move_before() {
+    for (name, stop) in [("ArrowUp", 20), ("ArrowDown", 27)] {
+        let mut host = field(&[("multiline", "true")], 120.0, "abcdef\nabcdef\nabcdef\nabcdef");
+        host.handle_click(LEFT + 10.0, TOP + 10.0);
+        key(&mut host, "Home");
+        key(&mut host, "ArrowRight");
+        key(&mut host, "ArrowDown");
+        assert_eq!(cursor(&host), 8);
+        let mac = cfg!(target_os = "macos");
+        assert!(host.handle_key_down_with_modifiers("a", false, !mac, false, mac));
+        assert_eq!(host.ime_selected_text_range().expect("focus").0, 0..27);
+        key(&mut host, name);
+        assert_eq!(cursor(&host), stop, "{name}");
+    }
+}
+
 #[test]
 fn a_click_in_a_password_counts_bullets_and_not_the_letters_behind_them() {
     let mut host = field(&[("type", "password")], 36.0, "iiiiWWWW");

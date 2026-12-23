@@ -228,6 +228,7 @@ impl TextEditState {
         self.anchor = 0;
         self.cursor = text.len();
         self.composition = None;
+        self.view.forget_goal();
     }
 
     pub fn unmark_text(&mut self) {
