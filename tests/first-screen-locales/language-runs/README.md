@@ -1,16 +1,14 @@
-# Language and direction on an iPhone, with the change (#693)
+# Language and direction on a phone, with the change (#693)
 
 One small app with three language lists. It shows a title, two boxes (**1** yellow, **2** blue), and after start the values that JavaScript gets.
 
 **This branch has the change.** `started` must show the last column of the table in every case.
 
-**`first` in cases 1, 2 and 2b:** the language is not the first of the list, so there is no baked screen. The picture is empty, or it already shows the screen after start in the right language. It is wrong if it shows Korean in case 1 or English in cases 2 and 2b.
-
-**`first` in cases 3 and 3b:** the baked English screen, box 1 on the left, "not started".
-
 ## Cases
 
-Two pictures each: `first` is the baked first screen with JavaScript held, `started` is the screen after start.
+**Cases 3 and 3b** open in the first language of the list, so they have a baked first screen and two pictures: `first` with JavaScript held, and `started`.
+
+**Cases 1, 2 and 2b** open in another language. There is no baked screen for it, so nothing can be held and JavaScript draws the first frame. They have only `started`. What they prove instead: the baked screen of the first language was never opened, so it cannot be seen. The script checks this and writes it to `baked.txt`; it ends with an error if a line says `WRONG`. Cases 3 and 3b show that the check sees a baked screen when there is one.
 
 | Case | Phone | `locales` | Right (goal of #693) |
 | --- | --- | --- | --- |
@@ -64,4 +62,5 @@ The script sets the language for this app only (`cmd locale set-app-locales`) an
   | --- | --- | --- | --- |
 
 - The commit of the installed app, and the OS version of the device.
+- The text of `baked.txt`.
 - **A run does not count** if `first` of case 3 or 3b does not say "not started", if `started` does not say "started", or if the catalog or an error is on the picture. Then send that picture's text, not a result.
