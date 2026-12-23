@@ -1,4 +1,3 @@
-:root { color-scheme: dark; }
 body { margin: 0; background: #050508; color: #e6e8ef; font-family: system-ui, sans-serif; }
 .page { display: flex; flex-direction: column; align-items: center; padding: 12px 8px; gap: 8px; }
 .title { font-size: 22px; font-weight: 700; color: #f2f3f8; }
@@ -27,5 +26,6 @@ body { margin: 0; background: #050508; color: #e6e8ef; font-family: system-ui, s
 .count-on { background: #7cf0c2; border-color: #7cf0c2; color: #06070b; }
 /* Native has no text selection by dragging, and no such property. */
 @supports not (-bake-native: true) {
-  .stage { user-select: none; }
+  :root { color-scheme: dark; }
+  .stage { display: flex; user-select: none; }
 }
