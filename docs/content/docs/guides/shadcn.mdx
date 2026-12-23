@@ -111,11 +111,13 @@ Run this after adding a component. BakeNative checks each platform listed in `ba
 
 If a browser selector fails, review [web-only CSS rules](/docs/reference/config#css).
 
+Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) in `bake.config.ts`.
+
 ### Keep a filter effect on web [#web-only-filter]
 
 Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake check` and every native build with an error.
 
-The error prints one line. Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
+For a Tailwind class, the error prints one line. Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
 
 ```ts title="bake.config.ts"
 css: {
@@ -127,11 +129,19 @@ css: {
 },
 ```
 
+`--tw-brightness` is the line for `brightness-95`. Other filter classes print their own.
+
+For a rule you write yourself, the error prints no line. Wrap the rule instead. This works the same in React and Octane.
+
+```css title="src/styles.css"
+@supports not (-bake-native: true) {
+  .dim { filter: brightness(0.95); }
+}
+```
+
+An inline `style` prints no line either. Move its `filter` to a Tailwind class or to a wrapped rule.
+
 The web build keeps the effect. Native targets show the component without it. See [CSS for web only](/docs/reference/config-styles#css).
-
-The list covers stylesheets only. Move a `filter` from an inline `style` to a class first.
-
-Keep the starter's PostCSS configuration. Add [Vite plugins](/docs/guides/vite) in `bake.config.ts`.
 
 <Callout type="info" title="Design for touch">
   Give menus and tooltips a tap target. A hover-only trigger is unreachable on a touch screen.
