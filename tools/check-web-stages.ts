@@ -1,6 +1,9 @@
 // The web List and docs site stages of `pnpm check` (tools/check.ts).
 type Step = { label: string; cmd: string; args: string[]; env?: Record<string, string> };
 
+/** Where the docs build puts bake-core as WebAssembly (docs/scripts/build-studio-wasm.ts). */
+export const STUDIO_WASM = 'docs/public/studio/bake-core.wasm';
+
 export function webStages(
   step: (label: string, cmd: string, args: string[], extra?: { env?: Record<string, string> }) => Step,
   vitest: string,
@@ -25,6 +28,13 @@ export function webStages(
         'pnpm',
         ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build'],
         { env: toolsCargo },
+      ),
+      // After the build: the checked-in file can be older than the core of the branch.
+      step(
+        'a var() next to its own side, in the bake-core the docs build made',
+        vitest,
+        ['run', 'tests/style-order/core.test.ts'],
+        { env: { BAKE_CORE_WASM: STUDIO_WASM } },
       ),
       step('Bake Inspector Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [
         'tests/e2e/bake-studio/web.ts',
