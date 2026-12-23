@@ -13,11 +13,13 @@ import org.robolectric.annotation.Config
 @Config(sdk = [28, 35], shadows = [KeyboardMessages::class])
 class ComposedTextControlTest {
     private val events = ArrayList<String>()
+    private var onInput: (String) -> Unit = {}
     private val field = BakeTextInput(RuntimeEnvironment.getApplication()).apply {
         setSoftEditDispatcher { type, _, extra ->
             val data = extra as? Map<*, *> ?: emptyMap<String, Any?>()
             if (type == "input") events += "input:${data["value"]}"
             if (type.startsWith("composition")) events += "$type:${data["data"]}"
+            if (type == "input") onInput(data["value"].toString())
             1
         }
     }
@@ -73,6 +75,24 @@ class ComposedTextControlTest {
         keyboard.told.clear()
         field.applyControlValue("안녕", false)
         assertEquals("caret=2 composed=-1..-1", keyboard.told.lastOrNull())
+    }
+
+    /** The app sets the value in its change handler, while the keyboard's own batch edit is still open. */
+    @Test
+    fun aValueSetInsideTheKeyIsToldOnceWhenTheKeyIsDone() {
+        type("ㅎ")
+        keyboard.told.clear()
+        var toldInsideTheKey = -1
+        onInput = {
+            onInput = {}
+            field.applyControlValue("ㅎ", false)
+            toldInsideTheKey = keyboard.told.size
+        }
+        type("ㅏ")
+        assertEquals(0, toldInsideTheKey)
+        assertEquals(listOf("caret=1 composed=-1..-1"), keyboard.told)
+        type("ㄴ")
+        assertEquals(report(), "ㅎㄴ", field.text.toString())
     }
 
     @Test

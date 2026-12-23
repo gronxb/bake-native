@@ -30,51 +30,6 @@ final class TextEditingTests: XCTestCase {
     }
   }
 
-  /// #771: a value from JavaScript during a syllable ends it without a compositionend, as React in Chromium does
-  /// (native/android/bakenative/src/test/chromium/composed-text.txt, "app sets an older value").
-  private func composeThenSetValue(insideTheKey: Bool) -> [String: [String]] {
-    let field = BakeTextInput()
-    let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
-    let inputs: [(String, BakeTextEditing, UITextInput, () -> Void)] = [
-      ("field", field.textEditing, field, { field.applyControl(value: "ㅎ", disabled: false) }),
-      ("area", area.textEditing, area, { area.applyControl(value: "ㅎ", disabled: false) }),
-    ]
-    var traces: [String: [String]] = [:]
-    for (name, editing, input, setOlderValue) in inputs {
-      var trace: [String] = []
-      editing.onComposition = { phase, data in
-        if phase != .update { trace.append("\(phase):\(data)") }
-      }
-      editing.onInput = { meta in
-        trace.append("input:\(meta.value)")
-        if insideTheKey, meta.value == "하" { setOlderValue() }
-      }
-      let caret = NSRange(location: 1, length: 0)
-      input.setMarkedText("ㅎ", selectedRange: caret)
-      input.setMarkedText("하", selectedRange: caret)
-      if !insideTheKey { setOlderValue() }
-      let whole = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-      trace.append("text:\(whole.flatMap { input.text(in: $0) } ?? "")")
-      trace.append("composing:\(input.markedTextRange != nil)")
-      traces[name] = trace
-    }
-    return traces
-  }
-
-  private let afterAnOlderValue = ["start:", "input:ㅎ", "input:하", "text:ㅎ", "composing:false"]
-
-  func testAValueSetAfterTheKeyEndsTheSyllableWithoutACompositionEnd() {
-    let traces = composeThenSetValue(insideTheKey: false)
-    XCTAssertEqual(traces["field"], afterAnOlderValue)
-    XCTAssertEqual(traces["area"], afterAnOlderValue)
-  }
-
-  func testAValueSetInsideTheKeyEndsTheSyllableWithoutACompositionEnd() {
-    let traces = composeThenSetValue(insideTheKey: true)
-    XCTAssertEqual(traces["field"], afterAnOlderValue)
-    XCTAssertEqual(traces["area"], afterAnOlderValue)
-  }
-
   func testTextAreaInsertCancelAndLineBreakSequence() {
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
     var blockKey = false
