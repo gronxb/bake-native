@@ -98,6 +98,10 @@ internal fun computeBackdropCaptureBounds(
 internal object BackdropCaptureSuppression {
     private var hidden: Set<View>? = null
 
+    /** True while the views behind a blur are drawn into its bitmap. */
+    var capturing = false
+        private set
+
     fun isHidden(view: View): Boolean = hidden?.contains(view) == true
 
     // Let Android dispatch normally except where a foreground child (including a plain
@@ -111,13 +115,32 @@ internal object BackdropCaptureSuppression {
         }.sortedBy { it.z }
     }
 
+    /**
+     * Draws a native view into the capture. The capture's canvas is a software one, and Android throws
+     * for what needs the GPU there, such as a `Bitmap.Config.HARDWARE` bitmap. The blur then goes
+     * without the rest of that view; the frame on screen draws it as always.
+     */
+    inline fun drawNative(canvas: Canvas, draw: () -> Boolean): Boolean {
+        val save = canvas.save()
+        return try {
+            draw()
+        } catch (_: IllegalArgumentException) {
+            false
+        } finally {
+            canvas.restoreToCount(save)
+        }
+    }
+
     fun <T> withHidden(views: Set<View>, block: () -> T): T {
         val prev = hidden
+        val wasCapturing = capturing
         hidden = if (views.isEmpty()) null else views
+        capturing = true
         return try {
             block()
         } finally {
             hidden = prev
+            capturing = wasCapturing
         }
     }
 }
