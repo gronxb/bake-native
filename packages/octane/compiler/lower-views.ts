@@ -22,6 +22,7 @@
 // never add or remove a line.
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import {
+  authoringError,
   authoringIssue,
   checkElement,
   elementRefIssues,
@@ -411,8 +412,8 @@ function analyzeViews(
       }
       const name = n.openingElement.name.name;
       if (app && /^[a-z]/.test(name)) {
-        const message = authoringIssue(name, inSvg);
-        if (message) throw new Error(app.file + ':' + app.code.slice(0, n.start).split('\n').length + ': ' + message);
+        const issue = authoringIssue(name, inSvg);
+        if (issue) throw authoringError(issue, app.file, app.code, n.start);
       }
       const tag = tags.get(name);
       if (!inSvg)
@@ -477,8 +478,7 @@ function analyzeViews(
   visit(program);
   if (app && hostProps.length) {
     const [issue] = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
-    if (issue)
-      throw new Error(app.file + ':' + app.code.slice(0, issue.start).split('\n').length + ': ' + issue.message);
+    if (issue) throw authoringError(issue, app.file, app.code, issue.start);
   }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
@@ -538,7 +538,7 @@ export function lowerViews(
     const value = (type.value?.expression ?? type.value)?.value;
     if (value === 'text') continue;
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
-    throw new Error(file + ':' + code.slice(0, type.start).split('\n').length + ': ' + issue.message);
+    throw authoringError(issue, file, code, type.start);
   }
   const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)

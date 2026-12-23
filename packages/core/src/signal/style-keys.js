@@ -37,7 +37,7 @@ import { encodeTransform as encodeTransformEntries, encodeTransformFallbackCss }
 import { UNIT_AUTO, UNIT_POINT } from './schema.js';
 
 export * from './schema.js';
-export { TAG_ID, CUSTOM_TYPE, TEXT_TAG_SET, resolveTag, resolveSignalTag } from './tags.js';
+export { TAG_ID, CUSTOM_TYPE, CUSTOM_VIEW_POINTS, TEXT_TAG_SET, resolveTag, resolveSignalTag } from './tags.js';
 export {
   BAKE_CSS_SUPPORTED_PROPS,
   ENUM_TABLES,

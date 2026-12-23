@@ -449,6 +449,8 @@ export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
+/** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
+export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;
 export declare function resolveSignalTag(
   type: string,
   props?: Record<string, unknown>,

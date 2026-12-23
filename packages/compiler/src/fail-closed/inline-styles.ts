@@ -8,7 +8,7 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from '@bake-native/core/host';
-import { lit, literalPrefix } from './ast-utils.ts';
+import { bothSides, isChoice, isUndefined, lit, literalPrefix, type StyleReading, styleKeyOf } from './ast-utils.ts';
 
 export interface InlineStyleFinding {
   id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
@@ -47,8 +47,8 @@ function extractStaticValue(node: any): { known: true; value: unknown } | { know
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
     return { known: true, value: lit(n) };
   }
+  if (isUndefined(n)) return { known: true, value: undefined };
   if (n.type === 'Identifier') {
-    if (n.name === 'undefined') return { known: true, value: undefined };
     if (n.name === 'NaN') return { known: true, value: Number.NaN };
     if (n.name === 'Infinity') return { known: true, value: Number.POSITIVE_INFINITY };
     return { known: false };
@@ -89,19 +89,12 @@ function extractStaticValue(node: any): { known: true; value: unknown } | { know
   return { known: false };
 }
 
-function collectBranches(node: any, resolve?: (expr: any) => any[], seen = new Set<any>()): any[] {
+function collectBranches(node: any, reading: StyleReading, seen = new Set<any>()): any[] {
+  const { resolve, sides = bothSides } = reading;
   const n = unwrapExpr(node);
   if (!n || seen.has(n)) return [];
   seen.add(n);
-  if (n.type === 'ConditionalExpression') {
-    return [...collectBranches(n.consequent, resolve, seen), ...collectBranches(n.alternate, resolve, seen)];
-  }
-  if (n.type === 'LogicalExpression') {
-    if (n.operator === '&&') return collectBranches(n.right, resolve, seen);
-    if (n.operator === '||' || n.operator === '??') {
-      return [...collectBranches(n.left, resolve, seen), ...collectBranches(n.right, resolve, seen)];
-    }
-  }
+  if (isChoice(n)) return sides(n).flatMap((side) => collectBranches(side, reading, seen));
   if (resolve) {
     const resolved = resolve(n);
     if (resolved && resolved.length) {
@@ -109,8 +102,8 @@ function collectBranches(node: any, resolve?: (expr: any) => any[], seen = new S
       for (const item of resolved) {
         const u = unwrapExpr(item);
         if (!u) continue;
-        if (u !== n && !seen.has(u) && (u.type === 'ConditionalExpression' || u.type === 'LogicalExpression')) {
-          out.push(...collectBranches(u, resolve, seen));
+        if (u !== n && !seen.has(u) && isChoice(u)) {
+          out.push(...collectBranches(u, reading, seen));
         } else {
           out.push(u);
         }
@@ -141,7 +134,7 @@ function collectReturnExpressions(block: any, out: any[]): void {
  * unsupported or unencodable inline declaration according to `@bake-native/core`'s single
  * source of truth.
  */
-export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => any[] }): InlineStyleFinding[] {
+export function inlineStyleIssues(node: any, opts: StyleReading = {}): InlineStyleFinding[] {
   const out: InlineStyleFinding[] = [];
   const seenNodes = new Set<any>();
   const seenFindings = new Set<string>();
@@ -154,7 +147,7 @@ export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => a
   };
 
   const checkProp = (rawKey: string, valNode: any, start: number) => {
-    const branches = collectBranches(valNode, opts?.resolve);
+    const branches = collectBranches(valNode, opts);
     if (!branches.length) {
       const keyErr = validateInlineStyleKey(rawKey);
       if (keyErr) pushFinding(keyErr, start);
@@ -200,8 +193,8 @@ export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => a
           visitStyleExpr(p.argument);
           continue;
         }
-        if (p.type !== 'Property' || p.computed) continue;
-        const rawKey = p.key.type === 'Identifier' ? p.key.name : lit(p.key);
+        if (p.type !== 'Property') continue;
+        const rawKey = styleKeyOf(p, opts.resolve);
         if (typeof rawKey !== 'string') continue;
         checkProp(rawKey, p.value, p.start ?? n.start ?? 0);
       }
@@ -217,18 +210,8 @@ export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => a
       return;
     }
 
-    if (n.type === 'ConditionalExpression') {
-      visitStyleExpr(n.consequent);
-      visitStyleExpr(n.alternate);
-      return;
-    }
-
-    if (n.type === 'LogicalExpression') {
-      if (n.operator === '&&') visitStyleExpr(n.right);
-      else if (n.operator === '||' || n.operator === '??') {
-        visitStyleExpr(n.left);
-        visitStyleExpr(n.right);
-      }
+    if (isChoice(n)) {
+      for (const side of (opts.sides ?? bothSides)(n)) visitStyleExpr(side);
       return;
     }
 
@@ -243,7 +226,7 @@ export function inlineStyleIssues(node: any, opts?: { resolve?: (expr: any) => a
       return;
     }
 
-    if (opts?.resolve) {
+    if (opts.resolve) {
       for (const resolved of opts.resolve(n)) {
         if (resolved && resolved !== n) visitStyleExpr(resolved);
       }

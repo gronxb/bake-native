@@ -1,11 +1,12 @@
 // expect: (none)
 // Nested Text supports typography and box styles without inline-block layout.
 
+import { Text, TextInput, View } from '@bake-native/octane';
 export function App() @{
   <>
-    <bake-text class="intro">Hello <bake-text class="badge">new</bake-text> world, <bake-text class="big">bigger</bake-text> and <bake-text class="low">2</bake-text>.{'\n'}Second line <bake-text class="pad">padded</bake-text></bake-text>
-    <bake-container><bake-text>Name</bake-text><bake-textinput value="x" /></bake-container>
-    <bake-container><bake-text class="badge">alone</bake-text></bake-container>
+    <Text class="intro">Hello <Text class="badge">new</Text> world, <Text class="big">bigger</Text> and <Text class="low">2</Text>.{'\n'}Second line <Text class="pad">padded</Text></Text>
+    <View><Text>Name</Text><TextInput value="x" /></View>
+    <View><Text class="badge">alone</Text></View>
     <style>
       .intro { text-align: center; line-height: 24px; }
       .badge { padding: 2px 6px; background-color: #eef; }

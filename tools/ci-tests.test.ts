@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { describe, test } from 'vitest';
 import {
   assignmentProblems,
@@ -20,6 +20,11 @@ import {
 
 const VITEST = '/repo/node_modules/vitest/vitest.mjs';
 const vitestStep = (...args: string[]) => ({ cmd: 'node', args: [VITEST, 'run', ...args] });
+/** What the `vitest run` commands of a workflow name, over continued lines. */
+const workflowFilters = (yml: string) =>
+  [...yml.replace(/\\\r?\n\s*/g, ' ').matchAll(/\bvitest run\b([^\n]*)/g)].flatMap(
+    ([, args]) => testFilters(vitestStep(...args!.trim().split(/\s+/))) ?? [],
+  );
 const JOBS: CiJob[] = [
   { name: 'rules', platform: 'linux', stages: ['a'], native: [] },
   { name: 'mac', platform: 'darwin', stages: ['b'], native: [/^native\/ios\//] },
@@ -118,6 +123,19 @@ describe('the exceptions list', () => {
     assert.match(assignmentProblems(a, more, listed).join(), /"failing" may only shrink/);
   });
 
+  test('a listed test may move to another file or be split into its parts, with the text of its failure', () => {
+    const a = assign(['packages/x.test.ts', 'packages/y.test.ts']);
+    const base = { failing: [known('packages/x.test.ts', 'all rows')], noJob: [] };
+    const now = (...failing: Exceptions['failing']) => assignmentProblems(a, { failing, noJob: [] }, base);
+    const moved = (name: string) => ({ ...known('packages/y.test.ts', name), error: 'no row' });
+    assert.deepEqual(now(moved('all rows')), []);
+    assert.deepEqual(now(moved('all rows > a'), moved('all rows > b')), []);
+    assert.match(now(known('packages/y.test.ts', 'all rows')).join(), /needs "error"/);
+    assert.match(now(moved('all rows, too')).join(), /may only shrink/);
+    // The old entry is still there: the other one is new.
+    assert.match(now(...base.failing, moved('all rows')).join(), /may only shrink/);
+  });
+
   test('old, repeated and unexplained entries are errors', () => {
     assert.match(assignmentProblems(assign([]), listed, null).join(), /a job runs it or the file is gone/);
     const gone = { failing: [known('packages/gone.test.ts', 'x')], noJob: [] };
@@ -146,6 +164,14 @@ describe('a run', () => {
     assert.match(runProblems([F], result('failed'), []).join(), /s > t: failed/);
     assert.match(runProblems([F], [{ file: F, failed: true, tests: [] }], []).join(), /\(file\): failed/);
     assert.deepEqual(runProblems([F], [{ file: F, failed: true, tests: [] }], [known(F, WHOLE_FILE)]), []);
+  });
+
+  test('fails when a listed test fails for another reason', () => {
+    const failed = [
+      { file: F, failed: true, tests: [{ name: 's > t', status: 'failed' as const, error: 'Error: no row 3' }] },
+    ];
+    assert.deepEqual(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no row' }]), []);
+    assert.match(runProblems([F], failed, [{ ...known(F, 's > t'), error: 'no column' }]).join(), /another reason/);
   });
 
   test('fails when a listed test passes, is skipped or is gone', () => {
@@ -198,5 +224,28 @@ describe('a run', () => {
   test('every slow file exists', () => {
     for (const file of Object.keys(SLOW_FILES))
       assert.ok(existsSync(new URL('../' + file, import.meta.url)), `${file}: remove it from SLOW_FILES`);
+  });
+});
+
+// Only the unit job reads the list. Another workflow that names a listed test fails for a known reason.
+describe('workflows that start Vitest themselves', () => {
+  test('their filters are read over continued lines, without options', () => {
+    assert.deepEqual(
+      workflowFilters('run: pnpm exec vitest run a.test.ts --maxWorkers=2 \\\n    tools/x\n  - run: ls'),
+      ['a.test.ts', 'tools/x'],
+    );
+  });
+
+  test('they run no test of the exceptions list', () => {
+    const root = new URL('../', import.meta.url);
+    const { failing }: Exceptions = JSON.parse(readFileSync(new URL('tools/ci-test-exceptions.json', root), 'utf8'));
+    const workflows = new URL('.github/workflows/', root);
+    const clashes = readdirSync(workflows).flatMap((workflow) => {
+      const filters = workflowFilters(readFileSync(new URL(workflow, workflows), 'utf8'));
+      return failing
+        .filter(({ file }) => filters.some((filter) => file.includes(filter)))
+        .map(({ file, test: name }) => `${workflow}: ${file} > ${name}`);
+    });
+    assert.deepEqual(clashes, []);
   });
 });

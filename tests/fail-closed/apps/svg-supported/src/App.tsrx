@@ -24,7 +24,7 @@ export function App() @{
         <rect class="bar" x="60" y="35" width="20" height="45" rx="3" />
       </g>
       <use href="#dot" x="95" y="15" width="10" height="10" fill="url(#glow)" />
-      <text x="60" y="76" textAnchor="middle" dominantBaseline="alphabetic" fontSize="8">Weekly <tspan dx="2" fontWeight="bold">+12%</tspan></text>
+      <svg-text x="60" y="76" textAnchor="middle" dominantBaseline="alphabetic" fontSize="8">Weekly <tspan dx="2" fontWeight="bold">+12%</tspan></svg-text>
       <title>Visits</title>
     </svg>
   </View>

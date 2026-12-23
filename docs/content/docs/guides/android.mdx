@@ -143,6 +143,11 @@ root.installScreenStack(this)
 For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
 Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
 
+<Callout type="warn" title="Keep AndroidX Transition at 1.7.1 or newer">
+  BakeNative brings `androidx.transition:transition` 1.7.2. If your app pins a version below 1.7.1, for example with `strictly("1.6.0")`, it still builds,
+  but screens closed with the system’s Back on Android 14 or newer stay in memory. AndroidX fixed this leak in [1.7.1](https://developer.android.com/jetpack/androidx/releases/transition#1.7.1).
+</Callout>
+
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#android) to register custom AndroidX transitions.
 
 <Cards>
