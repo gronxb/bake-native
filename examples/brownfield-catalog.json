@@ -1151,11 +1151,33 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "pressed-look",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 91,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/react",
+      "bundle": "pressed-look"
+    },
+    {
+      "id": "pressed-look",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 92,
+      "title": "Pressed look",
+      "description": "Buttons whose pressed look changes the paint order: every tap is one press (tests/e2e/scenarios/pressed-look)",
+      "example": "tests/pressed-look/octane",
+      "bundle": "pressed-look"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 91,
+      "order": 93,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

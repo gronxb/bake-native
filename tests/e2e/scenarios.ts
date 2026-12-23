@@ -147,6 +147,8 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'pressed-look': scenario('octane/pressed-look', english),
+  'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
   'frame-prefetch': scenario('react/frame-prefetch'),
 
