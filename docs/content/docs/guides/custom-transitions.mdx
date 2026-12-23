@@ -23,9 +23,9 @@ Pass a `templates` dictionary to `rootView.installScreenStack(...)` in `ios/App/
 </Step>
 <Step>
 
-### Read `context` and resolve views by `id`
+### Read `context` and find views by `nativeID`
 
-Your native template receives the `context` object sent from JavaScript. Call `root.transitionSource(id:)` on iOS—or return a `sharedElement` transition on Android—to bind any rendered JSX element by its `id` attribute.
+Your native template receives the `context` object sent from JavaScript. Call `root.transitionSource(id:)` on iOS, or return a `sharedElement` transition on Android, to find a view by its `nativeID`.
 
 </Step>
 <Step>
@@ -301,7 +301,7 @@ declare module '@bake-native/screens' {
 }
 ```
 
-Then give the start and end elements the same `nativeID`, as in the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end). Pass `'heroZoom'` to `router.push`:
+Then give the start and end elements the same `nativeID`, as in the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end). The photos and styles are the same too. Pass `'heroZoom'` to `router.push`:
 
 <FrameworkTabs label="Call a custom template">
 <FrameworkTab value="React">
@@ -334,6 +334,7 @@ function Library() {
         <Pressable key={photo.id} onPress={() => open(photo.id)}>
           <Image
             nativeID={photo.id} // [!code ++]
+            className="thumbnail"
             source={photo.src}
             alt=""
           />
@@ -395,6 +396,7 @@ function Library() @{
       <Pressable onPress={() => open(photo.id)}>
         <Image
           nativeID={photo.id} // [!code ++]
+          class="thumbnail"
           source={photo.src}
           alt=""
         />
