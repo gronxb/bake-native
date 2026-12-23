@@ -5,7 +5,7 @@
 //   adb -s <serial> install -r <the printed APK>
 //   node probes/726-sheet/run.ts <serial> <output folder>
 //
-// It changes the density for two cases and the navigation bar to three buttons, and puts both back.
+// About a minute. It changes the density for two cases and the navigation bar to three buttons, and puts both back.
 // The last line is PASSED or FAILED. check.ts holds the expected values.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -66,8 +66,8 @@ async function run(id: string, bundle: string, show: string): Promise<boolean> {
   shell('am', 'start', '-W', '-n', ACTIVITY, '--es', 'bundle', bundle, '--es', 'show', show);
   // The page opens the sheet after one second. Then nothing moves any more.
   let checks: ReturnType<typeof check> = [];
-  for (let i = 0; i < 8; i++) {
-    await sleep(i === 0 ? 5000 : 1000);
+  for (let i = 0; i < 12; i++) {
+    await sleep(i === 0 ? 2500 : 1000);
     const place = readPlace();
     if (!place) continue;
     checks = check(capture(), place, show === 'open');
