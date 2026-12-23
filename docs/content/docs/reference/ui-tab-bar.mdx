@@ -130,9 +130,15 @@ For custom artwork, set `icon` to an object with SF Symbol names (`sf`, `sfSelec
 }
 ```
 
-A tab can also use `systemImage`, and iOS draws any symbol.
+A tab can also use `systemImage`:
 
-The other targets draw the symbol of a `TAB_ICONS` entry, such as `house`. macOS, Windows and web also draw the [header’s built-in names](/docs/reference/ui-header#icons), such as `calendar`; Android shows such a tab without an icon.
+| Name in `systemImage` | Drawn on |
+| --- | --- |
+| The symbol of a `TAB_ICONS` entry, such as `house` | All targets |
+| Another [built-in header name](/docs/reference/ui-header#icons), such as `calendar` | iOS, macOS, Windows and web |
+| Any other SF Symbol, such as `sparkles` | iOS |
+
+Elsewhere the tab shows only its label, and neither the build nor the app reports it. To draw your own icon on every target, set `icon` to an object with `sf` and `path`.
 
 ## Platform differences [#platforms]
 
