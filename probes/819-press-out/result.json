@@ -1,0 +1,558 @@
+[
+ {
+  "engine": "Chromium",
+  "name": "press and release inside",
+  "surface": "div",
+  "events": "pointerdown pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, release outside",
+  "surface": "div",
+  "events": "pointerdown pointerleave [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press and release inside",
+  "surface": "div",
+  "events": "pointerdown pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, out, back, release inside",
+  "surface": "div",
+  "events": "pointerdown pointerleave pointerenter pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, release outside",
+  "surface": "div",
+  "events": "pointerdown pointerleave [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "div",
+  "events": "pointerdown pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "removed during the press, then released",
+  "surface": "div",
+  "events": "pointerdown [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, out, back, release inside",
+  "surface": "div",
+  "events": "pointerdown pointerleave pointerenter pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "disabled during the press, then released",
+  "surface": "div",
+  "events": "a div cannot be disabled",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch tap",
+  "surface": "div",
+  "events": "pointerenter pointerdown pointerup pointerleave click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "div",
+  "events": "pointerdown pointerup click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch that becomes a scroll",
+  "surface": "div",
+  "events": "pointerenter pointerdown pointercancel pointerleave",
+  "scrolled": 33,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "removed during the press, then released",
+  "surface": "div",
+  "events": "pointerdown [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press and release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "disabled during the press, then released",
+  "surface": "div",
+  "events": "a div cannot be disabled",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, release outside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, out, back, release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch tap",
+  "surface": "div",
+  "events": "pointerenter pointerdown pointerup pointerleave click",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "removed during the press, then released",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch that becomes a scroll",
+  "surface": "div",
+  "events": "NOT RUN: Playwright has no touch drag in WebKit",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "disabled during the press, then released",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch tap",
+  "surface": "React Pressable",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press and release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch that becomes a scroll",
+  "surface": "React Pressable",
+  "events": "pointerenter pointerdown onPressIn pointercancel pointerleave",
+  "scrolled": 33,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, release outside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press and release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, release outside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, out, back, release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, out, back, release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "removed during the press, then released",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "removed during the press, then released",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "pressed": true,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "disabled during the press, then released",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "disabled during the press, then released",
+  "surface": "React Pressable",
+  "events": "pointerdown onPressIn pointerup",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch tap",
+  "surface": "React Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch tap",
+  "surface": "React Pressable",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch that becomes a scroll",
+  "surface": "React Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointercancel pointerleave",
+  "pressed": false,
+  "scrolled": 33,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch that becomes a scroll",
+  "surface": "React Pressable",
+  "events": "NOT RUN: Playwright has no touch drag in WebKit",
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press and release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press and release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, release outside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, release outside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, out, back, release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, out, back, release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "removed during the press, then released",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "pressed": true,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "disabled during the press, then released",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch tap",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "removed during the press, then released",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "pressed": true,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "touch that becomes a scroll",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointercancel pointerleave",
+  "pressed": false,
+  "scrolled": 33,
+  "errors": []
+ },
+ {
+  "engine": "Chromium",
+  "name": "version",
+  "surface": "",
+  "events": "159.0.8154.6"
+ },
+ {
+  "engine": "WebKit",
+  "name": "disabled during the press, then released",
+  "surface": "React Pressable, style function",
+  "events": "pointerdown onPressIn pointerup",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch tap",
+  "surface": "React Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch that becomes a scroll",
+  "surface": "React Pressable, style function",
+  "events": "NOT RUN: Playwright has no touch drag in WebKit",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press and release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, release outside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave [pointerup elsewhere]",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, out, back, release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "press inside, move 30 px, release inside",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup onPressOut click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "removed during the press, then released",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn [pointerup elsewhere]",
+  "pressed": true,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "disabled during the press, then released",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerdown onPressIn pointerup",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch tap",
+  "surface": "Octane Pressable, style function",
+  "events": "pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "touch that becomes a scroll",
+  "surface": "Octane Pressable, style function",
+  "events": "NOT RUN: Playwright has no touch drag in WebKit",
+  "pressed": false,
+  "scrolled": 0,
+  "errors": []
+ },
+ {
+  "engine": "WebKit",
+  "name": "version",
+  "surface": "",
+  "events": "27.2"
+ }
+]

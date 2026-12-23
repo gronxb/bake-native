@@ -1,0 +1,106 @@
+
+## Chromium
+
+press and release inside
+  div                               pointerdown pointerup click
+  React Pressable                   pointerdown onPressIn pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+
+press inside, release outside
+  div                               pointerdown pointerleave [pointerup elsewhere]
+  React Pressable                   pointerdown onPressIn pointerleave [pointerup elsewhere]
+  React Pressable, style function   pointerdown onPressIn pointerleave [pointerup elsewhere]  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerleave [pointerup elsewhere]  {pressed false}
+
+press inside, out, back, release inside
+  div                               pointerdown pointerleave pointerenter pointerup click
+  React Pressable                   pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress  {pressed false}
+
+press inside, move 30 px, release inside
+  div                               pointerdown pointerup click
+  React Pressable                   pointerdown onPressIn pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+
+removed during the press, then released
+  div                               pointerdown [pointerup elsewhere]
+  React Pressable                   pointerdown onPressIn [pointerup elsewhere]
+  React Pressable, style function   pointerdown onPressIn [pointerup elsewhere]  {pressed true}
+  Octane Pressable, style function  pointerdown onPressIn [pointerup elsewhere]  {pressed true}
+
+disabled during the press, then released
+  div                               a div cannot be disabled
+  React Pressable                   pointerdown onPressIn pointerup
+  React Pressable, style function   pointerdown onPressIn pointerup  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup  {pressed false}
+
+touch tap
+  div                               pointerenter pointerdown pointerup pointerleave click
+  React Pressable                   pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress
+  React Pressable, style function   pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress  {pressed false}
+  Octane Pressable, style function  pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress  {pressed false}
+
+touch that becomes a scroll
+  div                               pointerenter pointerdown pointercancel pointerleave  {scrolled 33}
+  React Pressable                   pointerenter pointerdown onPressIn pointercancel pointerleave  {scrolled 33}
+  React Pressable, style function   pointerenter pointerdown onPressIn pointercancel pointerleave  {scrolled 33}  {pressed false}
+  Octane Pressable, style function  pointerenter pointerdown onPressIn pointercancel pointerleave  {scrolled 33}  {pressed false}
+
+version
+                                    159.0.8154.6
+
+## WebKit
+
+press and release inside
+  div                               pointerdown pointerup click
+  React Pressable                   pointerdown onPressIn pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+
+press inside, release outside
+  div                               pointerdown pointerleave [pointerup elsewhere]
+  React Pressable                   pointerdown onPressIn pointerleave [pointerup elsewhere]
+  React Pressable, style function   pointerdown onPressIn pointerleave [pointerup elsewhere]  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerleave [pointerup elsewhere]  {pressed false}
+
+press inside, out, back, release inside
+  div                               pointerdown pointerleave pointerenter pointerup click
+  React Pressable                   pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerleave pointerenter pointerup onPressOut click onPress  {pressed false}
+
+press inside, move 30 px, release inside
+  div                               pointerdown pointerup click
+  React Pressable                   pointerdown onPressIn pointerup onPressOut click onPress
+  React Pressable, style function   pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup onPressOut click onPress  {pressed false}
+
+removed during the press, then released
+  div                               pointerdown [pointerup elsewhere]
+  React Pressable                   pointerdown onPressIn [pointerup elsewhere]
+  React Pressable, style function   pointerdown onPressIn [pointerup elsewhere]  {pressed true}
+  Octane Pressable, style function  pointerdown onPressIn [pointerup elsewhere]  {pressed true}
+
+disabled during the press, then released
+  div                               a div cannot be disabled
+  React Pressable                   pointerdown onPressIn pointerup
+  React Pressable, style function   pointerdown onPressIn pointerup  {pressed false}
+  Octane Pressable, style function  pointerdown onPressIn pointerup  {pressed false}
+
+touch tap
+  div                               pointerenter pointerdown pointerup pointerleave click
+  React Pressable                   pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress
+  React Pressable, style function   pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress  {pressed false}
+  Octane Pressable, style function  pointerenter pointerdown onPressIn pointerup onPressOut pointerleave click onPress  {pressed false}
+
+touch that becomes a scroll
+  div                               NOT RUN: Playwright has no touch drag in WebKit
+  React Pressable                   NOT RUN: Playwright has no touch drag in WebKit
+  React Pressable, style function   NOT RUN: Playwright has no touch drag in WebKit  {pressed false}
+  Octane Pressable, style function  NOT RUN: Playwright has no touch drag in WebKit  {pressed false}
+
+version
+                                    27.2
