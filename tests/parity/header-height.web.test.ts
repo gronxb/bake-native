@@ -62,6 +62,7 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
   let root = '';
   let server: Server | undefined;
   let heights: Record<string, [number, number | null]> = {};
+  let look: string[] = [];
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), `bake-header-height-${renderer}-`));
@@ -98,11 +99,20 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
         ]),
       ),
     );
+    look = await page.evaluate(() => {
+      const style = getComputedStyle(document.querySelector('[data-testid="plain"] header')!);
+      return [style.borderBottomWidth, style.borderBottomStyle, style.backgroundColor];
+    });
     await page.close();
   });
   afterAll(async () => {
     if (server) await new Promise<void>((done) => server!.close(() => done()));
     if (root) rmSync(root, { recursive: true, force: true });
+  });
+
+  // The app renders nothing else of the UI library, so the header brings its own stylesheet.
+  test('the header alone has its border and background', () => {
+    expect(look).toEqual(['1px', 'solid', 'rgba(249, 249, 249, 0.85)']);
   });
 
   test.each(CASES)('a %s header has the native height', (id, _props, space, bar) => {

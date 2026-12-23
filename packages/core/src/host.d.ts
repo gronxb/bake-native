@@ -468,6 +468,8 @@ export declare function encodeExtraInlineCss(style: unknown): string;
 export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
+/** The height in px a `<Header>` takes in the page where BakeNative draws it (web, macOS, Windows). */
+export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
 export declare function tabLabel(item: unknown): any;

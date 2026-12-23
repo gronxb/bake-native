@@ -448,6 +448,7 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
+      'ui/native-header',
       'ui/css-tab-bar',
       'ui/slider',
       'ui/elements',
