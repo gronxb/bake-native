@@ -24,6 +24,15 @@ export const repo = resolve(here, '../../..');
 export const out = join(here, '../.out/parity5');
 export const FONT_FAMILY = 'Bake Parity Sans';
 export const FONT_FILE = join(here, 'fonts/BakeParitySans-Regular.ttf');
+/** The faces of the family by the `font-weight` they are declared with. The CSS matching rule picks one. */
+export const FONT_FILES = { 400: FONT_FILE, 700: join(here, 'fonts/BakeParitySans-Bold.ttf') };
+export const parityFontFaces = (url: (file: string) => string) =>
+  Object.entries(FONT_FILES)
+    .map(
+      ([weight, file]) =>
+        `@font-face { font-family: "${FONT_FAMILY}"; src: url("${url(file)}") format("truetype"); font-weight: ${weight}; font-style: normal; }`,
+    )
+    .join('\n  ');
 
 const NORROW_TAB = (id) => ({
   file: 'src/App.tsrx',
@@ -721,9 +730,9 @@ export const MUTATIONS = {
 // caret to hide in a snapshot). `font-synthesis: none` is for both sides: Windows and Android
 // draw a synthetic bold for `auto` as Chromium does, so a one-sided rule compared fake bold with
 // the regular face.
-const DETERMINISM_CSS = (fontURL) => `/* parity5 determinism (tests/e2e/parity5/variants.ts) */
+const DETERMINISM_CSS = (faces) => `/* parity5 determinism (tests/e2e/parity5/variants.ts) */
 @supports not (-bake-native: true) {
-  @font-face { font-family: "${FONT_FAMILY}"; src: url("${fontURL}") format("truetype"); font-weight: 1 1000; font-style: normal; }
+  ${faces}
   * { caret-color: transparent !important; }
 }
 * { font-family: "${FONT_FAMILY}" !important; font-synthesis: none !important; transition: none !important; animation: none !important; }
@@ -796,14 +805,14 @@ export function makeVariant(name) {
   for (const p of v.patches) patch(root, p, name);
   // The face: next to the CSS for the web build (Vite hashes it into assets/), and in fonts/ for
   // the native bundle directory (the test hosts register every fonts/*.ttf before launching).
-  cpSync(FONT_FILE, join(root, 'src/BakeParitySans-Regular.ttf'));
   mkdirSync(join(root, 'fonts'), { recursive: true });
-  cpSync(FONT_FILE, join(root, 'fonts/BakeParitySans-Regular.ttf'));
+  for (const file of Object.values(FONT_FILES))
+    for (const dir of ['src', 'fonts']) cpSync(file, join(root, dir, basename(file)));
   // More faces the native hosts register for the process (`processFonts`, as Bake Parity Sans).
   for (const f of v.processFonts ?? []) cpSync(join(here, f), join(root, 'fonts', basename(f)));
   const css = join(root, v.styles ?? 'src/styles.css');
   const base = existsSync(css) ? readFileSync(css, 'utf8') : '';
-  const rules = DETERMINISM_CSS('./BakeParitySans-Regular.ttf') + (v.css ?? '');
+  const rules = DETERMINISM_CSS(parityFontFaces((file) => `./${basename(file)}`)) + (v.css ?? '');
   writeFileSync(css, insertVariantCss(base, rules) + (mutation?.css ?? ''));
   writeFileSync(join(root, 'src/parity5-freeze.js'), FREEZE_JS);
   const app = join(root, v.app ?? 'src/App.tsrx');
