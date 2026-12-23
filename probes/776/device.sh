@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Is what a user typed into a <WebView> still there after a pushed screen, a modal and a tab change (#776)?
+# This branch lowers minSdk to 28, for the run only.
+#
+#   node examples/android-brownfield/make.ts --debug --no-run --only screen-stack --abis <abi of the device>
+#   adb -s <serial> install -r <the printed APK>
+#   probes/776/device.sh <serial> <output folder>
+#
+# For the red run on the old product code, build after:
+#   git checkout 0f520fa17 -- native/android/bakenative/src/main
+#
+# Every case runs, also after a failure. The last line is PASSED or FAILED.
+set -euo pipefail
+serial=$1
+out=$2
+app=com.bakenative.examples.brownfield
+failed=0
+mkdir -p "$out"
+: > "$out/result.txt"
+on() { adb -s "$serial" "$@" < /dev/null; }
+shot() { on exec-out screencap -p > "$out/$1.png"; }
+say() { echo "$*" | tee -a "$out/result.txt"; }
+fail() { failed=1; say "FAILED: $*"; }
+setup() { say "SETUP: $*"; shot setup-failed; exit 1; }
+
+# One element per line.
+screen() {
+  on shell rm -f /sdcard/776.xml
+  on shell uiautomator dump /sdcard/776.xml > /dev/null 2>&1 || true
+  on shell cat /sdcard/776.xml 2> /dev/null | tr '>' '\n' || true
+}
+
+# Taps the middle of the first element that contains $1.
+tap() {
+  local bounds
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    bounds=$(screen | grep -F "$1" | head -1 |
+      sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' || true)
+    if [ -n "$bounds" ]; then
+      set -- $bounds
+      on shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2))
+      sleep 2
+      return
+    fi
+    sleep 1
+  done
+  setup "'$1' is not on the screen"
+}
+
+# What page $1 said last, as "loads=1 id=abc typed=hello".
+said() { screen | grep -oE "Page $1: [^\"]*" | head -1 | sed -E 's/^Page .: //; s/ +$//' || true; }
+
+# Types $1 into the web view on the screen, and closes the keyboard so that it covers no button.
+type_text() {
+  if [[ "$(screen)" != *'class="android.webkit.WebView"'* ]]; then
+    fail "no page on the screen to type '$1' into"
+    return
+  fi
+  tap 'class="android.webkit.WebView"'
+  on shell input text "$1"
+  sleep 1
+  if on shell dumpsys input_method | grep -q "mInputShown=true"; then
+    on shell input keyevent KEYCODE_BACK
+    sleep 1
+  fi
+}
+
+# Page $1 must now say $2. $3 names the step.
+expect() {
+  local now
+  now=$(said "$1")
+  shot "$3"
+  if [ "$now" = "$2" ]; then say "ok: $3: $now"; else fail "$3: '$now', not '$2'"; fi
+}
+
+# A page that has just loaded: its first text goes in, and its id is kept in $id.
+first_text() {
+  local now
+  for _ in 1 2 3 4 5; do
+    now=$(said "$1")
+    [[ "$now" == loads=1\ id=* ]] && break
+    sleep 1
+  done
+  [[ "$now" == loads=1\ id=* ]] || return 1
+  id=$(sed -E 's/.*id=([a-z0-9]+).*/\1/' <<< "$now")
+  type_text "$2"
+}
+
+on shell am force-stop $app
+on logcat -c
+on shell am start -W -n $app/.Web776Activity > /dev/null
+first_text A one || setup "page A did not load: '$(said A)'"
+a=$id
+expect A "loads=1 id=$a typed=one" 1-typed
+
+# More text goes in after each return: the last message alone would also be there after the page died.
+tap "Push screen"
+shot 2-pushed
+tap "Pop screen"
+shot 3-popped
+type_text two
+expect A "loads=1 id=$a typed=onetwo" 4-popped-and-typed
+
+tap "Next tab"
+shot 5-other-tab
+tap "First tab"
+type_text three
+expect A "loads=1 id=$a typed=onetwothree" 6-tab-back-and-typed
+
+# Page B is made in the page of the root, and its view moves into the window of the modal.
+tap "Show modal"
+if first_text B modal; then
+  expect B "loads=1 id=$id typed=modal" 7-modal-typed
+else
+  shot 7-modal-typed
+  fail "7-modal-typed: page B did not load once: '$(said B)'"
+fi
+tap "Hide modal"
+type_text four
+expect A "loads=1 id=$a typed=onetwothreefour" 8-modal-closed-and-typed
+
+# The activity ends: no web view may stay. The collector of a debug app runs on signal 10.
+pid=$(on shell pidof $app | tr -d '\r')
+on shell input keyevent KEYCODE_BACK
+left=
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 2
+  on shell run-as $app kill -10 "$pid" || true
+  sleep 1
+  on shell dumpsys meminfo $app > "$out/meminfo.txt"
+  left=$(tr -d '\r' < "$out/meminfo.txt" | sed -nE 's/.*WebViews: +([0-9]+).*/\1/p')
+  [ "$left" = 0 ] && break
+done
+if [ "$left" = 0 ]; then say "ok: 9-end: no web view is left"; else fail "9-end: '$left' web views are left"; fi
+[ "$(on shell pidof $app | tr -d '\r')" = "$pid" ] || fail "the process ended during the run"
+
+on logcat -d > "$out/logcat.txt"
+if grep -q "FATAL EXCEPTION" "$out/logcat.txt"; then fail "a crash, see logcat.txt"; fi
+if [ $failed = 0 ]; then say PASSED; else say FAILED; exit 1; fi

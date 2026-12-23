@@ -72,6 +72,11 @@
             android:exported="false"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard"
             android:windowSoftInputMode="adjustNothing" />
+        <!-- Test only (#776). -->
+        <activity
+            android:name=".Web776Activity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustNothing" />
         <!-- Developer settings (appearance, metrics strip toggle, embedded outlines). -->
         <activity
             android:name=".SettingsActivity"
