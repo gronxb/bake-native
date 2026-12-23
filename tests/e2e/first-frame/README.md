@@ -2,7 +2,10 @@
 
 `first-frame.e2e.ts` (`pipeline.first-frame.config.ts`, a measurement pipeline) taps a catalog row and reads the device's own
 screen recording (`app.startRecording`: simctl on iOS, screenrecord on Android), not the app's
-report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds in it:
+report. **The current numbers are from iOS simulators only.** The macOS results are old (#652), and Android waits for
+[#665](https://github.com/gronxb/bake-native/issues/665).
+
+`@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds in it:
 
 - **tap**: the first frame after 400 ms (the test taps at 600 ms) that differs from the list at
   400 ms: the row's highlight. It is looked for down to the bottom edge, where the tapped row can
@@ -118,7 +121,7 @@ Still no blank frame in any run, gate on or off. The gate's effect is within the
 spread here (the two rounds disagree). Pretext's "content" is its JS-laid body, which comes after
 JS runs, so the gate (JS after the first frame) can only delay it; its first frame (header,
 empty body) is not what the time measures. A white first frame did not reproduce on the
-simulator, throttled or not: the device runs (Android, real devices) decide the gate.
+simulator, throttled or not: runs on real devices have to decide the gate, and there are none yet.
 
 The slowest open seen was the first Octane screen after the app was installed: 265 ms from the
 frame lookup to the root launch and 525 ms drawing the first screen, all on main before the push
@@ -172,8 +175,9 @@ highlighted) until the screen comes in whole: the time is main's, before the pus
 snapshot.
 
 **Android: not supported yet** ([#665](https://github.com/gronxb/bake-native/issues/665)). A tap on a
-catalog row shows a faint highlight there or none, so the clock has no start. The test stops with that
-error, and there are no Android numbers from it.
+catalog row shows a faint highlight there or none, so the clock has no start. The Android build also lacks the two
+rows of the stale-snapshot test. A run with `--target android` stops at once with that issue's number, and there are no
+Android numbers from it.
 
 ## Where the bundle gate opens (iOS)
 
@@ -208,32 +212,25 @@ An update that replaced app.hbc and not frame.baked (`build.ts` `stale`: build B
 Stats, build A's frame.baked shows Starter). The first screen compares app.hbc's identity (56 bytes)
 with the `hbcHash` in frame.baked's header before it shows anything, keeps the result for adoption,
 and refuses a snapshot of another app.hbc; the prewarm does the same in its file step. Then the
-root mounts from JS. iOS simulator, no frame cache, 4 runs each (`FIRST_FRAME_PAIRING=off`: the
-pair checked at adoption only, the order before):
+root mounts from JS, in every open: this repository has no frame cache
+([native hosts](../../../docs/design/first-screen-locales/native-hosts.md)).
 
-| | frames of A's screen before B's | blank frames |
-| --- | --- | --- |
-| pairing checked at adoption (before) | 1 or 2 in 4/4 runs | 0 |
-| pairing checked before the first screen | 0/4 | 1 or 2 (JS mounting) |
+`stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced by build B's. `build.ts`
+makes both (`stale-fixture.ts`). The tests ask each open for only build B's screen and no blank frame.
 
-The check itself, measured from brownfield OpenTrace: 60 to 80 µs the first time after an install, 21 to 28 µs after.
-
-**Old numbers:** the next table is from a version with a frame cache. This repository has none
-([native hosts](../../../docs/design/first-screen-locales/native-hosts.md)), so every open mounts from JS. The test now
-asks each open for only build B's screen and no blank frame.
-
-The frame cache, after a refused snapshot (the same fixtures for every target: `stale-fixture.ts`;
-`stale-hbc` is build A's folder with only its code (app.hbc and chunks/) replaced, so its cache key,
-from manifest.json, is A's). A cached frame is checked like frame.baked (every first screen goes through the same pair
-check). iOS simulator (iPhone Duo), 4 runs each. The times are **not reliable**
-([old recorder](#old-recorder)):
+**iOS 26.4.1 simulator, Debug app with Hermes bytecode, December 2026.** Each open is a fresh launch:
 
 | | frames of A's screen before B's | blank frames | tap -> content |
 | --- | --- | --- | --- |
-| `stale`, first open (refused, B mounts and stores its frame) | 0 | 3 | 83 ms |
-| `stale`, the opens after (B's cached frame, touched by each hit) | 0/4 | 0/4 | 67 to 83 ms |
-| `stale-hbc`, first open (A's frame.baked refused under A's key) | 0 | 2 | 83 ms |
-| `stale-hbc`, the opens after (B's frame cached under A's key) | 0/4 | 0/4 | 0 to 83 ms |
+| `stale`, first test, 5 opens | 0 in each | 0 in each | 117, 117, 133, 117, 117 ms |
+| `stale`, opens 1 to 6 | 0 in each | 0 in each | 133, 133, 133, 133, 117, 133 ms |
+| `stale-hbc`, opens 1 to 6 | 0 in each | 0 in each | 133, 150, 150, 150, 117, 117 ms |
+
+The list with the pressed row stays until build B's first screen is there. An older runtime showed 1 to 3 blank frames
+here while JS mounted.
+
+The check of the pair itself, measured with an older runtime from brownfield OpenTrace: 60 to 80 µs the first time
+after an install, 21 to 28 µs after.
 
 Before it ships, `bake release check <bundle folder> --against <package>` refuses both folders (a
 file whose SHA-256 is not the one manifest.json records, a frame.baked baked from another app.hbc).
