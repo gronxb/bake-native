@@ -479,3 +479,16 @@ pub enum GeneratedKind {
     AnonymousText,
     After,
 }
+
+#[cfg(test)]
+mod list_rows_tests {
+    use super::parse_list_rows;
+
+    #[test]
+    fn a_row_that_is_no_number_makes_the_whole_change_unusable() {
+        assert_eq!(parse_list_rows("1,2,3,0"), Some(vec![1, 2, 3, 0]));
+        for rows in ["", "1,,2", "1,-1", "1,x"] {
+            assert_eq!(parse_list_rows(rows), None, "{rows}");
+        }
+    }
+}
