@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/probe-739-page",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

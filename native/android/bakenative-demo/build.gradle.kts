@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 // Registry views ship their Robolectric tests alongside the implementation.
@@ -14,6 +15,7 @@ val copyRegistryViews = tasks.register<Sync>("copyRegistryViews") {
 android {
     namespace = "com.bakenative.demo"
     compileSdk = 37
+    buildFeatures { compose = true }
 
     defaultConfig {
         applicationId = "com.bakenative.demo"
@@ -45,5 +47,11 @@ tasks.named("preBuild") { dependsOn(copyRegistryViews) }
 
 dependencies {
     implementation(project(":bakenative"))
+    // Only for the probe of #739.
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.recyclerview)
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
     testImplementation(libs.junit)
 }
