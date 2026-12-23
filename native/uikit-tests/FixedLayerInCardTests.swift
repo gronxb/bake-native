@@ -1,3 +1,4 @@
+#if canImport(UIKit)
 import CBakeNativeRust
 import UIKit
 import XCTest
@@ -161,3 +162,4 @@ final class FixedLayerInCardTests: XCTestCase {
     XCTAssertTrue(layer.isDescendant(of: root))
   }
 }
+#endif
