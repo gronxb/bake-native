@@ -238,9 +238,12 @@ test('the lines of an inline box are those of the paragraph around it', () => {
   const web = { nodes: [paragraph, child].map((n) => ({ ...n, tag: 'span', ownText: 'a' })) };
   const missing = (platform: string, p: object) =>
     compareTrees({ nodes: [{ ...paragraph, ...p }, child] }, web, { platform }).linesNotCompared;
-  // Desktop draws the core's lines, Android reports the paragraph's own, iOS reports none.
-  expect(missing('windows', {})).toEqual([]);
-  expect(missing('mac', {})).toEqual([]);
+  // Desktop says that it draws the core's lines, Android reports the paragraph's own, iOS reports none.
+  for (const platform of ['windows', 'mac']) {
+    expect(missing(platform, { coreLines: true })).toEqual([]);
+    expect(missing(platform, { lines: null, coreLines: true })).toEqual([]);
+    expect(missing(platform, {})).toEqual(['0', '0/0']);
+  }
   expect(missing('android', { drawnLines: 2 })).toEqual([]);
   expect(missing('android', {})).toEqual(['0', '0/0']);
   expect(missing('ios', {})).toEqual(['0', '0/0']);
@@ -249,6 +252,40 @@ test('the lines of an inline box are those of the paragraph around it', () => {
 });
 test.each([-1, 1.5, NaN, null, '2'])('%s drawn lines is a measurement error', (drawnLines) => {
   expect(() => compareTrees(tree({ ...sample, drawnLines }), tree(sample))).toThrow(/native 0\.drawnLines/);
+});
+test('a text the host left out is right only where Chromium does not show it either', () => {
+  const window = { viewport: [100, 100], scroll: [0, 50] };
+  const judge = (notDrawn: string, web: object, native: object = {}) => {
+    const w = { nodes: [{ ...sample, rect: [0, 60, 10, 10], clipRect: null, ...web }], ...window };
+    const tr = compareTrees(tree({ ...sample, rect: [0, 60, 10, 10], notDrawn, ...native }), w, {
+      platform: 'windows',
+    });
+    return { ...tr.textCoverage, failed: tr.paint.map((p) => p.prop), lines: tr.linesNotCompared };
+  };
+  const right = { failed: [], lines: [], clipped: [], outside: [], outsidePicture: [], hidden: [] };
+  expect(judge('clipped', { clipRect: [0, 0, 100, 60] })).toEqual({ ...right, clipped: ['0'], hidden: ['0'] });
+  expect(judge('transparent', { unseen: true })).toEqual({ ...right, clipped: ['0'], hidden: ['0'] });
+  // Below the captured window: no proof that it is right, and no failure.
+  const below = { rect: [0, 150, 10, 10] };
+  expect(judge('outside', below, below)).toEqual({ ...right, outside: ['0'], outsidePicture: ['0'] });
+  // Chromium shows it, whatever reason the host gives.
+  for (const why of ['clipped', 'transparent', 'outside', 'no box'])
+    expect(judge(why, { clipRect: [0, 0, 100, 61] })).toEqual({ ...right, failed: ['text not drawn'] });
+  // The core's lines are still compared with Chromium's.
+  expect(judge('clipped', { clipRect: [0, 0, 100, 60], lines: 2 }).failed).toEqual(['line count']);
+});
+test('texts beside or below the captured window are counted, drawn or not', () => {
+  const at = (path: string, rect: number[], more = {}) => ({ ...sample, path, rect, drawnLines: 1, ...more });
+  const nodes = [
+    at('0', [0, 90, 10, 20]),
+    at('1', [0, 100, 10, 10]),
+    at('2', [100, 0, 10, 10]),
+    at('3', [0, 100, 10, 10], { clipRect: [0, 0, 100, 100] }),
+    at('4', [0, 100, 10, 10], { text: '', lines: null }),
+  ];
+  const { textCoverage } = compareTrees({ nodes }, { nodes, viewport: [100, 100] }, { platform: 'windows' });
+  expect(textCoverage.outsidePicture).toEqual(['1', '2']);
+  expect(textCoverage.hidden).toEqual(['3']);
 });
 test('matched descendants keep independent line checks', () => {
   const child = { ...sample, path: '0/0' };

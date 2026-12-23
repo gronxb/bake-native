@@ -21,6 +21,14 @@ export interface MeasuredNode {
   lines?: number | null;
   /** The lines a native host that breaks lines itself really drew, from the layout it drew with. */
   drawnLines?: number;
+  /** The host says that it drew this text from the lines the core laid out. */
+  coreLines?: boolean;
+  /** The host says that it did not draw this text, and why. */
+  notDrawn?: string;
+  /** Web: `opacity: 0` or `visibility: hidden`, its own or around it. */
+  unseen?: boolean;
+  /** Web: the part of the document that overflow ancestors leave visible. */
+  clipRect?: number[] | null;
   /** Lines of each text run beside flex items or blocks (native: the `#k` children). */
   anonymousLines?: number[];
   /** An inline box that a clamp left on no line: it has text and `lines` is null. */
@@ -95,6 +103,7 @@ export function validateTree(tree: { nodes: NodeFields[] }, side: string) {
     // The core says why it could not count. It never leaves the count out silently.
     if (n.linesError !== undefined) invalid(label + 'lines (' + n.linesError + ')');
     if (n.drawnLines !== undefined && !isCount(n.drawnLines)) invalid(label + 'drawnLines');
+    if (n.notDrawn !== undefined && !(typeof n.notDrawn === 'string' && n.notDrawn)) invalid(label + 'notDrawn');
     const runs = n.anonymousLines;
     if (runs !== undefined && !(Array.isArray(runs) && runs.length > 0 && runs.every((v) => isCount(v) && v > 0)))
       invalid(label + 'anonymousLines');
@@ -144,24 +153,61 @@ export function drawnLineDifferences(nodes: MeasuredNode[]) {
 }
 
 /** Texts whose lines a host broke again without saying how many it drew: "lines not compared", which is
- *  no pass of the line check and no failure of the cell. Desktop draws a paragraph with inline children
- *  from the core's lines. Elsewhere the inline boxes are drawn with the paragraph around them, so its
- *  comparison is theirs. Without a platform no host drew the tree. */
+ *  no pass of the line check and no failure of the cell. A host that draws the core's lines, or leaves the
+ *  text out, says so. Inline boxes are drawn with the paragraph around them, so its comparison is theirs.
+ *  Without a platform no host drew the tree. */
 export function linesNotCompared(nodes: MeasuredNode[], platform?: string | null) {
   if (!platform) return [];
-  const desktop = /^(mac|win)/i.test(platform);
   const texts = new Map(nodes.filter((n) => n.tag === 'bake-text').map((n) => [n.path, n]));
   const parentOf = (n: MeasuredNode) => texts.get(n.path.slice(0, Math.max(0, n.path.lastIndexOf('/'))));
-  const withChildren = new Set(nodes.map(parentOf));
   return nodes
     .filter((n) => {
-      if (!n.lines || n.drawnLines !== undefined) return false;
+      if (!n.lines || n.drawnLines !== undefined || n.coreLines || n.notDrawn) return false;
       let paragraph = n;
       for (let up = parentOf(n); up; up = parentOf(up)) paragraph = up;
-      if (desktop) return paragraph === n && !withChildren.has(n);
-      return !paragraph.lines || paragraph.drawnLines === undefined;
+      return !paragraph.coreLines && (!paragraph.lines || paragraph.drawnLines === undefined);
     })
     .map((n) => n.path);
+}
+
+/**
+ * Which texts no pixel of the capture shows, by path:
+ * - `clipped`: the host left it out, and Chromium does not show it either (an overflow ancestor, opacity);
+ * - `outside`: the host left it out, and it lies beside or below the captured window. No proof that it is right;
+ * - `missing`: the host left it out, and Chromium shows it in the window. This fails the cell;
+ * - `outsidePicture`: every text beside or below the window, drawn or not;
+ * - `hidden`: every text Chromium clips or makes invisible, drawn or not, such as the rest of an inner scroller.
+ */
+export function textCoverage(
+  native: MeasuredNode[],
+  web: { nodes: MeasuredNode[]; viewport?: number[]; scroll?: number[] },
+) {
+  const byPath = new Map(web.nodes.map((n) => [n.path, n]));
+  const [sx, sy] = web.scroll ?? [0, 0];
+  const window = web.viewport && [sx, sy, web.viewport[0], web.viewport[1]];
+  const found = { clipped: [], outside: [], missing: [], outsidePicture: [], hidden: [] } as Record<
+    'clipped' | 'outside' | 'missing' | 'outsidePicture' | 'hidden',
+    string[]
+  >;
+  for (const n of native) {
+    if (!n.lines) continue;
+    // A text run (`#0`) has no element on the web: the one around it stands for it, at the run's place.
+    const own = byPath.get(n.path);
+    const w = own ?? byPath.get(n.path.slice(0, Math.max(0, n.path.lastIndexOf('/'))));
+    const visible = w && !w.unseen ? cut(own ? w.rect : n.rect, w.clipRect ?? undefined) : null;
+    const inPicture = visible && cut(visible, window);
+    if (!inPicture) found[visible ? 'outsidePicture' : 'hidden'].push(n.path);
+    if (n.notDrawn) found[inPicture ? 'missing' : visible ? 'outside' : 'clipped'].push(n.path);
+  }
+  return found;
+}
+
+/** The part of `rect` inside `by`, null when there is none. */
+function cut(rect: number[], by?: number[]) {
+  const [x, y] = [0, 1].map((i) => Math.max(rect[i], by?.[i] ?? -Infinity));
+  const width = Math.min(rect[0] + rect[2], by ? by[0] + by[2] : Infinity) - x;
+  const height = Math.min(rect[1] + rect[3], by ? by[1] + by[3] : Infinity) - y;
+  return width > 0.01 && height > 0.01 ? [x, y, width, height] : null;
 }
 
 // Coverage is independent of the verdict. A missing measurement cannot erase a known difference.

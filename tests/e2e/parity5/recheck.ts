@@ -21,6 +21,8 @@ export function recheck(roots: string[], print = console.log) {
   const maskedFields: string[] = [];
   // Cells with a text whose host does not say how many lines it drew, per platform.
   const linesNotCompared: Record<string, number> = {};
+  // Texts that no pixel shows, per platform (measurements.ts `textCoverage`).
+  const textCoverage: Record<string, { clipped: number; outside: number; outsidePicture: number; hidden: number }> = {};
   // Per cell with a box that is not exactly Chromium's: boxes off by more than 0.5 px, and by less.
   const boxes: Record<string, { over: number; under: number }> = {};
   function scan(dir: string) {
@@ -56,6 +58,9 @@ export function recheck(roots: string[], print = console.log) {
       const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
       const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
       if (tr.linesNotCompared.length) linesNotCompared[platform] = (linesNotCompared[platform] ?? 0) + 1;
+      const covered = (textCoverage[platform] ??= { clipped: 0, outside: 0, outsidePicture: 0, hidden: 0 });
+      for (const kind of ['clipped', 'outside', 'outsidePicture', 'hidden'] as const)
+        covered[kind] += tr.textCoverage[kind].length;
       for (const [side, tree] of [
         ['native', dump.tree],
         ['web', web],
@@ -91,7 +96,19 @@ export function recheck(roots: string[], print = console.log) {
     }
   }
   roots.forEach((root) => scan(resolve(root)));
-  return { cells, changed, failed, errors, notCompared, incomplete, linesNotCompared, boxes, zeroLines, maskedFields };
+  return {
+    cells,
+    changed,
+    failed,
+    errors,
+    notCompared,
+    incomplete,
+    linesNotCompared,
+    textCoverage,
+    boxes,
+    zeroLines,
+    maskedFields,
+  };
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   if (process.argv.length < 3) throw new Error('Pass one or more report directories');

@@ -144,6 +144,7 @@ if (process.argv.includes('--recompare')) {
       different: tr.different || !r.geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
@@ -298,6 +299,10 @@ for (const r of reports) {
     linesNotCompared: 0,
     boxesOver: 0,
     boxesUnder: 0,
+    clipped: 0,
+    outside: 0,
+    outsidePicture: 0,
+    hidden: 0,
     failed: 0,
     unmeasuredOnly: 0,
     mutated: 0,
@@ -311,6 +316,8 @@ for (const r of reports) {
     process.exitCode = 1;
   }
   if (r.structure?.linesNotCompared?.length) t.linesNotCompared++;
+  for (const kind of ['clipped', 'outside', 'outsidePicture', 'hidden'])
+    t[kind] += r.structure?.textCoverage?.[kind].length ?? 0;
   t.boxesOver += r.geometry?.boxes?.over.length ?? 0;
   t.boxesUnder += r.geometry?.boxes?.under.length ?? 0;
   if (!r.structure) t.errors++;
@@ -349,13 +356,13 @@ const engines = [...new Set(reports.map((r) => r.engine).filter(Boolean))];
 const oses = [...new Set(reports.map((r) => `${r.platform} ${r.device ?? ''} ${r.os ?? ''}`.trim()).filter(Boolean))];
 md.push(`Reference: ${engines.join(', ')}. Native: ${oses.join('; ')}.`, '');
 md.push(
-  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | boxes off by more than 0.5 px / by less | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
+  '| target | cells | structure = Chromium | pixels = Chromium (hydrated) | snapshot frame pixels | font fallback | errors | failed | not compared, measure again | lines not compared | boxes off by more than 0.5 px / by less | texts not drawn: clipped / outside the picture | texts without pixels: outside the picture / hidden in Chromium | self-test cells caught | text ink vs a desktop raster (cells / nothing else) |',
 );
-md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
+md.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |');
 for (const [k, t] of byTarget) {
   const n = t.cells - t.mutated - t.errors;
   md.push(
-    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
+    `| ${k} | ${t.cells} | ${t.structureOk}/${n} | ${t.pixelsOk}/${n} | ${t.snapshot ? `${t.snapshotOk}/${t.snapshot}` : '—'} | ${t.invalid} | ${t.errors} | ${t.failed} | ${t.notCompared} | ${t.linesNotCompared} | ${t.boxesOver} / ${t.boxesUnder} | ${t.clipped} / ${t.outside} | ${t.outsidePicture} / ${t.hidden} | ${t.caught}/${t.mutated} | ${t.refInk ? `${t.refInk} / ${t.refInkOnly}` : '—'} |`,
   );
 }
 // The web leg (web-cells.ts): the reference itself, deterministic and on the test face.
@@ -373,6 +380,19 @@ for (const r of reports.filter(isMut)) {
   md.push(
     `- ${r.target} ${cellOf(r)}: ${r.selftest ?? r.failures?.[0] ?? '?'} — ` +
       (r.caught ?? []).map((c) => `${c.what} @${c.selector} ${c.caught ? '✓' : '✗'}`).join(', '),
+  );
+}
+const unseen = reports.filter((r) => Object.values(r.structure?.textCoverage ?? {}).some((paths) => paths.length));
+md.push('', `## Texts that no pixel shows (${unseen.length} cells)`, '');
+md.push('Clipped: Chromium hides the text too. Outside the picture is no proof that a text is right.', '');
+md.push(
+  '| cell | not drawn, clipped | not drawn, outside the picture | all texts outside the picture | all texts hidden in Chromium |',
+);
+md.push('| --- | ---: | ---: | ---: | ---: |');
+for (const r of unseen) {
+  const { clipped, outside, outsidePicture, hidden } = r.structure.textCoverage;
+  md.push(
+    `| ${r.target} ${cellOf(r)} | ${clipped.length} | ${outside.length} | ${outsidePicture.length} | ${hidden.length} |`,
   );
 }
 const offCells = reports.filter((r) => !isMut(r) && r.geometry?.boxes && !r.geometry.ok);

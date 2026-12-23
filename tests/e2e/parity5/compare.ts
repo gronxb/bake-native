@@ -20,6 +20,7 @@ import {
   type MeasuredNode,
   drawnLineDifferences,
   linesNotCompared,
+  textCoverage,
   finite,
   unmeasuredField,
   validateTree,
@@ -217,7 +218,7 @@ function sameElement(n, w) {
  *                would pass.
  * @returns { ok, shape, rects, paint, fonts, causes, cascades, compared }
  */
-export function compareTrees(native, web, o = {}) {
+export function compareTrees(native, web, o: Record<string, any> = {}) {
   validateTree(native, 'native');
   validateTree(web, 'web');
   const tol = o.rectTolerance ?? RECT_TOLERANCE;
@@ -238,7 +239,7 @@ export function compareTrees(native, web, o = {}) {
     web = { ...web, nodes: web.nodes.map((n) => (n.rect && !n.transformed ? { ...n, rect: snap(n.rect) } : n)) };
   }
   const webBy = new Map<string, MeasuredNode>(web.nodes.map((n) => [n.path, n]));
-  const natBy = new Map(native.nodes.map((n) => [n.path, n]));
+  const natBy = new Map<string, any>(native.nodes.map((n) => [n.path, n]));
   // Native text runs beside elements, by the box that holds them.
   const anonymousText = new Map<string, MeasuredNode[]>();
   for (const n of native.nodes as MeasuredNode[]) {
@@ -415,6 +416,19 @@ export function compareTrees(native, web, o = {}) {
       native: `${n.drawnLines} drawn`,
       web: `${n.lines} laid out by the core`,
     });
+  const { missing, ...coverage } = textCoverage(native.nodes, web);
+  for (const path of missing) {
+    const n = natBy.get(path);
+    paint.push({
+      path,
+      sel: webBy.get(path)?.sel,
+      tag: n.tag,
+      text: (n.text || n.field?.text || '').slice(0, 40),
+      prop: 'text not drawn',
+      native: n.notDrawn,
+      web: 'visible',
+    });
+  }
   // Web elements with a box that native does not draw (and that are not inline content of a
   // native text / button / SVG node or under platform UI).
   for (const w of web.nodes) {
@@ -532,6 +546,7 @@ export function compareTrees(native, web, o = {}) {
     cascades,
     notCompared,
     linesNotCompared: linesNotCompared(native.nodes, o.platform ?? native.source),
+    textCoverage: coverage,
     documentDelta: docDelta,
     shape,
     rects,
@@ -596,7 +611,7 @@ export function platformMasks(native, extra = [], platform = undefined) {
  * `platformControl`. Any other box difference still takes the node out of the allowance.
  * @returns { allow(x, y), nodes: [{ path, sel, text, smoothing, ink, inkRatio, shift: [dx, dy], colour, ok, why, platformControl? } or { path, sel, text, cut: true, ok: true, why } for one cut by the viewport], failures }
  */
-export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, opts = {}) {
+export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, opts: Record<string, any> = {}) {
   validateGeometry(native, 'native');
   validateGeometry(web, 'web');
   finite(scale, 'scale');
@@ -606,7 +621,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
     G = readPNG(noTextPNG);
   const W = Math.min(A.width, B.width, G.width),
     H = Math.min(A.height, B.height, G.height);
-  const natBy = new Map(native.nodes.map((n) => [n.path, n]));
+  const natBy = new Map<string, any>(native.nodes.map((n) => [n.path, n]));
   const roles = platformRolesFor(opts.platform ?? native?.source);
   const underPlatform = (p) => {
     for (let q = parent(p); q; q = parent(q)) if (roles.has(natBy.get(q)?.role)) return true;
@@ -978,7 +993,7 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
       if (colour > 0.05)
         why.push(`${(colour * 100).toFixed(0)}% of glyph pixels are not a mix of the text colour and the background`);
     }
-    const node = {
+    const node: Record<string, any> = {
       path: w.path,
       sel: w.sel,
       text: (w.text || w.ownText).slice(0, 40),
@@ -1009,7 +1024,7 @@ export function sameGlyphBackground(desktopNoText, webviewNoText, webview, scale
     ink = readPNG(webview);
   const width = Math.min(A.width, B.width, ink.width),
     height = Math.min(A.height, B.height, ink.height);
-  const rects = new Map(web.nodes.map((n) => [n.path, n.rect]));
+  const rects = new Map<string, any>(web.nodes.map((n) => [n.path, n.rect]));
   const [sx, sy] = web.scroll ?? [0, 0];
   const delta = (a, b, x, y) => {
     const i = (y * a.width + x) * 4,
@@ -1061,8 +1076,8 @@ export function comparePixelsAttributed(
   masks,
   tol = PIXEL_TOLERANCES,
   text = null,
-  opts = {},
-) {
+  opts: Record<string, any> = {},
+): Record<string, any> {
   finite(scale, 'scale');
   for (const mask of masks) vector(mask.rect, 'mask.rect');
   masks = shiftMasks(masks, web?.scroll);
@@ -1119,7 +1134,7 @@ export function comparePixelsAttributed(
       counts.set(hit.n.path, (counts.get(hit.n.path) ?? 0) + 1);
     }
   }
-  const byPath = new Map((web?.nodes ?? []).map((n) => [n.path, n]));
+  const byPath = new Map<string, any>((web?.nodes ?? []).map((n) => [n.path, n]));
   const nodesHit = [...counts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 12)
@@ -1160,7 +1175,7 @@ export function controlShift(nativePNG, native, web, tr, scale, outPNG, webPNG =
   finite(scale, 'scale');
   const sized = tr.rects.filter((r) => r.platform && (r.native[2] !== r.web[2] || r.native[3] !== r.web[3]));
   if (!sized.length) return null;
-  const nat = new Map(native.nodes.map((n) => [n.path, n]));
+  const nat = new Map<string, any>(native.nodes.map((n) => [n.path, n]));
   const [sx, sy] = web.scroll ?? [0, 0];
   const dev = (r) => [(r[0] - sx) * scale, (r[1] - sy) * scale, r[2] * scale, r[3] * scale];
   // Boxes that moved or were resized, with their native counterpart (deepest first).
@@ -1679,7 +1694,7 @@ if (process.argv[1]?.endsWith('compare.ts') && process.argv.includes('--selftest
     ],
   };
   const natMoved = (r) => {
-    const n = structuredClone(webMoved);
+    const n: any = structuredClone(webMoved);
     n.nodes[1].rect = r;
     delete n.nodes[1].transformed;
     return n;

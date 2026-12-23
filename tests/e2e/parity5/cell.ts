@@ -413,6 +413,7 @@ export async function judge(c) {
       different: tr.different || !geometry.ok,
       notCompared: tr.notCompared,
       linesNotCompared: tr.linesNotCompared,
+      textCoverage: tr.textCoverage,
       compared: tr.compared,
       cascades: tr.cascades,
       documentDelta: tr.documentDelta,
@@ -457,7 +458,7 @@ export async function judge(c) {
 
 /** Whether two reference dumps lay the page out alike: every element's rect within 0.5 CSS px. */
 export function sameLayout(a, b) {
-  const byPath = new Map(b.nodes.map((n) => [n.path, n]));
+  const byPath = new Map<string, any>(b.nodes.map((n) => [n.path, n]));
   let differ = 0,
     first = '',
     max = 0;

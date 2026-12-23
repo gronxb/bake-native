@@ -141,8 +141,8 @@ the cell fails with `drawn lines`, whatever Chromium has. They are not compared 
 | iOS | plain text | the host, again (CoreText, while drawing) | no: the lines are not kept |
 | iOS | justified text, paragraphs with inline children | the host, again (`UILabel`) | no: it has no line count |
 | iOS | text fields | the host, again (`UITextView`, `UITextField`) | no: `UITextView` lays out only the visible part |
-| macOS, Windows | paragraphs with inline children | the core: its lines are drawn directly | not needed |
-| macOS, Windows | plain text | the host, again (while painting) | no: the lines are not kept |
+| macOS, Windows | paragraphs with inline children, text of several strings (`{count} items`) | the core: its lines are drawn directly | `coreLines` instead |
+| macOS, Windows | plain text | the host, again (while painting) | yes |
 | macOS, Windows | text fields | the host, at line feeds only | yes |
 
 Android also leaves `drawnLines` out for text it has not drawn yet, such as text below the screen, and
@@ -151,8 +151,21 @@ no `drawnLines`, the result says "lines not compared" with the nodes (`structure
 `report.ts` and `recheck.ts` give the number of such cells per platform. That is no pass of the line
 check, and it does not make the cell fail. Only the pixels can show a wrong break there. The pixels of
 text fields are masked, so in an iOS field or an Android placeholder nothing shows it.
-On macOS and Windows a text made only of several strings (`{count} items`) is counted too, although the
-core's lines are drawn directly: in the dump it looks like plain text.
+On macOS and Windows the painters count the lines they draw, on screen and again behind a backdrop blur.
+When the two counts differ, `drawnLines` is the one that is not the core's. Only a host built with the Cargo
+feature `layout-dump` (`build.ts` turns it on) records this. In an app the code is not there.
+
+A host that leaves a text out says so with `notDrawn` and the reason. The core's lines are still compared with
+Chromium's, and `structure.textCoverage` lists the texts that no pixel shows:
+
+| List | The text | Verdict |
+| --- | --- | --- |
+| `clipped` | not drawn, and Chromium does not show it either (an ancestor clips it, or it is transparent) | right |
+| `outside` | not drawn, beside or below the captured window | no proof that it is right |
+| `outsidePicture` | beside or below the captured window, drawn or not | its lines are compared, its pixels are not |
+| `hidden` | Chromium clips it or makes it invisible, drawn or not: for example the rest of an inner scroller | its lines are compared, its pixels are not |
+
+A text that the host left out and Chromium shows in the window fails the cell with `text not drawn`.
 
 An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
 counts the lines laid out in the inline-block. `null` means that no count applies; a

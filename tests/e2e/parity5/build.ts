@@ -97,6 +97,8 @@ if (targets.includes('mac')) {
     'bake-host-gpui',
     '--bin',
     'bakenative-parity5',
+    '--features',
+    'bake-host-gpui/layout-dump',
   ]);
 }
 
@@ -177,6 +179,8 @@ if (targets.includes('windows')) {
       'bake-host-gpui',
       '--bin',
       'bakenative-parity5',
+      '--features',
+      'bake-host-gpui/layout-dump',
       '-p',
       'bake-win-probe',
       '--bin',
@@ -303,10 +307,11 @@ function msvcEnv() {
         { encoding: 'utf8', maxBuffer: 16 << 20 },
       )
     : // Verbatim: Node would escape the quotes around the path as \" for the C runtime, which cmd does not read.
+      // Node reads this option here too, but its types name it only for the asynchronous call.
       execFileSync('cmd.exe', ['/d', '/s', '/c', `""${script}" >nul && set"`], {
         encoding: 'utf8',
         maxBuffer: 16 << 20,
-        windowsVerbatimArguments: true,
+        ...{ windowsVerbatimArguments: true },
       });
   const env = {};
   for (const line of text.split(/\r?\n/)) {

@@ -269,7 +269,7 @@ export const MEASURE = () => {
       const escapes = c.matches(':popover-open, :modal') || (cs.position === 'fixed' && !transformed(parentEl));
       const cclip = escapes ? null : clip;
       const text = c.children.length ? '' : (c.textContent ?? '').trim();
-      const n = {
+      const n: Record<string, any> = {
         path: p,
         tag,
         ...(tag === 'input' ? { inputType: c.type } : {}),
@@ -309,6 +309,7 @@ export const MEASURE = () => {
         if (v.some((q, k) => Math.abs(q - n.rect[k]) > 0.01)) n.clip = cclip;
       }
       n.clipRect = cclip;
+      if (shown && !c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) n.unseen = true;
       const matrix = new DOMMatrixReadOnly(active(cs.transform) ? cs.transform : undefined);
       n.transform = matrix.is2D
         ? [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f]
@@ -632,7 +633,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     }
     if (o.innerScroll) {
       const missing = await page.evaluate(
-        (spec) =>
+        (spec: Record<string, [number, number]>) =>
           Object.entries(spec)
             .filter(([id, [x, y]]) => {
               if (id === 'root') {
@@ -661,7 +662,7 @@ export async function snapPage(o, page, url, engine, shot = (path) => viewportSh
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
-    const byPath = new Map(m.nodes.map((n) => [n.path, n]));
+    const byPath = new Map<string, any>(m.nodes.map((n) => [n.path, n]));
     const rootEl = (function find(n) {
       if (n.attributes?.includes('id') && n.attributes[n.attributes.indexOf('id') + 1] === 'root') return n;
       for (const c of n.children ?? []) {
