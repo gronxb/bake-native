@@ -42,7 +42,15 @@ export {
 } from './list-contract.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
 export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
-export { checkElement, issue, valueChecked } from './markup-support.js';
+export {
+  checkElement,
+  issue,
+  svgDataSource,
+  svgHasText,
+  svgImageTextMessage,
+  svgTextIssue,
+  valueChecked,
+} from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
 export {
   BAKED_PARAM_END,

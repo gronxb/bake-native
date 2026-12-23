@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { isDesktop, isMobile } from '../../support/platform.ts';
 
 const FRAME_RE = /(\d+)x(\d+)@(-?\d+),(-?\d+)/;
@@ -168,6 +169,7 @@ test(
       if (value === 'Second') await expect(note).toHaveValue('First');
       await note.tap();
       if (isMobile(platform)) await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(true);
+      if (isMobile(platform)) await expectKeyboardWindow(device!, 'the note tapped');
       await note.fill(value);
       await expect(note).toHaveValue(value);
       // Tapping the real close button with the IME still up also checks it isn't covered.
