@@ -12,5 +12,5 @@ In content that can scroll, `:active`, the pressed style and `onPressIn` wait 10
 
 **Check your code:**
 
-- **`onPress` can now run before `onPressOut`.** On iOS and Android this happens in content that can scroll, when the finger lifts within 250 ms. Before, `onPressOut` always came first, as it still does on the web and on desktop. Do not read in `onPress` what `onPressOut` stores: use `onPress` alone for the action, and `onPointerUp` for the moment the finger lifts.
-- **`event.preventDefault()` in `onPressIn` no longer keeps a text field focused,** and nothing reports it. Call it in `onPointerDown`.
+- **`onPress` can now run before `onPressOut`.** On iOS and Android this happens in content that can scroll, when the finger lifts in less than about 250 ms. Before, `onPressOut` always came first, as it still does on the web and on desktop. Do not read in `onPress` what `onPressOut` stores: use `onPress` alone for the action, and `onPointerUp` for the moment the finger lifts.
+- **`event.preventDefault()` in `onPressIn` no longer keeps a text field focused,** and nothing reports it. Call it in `onPointerDown`. On macOS and Windows the button takes focus either way.
