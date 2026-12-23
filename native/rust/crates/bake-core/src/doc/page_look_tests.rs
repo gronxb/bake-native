@@ -217,6 +217,9 @@ impl World {
                 "motion"
             }
             18 | 19 => {
+                // Often a page itself: its size alone can turn a box of the same size into its background.
+                let pages: Vec<_> = self.pages.iter().copied().filter(|p| !p.is_null()).collect();
+                let node = if pages.is_empty() || self.rng.below(2) == 0 { node } else { self.rng.pick(&pages) };
                 let (key, values): (_, &[f64]) = self.rng.pick(&[
                     (StyleKey::Width, &[390., 100.][..]),
                     (StyleKey::Height, &[844., 844., 500., 0.][..]),
@@ -502,4 +505,16 @@ fn each_document_has_its_own_number() {
         assert_ne!(version(&one), before.0);
         assert_eq!(version(&other), before.1);
     }
+}
+
+#[test]
+fn zz_probe() {
+    std::thread::scope(|t| {
+        for s in ALL {
+            t.spawn(move || {
+                let hits: Vec<u64> = (0..2400).filter(|&i| first_wrong(i..i + 1, Some(s)).is_some()).take(12).collect();
+                eprintln!("PROBE {s:?} {hits:?}");
+            });
+        }
+    });
 }
