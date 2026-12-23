@@ -79,6 +79,8 @@ Pass the directory containing `app.hbc` and `manifest.json`. Create a new view i
 All loaders accept `initialSize: CGSize?` and `deferHermes: Bool`.
 By default, a valid snapshot can appear before Hermes starts. Without a usable snapshot, the root starts Hermes immediately.
 
+`loadBundle(baked:bundle:)` knows no bundle folder, so it reads no fonts, `app.css` or asset files. Styles inside the snapshot still apply.
+
 ### Configure the root
 
 | Property or method | When to use it |
@@ -89,6 +91,7 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 | `setSafeAreaInsets(_:)` | Supply explicit safe-area values. |
 | `onJsLog`, `onUncaughtError` | Receive console messages and uncaught errors. |
 | `holdHydration` | Set before loading to hold a successful snapshot. Call `startHermesIfNeeded()` when ready. |
+| `font(family:size:weight:italic:)` | Get a `UIFont` from the bundle's fonts for your own [native views](#fonts-in-native-views). |
 | `trimMemory()` | Release detached views under memory pressure. |
 | `destroy()` | Dispose of the runtime and document when the view is retired. |
 
@@ -127,13 +130,100 @@ Send updates with `root.sendEvent("accountChanged", payload: ["id": "42"])`. Eve
 ### Custom views [#bakenativecustomviewregistry]
 
 ```swift
-BakeNativeCustomViewRegistry.shared.register(name: "ReceiptBadge") {
+BakeNativeCustomViewRegistry.shared.register(name: "ReceiptTotal") {
   UILabel(frame: .zero)
 }
 ```
 
 This registry is shared across roots. Match the name in the view specification.
 Use `BakeNativeCustomViewRegistry.typeId(for:)` for a numeric ID and `unregister(name:)` to remove a factory.
+
+### Fonts in native views [#fonts-in-native-views]
+
+A bundle's [custom fonts](/docs/guides/styling-and-controls#fonts) belong to its roots, so `UIFont(name:)` and `Font.custom` do not find them. Ask the root:
+
+<Tabs items={['UIKit', 'SwiftUI']}>
+<Tab value="UIKit">
+
+```swift
+import BakeNativeKit
+import UIKit
+
+final class ReceiptBadge: UILabel {
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    text = "$42.00"
+    guard let root = BakeNativeRootView.root(of: self) else { return }
+    font = root.font(family: "Brand", size: 16, weight: .bold, italic: true)
+      ?? .systemFont(ofSize: 16, weight: .bold)
+  }
+}
+
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(
+    _ application: UIApplication,
+    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+  ) -> Bool {
+    BakeNativeCustomViewRegistry.shared.register(name: "ReceiptBadge") { ReceiptBadge() }
+    return true
+  }
+}
+```
+
+</Tab>
+<Tab value="SwiftUI">
+
+A registered `UIView` finds the root, gets the font and shows your SwiftUI view:
+
+```swift
+import BakeNativeKit
+import SwiftUI
+import UIKit
+
+struct ReceiptAmount: View {
+  let font: UIFont?
+
+  var body: some View {
+    Text("$42.00")
+      .font(font.map { Font($0 as CTFont) } ?? .system(size: 16, weight: .bold))
+  }
+}
+
+final class ReceiptAmountView: UIView {
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard subviews.isEmpty, let root = BakeNativeRootView.root(of: self) else { return }
+    let font = root.font(family: "Brand", size: 16, weight: .bold, italic: true)
+    let content = UIHostingConfiguration { ReceiptAmount(font: font) }
+      .margins(.all, 0)
+      .makeContentView()
+    content.frame = bounds
+    content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(content)
+  }
+}
+```
+
+Register `ReceiptAmountView` at launch. In a SwiftUI `App`, call `register` in its `init()`.
+
+For SwiftUI outside the page, call `root.font` after `loadBundle` and then create the view. A font that arrives later does not redraw it.
+
+</Tab>
+</Tabs>
+
+Use the registered name in a [view specification](/docs/guides/native-modules#view-spec), and give the view a width and a height on the page. Without a size it shows nothing.
+
+Ask in `didMoveToWindow`. In `init` the view is not in a root yet. The size is fixed, so scale it yourself to follow the user's text size.
+
+- **Name:** `family` is the name in `@font-face`, or the family, full or PostScript name inside a TTF or OTF file. The bundle's fonts come first, then the installed ones. In CSS, use the `@font-face` name, as on the web. This method takes the names inside a file too, because it replaces `UIFont(name:)`. So does `font({ family })` in a SwiftUI [`Host`](/docs/guides/swift-ui).
+- **Weight:** You get the closest face the family has. Bold is never faked: with only a regular file, `.bold` returns regular, not `nil`. Without `weight`, a family is regular and a name such as `Brand-Bold` keeps its own weight. A `weight` that you pass replaces it.
+- **Italic:** `italic: true` picks the italic face. If the family has none, the upright face is slanted.
+- **Variable font:** Declare its range in `@font-face`, such as `font-weight: 100 900`. Without the range, `.bold` returns regular, not `nil`. Then use `family: "Brand", weight: .bold`. `Brand-Bold` is found only when it is a file of its own.
+- **No font:** The result is `nil` when no such font exists, and for the bundle's fonts before loading and after `destroy()`.
+- **Live reload:** The page's views are made again. Ask again for a font that you keep outside the page.
+
+For native code outside a root, add the font file to your app and list it under `UIAppFonts` in `Info.plist`.
 
 ### Recycled lists [#bakecollectionlist]
 

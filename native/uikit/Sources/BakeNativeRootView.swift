@@ -331,6 +331,30 @@ public final class BakeNativeRootView: UIView {
   public var isHydrated: Bool { hermesStarted }
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
+  /// A font by its family in `@font-face`, or by the family, full or PostScript name inside its file. The bundle's
+  /// fonts come first, then the installed ones. Without a `weight`, a family is regular, and a full or PostScript
+  /// name keeps its own weight. Nil when there is no such font, and for a font of the bundle before a bundle is
+  /// loaded and after `destroy()`.
+  public func font(
+    family: String, size: CGFloat, weight: UIFont.Weight? = nil, italic: Bool = false
+  ) -> UIFont? {
+    let css = weight.map { BakeBundleFontFiles.cssWeight(trait: Double($0.rawValue)) }
+    return host.fonts.font(family: family, size: size, weight: css, italic: italic)
+  }
+
+  /// The root that `view` belongs to, also for a view inside a native view of the app and in a `<Modal>`.
+  /// Nil until the view is in its place, so ask in `didMoveToWindow` and not in `init`.
+  public static func root(of view: UIView) -> BakeNativeRootView? {
+    var next: UIView? = view
+    while let current = next {
+      if let root = current as? BakeNativeRootView ?? BakeCustomViewRoot.root(of: current) { return root }
+      next = current.superview
+    }
+    return nil
+  }
+
+  /// What `system-ui` and `sans-serif` mean in all roots. A root takes the font from its own bundle or from the
+  /// installed fonts. Without it there, the root uses the system's font. Set it before you make a root.
   public static func setDefaultFontFamily(_ family: String?) {
     BakeFontRegistry.setDefaultFamily(family)
   }

@@ -5,9 +5,18 @@ import UIKit
 
 extension BakeUIKitHost {
   func createView(kind: UInt32) -> UIView {
+    let view = makeView(kind: kind)
+    assert(BakeHostText.fonts(of: view).map { $0 === fonts } ?? true, "a text view of a root without the fonts of the root")
+    return view
+  }
+
+  private func makeView(kind: UInt32) -> UIView {
     viewsCreated += 1
     switch kind {
-    case BAKE_VIEW_KIND_TEXT: return BakeText()
+    case BAKE_VIEW_KIND_TEXT:
+      let text = BakeText()
+      text.fonts = fonts
+      return text
     case BAKE_VIEW_KIND_LIST:
       let list = BakeCollectionList()
       // Lists created by the JS bundle itself already have a renderer during evaluation.
@@ -30,6 +39,7 @@ extension BakeUIKitHost {
     case BAKE_VIEW_KIND_SVG: return BakeSvgView()
     case BAKE_VIEW_KIND_INPUT:
       let tf = BakeTextInput()
+      tf.fonts = fonts
       bindTextEditing(tf.textEditing, for: tf) { [weak tf] in tf?.text ?? "" }
       tf.setHandlers(
         onChange: { [weak self, weak tf] text in
@@ -52,6 +62,7 @@ extension BakeUIKitHost {
       return tf
     case BAKE_VIEW_KIND_TEXTAREA:
       let ta = BakeTextArea()
+      ta.fonts = fonts
       bindTextEditing(ta.textEditing, for: ta) { [weak ta] in ta?.text ?? "" }
       ta.setHandlers(
         onChange: { [weak self, weak ta] text in
@@ -68,10 +79,15 @@ extension BakeUIKitHost {
         }
       )
       return ta
-    case BAKE_VIEW_KIND_CONTROL: return BakeControlContainer()
+    case BAKE_VIEW_KIND_CONTROL:
+      let control = BakeControlContainer()
+      control.fonts = fonts
+      return control
     case BAKE_VIEW_KIND_HEADER:
       headerViewCount += 1
-      return BakeHeaderView()
+      let header = BakeHeaderView()
+      header.fonts = fonts
+      return header
     case BAKE_VIEW_KIND_TABBAR:
       tabBarViewCount += 1
       return BakeTabBarView()
@@ -96,6 +112,7 @@ extension BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_HEADER { return createView(kind: BAKE_VIEW_KIND_HEADER) }
     if customTypeId == BAKE_CUSTOM_TYPE_TABBAR { return createView(kind: BAKE_VIEW_KIND_TABBAR) }
     if let custom = BakeNativeCustomViewRegistry.shared.create(typeId: customTypeId) {
+      BakeCustomViewRoot.set(rootView as? BakeNativeRootView, of: custom)
       if let cv = custom as? BakeNativeCustomView {
         cv.onCustomEvent = { [weak self, weak custom] event, json in
           guard let self, let custom else { return }
@@ -139,6 +156,7 @@ extension BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_SWIFTUI {
       viewsCreated += 1
       let sui = BakeSwiftUIHostView()
+      sui.model.fonts = fonts
       sui.isMultipleTouchEnabled = true
       sui.onSwiftUIEvent = { [weak self, weak sui] targetId, _, envelope in
         guard let self, let sui, let node = self.findNode(for: sui) else { return }

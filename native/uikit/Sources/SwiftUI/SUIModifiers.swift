@@ -60,19 +60,28 @@ import AppKit
       guard let c = m["color"]?.string.flatMap(SUIColor.parse) else { return v }
       return AnyView(v.tint(c))
     case "font":
-      if let style = m["textStyle"]?.string { return AnyView(v.font(textStyle(style))) }
+      if let style = m["textStyle"]?.string { return AnyView(v.modifier(SUIOtherFont(font: textStyle(style)))) }
+      let weight = m["weight"]?.string
+      let css = weight.map(SUIFontTraits.cssWeight)
       if let family = m["family"]?.string {
         let size = cg(m["size"]) ?? defaultFontSize
-        return AnyView(v.font(.custom(family, size: size)).fontWeight(weight(m["weight"]?.string)))
+        if model.fonts.current.bundleFont(named: family, size: size, weight: nil, italic: false) != nil {
+          return AnyView(v.modifier(SUIBundleFont(
+            fonts: model.fonts, family: family, weight: css, size: size
+          )))
+        }
+        // Without a weight there is no number here, so `.bold()` and a weight around the font count.
+        return AnyView(v.modifier(SUIOtherFont(font: .custom(family, size: size), kind: .installed, weight: css)))
       }
       if let size = cg(m["size"]) {
-        return AnyView(v.font(.system(size: size, weight: weight(m["weight"]?.string), design: design(m["design"]?.string))))
+        let font = Font.system(size: size, weight: SUIFontTraits.weight(weight), design: design(m["design"]?.string))
+        return AnyView(v.modifier(SUIOtherFont(font: font)))
       }
-      if let w = m["weight"]?.string { return AnyView(v.fontWeight(weight(w))) }
+      if let weight { return AnyView(v.modifier(SUIFontTrait(trait: .weight(weight)))) }
       if let d = m["design"]?.string, #available(iOS 16.1, macOS 13.0, *) { return AnyView(v.fontDesign(design(d))) }
       return v
-    case "bold": return AnyView(v.bold())
-    case "italic": return AnyView(v.italic())
+    case "bold": return AnyView(v.modifier(SUIFontTrait(trait: .bold)))
+    case "italic": return AnyView(v.modifier(SUIFontTrait(trait: .italic)))
     case "monospacedDigit": return AnyView(v.monospacedDigit())
     case "buttonStyle":
       return buttonStyle(m["style"]?.string, v)
@@ -282,20 +291,6 @@ import AppKit
     case "caption": .caption
     case "caption2": .caption2
     default: .body
-    }
-  }
-
-  private static func weight(_ s: String?) -> Font.Weight {
-    switch s {
-    case "ultraLight": .ultraLight
-    case "thin": .thin
-    case "light": .light
-    case "medium": .medium
-    case "semibold": .semibold
-    case "bold": .bold
-    case "heavy": .heavy
-    case "black": .black
-    default: .regular
     }
   }
 

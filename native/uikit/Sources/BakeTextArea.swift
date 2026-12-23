@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor
 final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   let textEditing = BakeTextEditing()
   private var onChangeHandler: (@MainActor (String) -> Void)?
   private var onFocusHandler: (@MainActor () -> Void)?
@@ -90,14 +91,14 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     fontVariantNumeric = numericBits
     let updatedFont: UIFont
     if let meta = lastTextMeta {
-      updatedFont = bakeFont(
+      updatedFont = fonts.font(
         size: CGFloat(meta.font_size),
         weight: meta.weight,
         italic: meta.italic != 0,
         fontVariantNumeric: numericBits
       )
     } else {
-      updatedFont = bakeFont(
+      updatedFont = fonts.font(
         size: font?.pointSize ?? 15,
         weight: 400,
         italic: false,
@@ -113,7 +114,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   /// placeholder and caret start at the content box's edge, as Chromium's do.
   func applyTextStyle(_ meta: bake_text_meta) {
     lastTextMeta = meta
-    let f = bakeFont(
+    let f = fonts.font(
       size: CGFloat(meta.font_size),
       weight: meta.weight,
       italic: meta.italic != 0,

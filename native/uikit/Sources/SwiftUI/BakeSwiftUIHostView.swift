@@ -340,7 +340,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     } else {
       nil
     }
-    let measured = SUIMeasure.size(of: root, width: constrainedWidth, portals: self)
+    let measured = SUIMeasure.size(of: root, width: constrainedWidth, portals: self, fonts: model.fonts)
     let reportedWidth = constrainedWidth.map { CGFloat($0) } ?? measured.width
     let size = CGSize(width: reportedWidth, height: measured.height)
     lastMeasuredWidth = constrainedWidth.map { CGFloat($0) }

@@ -10,6 +10,7 @@ final class BakeTransparentMask: CALayer {}
 
 @MainActor
 final class BakeControlContainer: UIView, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   private var activeKind: BakeControlKind = .toggle
   private var switchControl: UISwitch?
   private var checkButton: UIButton?
@@ -525,6 +526,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
       cfg.background.backgroundColor = .clear
       btn.configuration = cfg
       let label = BakeText()
+      label.fonts = fonts
       // The button is the select for VoiceOver: its label, and the selected option as its value.
       label.isAccessibilityElement = false
       label.accessibilityElementsHidden = true
