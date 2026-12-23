@@ -21,13 +21,17 @@ class ImeMovementCheckTest {
             and("height 930" to 542, "willShow 867" to 543, "didShow 930" to 787, "height 867" to 790, "willShow 930" to 791, "didShow 867" to 1111),
         )
         assertNull("930 goes before the page is told", and("height 930" to 270, "height 867" to 274))
+        assertNull(
+            "the known limit: 867 comes in the last 100 ms of the movement, so a needless second one is not found",
+            and("height 930" to 990, "willShow 867" to 1000, "height 867" to 1100, "didShow 867" to 1200, "willShow 867" to 1300, "didShow 867" to 1500),
+        )
     }
 
     @Test
     fun wrongAnswersAreRejected() {
         val pair = arrayOf("willShow 867" to 1000, "didShow 867" to 1200)
         assertEquals("the movement at 1000 has no height of Android", and(*pair))
-        assertEquals("one height, two movements", "the movement at 1300 has no height of Android", and("height 930" to 990, "height 867" to 1100, *pair, "willShow 867" to 1300, "didShow 867" to 1500))
+        assertEquals("one height, two movements", "the movement at 1300 has no height of Android", and("height 930" to 990, "height 867" to 1050, *pair, "willShow 867" to 1300, "didShow 867" to 1500))
         assertEquals("Android never gave 930", and("willShow 867" to 300, "didShow 930" to 500, "willShow 930" to 550, "didShow 867" to 700))
         assertEquals("Android never gave as much as 929", and("height 868" to 990, "height 867" to 1100, "willShow 867" to 1000, "move 929" to 1100, "didShow 867" to 1200))
         assertEquals("the phases are [willShow, didShow, willShow]", and("height 930" to 270, "willShow 867" to 285))
