@@ -883,7 +883,7 @@ export function callOptClone(getEl, props) {
     assert.ok(allCss.includes('--valid: 0.5rem'), `expected --valid in styles, got: ${allCss}`);
     assert.ok(allCss.includes('--x:'), `expected --x in styles, got: ${allCss}`);
     assert.ok(!allCss.includes('; color: red'), `must not split injected semicolon into valid declaration: ${allCss}`);
-    assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
+    assert.ok(allCss.includes('--gap: var(--bake-computed)'), `dynamic --gap is passed on as unknown: ${allCss}`);
   });
 
   test('reports the manifest guidance for every rejected HTML element', async () => {
