@@ -24,7 +24,7 @@ impl DocCore {
 
     /// The row `slot` of `list` shows, unless it is the row the slot started with.
     pub unsafe fn rebound_row(&self, list: *const Node, slot: usize) -> Option<usize> {
-        let child = *(*list).children.get(slot)?;
+        let child = *(&(*list).children).get(slot)?;
         let row = (*child).list_slot_row()? as usize;
         (row != slot).then_some(row)
     }
