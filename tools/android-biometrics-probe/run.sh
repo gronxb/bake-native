@@ -7,11 +7,16 @@ S=${1:?serial}; APK=${2:?apk}; O=${3:?output folder}; mkdir -p "$O"; : > "$O/ste
 P=com.bakenative.registrymodules.test; PIN=1111; n=0; id=0; bad=0; locked=
 a() { adb -s "$S" "$@"; }
 say() { echo "$(date +%T) $*" | tee -a "$O/steps.txt"; }
-finish() {
-  if [ -n "$locked" ]; then a shell locksettings clear --old $PIN > /dev/null; say "PIN and fingerprint removed"; fi
-  a uninstall $P > /dev/null
+unlocked() { a shell locksettings verify 2>&1 | grep -q 'verified successfully'; } # without a PIN: is there no lock?
+unlock() { # the fingerprint goes with the PIN
+  [ -n "$locked" ] || return 0
+  for _ in 1 2 3; do a shell locksettings clear --old $PIN > /dev/null 2>&1; unlocked && { locked=; say "no screen lock is left"; return 0; }; sleep 2; done
+  say "A SCREEN LOCK IS LEFT, PIN $PIN. By hand: adb -s $S shell locksettings clear --old $PIN"; return 1
 }
-trap finish EXIT
+finish() { # also when a step fails or the run is stopped
+  local r=$?; trap - EXIT; unlock || r=1; a uninstall $P > /dev/null 2>&1; exit $r
+}
+trap finish EXIT; trap 'exit 130' INT TERM HUP
 start() { id=$((id + 1)); a shell am start -W -n $P/bakenative.app.biometrics.BiometricsProbeActivity --es id $id --es call "$1" --es pin "${2:-default}" > /dev/null; }
 answer() { # waits up to $1 s for the answer of the last call
   local i=0; while [ $i -lt "$1" ]; do
@@ -35,7 +40,7 @@ tap() { # taps the first button whose text matches
 
 [ "$(a shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "not an emulator"; trap - EXIT; exit 2; }
 say "API $(a shell getprop ro.build.version.sdk | tr -d '\r'), $(shasum -a 256 "$APK" | cut -c1-64)"
-a shell locksettings verify 2>&1 | grep -q 'verified successfully' || { echo "this emulator has a screen lock, take another one"; trap - EXIT; exit 2; }
+unlocked || { echo "this emulator has a screen lock, take another one"; trap - EXIT; exit 2; }
 a logcat -c; a install -r -t "$APK" > /dev/null || exit 2
 a shell dumpsys package $P | grep -E 'USE_(BIOMETRIC|FINGERPRINT)' | sort -u | tee "$O/permissions.txt"
 check "the app has USE_BIOMETRIC only" 0 "$(grep -c USE_FINGERPRINT "$O/permissions.txt")"
@@ -45,7 +50,7 @@ ask "no fingerprint, isAvailable" isAvailable true
 ask "no fingerprint, isEnrolled" isEnrolled false
 prompt default; check "no fingerprint, authenticate" "*code=notEnrolled*" "$(answer 10)"
 
-a shell locksettings set-pin $PIN > /dev/null && locked=1
+locked=1; a shell locksettings set-pin $PIN > /dev/null
 a shell am start -W -a android.settings.FINGERPRINT_ENROLL > /dev/null; sleep 2
 a shell input text $PIN; a shell input keyevent KEYCODE_ENTER; sleep 2
 for _ in 1 2 3; do tap 'next|more|agree|i agree|continue' || break; done
@@ -68,5 +73,6 @@ prompt default; check "right after that, a new call" "*code=lockout*" "$(answer 
 
 a logcat -d -b crash > "$O/crash.txt"; a logcat -d -v time > "$O/logcat.txt"
 check "no crash" 0 "$(grep -c "$P" "$O/crash.txt")"
+unlock; check "the screen lock is removed" 0 $?
 [ $bad = 0 ] && say "OK ($n checks)" || say "FAILED ($bad of $n checks)"
 [ $bad = 0 ]
