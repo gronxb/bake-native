@@ -202,12 +202,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
     postBatchFlushPending = true;
-    scheduleAfterCommit(() => {
-      if (disposed) return;
+    const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) flushLayoutListeners(boundRoot);
       if (!disposed) syncAriaModalFocus();
-    });
+    };
+    scheduleAfterCommit(() => later.idle(flush));
   }
 
   const isConnectedToRoot = (rec) => isRecConnectedToRoot(rec, rootRec);

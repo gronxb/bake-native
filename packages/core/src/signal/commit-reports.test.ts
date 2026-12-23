@@ -41,7 +41,7 @@ function open() {
     [1, 2].flatMap((id) => [
       { op: 'create', id, type: 'TextInput' },
       { op: 'insert', id, parent: null },
-      ...['focus', 'blur', 'input', 'change', 'press'].map((type) => listen(id, type)),
+      ...['focus', 'blur', 'input', 'change', 'press', 'bind'].map((type) => listen(id, type)),
     ]),
   );
   const drain = () => {
@@ -55,7 +55,17 @@ function open() {
   };
   drain();
   log.length = 0;
-  return { session, page, log, batch, drain, key, sendKey, send: (id: number, type: string) => sendKey(key(id), type) };
+  return {
+    bn,
+    session,
+    page,
+    log,
+    batch,
+    drain,
+    key,
+    sendKey,
+    send: (id: number, type: string) => sendKey(key(id), type),
+  };
 }
 const style = (id: number) => ({ op: 'update', id, props: { style: { opacity: 0.5 } } });
 
@@ -80,6 +90,42 @@ test('a report that waits still waits when the next commit starts first', () => 
   expect(log).toEqual(['commit', 'commit']);
   drain();
   expect(log).toEqual(['commit', 'commit', 'blur 1', 'focus 2']);
+});
+
+test('onLayout of one commit does not run inside the next one', () => {
+  const { bn, page, log, batch, drain, send } = open();
+  batch([{ op: 'event', id: 1, type: 'layout', listener: { id: 0 } }]);
+  drain();
+  log.length = 0;
+  bn.rect = () => ({ x: 0, y: 0, width: 20, height: 20 });
+  batch([style(1)]);
+  page.inCommit = () => send(2, 'keydown');
+  batch([style(2)]);
+  expect(log).toEqual(['commit', 'commit']);
+  drain();
+  expect(log).toHaveLength(3);
+});
+
+test('a handler may retire the session', () => {
+  const { session, page, log, batch, drain, send } = open();
+  page.on['blur 1'] = () => session.dispose();
+  page.inCommit = () => {
+    send(1, 'blur');
+    send(2, 'focus');
+  };
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['commit', 'blur 1']);
+});
+
+test('a list binds its rows, and the host gets its answers, inside the commit', () => {
+  const { page, log, batch, drain, send } = open();
+  page.inCommit = () => {
+    for (const type of ['bind', 'press']) send(1, type);
+  };
+  batch([style(1)]);
+  drain();
+  expect(log).toEqual(['bind 1', 'press 1', 'commit']);
 });
 
 test('a report outside a commit arrives at once', () => {

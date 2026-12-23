@@ -1,9 +1,12 @@
-const REPORTS = new Set(['focus', 'blur', 'input', 'change']);
+// The events that a commit does not hold back. A list binds its rows in the frame that asks for them, and
+// for the others the host waits for the answer: handled, or default prevented.
+const AT_ONCE = new Set(['bind', 'unbind', 'closerequest', 'press', 'pointerdown', 'wheel', 'keydown', 'beforeinput']);
 
 /**
  * Work that waits for the end of the running commit. A host can send an event in the middle of one: iOS
- * reports the blur of a field while the commit takes its row off the screen. A renderer takes no new state
- * there. A microtask alone is too early, as JSI empties their queue after each event, also after that one.
+ * reports the blur of a field while the commit takes its row off the screen, and an image from the cache
+ * can load there. A renderer takes no new state then. A microtask alone is too early, as JSI empties their
+ * queue after each event, also after that one.
  */
 export function createLater() {
   const queue = [];
@@ -22,12 +25,19 @@ export function createLater() {
     // Another commit has started. Its end schedules the queue again.
     if (depth > 0) return;
     running = true;
-    try {
-      for (let left = queue.length; left > 0; left--) queue.shift()();
-    } finally {
-      running = false;
-      schedule();
+    // Hermes stops emptying its queue at the first job that throws. Whatever waits here must still run now.
+    const errors = [];
+    for (let left = queue.length; left > 0 && queue.length > 0; left--) {
+      try {
+        queue.shift()();
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    running = false;
+    schedule();
+    if (errors.length > 1) throw new Error(errors.map(String).join('\n'), { cause: errors[0] });
+    if (errors.length === 1) throw errors[0];
   }
 
   return {
@@ -46,22 +56,28 @@ export function createLater() {
       queue.push(work);
       schedule();
     },
+    /** Runs `work` now, or after the commit that runs. */
+    idle(work) {
+      if (depth > 0) queue.push(work);
+      else work();
+    },
     dispose() {
       queue.length = 0;
     },
   };
 }
 
-/** `dispatch`, with the host's reports of a commit after that commit and in the order of the host. */
+/** `dispatch`, with the events of a commit after that commit and in the order of the host. */
 export function deferReports(later, byKey, dispatch) {
   return (root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi) => {
-    if (!later.waits || !REPORTS.has(type))
+    if (!later.waits || AT_ONCE.has(type) || (type === 'dismiss' && key === 0))
       return dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
     const rec = byKey.get(key);
-    // The commit has removed the node: as in Chromium with React, its handlers hear nothing.
-    if (!rec) return 0;
     later.push(() => {
-      if (byKey.get(key) === rec) dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
+      // No handler hears an event of a removed node, as in Chromium with React. `dispatch` finds none for its
+      // key, unless a new node has got it. Key 0 is the root's own.
+      const now = byKey.get(key);
+      if (!now || now === rec) dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
     });
     return 0;
   };
