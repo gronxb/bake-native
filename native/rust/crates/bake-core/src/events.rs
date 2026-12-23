@@ -112,6 +112,18 @@ impl InputState {
         (prev, target)
     }
 
+    /// The page moves `node` to another place. As in Chromium, a press inside it then makes no click.
+    pub(crate) unsafe fn forget_press_in(&mut self, node: *mut Node) {
+        let mut pressed = self.pressed;
+        while !pressed.is_null() {
+            if pressed == node {
+                self.pressed = std::ptr::null_mut();
+                return;
+            }
+            pressed = (*pressed).parent;
+        }
+    }
+
     /// What the click of a release on `released` goes to: the nearest common ancestor of it and the pressed node
     /// (UI Events, `click`). The page can move between the two, so the released node may never have been pressed.
     /// Null means no click, also when the pressed node has left the tree meanwhile, as in Chromium.

@@ -1,6 +1,18 @@
 //! Resolve chrome and overlay hits before dispatching a click to page content.
 use super::*;
 
+impl ClickRoute {
+    /// `None` for the page's own content.
+    pub(super) fn control(&self) -> Option<PressedControl> {
+        let (node, item) = match self {
+            Self::Node { .. } => return None,
+            Self::DismissSheet(sheet) => (*sheet, None),
+            Self::Chrome(invoke) => (invoke.node_ptr as *mut Node, Some(invoke.item_id.clone())),
+        };
+        Some((unsafe { u64::from((*node).layout_id) }, item))
+    }
+}
+
 impl BakeDesktopHost {
     /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
     pub(in crate::host) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
@@ -44,8 +56,7 @@ impl BakeDesktopHost {
         let outside = self.doc.overlays.take_outside();
         let route = self.click_route(x, y);
         if let Some(press) = &press
-            && press.route != route
-            && !matches!((&press.route, &route), (ClickRoute::Node { .. }, ClickRoute::Node { .. }))
+            && press.control != route.control()
         {
             self.doc.input.pressed = std::ptr::null_mut();
             return false;
