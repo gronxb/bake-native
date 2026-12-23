@@ -10,7 +10,7 @@ function Row({ row, count, insert }) @{
   }, []);
   <View class="row">
     <Text class="name" testID={'row-' + row}>{'Row ' + row}</Text>
-    <TextInput class="field" accessibilityLabel={'Note ' + row} onChangeText={(text) => { if (/(z|글)$/i.test(text)) insert(); }} />
+    <TextInput class="field" accessibilityLabel={'Note ' + row} onChangeText={(text) => { if (/(z|글|하)$/i.test(text)) insert(); }} />
   </View>
 }
 

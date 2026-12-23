@@ -2,9 +2,10 @@
 import { List, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 
-// Issue 684: a "z" or "글" typed in a row puts one new row N at the top of the List, as a message that comes in
-// while the user types does. "rows" counts the row components that were mounted and unmounted since that
-// moment. Every row that stays on the screen stays mounted, so the answer is +1 -0.
+// Issue 684: a "z", "글" or "하" typed in a row puts one new row N at the top of the List, as a message
+// that comes in while the user types does. "하" is the middle of 한 on a Korean keyboard. "rows" counts the
+// row components that were mounted and unmounted since that moment. Every row that stays on the screen
+// stays mounted, so the answer is +1 -0.
 // "Own height" gives the List a height, so it scrolls by itself: a native list on a phone.
 const first = ['A', 'B', 'C', 'D', 'E', 'F'];
 type RowProps = { row: string; count: (by: 0 | 1) => void; insert: () => void };
@@ -23,7 +24,7 @@ function Row({ row, count, insert }: RowProps) {
         className="field"
         accessibilityLabel={'Note ' + row}
         onChangeText={(text) => {
-          if (/(z|글)$/i.test(text)) insert();
+          if (/(z|글|하)$/i.test(text)) insert();
         }}
       />
     </View>
