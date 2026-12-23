@@ -2,8 +2,8 @@
 '@bake-native/core': minor
 ---
 
-Closing a BakeNative screen on iOS and Android now stops a microphone recording that is still running, deletes its file, and lets the screen sleep again. This works even if the app's JavaScript has failed or never cleaned up.
+Upgrade your copies of two modules: run `bake module upgrade audio` and `bake module upgrade screen-utils`. Without the upgrade, the microphone can keep recording and the screen can stay awake after the user has closed a BakeNative screen.
 
-Update your copies with `bake module upgrade audio` and `bake module upgrade screen-utils`. `ScreenUtils.setKeepAwake(false)` no longer turns off a keep-awake flag that the host app set itself.
+Closing a screen on iOS and Android now stops a recording that is still running, deletes its unfinished file, and lets the screen sleep again. This works even if the app's JavaScript has failed or never cleaned up. `ScreenUtils.setKeepAwake(false)` no longer turns off a keep-awake flag that the host app set itself.
 
-A native module can override `releaseResources()` to let go of what it holds when its screen closes.
+A native module can override `releaseResources()` to let go of what it holds when its screen closes. Modules without it work as before.

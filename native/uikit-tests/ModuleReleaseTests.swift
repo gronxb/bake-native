@@ -24,8 +24,8 @@ final class ModuleReleaseTests: XCTestCase {
     func releaseResources() { releases += 1 }
   }
 
-  /// A module from before the hook, and one that is an `NSObject` as an SDK's delegate must be.
-  private final class Old: NSObject, BakeNativeModule {
+  /// A module from before the hook.
+  private final class Old: BakeNativeModule {
     static let name = "Old"
     var bakeNativeMembers: [BakeNativeMember] { [] }
   }
@@ -52,7 +52,7 @@ final class ModuleReleaseTests: XCTestCase {
     var releases = 0
     var settled = 0
     let installed = InstalledModules { _, _ in XCTFail("nothing fails here") }
-    let module = InstalledModules.Module(name: "Recorder", release: { releases += 1 })
+    let module = InstalledModules.Module(Old(), name: "Recorder", release: { releases += 1 })
     installed.add(module)
     let inTime = installed.completion(of: module) { _ in settled += 1 }
     let late = installed.completion(of: module) { _ in settled += 1 }
@@ -70,6 +70,33 @@ final class ModuleReleaseTests: XCTestCase {
     installed.completion(of: module) { _ in settled += 1 }(.success(nil))
     XCTAssertEqual(releases, 3)
     XCTAssertEqual(settled, 4)
+  }
+
+  /// What the module holds now is the new root's, or the reloaded document's.
+  func testALateCallTakesNothingFromANewerDocument() {
+    for sameRoot in [false, true] {
+      for viaPromise in [false, true] {
+        var releases = 0
+        let object = Old()
+        let old = InstalledModules { _, _ in XCTFail("nothing fails here") }
+        let new = sameRoot ? old : InstalledModules { _, _ in XCTFail("nothing fails here") }
+        let first = InstalledModules.Module(object, name: "Recorder", release: { releases += 1 })
+        let second = sameRoot
+          ? first : InstalledModules.Module(object, name: "Recorder", release: { releases += 1 })
+        old.add(first)
+        if !sameRoot { new.add(second) }
+        let late = old.completion(of: first) { _ in }
+        old.releaseAll()
+        XCTAssertEqual(releases, 1)
+
+        if viaPromise { new.completion(of: second) { _ in }(.success(nil)) } else { new.use(second) }
+        late(.success(nil))
+
+        XCTAssertEqual(releases, 1, "sameRoot=\(sameRoot) viaPromise=\(viaPromise)")
+        new.releaseAll()
+        XCTAssertEqual(releases, 2, "the new document still lets go")
+      }
+    }
   }
 }
 #endif

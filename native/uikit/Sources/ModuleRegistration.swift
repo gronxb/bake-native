@@ -6,24 +6,26 @@ extension BakeNativeRootView {
   public func registerModule(_ module: any NativeModule) {
     (module as? BakeNativeAnchoredModule)?.anchor = self
     let definition = module.definition()
-    installModule(definition.name, definition.members) { try module.releaseResources() }
+    installModule(module, definition.name, definition.members) { try module.releaseResources() }
   }
 
   /// Register a generated spec implementation and its dependencies before loading the bundle.
   public func registerModule(_ module: any BakeNativeModule) {
     (module as? BakeNativeAnchoredModule)?.anchor = self
-    installModule(type(of: module).name, module.bakeNativeMembers) { try module.releaseResources() }
+    installModule(module, type(of: module).name, module.bakeNativeMembers) { try module.releaseResources() }
   }
 
   private func installModule(
-    _ name: String, _ definitions: [BakeNativeMember], release: @escaping @MainActor () throws -> Void
+    _ object: AnyObject, _ name: String, _ definitions: [BakeNativeMember],
+    release: @escaping @MainActor () throws -> Void
   ) {
-    let installed = InstalledModules.Module(name: name, release: release)
+    let installed = InstalledModules.Module(object, name: name, release: release)
     installedModules.add(installed)
     let members = Dictionary(uniqueKeysWithValues: definitions.map { ($0.name, $0) })
     registerModuleConstants(name, constants: members.compactMapValues { $0.value?() })
-    registerModule(name) { [weak self] method, args in
+    registerModule(name) { [weak self, installedModules] method, args in
       guard let member = members[method] else { throw BakeNativeModuleError(code: "E_UNKNOWN_FUNCTION", method) }
+      installedModules.use(installed)
       if let call = member.call { return try call(args) ?? NSNull() }
       guard let subscribe = member.subscribe else { return nil }
       guard let self else { return NSNull() }

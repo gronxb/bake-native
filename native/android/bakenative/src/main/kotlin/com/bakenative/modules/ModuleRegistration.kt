@@ -46,6 +46,7 @@ internal fun BakeNativeRootView.installGeneratedModule(
     registerModule(module.name) { method, args ->
         failures[method]?.let { throw it }
         val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)
+        installedModules.use(module)
         when {
             member.call != null -> member.call.invoke(args) ?: Unit
             member.subscribe != null -> {

@@ -132,6 +132,9 @@ abstract class BakeNativeModule {
      * and after a reload the module is used again. An exception is logged and stops nothing else.
      */
     open fun releaseResources() {}
+
+    /** The last document that called this module, whichever root it is in. See InstalledModules. */
+    internal var lastDocument: Any? = null
 }
 
 /** The base of every generated `<Name>Spec`: the name comes from the spec. */

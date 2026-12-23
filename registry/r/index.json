@@ -1490,7 +1490,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "f92069c655675844037949c29615b3a49c43869f8d3a01fe7207ac6958338821"
+              "sha256": "3f9751ff9bc0a0cfa3ce46e8171c5c2d7dd08d8091b91a473266f5f6701a41c7"
             },
             {
               "path": "Audio.native.ts",
@@ -1511,7 +1511,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "1daf296457b1744377b6cb251f9b2cbd2759f1608c1851c59d5002fa47c52692"
+              "sha256": "fd9537b823d5206f9fd8a8a20bc55dee8eedc2c8fc461d92e7038fa1e2612698"
             },
             {
               "path": "Audio.web.ts",
@@ -1536,7 +1536,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "d79048bc8128dbc51ec2a3c1b02cc0d3538df4cded639f9f75437c2c419a68c1"
+              "sha256": "e25eb94ec713449ceff4404a5f06acb885466e922315d7c1c177ed788846892c"
             },
             {
               "path": "audio.rs",
@@ -1547,7 +1547,7 @@
               "sha256": "bbd3930f32f56c4b0204eff51a02517b95435598c829a0de6b997a07d10ec7ba"
             }
           ],
-          "sha256": "60818c5d880363fa64102870ef3e83aebee681611845bef7b24881758e2c851f"
+          "sha256": "4b22e841d67dfb9234c79349a67fb590fdf15497b59338b8d2ba240d1150b7a7"
         }
       }
     },

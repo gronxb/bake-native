@@ -35,6 +35,7 @@ class ModuleReleaseTest {
                 open = true
                 Unit
             },
+            BakeNativeGenerated.function("peek", emptyList(), "boolean") { open },
         )
 
         override fun releaseResources() {
@@ -127,5 +128,51 @@ class ModuleReleaseTest {
         late.reject(IllegalStateException("too late"))
 
         assertEquals(listOf("Recorder", "Recorder"), log)
+    }
+
+    /** What the module holds now is the new root's, or the reloaded document's. */
+    @Test fun aLateCallTakesNothingFromANewerDocument() {
+        for (sameRoot in listOf(false, true)) for (async in listOf(false, true)) {
+            val log = mutableListOf<String>()
+            val module = Device("Recorder", log)
+            val old = InstalledModules(onMain = { it() }, onFailure = { _, error -> throw error })
+            val new = if (sameRoot) old else InstalledModules(onMain = { it() }, onFailure = { _, error -> throw error })
+            old.add(module)
+            new.add(module)
+            val late = old.promise(module, resolve = {}, reject = {})
+            old.releaseAll()
+            assertEquals(listOf("Recorder"), log)
+
+            if (async) new.promise(module, resolve = {}, reject = {}).resolve(null) else new.use(module)
+            late.resolve(null)
+
+            assertEquals("sameRoot=$sameRoot async=$async", listOf("Recorder"), log)
+            new.releaseAll()
+            assertEquals("the new document still lets go", listOf("Recorder", "Recorder"), log)
+        }
+    }
+
+    /** The same through two real roots: the second one's synchronous call counts as use. */
+    @Test fun aLateCallOfAClosedRootLeavesTheNewRootsModuleAlone() {
+        val device = Device("Recorder", mutableListOf())
+        val old = testRoot().apply { registerModule(device) }
+        old.host.invokeModuleWithReqId(1, "Recorder", "open")
+        assertTrue(device.started.await(5, TimeUnit.SECONDS))
+        old.destroy()
+
+        val new = testRoot().apply { registerModule(device) }
+        new.host.invokeModuleWithReqId(1, "Recorder", "peek")
+        device.proceed.countDown()
+
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!device.open && System.nanoTime() < deadline) Thread.sleep(5)
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertEquals(1, device.log.size)
+        assertTrue(device.open)
+        new.destroy()
+        assertEquals(false, device.open)
     }
 }
