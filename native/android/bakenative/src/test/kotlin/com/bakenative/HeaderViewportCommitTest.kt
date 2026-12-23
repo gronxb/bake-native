@@ -56,6 +56,18 @@ internal object NativeCalls {
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
 class ShadowNativeRoot : ShadowViewGroup() {
     @Implementation
+    fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
+        NativeCalls.enter("load")
+        return 0
+    }
+
+    @Implementation
+    fun nativeStartHermesAndHydrate(handle: Long, hbc: ByteArray, wDp: Float, hDp: Float, dpr: Float): LongArray? {
+        NativeCalls.enter("start $wDp x $hDp")
+        return null
+    }
+
+    @Implementation
     fun nativeCommit(handle: Long, wDp: Float, hDp: Float, dpr: Float): LongArray? {
         NativeCalls.sizeInJs = wDp to hDp
         NativeCalls.enter("commit $wDp x $hDp") {
