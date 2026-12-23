@@ -142,6 +142,14 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     );
     assert!(doc.input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
+
+    // What the host did (#638), told by JavaScript through the C++ binding.
+    eval(&rt, "b.focusReport(tile, true);");
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
+    assert_eq!(doc.input.focused, tile);
+    eval(&rt, "b.focusReport(tile, false);");
+    assert!(doc.input.focused.is_null());
     let custom = unsafe { (&(*doc.root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
