@@ -571,7 +571,7 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
 
 test('SVG rejects unsupported attributes and handlers with the native rule ID', () => {
   for (const [tag, name, rule] of [
-    ['text', 'numberOfLines', 'attribute-unknown'],
+    ['text', 'numberOfLines', 'element-text'],
     ['path', 'bogus', 'attribute-unknown'],
     ['path', 'onMouseEnter', 'event-onMouse'],
     ['svg', 'bogus', 'attribute-unknown'],
