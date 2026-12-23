@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { compareWithList, findGrowth, parseLintReport, parseList, repoPathOf, serializeList, toList } from './list.ts';
+import {
+  compareWithList,
+  findGrowth,
+  parseLintReport,
+  parseList,
+  repoPathOf,
+  serializeList,
+  toList,
+  withoutApproved,
+} from './list.ts';
 
 const issue = (id: string, message: string, file: string, line: number) => `
     <issue
@@ -65,6 +74,27 @@ test('an unlisted call and one more use of a listed API both fail', () => {
   ]);
   assert.equal(compareWithList(twoUses, { 'a/Hit.kt': { 'android.view.View#getAnimationMatrix': 1 } }).length, 1);
   assert.equal(compareWithList(twoUses, { 'a/Other.kt': { 'android.view.View#getAnimationMatrix': 2 } }).length, 2);
+});
+
+test('the methods Android 9 has hidden are approved for one file only', () => {
+  const approved = { source: '', file: 'a/Calls.kt', methods: { 'V#x': 'why', 'V#y': 'why' } };
+  const use = (file: string, api: string) => ({ file, api, level: 29, line: 1 });
+  const all = [use('a/Calls.kt', 'V#x'), use('a/Calls.kt', 'V#y')];
+  assert.deepEqual(withoutApproved(all, approved), { findings: [], problems: [] });
+  assert.deepEqual(withoutApproved([...all, use('a/Other.kt', 'V#x')], approved).findings, [use('a/Other.kt', 'V#x')]);
+  assert.deepEqual(withoutApproved([...all, use('a/Calls.kt', 'V#z')], approved).findings, [use('a/Calls.kt', 'V#z')]);
+  assert.match(withoutApproved(all.slice(1), approved).problems[0], /V#x is approved but not called/);
+});
+
+test('the reviewed set of methods that Android 9 has hidden', () => {
+  const { methods } = JSON.parse(readFileSync(new URL('./android-9-hidden.json', import.meta.url), 'utf8'));
+  // Each was found in Android 9's own list. Ask for a review before you add one here.
+  assert.deepEqual(Object.keys(methods), [
+    'android.graphics.Paint#getTextRunAdvances',
+    'android.view.View#getTransitionAlpha',
+    'android.view.View#setAnimationMatrix',
+    'android.view.View#setTransitionAlpha',
+  ]);
 });
 
 test('moving listed code to other lines passes, a fixed use makes the entry stale', () => {

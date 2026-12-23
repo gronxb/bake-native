@@ -86,6 +86,17 @@ internal fun computeContainerInsetBounds(
     max(0, rootHeight - posY - viewHeight),
 )
 
+/**
+ * The part of [safePx] (top, right, bottom, left) that reaches past [bounds] (left, top, right, bottom),
+ * the space between the window's edges and the root. The same as `WindowInsets.inset` from Android 10.
+ */
+internal fun insetSafeAreaPx(safePx: IntArray, bounds: IntArray): IntArray = intArrayOf(
+    max(0, safePx[0] - bounds[1]),
+    max(0, safePx[1] - bounds[2]),
+    max(0, safePx[2] - bounds[3]),
+    max(0, safePx[3] - bounds[0]),
+)
+
 internal fun computeFitsContentMeasuredHeightPx(
     fitsContent: Boolean,
     measuredContentHeightDp: Float,
