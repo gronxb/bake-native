@@ -39,7 +39,6 @@ class BakeScreenPageReleaseTest {
     private val popped = ArrayList<String>()
     private val entered = ArrayList<String>()
     private val stack = BakeScreenStack(activity, container, views::get, popped::add, entered::add)
-    private val manager = activity.supportFragmentManager
     private val back = activity.onBackPressedDispatcher
     private val main = shadowOf(Looper.getMainLooper())
     private val pages = ArrayList<WeakReference<BakePageContainer>>()
@@ -100,7 +99,7 @@ class BakeScreenPageReleaseTest {
     }
 
     private fun remember(key: String) {
-        val page = requireNotNull(manager.findFragmentByTag(key) as? BakePageFragment) { "SETUP: $key is not in the stack" }
+        val page = requireNotNull(stack.pageManager?.findFragmentByTag(key) as? BakePageFragment) { "SETUP: $key is not in the stack" }
         pages.add(WeakReference(requireNotNull(page.pageContainer)))
     }
 
@@ -114,7 +113,7 @@ class BakeScreenPageReleaseTest {
 
     private fun assertFreed(rounds: Int) {
         frames(3000)
-        assertEquals("SETUP: pages in the stack", 0, manager.backStackEntryCount)
+        assertEquals("SETUP: pages in the stack", 0, stack.pageManager?.backStackEntryCount ?: 0)
         assertEquals("SETUP: popped pages", rounds, popped.toSet().size)
         assertEquals("SETUP: pages to look at", rounds, pages.size)
         assertNoPageIsHeld()
@@ -178,7 +177,7 @@ class BakeScreenPageReleaseTest {
             frames(16)
             back.dispatchOnBackCancelled()
             frames(2000)
-            assertEquals("SETUP: the page stays", 1, manager.backStackEntryCount)
+            assertEquals("SETUP: the page stays", 1, stack.pageManager?.backStackEntryCount)
             stack.call("pop", emptyList())
             frames(1000)
         }
@@ -198,7 +197,7 @@ class BakeScreenPageReleaseTest {
             }
             back.dispatchOnBackCancelled()
             frames(delay)
-            assertEquals("SETUP: the page stays", 1, manager.backStackEntryCount)
+            assertEquals("SETUP: the page stays", 1, stack.pageManager?.backStackEntryCount)
             stack.call("pop", emptyList())
             frames(2000)
             assertEquals("popped pages, $delay ms after the cancel", round + 1, popped.toSet().size)
@@ -320,7 +319,7 @@ class BakeScreenPageReleaseTest {
     }
 
     private fun assertClosed(rounds: Int) {
-        assertEquals("SETUP: pages in the stack", 0, manager.backStackEntryCount)
+        assertEquals("SETUP: pages in the stack", 0, stack.pageManager?.backStackEntryCount ?: 0)
         assertEquals("SETUP: pages to look at", rounds, pages.size)
         assertNoPageIsHeld()
     }

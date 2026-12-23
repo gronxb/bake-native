@@ -6,11 +6,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.provider.Settings
+import android.util.Log
 import androidx.annotation.RequiresApi
 import com.bakenative.modules.PromiseHandle
 import com.bakenative.newer.Vibrator31
@@ -179,6 +181,12 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
             ),
         )
         "Platform.getOS" -> arrayOf(1, "android")
+        // Core asks when it creates the first node of a view (views.js). The first answer is no when the
+        // baked first screen already needed the view and got an empty box for it.
+        "BakeViews.isRegistered" -> {
+            val typeId = (args.firstOrNull() as? Number)?.toInt() ?: -1
+            arrayOf(1, !missingViewTypes.remove(typeId) && BakeNativeCustomViewRegistry.isRegistered(typeId))
+        }
         "Clipboard.writeText", "Clipboard.setString" -> {
             val text = argString(args, 0)
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -292,6 +300,9 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
     }
 }
 
+/** Whether this run of the app named the missing permission. Only tests set it back. */
+internal var missingVibrateWarned = false
+
 @Suppress("DEPRECATION")
 internal fun BakeViewHost.triggerHaptic(method: String) {
     try {
@@ -304,8 +315,20 @@ internal fun BakeViewHost.triggerHaptic(method: String) {
             vibrator.vibrate(if (Build.VERSION.SDK_INT >= 29) systemHaptic(method) else timedHaptic(method))
         }
     } catch (_: SecurityException) {
-        // The app has no VIBRATE permission.
+        warnMissingVibrate(context)
     }
+}
+
+/** An app without the permission gets no feedback and no error. A development build says so once. */
+private fun warnMissingVibrate(context: Context) {
+    if (missingVibrateWarned || (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+    missingVibrateWarned = true
+    Log.w(
+        "BakeNative",
+        "Haptics: nothing vibrates, because the app has no VIBRATE permission. Add " +
+            "<uses-permission android:name=\"android.permission.VIBRATE\" /> to AndroidManifest.xml, or " +
+            "'android.permission.VIBRATE' to usesPermissions in bake.config.ts.",
+    )
 }
 
 @RequiresApi(29)

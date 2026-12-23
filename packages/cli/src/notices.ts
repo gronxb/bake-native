@@ -36,6 +36,8 @@ export interface NoticeComponent {
   version: string | null;
   license: string | null;
   url: string;
+  /** Where its source is, as a sentence (a license such as MPL-2.0 asks for it). */
+  source?: string;
   /** The files of the output that contain it. */
   where: string[];
   texts: { title: string; text: string }[];
@@ -94,7 +96,54 @@ export const ASSETS: Record<string, any[]> = {
       ],
     },
   ],
+  '@bake-native/react': [
+    {
+      name: '@vitejs/plugin-react (React Fast Refresh runtime)',
+      version: { file: 'src/refresh-runtime.js', pattern: '@vitejs/plugin-react (\\d+\\.\\d+\\.\\d+)' },
+      license: 'MIT',
+      url: 'https://github.com/vitejs/vite-plugin-react',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'vite-plugin-react' }],
+    },
+    {
+      name: 'React (react-refresh, in the React Fast Refresh runtime)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/facebook/react',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'react' }],
+    },
+    {
+      name: 'React Refresh Webpack Plugin (a part of the React Fast Refresh runtime)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/pmmmwh/react-refresh-webpack-plugin',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'react-refresh-webpack-plugin' }],
+    },
+  ],
   'create-bake-app': [
+    {
+      name: 'shadcn/ui (components and theme of the shadcn templates)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/shadcn-ui/ui',
+      files: [
+        'templates/octane-shadcn/src/components/ui/badge.tsrx',
+        'templates/octane-shadcn/src/components/ui/button.tsrx',
+        'templates/octane-shadcn/src/components/ui/card.tsrx',
+        'templates/octane-shadcn/src/lib/utils.ts',
+        'templates/octane-shadcn/src/styles.css',
+        'templates/react-shadcn/src/components/ui/badge.tsx',
+        'templates/react-shadcn/src/components/ui/button-variants.ts',
+        'templates/react-shadcn/src/components/ui/button.native.tsx',
+        'templates/react-shadcn/src/components/ui/button.tsx',
+        'templates/react-shadcn/src/components/ui/card.tsx',
+        'templates/react-shadcn/src/lib/utils.ts',
+        'templates/react-shadcn/src/styles.css',
+      ],
+      texts: [{ canonical: 'shadcn-ui' }],
+    },
     {
       name: 'Gradle Wrapper',
       version: {
@@ -271,6 +320,7 @@ export function renderComponents(components: NoticeComponent[]): string[] {
   for (const c of components) {
     out.push('', rule, label(c), `License: ${c.license}`);
     if (c.url) out.push(`Source: ${c.url}`);
+    if (c.source) out.push(`Source code: ${c.source}`);
     out.push(`In: ${c.where.join(', ')}`);
     for (const t of c.texts) {
       const text = t.text.trim();
