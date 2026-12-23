@@ -112,6 +112,37 @@ final class PaintPlaceInLayerTests: XCTestCase {
     }
   }
 
+  /// Sits in a view and hears when that view leaves the window. UIKit ends the press then.
+  private final class Witness: UIView {
+    var left = 0
+    override func willMove(toWindow newWindow: UIWindow?) {
+      if window != nil, newWindow == nil { left += 1 }
+      super.willMove(toWindow: newWindow)
+    }
+  }
+
+  /// The pressed look of a fixed button may change its `z-index`, in the page and in the layer.
+  func testAFixedBoxWithAnotherStackLevelStaysInItsWindow() throws {
+    for scrim in [false, true] {
+      try open((scrim ? ["scrim"] : []) + ["a", "b", "c"])
+      defer { close() }
+      let fixed = { (z: Int) in "position: fixed; top: 0; left: 0; z-index: \(z)" }
+      try commit(["a": fixed(1), "b": fixed(2), "c": ""].merging(scrim ? ["scrim": ""] : [:]) { $1 })
+      let layer = { (names: [String]) in scrim ? ["scrim"] + names : [] }
+      let page = { (names: [String]) in scrim ? ["c"] : ["c"] + names }
+      let witness = Witness(frame: .zero)
+      try view("a").addSubview(witness)
+      try check(layer: layer(["a", "b"]), page: page(["a", "b"]), "scrim \(scrim)")
+      for turn in 0 ..< 2 {
+        try commit(["a": fixed(3)])
+        try check(layer: layer(["b", "a"]), page: page(["b", "a"]), "scrim \(scrim), pressed \(turn)")
+        try commit(["a": fixed(1)])
+        try check(layer: layer(["a", "b"]), page: page(["a", "b"]), "scrim \(scrim), up \(turn)")
+      }
+      XCTAssertEqual(witness.left, 0, "scrim \(scrim): the view left the window")
+    }
+  }
+
   func testABoxLiftedNextToTheScrimGetsAnotherPlace() throws {
     try open(["scrim", "a", "c"])
     defer { close() }
