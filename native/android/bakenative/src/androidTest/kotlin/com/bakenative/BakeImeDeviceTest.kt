@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.app.AlertDialog
 import android.app.Dialog
 import android.app.UiAutomation
+import android.content.Intent
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.text.InputType
@@ -125,6 +126,46 @@ class BakeImeDeviceTest {
             }
         } finally {
             screen.close()
+        }
+    }
+
+    /** Only logs: what Android itself does with a mode that is set after the window has come. There is no BakeNative view in this window. */
+    @Test
+    fun logTheModeOfAWindowWithoutUs() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun shell(command: String) =
+            ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).bufferedReader().use { it.readText() }
+        everyCase(modes.flatMap { listOf(it to false, it to true) }) { (mode, early) ->
+            val activity = instrumentation.startActivitySync(
+                Intent(instrumentation.targetContext, ImeTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(ImeTestActivity.MODE, if (early) mode else -1),
+            )
+            fun log(step: String) {
+                SystemClock.sleep(700)
+                val system = shell("dumpsys window windows").split(Regex(" Window\\{\\S+ [^}]*ImeTestActivity\\}:")).last()
+                    .substringAfter("mAttrs=", "").substringBefore("Requested w=")
+                val adjust = Regex("adjust=(\\w+)").find(system)?.groupValues?.get(1)
+                instrumentation.runOnMainSync { note("NOROOT mode=$mode early=$early [$step] system's adjust=$adjust own mode=${activity.window.attributes.softInputMode}") }
+            }
+            try {
+                lateinit var view: View
+                instrumentation.runOnMainSync {
+                    view = View(activity)
+                    activity.setContentView(view)
+                }
+                log("started")
+                if (!early) instrumentation.runOnMainSync { activity.window.setSoftInputMode(mode) }
+                log("mode set")
+                instrumentation.runOnMainSync { view.visibility = View.GONE }
+                log("a view is gone")
+                instrumentation.runOnMainSync { view.visibility = View.VISIBLE }
+                log("a view is visible")
+                instrumentation.runOnMainSync { activity.windowManager.updateViewLayout(activity.window.decorView, activity.window.decorView.layoutParams) }
+                log("own attributes again")
+            } finally {
+                instrumentation.runOnMainSync { activity.finish() }
+                SystemClock.sleep(700)
+            }
         }
     }
 
