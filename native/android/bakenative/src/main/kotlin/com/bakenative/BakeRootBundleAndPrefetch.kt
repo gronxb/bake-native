@@ -257,7 +257,7 @@ internal fun BakeNativeRootView.loadAtLaidOutSize(w: Int, h: Int) {
     pendingFirstLoad = null
     val contentHeightDp = measuredContentHeightDp
     showFirstScreen(handle, first)
-    if (measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
+    if ((fitsContent || onContentHeight != null) && measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
 }
 
 /**
