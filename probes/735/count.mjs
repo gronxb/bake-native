@@ -81,9 +81,19 @@ object Probe735 {
 
     /** The work of one drawn frame for a root that rests. */
     fun beforeDraw(root: BakeNativeRootView): Boolean = ${hasWatch ? 'root.placeWatch.onPreDraw()' : 'true'}
-    /** Whether that work includes the walk to the window. */
-    fun looksAtItsPlace(root: BakeNativeRootView): Boolean =
-        ${hasWatch ? '!root.placeWatch.placement.moves && root.windowBars?.none == false' : 'false'}
+    /** Why that work does not include the walk to the window. Null if it does. */
+    fun whyNoLook(root: BakeNativeRootView): String? = ${
+      hasWatch
+        ? `listOfNotNull(
+        "it still moves".takeIf { root.placeWatch.placement.moves },
+        "it got no insets".takeIf { root.windowBars == null },
+        "no bars, window ${'$'}{root.windowBars?.windowPx?.toList()}".takeIf { root.windowBars?.none == true },
+        "it is ${'$'}{root.devState.visibilityTracker.currentState}"
+            .takeIf { root.devState.visibilityTracker.currentState != "visible" },
+        "it has no runtime".takeIf { root.nativeHandle == 0L },
+    ).joinToString().ifEmpty { null }`
+        : '"this side has no watch"'
+    }
 
     fun pageDp(root: BakeNativeRootView): Float = root.viewportHDp
     fun insetTopPx(root: BakeNativeRootView): Int = root.windowSafeTopPx

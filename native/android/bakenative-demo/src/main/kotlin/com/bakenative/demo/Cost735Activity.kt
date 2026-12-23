@@ -1,6 +1,7 @@
 package com.bakenative.demo
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
@@ -23,6 +24,8 @@ class Cost735Activity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(null)
+        // Otherwise the window keeps the bars for itself before Android 15, and a root without bars never looks.
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val stage = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         setContentView(stage)
         val row = LinearLayout(this)
@@ -70,7 +73,9 @@ class Cost735Activity : FragmentActivity() {
     private fun measure(stage: ViewGroup) {
         val one = roots.first()
         val lines = ArrayList<String>()
-        if (!roots.all { Probe735.looksAtItsPlace(it) }) lines.add("FAULT: a root does not look at its place, so nothing is measured")
+        roots.forEachIndexed { i, root ->
+            Probe735.whyNoLook(root)?.let { lines.add("FAULT: root $i does not look at its place, so nothing is measured: $it") }
+        }
         val oneNs = nanos { Probe735.beforeDraw(one) }
         val allNs = nanos { for (i in roots.indices) Probe735.beforeDraw(roots[i]) }
         val listenerBytes = bytes { for (i in roots.indices) Probe735.beforeDraw(roots[i]) }

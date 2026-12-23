@@ -132,7 +132,9 @@ class Moves735Activity : FragmentActivity() {
             main.postDelayed({
                 shoot(row, "before") {
                     run(row, phases) {
-                        startActivity(Intent(intent).putExtra("index", index + 1))
+                        // Without the flags of `am start`: NEW_TASK would hand the start to this activity, which ends.
+                        val next = Intent(this, Moves735Activity::class.java).putExtras(intent)
+                        startActivity(next.putExtra("index", index + 1))
                         finish()
                     }
                 }
