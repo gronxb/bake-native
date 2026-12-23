@@ -179,7 +179,7 @@ The topmost blocking layer receives the close request first. Without an active l
 ## Draw SVG and measure views [#element-apis]
 
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
-Avoid filters, patterns, markers and embedded `<image>` elements.
+Filters, patterns, markers and embedded `<image>` elements in your app code are build errors on every platform. Only a `.web.*` file may use them.
 
 Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) in your app code stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
 
@@ -238,7 +238,14 @@ export function HoursChart() @{
 
 Each label takes an equal share of the width, so it stays centered under its bar.
 
-Chart libraries that draw their own axis labels have the same limit: turn those labels off and place `Text` over the SVG. With such a library the web build passes and the browser draws the labels, but the build for the other platforms stops. [SVG text](/docs/reference/support#svg-text) lists every such case, and covers SVG files and SVGs loaded at run time.
+Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) do not build for iOS, Android, macOS and Windows. The web build passes, and the browser draws their charts and labels.
+
+Turning the labels off does not help, because the build checks all library code in the app. That code also uses HTML elements or browser objects such as `window`.
+
+- **Keep such a library in the [web version](/docs/guides/web-apis#platform-branches) of the component,** `HoursChart.web.tsx`. In `HoursChart.tsx`, draw the chart with your own `<svg>` and `Text`, as above.
+- **To calculate shapes on every platform, use a library such as `d3-shape`.** It returns path data for `<path>` and draws nothing itself.
+
+[SVG text](/docs/reference/support#svg-text) covers SVG files and SVGs loaded at run time.
 
 For a simple line chart on iOS, Android, macOS and Windows, use [`Chart`](/docs/reference/api-chart). It draws no line on the web.
 
