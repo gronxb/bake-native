@@ -7,12 +7,16 @@ once, and mounts all three again after 4 seconds.
 ## Android on apksim (Mac)
 
 ```sh
+pnpm install --frozen-lockfile   # also builds the packages
 node tests/svg-network/check.mjs android --serial apksim:<instance>
 ```
 
-Needs `pnpm install`, the package builds, the Android Hermes files and `agent-device` 0.22.8 or later. It builds the
+Needs the Android Hermes files and `agent-device` 0.22.8 or later. It builds the
 Brownfield app with this one screen, installs and opens it. `--skip-rust` reuses the Rust library, `--host <address>` replaces
 the address of this machine. The simulator must reach that address.
+
+The run stops when the page is not built from this checkout, for example when `@bake-native/octane` comes from npm. It
+prints the commit it was built from. `--build-only` stops after that check, before Rust, Gradle and the simulator.
 
 ## Windows
 

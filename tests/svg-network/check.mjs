@@ -2,12 +2,13 @@
 // #695: a network SVG with text is drawn without its text, with exactly one warning. See README.md.
 //   node tests/svg-network/check.mjs android --serial apksim:<instance>
 //   node tests/svg-network/check.mjs windows --app <bakenative-app.exe> --probe <bakenative-win-probe.exe>
-import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { assertBuilt, assertInstalled } from './from-checkout.mjs';
 
 const here = import.meta.dirname;
 const root = resolve(here, '../..');
@@ -20,10 +21,29 @@ const releaseChecks = flag('--release-checks'); // a normal bundle: no warning a
 const wanted = releaseChecks ? 0 : 1;
 if (platform !== 'android' && platform !== 'windows') throw new Error('first argument: android or windows');
 
-const lan = Object.values(networkInterfaces())
+assertInstalled(root, here);
+/** The build must be of this checkout, and `folder` (what the app gets) must be that build. */
+function checkBuild(target, folder) {
+  const used = assertBuilt(root, here, join(here, 'dist/symbols', target));
+  const built = join(here, 'dist', target);
+  const code = readdirSync(built, { recursive: true }).filter((name) => name.endsWith('.hbc'));
+  for (const name of code)
+    if (!readFileSync(join(built, name)).equals(readFileSync(join(folder, name))))
+      throw new Error(`${name} in the app is another build`);
+  const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+  const dirty = git('status', '--porcelain', '--', 'packages', 'tests/svg-network') ? ', with local changes' : '';
+  console.log(
+    `==> The page is built from this checkout: ${git('rev-parse', 'HEAD')}${dirty}, ${used} files of packages/`,
+  );
+}
+
+const addresses = Object.values(networkInterfaces())
   .flat()
-  .find((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.'));
-const host = opt('--host') ?? (platform === 'windows' ? '127.0.0.1' : lan?.address);
+  .filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.'))
+  .map((n) => n.address);
+// A home network before a VPN such as Tailscale (100.64.0.0/10).
+const lan = addresses.find((at) => /^(192\.168|10|172\.(1[6-9]|2\d|3[01]))\./.test(at)) ?? addresses[0];
+const host = opt('--host') ?? (platform === 'windows' ? '127.0.0.1' : lan);
 if (!host) throw new Error('no address of this machine found: give --host <address>');
 
 const svg = (text) =>
@@ -49,6 +69,7 @@ await new Promise((ready, fail) =>
 const address = `http://${host}:${server.address().port}`;
 console.log(`==> SVGs at ${address}`);
 mkdirSync(out, { recursive: true });
+if (!flag('--skip-build')) rmSync(join(here, 'dist'), { recursive: true, force: true });
 writeFileSync(join(here, 'src/address.ts'), `export const ADDRESS = '${address}';\n`);
 
 const env = { ...process.env, ANDROID_CLI_APKSIM: '1' };
@@ -86,10 +107,11 @@ const counters = (text) => {
 
 if (platform === 'android') {
   const serial = opt('--serial');
-  if (!serial) throw new Error('give --serial apksim:<instance>');
+  const buildOnly = flag('--build-only');
+  if (!serial && !buildOnly) throw new Error('give --serial apksim:<instance>');
   const row = 'svg-network|tests/svg-network|SVG from the network|Text in a network SVG is left out, with one warning';
   if (!flag('--skip-build')) {
-    const skipRust = flag('--skip-rust') ? ['--skip-rust'] : [];
+    const more = buildOnly ? ['--bundles-only'] : flag('--skip-rust') ? ['--skip-rust'] : [];
     await run(process.execPath, [
       'examples/android-brownfield/make.ts',
       '--no-run',
@@ -97,9 +119,11 @@ if (platform === 'android') {
       'svg-network',
       '--extra',
       row,
-      ...skipRust,
+      ...more,
     ]);
   } else console.log('    --skip-build: the APK must have been built with this address (--host and --port)');
+  checkBuild('android', join(root, 'examples/android-brownfield/build/octane/svg-network'));
+  if (buildOnly) process.exit(0);
   const app = 'com.bakenative.examples.brownfield';
   const apk = join(root, 'examples/android-brownfield/app/build/outputs/apk/release/app-release.apk');
   const device = ['--platform', 'android', '--serial', serial];
@@ -136,6 +160,7 @@ if (platform === 'android') {
   const [exe, probeExe] = [opt('--app'), opt('--probe')];
   if (!flag('--build-only') && !(exe && probeExe)) throw new Error('give --app and --probe');
   await run(process.execPath, ['packages/cli/dist/bake.js', 'build', '--root', here, '-t', 'windows']);
+  checkBuild('windows', join(here, 'dist/windows'));
   if (!flag('--build-only')) {
     const bundle = join(here, 'dist/windows');
     const app = spawn(exe, ['--bundle', bundle, '--width', '390', '--height', '720', '--fresh-state'], { env });
