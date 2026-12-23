@@ -100,7 +100,7 @@ test(
   async ({ device, platform, screen }: Fixtures) => {
     await openScenario({ device, platform }, 'offset-card-react');
     await screen.getByRole('button', 'Focus then blur').tap();
-    await expect(screen.getByTestId('offset-card-focus')).toHaveText('Answers');
+    await expect(screen.getByRole('button', 'Answers')).toBeVisible();
     await expect(screen.getByTestId('offset-card-input')).not.toBeFocused();
 
     const target = screen.getByTestId('offset-card-target');
