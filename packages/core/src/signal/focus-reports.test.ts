@@ -5,7 +5,7 @@ import { createSignalSession } from './signal-driver.js';
 // The native side of a text field's focus, as the Rust core (`doc/interaction.rs`) and Android do it.
 // The core sends a command for each change that the app asks for. Android plays the commands later, one
 // after the other, and reports every focus and blur, also one that a command made (#638).
-function phone(platform: 'android' | 'ios') {
+function open(platform: 'android' | 'ios' | 'macos' | 'windows') {
   const host = createMockHost();
   const commands: [handle: object, focused: boolean][] = [];
   const log: string[] = [];
@@ -85,6 +85,14 @@ function phone(platform: 'android' | 'ios') {
         else if (shown === handle) show(null);
       }
     },
+    /** macOS and Windows play no commands. After the turn they compare the core's focus with the last one
+     * that the page heard of (`bake-host-gpui/src/host/focus_report.rs`). */
+    compare() {
+      for (let steps = 0; shown !== wanted; steps++) {
+        if (steps === 50) throw new Error('the app hangs: ' + log.slice(0, 8).join(', '));
+        show(wanted);
+      }
+    },
     state: () => ({
       shown: names.get(shown) ?? null,
       core: names.get(wanted) ?? null,
@@ -93,13 +101,13 @@ function phone(platform: 'android' | 'ios') {
   };
 }
 
-let open: ReturnType<typeof phone> | undefined;
-afterEach(() => open?.session.dispose());
+let page: ReturnType<typeof open> | undefined;
+afterEach(() => page?.session.dispose());
 const at = (name: string | null) => ({ shown: name, core: name, active: name });
 
 for (const platform of ['android', 'ios'] as const) {
   test(platform + ': focus() and blur() in one handler end with no focus, as in Chromium', () => {
-    const p = (open = phone(platform));
+    const p = (page = open(platform));
     p.session.focus(p.a);
     p.session.blur(p.a);
     p.drain();
@@ -108,7 +116,7 @@ for (const platform of ['android', 'ios'] as const) {
   });
 
   test(platform + ': focus() on two fields in one handler ends on the second one', () => {
-    const p = (open = phone(platform));
+    const p = (page = open(platform));
     p.session.focus(p.a);
     p.session.focus(p.b);
     p.drain();
@@ -117,7 +125,7 @@ for (const platform of ['android', 'ios'] as const) {
   });
 
   test(platform + ': a focus() in the focus event of a tapped field wins', () => {
-    const p = (open = phone(platform));
+    const p = (page = open(platform));
     p.on['focus a'] = () => p.session.focus(p.b);
     p.tap(p.a);
     p.drain();
@@ -126,7 +134,7 @@ for (const platform of ['android', 'ios'] as const) {
   });
 
   test(platform + ': the core knows a tapped field without sending a command for it', () => {
-    const p = (open = phone(platform));
+    const p = (page = open(platform));
     p.tap(p.a);
     p.tap(p.b);
     expect(p.state()).toEqual(at('b'));
@@ -134,5 +142,23 @@ for (const platform of ['android', 'ios'] as const) {
     p.drain();
     expect(p.log).toEqual(['focus a', 'blur a', 'focus b', 'blur b']);
     expect(p.state()).toEqual(at(null));
+  });
+}
+
+// A known gap, not a promise: Chromium gives 'focus a', 'blur a' and here also 'focus b'. The list of
+// findings after the gate has it (#702). The focus itself is right.
+for (const platform of ['macos', 'windows'] as const) {
+  test(platform + ': known gap, the page hears only the last focus of one handler', () => {
+    const p = (page = open(platform));
+    p.session.focus(p.a);
+    p.session.blur(p.a);
+    p.compare();
+    expect(p.log).toEqual([]);
+    expect(p.state()).toEqual(at(null));
+    p.session.focus(p.a);
+    p.session.focus(p.b);
+    p.compare();
+    expect(p.log).toEqual(['focus b']);
+    expect(p.state()).toEqual(at('b'));
   });
 }
