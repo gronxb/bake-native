@@ -97,7 +97,22 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
         }
         webView = wv
         addView(wv)
+        // The box can have its size already, and then no new layout follows.
+        if (width > 0 && height > 0) layoutPage(wv)
         return wv
+    }
+
+    // The core places this view with `layout` alone, so no measure pass of Android reaches the page.
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        webView?.let(::layoutPage)
+    }
+
+    private fun layoutPage(page: WebView) {
+        page.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+        page.layout(0, 0, width, height)
     }
 
     override fun setCustomEventEmitter(emitter: ((event: String, payloadJson: String?) -> Unit)?) {
