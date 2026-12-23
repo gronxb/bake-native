@@ -26,6 +26,17 @@ function viewRefReplacement(member: string): string {
   return 'use a ViewRef method or branch on import.meta.env.BAKE_TARGET';
 }
 
+/** Calls `found` for each member that an assignment target writes, also inside a destructuring pattern. */
+function writtenMembers(target: any, found: (member: any) => void): void {
+  const node = unwrap(target);
+  if (node?.type === 'MemberExpression') found(node);
+  else if (node?.type === 'ArrayPattern') for (const item of node.elements) writtenMembers(item, found);
+  else if (node?.type === 'ObjectPattern')
+    for (const p of node.properties) writtenMembers(p.type === 'Property' ? p.value : p, found);
+  else if (node?.type === 'RestElement') writtenMembers(node.argument, found);
+  else if (node?.type === 'AssignmentPattern') writtenMembers(node.left, found);
+}
+
 export function elementRefIssues(
   program: any,
   dead: Set<any>,
@@ -109,6 +120,23 @@ export function elementRefIssues(
     });
   }
 
+  // Reading an offset is fine. Hosts move the content only through scrollTo.
+  function checkScrollWrite(node: any): void {
+    const prop = staticPropName(node.property, node.computed);
+    if ((prop !== 'scrollTop' && prop !== 'scrollLeft') || origin(node.object) !== 'element') return;
+    out.push({
+      ...issue(
+        'element-scroll-write',
+        prop,
+        `writing \`.${prop}\` of an element`,
+        null,
+        'scroll offsets are read-only on native targets, so nothing scrolls',
+        `call scrollTo({ ${prop === 'scrollTop' ? 'top' : 'left'}: … }) on the element, or scrollTo on a <ScrollView> ref`,
+      ),
+      start: node.property.start,
+    });
+  }
+
   function checkDynamicOwnerDocument(receiver: any, start: number): void {
     if (origin(receiver) !== 'ownerDocument') return;
     out.push({
@@ -164,6 +192,10 @@ export function elementRefIssues(
           }
         }
       }
+
+      if (node.type === 'AssignmentExpression' || node.type === 'ForOfStatement' || node.type === 'ForInStatement')
+        writtenMembers(node.left, checkScrollWrite);
+      else if (node.type === 'UpdateExpression') writtenMembers(node.argument, checkScrollWrite);
 
       if (node.type === 'MemberExpression') {
         const prop = staticPropName(node.property, node.computed);
