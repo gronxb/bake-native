@@ -54,11 +54,19 @@ final class BakeBundleFonts {
     lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system"
   }
 
+  /// A family that CSS gives a meaning, so it is never the name inside a file.
+  static func isKeyword(_ lower: String) -> Bool {
+    isExplicitGenericFamily(lower) || isDefaultFamily(lower)
+  }
+
+  /// CSS synthetic oblique shear (~14 deg, matching Blink/Skia skewX(-0.25)).
+  static let oblique = CGAffineTransform(a: 1, b: 0, c: 0.249328, d: 1, tx: 0, ty: 0)
+
   /// The faces of a family in this bundle: its CSS rules, or the files that have the name inside.
   private func faces(_ lower: String) -> [BakeFontFaceRule]? {
     if let rules = rulesByFamily[lower] { return rules }
     // These names never mean a file, so the files are not read for them.
-    if Self.isExplicitGenericFamily(lower) || Self.isDefaultFamily(lower) { return nil }
+    if Self.isKeyword(lower) { return nil }
     return files.rules(family: lower)
   }
 
@@ -172,8 +180,7 @@ final class BakeBundleFonts {
 
     let font: CTFont
     if applyOblique {
-      // CSS synthetic oblique shear (~14 deg, matching Blink/Skia skewX(-0.25)).
-      var matrix = CGAffineTransform(a: 1, b: 0, c: 0.249328, d: 1, tx: 0, ty: 0)
+      var matrix = Self.oblique
       font = CTFontCreateWithFontDescriptor(desc, safeSize, &matrix)
     } else {
       font = CTFontCreateWithFontDescriptor(desc, safeSize, nil)
@@ -323,6 +330,8 @@ final class BakeBundleFonts {
     if let faces = faces(lower) {
       let matches = matchCssFontFaces(candidates: faces, targetWeight: weight ?? 400, italic: italic)
       rule = matches.first { $0.coversCodePoint(0x20) } ?? matches.first
+    } else if Self.isKeyword(lower) {
+      rule = nil
     } else {
       rule = files.face(named: name, weight: weight, italic: italic)?.rule
     }

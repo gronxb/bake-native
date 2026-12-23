@@ -118,6 +118,7 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 ```
 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
+Your own UIKit and SwiftUI views get the font [from the root](/docs/reference/swift-api#fonts-in-native-views).
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 

@@ -38,11 +38,17 @@ package final class BakeRootFonts {
     current.defaults.font(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
   }
 
-  /// What text of the root gets for one family. Nil when there is no such font.
-  func font(family: String, size: CGFloat, weight: UInt16, italic: Bool) -> UIFont? {
-    current.firstAvailableFont(
-      families: [family], size: size, weight: weight, italic: italic, synthesis: bakeFontSynthesisAll,
-      fallbackFont: font(size: size, weight: weight, italic: italic) as CTFont
+  /// The font for a CSS family, or for a name inside a font file. Nil when there is no such font.
+  /// Without a `weight`, a PostScript or full name keeps the weight of its file.
+  func font(family: String, size: CGFloat, weight: Int?, italic: Bool) -> UIFont? {
+    if let own = current.bundleFont(named: family, size: size, weight: weight, italic: italic) { return own as UIFont }
+    guard BakeBundleFonts.isKeyword(family.lowercased()) else {
+      return BakeInstalledFonts.font(named: family, size: size, weight: weight, italic: italic)
+    }
+    let css = UInt16(clamping: weight ?? 400)
+    return current.firstAvailableFont(
+      families: [family], size: size, weight: css, italic: italic, synthesis: bakeFontSynthesisAll,
+      fallbackFont: font(size: size, weight: css, italic: italic) as CTFont
     ).map { $0.font as UIFont }
   }
 

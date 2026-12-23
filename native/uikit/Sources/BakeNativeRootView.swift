@@ -331,14 +331,15 @@ public final class BakeNativeRootView: UIView {
   public var isHydrated: Bool { hermesStarted }
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
 
-  /// The font that text in this root gets for a CSS `font-family`: from the bundle's `@font-face` rules, the names
-  /// inside its font files, or the installed fonts. Nil when there is no such font, and for a font of the bundle
-  /// before a bundle is loaded and after `destroy()`. An installed font comes in its regular style, as text gets it.
+  /// A font by its family in `@font-face`, or by the family, full or PostScript name inside its file. The bundle's
+  /// fonts come first, then the installed ones. Without a `weight`, a family is regular, and a full or PostScript
+  /// name keeps its own weight. Nil when there is no such font, and for a font of the bundle before a bundle is
+  /// loaded and after `destroy()`.
   public func font(
-    family: String, size: CGFloat, weight: UIFont.Weight = .regular, italic: Bool = false
+    family: String, size: CGFloat, weight: UIFont.Weight? = nil, italic: Bool = false
   ) -> UIFont? {
-    let css = BakeBundleFontFiles.cssWeight(trait: Double(weight.rawValue))
-    return host.fonts.font(family: family, size: size, weight: UInt16(css), italic: italic)
+    let css = weight.map { BakeBundleFontFiles.cssWeight(trait: Double($0.rawValue)) }
+    return host.fonts.font(family: family, size: size, weight: css, italic: italic)
   }
 
   /// The root that `view` belongs to, also for a view inside a native view of the app and in a `<Modal>`.

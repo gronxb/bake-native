@@ -42,6 +42,45 @@ final class RootFontLookupTests: XCTestCase {
     XCTAssertNil(root.font(family: "Geist Mono", size: 20), "after destroy")
   }
 
+  /// As `UIFont(name:)` finds a font of the app. The bold file is not the family's regular file.
+  func testAFontOfTheBundleIsFoundByItsPostScriptAndFullName() throws {
+    let bold = try FontFileFixtures.geist("Geist-Bold")
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+    defer { root.destroy() }
+    load(try bundle(others: ["bold.ttf": bold]), in: root)
+    let all = try XCTUnwrap(CTFontManagerCreateFontDescriptorsFromData(bold as CFData) as? [CTFontDescriptor])
+    let expected = FontFileFixtures.width("WiWiWi", CTFontCreateWithFontDescriptor(try XCTUnwrap(all.first), 40, nil))
+    func width(_ font: UIFont?) throws -> Double { FontFileFixtures.width("WiWiWi", try XCTUnwrap(font) as CTFont) }
+
+    for name in ["Geist-Bold", "Geist Bold", "geist-bold"] {
+      XCTAssertEqual(try width(root.font(family: name, size: 40)), expected, accuracy: 0.01, name)
+    }
+    let regular = try width(root.font(family: "Shared Face", size: 40))
+    XCTAssertNotEqual(regular, expected, accuracy: 0.5, "SETUP: bold has the letters of regular")
+    XCTAssertEqual(
+      try width(root.font(family: "Geist-Bold", size: 40, weight: .regular)), regular, accuracy: 0.5,
+      "a weight that is given counts"
+    )
+    XCTAssertEqual(root.font(family: "GeistMono-Regular", size: 20)?.fontName, "GeistMono-Regular")
+  }
+
+  func testAnInstalledFontHasTheWeightAndStyle() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+    defer { root.destroy() }
+    func name(_ family: String, _ weight: UIFont.Weight? = nil, italic: Bool = false) -> String? {
+      root.font(family: family, size: 20, weight: weight, italic: italic)?.fontName
+    }
+    XCTAssertEqual(name("Helvetica"), "Helvetica")
+    XCTAssertEqual(name("Helvetica", .bold), "Helvetica-Bold")
+    XCTAssertEqual(name("Helvetica", italic: true), "Helvetica-Oblique")
+    XCTAssertEqual(name("Helvetica", .bold, italic: true), "Helvetica-BoldOblique")
+    XCTAssertEqual(name("Helvetica Neue", .bold), "HelveticaNeue-Bold", "not the condensed face")
+    XCTAssertEqual(name("Helvetica-Bold"), "Helvetica-Bold", "a PostScript name keeps its weight")
+    XCTAssertEqual(name("Helvetica-Bold", italic: true), "Helvetica-BoldOblique")
+    XCTAssertEqual(name("Helvetica-Bold", .regular), "Helvetica")
+    XCTAssertNil(name("No Such Font", .bold, italic: true))
+  }
+
   func testANativeViewOfTheAppReachesItsRoot() throws {
     let name = "RootFontBadge"
     Badge.made = []
@@ -87,12 +126,13 @@ final class RootFontLookupTests: XCTestCase {
   }
 
   /// "Shared Face" is the CSS name of a variable file with the name Geist inside. No rule names the Geist Mono file.
-  private func bundle(js: String = "__bn.commit();") throws -> URL {
+  private func bundle(js: String = "__bn.commit();", others: [String: Data] = [:]) throws -> URL {
     let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bn-lookup-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: dir.appendingPathComponent("fonts"), withIntermediateDirectories: true)
     addTeardownBlock { try FileManager.default.removeItem(at: dir) }
     try FontFileFixtures.core("Geist-Variable").write(to: dir.appendingPathComponent("fonts/face.ttf"))
     try FontFileFixtures.geist("GeistMono-Regular").write(to: dir.appendingPathComponent("fonts/mono.ttf"))
+    for (name, data) in others { try data.write(to: dir.appendingPathComponent("fonts/\(name)")) }
     let manifest = """
       {"fonts":[{"family":"Shared Face","weight":"100 900","style":"normal","css":"","sources":[{"url":"fonts/face.ttf"}]}]}
     """

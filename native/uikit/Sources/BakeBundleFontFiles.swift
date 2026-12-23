@@ -138,7 +138,7 @@ final class BakeBundleFontFiles {
   }
 
   /// What the `wght` axis of a variable font covers.
-  private static func weightRange(_ font: CTFont) -> ClosedRange<Int>? {
+  static func weightRange(_ font: CTFont) -> ClosedRange<Int>? {
     for axis in CTFontCopyVariationAxes(font) as? [NSDictionary] ?? [] {
       guard (axis[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.uint32Value == weightAxis,
             let low = (axis[kCTFontVariationAxisMinimumValueKey as String] as? NSNumber)?.intValue,
