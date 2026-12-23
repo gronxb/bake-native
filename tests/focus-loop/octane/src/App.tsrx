@@ -1,7 +1,7 @@
-import { Pressable, Text, TextInput, View } from '@bake-native/octane';
+import { Pressable, Text, View } from '@bake-native/octane';
 import { useRef, useState } from 'octane';
 
-// The Octane version of ../../react/src/App.tsx (issue 638).
+// The Octane version of ../../react/src/App.tsx (issue 638). TextInput takes no ref here yet (issue 512), so this uses input.
 export function App() @{
   const a = useRef(null);
   const b = useRef(null);
@@ -30,7 +30,7 @@ export function App() @{
       <Pressable class="btn" accessibilityLabel="A then B" onPress={() => press('A then B', () => { a.current?.focus(); b.current?.focus(); })}><Text>A then B</Text></Pressable>
     </View>
     <Text testID="state">{'FOCUSLOOP answers ' + answers + ' heard' + heard}</Text>
-    <TextInput ref={a} class="field" accessibilityLabel="Field A" onFocus={() => hear('+a')} onBlur={() => hear('-a')} />
-    <TextInput ref={b} class="field" accessibilityLabel="Field B" onFocus={() => hear('+b')} onBlur={() => hear('-b')} />
+    <input ref={a} class="field" aria-label="Field A" onFocus={() => hear('+a')} onBlur={() => hear('-a')} />
+    <input ref={b} class="field" aria-label="Field B" onFocus={() => hear('+b')} onBlur={() => hear('-b')} />
   </View>
 }
