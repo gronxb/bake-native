@@ -367,6 +367,34 @@ final class PageAppearanceTests: PageAppearanceTestCase {
     }
   }
 
+  /// Opting in gives a light page the bar's look, but the buttons keep the color the host chose.
+  func testALightPageKeepsTheButtonsOfAHostThatOptedIn() async throws {
+    let green = UIColor(red: 0, green: 1, blue: 0, alpha: 1)
+    let own = hostAppearance()
+    for header in [nil, Self.saveButton] {
+      let screen = try makeScreen(Self.lightPage, systemDark: true, header: header) { vc, nav in
+        nav.navigationBar.tintColor = green
+        vc.navigationItem.standardAppearance = own
+        vc.navigationItem.scrollEdgeAppearance = own
+      }
+      screen.root.syncsHostSystemChrome = true
+      await screen.settle()
+      let title = header == nil ? "Host" : "Page"
+      try assertTitle(title, in: screen, isDark: true, "\(title), opted in")
+      let item = screen.vc.navigationItem
+      for appearance in [item.standardAppearance, item.scrollEdgeAppearance] {
+        let look = try XCTUnwrap(appearance, title)
+        XCTAssertNotEqual(look, own, title)
+        for button in [look.buttonAppearance, look.backButtonAppearance, look.doneButtonAppearance] {
+          XCTAssertEqual(button.normal.titleTextAttributes[.foregroundColor] as? UIColor, green, title)
+        }
+      }
+      if header != nil { for color in try titleColors("Save", in: screen) { XCTAssertEqual(color, green) } }
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, green, title)
+      screen.close()
+    }
+  }
+
   /// What the page set earlier is not the host's: the bar goes on following the page after a
   /// `<Header>` is gone, after a system switch and under the next root, and is empty at the end.
   func testAnAppearanceThePageSetIsNotTakenForTheHosts() async throws {
