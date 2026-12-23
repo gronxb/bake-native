@@ -59,6 +59,7 @@ export const RULES = [
   },
   // The fail-closed test type-checks with docs/node_modules/typescript.
   { test: /^docs\/package\.json$/, areas: ['docs', 'js'], why: 'docs dependencies (fail-closed uses its typescript)' },
+  { test: /^docs\/scripts\/served-registry\.ts$/, areas: ['docs', 'js'], why: 'module versions the docs site serves' },
   { test: /^docs\//, areas: ['docs'], why: 'docs site' },
   { test: /^LICENSE/, areas: [], why: 'license text' },
   // The native module registry: bake add's tests read it, the docs build serves it (registry/r).
@@ -162,7 +163,7 @@ export const RULES = [
     why: 'Android Kotlin public API inventory',
   },
   {
-    test: /^tools\/(check-android-api\.ts$|android-api\/)/,
+    test: /^tools\/(check-android-(api|dex)\.ts$|android-api\/)/,
     areas: ['js', 'android-lint'],
     why: 'Android API level check (android-api)',
   },
@@ -271,7 +272,7 @@ export const STAGES = [
     needs: ['js-build'],
     locks: ['native/android:gradle'],
     slow: true,
-    title: 'Android Lint: no unguarded API above the lowest version, except tools/android-api/list.json',
+    title: 'Android Lint and the dex after R8: no unguarded API above the lowest version',
   },
   {
     id: 'rust-apple',

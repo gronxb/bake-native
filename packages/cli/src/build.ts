@@ -52,7 +52,7 @@ import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
 export { bakePrelude } from './build-hermes.ts';
-export { webPlugins, webModuleFindings } from './build-web.ts';
+export { webPlugins, webAppFindings } from './build-web.ts';
 export { bakeNativeCheckout } from './build-modules.ts';
 export type { NativeDevState, NativeDevResult } from './build-hmr.ts';
 

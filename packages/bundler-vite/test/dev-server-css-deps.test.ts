@@ -40,6 +40,7 @@ async function startApp() {
   const config = createWebDevServerConfig({
     root,
     projectRoot: root,
+    publicDir: false,
     cacheDir: join(root, '.vite'),
     isReact: false,
     define: {},

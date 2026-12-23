@@ -108,3 +108,17 @@ export function mergePendingChange(
   if (structural) next.structural = true;
   return next;
 }
+
+/**
+ * Calls `run` once, `ms` after the last call. On a busy machine the time can be up while file changes
+ * still wait to be read: Node runs timers first. `setImmediate` lets them be read, and start the time again.
+ */
+export function createDebounce(run: () => void, ms: number): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let ready: ReturnType<typeof setImmediate> | undefined;
+  return () => {
+    clearTimeout(timer);
+    clearImmediate(ready);
+    timer = setTimeout(() => (ready = setImmediate(run)), ms);
+  };
+}

@@ -223,6 +223,14 @@ impl DocCore {
                 json_escape(&format_argb_hex(n.computed.inherited.color), out);
                 out.push_str(",\"background\":");
                 json_escape(&format_argb_hex(n.computed.background_color), out);
+                out.push_str(",\"paints\":[");
+                for (i, kind) in doc.dump_paints(n).into_iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    json_escape(kind, out);
+                }
+                out.push(']');
                 let _ = write!(
                     out,
                     ",\"fontSize\":{},\"fontWeight\":{},\"lineHeight\":",

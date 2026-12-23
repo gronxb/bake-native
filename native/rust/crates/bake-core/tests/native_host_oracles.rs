@@ -305,7 +305,7 @@ fn snapshot_preserves_calls_and_views() {
         assert_eq!(a.host.views.len(), 3);
         let loaded = (&(*a.root).children)[0];
         let panel_view = a.host.views[&MockHostConfig::ROOT_ID].children[0];
-        let expected_id = bake_host::NodeId(u64::from((*loaded).layout_id) as usize);
+        let expected_id = bake_core::layout::host_node_id((*loaded).layout_id);
         assert_eq!(a.host.views[&panel_view].handlers, Some((expected_id, HANDLER_PRESS)));
         let handlers = a.host.calls.iter().filter_map(|c| match c {
             HostCall::SetHandlers { view, node_id, mask } => Some((*view, *node_id, *mask)),

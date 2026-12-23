@@ -257,7 +257,7 @@ extension BakeNativeRootView {
     let nativeHost = host.nativeHost
     nativeHost.onEvent = { [weak host] id, type, value, payload in
       host?.afterPatch { [weak host] in
-        guard let host, let node = bake_native_doc_node_by_id(host.docPtr, UInt64(id)) else { return }
+        guard let host, let node = bake_native_doc_node_by_id(host.docPtr, id) else { return }
         host.onDispatchEvent?(node, type, value, payload)
       }
     }

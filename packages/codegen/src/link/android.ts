@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { intlInstaller, intlSources, type IntlLink } from '@bake-native/compiler';
 import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '../permissions.ts';
+import { ANDROID_ABIS } from './android-abis.ts';
 import {
   appSources,
   linkHeader,
@@ -159,12 +160,11 @@ ${native.length ? '        com.bakenative.views.NativeViews.load("bakeapp-views"
   const intlCmake = intl
     ? `
 set(SDK [==[${intl.sdk.replaceAll('\\', '/')}]==])
-if(ANDROID_ABI STREQUAL "arm64-v8a")
-  set(triple aarch64-linux-android)
-elseif(ANDROID_ABI STREQUAL "x86_64")
-  set(triple x86_64-linux-android)
-else()
+${ANDROID_ABIS.map(({ abi, rust }, i) => `${i ? 'elseif' : 'if'}(ANDROID_ABI STREQUAL "${abi}")\n  set(triple ${rust})\n`).join('')}else()
   message(FATAL_ERROR "Unsupported BakeNative Intl ABI: \${ANDROID_ABI}")
+endif()
+if(NOT EXISTS "\${SDK}/lib/\${triple}/libformatjs_intl_hermes.a")
+  message(FATAL_ERROR "This app uses Intl, and FormatJS ${intl.version} has no library for \${ANDROID_ABI}. Remove \${ANDROID_ABI} from the app's ABIs, or remove \`locales\` from bake.config.ts.")
 endif()
 add_library(bakeapp-intl SHARED intl.cpp ${intlSources(intl)
         .map((f) => `"\${SDK}/src/${f}"`)

@@ -9,6 +9,7 @@ mod char_widths;
 mod commit;
 mod restyle;
 mod computed_style;
+mod dump_paints;
 mod font_metrics;
 mod host_apply;
 mod host_content;
