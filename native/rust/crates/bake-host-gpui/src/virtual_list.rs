@@ -65,6 +65,7 @@ pub struct GpuiVirtualListState {
     pub last_synced_scroll: f32,
     pub last_prepend_seq: u32,
     pub last_scroll_index_seq: u32,
+    pub last_rows_seq: u32,
     pub item_count: usize,
     pub item_height: f32,
     pub horizontal: bool,
@@ -80,6 +81,8 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     heights: HeightIndex,
     initialized_sticky: bool,
+    /// The row of each slot after a data change, until `sync_config_with_viewport` takes them.
+    next_rows: Option<Vec<usize>>,
 }
 
 impl Default for GpuiVirtualListState {
@@ -122,6 +125,7 @@ impl GpuiVirtualListState {
             last_synced_scroll: 0.0,
             last_prepend_seq: 0,
             last_scroll_index_seq: 0,
+            last_rows_seq: 0,
             item_count: cfg.item_count,
             item_height,
             horizontal: cfg.horizontal,
@@ -135,6 +139,30 @@ impl GpuiVirtualListState {
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
             initialized_sticky: false,
+            next_rows: None,
+        }
+    }
+
+    /// The renderer has moved the slots to these rows with its last data change, and shows them already.
+    /// Call it before the list gets its new item count: no slot is bound until
+    /// `sync_config_with_viewport` knows that count. A slot sends no event for a row that it has.
+    pub fn follow_rows(&mut self, rows: Vec<usize>) {
+        self.next_rows = Some(rows);
+    }
+
+    fn take_next_rows(&mut self) {
+        let Some(rows) = self.next_rows.take() else {
+            return;
+        };
+        self.row_to_slot.clear();
+        for (slot, bound) in self.slot_to_row.iter_mut().enumerate() {
+            *bound = rows
+                .get(slot)
+                .copied()
+                .filter(|row| *row < self.item_count && !self.row_to_slot.contains_key(row));
+            if let Some(row) = *bound {
+                self.row_to_slot.insert(row, slot);
+            }
         }
     }
 
@@ -187,9 +215,11 @@ impl GpuiVirtualListState {
         self.heights.resize(self.item_count, self.item_height, self.dynamic_height);
 
         // Unbind any slot whose bound row is now out of range (including `item_count == 0`).
+        // Slots with a next row leave their old one without an event.
+        let follows = self.next_rows.is_some() && self.item_count > 0;
         for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
             if let Some(r) = *row_opt {
-                if r >= self.item_count {
+                if !follows && r >= self.item_count {
                     self.row_to_slot.remove(&r);
                     *row_opt = None;
                     events.push(SlotEvent::Unbind { slot_index: slot_idx });
@@ -198,9 +228,11 @@ impl GpuiVirtualListState {
         }
 
         if self.item_count == 0 {
+            self.next_rows = None;
             self.scroll_offset = 0.0;
             return events;
         }
+        self.take_next_rows();
 
         let new_content_len = self.content_len(viewport_len);
         let new_max = self.max_scroll(viewport_len);
@@ -244,15 +276,18 @@ impl GpuiVirtualListState {
         // M4: Unbind existing slot mappings so `rebind_window` emits `SlotEvent::Bind` for every
         // visible shifted row (matching iOS/Android; JS `NativeSlot` still holds its old `index`
         // until it receives a `bind` event for the shifted row position).
+        // With `follow_rows` the slots have their rows already.
         let mut events = Vec::new();
-        for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
-            if let Some(r) = *row_opt {
-                self.row_to_slot.remove(&r);
-                *row_opt = None;
-                events.push(SlotEvent::Unbind { slot_index: slot_idx });
+        if self.next_rows.is_none() {
+            for (slot_idx, row_opt) in self.slot_to_row.iter_mut().enumerate() {
+                if let Some(r) = *row_opt {
+                    self.row_to_slot.remove(&r);
+                    *row_opt = None;
+                    events.push(SlotEvent::Unbind { slot_index: slot_idx });
+                }
             }
+            self.row_to_slot.clear();
         }
-        self.row_to_slot.clear();
 
         let new_content = self.content_len(viewport_len);
         let new_max = self.max_scroll(viewport_len);
@@ -417,7 +452,7 @@ impl GpuiVirtualListState {
 
     pub fn rebind_window(&mut self, viewport_len: f32) -> Vec<SlotEvent> {
         let mut events = Vec::new();
-        if self.slot_to_row.is_empty() {
+        if self.slot_to_row.is_empty() || self.next_rows.is_some() {
             return events;
         }
         if self.item_count == 0 {

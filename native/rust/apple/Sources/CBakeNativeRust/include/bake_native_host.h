@@ -425,6 +425,15 @@ void bake_native_node_list_commands(
     uint32_t *out_scroll_index,
     uint8_t *out_scroll_animated);
 
+/// The rows that the renderer gave to the list's slots with its last data change. Returns their count and
+/// writes at most `capacity` of them. Returns 0 for the change `last_seq`, which the caller has applied.
+size_t bake_native_node_list_rows(
+    const bake_node *list,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    uint32_t *out_rows,
+    size_t capacity);
+
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and
  * borrow their data until return. Serialize access and invalidate before free
  * to abort active transports and notify attached streams. */

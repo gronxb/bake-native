@@ -397,6 +397,41 @@ pub unsafe extern "C" fn bake_native_node_list_commands(
     }
 }
 
+/// The rows that the renderer gave to the slots with its last data change (`data-bake-list-rows`).
+/// Returns their count and writes at most `capacity` of them. `last_seq` is the change that the
+/// caller has applied: the same change returns 0.
+/// # Safety
+/// Pass a live borrowed node from this document or null, and buffers that are writable for their
+/// declared lengths or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_list_rows(
+    list: *const Node,
+    last_seq: u32,
+    out_seq: *mut u32,
+    out_rows: *mut u32,
+    capacity: usize,
+) -> usize {
+    let Some(node) = list.as_ref().filter(|n| !n.removed) else {
+        return 0;
+    };
+    let Some((seq, text)) = bake_core::node::list_rows_attr(node).filter(|(seq, _)| *seq != last_seq)
+    else {
+        return 0;
+    };
+    let Some(rows) = bake_core::node::parse_list_rows(text) else {
+        return 0;
+    };
+    if !out_seq.is_null() {
+        *out_seq = seq;
+    }
+    if !out_rows.is_null() {
+        for (at, row) in rows.iter().take(capacity).enumerate() {
+            *out_rows.add(at) = *row;
+        }
+    }
+    rows.len()
+}
+
 /// Distinguish native chrome sharing the generic view kind in CHostVTable.
 /// # Safety
 /// Pass a live borrowed node from this document or null outside host callbacks.

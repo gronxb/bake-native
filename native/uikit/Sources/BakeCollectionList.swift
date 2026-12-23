@@ -11,7 +11,7 @@ import UIKit
 public final class BakeCollectionList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, BakeFramedView {
   private static let cellReuseId = "bn-slot-cell"
 
-  private final class SlotCell: UICollectionViewCell {
+  final class SlotCell: UICollectionViewCell {
     weak var hostedSlotView: UIView?
     var boundRow: Int = -1
     var isDynamicHeight: Bool = false
@@ -29,19 +29,24 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  private let listLayout: BakeListCollectionLayout
+  let listLayout: BakeListCollectionLayout
   internal var metrics = BakeListMetrics()
   internal var lastPrependSeq: UInt32 = 0
   internal var lastScrollIndexSeq: UInt32 = 0
-  private var configuredItemCount: Int = 0
-  private var loadedItemCount: Int = 0
-  private var hasPerformedInitialLoad: Bool = false
-  private var needsReload: Bool = false
+  var lastRowsSeq: UInt32 = 0
+  /// The row that JS gave each slot with a change of the data, until `followRows` moves the cells.
+  var nextRows: [Int]?
+  /// How many of the new rows came in at the top. `followRows` takes it together with `nextRows`.
+  var nextPrepend = 0
+  var configuredItemCount: Int = 0
+  var loadedItemCount: Int = 0
+  var hasPerformedInitialLoad: Bool = false
+  var needsReload: Bool = false
   private var needsPostLayoutPass: Bool = false
   private var pendingScrollOffset: CGPoint?
-  private var isInLayoutPass: Bool = false
+  var isInLayoutPass: Bool = false
   private var isInCellForItem: Bool = false
-  private var isApplyingProgrammaticOffset: Bool = false
+  var isApplyingProgrammaticOffset: Bool = false
   private var isAnimatingProgrammaticScroll: Bool = false
   private var programmaticScrollTarget: CGPoint?
   private var reportedOffset: CGPoint = .zero
@@ -50,8 +55,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var lastEmittedScrollEvent: BakeListScrollEvent?
   private var hasBorder = false
 
-  private var slots = BakeListSlots<UIView>()
-  private var slotOwners: [ObjectIdentifier: SlotCell] = [:]
+  var slots = BakeListSlots<UIView>()
+  var slotOwners: [ObjectIdentifier: SlotCell] = [:]
 
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
@@ -102,25 +107,25 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   internal var isHorizontal: Bool { metrics.horizontal }
 
-  private var currentAlongAxisOffset: CGFloat {
+  var currentAlongAxisOffset: CGFloat {
     let x = max(0, contentOffset.x + adjustedContentInset.left)
     let y = max(0, contentOffset.y + adjustedContentInset.top)
     return metrics.horizontal ? x : y
   }
 
-  private var effectiveAlongAxisOffset: CGFloat {
+  var effectiveAlongAxisOffset: CGFloat {
     if let pending = pendingScrollOffset {
       return metrics.horizontal ? pending.x : pending.y
     }
     return currentAlongAxisOffset
   }
 
-  private func pointForAlongAxis(_ along: CGFloat) -> CGPoint {
+  func pointForAlongAxis(_ along: CGFloat) -> CGPoint {
     let clamped = max(0, along)
     return metrics.horizontal ? CGPoint(x: clamped, y: 0) : CGPoint(x: 0, y: clamped)
   }
 
-  private func scheduleReload() {
+  func scheduleReload() {
     needsReload = true
     setNeedsLayout()
   }
@@ -176,7 +181,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  private func syncContentSizeToCoreIfNeeded() {
+  func syncContentSizeToCoreIfNeeded() {
     let cs = computedContentSize()
     let cw = max(cs.width, max(0, bounds.width))
     let ch = max(cs.height, max(0, bounds.height))
@@ -186,7 +191,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
   }
 
-  private func syncBoundSlotLayoutsToCore() {
+  func syncBoundSlotLayoutsToCore() {
     for slotView in slots.views {
       let sid = ObjectIdentifier(slotView)
       if let cell = slotOwners[sid], cell.boundRow >= 0 && cell.boundRow < configuredItemCount {
@@ -251,7 +256,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     onScrollEvent(ev)
   }
 
-  private func applyContentOffsetProgrammatically(_ target: CGPoint, animated: Bool = false) {
+  func applyContentOffsetProgrammatically(_ target: CGPoint, animated: Bool = false) {
     let cs = computedContentSize()
     let maxX = max(0, cs.width - bounds.width + adjustedContentInset.left + adjustedContentInset.right)
     let maxY = max(0, cs.height - bounds.height + adjustedContentInset.top + adjustedContentInset.bottom)
@@ -434,35 +439,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       let indexPaths = (oldCount..<nextCount).map { IndexPath(item: $0, section: 0) }
       let deltaAlong = targetAlong - currentAlong
       let adjustInverted = flags.contains(.inverted) && abs(deltaAlong) > 0.25
-      if adjustInverted {
-        // Shift contentOffset atomically with the layout invalidation inside `insertItems` so
-        // previously visible rows never leave the viewport (zero unbind/rebind churn).
-        let targetPt = pointForAlongAxis(targetAlong)
-        listLayout.pendingContentOffsetAdjustment = metrics.horizontal
-          ? CGPoint(x: deltaAlong, y: 0)
-          : CGPoint(x: 0, y: deltaAlong)
-        listLayout.pendingTargetContentOffset = CGPoint(
-          x: targetPt.x - adjustedContentInset.left,
-          y: targetPt.y - adjustedContentInset.top
-        )
-      }
-      let prevProg = isApplyingProgrammaticOffset
-      if adjustInverted {
-        isApplyingProgrammaticOffset = true
-      }
-      UIView.performWithoutAnimation {
+      changeItems(from: currentAlong, to: targetAlong, holdOffset: adjustInverted) {
         self.insertItems(at: indexPaths)
       }
-      if adjustInverted {
-        isApplyingProgrammaticOffset = prevProg
-        listLayout.pendingContentOffsetAdjustment = .zero
-        listLayout.pendingTargetContentOffset = nil
-      }
-      if abs(currentAlongAxisOffset - targetAlong) > 0.25 || adjustInverted {
-        applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong), animated: false)
-      }
-      syncContentSizeToCoreIfNeeded()
-      syncBoundSlotLayoutsToCore()
       return
     }
 
@@ -559,7 +538,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
   func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize) {
-    guard metrics.dynamicHeight else { return }
+    guard metrics.dynamicHeight, nextRows == nil else { return }
     let sid = ObjectIdentifier(slotView)
     guard let ownerCell = slotOwners[sid], ownerCell.boundRow >= 0, ownerCell.boundRow < configuredItemCount else {
       return
@@ -599,7 +578,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Re-checks bound slots' `bakeLayoutFrame` after a commit finishes in case a recycled slot's
   /// new content measured identically to its previous row (so `cb.set_frame` was elided).
   func syncDynamicSlotMeasurements() {
-    guard metrics.dynamicHeight else { return }
+    guard metrics.dynamicHeight, nextRows == nil else { return }
     for (sid, cell) in slotOwners {
       guard cell.boundRow >= 0, cell.boundRow < configuredItemCount,
             let slotView = cell.hostedSlotView, ObjectIdentifier(slotView) == sid
@@ -732,7 +711,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       let changed = cell.boundRow != row
       cell.boundRow = row
       reportSlotLayout(slotView, row: row, origin: metrics.rowContentOriginPoint(at: row))
-      if changed && !slots.isBaked { onBindSlot?(slotIdx, row) }
+      if changed && !slots.isBaked {
+        // JS hears this bind, so it counts more than the row that the slot had in the commit.
+        if let rows = nextRows, rows.indices.contains(slotIdx) { nextRows?[slotIdx] = row }
+        onBindSlot?(slotIdx, row)
+      }
     }
   }
 

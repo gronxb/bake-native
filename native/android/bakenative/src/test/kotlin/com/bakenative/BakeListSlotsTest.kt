@@ -35,6 +35,21 @@ class BakeListSlotsTest {
         )
 
     @Test
+    fun boundOwnersFollowTheirSlotsAndOthersStay() {
+        slots.owners.getValue(1).unbind()
+        assertEquals(setOf(ListRowMove(0, 1), ListRowMove(2, 0)), slots.follow(intArrayOf(1, 2, 0), 3)?.toSet())
+        assertEquals(listOf(1, -1, 0), (0..2).map { slots.owners.getValue(it).boundRow })
+    }
+
+    @Test
+    fun anOwnerWithoutARowOfItsOwnChangesNothing() {
+        for (rows in listOf(intArrayOf(1, 1, 0), intArrayOf(0, 1, 3), intArrayOf(0, 1), intArrayOf(0, -1, 2))) {
+            assertEquals(null, slots.follow(rows, 3))
+            assertEquals(listOf(0, 1, 2), (0..2).map { slots.owners.getValue(it).boundRow })
+        }
+    }
+
+    @Test
     fun sparseOwnersShiftInBothDirectionsAndUnbindBeforeRemoval() {
         slots.owners.remove(1)
         val first = slots.owners.getValue(0)

@@ -11,6 +11,8 @@ internal class BakeListUpdates {
     var bottom = 0
     var hasFlags = false
     var flags = 0
+    /** The row that JS gave each slot with a change of the data. */
+    var rows: IntArray? = null
     var prependSeq = 0
     var delta = 0
     var hasConfig = false
@@ -72,6 +74,7 @@ internal class BakeListUpdates {
         geometry = false
         hasFrame = false
         hasFlags = false
+        rows = null
         prependSeq = 0
         hasConfig = false
         hasOffset = false

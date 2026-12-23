@@ -126,6 +126,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_prepend_seq_cache.borrow_mut().remove(&id);
+        inst.list_rows_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
     let root = inst.doc.root;
@@ -397,6 +398,32 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
+    // Compare the number first: a commit without a change of the data allocates nothing here.
+    if let Some((seq, text)) = bake_core::node::list_rows_attr(node)
+        && inst.list_rows_seq_cache.borrow().get(&view_key) != Some(&seq)
+        && let Some(rows) = bake_core::node::parse_list_rows(text)
+    {
+        let rows: Vec<jint> = rows.into_iter().map(|row| row as jint).collect();
+        let view_obj = inst.view(env, view);
+        if view_obj.is_null() {
+            return;
+        }
+        let v = env.auto_local(view_obj);
+        let Ok(array) = env.new_int_array(rows.len() as jint) else {
+            return;
+        };
+        let array = env.auto_local(array);
+        if env.set_int_array_region(&array, 0, &rows).is_err() {
+            return;
+        }
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_list_rows,
+            ReturnType::Primitive(Primitive::Void),
+            &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+        );
+        inst.list_rows_seq_cache.borrow_mut().insert(view_key, seq);
+    }
     if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
         let prev = inst.list_prepend_seq_cache.borrow().get(&view_key).copied();
         if prev != Some(seq) {

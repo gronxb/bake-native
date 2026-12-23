@@ -13,6 +13,7 @@ export const callbacks = {
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['applyListPrepend', '(Landroid/view/View;II)V'],
+    ['applyListRows', '(Landroid/view/View;[I)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],
     ['onMotionEnd', '(JZLjava/lang/String;D)V'],
