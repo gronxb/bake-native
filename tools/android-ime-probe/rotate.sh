@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # rotate.sh <adb serial> <base.apk> <head.apk>   from the repository root, on an emulator with API 30 or later. About 4 minutes.
+# The two apps of pr-a-apps.sh, whose application IDs end in the name of the file.
 # The size a page is told when the device turns: portrait, landscape, portrait, landscape the other way, portrait. Four pages:
 #   react/header-viewport          a native header above the page
 #   react/visual-viewport          a page that fills the window; then the same turns with the keyboard open
@@ -9,7 +10,7 @@
 set -eu
 [ $# = 3 ] && [ -f "$2" ] && [ -f "$3" ] || { sed -n 2p "$0"; exit 1; }
 . tools/android-ime-probe/scales.sh
-A="adb -s $1"; P=com.bakenative.examples.brownfield; O=build/ime-rotate/$(date +%Y%m%d-%H%M%S); mkdir -p "$O"; R=tools/android-ime-probe/rotate.mjs
+A="adb -s $1"; C=com.bakenative.examples.brownfield; P=$C.base; O=build/ime-rotate/$(date +%Y%m%d-%H%M%S); mkdir -p "$O"; R=tools/android-ime-probe/rotate.mjs
 need_normal_scales
 api=$($A shell getprop ro.build.version.sdk | tr -d '\r'); [ "$api" -ge 30 ] || { echo "STOP: the base app needs API 30 or later here"; exit 1; }
 set_system() { if [ "$2" = null ]; then $A shell settings delete system "$1" >/dev/null; else $A shell settings put system "$1" "$2"; fi; }
@@ -41,13 +42,13 @@ turns() { # <page> <kind> <out>
   done
 }
 for side in base head; do
-  apk=$2; [ $side = base ] || apk=$3; out=$O/$side.txt; : >"$out"
+  apk=$2; [ $side = base ] || apk=$3; P=$C.$(basename "$apk" .apk); out=$O/$side.txt; : >"$out"
   $A install -r -d "$apk" >/dev/null; $A shell settings put system user_rotation 0; $A logcat -c
   for page in header-viewport visual-viewport visual-viewport:fitted offset-card; do
     name=${page%:*}; window=; [ "$name" = "$page" ] || window="--es window fitted"
     $A shell am force-stop $P
     # shellcheck disable=SC2086
-    $A shell am start -W -n $P/.CatalogActivity --es open react/$name $window >/dev/null; sleep 4
+    $A shell am start -W -n $P/$C.CatalogActivity --es open react/$name $window >/dev/null; sleep 4
     turns "$name" "$page" "$out"
     if [ "$name" = visual-viewport ]; then
       tap Message; sleep 2; $A shell dumpsys input_method | grep -q mInputShown=true || { echo "FAIL: the keyboard did not open on $page"; exit 1; }

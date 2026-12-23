@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # typing.sh <adb serial>   from the repository root, with this branch's example app installed. API 28 and 34, about 30 s. For #563.
-# Does typing bring a field back that was scrolled out of view? react/keyboard-plain (tests/keyboard-plain) in the window that the keyboard makes
+# Does typing bring a field back that was scrolled out of view? react/keyboard-plain (tests/keyboard-plain/react) in the window that the keyboard makes
 # smaller: focus Company, open the keyboard, scroll to the end of the form with the page's button End, type two letters.
 # The scroll comes from JavaScript, because a drag closes the keyboard and takes the focus away.
 set -eu
