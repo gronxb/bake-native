@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import {
   compareWithList,
+  describeList,
   findGrowth,
+  findInLibrary,
   parseLintReport,
   parseList,
   repoPathOf,
@@ -122,6 +124,23 @@ test('listed code may move between files, but one more use anywhere is growth', 
   assert.deepEqual(findGrowth(base, { 'b.kt': { x: 2, y: 1 } }), []);
   assert.deepEqual(findGrowth(base, { 'a.kt': { x: 1, y: 1 }, 'b.kt': { x: 1 } }), []);
   assert.equal(findGrowth(base, { 'a.kt': { x: 2, y: 1 }, 'b.kt': { x: 1 } }).length, 1);
+});
+
+test('the library may not be listed: its R8 check trusts Lint to have seen a version check', () => {
+  const library = 'native/android/bakenative/src/main/kotlin/com/bakenative/A.kt';
+  assert.deepEqual(findInLibrary({ 'registry/modules/a/A.kt': { x: 1 } }), []);
+  assert.deepEqual(findInLibrary({ [library]: { x: 1, y: 2 } }), [
+    `${library}: x is listed. Every app gets this code, so it needs a version check`,
+    `${library}: y is listed. Every app gets this code, so it needs a version check`,
+  ]);
+  assert.deepEqual(findInLibrary(parseList(readFileSync(new URL('./list.json', import.meta.url), 'utf8'))), []);
+});
+
+test('a passing check names what is still open', () => {
+  assert.deepEqual(describeList({ 'a.kt': { 'p.C#m': 3, 'p.C#n': 1 }, 'b.kt': { 'p.D': 1 } }), [
+    '  a.kt: p.C#m (3), p.C#n',
+    '  b.kt: p.D',
+  ]);
 });
 
 test('a hand-edited list must keep the written form', () => {
