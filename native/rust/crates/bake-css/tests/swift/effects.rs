@@ -57,9 +57,11 @@ fn shadows_outline_filter_cascade() {
 
 #[test]
 fn effects_lint() {
-    assert!(lint(".a { box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 1px red; text-shadow: 0 1px #000; outline: 2px solid red; outline-offset: 2px; filter: blur(2px) saturate(1.5) }").is_empty());
+    assert!(lint(".a { box-shadow: 0 1px 2px rgba(0,0,0,.2), inset 0 0 0 1px red; text-shadow: 0 1px #000; outline: 2px solid red; outline-offset: 2px; filter: blur(0) saturate(1) }").is_empty());
     let ids = |css: &str| lint(css).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>();
-    assert_eq!(ids(".a { filter: sepia(1) }"), ["css-filter-function"]);
+    for value in ["sepia(1)", "blur(2px)", "saturate(1.5)", "opacity(0.5)", "drop-shadow(0 1px 2px red)"] {
+        assert_eq!(ids(&format!(".a {{ filter: {value} }}")), ["css-filter-function"], "{value}");
+    }
     assert_eq!(ids(".a { filter: url(#x) }"), ["css-value"]);
     assert_eq!(ids(".a { outline: 1px double red }"), ["css-outline-style"]);
     assert_eq!(ids(".a { outline-style: auto }"), ["css-outline-style"]);
@@ -91,25 +93,23 @@ fn unsupported_backdrop_filters_fail_on_every_target() {
     }
 }
 
-/// filter: blur() / drop-shadow() on Android: software-rasterized via `bake-core::paint_effects`
-/// on every API level (including default minSdk 29 and 30), while unsupported filter functions
-/// still fail closed.
+/// A `filter` that draws is refused on every Android API level, and one that changes nothing passes.
 #[test]
 fn effects_lint_android_min_sdk() {
     let ids = |css: &str, target: &str, sdk: u32| {
         lint_with_min_sdk(css, Some(target), &Vars::new(), sdk).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
     };
     for css in [".a { filter: blur(2px) }", ".a { filter: brightness(1.1) drop-shadow(0 1px 2px red) }"] {
-        assert!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK).is_empty(), "{css}");
-        assert!(ids(css, "android", 30).is_empty(), "{css}");
-        assert!(ids(css, "android", ANDROID_RENDER_EFFECT_SDK).is_empty(), "{css}");
-        assert!(ids(css, "android", 34).is_empty(), "{css}");
-        assert!(ids(css, "ios", 29).is_empty(), "{css}");
+        assert_eq!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK), ["css-filter-function"], "{css}");
+        assert_eq!(ids(css, "android", 30), ["css-filter-function"], "{css}");
+        assert_eq!(ids(css, "android", ANDROID_RENDER_EFFECT_SDK), ["css-filter-function"], "{css}");
+        assert_eq!(ids(css, "android", 34), ["css-filter-function"], "{css}");
+        assert_eq!(ids(css, "ios", 29), ["css-filter-function"], "{css}");
     }
     let mut vars = Vars::new();
-    collect_vars(".a { filter: blur(1px) }", &mut vars);
-    assert!(lint_with(".a { filter: blur(1px) }", Some("android"), &vars).is_empty());
-    // Unsupported filter functions still fail closed on every Android API level.
+    collect_vars(":root { --b: 1px }", &mut vars);
+    // A value from another source is refused at the filter that reads it.
+    assert_eq!(lint_with(".a { filter: blur(var(--b, 0)) }", Some("android"), &vars).len(), 1);
     assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 29), ["css-filter-function"]);
     assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 31), ["css-filter-function"]);
     for css in [
@@ -123,10 +123,9 @@ fn effects_lint_android_min_sdk() {
     let mut blur_vars = Vars::new();
     let blur_css = ":root { --tw-enter-blur: 4px } .a { filter: blur(var(--tw-enter-blur, 0)) } @keyframes enter { from { filter: blur(var(--tw-enter-blur, 0)) } }";
     collect_vars(blur_css, &mut blur_vars);
-    assert!(
-        lint_with_min_sdk(blur_css, Some("android"), &blur_vars, ANDROID_DEFAULT_MIN_SDK).is_empty(),
-        "non-zero blur variable and keyframed blur must pass on Android API 29+",
-    );
+    let found = lint_with_min_sdk(blur_css, Some("android"), &blur_vars, ANDROID_DEFAULT_MIN_SDK);
+    let at: Vec<_> = found.iter().map(|d| (d.id, d.column, d.web_only.as_deref())).collect();
+    assert_eq!(at, [("css-filter-function", 9, Some("--tw-enter-blur"))], "once, at the variable that both filters read");
 }
 
 #[test]
