@@ -63,6 +63,9 @@ test('a declaration that passed is asked once per host, a refused one throws eve
       message: 'Invalid inline style `width: "12foo"`: `width: 12foo` is not supported',
     });
   }
+  // A number and the same number as text are two declarations.
+  for (const value of [1.5, 1.5, '1.5', '1.5']) checkInlineStyle('lineHeight', value);
+  assert.deepEqual(asked.splice(3), ['line-height: 1.5', 'line-height: 1.5']);
   assert.deepEqual(asked, ['height: 50vh', 'width: 12foo', 'width: 12foo']);
   const next = host();
   checkInlineStyle('height', '50vh');
@@ -103,4 +106,31 @@ test('a release bundle takes the check from the host that renders its first scre
     vi.unstubAllGlobals();
     vi.resetModules();
   }
+});
+
+test('a value cannot leave a comment, a quote or a bracket open for the declaration behind it', () => {
+  host();
+  for (const [key, value] of [
+    ['backgroundColor', 'red /*'],
+    ['fontFamily', '"Inter'],
+    ['fontFamily', "Inter, 'a"],
+    ['fontFamily', '"Inter\\"'],
+    ['fontFamily', '"In\nter"'],
+    ['width', 'calc(1px + 2px'],
+    ['backgroundColor', 'red \\'],
+    ['--accent', 'red /*'],
+    ['--accent', 'calc(1px'],
+    ['paddingInline', '1px /*'],
+  ] as const) {
+    assert.throws(() => checkInlineStyle(key, value), /inline/, `${key}: ${value}`);
+  }
+  for (const [key, value] of [
+    ['backgroundColor', 'red /* ; */'],
+    ['fontFamily', '"a;b", \'c"d\''],
+    ['fontFamily', '"a\\"b"'],
+    ['background', 'url(data:image/png;base64,AA==)'],
+    ['width', 'calc((1px + 2px) * 2)'],
+    ['--accent', '"a;(b"'],
+  ] as const)
+    checkInlineStyle(key, value);
 });

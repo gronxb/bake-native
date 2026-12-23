@@ -12,3 +12,7 @@ A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative si
 React and `StyleSheet.create` now refuse `borderStyle: 'dashed'`, `borderStyle: 'dotted'` and `textAlign: 'justify'` for native, as a stylesheet does. Native drew a solid border and lines that were not justified. The types no longer offer them.
 
 A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.
+
+React and Octane now write a text `flex` as its grow, shrink and basis. On the web, a change of `flex` alone no longer resets a `flexShrink` next to it.
+
+Also refused now, in both: a `padding`, `margin` or `flex` with a `var()` next to one of its own sides or parts, a value with an open quote, comment or bracket, a shadow number as text, and a `shadowOffset` with one number.

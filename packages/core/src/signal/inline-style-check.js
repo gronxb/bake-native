@@ -3,6 +3,8 @@
 
 import { RN_ONLY_NON_CSS_KEYS, UNITLESS_EXTRA_CSS_PROPS, styleKey, toCssPropName } from './extra-css.js';
 import {
+  DIRECT_KEY_KIND,
+  DIRECT_KIND_DIM,
   INLINE_SHORTHAND_KEYS,
   STYLE_KEY,
   formatValueForDiagnostic,
@@ -37,7 +39,15 @@ function checkedDeclaration(k, value) {
   return `${prop}: ${value}${value === 0 || UNITLESS_EXTRA_CSS_PROPS.has(prop) ? '' : 'px'}`;
 }
 
-// The text declarations that passed: a style is checked again in every commit.
+/** A whole number from zero up in a length or factor, which are the numbers of nearly every commit. */
+const isPlainLength = (key, value) =>
+  typeof value === 'number' &&
+  value >= 0 &&
+  Number.isInteger(value) &&
+  DIRECT_KEY_KIND[STYLE_KEY[key]] === DIRECT_KIND_DIM &&
+  !RN_ONLY_NON_CSS_KEYS.has(key);
+
+// The declarations that passed: a style is checked again in every commit.
 let passed = new Set();
 let passedBy;
 
@@ -47,19 +57,22 @@ let passedBy;
  */
 export function inlineStyleError(bn, rawKey, value) {
   if (value === undefined || value === null) return null;
+  if (isPlainLength(rawKey, value)) return null;
+  if (passedBy !== bn || passed.size > 1000) {
+    passed = new Set();
+    passedBy = bn;
+  }
+  // `'1.5'` and 1.5 are different values.
+  const text = typeof value === 'object' ? '' : `${rawKey}${typeof value === 'string' ? ':' : '='}${String(value)}`;
+  if (passed.has(text)) return null;
   const err = validateInlineStyleEntry(rawKey, value);
   if (err !== null) return err.message;
   if (typeof bn?.lintInlineStyle !== 'function') return null;
   const css = checkedDeclaration(styleKey(rawKey), value);
   if (css === '') return null;
-  if (passedBy !== bn || passed.size > 1000) {
-    passed = new Set();
-    passedBy = bn;
-  }
-  if (passed.has(css)) return null;
   const message = bn.lintInlineStyle(css);
   if (message) return `Invalid inline style \`${rawKey}: ${formatValueForDiagnostic(value)}\`: ${message}`;
-  passed.add(css);
+  if (text !== '') passed.add(text);
   return null;
 }
 

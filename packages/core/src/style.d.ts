@@ -179,4 +179,8 @@ export function createStyleEngine(checked: boolean): {
   flatten: StyleSheetStatic['flatten'];
   /** A side (0 top, 1 right, 2 bottom, 3 left) of a margin or padding value of one to four sides. */
   boxSide: (value: unknown, side: number) => unknown;
+  /** The grow, shrink and basis of a text `flex`, or null when a function holds them. */
+  flexParts: (text: string) => readonly (number | string)[] | null;
+  /** Throws for a longhand next to a shorthand with a `var()`. */
+  checkShorthands: (style: Record<string, unknown>) => void;
 };

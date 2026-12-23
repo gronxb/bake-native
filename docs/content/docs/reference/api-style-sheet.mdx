@@ -112,6 +112,10 @@ A style object, inline or in `StyleSheet.create`, takes the same values as a sty
 
 In `lineHeight`, text without a unit such as `'1.5'` is a multiple of the font size. A length such as `'120'` or `'12foo'`, or a negative `width`, stops the build with an error.
 
+Native supports a subset of CSS. For example, `transform: 'skewX(10deg)'` works on the web, and native refuses it. In a native development app, an unsupported value also throws at run time.
+
+A `var()` can hold several sides, so `padding: 'var(--gap)'` does not work next to `paddingTop`. Write each side, or use a `className`.
+
 ## API [#api]
 
 | Member | What it does |

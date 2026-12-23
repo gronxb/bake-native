@@ -221,7 +221,17 @@ oracleProperty({
 });
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const spacingShapes = ['sparse', 'all', 'axes', 'edges', 'mixed', 'auto', 'sides', 'sides and axis'];
+const spacingShapes = [
+  'sparse',
+  'all',
+  'axes',
+  'edges',
+  'mixed',
+  'auto',
+  'sides',
+  'sides and axis',
+  'sides of a var()',
+];
 const spacingInputs = fc.record({
   shape: fc.constantFrom(...spacingShapes),
   sides: fc.array(fc.constantFrom('0', '8px', '1rem', '25%', 'calc(1px + (2 * 3px))'), { minLength: 1, maxLength: 4 }),
@@ -246,9 +256,9 @@ oracleProperty({
     for (const prefix of ['margin', 'padding']) {
       const values = [prefix === 'margin' ? -n : n, n + 1, n + '%', 0, n + 2, '.5%', n + 3];
       if (shape === 'auto' && prefix === 'margin') values[1] = 'auto';
-      if (text) values[0] = sides.join(' ');
+      if (text) values[0] = shape === 'sides of a var()' ? `var(--${prefix})` : sides.join(' ');
       for (const i of order) {
-        if ((shape === 'sparse' && i !== 4) || (shape === 'sides' && i > 0)) continue;
+        if ((shape === 'sparse' && i !== 4) || ((shape === 'sides' || shape === 'sides of a var()') && i > 0)) continue;
         if (shape === 'sides and axis' && i > 1) continue;
         if ((shape === 'all' && i > 0) || (shape === 'axes' && i > 2) || (shape === 'edges' && i < 3)) continue;
         if ((shape === 'mixed' || shape === 'auto') && i > 4) continue;
@@ -257,7 +267,7 @@ oracleProperty({
     }
     return {
       shape,
-      sides: text ? sides : null,
+      sides: text && shape !== 'sides of a var()' ? sides : null,
       style: Object.fromEntries(entries),
       reversed: Object.fromEntries(entries.reverse()),
     };
@@ -271,7 +281,9 @@ oracleProperty({
         ['Vertical', ['Top', 'Bottom']],
         ...edges.map((e) => [e, [e]] as const),
       ] as const) {
-        if (Object.hasOwn(style, p + suffix)) for (const edge of destinations) out[p + edge] = style[p + suffix];
+        // The build does not know how many sides a var() holds, so it stays whole.
+        if (String(style[p]).startsWith('var(')) out[p] = style[p];
+        else if (Object.hasOwn(style, p + suffix)) for (const edge of destinations) out[p + edge] = style[p + suffix];
         if (sides && suffix === '') {
           // A side that is left out repeats the opposite one, and the right one repeats the top.
           const [top, right = top, bottom = top, left = right] = sides;
@@ -298,6 +310,20 @@ oracleProperty({
   })),
 });
 
+// What CSS Flexbox 7.1.1 says each text stands for: grow, shrink, basis.
+const flexTexts: Record<string, (n: number) => [string, Style]> = {
+  three: (n) => [`${n} 2 25%`, { flexGrow: n, flexShrink: 2, flexBasis: '25%' }],
+  factors: (n) => [`${n} 3`, { flexGrow: n, flexShrink: 3, flexBasis: '0%' }],
+  'grow and basis': (n) => [` ${n}  12px `, { flexGrow: n, flexShrink: 1, flexBasis: '12px' }],
+  'basis first': (n) => [`auto ${n} 0`, { flexGrow: n, flexShrink: 0, flexBasis: 'auto' }],
+  'zero basis': (n) => [`${n} 1 0`, { flexGrow: n, flexShrink: 1, flexBasis: 0 }],
+  grow: (n) => [`${n}`, { flexGrow: n, flexShrink: 1, flexBasis: '0%' }],
+  basis: (n) => [`${n}rem`, { flexGrow: 1, flexShrink: 1, flexBasis: `${n}rem` }],
+  auto: () => ['auto', { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' }],
+  none: () => ['none', { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }],
+  initial: () => ['initial', { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }],
+  inherit: () => ['inherit', { flexGrow: 'inherit', flexShrink: 'inherit', flexBasis: 'inherit' }],
+};
 const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'text', 'text and longhand', 'no flex'];
 oracleProperty({
   id: 'style-flex',
@@ -308,25 +334,34 @@ oracleProperty({
     limits: 'Defaults supplied by styleKind, before layout.',
   },
   work: { ratio: 1.07 },
-  histories: shapes(fc.record({ shape: fc.constantFrom(...flexShapes), n: dp }), flexShapes),
+  histories: shapes(
+    fc.record({ shape: fc.constantFrom(...flexShapes), form: fc.constantFrom(...Object.keys(flexTexts)), n: dp }),
+    flexShapes,
+  ),
   reached,
-  resolve({ shape, n }) {
+  resolve({ shape, form, n }) {
     const flex = shape === 'negative' ? -1 : shape === 'zero' ? 0 : n / 4;
-    const text = shape.startsWith('text') ? `${n} 1 0%` : undefined;
+    const text = shape.startsWith('text') ? flexTexts[form](n)[0] : undefined;
     const overrides: Style =
       shape === 'longhands'
         ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' }
         : shape === 'text and longhand'
           ? { flexShrink: n + 1 }
           : {};
-    return { shape, text, flex: shape === 'no flex' ? undefined : (text ?? flex), overrides };
+    return { shape, form, n, text, flex: shape === 'no flex' ? undefined : (text ?? flex), overrides };
   },
-  model({ text, flex, overrides }) {
-    // The host reads the shorthand and its longhands in the order of the keys.
+  model({ text, form, n, flex, overrides }) {
     if (text !== undefined) {
-      const host = { ...defaults, flex: text, ...overrides };
-      const last = Object.keys(overrides).at(-1) ?? 'flex';
-      return { host, last, absent: defaults, falsy: defaults, original: defaults, replaced: undefined };
+      const parts = flexTexts[form](n)[1];
+      const host = { ...defaults, ...parts, ...overrides };
+      return {
+        host,
+        last: 'flexBasis',
+        absent: defaults,
+        falsy: defaults,
+        original: defaults,
+        replaced: parts.flexShrink,
+      };
     }
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
     const host = { ...defaults, ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
@@ -497,7 +532,9 @@ const invalid: Record<string, unknown[]> = {
   letterSpacing: ['wide', NaN, Infinity],
   flex: [-2, -0.1, 'wide', '-1', NaN],
   opacity: ['half', NaN, {}],
-  shadowOpacity: ['half', NaN],
+  shadowOpacity: [2, -1, '0.5', 'half', NaN],
+  shadowRadius: [-1, '1rem', NaN],
+  elevation: [-3, '3', NaN],
   zIndex: [0.2, '0.2', NaN],
   aspectRatio: ['16 : 9', '-1', NaN],
   fontWeight: [0, 1001, 'heavy', [100], '100x'],
@@ -513,6 +550,8 @@ const invalid: Record<string, unknown[]> = {
     Object.assign([], { width: 1, height: 2 }),
     Object.assign(() => 0, { width: 1, height: 2 }),
     {},
+    { width: 1 },
+    { height: 1 },
     { width: '1', height: 0 },
     { width: NaN, height: 1 },
     { width: 0, height: '1' },

@@ -114,6 +114,50 @@ function boxSide(value, side) {
   return sides[side] ?? sides[side - 2] ?? sides[0];
 }
 
+/** Text whose sides are not known here: a var() can hold several of them. */
+const staysWhole = (value) => typeof value === 'string' && /\bvar\(/i.test(value);
+
+const FLEX_NAMES = ['flexGrow', 'flexShrink', 'flexBasis'];
+const FLEX_WORDS = { auto: [1, 1, 'auto'], none: [0, 0, 'auto'], initial: [0, 1, 'auto'] };
+
+/**
+ * The grow, shrink and basis a text `flex` stands for (CSS Flexbox 7.1.1), or null when a function holds
+ * them. A renderer that updates the shorthand alone would reset the longhands next to it.
+ */
+function flexParts(text) {
+  if (text.includes('(')) return null;
+  const words = text.trim().toLowerCase().split(/\s+/);
+  const [first] = words;
+  if (words.length === 1 && Object.hasOwn(FLEX_WORDS, first)) return FLEX_WORDS[first];
+  if (/^(?:inherit|unset|revert|revert-layer)$/.test(first)) return [first, first, first];
+  const factors = [];
+  let basis;
+  for (const word of words) {
+    if (word !== '' && factors.length < 2 && Number.isFinite(+word)) factors.push(+word);
+    else if (basis === undefined && /^(?:auto|content|0|[+]?[\d.]+(?:%|[a-z]+))$/.test(word)) basis = word;
+    else return null;
+  }
+  return [factors[0] ?? 1, factors[1] ?? 1, basis === '0' ? 0 : (basis ?? '0%')];
+}
+
+const SIDES = ['Horizontal', 'Vertical', ...edges];
+
+/** Throws for a longhand next to a shorthand that cannot be split. */
+function checkShorthands(style) {
+  for (const [name, parts, whole] of [
+    ['margin', SIDES.map((side) => `margin${side}`), staysWhole],
+    ['padding', SIDES.map((side) => `padding${side}`), staysWhole],
+    ['flex', FLEX_NAMES, (value) => typeof value === 'string' && !flexParts(value)],
+  ]) {
+    if (!whole(style[name])) continue;
+    const next = parts.find((part) => style[part] != null);
+    if (next)
+      throw new Error(
+        `Unsupported style \`${name}: ${JSON.stringify(style[name])}\` next to \`${next}\`: what the function holds is not known here. Write each side or part by itself, or move the rule to a className.`,
+      );
+  }
+}
+
 /** A font size or line height: a number is dp, text has a unit of its own. */
 const toRem = (value) => (typeof value === 'number' ? value / 16 + 'rem' : value);
 
@@ -291,11 +335,17 @@ export function createStyleEngine(checked) {
       }
     }
     // Yoga resolves explicit edges before axis aliases, then the all-edges shorthand.
+    if (checked) checkShorthands(flat);
     if (spacing) {
       for (const prefix of ['margin', 'padding']) {
+        let all = usable(flat[prefix]);
+        if (staysWhole(all)) {
+          for (const edge of edges) delete result[prefix + edge];
+          result[prefix] = all;
+          all = undefined;
+        }
         for (let i = 0; i < 4; i++) {
-          const value =
-            usable(flat[prefix + edges[i]]) ?? usable(flat[prefix + axes[i]]) ?? boxSide(usable(flat[prefix]), i);
+          const value = usable(flat[prefix + edges[i]]) ?? usable(flat[prefix + axes[i]]) ?? boxSide(all, i);
           if (value !== undefined) result[prefix + edges[i]] = value;
         }
       }
@@ -306,12 +356,13 @@ export function createStyleEngine(checked) {
       result.flexShrink = usable(flat.flexShrink) ?? (flex === 0 ? 0 : 1);
       result.flexBasis = usable(flat.flexBasis) ?? (flex > 0 ? 0 : 'auto');
     } else if (typeof flex === 'string') {
-      // The host reads the shorthand first, then the longhands the style sets itself.
-      result.flex = flex;
-      for (const name of ['flexGrow', 'flexShrink', 'flexBasis']) {
-        delete result[name];
-        const own = usable(flat[name]);
-        if (own !== undefined) result[name] = own;
+      const parts = flexParts(flex);
+      if (parts === null) result.flex = flex;
+      for (let i = 0; i < 3; i++) {
+        const name = FLEX_NAMES[i];
+        const value = usable(flat[name]) ?? parts?.[i];
+        if (value === undefined) delete result[name];
+        else result[name] = value;
       }
     }
     return result;
@@ -430,5 +481,15 @@ export function createStyleEngine(checked) {
     absoluteFillObject: ABSOLUTE_FILL_OBJECT,
   };
 
-  return { StyleSheet, styleKind, hostStyle, validateStyleProperty, passesThrough, flatten, boxSide };
+  return {
+    StyleSheet,
+    styleKind,
+    hostStyle,
+    validateStyleProperty,
+    passesThrough,
+    flatten,
+    boxSide,
+    flexParts,
+    checkShorthands,
+  };
 }

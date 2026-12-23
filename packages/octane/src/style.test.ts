@@ -41,3 +41,14 @@ test('StyleSheet.create takes the values of a stylesheet', () => {
   const card = { height: '100vh', gap: '1rem', color: 'oklch(0.55 0.2 250)' };
   assert.deepEqual(StyleSheet.create({ card }).card, card);
 });
+
+test('a text flex becomes its parts, and a var() next to a side is refused as in React', () => {
+  assert.deepEqual(octaneStyle({ flex: '2 1 0%', flexShrink: 3 }), { flexGrow: 2, flexShrink: 3, flexBasis: '0%' });
+  assert.deepEqual(octaneStyle([{ flexShrink: 3 }, { flex: '2 1 0%' }]), {
+    flexGrow: 2,
+    flexShrink: 1,
+    flexBasis: '0%',
+  });
+  assert.deepEqual(octaneStyle({ flex: 'var(--flex)' }), { flex: 'var(--flex)' });
+  assert.throws(() => octaneStyle({ padding: 'var(--pad)', paddingVertical: 4 }), /next to `paddingVertical`/);
+});

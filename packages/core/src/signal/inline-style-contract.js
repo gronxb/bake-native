@@ -427,11 +427,7 @@ export function parseFontWeight(val) {
 
 export function isValidShadowOffset(val) {
   if (val == null || typeof val !== 'object' || Array.isArray(val)) return false;
-  const w = val.width;
-  const h = val.height;
-  if (w !== undefined && (typeof w !== 'number' || !Number.isFinite(w))) return false;
-  if (h !== undefined && (typeof h !== 'number' || !Number.isFinite(h))) return false;
-  return w !== undefined || h !== undefined;
+  return Number.isFinite(val.width) && Number.isFinite(val.height);
 }
 
 export const TRANSFORM_DEPS = {
@@ -595,9 +591,29 @@ export function validateInlineStyleKey(rawKey) {
   };
 }
 
-/** Text whose value ends early: `red; width: 9px` would write a second declaration (CSSOM refuses it too). */
-function endsDeclaration(value) {
-  return /[;{}]/.test(value) && /[;{}]/.test(value.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|url\([^)]*\)/gi, ''));
+// An escaped character, a string, a comment or an unquoted URL: what it holds ends nothing.
+const CLOSED_TEXT = /\\[^\n]|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\*[^]*?\*\/|url\([^"')]*\)/gi;
+
+/**
+ * Text that would change the declaration behind it: `red; width: 9px` writes a second one, and an open
+ * comment, quote or bracket takes in the next one. CSSOM refuses or closes such a value.
+ */
+function leavesDeclaration(value) {
+  if (!/[;{}"'\\([]|\/\*/.test(value)) return false;
+  const rest = value.replace(CLOSED_TEXT, ' ');
+  if (/[;{}"'\\]|\/\*/.test(rest)) return true;
+  let depth = 0;
+  for (const c of rest) {
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+  }
+  return depth > 0;
+}
+
+/** What the shadow keys of React Native take: they have no CSS text that the engine could check. */
+function isShadowValue(k, value) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return false;
+  return k !== 'shadowOpacity' || value <= 1;
 }
 
 /**
@@ -611,7 +627,10 @@ export function validateInlineStyleEntry(rawKey, value) {
   const k = styleKey(rawKey);
 
   if (k.startsWith('--')) {
-    const reason = validateInlineCssVarValue(k, value);
+    const reason =
+      typeof value === 'string' && leavesDeclaration(value)
+        ? 'a quote, comment or bracket stays open, or the value ends early'
+        : validateInlineCssVarValue(k, value);
     if (reason === null) return null;
     return {
       id: 'inline-style-value',
@@ -621,7 +640,7 @@ export function validateInlineStyleEntry(rawKey, value) {
     };
   }
 
-  if (typeof value === 'string' && endsDeclaration(value)) {
+  if (typeof value === 'string' && leavesDeclaration(value)) {
     // Reported below: no property takes it.
   } else if (isLogicalStyleKey(k)) {
     if (formatDelegatedCssValue(k, value) !== null) return null;
@@ -651,6 +670,8 @@ export function validateInlineStyleEntry(rawKey, value) {
     }
   } else if (k === 'shadowOffset') {
     if (isValidShadowOffset(value)) return null;
+  } else if (k === 'shadowRadius' || k === 'shadowOpacity' || k === 'elevation') {
+    if (isShadowValue(k, value)) return null;
   } else if (k === 'transform') {
     if (isEncodableTransformValue(value)) return null;
   } else if (k === 'resizeMode') {

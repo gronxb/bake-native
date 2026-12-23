@@ -13,7 +13,7 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-const { boxSide } = engine;
+const { boxSide, checkShorthands, flexParts } = engine;
 export { passesThrough, validateStyleProperty };
 
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
@@ -34,7 +34,7 @@ function flattenLoose(style, out) {
     return;
   }
   if (typeof style === 'object') {
-    if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
+    if (Number.isFinite(style.flex) || typeof style.flex === 'string') {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
       if (style.flexBasis === undefined) delete out.flexBasis;
@@ -109,6 +109,7 @@ export function octaneStyle(style, defaults) {
   }
   const own = {};
   flattenLoose(style, own);
+  if (checked) checkShorthands(own);
   const flat = defaults ? Object.assign({}, defaults, own) : own;
   const result = {};
   // A default edge yields to any padding or margin the style sets.
@@ -131,6 +132,15 @@ export function octaneStyle(style, defaults) {
       result.flexShrink = flat.flexShrink ?? (v === 0 ? 0 : 1);
       result.flexBasis = flat.flexBasis ?? (v > 0 ? 0 : 'auto');
       continue;
+    }
+    if (k === 'flex' && typeof v === 'string') {
+      const parts = flexParts(v);
+      if (parts !== null) {
+        result.flexGrow = flat.flexGrow ?? parts[0];
+        result.flexShrink = flat.flexShrink ?? parts[1];
+        result.flexBasis = flat.flexBasis ?? parts[2];
+        continue;
+      }
     }
     if ((k === 'fontSize' || k === 'lineHeight') && typeof v === 'number' && Number.isFinite(v)) {
       result[k] = v / 16 + 'rem';
