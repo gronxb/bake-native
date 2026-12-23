@@ -54,8 +54,9 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
     send(list, 'bind', 7);
     assert.equal(button().children[0].text, 'row 7');
     assert.equal(looksPressed(), false, 'row 7 was never pressed');
+    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
     send(button(), 'pressout');
-    assert.deepEqual(log, ['out page']);
+    assert.deepEqual(log, []);
   });
 
   test('new data puts another row there', () => {
@@ -63,8 +64,9 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
     show(['first', ...names]);
     assert.equal(button().children[0].text, 'first');
     assert.equal(looksPressed(), false, 'the new row was never pressed');
+    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
     send(button(), 'pressout');
-    assert.deepEqual(log, ['out page']);
+    assert.deepEqual(log, []);
   });
 
   test('new data that keeps the row there keeps its press', () => {

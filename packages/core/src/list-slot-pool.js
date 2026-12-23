@@ -77,6 +77,11 @@ class ListWindow {
   }
 }
 
+/** Whether row `index` of `next` is another row than the one `slot` shows in `view`. */
+function getsAnotherRow(slot, view, index, next = view) {
+  return !(slot.index < view.count && index < next.count && view.key(slot.index) === next.key(index));
+}
+
 const empty = [];
 
 export function createListSlotPool(initialCapacity) {
@@ -135,7 +140,9 @@ export function createListSlotPool(initialCapacity) {
     return view;
   }
 
-  function bind(id, index) {
+  // `endPress` is there only while a press shows in this slot. It runs before the new row is
+  // delivered, so the row that was pressed hears the end, with its own handler and data.
+  function bind(id, index, endPress) {
     const slot = slots[id];
     if (!slot) {
       if (id >= 0 && id < capacity) {
@@ -144,6 +151,7 @@ export function createListSlotPool(initialCapacity) {
       }
       return;
     }
+    if (endPress && getsAnotherRow(slot, state.current, index)) endPress();
     slot.index = index;
     slot.deliver(index);
   }
@@ -177,7 +185,7 @@ export function createListSlotPool(initialCapacity) {
     scroll,
     bind,
     onBind(event) {
-      bind(event.slot, event.position);
+      bind(event.slot, event.position, event.endPress);
     },
     dispose() {
       update(empty);

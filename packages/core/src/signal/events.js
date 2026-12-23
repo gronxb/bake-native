@@ -542,10 +542,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (!listeners?.size) return 0;
       const target = elementFn(targetRec.id);
       const slot = type === 'bind' ? Math.floor(numPayload / 16777216) : numPayload;
-      const event =
-        type === 'bind'
-          ? { type, slot, position: numPayload - slot * 16777216, target, currentTarget: target }
-          : { type, slot, target, currentTarget: target };
+      const event = { type, slot, target, currentTarget: target };
+      if (type === 'bind') event.position = numPayload - slot * 16777216;
+      if (type === 'bind') event.endPress = pressEvents.endInSlot(targetRec, slot);
       if (listeners.size === 1) {
         const id = listeners.values().next().value;
         runInEventScope(root, () => root.dispatchEvent(id, event));
@@ -573,7 +572,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
 
     if (type === 'pressin' || type === 'pressout') {
-      return pressEvents(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);
+      return pressEvents.dispatch(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);
     }
     if (type.startsWith('pointer')) parsedPayload = pointerFields(type, parsedPayload ?? {});
     // Pointer capture routing

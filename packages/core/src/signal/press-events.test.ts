@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
+import { createListSlotPool } from '../list-slot-pool.js';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
 
@@ -91,13 +92,17 @@ test('the event says where the finger is and how long it was down', () => {
   assert.deepEqual([seen[0].type, seen[0].heldMs, seen[0].pageX, seen[0].pageY], ['pressin', 100, 7, 9]);
 });
 
-// root └ page(1) └ list(2) └ slot(3) └ button(4). Row 7 replaces row 0 in the slot while its press shows.
-test('a list slot that shows another row ends the press for the nodes around the list only', () => {
+// root └ page(1) └ list(2) └ slot(3) └ button(4), in plain JavaScript: one listener per slot reads the row.
+test.each([false, true])('a list slot that gets another row ends the press for the old row (recycleItems %s)', (recycle) => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const log: string[] = [];
-  const names = ['', 'page', 'list', 'slot', 'button'];
-  const root = { dispatchEvent: (id: number, ev: any) => void (id < 100 && log.push(`${ev.type}@${names[id % 10]}`)) };
+  const pool = createListSlotPool(1);
+  const data = Array.from({ length: 100 }, (_, index) => 'row ' + index);
+  const [slot] = pool.update(data, 1, (item: string) => item, recycle).slots;
+  let row = slot.index;
+  slot.subscribe((index: number) => void (row = index));
+  const root = { dispatchEvent: (_: number, event: any) => pool.onBind(event) };
   const elementFn = (id: number) => ({ id });
   const commands: any[] = [];
   for (const [id, type] of [
@@ -108,23 +113,25 @@ test('a list slot that shows another row ends the press for the nodes around the
   ] as const) {
     commands.push({ op: 'create', id, type, props: {} }, { op: 'insert', id, parent: id === 1 ? null : id - 1 });
   }
-  for (const id of [1, 4]) {
-    commands.push({ op: 'event', id, type: 'pressin', listener: { id: id + 10 } });
-    commands.push({ op: 'event', id, type: 'pressout', listener: { id: id + 20 } });
-  }
   commands.push({ op: 'event', id: 2, type: 'bind', listener: { id: 100 } });
   session.applyBatch({ commands }, root, elementFn);
+  for (const type of ['pressin', 'pressout']) {
+    session.registerRefListener(1, type, () => log.push(`${type} page`));
+    session.registerRefListener(4, type, () => log.push(`${type} ${data[row]}`));
+  }
   const send = (type: string, id: number, value = 0) =>
     session.dispatchFromNative(root, elementFn, null, bn.key(session.nodes.get(id).handle), type, value, null);
 
+  send('pressin', 4);
+  assert.deepEqual(log.splice(0), ['pressin row 0', 'pressin page']);
   send('bind', 2, 0);
-  send('pressin', 4);
-  assert.deepEqual(log.splice(0), ['pressin@button', 'pressin@page']);
+  assert.deepEqual(log, [], 'the same row again keeps its press');
   send('bind', 2, 7);
+  assert.equal(row, 7);
+  assert.deepEqual(log.splice(0), ['pressout row 0', 'pressout page'], 'at once');
   send('pressout', 4);
-  assert.deepEqual(log.splice(0), ['pressout@page'], 'row 7 was never pressed');
-  // The slot is free for the next press.
+  assert.deepEqual(log, [], 'the end the core sends at lift reaches no one');
   send('pressin', 4);
   send('pressout', 4);
-  assert.deepEqual(log, ['pressin@button', 'pressin@page', 'pressout@button', 'pressout@page']);
+  assert.deepEqual(log, ['pressin row 7', 'pressin page', 'pressout row 7', 'pressout page']);
 });

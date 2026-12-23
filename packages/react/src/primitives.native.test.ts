@@ -618,22 +618,19 @@ test('dynamic Pressable follows the press that shows, not the finger', () => {
   try {
     const seen = [];
     const handlers = Object.fromEntries(eventNames.map((name) => [name, () => seen.push(name)]));
-    const render = (props = {}) =>
-      root.render(
-        () =>
-          h(Pressable, {
-            ...handlers,
-            onPressIn: () => seen.push('in'),
-            onPressOut: () => seen.push('out'),
-            onLongPress: () => seen.push('long'),
-            style: ({ pressed }) => {
-              seen.push(pressed ? 'look on' : 'look off');
-              return { opacity: pressed ? 0.5 : 1 };
-            },
-            ...props,
-          }),
-        {},
-      );
+    const Screen = (props) =>
+      h(Pressable, {
+        ...handlers,
+        onPressIn: () => seen.push('in'),
+        onPressOut: () => seen.push('out'),
+        onLongPress: () => seen.push('long'),
+        style: ({ pressed }) => {
+          seen.push(pressed ? 'look on' : 'look off');
+          return { opacity: pressed ? 0.5 : 1 };
+        },
+        ...props,
+      });
+    const render = (props = {}) => root.render(Screen, props);
     render();
     const listeners = new Map();
     const fire = (type, payload = {}) => {

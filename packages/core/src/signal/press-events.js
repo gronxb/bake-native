@@ -13,7 +13,7 @@ const listens = (rec) =>
 
 /** `send(root, elementFn, node, type, fields)` runs the listeners of one node. */
 export function createPressEvents(send) {
-  let pressed = [];
+  let pressed = null; // { path, nodes, end }: from the pressed node to the root, and who heard it
 
   function tell(type, nodes, fields, root, elementFn) {
     for (const rec of nodes) {
@@ -22,14 +22,30 @@ export function createPressEvents(send) {
     return nodes.length ? 1 : 0;
   }
 
-  return function press(type, target, fields, root, elementFn) {
-    const before = pressed;
-    pressed = [];
-    const ended = tell('pressout', before, fields, root, elementFn);
-    if (type === 'pressout') return ended;
-    const nodes = [];
-    for (let rec = target; rec; rec = rec.parent) if (listens(rec) && !isDisabledRec(rec)) nodes.push(rec);
-    pressed = nodes;
-    return tell('pressin', nodes, fields, root, elementFn);
+  function end(fields, root, elementFn) {
+    const nodes = pressed?.nodes ?? [];
+    pressed = null;
+    return tell('pressout', nodes, fields, root, elementFn);
+  }
+
+  return {
+    dispatch(type, target, fields, root, elementFn) {
+      const ended = end(fields, root, elementFn);
+      if (type === 'pressout') return ended;
+      const path = [];
+      for (let rec = target; rec; rec = rec.parent) path.push(rec);
+      const nodes = path.filter((rec) => listens(rec) && !isDisabledRec(rec));
+      if (nodes.length) pressed = { path, nodes, end: () => end(fields, root, elementFn) };
+      return tell('pressin', nodes, fields, root, elementFn);
+    },
+
+    /** Ends the press in slot `id` of `list`, for the case that another row comes there. No press there: undefined. */
+    endInSlot(list, id) {
+      if (!pressed) return undefined;
+      const press = pressed;
+      const slot = press.path[press.path.indexOf(list) - 1];
+      if (!slot || Number(slot.props?.['data-bake-slot'] ?? list.children.indexOf(slot)) !== id) return undefined;
+      return () => (pressed === press ? press.end() : 0);
+    },
   };
 }
