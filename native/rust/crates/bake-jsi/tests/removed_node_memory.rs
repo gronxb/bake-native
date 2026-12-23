@@ -12,18 +12,23 @@ use std::time::{Duration, Instant};
 const SCREEN: u32 = 1_000;
 const ROUNDS: u32 = 20;
 
-/// Opens and closes a screen as a router does: one commit each, in one root.
+/// Opens and closes a screen as a router does: one commit each, in one root. `handles` holds every node
+/// while its screen is open, as a renderer does.
 const APP: &str = "
-    var screen = null;
+    var screen = null, handles = null;
     function open(count) {
         screen = __bn.create(0);
-        for (var i = 1; i < count; i++) __bn.insert(screen, __bn.create(0), null);
+        handles = [];
+        for (var i = 1; i < count; i++) {
+            handles.push(__bn.create(0));
+            __bn.insert(screen, handles[i - 1], null);
+        }
         __bn.insert(__bn.root(), screen, null);
         __bn.commit();
     }
     function close() {
         __bn.remove(__bn.root(), screen);
-        screen = null;
+        screen = handles = null;
         __bn.commit();
     }
     function externalBytes() {
@@ -120,7 +125,7 @@ fn a_second_handle_does_not_count_the_node_again() {
     assert!(app.external_bytes() >= size_of::<Node>());
 }
 
-/// JavaScript keeps only the handle of the screen here. The other nodes stay in the tree but no
+/// JavaScript drops all handles but the one of the screen here. The other nodes stay in the tree but no
 /// longer count, so Hermes knows less than there is, never more.
 #[test]
 fn an_attached_node_without_a_handle_only_lowers_the_number() {
@@ -134,6 +139,7 @@ fn an_attached_node_without_a_handle_only_lowers_the_number() {
         100 * one,
         "every created node counts"
     );
+    app.run("handles = null");
     app.rt.collect_garbage();
     assert_eq!(app.nodes_after_idle(1), 101, "the tree keeps its nodes");
     assert_eq!(
