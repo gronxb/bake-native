@@ -119,7 +119,7 @@ Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake
 
 These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
 
-For a named Tailwind class such as `brightness-95`, the end of the error prints the line to add. This one is shortened:
+For a named Tailwind class such as `brightness-95`, the end of the error prints the line to add. This one is shortened. It comes from the `data-nested-drawer-open:brightness-95` class in shadcn's drawer:
 
 ```text title="bake check"
 src/App.tsx:4:27: error: `--tw-brightness: brightness(95%)` (a `filter` reads it) is not supported
@@ -142,17 +142,17 @@ css: {
 
 `--tw-brightness` is the line for `brightness-95`. Other named filter classes print their own, such as `--tw-drop-shadow` for `drop-shadow-sm`.
 
-An arbitrary class such as `filter-[brightness(0.9)]` or `[filter:blur(2px)]` prints no exact line. Write it as a filter class instead: `brightness-90` or `blur-[2px]`.
+An arbitrary class such as `filter-[brightness(0.9)]` or `[filter:blur(2px)]` prints no exact line. Write it as a filter class instead, such as `brightness-90` or `blur-[2px]`. Then run `bake check` again and add the line it prints (`'--tw-blur',` for `blur-[2px]`).
 
 For a rule you write yourself, wrap the rule. This works the same in React and Octane.
-
-The error names no exact line to add. In a Tailwind stylesheet it may say that the class `generates this CSS` and suggest listing the property under `css.webOnly`. The wrapper is the narrower fix: it affects only this rule.
 
 ```css title="src/styles.css"
 @supports not (-bake-native: true) {
   .dim { filter: brightness(0.95); }
 }
 ```
+
+The error may suggest listing `filter` under `css.webOnly`. That drops every unsupported `filter` on native. The wrapper affects only this rule.
 
 Use the class on any element.
 
@@ -173,7 +173,7 @@ Use the class on any element.
 </FrameworkTab>
 </FrameworkTabs>
 
-An inline `style` prints no line either. Move its `filter` to a Tailwind class or to a wrapped rule.
+An inline `style` prints no line either. Move its `filter` to a wrapped rule, or to a Tailwind class and add the line its error prints.
 
 The web build keeps the effect. Native targets show the component without it. See [CSS for web only](/docs/reference/config-styles#css).
 
