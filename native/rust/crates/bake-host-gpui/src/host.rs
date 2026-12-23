@@ -21,6 +21,7 @@ mod ime;
 mod keyboard;
 mod pointer;
 mod pointer_stream;
+mod press_events;
 mod runtime;
 mod image_sync;
 mod measurement;
@@ -94,6 +95,8 @@ pub struct BakeDesktopHost {
     focus_report: focus_report::FocusReport<usize>,
     /// Last sample of the primary press, until its release.
     pressed_at: Option<(f32, f32)>,
+    /// The node that heard `pressin` and is owed a `pressout`.
+    press_told: Option<u64>,
     overlay_press: Option<pointer::OverlayPress>,
     /// Generational ID of the last pointerover recipient.
     pointer_over: Option<u64>,

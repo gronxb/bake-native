@@ -1,0 +1,278 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// A touch that stops a coasting scroll only stops it. A test cannot fling, so it says which scroll
+/// view coasts; the real fling is in the E2E suite.
+@MainActor
+final class StoppedScrollTests: XCTestCase {
+  private final class Touch: UITouch {
+    let hit: UIView
+    let kind: UITouch.TouchType
+    var point: CGPoint
+    init(_ hit: UIView, _ point: CGPoint, _ kind: UITouch.TouchType = .direct) {
+      self.hit = hit
+      self.point = point
+      self.kind = kind
+    }
+    override var view: UIView? { hit }
+    override var type: UITouch.TouchType { kind }
+    override func location(in view: UIView?) -> CGPoint { point }
+  }
+
+  private final class Event: UIEvent {
+    let mask: UIEvent.ButtonMask
+    init(mask: UIEvent.ButtonMask = []) { self.mask = mask }
+    override var type: UIEvent.EventType { .touches }
+    override var buttonMask: UIEvent.ButtonMask { mask }
+  }
+
+  private var coasting: [UIScrollView] = []
+
+  override func setUp() {
+    super.setUp()
+    BakeCoasting.isCoasting = { [weak self] scroller in self?.coasting.contains { $0 === scroller } ?? false }
+  }
+
+  override func tearDown() {
+    BakeCoasting.isCoasting = { $0.isDecelerating }
+    coasting = []
+    super.tearDown()
+  }
+
+  private let at = CGPoint(x: 20, y: 20)
+
+  private func scrollerWithContent() -> (BakeScrollView, UIView) {
+    let scroller = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let content = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 1000))
+    scroller.addSubview(content)
+    return (scroller, content)
+  }
+
+  func testACoastingScrollerTakesTheTouchAndAnswersTheSameEachTime() {
+    let (scroller, content) = scrollerWithContent()
+    let finger = Event()
+    XCTAssertTrue(scroller.hitTest(at, with: finger) === content)
+    coasting = [scroller]
+    for _ in 0 ..< 3 { XCTAssertTrue(scroller.hitTest(at, with: finger) === scroller) }
+    XCTAssertEqual(coasting.count, 1, "a lookup does not stop the scroll")
+    // Outside its box it takes nothing.
+    XCTAssertNil(scroller.hitTest(CGPoint(x: 20, y: 400), with: finger))
+    // The scroll ended by itself, at the end of the content or on a page.
+    coasting = []
+    XCTAssertTrue(scroller.hitTest(at, with: finger) === content)
+  }
+
+  func testAMouseAndALookupWithoutAnEventReachTheContent() {
+    let (scroller, content) = scrollerWithContent()
+    coasting = [scroller]
+    XCTAssertTrue(scroller.hitTest(at, with: Event(mask: .primary)) === content)
+    XCTAssertTrue(scroller.hitTest(at, with: nil) === content)
+  }
+
+  func testOnlyScrollersAroundTheTouchedViewCount() {
+    let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    let (behind, _) = scrollerWithContent()
+    let (sheet, sheetContent) = scrollerWithContent()
+    page.addSubview(behind)
+    page.addSubview(sheet)
+    coasting = [behind]
+    XCTAssertTrue(page.hitTest(at, with: Event()) === sheetContent)
+    XCTAssertFalse(BakeCoasting.stops(at: sheetContent))
+  }
+
+  func testASheetsOwnScrollViewTakesTheTouch() {
+    let sheet = BakeSheetScrollView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+    let content = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 1000))
+    sheet.addSubview(content)
+    XCTAssertTrue(sheet.hitTest(at, with: Event()) === content)
+    coasting = [sheet]
+    XCTAssertTrue(sheet.hitTest(at, with: Event()) === sheet)
+  }
+
+  func testAHostScrollerAroundAnOffsetRootKeepsTheTouchFromTheRoot() {
+    let host = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    host.contentSize = CGSize(width: 300, height: 2000)
+    let root = BakeNativeRootView(frame: CGRect(x: 30, y: 60, width: 200, height: 300))
+    defer { root.destroy() }
+    host.addSubview(root)
+    let child = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
+    root.pageContentView.addSubview(child)
+    root.pageContentView.frame = root.bounds
+    root.pageScrollView.frame = root.bounds
+    XCTAssertTrue(BakeCoasting.hostCanScroll(around: child))
+    let normal = root.hitTest(at, with: Event())
+    XCTAssertFalse(normal === root)
+    coasting = [host]
+    XCTAssertTrue(root.hitTest(at, with: Event()) === root)
+    host.contentSize = CGSize(width: 300, height: 100)
+    XCTAssertFalse(BakeCoasting.hostCanScroll(around: child))
+  }
+
+  func testAnInnerScrollStopsWithTheOuterOne() {
+    let (outer, content) = scrollerWithContent()
+    let (inner, innerContent) = scrollerWithContent()
+    content.addSubview(inner)
+    coasting = [outer, inner]
+    inner.contentSize = CGSize(width: 200, height: 1000)
+    inner.setContentOffset(CGPoint(x: 0, y: 50), animated: true)
+    BakeCoasting.stopInner(from: innerContent, upTo: outer)
+    XCTAssertEqual(inner.layer.animationKeys() ?? [], [])
+  }
+
+  func testAPressOnAroundOrUnderTheScrollerDoesNotLand() {
+    let (scroller, content) = scrollerWithContent()
+    let card = UIView(frame: scroller.frame)
+    card.addSubview(scroller)
+    var presses = 0
+    let tap = BakeNativeTapGesture { _ in presses += 1 }
+    card.addGestureRecognizer(tap)
+    var changes: [String] = []
+    let observer = BakeActivePressGesture { change, _ in
+      switch change {
+      case .down(_, let stopped): changes.append(stopped ? "stop" : "down")
+      case .lift: changes.append("lift")
+      case .cancel: changes.append("cancel")
+      }
+    }
+    card.addGestureRecognizer(observer)
+    var pointer: [String] = []
+    content.bakeSetPointerHandler(rootView: nil) { type, _ in pointer.append(type) }
+
+    coasting = [scroller]
+    let touch = Touch(scroller, at)
+    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: touch))
+    // UIKit has stopped the scroll by the time the recognizers see the touch.
+    coasting = []
+    tap.touchesBegan([touch], with: Event())
+    observer.touchesBegan([touch], with: Event())
+    XCTAssertEqual(tap.state, .failed)
+    // A held finger moves a little: the pointer handler under it hears it, as in a browser.
+    touch.point.y += 30
+    observer.touchesMoved([touch], with: Event())
+    tap.touchesEnded([touch], with: Event())
+    observer.touchesEnded([touch], with: Event())
+    XCTAssertEqual(presses, 0)
+    XCTAssertEqual(changes, ["stop", "cancel"], "it moved past a tap")
+    XCTAssertEqual(pointer, ["pointerdown", "pointermove", "pointerup"])
+
+    // The next touch presses again.
+    observer.reset()
+    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: Touch(content, at)))
+    XCTAssertEqual(changes.last, "down")
+  }
+
+  func testATrackpadPressIsNotAStoppedScroll() {
+    let (scroller, content) = scrollerWithContent()
+    var stopped: Bool?
+    let observer = BakeActivePressGesture { change, _ in
+      if case .down(_, let stops) = change { stopped = stops }
+    }
+    scroller.addGestureRecognizer(observer)
+    coasting = [scroller]
+    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: Touch(content, at, .indirectPointer)))
+    XCTAssertEqual(stopped, false)
+  }
+
+  func testAccessibilityActivationPressesWhileTheListCoasts() {
+    let (scroller, content) = scrollerWithContent()
+    let button = BakeView(frame: CGRect(x: 0, y: 0, width: 100, height: 40))
+    content.addSubview(button)
+    var presses = 0
+    button.setPressHandler { presses += 1 }
+    coasting = [scroller]
+    XCTAssertTrue(button.accessibilityActivate())
+    XCTAssertEqual(presses, 1)
+  }
+
+  // MARK: - The root's touch stream, on a real document
+
+  private struct Fixture {
+    let root: BakeNativeRootView
+    let node: OpaquePointer
+    var stream: BakeTouchStream { root.touchStream }
+  }
+
+  /// A listening box of 100 by 40 on a page of `height` in a window of 400.
+  private func fixture(height: Double, events: @escaping (String) -> Void) throws -> Fixture {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    let doc = try XCTUnwrap(root.doc)
+    let page = try XCTUnwrap(bake_native_doc_root(doc))
+    let make: (String) throws -> OpaquePointer = { css in
+      let node = try XCTUnwrap(bake_native_node_create(doc, 0))
+      bake_native_node_set_attr(node, "style", 5, css, css.utf8.count)
+      bake_native_node_insert(page, node, nil)
+      return node
+    }
+    let box = try make("width:100px;height:40px")
+    _ = try make("width:100px;height:\(height)px")
+    bake_native_node_set_handlers(box, UInt32(BAKE_HANDLER_PRESS_STATE))
+    bake_native_doc_set_viewport(doc, 300, 400)
+    bake_native_doc_commit_current(doc, nil)
+    root.host.onDispatchEvent = { node, type, held, _ in events(node == box ? "\(type) \(Int(held))" : "\(type) elsewhere") }
+    return Fixture(root: root, node: box)
+  }
+
+  func testAQuickTapInAPageThatScrollsShowsAtLiftAndEndsAfterTheMinimum() throws {
+    var seen: [String] = []
+    let f = try fixture(height: 2000) { seen.append($0) }
+    defer { f.root.destroy() }
+    var now: UInt64 = 1000
+    f.stream.clock = { now }
+    f.stream.down(at: at, surface: .page, facts: [], place: nil)
+    XCTAssertEqual(seen, [])
+    XCTAssertTrue(f.stream.waits)
+    now = 1040
+    f.stream.lift(at: at)
+    XCTAssertEqual(seen, ["pressin 40"])
+    now = 1190
+    f.stream.wakeUp()
+    XCTAssertEqual(seen, ["pressin 40", "pressout 190"])
+    XCTAssertFalse(f.stream.waits)
+  }
+
+  func testAPageThatFitsDoesNotWaitUnlessAHostScrollViewAroundItCanScroll() throws {
+    var seen: [String] = []
+    let f = try fixture(height: 10) { seen.append($0) }
+    defer { f.root.destroy() }
+    f.stream.clock = { 5 }
+    f.stream.down(at: at, surface: .page, facts: [], place: nil)
+    XCTAssertEqual(seen, ["pressin 0"])
+    f.stream.cancel()
+    XCTAssertEqual(seen, ["pressin 0", "pressout 0"])
+    f.stream.down(at: at, surface: .page, facts: [.hostScrolls], place: nil)
+    XCTAssertEqual(seen.count, 2)
+    XCTAssertTrue(f.stream.waits)
+    f.stream.cancel()
+    XCTAssertFalse(f.stream.waits)
+    f.stream.down(at: at, surface: .page, facts: [.stoppedScroll], place: nil)
+    f.stream.lift(at: at)
+    XCTAssertEqual(seen.count, 2, "a touch that stopped a scroll shows nothing")
+    XCTAssertFalse(f.stream.waits)
+  }
+
+  func testTheWakeUpRunsWhileTheRunLoopTracksATouch() throws {
+    var seen: [String] = []
+    let f = try fixture(height: 2000) { seen.append($0) }
+    defer { f.root.destroy() }
+    f.stream.down(at: at, surface: .page, facts: [], place: nil)
+    let limit = Date(timeIntervalSinceNow: 2)
+    while seen.isEmpty, Date() < limit { RunLoop.main.run(mode: .tracking, before: limit) }
+    XCTAssertEqual(seen.count, 1)
+    XCTAssertTrue(seen[0].hasPrefix("pressin "))
+  }
+
+  func testNoWakeUpAndNoEventAfterTheRootCloses() throws {
+    var seen: [String] = []
+    let f = try fixture(height: 2000) { seen.append($0) }
+    f.stream.down(at: at, surface: .page, facts: [], place: nil)
+    XCTAssertTrue(f.stream.waits)
+    f.root.destroy()
+    XCTAssertFalse(f.stream.waits)
+    f.stream.wakeUp()
+    XCTAssertEqual(seen, [])
+  }
+}
+#endif

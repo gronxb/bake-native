@@ -251,7 +251,7 @@ impl DocCore {
 }
 
 /// The nearest node at or around `node` that listens for `pressin` or `pressout`.
-unsafe fn press_listener(mut node: *mut Node) -> *mut Node {
+pub unsafe fn press_listener(mut node: *mut Node) -> *mut Node {
     while !node.is_null() && (*node).handlers & crate::style_keys::HANDLER_PRESS_STATE == 0 {
         node = (*node).parent;
     }
