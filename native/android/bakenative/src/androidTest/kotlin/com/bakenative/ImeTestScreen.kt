@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -183,6 +184,43 @@ internal class ImeTestScreen(
         return own.values.single().replace(Regex("\\s+"), " ")
     }
 
+    /** Each window that the system has for this app, by what it is. A window of a kind that nobody expects comes with its name and type. */
+    fun windows(): List<String> {
+        val dump = shell("dumpsys window windows")
+        // Not the lines of the WindowStateAnimators, which end the same way.
+        return Regex(" Window\\{(\\S+) \\S+ ([^}]*)\\}:").findAll(dump).associate { entry ->
+            val (id, title) = entry.destructured
+            val text = dump.substring(entry.range.last + 1).substringBefore("Requested w=")
+            val type = Regex("ty=(\\w+)").find(text)?.groupValues?.get(1)
+            val isOfActivity = title.endsWith(activityClass.simpleName)
+            id to when {
+                "package=${instrumentation.targetContext.packageName} " !in text -> null
+                isOfActivity && type == "BASE_APPLICATION" -> ACTIVITY
+                // It gets the name of the activity, and so does a sheet. Which of the two it is, the step of the test says.
+                isOfActivity && type == "APPLICATION" -> OUR_DIALOG
+                title == HOST_DIALOG && type == "APPLICATION" -> HOST_DIALOG
+                title == BakeImeWindow.TITLE && type == "APPLICATION_PANEL" -> EXTRA
+                else -> "$title of type $type"
+            }
+        }.values.filterNotNull().sorted()
+    }
+
+    /** Exactly these windows and no other. The system takes a moment to add or to remove one. */
+    fun hasWindows(state: String, vararg expected: String?) {
+        val right = expected.filterNotNull().sorted()
+        val end = SystemClock.uptimeMillis() + 5000
+        var now = windows()
+        while (now != right && SystemClock.uptimeMillis() < end) {
+            SystemClock.sleep(100)
+            now = windows()
+        }
+        Log.i(TAG, "windows, $state: $now")
+        assertEquals("$state: windows", right, now)
+    }
+
+    /** The extra window, where one belongs: below Android 11, with adjustNothing, while a field of ours on the page has the focus. */
+    val extraOfPage get() = EXTRA.takeIf { Build.VERSION.SDK_INT < 30 && softInputMode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING }
+
     /** What the window does now, whatever its own attributes say. */
     fun systemMode(): String = checkNotNull(Regex("adjust=(\\w+)").find(systemAttributes())) { "no mode in the system's list" }.groupValues[1]
 
@@ -210,6 +248,19 @@ internal class ImeTestScreen(
         // Its window moves in or out, and the page may be told a moment later.
         SystemClock.sleep(1000)
         checkMode()
+    }
+
+    /** Until the page is told nothing new for half a second. A movement that never ends fails. */
+    fun waitUntilQuiet() {
+        val end = SystemClock.uptimeMillis() + 5000
+        var before = -1
+        var now = read { events.size }
+        while (now != before) {
+            assertTrue("the keyboard still moves: ${read { events.toList() }}", SystemClock.uptimeMillis() < end)
+            SystemClock.sleep(500)
+            before = now
+            now = read { events.size }
+        }
     }
 
     fun openKeyboard(target: View) {
@@ -261,9 +312,6 @@ internal class ImeTestScreen(
 
     fun height() = (root.handleKeyboardModuleCallTyped("getHeight") as Number).toInt()
 
-    /** Our extra windows that the system still has. */
-    fun extraWindows() = Regex("Window\\{[^}]*${BakeImeWindow.TITLE}").findAll(shell("dumpsys window windows")).map { it.value }.toSet().size
-
     fun leakWarnings() = shell("logcat -d -v raw").substringAfterLast(START).lines().filter { "has leaked window" in it }
 
     fun close() {
@@ -273,6 +321,10 @@ internal class ImeTestScreen(
 
     companion object {
         const val TAG = "ImeDevice"
+        const val ACTIVITY = "activity"
+        const val OUR_DIALOG = "sheet or modal"
+        const val HOST_DIALOG = "ImeTestHostDialog"
+        const val EXTRA = "extra window"
         val MODES = mapOf(
             LayoutParams.SOFT_INPUT_ADJUST_NOTHING to "nothing", LayoutParams.SOFT_INPUT_ADJUST_PAN to "pan", LayoutParams.SOFT_INPUT_ADJUST_RESIZE to "resize",
         )

@@ -54,7 +54,7 @@ class BakeImeSheetDeviceTest {
         try {
             val page = EditText(screen.activity)
             screen.main { screen.activity.setContentView(FrameLayout(screen.activity).apply { addView(page) }) }
-            assertEquals("nothing of ours is left", 0, screen.extraWindows())
+            screen.hasWindows("a plain page, nothing of ours is left", ImeTestScreen.ACTIVITY)
             screen.openKeyboard(page)
             val field = EditText(screen.activity)
             val dialog = screen.read {
@@ -67,6 +67,7 @@ class BakeImeSheetDeviceTest {
                     }
                     setContentView(content)
                     window!!.run {
+                        attributes = attributes.apply { title = ImeTestScreen.HOST_DIALOG }
                         setSoftInputMode(LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
                         setGravity(Gravity.BOTTOM)
                         setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -81,6 +82,7 @@ class BakeImeSheetDeviceTest {
             screen.openKeyboard(field)
             Log.i(ImeTestScreen.TAG, "api=$api plain page mode=$mode: keyboard=$stays when the dialog is there, its field has the focus=$hasFocus, then shown again")
             assertEquals("the field has no focus yet", false, hasFocus)
+            screen.hasWindows("a plain page with a plain dialog", ImeTestScreen.ACTIVITY, ImeTestScreen.HOST_DIALOG)
             screen.main { dialog.dismiss() }
             return stays
         } finally {
@@ -97,6 +99,7 @@ class BakeImeSheetDeviceTest {
                 screen.openKeyboard(screen.field)
                 val page = screen.told("$name, page field")
                 assertTrue("$name: $page", page.shown && page.open)
+                screen.hasWindows("$name, page field", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val field = screen.openInDialog(sheet = true)
                 val opened = screen.told("$name, sheet is there")
                 if (api < 30) {
@@ -106,6 +109,7 @@ class BakeImeSheetDeviceTest {
                 }
                 screen.openKeyboard(field)
                 val sheet = screen.told("$name, sheet field")
+                screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
                 if (api < 30) {
                     assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
@@ -113,6 +117,8 @@ class BakeImeSheetDeviceTest {
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
+                if (close == "dismiss") screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, screen.extraOfPage)
+                else screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
                 if (api >= 30) return@everyCase
                 assertEquals("$name: $after", after.shown, after.open)
                 if (after.shown) {
@@ -151,6 +157,7 @@ class BakeImeSheetDeviceTest {
             try {
                 screen.openKeyboard(screen.openInDialog(sheet = true))
                 val sheet = screen.told("$name, sheet field")
+                screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
                 if (api < 30) assertEquals("$name: $sheet", false to emptyList<String>(), sheet.open to sheet.events)
                 screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
                 val dismissed = screen.told("$name, dismissed")
@@ -160,6 +167,7 @@ class BakeImeSheetDeviceTest {
                 }
                 screen.openKeyboard(screen.field)
                 val page = screen.told("$name, page field")
+                screen.hasWindows("$name, page field", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 if (api < 30) assertTrue("$name: $page", page.shown && page.open)
                 screen.back()
                 val closed = screen.told("$name, closed")

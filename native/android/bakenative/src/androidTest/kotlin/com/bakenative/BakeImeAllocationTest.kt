@@ -127,6 +127,7 @@ class BakeImeAllocationTest {
                 measure("closed, a field has the focus", isOpen = false)
                 screen.openKeyboard(screen.field)
                 measure("open", isOpen = true)
+                screen.hasWindows("allocation, mode $mode, open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 assertEquals("", wrong.joinToString("\n"))
             } finally {
                 screen.close()

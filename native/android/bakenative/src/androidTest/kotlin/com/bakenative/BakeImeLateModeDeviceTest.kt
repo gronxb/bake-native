@@ -63,6 +63,7 @@ class BakeImeLateModeDeviceTest {
                 assertTrue("the keyboard is still there", screen.keyboardIsShown())
                 Log.i(ImeTestScreen.TAG, "api=${Build.VERSION.SDK_INT} mode $from to $to: layouts after it=$layouts covered=$covered events=${screen.read { screen.events.toList() }}")
                 assertEquals("after", "didShow" to covered, screen.read { screen.events.last() })
+                screen.hasWindows("mode $from to $to", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 assertTrue("open", screen.read { screen.isOpen() })
                 screen.back()
                 screen.waitForKeyboard(false)

@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import kotlin.math.abs
 
 /**
  * Where the page's window and the extra window end, side by side, as the library reads them. The JVM tests have a window whose
@@ -58,20 +59,26 @@ class BakeImeBothEndsDeviceTest {
                     val extra = screen.read { BakeImeWindow.of(screen.decor)?.view?.let(::ends) }
                     val (rootEnd, safe) = screen.read { screen.rootEnd() to screen.root.windowSafeBottomPx }
                     val pageEnd = if (page == Page.HIDDEN_BAR) rootEnd else minOf(rootEnd, own.bottom - own.stable)
-                    val (isOpen, told) = screen.read { screen.isOpen() to screen.height() }
+                    screen.hasWindows("ends, $page, ${ImeTestScreen.MODES[mode]}, $state", ImeTestScreen.ACTIVITY, screen.extraOfPage)
+                    // The event is in px. The page can also ask, and gets dp: it may be less than 1 dp off.
+                    val (isOpen, told) = screen.read { screen.isOpen() to (screen.events.lastOrNull()?.second ?: 0) }
+                    val askedDp = screen.read { (screen.root.handleKeyboardModuleCallTyped("getHeight") as Number).toDouble() }
                     Log.i(
                         ImeTestScreen.TAG,
                         "api=${Build.VERSION.SDK_INT} ends, $page, ${ImeTestScreen.MODES[mode]}, system has ${screen.systemMode()}, $state: page $own, extra $extra, " +
-                            "root to $rootEnd, page to $pageEnd, safe=$safe, keyboard from $keyboardTop, open=$isOpen, told=$told",
+                            "root to $rootEnd, page to $pageEnd, safe=$safe, keyboard from $keyboardTop, open=$isOpen, told=$told px and $askedDp dp",
                     )
                     val hasExtra = mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING
                     if ((extra != null) != hasExtra) wrong += "$state: an extra window=${extra != null}"
                     if (extra != null && extra.bottom != own.aboveTheBar) wrong += "$state: the page ends at ${own.aboveTheBar}, the extra window at ${extra.bottom}"
                     val right = if (keyboardTop == null) 0 else maxOf(0, pageEnd - keyboardTop)
                     if (told != right || isOpen != (keyboardTop != null)) wrong += "$state: told $told and open=$isOpen, right is $right"
+                    val rightDp = right / screen.activity.resources.displayMetrics.density
+                    if (abs(askedDp - rightDp) >= 1) wrong += "$state: asked $askedDp dp, right is $rightDp dp"
                 }
                 look("closed", null)
                 screen.openKeyboard(screen.field)
+                screen.waitUntilQuiet()
                 look("open", screen.keyboardTop())
                 screen.back()
                 screen.waitForKeyboard(false)

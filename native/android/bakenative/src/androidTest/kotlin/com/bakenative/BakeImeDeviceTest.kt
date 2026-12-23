@@ -86,6 +86,8 @@ class BakeImeDeviceTest {
                 val name = "$kind mode=$mode round=$round"
                 screen.main { screen.events.clear() }
                 screen.openKeyboard(screen.field)
+                screen.waitUntilQuiet()
+                screen.hasWindows("$name open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val keyboardTop = screen.keyboardTop()
                 val (rootEnd, screenEnd, bar) = screen.read { Triple(screen.rootEnd(), screen.decor.height, screen.decor.rootWindowInsets.stableInsetBottom) }
                 val pageEnd = if (ignores) rootEnd else minOf(rootEnd, screenEnd - bar)
@@ -97,11 +99,15 @@ class BakeImeDeviceTest {
                 assertEquals("$name: covered", "didShow" to covered, screen.read { screen.events.last() })
                 screen.back()
                 screen.waitForKeyboard(false)
+                screen.hasWindows("$name closed", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val (open, height, events) = screen.read { Triple(screen.isOpen(), screen.height(), screen.events.toList()) }
                 note("$name closed: open=$open height=$height events=$events")
                 assertEquals("$name: closed", false to 0, open to height)
                 val phases = events.map { it.first }.filter { it != "move" }
-                if (api < 30) assertEquals(name, listOf("willShow", "didShow", "willHide", "didHide"), phases)
+                if (api >= 30) return@repeat
+                // Android can place the keyboard 63 px too high for a moment when the status bar goes: a second movement, 930 for 867.
+                val again = if (hidden && phases.size == 6) listOf("willShow", "didShow") else emptyList()
+                assertEquals(name, again + listOf("willShow", "didShow", "willHide", "didHide"), phases)
             }
         } finally {
             screen.close()
@@ -114,7 +120,7 @@ class BakeImeDeviceTest {
             val screen = ImeTestScreen(mode)
             try {
                 screen.main { assertTrue(screen.field.requestFocus()) }
-                if (api < 30 && mode == LayoutParams.SOFT_INPUT_ADJUST_NOTHING) assertEquals(1, screen.extraWindows())
+                screen.hasWindows("$name mode=$mode", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 assertFalse("no keyboard at the start", screen.keyboardIsShown())
                 val watch = EveryFrame(screen)
                 screen.main { Choreographer.getInstance().postFrameCallback(watch) }
@@ -193,9 +199,11 @@ class BakeImeDeviceTest {
             val screen = ImeTestScreen(mode)
             try {
                 screen.openKeyboard(screen.hostField)
+                screen.hasWindows("already open mode=$mode, field of the host", ImeTestScreen.ACTIVITY)
                 note("already open mode=$mode, field of the host: open=${screen.read { screen.isOpen() }} events=${screen.events}")
                 screen.openKeyboard(screen.field)
                 screen.waitFor("mode $mode: open") { screen.isOpen() && screen.root.imeBottomInsetPx > 0 }
+                screen.hasWindows("already open mode=$mode, our field", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 note("already open mode=$mode, our field: height=${screen.read { screen.height() }} events=${screen.events}")
                 // This window does not go behind the bars, so with adjustResize the page ends at the keyboard: open, covered by nothing.
                 val height = screen.read { screen.height() }
@@ -231,6 +239,8 @@ class BakeImeDeviceTest {
                         assertTrue(page.requestFocus())
                     }
                 }
+                val extra = screen.extraOfPage.takeIf { ours }
+                screen.hasWindows("$name, before", ImeTestScreen.ACTIVITY, extra)
                 val before = screen.read { screen.events.clear(); screen.isOpen() }
                 val alert = screen.read { AlertDialog.Builder(screen.activity).setMessage("No field here").show() }
                 screen.waitFor("$name: the alert has the focus") { !screen.decor.hasWindowFocus() }
@@ -248,12 +258,14 @@ class BakeImeDeviceTest {
                         val field = EditText(screen.activity)
                         setContentView(field, ViewGroup.LayoutParams(600, LayoutParams.WRAP_CONTENT))
                         window!!.setSoftInputMode(LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                        window!!.attributes = window!!.attributes.apply { title = ImeTestScreen.HOST_DIALOG }
                         field.requestFocus()
                         show()
                     }
                 }
                 screen.waitFor("$name: the dialog has the focus") { dialog.window!!.decorView.hasWindowFocus() }
                 screen.waitForKeyboard(true)
+                screen.hasWindows("$name, dialog", ImeTestScreen.ACTIVITY, ImeTestScreen.HOST_DIALOG, extra)
                 val (open, events) = screen.read { screen.isOpen() to screen.events.map { it.first } }
                 note("$name, dialog: open=$open events=${screen.read { screen.events.toList() }}")
                 val isTold = ours || mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING
@@ -266,6 +278,7 @@ class BakeImeDeviceTest {
                 screen.main { screen.events.clear(); dialog.dismiss() }
                 screen.waitForKeyboard(false)
                 screen.waitFor("$name: closed") { !screen.isOpen() && screen.height() == 0 }
+                screen.hasWindows("$name, dialog closed", ImeTestScreen.ACTIVITY, extra)
                 val after = screen.read { screen.events.map { it.first } }
                 note("$name, dialog closed: events=$after")
                 if (api < 30) assertTrue("$name: $after", after.count { it == "didHide" } <= 1 && "didShow" !in after)
@@ -300,6 +313,7 @@ class BakeImeDeviceTest {
                         }
                     }
                     screen.openKeyboard(screen.field)
+                    screen.hasWindows("on the way up mode=$mode $name", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                     note("on the way up mode=$mode $name: ${screen.read { times.toList() }}")
                     val phases = screen.read { screen.events.map { it.first }.filter { it != "move" } }
                     if (api < 30) assertEquals("mode $mode, $name", listOf("willShow", "didShow"), phases)
@@ -357,6 +371,7 @@ class BakeImeDeviceTest {
                 val closed = askAndCompare("closed")
                 note("immersive mode=$mode closed: $closed")
                 screen.openKeyboard(screen.field)
+                screen.hasWindows("immersive mode=$mode open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 note("immersive mode=$mode open: ${askAndCompare("open")} asked=$asked events=${screen.read { screen.events.toList() }}")
                 screen.back()
                 screen.waitForKeyboard(false)
@@ -390,18 +405,18 @@ class BakeImeDeviceTest {
                     target = screen.openInDialog(sheet = false)
                 }
                 screen.openKeyboard(target)
-                assertEquals("$name: while it is open", if (api < 30) 1 else 0, screen.extraWindows())
+                screen.hasWindows("$name: while it is open", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG.takeIf { name == "dialog" }, screen.extraOfPage)
                 end(screen)
                 SystemClock.sleep(1500)
                 // The page's own field may have the focus again after the dialog, with a window of its own until it is left.
                 if (name == "dialog") screen.main { screen.hostField.requestFocus() }
                 SystemClock.sleep(500)
-                assertEquals("$name: afterwards", 0, screen.extraWindows())
+                screen.hasWindows("$name: afterwards", ImeTestScreen.ACTIVITY.takeIf { name != "finish" })
             } finally {
                 if (!screen.activity.isDestroyed) screen.close()
             }
             SystemClock.sleep(500)
-            assertEquals("$name: after the activity", 0, screen.extraWindows())
+            screen.hasWindows("$name: after the activity")
             assertEquals(name, emptyList<String>(), screen.leakWarnings())
         }
     }
@@ -428,10 +443,11 @@ class BakeImeDeviceTest {
                 field.getLocationOnScreen(at)
                 at[1] + field.height
             }
-            note("sheet with the keyboard: ${state()} at=$open field to $fieldBottom keyboard from $keyboardTop extra=${screen.extraWindows()}")
+            note("sheet with the keyboard: ${state()} at=$open field to $fieldBottom keyboard from $keyboardTop")
             assertTrue("the user sees the field: it ends at $fieldBottom, the keyboard starts at $keyboardTop", fieldBottom <= keyboardTop)
             assertTrue("the sheet is above the keyboard: $open, before $closed", open.last < closed.last)
-            assertEquals("a floating sheet needs no extra window", 0, screen.extraWindows())
+            // A floating sheet needs no extra window.
+            screen.hasWindows("sheet with the keyboard", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
             assertFalse("open with height 0 below Android 11", api < 30 && screen.read { screen.isOpen() && screen.height() == 0 })
 
             screen.back()
@@ -441,6 +457,7 @@ class BakeImeDeviceTest {
             assertEquals("the sheet is back at its place", closed, position())
             screen.back()
             screen.waitFor("the second Back closes the sheet") { screen.root.sheetState.dialog == null }
+            screen.hasWindows("sheet after the second Back", ImeTestScreen.ACTIVITY)
             note("sheet after the second Back: ${state()}")
         } finally {
             screen.close()
@@ -493,6 +510,7 @@ class BakeImeDeviceTest {
             tap(0.75)
             assertEquals("the field has the focus", "\"INPUT\"", focused())
             screen.waitForKeyboard(true)
+            screen.hasWindows("field in a focused WebView", ImeTestScreen.ACTIVITY)
             val (open, height) = screen.read { screen.isOpen() to screen.height() }
             note("field in a focused WebView: open=$open height=$height events=${screen.events}")
             assertEquals("open", api >= 30, open)

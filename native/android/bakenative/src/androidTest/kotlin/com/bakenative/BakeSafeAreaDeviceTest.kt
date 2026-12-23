@@ -34,6 +34,7 @@ class BakeSafeAreaDeviceTest {
                 check("closed")
                 screen.openKeyboard(screen.field)
                 check("open")
+                screen.hasWindows("safe area, $case, open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val covered = screen.read { screen.rootEnd() } - safe - screen.keyboardTop()
                 assertEquals("covered", "didShow" to covered, screen.read { screen.events.last() })
                 if (case.mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE) {
