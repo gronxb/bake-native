@@ -181,10 +181,12 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
   test('Intl.Segmenter: a stop in a render, compared while a module loads', async () => {
     const config = { 'bake.config.ts': `export default { targets: ['mac'], locales: ['ko'] };\n` };
     const parts = `[...new Intl.Segmenter('ko', { granularity: 'word' }).segment('한국 어')].length`;
+    // `check`: a build needs the FormatJS package, which is not on npm yet.
+    const check = { command: 'check' };
     const [render, hidden, shown] = await Promise.all([
-      build({ ...config, [file]: app('', `typeof ${parts}`) }),
-      build({ ...config, [file]: app(`const value = ${parts};`, 'typeof value') }),
-      build({ ...config, [file]: app(`const value = ${parts};`, 'value') }),
+      build({ ...config, [file]: app('', `typeof ${parts}`) }, check),
+      build({ ...config, [file]: app(`const value = ${parts};`, 'typeof value') }, check),
+      build({ ...config, [file]: app(`const value = ${parts};`, 'value') }, check),
     ]);
     assert.deepEqual(
       render.reads.map((e: any) => e[2]),
@@ -192,7 +194,7 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
       render.text,
     );
     assert.match(render.messages, /in an effect/);
-    assert.deepEqual([hidden.reads, hidden.baked], [[], true], hidden.text);
+    assert.deepEqual([hidden.reads, hidden.ok], [[], true], hidden.text);
     assert.deepEqual(shown.reads, [[file, 1, 'the first render reads Intl.Segmenter [ko]']], shown.text);
   }, 60_000);
 
