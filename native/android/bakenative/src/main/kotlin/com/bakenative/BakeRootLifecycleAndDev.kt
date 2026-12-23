@@ -31,6 +31,7 @@ internal class RootDevState {
     var bundleScreen: String? = null
     var bundleParams: Map<String, String>? = null
     var screenGroupStorageKey: String = "default"
+    var prefetchProps: PrefetchProps? = null
     var devClient: BakeDevClient? = null
     var devBuild: Long = 0L
     var devShown: JSONObject? = null

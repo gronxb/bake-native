@@ -42,6 +42,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
         startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
     } else {
         host.prefetchStore.cancelAll()
+        devState.prefetchProps = null
         metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
     }
     return frameRelPath
@@ -124,12 +125,26 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
 }
 
+/** The props a manifest's prefetches read ([keysJson]), and the values they were sent with. */
+internal class PrefetchProps(private val keysJson: String, private val sentJson: String?) {
+    fun sentWith(props: Map<String, Any?>?): Boolean =
+        extractPrefetchInputs(keysJson, props) { null }?.propsJson == sentJson
+}
+
+/** An app that starts with other props must not get an answer that was asked for with the old ones. */
+private fun BakeNativeRootView.dropPrefetchesOfOtherProps(props: Map<String, Any?>?) {
+    val sent = devState.prefetchProps ?: return
+    devState.prefetchProps = null
+    if (!sent.sentWith(props)) host.prefetchStore.cancelAll()
+}
+
 private fun BakeNativeRootView.startPrefetchesForManifest(
     manifestJson: String?,
     resolvedScreen: String?,
     resolvedParamsJson: String?,
 ) {
     host.prefetchStore.cancelAll()
+    devState.prefetchProps = null
     metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
     if (manifestJson.isNullOrEmpty()) return
     val keysJson = jniPrefetchInputKeys(manifestJson, resolvedScreen) ?: return
@@ -143,6 +158,7 @@ private fun BakeNativeRootView.startPrefetchesForManifest(
         extracted.storageJson,
         allowHttpPrefetch,
     ) ?: return
+    devState.prefetchProps = PrefetchProps(keysJson, extracted.propsJson)
     host.onPrefetchClaimed = { count ->
         metrics = metrics.copy(prefetchesClaimed = count)
         onMetricsUpdated?.invoke(metrics)
@@ -188,7 +204,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     val cssBeforeBaked = devState.devClient != null
     if (cssBeforeBaked) loadAutoCssIfAvailable(h)
 
-    val first = PendingFirstLoad(bakedBytes, hbcBytes, cssBeforeBaked)
+    val first = PendingFirstLoad(bakedBytes, hbcBytes, cssBeforeBaked, initialProps?.toMap())
     first.calls.addAll(waitingCalls)
     if (sizeKnown) {
         showFirstScreen(h, first)
@@ -201,9 +217,15 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
 
 /**
  * A bundle whose host did not give a size. Its files are read, and its first screen waits for the
- * width of the first layout ([loadAtLaidOutSize]).
+ * width of the first layout ([loadAtLaidOutSize]). [props] are those of the load: an app without a
+ * baked frame starts with them. Over a baked frame the app starts later, with the props set by then.
  */
-internal class PendingFirstLoad(val baked: ByteArray?, val hbc: ByteArray, val cssLoaded: Boolean) {
+internal class PendingFirstLoad(
+    val baked: ByteArray?,
+    val hbc: ByteArray,
+    val cssLoaded: Boolean,
+    val props: Map<String, Any?>?,
+) {
     /**
      * What the host asked for while the bundle waits: events, scripts, stylesheets and
      * [BakeNativeRootView.hydrate]. They run in this order right after the load, as they would
@@ -235,12 +257,13 @@ internal fun BakeNativeRootView.loadAtLaidOutSize(w: Int, h: Int) {
     pendingFirstLoad = null
     val contentHeightDp = measuredContentHeightDp
     showFirstScreen(handle, first)
-    if (fitsContent && measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
+    if (measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
 }
 
 /**
  * Android drops a layout request made inside a layout, so a card would keep the height it had
- * without content. The request is made again before the frame is drawn, and that frame is skipped.
+ * without content, whether it measures its content or its host sets the height from
+ * [BakeNativeRootView.onContentHeight]. The request is made again before the frame is drawn, and that frame is skipped.
  */
 private fun BakeNativeRootView.layoutAgainBeforeDraw() {
     if (!isAttachedToWindow) return
@@ -290,7 +313,7 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
             Log.w("BakeNative", "first_screen failed ($bakedRc); mounting bundle sent with the hydration")
         }
         Log.w(BakeNativeRootView.TAG, "bakedUnavailable rc=$bakedRc -> mounting from JS")
-        startHermesIfNeeded()
+        startHermesIfNeeded(first.props)
     }
     for (call in first.calls) call()
 }
@@ -383,19 +406,15 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
     BakeFontRegistry.replaceManifestFontFaces(parsedRules)
 }
 
-private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
-    initialProps?.let { props ->
-        if (props.isNotEmpty()) {
-            jniSetGlobal(handle, "__bakeInitialProps", props)
-        }
-    }
+private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<String, Any?>?) {
+    if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
     val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
     jniSetGlobal(handle, "__bnAllowedModules", knownModules)
     jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
     if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
 }
 
-internal fun BakeNativeRootView.startHermesIfNeeded() {
+internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = initialProps) {
     if (hermesStarted || hermesStarting) return
     pendingFirstLoad?.let {
         it.calls.add { startHermesIfNeeded() }
@@ -408,7 +427,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     pendingHbc = null
 
     appRoots.start(this, isAppRoot)
-    queuePreEvalBootstrap(h)
+    dropPrefetchesOfOtherProps(props)
+    queuePreEvalBootstrap(h, props)
 
     val viewsBefore = host.viewsCreated
     val pssBeforeKb = if (measureHermesPss) Debug.getPss() else -1L
