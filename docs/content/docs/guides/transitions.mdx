@@ -25,7 +25,7 @@ Built-in templates run natively in `UINavigationController` on iOS and AndroidX 
 
 On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls.
 
-On Android 14 and newer, the same nine presets follow the Back swipe ([turn it on for Android 14 and 15](/docs/guides/android#back-preview)). On older versions, Back plays the pop animation. Unknown template names fall back to `default`.
+On Android 14 and newer, `default` and the same nine presets follow the Back swipe ([turn it on for Android 14 and 15](/docs/guides/android#back-preview)). On older versions, Back plays the pop animation. Unknown template names fall back to `default`.
 
 ## Transition options [#options]
 
@@ -418,12 +418,12 @@ router.push('/detail/$id', {
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
+<TeaserVideo video="gallery" caption="UIKit's zoom on iOS 18+ in the Brownfield gallery example, which has other headers and buttons than the code below." />
 
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="galleryAndroid" caption="zoom on Android API 28+: shared-element expand and back return over the grid." />
+<TeaserVideo video="galleryAndroid" caption="A similar zoom in the Brownfield gallery example on Android, which opens the photo in a second activity. It is not a recording of the code below." />
 
 </Tab>
 </Tabs>

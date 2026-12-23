@@ -39,7 +39,7 @@ dependencies {
 }
 ```
 
-BakeNative needs Android 9 (API 28) or newer. If your `minSdk` is higher, keep it.
+From the next release, BakeNative needs Android 9 (API 28) or newer. Version 0.12.0 needs Android 10 (`minSdk = 29`). If your `minSdk` is higher, keep it.
 
 Sync Gradle. Use an emulator or phone with an architecture supported by the runtime AAR.
 
@@ -157,7 +157,8 @@ Follow [native transitions](/docs/guides/transitions) for built-in presets and z
 ### Preview the previous screen on a Back swipe [#back-preview]
 
 Android 14 and newer can show the previous screen while the user swipes back.
-On Android 14 and 15, turn this on for the activity. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+
+On Android 14 and 15, turn this on for the activity that shows the root. In a new app that is `MainActivity` in `android/app/src/main/AndroidManifest.xml`. Android 16 does it by default for apps with `targetSdk` 36 or newer.
 
 If the activity overrides `onBackPressed()`, first move that code to `onBackPressedDispatcher`: Android no longer calls the override.
 

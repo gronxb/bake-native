@@ -90,6 +90,11 @@ Rebuild and check that **Receipts** and *Paid* now use Brand on first launch. If
 
 For fonts declared in CSS, see [@font-face](/docs/guides/styling-and-controls#fonts).
 
+<Callout title="Fonts on Android 9">
+  - A character that is missing in the chosen font comes from the system font, not from another font of the bundle.
+  - A native host can set the font of text without a `font-family` with `BakeNativeRootView.setDefaultFontFamily("Brand")`. Bold text in that font is made from the regular file, even when the bundle has a bold one. Text that names the family in CSS uses the bold file.
+</Callout>
+
 ## CSS for web only [#css]
 
 ```ts title="bake.config.ts"
