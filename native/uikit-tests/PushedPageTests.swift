@@ -13,7 +13,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     + ".light { background-color: #ffffff } .glass { background-color: rgba(255, 255, 255, 0.5) }"
 
   private func push(
-    _ className: String, title: String = "Next", on screen: Screen, animated: Bool = false
+    _ className: String, title: String = "Next", on screen: Screen, animated: Bool = false, checked: Bool = true
   ) async throws -> BakePageController {
     // The stack is what refreshes an open page after a commit, as in an app.
     if screen.root.screenStack == nil { screen.root.installScreenStack(in: screen.vc) }
@@ -24,7 +24,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     page.removeFromSuperview()
     let destination = BakePageController()
     destination.install(page, from: screen.root, in: screen.nav)
-    assertBehind(destination, isDark: className.contains("dark"), "before the push of \(className)")
+    if checked { assertBehind(destination, isDark: className.contains("dark"), "before the push of \(className)") }
     screen.nav.pushViewController(destination, animated: animated)
     if !animated { await screen.settle() }
     return destination
@@ -82,7 +82,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     let page = try await push("clear", on: screen)
     assertBehind(page, isDark: false, "calibration: the canvas")
     let adaptive = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
-    for color in [UIColor.purple, .orange, adaptive] {
+    for color in [UIColor.purple, .green, adaptive] {
       screen.root.backgroundColor = color
       await screen.settle()
       XCTAssertEqual(page.view.backgroundColor, color)
@@ -91,6 +91,36 @@ final class PushedPageTests: PageAppearanceTestCase {
       await switchSystem(dark, on: screen)
       let drawn = page.view.backgroundColor?.resolvedColor(with: page.view.traitCollection)
       XCTAssertEqual(drawn, dark ? .black : .white, "system dark: \(dark)")
+    }
+  }
+
+  /// Without any color the page below would show through during the push.
+  func testARootWithoutABackgroundPutsTheSystemsColorBehindAPage() async throws {
+    let screen = try makeScreen(Self.css, systemDark: false, header: "")
+    screen.root.backgroundColor = nil
+    let page = try await push("clear", on: screen, checked: false)
+    XCTAssertEqual(page.view.backgroundColor, .systemBackground)
+    screen.root.backgroundColor = .purple
+    await screen.settle()
+    XCTAssertEqual(page.view.backgroundColor, .purple, "calibration: a color it gets later")
+    screen.root.backgroundColor = nil
+    await screen.settle()
+    XCTAssertEqual(page.view.backgroundColor, .systemBackground)
+  }
+
+  /// The document's canvas, not a color of the page or the host.
+  func testAPageWithoutAColorFollowsTheCanvasOnASystemSwitch() async throws {
+    let screen = try makeScreen(":root { color-scheme: light dark } " + Self.css, systemDark: false, header: "")
+    await screen.settle()
+    let page = try await push("clear", on: screen)
+    for dark in [true, false, true] {
+      await switchSystem(dark, on: screen)
+      let color = try XCTUnwrap(page.view.backgroundColor)
+      XCTAssertEqual(bakeArgb(color), bake_native_doc_canvas_argb(screen.root.doc), "system dark: \(dark)")
+      var white: CGFloat = 0
+      XCTAssertTrue(color.getWhite(&white, alpha: nil))
+      XCTAssertEqual(white < 0.5, dark, "calibration: the canvas is dark in a dark system")
+      try assertTitle("Next", in: screen, isDark: !dark, "system dark: \(dark)")
     }
   }
 
