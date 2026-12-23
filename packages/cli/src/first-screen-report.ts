@@ -104,10 +104,12 @@ export function firstScreenErrors(
   const byPlace = new Map<string, { at: SourceLocation; what: string; path: string[]; locales: string[] }>();
   for (const { locale, text } of bakes) {
     for (const read of parseReads(text) ?? []) {
-      const frames = stackFrames(read.stack)
+      const mapped = stackFrames(read.stack)
         .map((f) => ({ ...f, at: where(f.line, f.column) }))
-        .filter((f): f is StackFrame & { at: SourceLocation } => Boolean(f.at && appSource(f.at.file)));
-      const at = frames[0]?.at ?? fallback;
+        .filter((f): f is StackFrame & { at: SourceLocation } => Boolean(f.at));
+      const frames = mapped.filter((f) => appSource(f.at.file));
+      // A package that reads while it loads has no line of the app on the stack: name its own.
+      const at = frames[0]?.at ?? (read.load ? mapped[0]?.at : undefined) ?? fallback;
       // The components on the JS stack at the read, outermost first: the one that read it (a
       // component's children render after it returns, so its parents are not on the stack).
       const path: string[] = [];
