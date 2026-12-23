@@ -1,6 +1,17 @@
 // The events that a commit does not hold back. A list binds its rows in the frame that asks for them, and
-// for the others the host waits for the answer: handled, or default prevented.
-const AT_ONCE = new Set(['bind', 'unbind', 'closerequest', 'press', 'pointerdown', 'wheel', 'keydown', 'beforeinput']);
+// for the others the host waits for the answer: handled, or default prevented. That answer cannot wait for the end
+// of the commit, so such an event may come before a report of the same commit that waits.
+const AT_ONCE = new Set([
+  'bind',
+  'unbind',
+  'closerequest',
+  'press',
+  'pointerdown',
+  'wheel',
+  'keydown',
+  'keyup',
+  'beforeinput',
+]);
 
 /**
  * Work that waits for the end of the running commit. A host can send an event in the middle of one: iOS
@@ -48,10 +59,15 @@ export function createLater() {
       depth--;
       schedule();
     },
+    /** Whether a commit runs, or the work that waited for one. */
+    get busy() {
+      return depth > 0 || running;
+    },
     /** Whether an event of now would overtake work that waits, or arrive in a commit. */
     get waits() {
       return depth > 0 || queue.length > 0;
     },
+    run,
     push(work) {
       queue.push(work);
       schedule();
@@ -70,15 +86,19 @@ export function createLater() {
 /** `dispatch`, with the events of a commit after that commit and in the order of the host. */
 export function deferReports(later, byKey, dispatch) {
   return (root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi) => {
-    if (!later.waits || AT_ONCE.has(type) || (type === 'dismiss' && key === 0))
+    if (!later.waits || (later.busy && (AT_ONCE.has(type) || (type === 'dismiss' && key === 0))))
       return dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
     const rec = byKey.get(key);
+    let result = 0;
     later.push(() => {
       // No handler hears an event of a removed node, as in Chromium with React. `dispatch` finds none for its
       // key, unless a new node has got it. Key 0 is the root's own.
       const now = byKey.get(key);
-      if (!now || now === rec) dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
+      if (!now || now === rec) result = dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
     });
-    return 0;
+    // Outside a commit work still waits only when a job of someone else threw before it. Then it runs now, this
+    // event last: a press that submits a form must see the text that was typed before it.
+    if (!later.busy) later.run();
+    return result;
   };
 }

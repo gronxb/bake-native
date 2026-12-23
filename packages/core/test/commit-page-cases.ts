@@ -4,8 +4,9 @@ import { createSignalSession } from '../src/signal/signal-driver.js';
 
 // What an app sees when the host sends events inside a commit (#638). Each renderer runs these cases with
 // the same page of its own. The page has the buttons 'once', 'twice', 'hide' and 'remove', which set `mode`.
-// 'twice' also sets a state in a layout effect: a second commit. Each handler calls `report(name, mode)`
-// and adds its name to the text "Seen". The field is controlled.
+// 'twice' also sets a state in a layout effect: a second commit. Each handler calls `report(name, mode)` and
+// adds its name to the text "Seen". The field is controlled, 'submit' reports its value, and each row of the
+// list shows its number and `mode`.
 
 export interface PageProps {
   report(name: string, mode: string): void;
@@ -15,9 +16,12 @@ interface Sent {
   inCommit?: number;
   events: string[];
   throws?: string;
+  /** A job of someone else throws before the waiting events run. The press on 'submit' comes then. */
+  foreign?: boolean;
 }
 
 const AT: Record<string, string> = {
+  bind: 'list',
   blur: 'field',
   input: 'field',
   scroll: 'scroll',
@@ -26,7 +30,7 @@ const AT: Record<string, string> = {
   animationend: 'moving',
 };
 
-async function press(renderer: any, App: unknown, button: string, { inCommit, events, throws }: Sent) {
+async function press(renderer: any, App: unknown, button: string, { inCommit, events, throws, foreign }: Sent) {
   const bn: any = createMockHost();
   const microtasks: (() => void)[] = [];
   vi.stubGlobal('__bn', bn);
@@ -35,7 +39,7 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
   bn.rect = () => ({ x: 0, y: 0, width: size, height: size });
   const signal = createSignalSession(bn);
   const nodes = (node = bn.root()): any[] => [node, ...node.children.flatMap((child: any) => nodes(child))];
-  const label = (name: string) => nodes().find((node) => node.attrs.get('aria-label') === name);
+  const label = (name: string) => nodes().find((node) => (node.attrs.get('aria-label') ?? node.className) === name);
   const text = (start: string) =>
     nodes()
       .map((node) => node.text)
@@ -76,8 +80,8 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
       errors.push((error as Error).message);
     }
   };
-  const dispatch = (key: number, type: string, extra = '') =>
-    bridge(() => signal.dispatchFromNative(root, element, null, key, type, 0, extra));
+  const dispatch = (key: number, type: string, extra = '', payload = 0) =>
+    bridge(() => signal.dispatchFromNative(root, element, null, key, type, payload, extra));
   bridge(() =>
     root.render(App, {
       report(name: string, mode: string) {
@@ -86,6 +90,7 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
       },
     }),
   );
+  expect(errors).toEqual([]);
   await new Promise((done) => setTimeout(done));
   bridge(() => {});
   const keys = Object.fromEntries(Object.entries(AT).map(([type, name]) => [type, bn.key(label(name))]));
@@ -102,24 +107,33 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
   const send = () => {
     for (const type of events) {
       if (type === 'resize') size = 20;
-      dispatch(type === 'resize' ? 0 : keys[type], type, type === 'input' ? 'typed' : '');
+      // The first slot of the list gets row 7.
+      dispatch(type === 'resize' ? 0 : keys[type], type, type === 'input' ? 'typed' : '', type === 'bind' ? 7 : 0);
     }
   };
   const commit = bn.commit;
   let commits = 0;
   bn.commit = () => {
     const result = commit();
-    if (++commits === inCommit) send();
+    if (++commits === inCommit) {
+      send();
+      if (foreign)
+        microtasks.push(() => {
+          throw new Error('foreign');
+        });
+    }
     return result;
   };
   dispatch(bn.key(label(button)), 'press');
+  if (foreign) dispatch(bn.key(label('submit')), 'press');
   if (!inCommit) send();
   else expect(commits, 'the page made too few commits').toBeGreaterThanOrEqual(inCommit);
   const seen = text('Seen')!.slice(seenBefore).trim();
+  const row = text('Row 7');
   root.dispose?.();
   root.unmount?.();
   signal.dispose();
-  return { log, errors, seen, writes };
+  return { log, errors, seen, writes, row };
 }
 
 /** Which handlers ran, the mode they saw, and what they set: it must be on the screen before the turn ends. */
@@ -157,6 +171,14 @@ export function commitPageCases(renderer: unknown, App: unknown) {
       expect(got).toMatchObject({ log: ['input once', 'scroll once'], errors: ['app'], seen: 'scroll' });
     });
   }
+  test('a row that the list binds shows its item and the new state', async () => {
+    const got = await press(renderer, App, 'once', { events: ['bind'] });
+    expect(got).toMatchObject({ row: 'once', errors: [] });
+  });
+  test('a press after a failed job sees the text that was typed before it', async () => {
+    const got = await press(renderer, App, 'once', { inCommit: 1, events: ['input'], foreign: true });
+    expect(got).toMatchObject({ log: ['input once', 'submit typed'], errors: ['foreign'] });
+  });
   test('the second commit really comes: its events wait for its end too', async () => {
     expect(await press(renderer, App, 'twice', { inCommit: 2, events: ['scroll'] })).toMatchObject(
       heard('twice', 'scroll'),

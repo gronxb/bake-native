@@ -162,6 +162,38 @@ test('a handler that throws does not stop the reports after it', () => {
   expect(log).toEqual(['commit', 'blur 1', 'focus 2']);
 });
 
+test('an event outside a commit first runs what waits, also when that throws', () => {
+  for (const type of ['press', 'change']) {
+    const { page, log, batch, drain, send } = open();
+    page.on['input 1'] = () => {
+      throw new Error('app');
+    };
+    page.inCommit = () => {
+      send(1, 'input');
+      send(1, 'blur');
+    };
+    batch([style(1)]);
+    // No drain: a job of someone else threw, and the host sends its next event.
+    expect(() => send(2, type)).toThrow('app');
+    expect(log).toEqual(['commit', 'input 1', 'blur 1', type + ' 2']);
+    drain();
+    expect(log).toHaveLength(4);
+  }
+});
+
+test('an event that runs what waits still gives the host its answer', () => {
+  const later = createLater();
+  vi.stubGlobal('queueMicrotask', () => {});
+  const heard: string[] = [];
+  const dispatch = deferReports(later, new Map(), (...args: unknown[]) => heard.push(args[4] as string));
+  later.enter();
+  expect(dispatch(null, null, null, 7, 'input', 0, '', null)).toBe(0);
+  expect(dispatch(null, null, null, 7, 'keyup', 0, '', null)).toBe(1);
+  later.leave();
+  expect(dispatch(null, null, null, 7, 'keydown', 0, '', null)).toBe(3);
+  expect(heard).toEqual(['keyup', 'input', 'keydown']);
+});
+
 test('a report for a node that the same commit or the next one removed is dropped', () => {
   for (const next of [false, true]) {
     const { page, log, batch, drain, key, sendKey } = open();

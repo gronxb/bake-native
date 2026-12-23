@@ -1,5 +1,7 @@
-import { Image, Pressable, ScrollView, Text, TextInput, View } from '@bake-native/octane';
+import { Image, List, Pressable, ScrollView, Text, TextInput, View } from '@bake-native/octane';
 import { useLayoutEffect, useState } from 'octane';
+
+const rows = Array.from({ length: 20 }, (_, id) => ({ id }));
 
 // The page of `commit-page-cases.ts` in core.
 export function App({ report }) @{
@@ -14,6 +16,7 @@ export function App({ report }) @{
     @for (const to of ['once', 'twice', 'hide', 'remove']; key to) {
       <Pressable accessibilityLabel={to} onPress={() => setMode(to)}><Text>{to}</Text></Pressable>
     }
+    <Pressable accessibilityLabel="submit" onPress={() => report('submit', value)}><Text>Submit</Text></Pressable>
     <Text>{'Mode ' + mode + ' ' + second}</Text>
     <Text>{'Seen' + seen}</Text>
     @if (mode !== 'remove') {
@@ -24,6 +27,8 @@ export function App({ report }) @{
     }
     <View accessibilityLabel="box" onLayout={() => saw('layout')} />
     <ScrollView accessibilityLabel="scroll" onScroll={() => saw('scroll')}><Text>Row</Text></ScrollView>
+    <List className="list" data={rows} itemHeight={20} style={{ height: 40 }}
+      renderItem={({ item }) => <Text>{'Row ' + item.id + ' ' + mode}</Text>} />
     <Image accessibilityLabel="image" source={{ uri: 'https://a.test/a.png' }} onLoad={() => saw('load')} />
     <View accessibilityLabel="moving" onTransitionEnd={() => saw('transitionend')} onAnimationEnd={() => saw('animationend')} />
   </View>
