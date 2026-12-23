@@ -218,7 +218,7 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
     }
 
     override fun onDetachedFromWindow() {
-        webView?.onPause()
+        end()
         super.onDetachedFromWindow()
     }
 
