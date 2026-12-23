@@ -538,5 +538,6 @@ internal fun BakeNativeRootView.destroyImpl() {
         nativeHandle = 0L
         jniDestroy(h)
     }
+    host.endWebViews()
     viewportRequests.awaitingLayout = false
 }

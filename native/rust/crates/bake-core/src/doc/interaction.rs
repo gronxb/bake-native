@@ -275,6 +275,22 @@ impl<H: NativeHostConfig> Doc<H> {
         change
     }
 
+    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The systems
+    /// of iOS and Android do this for their own views, so only a host that paints its fields itself calls it.
+    pub unsafe fn blur_hidden_focus(&mut self) {
+        let mut node = self.input.focused;
+        // An ancestor hides with `display` only: a child can be visible in a parent with `visibility: hidden`.
+        let mut hidden = !node.is_null() && (*node).computed.is_hidden();
+        while !node.is_null() {
+            hidden |= (*node).computed.display == crate::tags::DISPLAY_NONE;
+            if hidden {
+                self.focus_node(std::ptr::null_mut(), false);
+                return;
+            }
+            node = (*node).parent;
+        }
+    }
+
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
         self.sync_host_focus();
@@ -300,6 +316,22 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// The host moved the focus: a tap, or a command of ours that it has played by now. Sends the host
+    /// nothing. `input.host_focused` is what the host did, `input.focused` what the app wants. While a
+    /// wish waits for its view the two differ, and a report does not undo the wish.
+    pub unsafe fn focus_reported(&mut self, node: *mut Node, focused: bool) {
+        let input = &mut self.input;
+        let waits = input.focused != input.host_focused;
+        input.host_focused = match focused {
+            true => node,
+            false if input.host_focused == node => std::ptr::null_mut(),
+            false => return, // Late: the focus is elsewhere already.
+        };
+        if !waits {
+            input.set_focus(input.host_focused, false);
+        }
+    }
+
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
         build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
     }
