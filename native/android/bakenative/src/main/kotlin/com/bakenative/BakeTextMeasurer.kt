@@ -53,6 +53,7 @@ internal class BakeTextMeasurer(
         paint.textSize = fontSizeDp * density
         paint.typeface = face
         fun advance(start: Int, end: Int): Float {
+            BakeBenchCounts.text++
             val line = if (start == 0 && end == text.length && runs == null) lines.line(text, paint) else null
             val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
                 Text29.width(line, end)

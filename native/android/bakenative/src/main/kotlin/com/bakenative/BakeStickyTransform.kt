@@ -105,6 +105,7 @@ internal object BakeStickyHelper {
             originYPct = st.originYPct,
         )
         m.setValues(st.matrixVals)
+        BakeBenchCounts.matrix++
         if (BakeAndroid9Calls.setAnimationMatrix(view, m)) return
         // The device cannot draw the matrix. Everything but the skew goes into the view's own properties,
         // which touch reads too, so both use the same transform.

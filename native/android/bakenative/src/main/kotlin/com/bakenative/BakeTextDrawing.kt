@@ -203,6 +203,7 @@ private fun BakeText.drawDirectSingleLine(
     val line = directLine
     val end = textValue.length
     drawTextWithShadows(canvas) { c, p, ox, oy ->
+        BakeBenchCounts.text++
         if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.draw(c, line, end, drawX + ox, baselineY + oy, p)
         } else {
