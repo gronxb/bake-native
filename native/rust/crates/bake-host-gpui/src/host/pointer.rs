@@ -30,7 +30,7 @@ pub(super) struct PressStart {
     show: Option<u64>,
     /// The bar button or tab under the press.
     chrome: Option<ChromeInvoke>,
-    /// The pointer went further than a tap. Only a press outside a Modal or a sheet asks.
+    /// For `onPressOutside` only: "Drags and cancelled taps trigger neither callback."
     dragged: bool,
 }
 

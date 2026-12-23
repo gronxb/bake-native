@@ -47,7 +47,8 @@ impl BakeDesktopHost {
         let outside = self.doc.overlays.take_outside();
         match self.click_route(x, y) {
             ClickRoute::DismissSheet(sheet) => {
-                if start.is_some_and(|s| s.dragged) || press.pressed().is_some() {
+                // Pressed on a node, released on the backdrop: not a click of the backdrop.
+                if press.pressed().is_some() {
                     return false;
                 }
                 unsafe { self.doc.set_attr(sheet, "open", None) };
