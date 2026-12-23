@@ -103,13 +103,18 @@ Continue with [Quick start](/docs/quick-start#source-starter) from the checkout'
 <Accordion title="Build Hermes and native runtimes locally">
 
 Install [Rust and Cargo](https://rustup.rs/) and CMake first.
+Add `rust-src`. A build copies license texts from it into `THIRD_PARTY_NOTICES`.
+
+```sh
+rustup component add rust-src
+```
+
 Run the commands for your host from the `bakenative` directory.
 
 <Tabs items={['Apple', 'Android', 'Windows']}>
 <Tab value="Apple">
 
 ```sh
-rustup component add rust-src
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
 pnpm hermes -- --no-android
 sh tools/build-rust-apple.sh
@@ -122,7 +127,6 @@ Install NDK 28.2.13676358 and CMake 3.22.1 in SDK Manager. Add `cargo-ndk` and t
 
 ```sh
 cargo install cargo-ndk
-rustup component add rust-src
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 ```
 
