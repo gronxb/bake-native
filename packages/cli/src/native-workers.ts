@@ -8,6 +8,7 @@ import {
   intlMessage,
   intlUses,
   SUPPORT,
+  regexpFlagIssues,
   timerStringIssues,
   unresolvedImportIssues,
 } from '@bake-native/compiler';
@@ -409,6 +410,7 @@ export function checkWorkerChunkGlobals(
     ...(worker.code.includes('import') ? unresolvedImportIssues(ast) : []),
     ...globalMemberIssues(ast, dead, refs, scopes, guardedPaths, workerMemberGlobals),
     ...timerStringIssues(ast, dead, refs),
+    ...regexpFlagIssues(ast, dead, refs, guardedPaths),
   ]) {
     const pos = lineColAt(worker.code, finding.start ?? 0);
     errors.push({ file: relFile, line: pos.line, column: pos.column, ...finding });

@@ -129,7 +129,7 @@ final class BakeTextTypographyTests: XCTestCase {
     }
     XCTAssertEqual(advance("1111", font: sysTabular), advance("8888", font: sysTabular), accuracy: 0.01)
 
-    // BakeFontFaceRegistry.makeCTFont caches distinct CTFonts per fontVariantNumeric.
+    // BakeBundleFonts.makeCTFont caches distinct CTFonts per fontVariantNumeric.
     let fontURL = URL(fileURLWithPath: #filePath)
       .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .appendingPathComponent("tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf")
@@ -144,7 +144,7 @@ final class BakeTextTypographyTests: XCTestCase {
       isVariable: false,
       order: 0
     )
-    let reg = BakeFontFaceRegistry()
+    let reg = BakeBundleFonts(rules: [])
     let normalFont = try XCTUnwrap(
       reg.makeCTFont(for: rule, size: 16, weight: 400, italic: false, synthesis: 0, fontVariantNumeric: 0)
     )
