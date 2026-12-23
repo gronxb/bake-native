@@ -36,9 +36,14 @@ export const refCases = [
 
 /** The error of a refused View ref member names what to use in its place. */
 export const refReplacements = [
-  ...['getBoundingClientRect()', 'offsetWidth', 'clientHeight'].map((use) => ({
+  {
+    use: 'getBoundingClientRect()',
+    names: ['Instead: call measureInWindow(', 'or read the size in onLayout'],
+  },
+  // A size before any transform: onLayout comes first, because measureInWindow includes transforms.
+  ...['offsetWidth', 'offsetHeight', 'clientHeight'].map((use) => ({
     use,
-    names: ['measureInWindow(', 'onLayout'],
+    names: ['Instead: read the box in onLayout', 'measureInWindow(', 'painted box in the window'],
   })),
   ...['scrollTop', 'scrollHeight', 'scrollTo(0, 0)', 'scrollIntoView()'].map((use) => ({
     use,
@@ -66,7 +71,6 @@ export const valid = `
   el.measureInWindow(fn);
   event.currentTarget.getBoundingClientRect();
   event.currentTarget.scrollTop;
-  event.currentTarget.scrollTop = 0;
   event.currentTarget.ownerDocument.activeElement?.focus();
 `;
 

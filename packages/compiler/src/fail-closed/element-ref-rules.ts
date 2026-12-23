@@ -18,8 +18,11 @@ import { SUPPORT } from './support.ts';
 function viewRefReplacement(member: string): string {
   if (/^scroll/.test(member))
     return 'read the offset in onScroll (event.currentTarget.scrollTop), and set it with scrollTo on a <ScrollView> ref';
-  if (/^(getBoundingClientRect|getClientRects|(offset|client)(Left|Top|Width|Height))$/.test(member))
+  if (/^getBoundingClientRect$|^getClientRects$/.test(member))
     return 'call measureInWindow((x, y, width, height) => …) on the ref, or read the size in onLayout';
+  // measureInWindow includes transforms, and these sizes do not.
+  if (/^(offset|client)(Left|Top|Width|Height)$/.test(member))
+    return 'read the box in onLayout, or call measureInWindow((x, y, width, height) => …) on the ref for the painted box in the window';
   return 'use a ViewRef method or branch on import.meta.env.BAKE_TARGET';
 }
 
