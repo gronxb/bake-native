@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { compile } from 'octane/compiler';
-import { build, transformWithOxc } from 'vite';
 import { afterAll, beforeAll, describe, test } from 'vitest';
-import { lowerViews as lowerOctane } from '../../packages/octane/compiler/lower-views.ts';
-import { lowerViews as lowerReact } from '../../packages/react/compiler/intrinsics.ts';
+import { bundle } from './bundle.ts';
 import {
   FAMILIES,
   firstRenders,
@@ -18,7 +15,6 @@ import {
   type Part,
 } from './families.ts';
 
-const packages = join(import.meta.dirname, '../../packages').replaceAll('\\', '/');
 const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.json'))('playwright');
 
 const setup = `const roots = [];
@@ -26,7 +22,6 @@ globalThis.mount = () => { const box = document.body.appendChild(document.create
 globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); return true; };`;
 const APPS = {
   react: {
-    entry: '/app/src/App.tsx',
     source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/react';
 const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/>
   : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
@@ -39,7 +34,6 @@ const makeRoot = (box) => { const root = createRoot(box); return (style, name, k
 ${setup}`,
   },
   octane: {
-    entry: '/app/src/App.tsrx',
     source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/octane';
 function App(p) @{
   @if (p.kind === 'List') { <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/> }
@@ -54,56 +48,6 @@ const makeRoot = (box) => { const root = createRoot(box); return (style, name, k
 ${setup}`,
   },
 };
-
-async function bundle(name: 'react' | 'octane', dev: boolean) {
-  const { entry, source } = APPS[name];
-  const src = `${packages}/${name}/src`;
-  const output: any = await build({
-    root: src,
-    configFile: false,
-    logLevel: 'silent',
-    mode: dev ? 'development' : 'production',
-    define: {
-      'import.meta.env.BAKE_TARGET': '"web"',
-      __BAKE_TARGET__: '"web"',
-      __BAKE_DEV__: String(dev),
-      'process.env.NODE_ENV': JSON.stringify(dev ? 'development' : 'production'),
-    },
-    plugins: [
-      {
-        name: 'style-order',
-        enforce: 'pre',
-        resolveId(id, importer) {
-          if (id === entry) return id;
-          if (id.endsWith('.css')) return '\0empty';
-          if (id.startsWith('@bake-native/react/jsx')) return `${src}/${id.slice(19)}.js`;
-          if (id === `@bake-native/${name}`) return `${src}/index.js`;
-          return importer === entry ? this.resolve(id, `${src}/index.js`, { skipSelf: true }) : null;
-        },
-        async load(id) {
-          if (id === '\0empty') return '';
-          if (id !== entry) return null;
-          if (name === 'octane') return source;
-          const lowered = lowerReact(source, entry, 'web')?.code ?? source;
-          return (await transformWithOxc(lowered, entry, { jsx: { runtime: 'automatic' } })).code;
-        },
-        transform(code, id) {
-          const file = id.split('?')[0].replaceAll('\\', '/');
-          if (!file.endsWith('.tsrx')) return null;
-          const lowered = lowerOctane(code, file, 'web')?.code ?? code;
-          return { code: compile(lowered, file, { mode: 'client', hmr: false }).code, map: null };
-        },
-      },
-    ],
-    build: {
-      write: false,
-      minify: false,
-      target: 'esnext',
-      rollupOptions: { input: entry, output: { format: 'es', codeSplitting: false } },
-    },
-  });
-  return [output].flat()[0].output[0].code;
-}
 
 // A class for the same sides: inline declarations win over it, whatever name each uses.
 const CLASSES =
@@ -124,7 +68,7 @@ for (const name of ['react', 'octane'] as const) {
       const warnings: string[] = [];
       afterAll(() => assert.deepEqual([...new Set(warnings)], []));
       beforeAll(async () => {
-        const code = await bundle(name, dev);
+        const code = await bundle(name, APPS[name].source, { dev });
         page = await browser.newPage();
         page.on('console', (message: any) => {
           if (/style property|shorthand/i.test(message.text())) warnings.push(message.text().slice(0, 300));
