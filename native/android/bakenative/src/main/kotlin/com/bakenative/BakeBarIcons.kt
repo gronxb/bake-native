@@ -16,11 +16,30 @@ internal object BakeBarIcons {
 
     /**
      * The bits of [DARK] that hold for [window]. From Android 11 on, a window has two places for them, and
-     * the new one does not report what a theme or an older library wrote into the old one.
+     * the new one does not report what an older library wrote into the old one.
+     *
+     * Android 11 to 14: the new place wins once it is used, but white there reads like "never used". So a
+     * host with dark icons from its theme or the old place that sets both bars to white only through
+     * `WindowInsetsController` still counts as dark.
      */
     fun of(window: Window): Int {
-        val flags = window.decorView.systemUiVisibility and DARK
-        return if (Build.VERSION.SDK_INT >= 30) flags or Insets30.darkIcons(window) else flags
+        val old = window.decorView.systemUiVisibility and DARK
+        if (Build.VERSION.SDK_INT < 30) return old
+        val new = Insets30.darkIcons(window)
+        if (Build.VERSION.SDK_INT < 35) return if (new != WHITE) new else old
+        // From Android 15 on, the theme is in both places, so the one that differs from it is the host's choice.
+        val theme = ofTheme(window)
+        return theme xor ((new xor theme) or (old xor theme))
+    }
+
+    private fun ofTheme(window: Window): Int {
+        val theme = window.context.obtainStyledAttributes(
+            intArrayOf(android.R.attr.windowLightStatusBar, android.R.attr.windowLightNavigationBar),
+        )
+        val status = if (theme.getBoolean(0, false)) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
+        val navigation = if (theme.getBoolean(1, false)) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
+        theme.recycle()
+        return status or navigation
     }
 
     /** Writes both places, and leaves every other flag of [window] as it is. */
