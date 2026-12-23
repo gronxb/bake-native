@@ -1,6 +1,8 @@
 package com.bakenative
 
 import android.accessibilityservice.AccessibilityService
+import android.app.AlertDialog
+import android.app.Dialog
 import android.app.UiAutomation
 import android.os.Build
 import android.os.SystemClock
@@ -11,6 +13,7 @@ import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -143,6 +146,71 @@ class BakeImeDeviceTest {
                 screen.back()
                 screen.waitForKeyboard(false)
                 screen.waitFor("mode $mode: closed") { !screen.isOpen() && screen.height() == 0 }
+            } finally {
+                screen.close()
+            }
+        }
+    }
+
+    /**
+     * Windows of the host on top of the page. The page is told what covers its window, whoever opened the keyboard, and losing the
+     * focus alone says nothing. Below Android 11 one case is a known limit: adjustNothing, and no field of ours had the focus.
+     */
+    @Test
+    fun theKeyboardOfAHostDialogIsReportedAndAnAlertIsNot() {
+        for (mode in modes) for (ours in listOf(true, false)) {
+            val name = "host dialog mode=$mode, our field has the focus=$ours"
+            val screen = ImeTestScreen(mode)
+            try {
+                if (ours) {
+                    screen.openKeyboard(screen.field)
+                    screen.waitFor("$name: open") { screen.isOpen() }
+                    SystemClock.sleep(500)
+                } else {
+                    screen.main {
+                        val page = screen.root.parent as View
+                        page.isFocusableInTouchMode = true
+                        assertTrue(page.requestFocus())
+                    }
+                }
+                val before = screen.read { screen.events.clear(); screen.isOpen() }
+                val alert = screen.read { AlertDialog.Builder(screen.activity).setMessage("No field here").show() }
+                screen.waitFor("$name: the alert has the focus") { !screen.decor.hasWindowFocus() }
+                SystemClock.sleep(1000)
+                screen.main { alert.dismiss() }
+                screen.waitFor("$name: the page has the focus again") { screen.decor.hasWindowFocus() }
+                SystemClock.sleep(1000)
+                note("$name, alert: events=${screen.read { screen.events.toList() }}")
+                if (api < 30) assertEquals("$name: an alert says nothing", emptyList<Any>(), screen.read { screen.events.toList() })
+                assertEquals("$name: after the alert", before, screen.read { screen.isOpen() })
+
+                val dialog = screen.read {
+                    screen.events.clear()
+                    Dialog(screen.activity).apply {
+                        val field = EditText(screen.activity)
+                        setContentView(field, ViewGroup.LayoutParams(600, LayoutParams.WRAP_CONTENT))
+                        window!!.setSoftInputMode(LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+                        field.requestFocus()
+                        show()
+                    }
+                }
+                screen.waitFor("$name: the dialog has the focus") { dialog.window!!.decorView.hasWindowFocus() }
+                screen.waitForKeyboard(true)
+                val (open, events) = screen.read { screen.isOpen() to screen.events.map { it.first } }
+                note("$name, dialog: open=$open events=${screen.read { screen.events.toList() }}")
+                val isTold = ours || mode != LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                if (api < 30) {
+                    assertEquals("$name: open", isTold, open)
+                    // A plain page on Android 9 hears nothing new when the keyboard goes over to the dialog. Android 14 says 0 for a moment.
+                    if (ours || !isTold) assertEquals(name, emptyList<String>(), events)
+                    else assertEquals("$name: $events", 1 to 0, events.count { it == "didShow" } to events.count { it == "didHide" })
+                }
+                screen.main { screen.events.clear(); dialog.dismiss() }
+                screen.waitForKeyboard(false)
+                screen.waitFor("$name: closed") { !screen.isOpen() && screen.height() == 0 }
+                val after = screen.read { screen.events.map { it.first } }
+                note("$name, dialog closed: events=$after")
+                if (api < 30) assertTrue("$name: $after", after.count { it == "didHide" } <= 1 && "didShow" !in after)
             } finally {
                 screen.close()
             }

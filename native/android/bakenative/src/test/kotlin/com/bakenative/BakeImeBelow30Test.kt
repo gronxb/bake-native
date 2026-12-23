@@ -58,8 +58,13 @@ class BakeImeBelow30Test {
         field.layout(0, 0, 200, 40)
         if (focus) assertTrue(field.requestFocus())
         tell(decor, system = BAR)
+        windowFocus(true)
         return root
     }
+
+    /** Another window, for example a dialog of the host, takes the focus of this one or gives it back. */
+    private fun windowFocus(has: Boolean) =
+        ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(decor, "mAttachInfo"), "mHasWindowFocus", has)
 
     private fun place(root: View, top: Int, bottom: Int, width: Int = 400, height: Int = 800) {
         decor.layout(0, 0, width, height)
@@ -270,6 +275,52 @@ class BakeImeBelow30Test {
         decor.findFocus()?.clearFocus()
         repeat(5) { laidOut() }
         assertEquals(0, reads)
+        root.destroy()
+    }
+
+    /** The page is told what covers its window, whoever opened the keyboard, as visualViewport on the web. */
+    @Test
+    fun theKeyboardOfAHostDialogIsReportedAlsoWithoutAFocusedFieldOfOurs() {
+        for (resizes in listOf(false, true)) {
+            events.clear()
+            val root = root(focus = false)
+            decor.findFocus()?.clearFocus()
+            windowFocus(false)
+            laidOut()
+            assertEquals("losing the focus says nothing", emptyList<Any>(), events)
+            tell(decor, system = if (resizes) 300 else BAR, visible = 500)
+            repeat(2) { laidOut() }
+            assertTrue("resizes=$resizes", root.isOpen())
+            // The dialog closes and the window has the focus again before the keyboard has gone.
+            windowFocus(true)
+            laidOut()
+            tell(decor, system = BAR)
+            repeat(2) { laidOut() }
+            assertFalse("resizes=$resizes", root.isOpen())
+            assertEquals("resizes=$resizes", listOf("didShow", "didHide"), events.map { it.first })
+            root.destroy()
+            decor.removeView(root)
+        }
+    }
+
+    @Test
+    fun losingTheWindowFocusAloneReportsNothing() {
+        val root = root()
+        tell(decor, system = BAR, visible = 500)
+        laidOut()
+        // A menu or an alert: the keyboard stays.
+        windowFocus(false)
+        laidOut()
+        windowFocus(true)
+        laidOut()
+        assertEquals(listOf("didShow" to 300), events)
+        // A dialog with a field of its own: at most one closed/open pair, and only when the system says closed.
+        windowFocus(false)
+        tell(decor, system = BAR)
+        repeat(2) { laidOut() }
+        tell(decor, system = BAR, visible = 540)
+        repeat(2) { laidOut() }
+        assertEquals(listOf("didShow" to 300, "didHide" to 0, "didShow" to 260), events)
         root.destroy()
     }
 
