@@ -71,6 +71,8 @@ on the commit that is released:
 - [ ] Android 9, `armeabi-v7a`, on a device that allows it: the same command with `--abi armeabi-v7a`
 - [ ] One device with API 34 or newer: the same command
 
+The `armeabi-v7a` run proves only the Kotlin side in a 32-bit process: the test APK holds no native library of ours.
+
 Each run has to end with exit status 0. Keep its output: it names the commit, the API level and the architecture.
 `node tools/ci-tests-cli.ts check` prints how many tests these are.
 
