@@ -46,16 +46,15 @@ jobs:
           one() { rm -f bakenative/held.hprof; echo "#### $1 $2"
             ./gradlew :bakenative:testDebugUnitTest --tests "*BakeScreenPageReleaseTest.$2" --console=plain > o.txt 2>&1
             grep -E "FAILED|Error: |tests completed|Exception|^e: |BUILD" o.txt
-            [ -f bakenative/held.hprof ] && java -Xmx3g -cp "lib/*" ../../probe/Chain.java bakenative/held.hprof com.bakenative.BakePageContainer 2>/dev/null | grep -vE "Leaking: UNKNOWN|~~~" | awk '/HEAP ANALYSIS/{p=1}/LIBRARY LEAKS/{exit}p' | head -120; }
+            [ -f bakenative/held.hprof ] && java -Xmx3g -cp "lib/*" ../../probe/Chain.java bakenative/held.hprof com.bakenative.BakePageContainer > chain.txt 2>&1; ls -l bakenative/held.hprof; grep -vE "Leaking: UNKNOWN|~~~" chain.txt | head -130; }
           one plain rootIsRemovedDuringTheGesture
           one plain activityIsDestroyedDuringTheGesture
           python3 - <<'P'
           p='bakenative/src/main/kotlin/com/bakenative/BakeScreenStack.kt'; s=open(p).read()
           a='    fun dispose() {\n        pending?.finish()\n'
           assert s.count(a)==1
-          s=s.replace(a,a+'        if (!manager.isDestroyed) manager.executePendingTransactions()\n')
+          s=s.replace(a,a+'        if (root.isAttachedToWindow) (root as? ViewGroup)?.let { androidx.transition.TransitionManager.endTransitions(it) }\n')
           open(p,'w').write(s)
           P
-          one fixed rootIsRemovedDuringTheGesture
-          one fixed 'rootIsRemoved*'
+          one fixed '*'
           true
