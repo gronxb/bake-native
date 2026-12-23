@@ -84,6 +84,42 @@ class AudioRootEndTest {
         assertEquals(1, recorder.releases.get())
     }
 
+    /** Nobody is left who could be told where the file is. */
+    @Test fun theUnfinishedRecordingIsDeleted() {
+        val recorder = Recorder()
+        var file: File? = null
+        val module = audio { output ->
+            output.writeText("half a recording")
+            file = output
+            recorder
+        }
+        val root = rootIn(activity).apply { registerModule(module) }
+        module.invokeAsync("startRecording")
+        assertTrue(file!!.exists())
+
+        root.destroy()
+
+        assertTrue("the unfinished recording is still there", settles { !file!!.exists() })
+    }
+
+    /** What the app did receive is the app's: closing the root leaves it alone. */
+    @Test fun aFinishedRecordingStays() {
+        var file: File? = null
+        val module = audio { output ->
+            output.writeText("a recording")
+            file = output
+            Recorder()
+        }
+        val root = rootIn(activity).apply { registerModule(module) }
+        module.invokeAsync("startRecording")
+        module.invokeAsync("stopRecording")
+
+        root.destroy()
+
+        settles(300) { !file!!.exists() }
+        assertTrue(file!!.exists())
+    }
+
     @Test fun aRecorderThatFailsToStopIsFreed() {
         val recorder = Recorder(failingStop = true)
         val module = audio { recorder }

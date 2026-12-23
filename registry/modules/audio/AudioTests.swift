@@ -130,16 +130,27 @@ final class AudioTests: XCTestCase {
   #if os(iOS)
   /// The host app may keep the view after `destroy()`, so the recording cannot wait for `deinit`.
   @MainActor
-  func testClosingTheRootStopsItsRecordingOnly() async throws {
+  func testClosingTheRootStopsAndDeletesItsRecordingOnly() async throws {
     final class Stops: @unchecked Sendable {
       private let lock = NSLock()
       private var counts = [0, 0]
+      private var files: [Int: URL] = [:]
       func add(_ i: Int) { lock.withLock { counts[i] += 1 } }
+      func open(_ i: Int, _ file: URL) throws {
+        try Data("half a recording".utf8).write(to: file)
+        lock.withLock { files[i] = file }
+      }
       var all: [Int] { lock.withLock { counts } }
+      func exists(_ i: Int) -> Bool {
+        lock.withLock { files[i] }.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+      }
     }
     let stops = Stops()
     let modules = (0..<2).map { i in
-      AudioModule { _ in AudioModule.RecorderHandle(currentTime: { 1 }, stop: { stops.add(i) }) }
+      AudioModule { file in
+        try stops.open(i, file)
+        return AudioModule.RecorderHandle(currentTime: { 1 }, stop: { stops.add(i) })
+      }
     }
     let roots = modules.map { module in
       let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
@@ -148,15 +159,18 @@ final class AudioTests: XCTestCase {
     }
     for module in modules { _ = try await module.invokeAsync("startRecording", []) }
     XCTAssertEqual(stops.all, [0, 0])
+    XCTAssertTrue(stops.exists(0))
 
     roots[0].destroy()
     roots[0].destroy()
 
-    for _ in 0..<100 where stops.all[0] == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+    for _ in 0..<100 where stops.exists(0) { try await Task.sleep(nanoseconds: 10_000_000) }
     XCTAssertEqual(stops.all, [1, 0])
+    XCTAssertFalse(stops.exists(0), "nobody is left who could be told where the file is")
     _ = try await modules[1].invokeAsync("stopRecording", [])
     XCTAssertEqual(stops.all, [1, 1])
     roots[1].destroy()
+    XCTAssertTrue(stops.exists(1), "the app received this one")
   }
   #endif
 }
