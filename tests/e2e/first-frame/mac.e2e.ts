@@ -11,7 +11,7 @@ import { STALE_ROWS } from './stale-fixture.ts';
 // 600 ms in (`macHost.open()`), and reads the recording as on iOS: no blank frame between the
 // list and the screen, tap -> content within the budget, and for the stale pair no frame of
 // another screen first. The macOS host keeps no frame cache: every open is the iOS `cold`
-// state (the bundle's own app.baked). Needs screen recording permission for the process the run
+// state (the bundle's own frame.baked). Needs screen recording permission for the process the run
 // starts from (the recorder fails the test without it).
 // FIRST_FRAME_REPEAT (10), FIRST_FRAME_EXAMPLES, FIRST_FRAME_PAIRING=off,
 // FIRST_FRAME_BUDGET_MS (500), FIRST_FRAME_OUT.
@@ -62,7 +62,11 @@ async function record(app: any, macHost: any, example: string, name: string, dir
   if (!('path' in video)) throw new Error('first-frame needs a local recording');
   const kept = join(dir, `run-${i + 1}.mp4`);
   copyFileSync(video.path, kept);
-  return { run: i + 1, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400, top: TOP, bottom: 0 }) };
+  return {
+    run: i + 1,
+    video: kept,
+    ...analyzeFirstFrame(kept, { afterMs: 400, top: TOP, bottom: 0, tapShows: false }),
+  };
 }
 
 for (const example of EXAMPLES) {
