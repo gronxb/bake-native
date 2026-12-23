@@ -8,6 +8,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     // A detach can be a move. Count live chrome until the slot is retired.
     if (view is BakeHeaderView) headerViewCount--
     if (view is BakeTabBarView) tabBarViewCount--
+    BakeCoreFocus.set(view, false)
     if (view is BakeControlView) {
         view.onPick = null
         view.dismissPicker()
@@ -202,7 +203,7 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     if (child.parent !== parent) {
         child.findFocus()?.let { focused -> batchRegistry.afterBatch { focused.clearFocus() } }
     }
-    (child.parent as? ViewGroup)?.removeView(child)
+    (child.parent as? ViewGroup)?.let { BakeCoreFocus.removeChild(it, child) }
 }
 
 internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: Float, hDp: Float) {

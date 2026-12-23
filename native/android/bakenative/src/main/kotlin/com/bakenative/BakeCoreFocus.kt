@@ -2,47 +2,66 @@ package com.bakenative
 
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import java.util.WeakHashMap
 
 /**
  * The views the core counts as focused, at most one per root. The core owns the focus. An overlay
  * that moves into a dialog's window and back is a move only for Android: a view that leaves its
  * parent loses its Android focus, so the focus is given back once the view is in its new place.
+ *
+ * An entry goes when the core takes the focus away, releases the view, or the document ends. The
+ * keys are weak, so a view that misses all three is not kept alive either.
  */
 internal object BakeCoreFocus {
     private val focused = WeakHashMap<View, Boolean>()
-    private var moving = false
+    private var moving: View? = null
 
     fun set(view: View, active: Boolean) {
         if (active) focused[view] = true else focused.remove(view)
     }
 
+    /** The document of [host] ends: what its overlays hold loses the focus for good, with its events. */
+    fun endDocument(host: BakeViewHost) {
+        focused.keys.removeAll { it in host.viewNodePtrs }
+    }
+
     /** [view] loses or gets its Android focus only because its overlay moves: no event for the app. */
-    fun isMoving(view: View): Boolean = moving && focused.containsKey(view)
+    fun isMoving(view: View): Boolean = moving === view
 
     /**
-     * Removes [overlay]. In touch mode Android would then focus the first text field left in the
-     * window, which the app did not ask for, so the window blocks its descendants meanwhile.
+     * Removes [child] from [parent]. If it holds the focus, Android would focus the first view left
+     * in the window that takes it, such as a text field, which the app did not ask for. So the window
+     * blocks its descendants meanwhile. Outside touch mode the page itself takes the focus, as in
+     * `bindViewHost`, so that it still gets the keys.
      */
-    fun removeOverlay(parent: ViewGroup, overlay: View) {
-        if (!overlay.hasFocus()) {
-            parent.removeView(overlay)
+    fun removeChild(parent: ViewGroup, child: View) {
+        if (!child.hasFocus()) {
+            parent.removeView(child)
             return
         }
-        val window = if (overlay.isInTouchMode) parent.rootView as? ViewGroup else null
-        val focusability = window?.descendantFocusability
-        window?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-        try {
-            whileMoving { parent.removeView(overlay) }
-        } finally {
-            if (window != null && focusability != null) window.descendantFocusability = focusability
+        val held = child.findFocus()?.takeIf { it in focused }
+        val inTouchMode = child.isInTouchMode
+        blockingDescendants(parent.rootView as ViewGroup) {
+            whileMoving(held) { parent.removeView(child) }
         }
+        if (inTouchMode) return
+        val page = pageOf(parent) ?: return
+        blockingDescendants(page) { page.requestFocus() }
     }
 
     fun addOverlay(parent: ViewGroup, overlay: View, index: Int = -1) {
         parent.addView(overlay, index)
         val view = focusedInside(overlay) ?: return
-        if (!view.isFocused) whileMoving { takeFocus(view) }
+        if (view.isFocused) return
+        val field = view as? EditText
+        val start = field?.selectionStart ?: -1
+        val end = field?.selectionEnd ?: -1
+        whileMoving(view) { takeFocus(view) }
+        // A text field may move its caret when it gets the focus.
+        if (field != null && start >= 0 && (field.selectionStart != start || field.selectionEnd != end)) {
+            field.setSelection(start, end)
+        }
     }
 
     private fun focusedInside(overlay: View): View? {
@@ -56,9 +75,28 @@ internal object BakeCoreFocus {
         return null
     }
 
-    private inline fun whileMoving(block: () -> Unit) {
+    private fun pageOf(view: View): BakeNativeRootView? {
+        var current: Any? = view
+        while (current is View) {
+            if (current is BakeNativeRootView) return current
+            current = current.parent
+        }
+        return null
+    }
+
+    private inline fun blockingDescendants(group: ViewGroup, block: () -> Unit) {
+        val before = group.descendantFocusability
+        group.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        try {
+            block()
+        } finally {
+            group.descendantFocusability = before
+        }
+    }
+
+    private inline fun whileMoving(view: View?, block: () -> Unit) {
         val before = moving
-        moving = true
+        moving = view
         try {
             block()
         } finally {

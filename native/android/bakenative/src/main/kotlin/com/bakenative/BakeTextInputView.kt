@@ -138,7 +138,12 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
                     composingSent = false
                     emitCompositionEnd(lastMarkedText)
                 }
-                if (BakeCoreFocus.isMoving(this)) return@setOnFocusChangeListener
+                if (BakeCoreFocus.isMoving(this)) {
+                    // The keyboard starts anew in the next window: its first letter must not
+                    // replace the syllable that was being composed here.
+                    text?.let(BaseInputConnection::removeComposingSpans)
+                    return@setOnFocusChangeListener
+                }
                 val cur = text?.toString() ?: ""
                 if (cur != lastCommittedValue) {
                     lastCommittedValue = cur

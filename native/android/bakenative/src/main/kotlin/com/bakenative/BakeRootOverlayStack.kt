@@ -116,7 +116,7 @@ internal object AndroidOverlayHostOps : OverlayHostOps {
     override fun childCount(container: Any): Int = (container as ViewGroup).childCount
     override fun childAt(container: Any, index: Int): Any? = (container as ViewGroup).getChildAt(index)
     override fun removeFromParent(parent: Any, child: Any) {
-        BakeCoreFocus.removeOverlay(parent as ViewGroup, child as View)
+        BakeCoreFocus.removeChild(parent as ViewGroup, child as View)
     }
     override fun addChild(container: Any, child: Any) {
         BakeCoreFocus.addOverlay(container as ViewGroup, child as View)

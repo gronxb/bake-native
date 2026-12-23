@@ -459,6 +459,7 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     host.alerts.dismiss()
     backDispatcher.setHasTargets(false)
     screenStack?.dispose()
+    BakeCoreFocus.endDocument(host)
     teardownInlineOverlays()
     dismissModalDialog(clearNativeViewport = false)
     dismissSheetDialog(notifyJs = false)
