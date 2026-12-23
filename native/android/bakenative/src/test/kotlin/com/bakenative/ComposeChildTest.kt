@@ -31,7 +31,7 @@ import org.robolectric.annotation.Implements
 
 /** Stands in for the JNI library. Loading the bundle creates the views of its first screen. */
 @Implements(BakeNativeRootView::class, isInAndroidSdk = false)
-class ShadowRootWithFirstScreen : ShadowRootWithModal() {
+open class ShadowRootWithFirstScreen : ShadowRootWithModal() {
     @Implementation
     fun nativeLoadBaked(handle: Long, baked: ByteArray, hbc: ByteArray?): Int {
         createViews?.invoke()
