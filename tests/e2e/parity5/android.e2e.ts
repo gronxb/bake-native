@@ -167,9 +167,19 @@ async function runCell(p5: any, c: Cell, os: string) {
     const unsupported = (c.actions ?? []).filter((a) => !a.tap);
     if (unsupported.length) throw new Error(`parity5 android: no driver for actions ${JSON.stringify(unsupported)}`);
     const tap = c.actions?.map((a) => a.tap).join(';');
+    const { readyText } = variantOf(c.variant);
     for (const warm of [true, false]) {
       await p5.stop();
-      await p5.start({ bundle, out: o, scheme: c.scheme, size: s.size.join('x'), hold: !warm, innerScroll, tap });
+      await p5.start({
+        bundle,
+        out: o,
+        scheme: c.scheme,
+        size: s.size.join('x'),
+        hold: !warm,
+        innerScroll,
+        readyText,
+        tap,
+      });
       if (warm) {
         await timed('warm', () => p5.waitFile(o, 'hydrated.json'));
         continue;

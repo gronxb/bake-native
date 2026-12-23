@@ -131,6 +131,17 @@ fn find_by_spec(root: *mut Node, spec: &str) -> *mut Node {
     find_by_id(root, spec)
 }
 
+/// Whether a tap on `node` does nothing because it, or an element around it, is disabled.
+unsafe fn is_disabled(mut node: *const Node) -> bool {
+    while !node.is_null() {
+        if (*node).a11y.disabled || (*node).control.as_ref().is_some_and(|c| c.disabled) {
+            return true;
+        }
+        node = (*node).parent;
+    }
+    false
+}
+
 fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
     unsafe {
         let f = (*node).applied.frame.unwrap_or_default();
@@ -323,6 +334,11 @@ impl BakeDesktopHost {
         Some(offset)
     }
 
+    /// Whether the page has the target of a test action (a `data-testid` or `text:<label>`).
+    pub fn has_test_target(&self, spec: &str) -> bool {
+        !find_by_spec(self.doc.root, spec).is_null()
+    }
+
     /// Run a stateful parity5 test action (`tap`, `focus`, `fill`, `key`) after hydration.
     pub fn run_test_action(
         &mut self,
@@ -336,6 +352,9 @@ impl BakeDesktopHost {
                 let node = find_by_spec(self.doc.root, spec);
                 if node.is_null() {
                     return Err(format!("tap: no element matching {spec}"));
+                }
+                if unsafe { is_disabled(node) } {
+                    return Err(format!("tap: {spec} is disabled"));
                 }
                 let id = unsafe { u64::from((*node).layout_id) };
                 let vh = self.doc.viewport_h.max(1.0);

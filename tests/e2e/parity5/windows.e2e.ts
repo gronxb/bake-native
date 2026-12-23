@@ -121,6 +121,8 @@ for (const c of selected) {
             .map(([id, [x, y]]) => `${id}=${x},${y}`)
             .join(';'),
         );
+      const { readyText } = variantOf(c.variant);
+      if (readyText) query.set('ready-text', readyText);
       if (c.actions) query.set('actions', JSON.stringify(c.actions));
       query.set('external-capture', '');
       let report: any;

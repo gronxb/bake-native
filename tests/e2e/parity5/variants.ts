@@ -36,6 +36,16 @@ const DEMO = (id) => ({
   replace: `const DEFAULT_DEMO = '${id}';`,
 });
 
+// codex-relay gives a desktop window the pairing field at every width, the web only in a wide one.
+// parity5 compares the same content, so the width decides on every target.
+const CODEX_PAIRING_BY_WIDTH = {
+  file: 'src/components/chat/ChatScreen.tsx',
+  find: `import.meta.env.BAKE_TARGET === 'mac' ||
+              import.meta.env.BAKE_TARGET === 'windows' ||
+              (import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)`,
+  replace: 'usesExpandedSidebar',
+};
+
 // The Controls demo prints what the native Platform module answers (OS version, a measured
 // delay): platform code with a different value per host and run, and no line at all on the web.
 // parity5 compares screens without platform code, so the line is off on every target.
@@ -432,6 +442,7 @@ export const VARIANTS = {
     ],
   },
   // Orbit initializes its GPU device after hydration. Compare the arena before and after a hit.
+  // `readyText`: both sides wait for this text before they measure or tap.
   webgpu: {
     dir: 'examples/webgpu',
     project: ['bake.config.ts', 'bake-modules.json'],
@@ -439,7 +450,7 @@ export const VARIANTS = {
     styles: 'src/style.css',
     nodeModules: true,
     hydratedOnly: true,
-    webReadyText: 'FIRE TO ENGAGE',
+    readyText: 'FIRE TO ENGAGE',
     patches: [{ file: 'src/frames.ts', find: 'const running = active(p);', replace: 'const running = false;' }],
     actionStates: [{ suffix: 'first-hit', actions: [{ tap: 'fire' }] }],
   },
@@ -488,6 +499,7 @@ export const VARIANTS = {
         find: 'initialRoute = { pathname: "/", params: {} },',
         replace: 'initialRoute = { pathname: "/pair", params: {} },',
       },
+      CODEX_PAIRING_BY_WIDTH,
     ],
   },
   // Track C2.2 + C2.3: codex-relay Main Chat Shell, Timeline, Composer, Control Rail & Sheets
@@ -498,7 +510,7 @@ export const VARIANTS = {
     nodeModules: true,
     project: ['bake.config.ts', 'postcss.config.ts', 'tsconfig.json', 'bake-modules.json', 'assets'],
     targets: ['web', 'ios', 'mac', 'android', 'windows'],
-    patches: [],
+    patches: [CODEX_PAIRING_BY_WIDTH],
   },
   // Track C2.5: codex-relay Settings screen
   'codex-relay-settings': {

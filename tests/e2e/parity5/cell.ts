@@ -169,7 +169,7 @@ export async function judge(c) {
     json: join(c.dir, 'chromium.json'),
     png: join(c.dir, 'chromium.png'),
     pngNoText: join(c.dir, 'chromium-notext.png'),
-    readyText: v.webReadyText,
+    readyText: v.readyText,
     innerScroll: c.innerScroll,
     actions: c.actions,
     injectCSS,

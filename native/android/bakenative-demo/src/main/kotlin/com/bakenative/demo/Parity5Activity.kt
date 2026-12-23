@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
  * Driven over adb by `tests/e2e/parity5/android.e2e.ts`:
  *   am start -W -n com.bakenative.demo/.Parity5Activity --es bundle <dir> --es out <dir>
  *     --es scheme light|dark [--es size WxH] [--ez hold true] [--es font "Bake Parity Sans"]
- *     [--es innerScroll id=x,y;...] [--es tap testid;...]
+ *     [--es innerScroll id=x,y;...] [--es tap testid;...] [--es readyText text]
  */
 class Parity5Activity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +43,7 @@ class Parity5Activity : Activity() {
     private var innerScroll: List<Pair<String, FloatArray>> = emptyList()
     private var innerScrolled: JSONObject? = null
     private var taps: List<String> = emptyList()
+    private var readyText: String? = null
     private var size: IntArray? = null
     private val opened = JSONObject()
     private var hasBaked = false
@@ -71,6 +72,7 @@ class Parity5Activity : Activity() {
             if (kv.size == 2 && xy?.size == 2) kv[0] to xy.toFloatArray() else null
         }
         taps = (intent.getStringExtra("tap") ?: "").split(';').filter { it.isNotEmpty() }
+        readyText = intent.getStringExtra("readyText")
         size = intent.getStringExtra("size")?.split('x')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 2 }?.toIntArray()
         val hold = intent.getBooleanExtra("hold", true)
         val family = intent.getStringExtra("font") ?: "Bake Parity Sans"
@@ -174,11 +176,24 @@ class Parity5Activity : Activity() {
         val end = SystemClock.uptimeMillis() + 30_000
         fun poll() {
             if (view.isHydrated) {
-                main.postDelayed({ tapThen(taps) { scrollThenDump() } }, 600)
+                main.postDelayed({ whenReady { tapThen(taps) { scrollThenDump() } } }, 600)
                 return
             }
             if (SystemClock.uptimeMillis() > end) return fail("no hydrated screen after 30 s; errors: $errors")
             main.postDelayed(::poll, 20)
+        }
+        poll()
+    }
+
+    /** Runs [then] once the page shows `readyText`: a screen that loads takes no tap before. */
+    private fun whenReady(then: () -> Unit) {
+        val text = readyText ?: return then()
+        val end = SystemClock.uptimeMillis() + 30_000
+        fun poll() {
+            val nodes = JSONObject(view.layoutDumpJson()).optJSONArray("nodes") ?: JSONArray()
+            if ((0 until nodes.length()).any { nodes.getJSONObject(it).optString("text", "").trim() == text }) return then()
+            if (SystemClock.uptimeMillis() > end) return fail("--es readyText: no text \"$text\" after 30 s")
+            main.postDelayed(::poll, 50)
         }
         poll()
     }
@@ -257,6 +272,7 @@ class Parity5Activity : Activity() {
             return
         }
         val target = view.transitionSource(id) ?: return fail("--es tap: no view with data-testid $id")
+        if (target.createAccessibilityNodeInfo()?.isEnabled == false) return fail("--es tap: $id is disabled")
         val at = IntArray(2).also { target.getLocationInWindow(it) }
         val x = (at[0] - decorAt[0] + target.width / 2f)
         val y = (at[1] - decorAt[1] + target.height / 2f)
