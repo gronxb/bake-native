@@ -14,6 +14,7 @@ import {
 } from '@bake-native/compiler';
 import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
+import { nativeRuntimeTransform } from './octane-runtime.ts';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
@@ -369,6 +370,7 @@ export const rendererModule = {
         return `export * from 'octane/universal/native';\nexport { registerUniversalStyles } from ${JSON.stringify(octaneRenderer)};`;
     },
   },
+  transform: nativeRuntimeTransform,
 };
 
 /**
