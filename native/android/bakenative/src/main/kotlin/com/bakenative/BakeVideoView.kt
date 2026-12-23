@@ -143,6 +143,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         }
         videoView.setOnErrorListener { _, what, extra ->
             isPrepared = false
+            plays = false
             stopTimeUpdates()
             emitMediaEvent("error", "MediaPlayer error ($what, $extra)")
             true
@@ -286,6 +287,8 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         }
 
         val src = payload.src
+        // With `recycleItems` a list row can get another item. If that has the same source, the video goes on where it
+        // was, like a `<video>` element that is used again.
         if (src != currentSrc) {
             currentSrc = src
             isPrepared = false
