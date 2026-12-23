@@ -130,6 +130,7 @@ export {
   swiftUiIssues,
   swiftUiTargetMessage,
   SYSTEM_MODULES,
+  regexpFlagIssues,
   timerStringIssues,
   uiIssues,
   usesCustomProperties,

@@ -72,6 +72,39 @@ class BakeTransformMathTest {
     }
 
     @Test
+    fun decomposeWithoutSkewKeepsScaleRotationAndMirror() {
+        fun check(sx: Float, sy: Float, degrees: Float, a: Float, b: Float, c: Float, d: Float) {
+            val out = BakeTransformMath.decomposeWithoutSkew(a, b, c, d)
+            assertEquals(sx, out.sx, 1e-4f)
+            assertEquals(sy, out.sy, 1e-4f)
+            assertEquals(degrees, out.rotateDeg, 1e-3f)
+        }
+        val root2 = kotlin.math.sqrt(2f)
+        // skewX(45deg), and the same after scale(2, 3).
+        check(1f, root2, 0f, 1f, 0f, 1f, 1f)
+        check(2f, 3f * root2, 0f, 2f, 0f, 3f, 3f)
+        // skewY(45deg) turns the x axis.
+        check(root2, 1f, 45f, 1f, 1f, 0f, 1f)
+        // Mirrored: the smaller of a and d gets the minus.
+        check(-1f, root2, 0f, -1f, 0f, 1f, 1f)
+        check(1f, -root2, 0f, 1f, 0f, 1f, -1f)
+        // A scale of zero is a number, not NaN.
+        check(0f, 1f, 0f, 0f, 0f, 0f, 1f)
+        check(0f, root2, 0f, 0f, 0f, 1f, 1f)
+        check(1f, 0f, 0f, 1f, 0f, 0f, 0f)
+        check(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        // Without a skew it is the exact matrix, so nothing changes.
+        for ((a, b, c, d) in listOf(listOf(0f, 2f, -3f, 0f), listOf(2f, 0f, 0f, -3f), listOf(-2f, 0f, 0f, 3f))) {
+            val out = BakeTransformMath.decomposeWithoutSkew(a, b, c, d)
+            val angle = Math.toRadians(out.rotateDeg.toDouble())
+            assertEquals(a, (kotlin.math.cos(angle) * out.sx).toFloat(), 1e-4f)
+            assertEquals(b, (kotlin.math.sin(angle) * out.sx).toFloat(), 1e-4f)
+            assertEquals(c, (-kotlin.math.sin(angle) * out.sy).toFloat(), 1e-4f)
+            assertEquals(d, (kotlin.math.cos(angle) * out.sy).toFloat(), 1e-4f)
+        }
+    }
+
+    @Test
     fun decomposeOrthogonal2dHandlesIdentityScaleRotationReflectionAndShear() {
         assertEquals(BakeDecomposedTransform(1f, 1f, 0f), BakeTransformMath.decomposeOrthogonal2d(1f, 0f, 0f, 1f))
 

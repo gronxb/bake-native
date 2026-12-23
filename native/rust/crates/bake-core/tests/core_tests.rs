@@ -2448,7 +2448,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
 // The root's handlers reach the host view the page is in (the document's pointerdown listeners
 // give the root HANDLER_POINTER), as a node's handlers reach its view; once per change.
 fn root_handlers(doc: &MockDoc) -> Vec<(MockViewId, u32)> {
-    let id = bake_host::NodeId(unsafe { u64::from((*doc.root).layout_id) } as usize);
+    let id = bake_core::layout::host_node_id(unsafe { (*doc.root).layout_id });
     doc.host.calls.iter().filter_map(|call| match call {
         HostCall::SetHandlers { view, node_id, mask } if *node_id == id => Some((*view, *mask)),
         _ => None,

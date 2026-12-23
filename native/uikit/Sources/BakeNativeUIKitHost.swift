@@ -45,7 +45,7 @@ final class BakeNativeUIKitHost {
     self.services = services
   }
 
-  typealias Event = @MainActor (UInt, String, Double, Any?) -> Void
+  typealias Event = @MainActor (UInt64, String, Double, Any?) -> Void
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
   var onEvent: Event?
