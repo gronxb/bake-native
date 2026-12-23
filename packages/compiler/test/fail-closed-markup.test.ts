@@ -33,6 +33,18 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     }
   });
 
+  test('the box of a Pressable carries type and disabled; other elements refuse them', () => {
+    const ids = (type: string) => {
+      const code = `const p = plan("native", {kind:"host", type:"${type}", bindings:[["type",0],["disabled",1]]}); use(p, ["button", true])`;
+      return markupIssues(parseAst(code), 'ios')
+        .issues.map((i) => i.id)
+        .sort();
+    };
+    assert.deepEqual(ids('bake-container'), []);
+    for (const tag of ['bake-text', 'svg'])
+      assert.deepEqual(ids(tag), ['attribute-disabled', 'attribute-unknown'], tag);
+  });
+
   test('refuses points on an app-registered custom view and names customPayload', () => {
     const found = (code: string, options = {}) =>
       markupIssues(parseAst(code), 'ios', options).issues.filter((i) => i.id === 'custom-view-points');

@@ -99,7 +99,12 @@ export function Pressable(props) @{
     }
   };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
-  if (!WEB) host.role ??= 'button';
+  if (!WEB) {
+    host.role ??= 'button';
+    // The core matches `:disabled` and `:enabled` on a box of this type, as the web does on a <button>.
+    host.type = 'button';
+    host.disabled = isDisabled;
+  }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
     delete host.onClick;

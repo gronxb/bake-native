@@ -768,3 +768,42 @@ test('native View, Text, and Pressable refs expose measureInWindow on mount with
     delete globalThis.__bakeViewRefs;
   }
 });
+
+// What the core needs to match `:disabled` and `:enabled` as it does on the web's <button>.
+const BUTTON_STATES: [props: object, disabled: string | undefined][] = [
+  [{}, undefined],
+  [{ disabled: false }, undefined],
+  [{ disabled: true }, 'true'],
+  [{ accessibilityState: { disabled: true } }, 'true'],
+  [{ disabled: false, accessibilityState: { disabled: true } }, undefined],
+  [{ disabled: true, accessibilityRole: 'link' }, 'true'],
+  [{}, undefined],
+];
+
+test('a native Pressable is a box of type "button" and writes the disabled attribute of the web', () => {
+  const session = createSignalSession(createMockHost());
+  const { root, batches } = nativeRoot();
+  const Save = (props) => h(Pressable, props);
+  try {
+    let id;
+    for (const [props, disabled] of BUTTON_STATES) {
+      const from = batches.length;
+      root.render(Save, props);
+      for (const batch of batches.slice(from)) session.applyBatch(batch, root, (id) => ({ id }));
+      id ??= batches[0].commands.find((c) => c.op === 'create').id;
+      const { attrs } = session.getHandle(id);
+      assert.equal(attrs.get('type'), 'button', JSON.stringify(props));
+      assert.equal(attrs.get('disabled'), disabled, JSON.stringify(props));
+    }
+  } finally {
+    root.dispose();
+  }
+  const plain = nativeRoot();
+  try {
+    plain.root.render(() => h(View), {});
+    const [[, props]] = created(plain.batches[0]);
+    assert.deepEqual([props.type, props.disabled], [undefined, undefined]);
+  } finally {
+    plain.root.dispose();
+  }
+});

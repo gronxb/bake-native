@@ -66,6 +66,8 @@ export function Action(p) @{
   } @else {
     <bake-container
       role="button"
+      type="button"
+      disabled={p.disabled}
       aria-disabled={p.disabled ? 'true' : 'false'}
       onClick={p.disabled ? undefined : p.onClick}
       class={p.class}

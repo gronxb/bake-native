@@ -223,7 +223,9 @@ function pressableAttributes(props, direct = false, written = false) {
   if (direct) {
     host.role ??= 'button';
     host.accessibilityRole = host.role;
-  } else host.type = 'button';
+  }
+  // The core matches `:disabled` and `:enabled` on a box of this type, as the web does on a <button>.
+  host.type = 'button';
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   if (typeof disabled === 'boolean') {

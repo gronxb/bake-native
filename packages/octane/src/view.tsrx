@@ -33,6 +33,8 @@ export function NativeBox(p) @{
     style={style}
     id={host.id}
     tabIndex={host.tabIndex}
+    type={p.handlers?.type}
+    disabled={p.handlers?.disabled}
     role={host.role}
     aria-label={host['aria-label']}
     aria-labelledby={host['aria-labelledby']}

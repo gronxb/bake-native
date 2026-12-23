@@ -93,7 +93,7 @@ test('a prop a view does not have is left out', () => {
         alt: 'Cover',
       },
     ],
-    ['bake-container', { role: 'button', accessibilityRole: 'button' }],
+    ['bake-container', { role: 'button', accessibilityRole: 'button', type: 'button' }],
   ]);
   assert.deepEqual(events(batches[0]), ['click', 'click']);
   assert.equal(ref.current, null, 'Image does not take a ref');

@@ -1181,3 +1181,43 @@ test('native Octane View, Text, and Svg forward arbitrary data-* (data-n, data-f
   svgRoot.unmount();
   session.dispose();
 });
+
+// What the core needs to match `:disabled` and `:enabled` as it does on the web's <button>.
+const BUTTON_STATES: [props: object, disabled: string | undefined][] = [
+  [{}, undefined],
+  [{ disabled: false }, undefined],
+  [{ disabled: true }, 'true'],
+  [{ accessibilityState: { disabled: true } }, 'true'],
+  [{ disabled: false, accessibilityState: { disabled: true } }, undefined],
+  [{ disabled: true, accessibilityRole: 'link' }, 'true'],
+  [{}, undefined],
+];
+
+test('a native Pressable is a box of type "button" and writes the disabled attribute of the web', async () => {
+  const { Pressable } = await loadPrimitives('ios', 'components');
+  const { View } = await loadPrimitives('ios', 'view');
+  const session = createSignalSession(createMockHost());
+  const { root, commands } = createTestRoot();
+  try {
+    let id;
+    for (const [props, disabled] of BUTTON_STATES) {
+      const from = commands.length;
+      root.render(Pressable, props);
+      session.applyBatch({ commands: commands.slice(from) }, root, (id: number) => ({ id }));
+      id ??= commands.find((c) => c.op === 'create').id;
+      const { attrs } = session.getHandle(id);
+      assert.equal(attrs.get('type'), 'button', JSON.stringify(props));
+      assert.equal(attrs.get('disabled'), disabled, JSON.stringify(props));
+    }
+  } finally {
+    root.unmount();
+  }
+  const plain = createTestRoot();
+  try {
+    plain.root.render(View, {});
+    const { props } = plain.commands.find((c) => c.op === 'create');
+    assert.deepEqual([props.type, props.disabled], [undefined, undefined]);
+  } finally {
+    plain.root.unmount();
+  }
+});

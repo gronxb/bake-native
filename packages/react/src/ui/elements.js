@@ -91,6 +91,7 @@ export function Button(p) {
     web ? 'button' : 'bake-container',
     {
       role: web ? undefined : 'button',
+      type: 'button',
       ...common(p),
       className: cls('bake-ui-button', 'bake-ui-button-' + (p.variant ?? 'filled'), p.disabled && 'bake-ui-disabled'),
       disabled: p.disabled ?? false,

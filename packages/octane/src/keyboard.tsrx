@@ -167,8 +167,10 @@ function ToolbarButton(props) @{
   } @else {
     <bake-container
       role="button"
+      type="button"
       aria-label={props.label}
       data-testid={props.testID}
+      disabled={props.disabled}
       aria-disabled={props.disabled ? 'true' : 'false'}
       style={props.style}
       onPointerDown={(e) => e.preventDefault()}

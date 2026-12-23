@@ -10,7 +10,7 @@
       "radialGradient": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] }, "stop": { "svg": true },
       "clipPath": { "svg": true }, "mask": { "svg": true },
       "title": { "svg": true, "note": "Not drawn, as in browsers." }, "desc": { "svg": true, "note": "Not drawn, as in browsers." },
-      "bake-container": { "internal": "View in the React and Octane adapters" },
+      "bake-container": { "attributes": ["type", "disabled"], "internal": "View in the React and Octane adapters" },
       "bake-text": { "attributes": ["numberOfLines"], "internal": "Text in the React and Octane adapters" },
       "bake-image": { "attributes": ["src", "alt"], "internal": "Image in the React and Octane adapters" },
       "bake-header": { "attributes": "*", "internal": "Universal UI" },
