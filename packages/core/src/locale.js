@@ -1,15 +1,14 @@
 // The app locale: the one tag of the app's `locales` (bake.config.ts) a screen renders in, and its
-// writing direction. Native hosts resolve it in the core (bake-core locale.rs) once per root,
-// before the first render, and hand it to the bundle as `globalThis.__bakeAppLocale`; the web
-// resolves it here from `navigator.languages`. tests/locale/cases.json keeps both equal.
+// writing direction. The web resolves it here from the saved choice and `navigator.languages`.
+// No native host resolves it yet (issue #693): `globalThis.__bakeAppLocale` and `__bakeSetLocale`
+// are the places for a host's answer, but none sets them, so on native `locale()` is the first tag
+// and `setLocale` saves nothing. tests/locale/cases.json holds the rules.
 //
 //   import { locale, dir, setLocale } from '@bake-native/core';
 //   const t = i18n(locale());   // a synchronous translation table in the bundle
-//   setLocale('ko');            // the app's own choice: from the next launch on
+//   setLocale('ko');            // the app's own choice: from the next page load on (web)
 //
-// Both are fixed for the life of the screen, and the build bakes a first screen for each locale
-// with the same values. A native process reads the saved choice and the device's languages once,
-// so every screen of one launch opens in the same locale as the first screen picked for it.
+// Both are fixed for the life of the screen. The build bakes one first screen, in the first tag.
 
 /** `zh-Hant-TW` → { language, script, region } (`_` accepted for `-`), or null. */
 function parse(tag) {
@@ -52,7 +51,7 @@ export function resolveLocale(preferred, supported) {
   return supported.length ? supported[0] : null;
 }
 
-/** resolveLocale with the app's own saved choice (setLocale; '' none) first (bake-core resolve_with_saved). */
+/** resolveLocale with the app's own saved choice (setLocale; '' none) first. */
 export function resolveWithSaved(saved, preferred, supported) {
   return resolveLocale(saved ? [saved, ...preferred] : preferred, supported);
 }
@@ -115,8 +114,8 @@ export function locale() {
   return (resolved = resolveWithSaved(savedOnWeb() ?? '', os, LOCALES));
 }
 
-/** `'rtl'` or `'ltr'`: the screen's writing direction, set by the host (and the bake, per locale)
- *  from `locale()` before the first render; on the web, the `<html dir>` attribute when set. */
+/** `'rtl'` or `'ltr'`: the screen's writing direction, from `locale()`; on the web, the
+ *  `<html dir>` attribute when set. */
 export function dir() {
   const g = globalThis;
   if (typeof __BAKE_TARGET__ === 'undefined' || __BAKE_TARGET__ === 'web') {
@@ -127,10 +126,9 @@ export function dir() {
 }
 
 /**
- * The app's own language choice: one of its `locales`, or null / '' to follow the device again. Saved
- * (by the host, or in localStorage on the web) and resolved before the device's languages from
- * the next launch on, whose first screen is the one baked for it; the screens of this launch keep
- * their locale (restart the app, or reload the page, to switch).
+ * The app's own language choice: one of its `locales`, or null / '' to follow the device again. The
+ * web saves it in localStorage and resolves it before the browser's languages from the next page
+ * load on; the screens of this load keep their locale. No native host saves it yet (issue #693).
  */
 export function setLocale(tag) {
   if (tag === '') tag = null;
