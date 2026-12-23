@@ -125,7 +125,8 @@ Inside the layer, your own classes still win, for example `text-red-500` or `bg-
 `<switch>`, `<slider>` and the [Universal UI](/docs/guides/ui) components bring their own look in the cascade layer `bake-ui`.
 Name it after your reset and before your own classes. A new shadcn app has the line already.
 
-If your stylesheet has `@import "tailwindcss"`, as shadcn apps up to version 0.12 do, write the layer order above it:
+If your stylesheet has `@import "tailwindcss"`, as shadcn apps up to version 0.12 do, write the layer order above it.
+Leave the import as it is, also with `source(none)`:
 
 ```css title="src/styles.css"
 @layer theme, base, bake-ui, components, utilities; /* [!code ++] */
