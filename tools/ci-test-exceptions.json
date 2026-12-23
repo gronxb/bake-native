@@ -194,20 +194,6 @@
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-29",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
-      "test": "every app fixture fails with its errors (and escape-hatches builds clean) > effects-android-min-sdk-31",
-      "reason": "product bug: Android accepts a CSS filter",
-      "error": "the build reports no error",
-      "issue": 574
-    },
-    {
-      "file": "tests/fail-closed/apps-markup.test.ts",
       "test": "every app fixture fails with its errors (and escape-hatches builds clean) > attribute-dir-rtl",
       "reason": "it is not decided whether Text supports dir",
       "error": "the prop `dir` on <Text>",
