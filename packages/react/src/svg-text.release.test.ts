@@ -8,7 +8,7 @@ import { afterEach, beforeEach, test, vi } from 'vitest';
 
 globalThis.__BAKE_TARGET__ = 'ios';
 globalThis.__BAKE_DEV__ = false;
-const { createElement: h } = await import('react');
+const { Component, createElement: h } = await import('react');
 const { createMockHost } = await import('@bake-native/core/host');
 const { nativeHost } = await import('../test/native-host.ts');
 const { View } = await import('./index.js');
@@ -23,12 +23,23 @@ const LEFT_OUT = ['text', 'tspan', 'textPath', 'pattern', 'svg-text'];
 const svg = (...children) => h('svg', null, h('path', { d: 'M0 0' }), ...children, h('path', { d: 'M1 1' }));
 const DRAWN = '<svg><path d="M0 0"/><path d="M1 1"/></svg>';
 
-/** A screen with a menu before and a row after what the data adds. */
+class Boundary extends Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? h(View, { id: 'failed' }) : this.props.children;
+  }
+}
+
+/** A screen with a menu before and a row after what the data adds. An error would replace it with the boundary's one view. */
 function screen() {
   const host = createMockHost();
   const root = nativeHost(host);
   return {
-    render: (fromData) => root.render(h(View, null, h(View, { id: 'menu' }), fromData, h(View, { id: 'after' }))),
+    render: (fromData) =>
+      root.render(h(Boundary, null, h(View, null, h(View, { id: 'menu' }), fromData, h(View, { id: 'after' })))),
     shown: () => host.root().children[0].children.map((node) => node.customPayload || 'view'),
   };
 }
@@ -37,14 +48,15 @@ for (const tag of LEFT_OUT) {
   test(`<${tag}> from data is left out with its children, and the screen stays`, () => {
     const page = screen();
     page.render(null);
-    page.render(svg(h(tag, { key: 'a', x: 1 }, 'Mon', h('path', { d: 'M9 9' }))));
+    const labels = Array.from({ length: 10 }, (_, i) => h(tag, { key: i, x: i }, `Day ${i}`, h('path', { d: 'M9 9' })));
+    page.render(svg(...labels));
     assert.deepEqual(page.shown(), ['view', DRAWN, 'view']);
     page.render(svg(h('circle', { key: 'a', r: 2 })));
     assert.deepEqual(page.shown(), ['view', DRAWN.replace('<path d="M1', '<circle r="2"/><path d="M1'), 'view']);
     page.render(svg(h(tag, { key: 'a' }, 'Tue')));
     assert.deepEqual(page.shown(), ['view', DRAWN, 'view'], 'a node replaced by one that is left out');
     const said = errors.mock.calls.map(([message]) => String(message));
-    assert.equal(said.length, 1, 'once per tag name');
+    assert.equal(said.length, 1, 'one message for ten labels and the next update');
     assert.match(said[0], new RegExp(`<${tag}>`));
   });
 }
