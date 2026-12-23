@@ -5,14 +5,17 @@ package bakenative.app.haptics
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.VibrationEffect
+import android.os.Vibrator
 import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.invoke
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -83,6 +86,54 @@ class HapticsTest {
         mod.invoke("impact", "medium")
         mod.invoke("notification", "success")
         mod.invoke("selection")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrator() = shadowOf(context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+
+    /** Predefined effects are public from API 29. Android 9 gets short fixed times. */
+    @Test
+    @Config(sdk = [28])
+    fun android9VibratesForAFixedTime() {
+        val mod = HapticsModule(context)
+        val times = listOf("light" to 10L, "soft" to 10L, "medium" to 20L, "rigid" to 20L, "heavy" to 40L)
+        for ((style, time) in times) {
+            mod.invoke("impact", style)
+            assertEquals(style, time, vibrator().milliseconds)
+        }
+        mod.invoke("selection")
+        assertEquals(10L, vibrator().milliseconds)
+        mod.invoke("notification", "success")
+        assertEquals(20L, vibrator().milliseconds)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun android9VibratesTwiceForAWarningAndAnError() {
+        for (type in listOf("warning", "error")) {
+            HapticsModule(context).invoke("notification", type)
+            assertArrayEquals(type, longArrayOf(0, 30, 100, 30), vibrator().pattern)
+            assertEquals(-1, vibrator().repeat)
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 34])
+    fun newerVersionsPlayTheEffectsOfTheSystem() {
+        val mod = HapticsModule(context)
+        val effects = listOf(
+            "light" to VibrationEffect.EFFECT_TICK,
+            "medium" to VibrationEffect.EFFECT_CLICK,
+            "heavy" to VibrationEffect.EFFECT_HEAVY_CLICK,
+        )
+        for ((style, effect) in effects) {
+            mod.invoke("impact", style)
+            assertEquals(style, effect, vibrator().effectId)
+        }
+        mod.invoke("notification", "error")
+        assertEquals(VibrationEffect.EFFECT_DOUBLE_CLICK, vibrator().effectId)
+        mod.invoke("selection")
+        assertEquals(VibrationEffect.EFFECT_TICK, vibrator().effectId)
     }
 
     @Test fun badArgumentsFailClosed() {
