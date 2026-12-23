@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.Toolbar
 import com.bakenative.batch.HostNodeKind
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -28,6 +29,8 @@ internal object NativeCalls {
     var contentHeight = 0f
     /** What the host set on `globalThis` before the app starts. */
     val globals = mutableMapOf<String, Any?>()
+    /** The manifest has one prefetch, and its URL holds the prop `user`. */
+    var prefetchesUser = false
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -38,6 +41,7 @@ internal object NativeCalls {
         sizeInJs = 0f to 0f
         contentHeight = 0f
         globals.clear()
+        prefetchesUser = false
         js = null
         inNextCommit = null
         depth = 0
@@ -88,6 +92,20 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeSetGlobal(handle: Long, name: String, value: Any?) {
         NativeCalls.globals[name] = value
     }
+
+    @Implementation
+    fun nativeResolveScreen(manifest: String?, screen: String?, group: String?, params: String?): Array<String?>? =
+        if (NativeCalls.prefetchesUser) arrayOf(null, "frame.baked", null, null) else null
+
+    @Implementation
+    fun nativePrefetchInputKeys(manifest: String?, screen: String?): String? =
+        if (NativeCalls.prefetchesUser) """{"props":["user"]}""" else null
+
+    // Nothing listens on this loopback port, so the request fails at once.
+    @Implementation
+    fun nativeResolvePrefetches(
+        manifest: String?, screen: String?, params: String?, props: String?, storage: String?, allowHttp: Boolean,
+    ): String? = """[{"method":"GET","url":"http://127.0.0.1:9/${JSONObject(props!!).getString("user")}"}]"""
 
     @Implementation
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
