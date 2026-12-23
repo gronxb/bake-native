@@ -16,7 +16,8 @@ trap 'language ""; a shell am force-stop "$app"' EXIT
 
 for n in ko-en en-ar en; do
   [ -f "$here/$n/dist/android/app.hbc" ] || { echo "$n is not built for android (README.md, step 2)" >&2; exit 1; }
-  a shell "rm -rf $files/lang-$n && mkdir -p $files/lang-$n"
+  # `adb push` may not create folders here on Android 14, so all of them are made first.
+  a shell "rm -rf $files/lang-$n && mkdir -p $(cd "$here/$n/dist/android" && find . -type d | sed "s,^,$files/lang-$n/," | tr "\n" " ")"
   a push "$here/$n/dist/android/." "$files/lang-$n/" >/dev/null
 done
 
