@@ -1,11 +1,11 @@
-// The closed list of what the workflows may upload, and the check that keeps them to it (rule
+// The closed lists of what the workflows may upload and publish, and the check that keeps them to it (rule
 // `workflow-upload-list` of tools/check-repo-rules.ts). Anyone signed in to GitHub can download an artifact of
 // a public repository, so an upload distributes what is in it: a build with third-party code needs its
 // complete notices first.
 //
 // The check reads one file at a time, as text. It cannot see a workflow on a branch that has no pull request.
-// The search for `gh release` is plain text matching in the workflow files: a command assembled from variables,
-// or kept in a script that a workflow runs, gets past it.
+// The searches for `gh release`, `npm publish` and `pkg-pr-new publish` are plain text matching in the workflow
+// files: a command assembled from variables, or kept in a script that a workflow runs, gets past them.
 
 export interface AllowedUpload {
   /** The workflow, from the repository root. */
@@ -72,17 +72,49 @@ export const ALLOWED_UPLOADS: readonly AllowedUpload[] = [
   })),
 ];
 
+/** The one workflow that puts package previews of a pull request on pkg.pr.new, a public server, and the packages. */
+export const PACKAGE_PREVIEWS = {
+  workflow: '.github/workflows/pkg-pr-new.yml',
+  packages: [
+    './packages/bundler-vite',
+    './packages/compiler',
+    './packages/codegen',
+    './packages/debugger-frontend',
+    './packages/plugin-rozenite',
+    './packages/cli',
+    './packages/create-bake-app',
+    './packages/core',
+    './packages/screens',
+    './packages/react',
+    './packages/octane',
+    './packages/router-core',
+    './packages/react-router',
+    './packages/octane-router',
+  ],
+};
+
+/** The workflows that may publish on npm. Both do it with tools/release/publish.ts, which writes the notices. */
+export const NPM_PUBLISHERS: readonly string[] = [RELEASE, '.github/workflows/release-screens.yml'];
+
+/** Every workflow that a list above names. */
+export const LISTED_WORKFLOWS: readonly string[] = [
+  ...new Set([...ALLOWED_UPLOADS.map((upload) => upload.workflow), PACKAGE_PREVIEWS.workflow, ...NPM_PUBLISHERS]),
+];
+
 export const UPLOAD_RULE = 'workflow-upload-list';
 export const UPLOAD_FIX =
   'An upload can be downloaded by anyone signed in to GitHub. Do not upload a build with third-party code ' +
   'whose notices are not complete. List every other upload in ALLOWED_UPLOADS (tools/workflow-uploads.ts) with its ' +
   'paths, its days and one line why, and give the step the same `name`, `path` and `retention-days`. Only ' +
-  `${RELEASE} creates a GitHub release.`;
+  `${RELEASE} creates a GitHub release, only NPM_PUBLISHERS publish on npm, and only the packages in ` +
+  'PACKAGE_PREVIEWS go to pkg.pr.new.';
 
 /** The files the check reads: workflows, and actions they call. */
 const CI_FILE = /^\.github\/(?:workflows|actions)\/.+\.ya?ml$/;
 const UPLOAD_ACTION = /^\s*(?:-\s+)?(['"]?)uses\1:\s*['"]?([\w.-]+\/[\w./-]*upload[\w./-]*artifact[\w./-]*)@/i;
 const GH_RELEASE = /\bgh\s+release\s+(?:create|upload)\b/;
+const NPM_PUBLISH = /\b(?:npm|pnpm|yarn)\s+(?:[\w-]+\s+|--?\S+\s+)*publish\b|\btools\/release\/publish\.ts\b/;
+const PREVIEW = /\bpkg-pr-new(?:@\S+)?\s+publish\b/;
 
 const indentOf = (line: string) => line.length - line.trimStart().length;
 const isBlank = (line: string) => line.trim() === '' || line.trimStart().startsWith('#');
@@ -123,8 +155,42 @@ export function readStepInputs(lines: readonly string[], at: number): Map<string
   return inputs;
 }
 
-/** What `file` uploads against the list, and entries of the list for `file` that no step uses any more. */
-export function findUploadViolations(file: string, text: string, allowed = ALLOWED_UPLOADS) {
+/** The words after `pkg-pr-new publish` in the command that starts on line `at`, over `\\` at line ends. */
+function previewArguments(lines: readonly string[], at: number): string[] {
+  let command = lines[at]!;
+  for (let i = at + 1; /\\\s*$/.test(command) && i < lines.length; i++) {
+    command = command.replace(/\\\s*$/, ' ') + lines[i]!;
+  }
+  const rest = command.slice(command.search(PREVIEW)).replace(PREVIEW, '');
+  return rest
+    .split(/\s#|[;&|]/)[0]!
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map(unquote);
+}
+
+/** What is wrong with the `pkg-pr-new publish` on line `at`. `--pnpm` is the only option it may have. */
+function previewProblems(file: string, lines: readonly string[], at: number, previews: typeof PACKAGE_PREVIEWS) {
+  if (file !== previews.workflow) return [`only ${previews.workflow} runs pkg-pr-new publish`];
+  const sent = previewArguments(lines, at).filter((word) => word !== '--pnpm');
+  return [
+    ...sent
+      .filter((word) => !previews.packages.includes(word))
+      .map((word) => `pkg-pr-new publishes "${word}", which is not listed in PACKAGE_PREVIEWS`),
+    ...previews.packages
+      .filter((path) => !sent.includes(path))
+      .map((path) => `"${path}" is listed in PACKAGE_PREVIEWS, but pkg-pr-new does not publish it`),
+  ];
+}
+
+/** What `file` uploads or publishes against the lists, and entries of the list for `file` that no step uses any more. */
+export function findUploadViolations(
+  file: string,
+  text: string,
+  allowed = ALLOWED_UPLOADS,
+  previews = PACKAGE_PREVIEWS,
+) {
   if (!CI_FILE.test(file)) return [];
   const out: { rule: string; line: number; column: number; match: string }[] = [];
   const report = (line: number, match: string) => out.push({ rule: UPLOAD_RULE, line, column: 1, match });
@@ -135,6 +201,10 @@ export function findUploadViolations(file: string, text: string, allowed = ALLOW
   lines.forEach((line, i) => {
     if (isBlank(line)) return;
     if (file !== RELEASE && GH_RELEASE.test(line)) report(i + 1, `${line.trim()}: only ${RELEASE} creates a release`);
+    if (PREVIEW.test(line)) for (const problem of previewProblems(file, lines, i, previews)) report(i + 1, problem);
+    else if (!NPM_PUBLISHERS.includes(file) && NPM_PUBLISH.test(line)) {
+      report(i + 1, `${line.trim()}: only ${NPM_PUBLISHERS.join(' and ')} publish on npm`);
+    }
     const action = UPLOAD_ACTION.exec(line)?.[2];
     if (!action) return;
     const inputs = readStepInputs(lines, i);

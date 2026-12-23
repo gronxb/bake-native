@@ -4,7 +4,14 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { findViolations, listEntriesWithoutFile, RULE_FIXES } from './check-repo-rules.ts';
-import { ALLOWED_UPLOADS, findUploadViolations, readStepInputs, UPLOAD_RULE } from './workflow-uploads.ts';
+import {
+  ALLOWED_UPLOADS,
+  findUploadViolations,
+  LISTED_WORKFLOWS,
+  PACKAGE_PREVIEWS,
+  readStepInputs,
+  UPLOAD_RULE,
+} from './workflow-uploads.ts';
 
 const FILE = '.github/workflows/sizes.yml';
 const allowed = [
@@ -88,6 +95,40 @@ describe('uploads against the list', () => {
   });
 });
 
+describe('publishing', () => {
+  const previews = { workflow: PACKAGE_PREVIEWS.workflow, packages: ['./packages/a', './packages/b'] };
+  const run = (command: string, file = previews.workflow) =>
+    findUploadViolations(file, `      - run: |\n          ${command}\n`, [], previews).map((v) => v.match);
+  const command = 'pnpm exec pkg-pr-new publish --pnpm \\\n            ./packages/a \\\n            ./packages/b';
+
+  test('the listed packages pass from the listed workflow, over several lines and in any order', () => {
+    assert.deepEqual(run(command), []);
+    assert.deepEqual(run("npx pkg-pr-new@0.0.95 publish './packages/b' ./packages/a # previews"), []);
+    assert.deepEqual(run('echo pkg-pr-new && npm pack ./packages/c'), []);
+  });
+
+  test.each([
+    ['another workflow', command, '.github/workflows/sizes.yml', /only .*pkg-pr-new\.yml runs pkg-pr-new publish/],
+    ['a package that is not listed', `${command} ./packages/c`, undefined, /"\.\/packages\/c", which is not listed/],
+    ['a pattern', `${command} './packages/*'`, undefined, /"\.\/packages\/\*", which is not listed/],
+    ['another option', `${command} --template ./examples/x`, undefined, /"--template", which is not listed/],
+    ['a listed package that is not sent', 'pkg-pr-new publish ./packages/a', undefined, /b" is listed in PACKAGE_/],
+    ['npm publish', 'npm publish a.tgz --access public', undefined, /only .*release\.yml.* publish on npm/],
+    ['npm stage publish', 'npm stage publish a.tgz', undefined, /publish on npm/],
+    ['pnpm -r publish', 'pnpm -r publish', undefined, /publish on npm/],
+    ['pnpm --filter publish', 'pnpm --filter a publish', undefined, /publish on npm/],
+    ['the release script', 'node tools/release/publish.ts --publish', undefined, /publish on npm/],
+  ])('fails on %s', (_, text, file, message) => {
+    assert.match(run(text, file)[0] ?? 'nothing found', message);
+  });
+
+  test('the two release workflows may publish on npm', () => {
+    for (const name of ['release', 'release-screens']) {
+      assert.deepEqual(run('node tools/release/publish.ts --publish', `.github/workflows/${name}.yml`), []);
+    }
+  });
+});
+
 describe('this repository', () => {
   const github = resolve(fileURLToPath(import.meta.url), '../../.github');
   test('every upload is listed, and the rule is part of the repository check', () => {
@@ -104,7 +145,7 @@ describe('this repository', () => {
 
   test('an entry for a workflow that is gone fails, and each entry says why it exists', () => {
     const gone = listEntriesWithoutFile([]).filter((v) => v.rule === UPLOAD_RULE);
-    assert.deepEqual(gone.map((v) => v.file).sort(), [...new Set(ALLOWED_UPLOADS.map((u) => u.workflow))].sort());
+    assert.deepEqual(gone.map((v) => v.file).sort(), [...LISTED_WORKFLOWS].sort());
     for (const upload of ALLOWED_UPLOADS) assert.ok(upload.why.length > 20 && upload.days <= 14, upload.name);
   });
 });

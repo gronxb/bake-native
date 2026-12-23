@@ -28,7 +28,7 @@ import {
   parseRatchetJson,
   readRatchetAtMergeBase,
 } from './file-size-ratchet.ts';
-import { ALLOWED_UPLOADS, findUploadViolations, UPLOAD_FIX, UPLOAD_RULE } from './workflow-uploads.ts';
+import { findUploadViolations, LISTED_WORKFLOWS, UPLOAD_FIX, UPLOAD_RULE } from './workflow-uploads.ts';
 
 export {
   FILE_SIZE_FIX,
@@ -332,8 +332,8 @@ export function listEntriesWithoutFile(files, ratchet = FILE_SIZE_RATCHET) {
     { rule: 'pipeline-config-list', name: 'listed in PIPELINE_CONFIGS', paths: [...PIPELINE_CONFIGS.keys()] },
     {
       rule: UPLOAD_RULE,
-      name: 'listed in ALLOWED_UPLOADS',
-      paths: [...new Set(ALLOWED_UPLOADS.map((upload) => upload.workflow))],
+      name: 'listed in tools/workflow-uploads.ts',
+      paths: LISTED_WORKFLOWS,
     },
     { rule: FILE_SIZE_RULE_ID, name: 'the file-size ratchet baseline', paths: [RATCHET_PATH] },
     { rule: FILE_SIZE_RULE_ID, name: 'listed in GENERATED_SOURCE_FILES', paths: [...GENERATED_SOURCE_FILES.keys()] },
