@@ -2,9 +2,35 @@
 "create-bake-app": patch
 ---
 
-New apps from the shadcn and blank starters look the same on native as on the web in three places. In the shadcn starters, lines between rows and beside the sidebar use the border color instead of the text color, and labels in buttons and badges use the Geist font. The blank starters follow the system color scheme.
+New apps from the shadcn and blank starters now look the same on native as on the web. In the shadcn starters, lines between rows and beside the sidebar use the border color instead of the text color, text uses the Geist font, and the page has no 8px edge. The blank and router starters follow the system color scheme.
 
-An existing app does not change. To get the same result in `src/styles.css`:
+An app you created earlier does not change. To fix it, edit `src/styles.css`.
 
-- Move `@theme inline` and `color-scheme` out of the `@supports not (-bake-native: true)` block.
-- In a shadcn app, write `@layer theme, base, app;` at the top, and move the `@layer base` rules out of the block into `@layer app`. Left in `base`, they lose to Tailwind's preflight on the web.
+In a blank or router app, replace the first `@supports not (-bake-native: true)` block with this line:
+
+```css
+:root { color-scheme: light dark; }
+```
+
+In a shadcn app:
+
+1. Change the layer line at the top to `@layer theme, base, app;`.
+2. Move `@theme inline { … }` out of its `@supports not (-bake-native: true)` block.
+3. Delete the `@layer base { … }` rules from the last `@supports not (-bake-native: true)` block, and add these at the end of the file:
+
+```css
+@layer app {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    margin: 0;
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+```
+
+Keep these rules out of `@layer base`: Tailwind's preflight would reset them on the web. Utilities such as `border-red-500` still win over them.
