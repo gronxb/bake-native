@@ -125,7 +125,7 @@ fn a_listener_that_changes_the_layout_settles() {
     assert_eq!(events(&host).len(), before + 1);
 }
 
-/// `localRect` leaves out the scroll offset of an ancestor, so scrolling changes no box.
+/// Scrolling moves what is drawn, not the laid-out boxes.
 #[test]
 fn an_observed_row_in_a_list_gives_no_event_while_it_scrolls() {
     use bake_host::ListConfig;

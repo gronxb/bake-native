@@ -4,6 +4,7 @@ use super::*;
 use bake_host::ResolvedTextRun;
 use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineParagraph};
 use bake_text::{BlockStyle, LineHeight, TextAlign, TextStyle, WhiteSpace};
+use layout_state::page_box;
 use measurement::Measurement;
 
 mod fragments;
@@ -467,6 +468,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.y -= origin.y;
             }
             stats.host_calls += self.detach_view(child);
+            let place = |f| page_box((0., 0.), f);
+            self.note_layout_box((*child).handlers, (*child).applied.frame.map(place), Some(place(rect)));
             (*child).applied.frame = Some(rect);
             (*child).applied.snapped_frame = None;
             let mut meta = build_applied_text_meta(&*child, [0.; 4]);

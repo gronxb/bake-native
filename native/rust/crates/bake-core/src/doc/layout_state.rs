@@ -1,3 +1,28 @@
+use super::DocCore;
+use crate::style::Frame;
+
+/// The laid-out box of a node: its place in the page and its size, without scrolling and transforms.
+/// `None` before its first layout.
+pub(super) type PageBox = Option<((f32, f32), (f32, f32))>;
+
+/// The box that `frame` gives inside a parent at `origin`.
+pub(super) fn page_box(origin: (f32, f32), frame: Frame) -> ((f32, f32), (f32, f32)) {
+    ((origin.0 + frame.x, origin.1 + frame.y), (frame.w, frame.h))
+}
+
+impl DocCore {
+    pub(super) fn note_layout_box(&mut self, handlers: u32, old: PageBox, new: PageBox) {
+        self.layout_report |= handlers & crate::style_keys::HANDLER_LAYOUT != 0 && old != new;
+    }
+
+    /// Whether a commit changed a box that JS observes, once. The host asks after its own commit and
+    /// then sends one `layout` event with key 0. A JS commit takes the answer itself: JS reads its
+    /// boxes after each of its commits.
+    pub fn take_layout_report(&mut self) -> bool {
+        std::mem::take(&mut self.layout_report)
+    }
+}
+
 /// The host may resize the viewport before the next commit. Only a completed layout
 /// updates the size used by motion, layout dumps and the clean-commit fast path.
 pub(super) struct LayoutState {

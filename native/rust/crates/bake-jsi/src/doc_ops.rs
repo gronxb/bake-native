@@ -214,6 +214,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(
     };
     let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    // JS reads its observed boxes after its own commit, also those a host commit changed before.
+    doc.take_layout_report();
     if before != doc.input.focused {
         focus.write(doc.input.focused);
     }
