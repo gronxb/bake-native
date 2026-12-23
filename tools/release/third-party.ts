@@ -526,7 +526,7 @@ function toolchainInventory(key, strict) {
   const notes = [];
   const components = [
     ...crateComponents(rustBuilds(key)),
-    ...rustStd([...new Set(rustBuilds(key).map((b) => b.where))].sort(), { strict, notes }),
+    ...rustStd(rustBuilds(key), { strict, notes }),
     ...hermesComponents(hermesWhere(key), problems, notes, strict),
   ];
   const apps = (compat.toolchain[key].apps ?? []).map((app) => `bin/${exe(key, app)}`);
@@ -650,7 +650,7 @@ export function runtimeInventory(
   const components = [
     bakeNativeComponent(at),
     ...crateComponents([{ ...build, where: at[0], triples }], roots).map((c) => ({ ...c, where: at })),
-    ...rustStd(at, { strict, notes }),
+    ...rustStd([{ where: at, triples }], { strict, notes }),
     ...hermesComponents(at, problems, notes, strict),
     ...(kind === 'android' && (strict || existsSync(join(hermesSource(), 'external/llvh/LICENSE.txt')))
       ? [libcxxComponent(at)]

@@ -3,8 +3,11 @@
 // FormatJS libraries, which another Rust version builds.
 //
 // That file does not name every crate inside the library: the ones it uses for backtraces are missing
-// (addr2line, object, miniz_oxide, adler2), and memchr has another version there. rust-src, a component of the
-// same toolchain, has their sources with their license files, so those crates get an entry each.
+// (addr2line, object, miniz_oxide, adler2), and memchr has another version there. Each of those crates gets an entry
+// for the files that link it. No list of crates is kept here:
+//   which crates: the library files (.rlib) the compiler links for each target, lib/rustlib/<target>/lib;
+//   their versions and license files: rust-src, a component of the same toolchain.
+// A binary can hold less than that: the linker leaves out code that nothing calls, or merges it into another crate's.
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { licenseFiles, type NoticeComponent } from '../../packages/cli/src/notices.ts';
@@ -57,18 +60,49 @@ function lockPackages(lock: string): Map<string, { version: string; deps: string
   return out;
 }
 
+/** A file or files of ours, and the Rust targets they are built for. */
+export interface StdBuild {
+  where: string | string[];
+  triples: string[];
+}
+
+/** The crates of the library files in lib/rustlib/<target>/lib, or null when that target is not installed. */
+export function targetCrates(rustlib: string, triple: string): Set<string> | null {
+  const dir = join(rustlib, triple, 'lib');
+  const files = existsSync(dir) ? readdirSync(dir) : [];
+  const crates = new Set(files.flatMap((file) => file.match(/^lib(\w+)-[0-9a-f]+\.rlib$/)?.[1] ?? []));
+  return crates.has('std') ? crates : null;
+}
+
+/** A crate as rustc names its file. */
+export const crateName = (name: string) => name.replaceAll('-', '_');
+
 /**
- * The crates.io crates the library is built from that `notice` (the text of COPYRIGHT-library.html) does not name
- * in their version. `library`: the folder library/ of rust-src, with its Cargo.lock and vendor/.
+ * The crates.io crates that std links into `builds` and that `notice` (the text of COPYRIGHT-library.html) does not
+ * name in their version. `library`: the folder library/ of rust-src, with its Cargo.lock (for every target Rust has)
+ * and vendor/. `linked`: the crates of a target's library files.
  */
-export function unnamedStdCrates(library: string, notice: string, where: string[]): NoticeComponent[] {
+export function unnamedStdCrates(
+  library: string,
+  notice: string,
+  builds: StdBuild[],
+  linked: (triple: string) => Set<string>,
+): NoticeComponent[] {
+  const targets = builds.flatMap(({ where, triples }) =>
+    triples.map((t) => ({ where: [where].flat(), has: linked(t) })),
+  );
   const packages = lockPackages(read(join(library, 'Cargo.lock')));
   const vendored = new Set(readdirSync(join(library, 'vendor')));
   const out: NoticeComponent[] = [];
   const seen = new Set<string>();
+  const known = new Set([...packages.keys()].map(crateName));
+  const unknown = [...new Set(targets.flatMap(({ has }) => [...has]))].filter((name) => !known.has(name));
+  if (unknown.length) throw new Error(`${join(library, 'Cargo.lock')} does not list ${unknown.join(', ')}`);
   const visit = (name: string) => {
     if (seen.has(name)) return;
     seen.add(name);
+    const where = [...new Set(targets.filter((t) => t.has.has(crateName(name))).flatMap((t) => t.where))].sort();
+    if (!where.length) return;
     for (const { version, deps } of packages.get(name) ?? []) {
       deps.forEach(visit);
       const id = `${name}-${version}`;
@@ -93,21 +127,28 @@ export function unnamedStdCrates(library: string, notice: string, where: string[
 export interface StdOptions {
   /** The compiler that built the binary. */
   rustc?: string[];
-  /** false: a missing rust-src is a note (a check on a machine that writes no notices), not an error. */
+  /** false: a missing rust-src or target is a note (a check on a machine that writes no notices), not an error. */
   strict?: boolean;
   notes?: string[];
 }
 
-/** The entries of the Rust standard library: Rust's own notice, and each crate in it that the notice leaves out. */
-export function rustStd(where: string[], { rustc = ['rustc'], strict = true, notes }: StdOptions = {}) {
+/** The entries of the Rust standard library: Rust's own notice, and each crate linked from it that the notice leaves out. */
+export function rustStd(builds: StdBuild[], { rustc = ['rustc'], strict = true, notes }: StdOptions = {}) {
   const ask = (...args: string[]) => run(rustc[0], [...rustc.slice(1), ...args]).trim();
   const sysroot = ask('--print', 'sysroot');
+  const where = [...new Set(builds.flatMap((b) => b.where))].sort();
   const html = join(sysroot, 'share/doc/rust/COPYRIGHT-library.html');
   const std = stdNotice(ask('--version').replace(/^rustc /, ''), existsSync(html) ? read(html) : '', where);
-  const library = join(sysroot, 'lib/rustlib/src/rust/library');
-  if (existsSync(join(library, 'vendor'))) return [std, ...unnamedStdCrates(library, std.texts[0]?.text ?? '', where)];
-  const why =
-    'the crates inside the Rust standard library cannot be listed: this toolchain has no rust-src (rustup component add rust-src)';
+  const rustlib = join(sysroot, 'lib/rustlib');
+  const library = join(rustlib, 'src/rust/library');
+  const absent = [...new Set(builds.flatMap((b) => b.triples))].filter((t) => !targetCrates(rustlib, t));
+  const missing = [
+    ...(existsSync(join(library, 'vendor')) ? [] : ['rust-src (rustup component add rust-src)']),
+    ...(absent.length ? [`${absent.join(', ')} (rustup target add ${absent.join(' ')})`] : []),
+  ];
+  if (!missing.length)
+    return [std, ...unnamedStdCrates(library, std.texts[0]?.text ?? '', builds, (t) => targetCrates(rustlib, t)!)];
+  const why = `the crates inside the Rust standard library cannot be listed: this toolchain has no ${missing.join(' and no ')}`;
   if (strict) throw new Error(why);
   notes?.push(why);
   return [std];

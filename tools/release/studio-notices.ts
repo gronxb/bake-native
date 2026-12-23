@@ -46,7 +46,7 @@ export function wasmComponents(): NoticeComponent[] {
         triples: ['wasm32-unknown-unknown'],
       },
     ]),
-    ...rustStd([WASM]),
+    ...rustStd([{ where: WASM, triples: ['wasm32-unknown-unknown'] }]),
   ];
   const problems = componentProblems(components, sourceMissing);
   if (problems.length)
