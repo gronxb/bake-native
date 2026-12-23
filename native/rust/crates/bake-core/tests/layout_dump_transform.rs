@@ -155,7 +155,7 @@ fn inner_scroll_moves_content_but_keeps_its_footer_and_viewport_fixed_button_pin
             bake_host::HostCall::SetHandlers { node_id, mask, .. } => Some((*node_id, *mask)),
             _ => None,
         }).collect();
-        assert_eq!(bindings, [(bake_host::NodeId(u64::from((*list).layout_id) as usize), 0)]);
+        assert_eq!(bindings, [(bake_core::layout::host_node_id((*list).layout_id), 0)]);
         doc.set_scroll_offset(root, 0.0, 100.0);
         doc.set_scroll_offset(list, 0.0, 150.0);
         let dump = doc.layout_dump_json();
@@ -231,9 +231,13 @@ fn nested_sticky_moves_only_the_distance_its_parent_has_not_consumed() {
 /// Android host's `nativeViewForNode` crashed dereferencing it).
 #[test]
 fn dump_pointers_are_signed_64_bit_integers() {
-    let tagged: usize = 0xb400_0078_1234_5678u64 as usize;
-    assert_eq!(bake_core::doc::dump_ptr(tagged), -0x4bff_ff87_edcb_a988);
-    assert_eq!(bake_core::doc::dump_ptr(tagged) as u64 as usize, tagged);
+    #[cfg(target_pointer_width = "64")]
+    let (address, dumped) = (0xb400_0078_1234_5678usize, -0x4bff_ff87_edcb_a988);
+    // Above i32::MAX, where a sign extension would make the address negative.
+    #[cfg(target_pointer_width = "32")]
+    let (address, dumped) = (0xb400_5678usize, 0xb400_5678);
+    assert_eq!(bake_core::doc::dump_ptr(address), dumped);
+    assert_eq!(bake_core::doc::dump_ptr(address) as u64 as usize, address);
     unsafe {
         let mut doc = mock_doc();
         let root = doc.root;

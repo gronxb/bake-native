@@ -75,10 +75,9 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
 
   @MainActor
   func testHasCustomMatchRespectsDefaultFamilyAndNonAsciiFallback() throws {
-    let reg = BakeFontFaceRegistry()
-    try loadFontManifest([
+    let reg = try loadFontManifest([
       ("Bake Parity Sans", "1 1000"), ("Bake Parity Hebrew", "400"), ("Bake Face", "400"),
-    ], into: reg)
+    ])
     XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, sans-serif", defaultFamily: "Bake Parity Sans", text: "Hello"))
     XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "ASCII only"))
     XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "שלום"))

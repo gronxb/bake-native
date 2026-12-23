@@ -1,6 +1,7 @@
 // expect: css-text-decoration
 // target: android
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container style={{ position: 'sticky', zIndex: 2, textDecorationLine: 'overline' }}>Header</bake-container>
+  <View style={{ position: 'sticky', zIndex: 2, textDecorationLine: 'overline' }}>Header</View>
 }

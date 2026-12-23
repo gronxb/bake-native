@@ -85,6 +85,9 @@ test('androidFeatureEntryJava and androidFeatureManifestXml expose full-screen, 
   assert.match(java, /public static final String ASSET_PREFIX = "bakenative\/com\.acme\.checkout";/);
   assert.match(java, /public static BakeNativeRootView createView\(Context context\)/);
   assert.match(java, /boolean fitsContent,/);
+  // The view loads at the size of its container, never at the size of the display.
+  assert.match(java, /load\(rootView, 0f, 0f, screen, params\);/);
+  assert.doesNotMatch(java, /DisplayMetrics/);
   assert.match(java, /rootView\.setFitsContent\(fitsContent\);/);
   assert.match(java, /rootView\.setBundleAssetPrefix\(null\);\s*rootView\.loadBundle\(overrideDir,/);
   assert.match(java, /rootView\.setBundleDir\(null\);\s*rootView\.loadBundleFromAssets\(ASSET_PREFIX,/);
