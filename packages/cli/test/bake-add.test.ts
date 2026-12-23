@@ -394,13 +394,13 @@ test('add refuses another version of an added module (bake upgrade merges) and a
   );
 });
 
-// audio and screen-utils 1.1.3 call host code that BakeNative 1.0.0 adds. Without this check an older app
+// audio and screen-utils 1.1.3 call host code that BakeNative 0.13.0 adds. Without this check an older app
 // would only see a Kotlin or Swift compile error.
 for (const name of ['audio', 'screen-utils']) {
   test(`${name}@1.1.3 names the BakeNative version it needs, and leaves an older app as it was`, async (t) => {
     const a = { ...app(t, ['ios', 'android']), registry: join(repo, 'registry/r'), ...quiet };
     const old = { ...a, bakeVersion: '0.12.0' };
-    const needs = new RegExp(`${name}@1\\.1\\.3 needs bake >=1\\.0\\.0; this is @bake-native/core 0\\.12\\.0`);
+    const needs = new RegExp(`${name}@1\\.1\\.3 needs bake >=0\\.13\\.0; this is @bake-native/core 0\\.12\\.0`);
     await assert.rejects(addModules([`${name}@1.1.3`], old), (error: Error) => {
       assert.match(error.message, needs);
       assert.match(error.message, new RegExp(`add an older version: bake add ${name}@<version>`));
@@ -416,7 +416,7 @@ for (const name of ['audio', 'screen-utils']) {
     assert.equal(readFileSync(join(a.root, 'bake-modules.json'), 'utf8'), before);
     assert.deepEqual(verifyModules(a.root).errors, []);
 
-    await upgradeModules(name, { ...a, bakeVersion: '1.0.0', to: '1.1.3' });
+    await upgradeModules(name, { ...a, bakeVersion: '0.13.0', to: '1.1.3' });
     assert.equal(readLock(a.root).modules[name].version, '1.1.3');
   });
 }
