@@ -24,7 +24,6 @@ class PlainHostActivity : Activity() {
         if (edge) layOutBehindBars()
         val page = BakeNativeRootView(this)
         page.bundleAssetPrefix = asset
-        if (intent.getStringExtra("BakeE2EProps")?.contains("plain") == true) page.initialProps = mapOf("plain" to true)
         setContentView(page)
         page.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (bottom - top != oldBottom - oldTop) Log.i("PlainHost", "page height=${bottom - top} before=${oldBottom - oldTop}")

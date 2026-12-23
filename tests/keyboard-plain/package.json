@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-keyboard-plain",
+  "private": true,
+  "type": "module",
+  "description": "Test branch only: a form in a ScrollView that does not follow the keyboard, for tools/android-ime-probe/typing.sh",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
