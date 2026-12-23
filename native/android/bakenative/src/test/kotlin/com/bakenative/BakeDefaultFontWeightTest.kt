@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.app.Activity
 import android.graphics.Paint
 import android.graphics.Typeface
 import org.json.JSONArray
@@ -9,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -33,6 +35,8 @@ class BakeDefaultFontWeightTest {
         .mapValues { File(repository, "tests/e2e/parity5/fonts/BakeParitySans-${it.value}.ttf") }
     private val native = BakeFontMatch.matcher
 
+    private var questions = 0
+
     private fun JSONArray.ints() = List(length()) { getInt(it) }
 
     private fun width(typeface: Typeface?) =
@@ -42,6 +46,7 @@ class BakeDefaultFontWeightTest {
     @Before
     fun answersOfTheCore() {
         BakeFontMatch.matcher = BakeFontMatch.Matcher { faces, weight, _ ->
+            questions++
             val weights = faces.toList().chunked(3) { it[0] }
             weights.indexOf(families.getValue(weights.sorted())[asked.indexOf(weight)])
         }
@@ -64,6 +69,18 @@ class BakeDefaultFontWeightTest {
     @Test
     fun defaultFamilyTakesTheFaceTheCssRulePicks() {
         for ((faces, expected) in families) assertEquals("$faces", expected, drawn("Weights $faces", faces))
+    }
+
+    @Test
+    fun theCoreIsAskedOncePerWeightAndNeverWhileMeasuring() {
+        drawn("Asked once", listOf(400, 700))
+        assertEquals("one question for each weight", asked.size, questions)
+        val host = createPointerTestHost(Robolectric.buildActivity(Activity::class.java).setup().get())
+        for (text in listOf("first", "second", "third")) for (weight in asked) {
+            host.measureText(text, 16f, weight, 0, -1f)
+            BakeTypefaceCache.get(weight)
+        }
+        assertEquals("a later text asks nothing", asked.size, questions)
     }
 
     /** `fonts/` is read by name, so the bold file comes first. */
