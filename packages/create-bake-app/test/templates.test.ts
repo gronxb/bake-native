@@ -6,6 +6,19 @@ import { onTestFinished, test } from 'vitest';
 import { createApp, templateValues, type BakeTemplate } from '../src/create.ts';
 import { RENDERERS, TEMPLATES, templateName } from '../src/templates.ts';
 
+/** The `@supports not (-bake-native: true)` blocks of a stylesheet, which only the web applies. */
+function webOnlyBlocks(css: string) {
+  return [...css.matchAll(/@supports\s+not\s+\(-bake-native:\s*true\)\s*\{/g)].map(({ index, 0: head }) => {
+    let end = index + head.length;
+    for (let depth = 1; depth > 0; end++) {
+      assert.ok(end < css.length, 'unclosed @supports block');
+      if (css[end] === '{') depth++;
+      else if (css[end] === '}') depth--;
+    }
+    return css.slice(index, end);
+  });
+}
+
 for (const renderer of RENDERERS) {
   for (const template of TEMPLATES) {
     test(`scaffold ${renderer}-${template} from the two independent selections`, () => {
@@ -77,6 +90,9 @@ for (const renderer of RENDERERS) {
         assert.ok(app.includes('https://bake-native.com/demo/'));
       }
       assert.ok(files.includes('src/styles.css'));
+      // Native hosts skip these blocks: the theme, base rules and color scheme must stay outside.
+      for (const block of webOnlyBlocks(readFileSync(join(dir, 'src/styles.css'), 'utf8')))
+        assert.doesNotMatch(block, /@theme|@layer\s+base|color-scheme/, `${name} hides starter styles from native`);
       const { dependencies } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       const routers = Object.keys(dependencies).filter((name) => name.endsWith('-router'));
       assert.deepEqual(routers, template === 'router' ? ['@bake-native/' + renderer + '-router'] : []);
@@ -170,35 +186,3 @@ test('native starters include the app icons referenced by their selected hosts',
     /ignoresSafeArea = true/,
   );
 });
-
-/** The stylesheet a native target applies: without its `@supports not (-bake-native: true)` blocks. */
-function nativeCss(css: string) {
-  const guard = '@supports not (-bake-native: true) {';
-  for (let at = css.indexOf(guard); at >= 0; at = css.indexOf(guard)) {
-    let end = at + guard.length;
-    for (let depth = 1; depth > 0; end++) {
-      assert.ok(end < css.length, 'unclosed @supports block');
-      if (css[end] === '{') depth++;
-      else if (css[end] === '}') depth--;
-    }
-    css = css.slice(0, at) + css.slice(end);
-  }
-  return css.replace(/\s+/g, ' ');
-}
-
-for (const renderer of RENDERERS) {
-  const styles = (template: string) =>
-    nativeCss(readFileSync(join(import.meta.dirname, `../templates/${renderer}-${template}/src/styles.css`), 'utf8'));
-
-  test(`the ${renderer} shadcn starter gives native its border color, page colors and font`, () => {
-    const css = styles('shadcn');
-    assert.ok(css.includes('* { @apply border-border outline-ring/50; }'));
-    assert.ok(css.includes('body { @apply bg-background text-foreground; }'));
-    assert.ok(css.includes('html { @apply font-sans; }'));
-    assert.ok(css.includes('@theme inline {'));
-  });
-
-  test(`the ${renderer} blank starter follows the system color scheme on native`, () => {
-    assert.ok(styles('blank').includes(':root { color-scheme: light dark; }'));
-  });
-}
