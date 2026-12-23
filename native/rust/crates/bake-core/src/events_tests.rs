@@ -243,3 +243,29 @@ fn hit_test_subtree_local_applies_sheet_root_transform() {
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 20.0, 20.0, &overlays) }, std::ptr::null_mut());
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 60.0, 50.0, &overlays) }, button_ptr);
 }
+
+#[test]
+fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
+    // root > [button > [x, y], other]
+    let [mut root, mut button, mut x, mut y, mut other] = [true, false, false, false, false].map(test_node);
+    let [root, button, x, y, other] = [&mut root, &mut button, &mut x, &mut y, &mut other].map(|n| n as *mut Node);
+    unsafe {
+        for (node, parent) in [(button, root), (x, button), (y, button), (other, root)] {
+            (*node).parent = parent;
+        }
+        let null = std::ptr::null_mut();
+        let mut input = InputState::default();
+        for (pressed, released, target) in [
+            (x, x, x), (x, y, button), (x, button, button), (button, y, button),
+            (x, other, root), (other, x, root), (x, null, null), (null, x, null),
+        ] {
+            input.pressed = pressed;
+            assert_eq!(input.take_click_target(released), target);
+            assert!(input.pressed.is_null(), "one press, one click");
+        }
+        // The pressed node leaves the tree, and its parent does not inherit the press.
+        input.pressed = x;
+        input.clear_node(x);
+        assert!(input.take_click_target(y).is_null());
+    }
+}
