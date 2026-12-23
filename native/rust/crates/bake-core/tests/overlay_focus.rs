@@ -4,12 +4,13 @@
 //!    through all of them in stack order, first the trapping layer.
 //! 2. A layer that closes with the focus inside gives it to the control that had it when the layer
 //!    opened. If that control is in a layer that closed in the same change, it goes on to the
-//!    opener of that layer, and so on.
+//!    opener of that layer, and so on. An overlay without an opener gives the focus to the layer
+//!    that traps it, and to nothing when there is none.
 //! 3. If the focus is in another layer that stays open, it does not move.
 //!
 //! `modal_window.rs` has the test for rule 3 below a closing modal.
 mod support;
-use bake_core::{node::Node, tags::Tag};
+use bake_core::{node::Node, overlay::CloseAction, tags::Tag};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -242,5 +243,113 @@ fn tab_goes_through_the_modal_and_every_layer_above_it() {
             ring = (0..5).map(|_| s.doc.focus_next(true)).collect();
             assert_eq!(ring, [o2, o1, m3, m2, m1], "nested={nested}: backwards");
         }
+    }
+}
+
+/// A message that closes must not focus the first field of the page and open the keyboard.
+#[test]
+fn an_overlay_without_an_opener_leaves_no_focus_on_the_page() {
+    for remove in [false, true] {
+        for opener_goes in [false, true] {
+            unsafe {
+                let mut s = screen();
+                let root = s.doc.root;
+                // Opened while nothing had the focus, or by a control that goes in the same change.
+                let opener = if opener_goes { button(&mut s.doc, root) } else { null_mut() };
+                let [overlay, _, field] = s.open(root, OVERLAY, "0", opener);
+                s.focus(field);
+                if opener_goes {
+                    if remove {
+                        s.doc.remove_node(root, overlay);
+                    } else {
+                        s.doc.hide_overlay(overlay);
+                    }
+                    s.close(&[opener], true);
+                } else {
+                    s.close(&[overlay], remove);
+                }
+                assert_eq!(s.focused(&[]), "nothing", "opener_goes={opener_goes} remove={remove}");
+            }
+        }
+    }
+}
+
+#[test]
+fn an_overlay_without_an_opener_gives_the_focus_to_the_modal_below_it() {
+    for remove in [false, true] {
+        for had_last in [false, true] {
+            unsafe {
+                let mut s = screen();
+                let (root, a) = (s.doc.root, s.opener);
+                let [_, m1, m2] = s.open(root, MODAL, "0", a);
+                if had_last {
+                    // The modal remembers its last focus when another one opens above it.
+                    let [upper, ..] = s.open(root, MODAL, "1", m2);
+                    s.close(&[upper], true);
+                }
+                let [overlay, _, field] = s.open(root, OVERLAY, "2", null_mut());
+                s.focus(field);
+                s.close(&[overlay], remove);
+                let expected = if had_last { "last of the modal" } else { "first of the modal" };
+                let names = [(m1, "first of the modal"), (m2, "last of the modal")];
+                assert_eq!(s.focused(&names), expected, "remove={remove}");
+            }
+        }
+    }
+}
+
+/// A modal that opens and closes before the next commit never took the focus.
+#[test]
+fn a_modal_that_opens_and_closes_in_one_change_leaves_the_focus_in_an_overlay() {
+    unsafe {
+        let mut s = screen();
+        let (root, a) = (s.doc.root, s.opener);
+        let [_, _, field] = s.open(root, OVERLAY, "0", a);
+        s.focus(field);
+        let modal = s.doc.create_node(Tag::Modal);
+        s.doc.set_attr(modal, "data-bake-level", Some("1"));
+        s.doc.set_attr(modal, "aria-modal", Some("true"));
+        s.doc.insert_node(root, modal, null_mut());
+        button(&mut s.doc, modal);
+        s.doc.show_modal(modal);
+        s.close(&[modal], false);
+        assert_eq!(s.focused(&[(field, "field")]), "field");
+    }
+}
+
+/// The host closes a plain modal by itself. A layer with a lower level was opened from inside it.
+#[test]
+fn a_modal_that_the_host_closes_hands_its_opener_on() {
+    unsafe {
+        let mut s = screen();
+        let (root, a) = (s.doc.root, s.opener);
+        let modal = s.doc.create_node(Tag::Modal);
+        s.doc.insert_node(root, modal, null_mut());
+        let in_modal = button(&mut s.doc, modal);
+        s.doc.show_modal_from(modal, a);
+        s.doc.commit(320., 400.);
+        let [overlay, _, field] = s.open(root, OVERLAY, "-1", in_modal);
+        assert!(matches!(s.doc.request_close(), CloseAction::DismissNode { node, .. } if node == modal));
+        s.doc.remove_node(root, modal);
+        s.doc.commit(320., 400.);
+        s.focus(field);
+        s.close(&[overlay], true);
+        assert_eq!(s.focused(&[]), "opener");
+    }
+}
+
+#[test]
+fn a_removed_modal_does_not_count_as_modal_any_more() {
+    unsafe {
+        let mut s = screen();
+        let (root, a) = (s.doc.root, s.opener);
+        let [modal, ..] = s.open(root, MODAL, "0", a);
+        assert!((*modal).element_state.contains(bake_css::ElementState::MODAL));
+        s.close(&[modal], true);
+        // A removed node stays out of the tree, also when JS inserts it again.
+        s.doc.insert_node(root, modal, null_mut());
+        s.doc.commit(320., 400.);
+        assert!(!(*root).children.contains(&modal));
+        assert!(!(*modal).element_state.contains(bake_css::ElementState::MODAL));
     }
 }
