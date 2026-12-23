@@ -1,7 +1,7 @@
-"""Build the parity5 test faces (Bake Parity Sans Regular and Bold) from upstream Noto Sans KR (OFL 1.1).
+"""Build the parity5 test faces (Bake Parity Sans Regular, Medium and Bold) from upstream Noto Sans KR (OFL 1.1).
 
-Same upstream and recipe as native/rust/crates/bake-text/corpus/fonts/build.py (static wght=400
-and wght=700 instances, UPEM 2048, fixed name table and timestamps), but subset to every character the
+Same upstream and recipe as native/rust/crates/bake-text/corpus/fonts/build.py (static wght=400,
+wght=500 and wght=700 instances, UPEM 2048, fixed name table and timestamps), but subset to every character the
 example apps can show (ASCII, Latin-1, general punctuation, arrows, a few symbols) instead of
 the corpus strings. A new family name: the corpus face (pinned by chromium.json) is unchanged.
 
@@ -77,4 +77,6 @@ def build(style, weight, tick):
 
 
 build("Regular", 400, tick=(258, 107))
+# Only for the tests of the font-weight matching: no bundle ships it.
+build("Medium", 500, tick=(247, 103))
 build("Bold", 700, tick=(226, 96))
