@@ -44,6 +44,17 @@ export function count() {
     return dispatch(key, type, payload, extra);
   };
 }
+/** 'field input hide event' shows a new field. It hides or removes its row in its own focus event, or on 'leave'.
+ * 'field' takes it away. */
+export function nextField(field, step) {
+  if (step === 'leave') return { ...field, gone: field.action };
+  const [, kind, action, when] = step.split(' ');
+  return kind && { kind, action, when, gone: '' };
+}
+/** An event of the field: the state that the handler sees, and whether a commit runs. */
+export const heard = (name, field) =>
+  console.log('FIELD ' + name + ' saw=' + (field.gone || 'shown') + ' commit=' + depth);
+
 /** The rows that the page has rendered last. */
 let labels = [];
 export const rendered = (data) => {
@@ -59,4 +70,5 @@ export function listen(run) {
     inside = after = 0;
   };
   listeners.set('bindStep', new Set([onStep]));
+  console.log('READY');
 }

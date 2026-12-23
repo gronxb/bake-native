@@ -1,6 +1,6 @@
-import { List, Pressable, Text, View, type ListHandle } from '@bake-native/react';
+import { List, Pressable, Text, TextInput, View, type ListHandle } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
-import { count, first, height, label, listen, next, rendered } from '../../src/steps.js';
+import { count, first, heard, height, label, listen, next, nextField, rendered } from '../../src/steps.js';
 
 type Item = { key: string; version: number };
 
@@ -13,15 +13,18 @@ const row = (dynamic: boolean) =>
     );
   };
 const [Fixed, Dynamic] = [row(false), row(true)];
+type Field = { kind: string; action: string; when: string; gone: string };
 const keyOf = (item: Item) => item.key;
 
 export default function App() {
   const [dynamic, setDynamic] = useState(false);
   const [state, setState] = useState(first);
+  const [field, setField] = useState<Field | null>(null);
   const list = useRef<ListHandle>(null);
   rendered(state.data);
   const run = (step: string) => {
     if (step === 'jump') list.current?.scrollToIndex({ index: 40, animated: false });
+    else if (step === 'leave' || step.startsWith('field')) setField((old) => nextField(old, step));
     else if (step === 'dynamic') {
       setState(first);
       setDynamic(true);
@@ -31,8 +34,22 @@ export default function App() {
     count();
     listen(run);
   }, []);
+  const onFocus = () => {
+    heard('focus', field);
+    if (field?.when === 'event') run('leave');
+  };
   return (
     <View>
+      {field && field.gone !== 'remove' && (
+        <View style={{ display: field.gone === 'hide' ? 'none' : 'flex', height: 60 }}>
+          <TextInput
+            multiline={field.kind === 'area'}
+            style={{ height: 50 }}
+            onFocus={onFocus}
+            onBlur={() => heard('blur', field)}
+          />
+        </View>
+      )}
       {['mount', 'change', 'dynamic'].map((step) => (
         <Pressable key={step} onPress={() => run(step)}>
           <Text>{step}</Text>

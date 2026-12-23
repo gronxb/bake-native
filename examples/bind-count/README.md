@@ -1,12 +1,15 @@
 # Rows bound inside a commit (#638)
 
-A measurement for iOS. `BindCountTests.swift` steps through this page and logs, for each step, how many rows the
-host binds inside `__bn.commit` and after it. After each step it checks, in the same turn, that every visible cell
-shows its row at the right height.
+A measurement for iOS. `BindCountTests.swift` steps through this page with the real renderers.
+
+- `BindCountTests` logs, for each step, how many rows the host binds inside `__bn.commit` and after it, and checks
+  the first drawn frame: every visible cell shows its row at the right height. A control makes the list bind rows
+  inside a commit, so a count of 0 means something.
+- `FocusPageTests` hides or removes a focused field and logs when the page's `onBlur` runs.
 
 ```sh
 (cd examples/bind-count && node ../../packages/cli/bin/bake.js build --target ios)
 (cd examples/bind-count/react && node ../../../packages/cli/bin/bake.js build --target ios)
 ```
 
-Then run the test class `BindCountTests` and keep the lines that start with `BINDS`.
+Then run the test classes `BindCountTests` and `FocusPageTests`, and keep the lines that start with `BINDS` or `FIELD`.
