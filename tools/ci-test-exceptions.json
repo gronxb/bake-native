@@ -307,7 +307,57 @@
       "issue": 487
     },
     {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeAllocationTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeBothEndsDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeLateModeDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeSheetDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeImeWindowDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/BakeSafeAreaDeviceTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
       "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/DialogHostedAlertTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/ImeMovementCheck.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/ImeMovementCheckTest.kt",
+      "reason": "needs an Android device",
+      "issue": 546
+    },
+    {
+      "file": "native/android/bakenative/src/androidTest/kotlin/com/bakenative/ImeTestScreen.kt",
       "reason": "needs an Android device",
       "issue": 546
     },
