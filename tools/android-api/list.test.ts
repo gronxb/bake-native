@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { compareWithList, findGrowth, parseLintReport, parseList, repoPathOf, serializeList, toList } from './list.ts';
+import {
+  compareWithList,
+  describeList,
+  findGrowth,
+  findInLibrary,
+  parseLintReport,
+  parseList,
+  repoPathOf,
+  serializeList,
+  toList,
+  withoutApproved,
+} from './list.ts';
 
 const issue = (id: string, message: string, file: string, line: number) => `
     <issue
@@ -67,6 +78,27 @@ test('an unlisted call and one more use of a listed API both fail', () => {
   assert.equal(compareWithList(twoUses, { 'a/Other.kt': { 'android.view.View#getAnimationMatrix': 2 } }).length, 2);
 });
 
+test('the methods Android 9 has hidden are approved for one file only', () => {
+  const approved = { source: '', file: 'a/Calls.kt', methods: { 'V#x': 'why', 'V#y': 'why' } };
+  const use = (file: string, api: string) => ({ file, api, level: 29, line: 1 });
+  const all = [use('a/Calls.kt', 'V#x'), use('a/Calls.kt', 'V#y')];
+  assert.deepEqual(withoutApproved(all, approved), { findings: [], problems: [] });
+  assert.deepEqual(withoutApproved([...all, use('a/Other.kt', 'V#x')], approved).findings, [use('a/Other.kt', 'V#x')]);
+  assert.deepEqual(withoutApproved([...all, use('a/Calls.kt', 'V#z')], approved).findings, [use('a/Calls.kt', 'V#z')]);
+  assert.match(withoutApproved(all.slice(1), approved).problems[0], /V#x is approved but not called/);
+});
+
+test('the reviewed set of methods that Android 9 has hidden', () => {
+  const { methods } = JSON.parse(readFileSync(new URL('./android-9-hidden.json', import.meta.url), 'utf8'));
+  // Each was found in Android 9's own list. Ask for a review before you add one here.
+  assert.deepEqual(Object.keys(methods), [
+    'android.graphics.Paint#getTextRunAdvances',
+    'android.view.View#getTransitionAlpha',
+    'android.view.View#setAnimationMatrix',
+    'android.view.View#setTransitionAlpha',
+  ]);
+});
+
 test('moving listed code to other lines passes, a fixed use makes the entry stale', () => {
   const list = toList(twoUses);
   assert.deepEqual(
@@ -92,6 +124,23 @@ test('listed code may move between files, but one more use anywhere is growth', 
   assert.deepEqual(findGrowth(base, { 'b.kt': { x: 2, y: 1 } }), []);
   assert.deepEqual(findGrowth(base, { 'a.kt': { x: 1, y: 1 }, 'b.kt': { x: 1 } }), []);
   assert.equal(findGrowth(base, { 'a.kt': { x: 2, y: 1 }, 'b.kt': { x: 1 } }).length, 1);
+});
+
+test('the library may not be listed: its R8 check trusts Lint to have seen a version check', () => {
+  const library = 'native/android/bakenative/src/main/kotlin/com/bakenative/A.kt';
+  assert.deepEqual(findInLibrary({ 'registry/modules/a/A.kt': { x: 1 } }), []);
+  assert.deepEqual(findInLibrary({ [library]: { x: 1, y: 2 } }), [
+    `${library}: x is listed. Every app gets this code, so it needs a version check`,
+    `${library}: y is listed. Every app gets this code, so it needs a version check`,
+  ]);
+  assert.deepEqual(findInLibrary(parseList(readFileSync(new URL('./list.json', import.meta.url), 'utf8'))), []);
+});
+
+test('a passing check names what is still open', () => {
+  assert.deepEqual(describeList({ 'a.kt': { 'p.C#m': 3, 'p.C#n': 1 }, 'b.kt': { 'p.D': 1 } }), [
+    '  a.kt: p.C#m (3), p.C#n',
+    '  b.kt: p.D',
+  ]);
 });
 
 test('a hand-edited list must keep the written form', () => {

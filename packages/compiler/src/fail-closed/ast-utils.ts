@@ -244,22 +244,52 @@ function hasInvalidInlineCssSyntax(s: string): boolean {
   return quote !== 0 || stack.length > 0;
 }
 
-function unwrapExpr(n: any): any {
+export function unwrapExpr(n: any): any {
   while (
     n &&
     (n.type === 'TSAsExpression' ||
       n.type === 'TSSatisfiesExpression' ||
       n.type === 'TSNonNullExpression' ||
-      n.type === 'ParenthesizedExpression')
+      n.type === 'ParenthesizedExpression' ||
+      n.type === 'ChainExpression')
   ) {
     n = n.expression;
   }
   return n;
 }
 
-function staticCustomPropDecl(name: string, n: any): string | null {
+/** The parts of a choice (`a ? b : c`, `a && b`, `a || b`, `a ?? b`) that its value can come from. */
+export type Sides = (choice: any) => any[];
+export const isChoice = (n: any): boolean => n.type === 'ConditionalExpression' || n.type === 'LogicalExpression';
+export const bothSides: Sides = (n) => {
+  if (n.type === 'ConditionalExpression') return [n.consequent, n.alternate];
+  return n.operator === '&&' ? [n.right] : [n.left, n.right];
+};
+
+/** How a style check reads what the style's own text does not show. */
+export interface StyleReading {
+  /** The values of a name. */
+  resolve?: (expr: any) => any[];
+  sides?: Sides;
+}
+
+/** Stands for a value the build cannot know. No sheet declares the variable, so the linter treats the value as unknown. */
+const UNKNOWN_VALUE = 'var(--bake-computed)';
+
+/** The values an expression can have, as far as its own text shows: both sides of `on ? a : b`, `a ?? b`, `a || b`. */
+function valueBranches(node: any, sides: Sides): any[] {
+  const n = unwrapExpr(node);
+  return n && isChoice(n) ? sides(n).flatMap((side) => valueBranches(side, sides)) : [n];
+}
+
+/** `undefined`, which the bundler writes as `void 0`. */
+export const isUndefined = (n: any): boolean =>
+  (n.type === 'Identifier' && n.name === 'undefined') || (n.type === 'UnaryExpression' && n.operator === 'void');
+
+/** The declaration for one value of a custom property, or null when the value leaves it unset. */
+function customPropDecl(name: string, n: any): string | null {
   n = unwrapExpr(n);
-  if (!n) return null;
+  if (!n || isUndefined(n)) return null;
   if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
     const v = lit(n);
     if (v === null || v === '') return null;
@@ -272,9 +302,8 @@ function staticCustomPropDecl(name: string, n: any): string | null {
     return `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
   }
   if (n.type === 'Identifier') {
-    if (n.name === 'undefined') return null;
     if (n.name === 'NaN' || n.name === 'Infinity') return `${name}: ${encodeInvalidInlineCssVar(n.name)}`;
-    return null;
+    return `${name}: ${UNKNOWN_VALUE}`;
   }
   if (n.type === 'UnaryExpression' && (n.operator === '-' || n.operator === '+')) {
     if (n.argument?.type === 'Identifier' && n.argument.name === 'Infinity') {
@@ -285,12 +314,12 @@ function staticCustomPropDecl(name: string, n: any): string | null {
       const v = n.operator === '-' ? -num : +num;
       return Number.isFinite(v) ? `${name}: ${v}` : `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
     }
-    return null;
+    return `${name}: ${UNKNOWN_VALUE}`;
   }
   if (n.type === 'ObjectExpression') return `${name}: ${encodeInvalidInlineCssVar('[object Object]')}`;
   if (n.type === 'ArrayExpression') return `${name}: ${encodeInvalidInlineCssVar('[array]')}`;
   if (FUNCTION_TYPES.has(n.type)) return `${name}: ${encodeInvalidInlineCssVar('[function]')}`;
-  return null;
+  return `${name}: ${UNKNOWN_VALUE}`;
 }
 
 const RN_NON_CSS_STYLE_KEYS = new Set([
@@ -330,67 +359,77 @@ const RN_NON_CSS_STYLE_KEYS = new Set([
   'borderBottomEndRadius',
 ]);
 
-function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) => any[], seen = new Set<any>()): void {
+/** The name of a style property. A computed key counts when the source shows its one value. */
+export function styleKeyOf(property: any, resolve?: (expr: any) => any[]): string | undefined {
+  if (!property.computed) return property.key.type === 'Identifier' ? property.key.name : String(lit(property.key));
+  const [key, more] = resolve ? resolve(property.key) : [property.key];
+  return more === undefined && typeof lit(key) === 'string' ? lit(key) : undefined;
+}
+
+/** The plain value of a style property's literal, or undefined: another kind of value, or unknown. */
+function styleValue(n: any): any {
+  const v = lit(n);
+  if (v !== undefined) return v;
+  if (n?.type === 'Identifier' && (n.name === 'NaN' || n.name === 'Infinity')) return n.name;
+  if (n?.type === 'UnaryExpression' && (n.operator === '-' || n.operator === '+')) {
+    const argNode = unwrapExpr(n.argument);
+    if (argNode?.type === 'Identifier' && argNode.name === 'Infinity') return `${n.operator}Infinity`;
+    const arg = lit(argNode);
+    if (typeof arg === 'number') return n.operator === '-' ? -arg : +arg;
+  }
+  return undefined;
+}
+
+/** Whether the source shows what `n` is: a value of another kind, such as a transform list, is no unknown one. */
+const isKnown = (n: any): boolean =>
+  lit(n) !== undefined || n.type === 'ObjectExpression' || n.type === 'ArrayExpression' || FUNCTION_TYPES.has(n.type);
+
+/** The declarations for one value of the style property `rawKey` (`name` in CSS). */
+function propertyDecls(rawKey: string, name: string, node: any): string[] {
+  // A property set to undefined or null sets nothing.
+  if (!node || isUndefined(node) || lit(node) === null) return [];
+  const v = styleValue(node);
+  if (rawKey === 'pointerEvents' && (v === 'box-none' || v === 'box-only')) return [];
+  if (rawKey === 'textAlign' && v === 'auto') return [];
+  if (typeof v === 'number' && /(?:^color$|Color$)/.test(rawKey)) return [];
+  const other = isKnown(node) ? 'initial' : UNKNOWN_VALUE;
+  const text = (propName: string) => {
+    if (typeof v === 'number') return v === 0 || UNITLESS.has(propName) ? String(v) : `${v}px`;
+    return typeof v === 'string' ? v : other;
+  };
+  const pair = SIDE_PAIRS[rawKey];
+  if (pair) return pair.map((side) => `${side}: ${text(side)}`);
+  if (rawKey === 'resizeMode') return [`object-fit: ${v === 'stretch' ? 'fill' : typeof v === 'string' ? v : other}`];
+  return [`${name}: ${text(name)}`];
+}
+
+const SIDE_PAIRS: Record<string, [string, string]> = {
+  paddingHorizontal: ['padding-left', 'padding-right'],
+  paddingVertical: ['padding-top', 'padding-bottom'],
+  marginHorizontal: ['margin-left', 'margin-right'],
+  marginVertical: ['margin-top', 'margin-bottom'],
+};
+
+function collectStyleCssDecls(node: any, decls: string[], reading: StyleReading, seen = new Set<any>()): void {
+  const { resolve, sides = bothSides } = reading;
   const n = unwrapExpr(node);
   if (!n || seen.has(n)) return;
   seen.add(n);
   if (n.type === 'ObjectExpression') {
     for (const p of n.properties) {
       if (p.type === 'SpreadElement') {
-        collectStyleCssDecls(p.argument, decls, resolve, seen);
+        collectStyleCssDecls(p.argument, decls, reading, seen);
         continue;
       }
-      if (p.type !== 'Property' || p.computed) continue;
-      const rawKey = p.key.type === 'Identifier' ? p.key.name : String(lit(p.key));
+      if (p.type !== 'Property') continue;
+      const rawKey = styleKeyOf(p, resolve);
+      if (rawKey === undefined) continue;
       if (RN_NON_CSS_STYLE_KEYS.has(rawKey)) continue;
       const name = camelToKebab(rawKey);
-      if (name.startsWith('--')) {
-        const branches = resolve ? resolve(p.value) : [p.value];
-        for (const branch of branches) {
-          const decl = staticCustomPropDecl(name, branch);
-          if (decl && !decls.includes(decl)) decls.push(decl);
-        }
-        continue;
-      }
-      const valNode = unwrapExpr(p.value);
-      let v = lit(valNode);
-      if (v === undefined && valNode) {
-        if (valNode.type === 'Identifier' && (valNode.name === 'NaN' || valNode.name === 'Infinity')) {
-          v = valNode.name;
-        } else if (valNode.type === 'UnaryExpression' && (valNode.operator === '-' || valNode.operator === '+')) {
-          const argNode = unwrapExpr(valNode.argument);
-          if (argNode?.type === 'Identifier' && argNode.name === 'Infinity') {
-            v = `${valNode.operator}Infinity`;
-          } else {
-            const arg = lit(argNode);
-            if (typeof arg === 'number') v = valNode.operator === '-' ? -arg : +arg;
-          }
-        }
-      }
-      if (rawKey === 'pointerEvents' && (v === 'box-none' || v === 'box-only')) continue;
-      if (rawKey === 'textAlign' && v === 'auto') continue;
-      if (typeof v === 'number' && /(?:^color$|Color$)/.test(rawKey)) continue;
-      const fmtVal = (propName: string) => {
-        if (typeof v === 'number') return v === 0 || UNITLESS.has(propName) ? String(v) : `${v}px`;
-        return typeof v === 'string' ? v : 'initial';
-      };
-      if (rawKey === 'paddingHorizontal') {
-        const fv = fmtVal('padding-left');
-        decls.push(`padding-left: ${fv}`, `padding-right: ${fv}`);
-      } else if (rawKey === 'paddingVertical') {
-        const fv = fmtVal('padding-top');
-        decls.push(`padding-top: ${fv}`, `padding-bottom: ${fv}`);
-      } else if (rawKey === 'marginHorizontal') {
-        const fv = fmtVal('margin-left');
-        decls.push(`margin-left: ${fv}`, `margin-right: ${fv}`);
-      } else if (rawKey === 'marginVertical') {
-        const fv = fmtVal('margin-top');
-        decls.push(`margin-top: ${fv}`, `margin-bottom: ${fv}`);
-      } else if (rawKey === 'resizeMode') {
-        const mapped = v === 'stretch' ? 'fill' : typeof v === 'string' ? v : 'initial';
-        decls.push(`object-fit: ${mapped}`);
-      } else {
-        decls.push(`${name}: ${fmtVal(name)}`);
+      const branches = (resolve ? resolve(p.value) : [p.value]).flatMap((v) => valueBranches(v, sides));
+      for (const branch of branches) {
+        const found = name.startsWith('--') ? [customPropDecl(name, branch)] : propertyDecls(rawKey, name, branch);
+        for (const decl of found) if (decl && !decls.includes(decl)) decls.push(decl);
       }
     }
     return;
@@ -398,35 +437,29 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
   if (n.type === 'ArrayExpression') {
     for (const el of n.elements) {
       if (!el) continue;
-      collectStyleCssDecls(el.type === 'SpreadElement' ? el.argument : el, decls, resolve, seen);
+      collectStyleCssDecls(el.type === 'SpreadElement' ? el.argument : el, decls, reading, seen);
     }
     return;
   }
-  if (n.type === 'ConditionalExpression') {
-    collectStyleCssDecls(n.consequent, decls, resolve, seen);
-    collectStyleCssDecls(n.alternate, decls, resolve, seen);
-    return;
-  }
-  if (n.type === 'LogicalExpression') {
-    if (n.operator === '&&') collectStyleCssDecls(n.right, decls, resolve, seen);
-    else if (n.operator === '||' || n.operator === '??') {
-      collectStyleCssDecls(n.left, decls, resolve, seen);
-      collectStyleCssDecls(n.right, decls, resolve, seen);
-    }
+  if (isChoice(n)) {
+    for (const side of sides(n)) collectStyleCssDecls(side, decls, reading, seen);
     return;
   }
   if ((n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression') && n.body) {
-    if (n.body.type !== 'BlockStatement') collectStyleCssDecls(n.body, decls, resolve, seen);
+    if (n.body.type !== 'BlockStatement') collectStyleCssDecls(n.body, decls, reading, seen);
     return;
   }
   const s = lit(n);
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
-/** CSS text for a style binding value (object, array, conditional, Pressable fn, or string literal), declarations whose value is not literal checked by name only. */
-export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
+/**
+ * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
+ * or null when it has none. A value the build cannot know is passed on as unknown.
+ */
+export function styleCss(node: any, reading: StyleReading = {}): string | null {
   const decls: string[] = [];
-  collectStyleCssDecls(node, decls, resolve);
+  collectStyleCssDecls(node, decls, reading);
   return decls.length ? `x { ${decls.join('; ')} }` : null;
 }
 
