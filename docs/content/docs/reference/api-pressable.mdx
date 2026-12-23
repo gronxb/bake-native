@@ -140,6 +140,20 @@ export function App() @{
 
 Setting `accessibilityState={{ disabled: true }}` disables the button too, unless `disabled` says otherwise.
 
+## Style the disabled state [#style-the-disabled-state]
+
+`:disabled` and `:enabled` match a `Pressable` on every target, so Tailwind's `disabled:`, `group-disabled:` and `peer-disabled:` classes work.
+
+```tsx
+<Pressable disabled={saving} className="bg-blue-600 px-4 py-2 disabled:bg-gray-400">
+  <Text>Save</Text>
+</Pressable>
+```
+
+`aria-disabled` alone does not match them, as in a browser. A `View` never matches them.
+
+A view you create without React or Octane is styled as a button once it has the attribute `type="button"`. The attribute `disabled` then disables it. `type` adds no role, focus or press handling.
+
 ## Layout and display [#layout-and-display]
 
 On web, `Pressable` renders as an HTML `<button>` so focus, keyboard activation, and `:disabled` styles work natively. It defaults to `display: flex` with `flex-direction: column`.
