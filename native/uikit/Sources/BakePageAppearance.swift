@@ -218,9 +218,9 @@ extension BakeNativeRootView {
     }
   }
 
-  /// The buttons' color the host app chose, unless it opted in to ours.
-  func hostTint(of bar: UINavigationBar?) -> UIColor? {
-    syncsHostSystemChrome ? nil : BakeHostBar.hostTint(of: bar)
+  /// The buttons' color the host app chose. A dark page has its own on a host that opted in.
+  func hostTint(of bar: UINavigationBar?, over style: BakeBarStyle) -> UIColor? {
+    syncsHostSystemChrome && style == .dark ? nil : BakeHostBar.hostTint(of: bar)
   }
 
   /// The tint a host that opted in gets on its shared bar.

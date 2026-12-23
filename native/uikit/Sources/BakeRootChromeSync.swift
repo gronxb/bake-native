@@ -290,7 +290,7 @@ extension BakeNativeRootView {
     let item = vc.navigationItem
     let hostKeepsItsBar = !syncsHostSystemChrome && !spec.stylesBar && BakeHostBar.isStyled(item, in: bar)
     let style = hostKeepsItsBar ? .system : pageStyle
-    let tint = spec.tintColor ?? hostTint(of: bar)
+    let tint = spec.tintColor ?? hostTint(of: bar, over: pageStyle)
     item.title = spec.title
     if #available(iOS 26.0, *) {
       let subtitle = spec.subtitle

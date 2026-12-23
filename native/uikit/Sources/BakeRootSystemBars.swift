@@ -190,10 +190,10 @@ extension BakeNativeRootView {
       if style == .system || hostKeepsItsBar {
         BakeHostBar.giveBack(vc.navigationItem)
       } else if navBarVisible {
+        let tint = hostTint(of: nav?.navigationBar, over: style)
         BakeHostBar.replace(
           on: vc.navigationItem,
-          standard: style.standardAppearance(tint: hostTint(of: nav?.navigationBar)),
-          scrollEdge: style.scrollEdgeAppearance(tint: hostTint(of: nav?.navigationBar))
+          standard: style.standardAppearance(tint: tint), scrollEdge: style.scrollEdgeAppearance(tint: tint)
         )
       }
       if let bar = nav?.navigationBar { BakeHostBar.setTint(syncedTint(style, barVisible: navBarVisible), on: bar) }

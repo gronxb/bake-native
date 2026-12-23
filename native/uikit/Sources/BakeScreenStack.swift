@@ -79,7 +79,7 @@ final class BakePageController: UIViewController {
       navigationItem.largeTitleDisplayMode = .automatic
       let hostKeepsItsBar = !root.syncsHostSystemChrome && BakeHostBar.isStyled(navigationItem, in: bar)
       BakeNativeRootView.setPlainBar(
-        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar), on: navigationItem
+        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
       )
     }
     if navigationController?.topViewController === self {
