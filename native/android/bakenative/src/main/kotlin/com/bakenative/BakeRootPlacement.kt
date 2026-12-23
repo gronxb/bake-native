@@ -112,6 +112,9 @@ internal class BakeRootPlacement {
  * covers it ([coveredPx]) only if that edge of the root lies on the edge of the window. A side that no
  * longer touches its bar gives its space back. Every other side keeps [heldPx]: a card that stops half
  * under a bar is scrolled content, and its page does not change with the place where the finger stops.
+ *
+ * A root as tall as the window that ends below it is a sheet, not a card: a Material sheet at full height
+ * starts right below the status bar. The navigation bar covers it wherever it stops.
  */
 internal fun safeAreaAtRestPx(
     coveredPx: IntArray, heldPx: IntArray,
@@ -122,7 +125,7 @@ internal fun safeAreaAtRestPx(
     return intArrayOf(
         side(0, top == 0),
         side(1, left + width == windowWidth),
-        side(2, top + height == windowHeight),
+        side(2, top + height == windowHeight || (height >= windowHeight && top + height > windowHeight)),
         side(3, left == 0),
     )
 }
