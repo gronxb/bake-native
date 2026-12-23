@@ -191,6 +191,9 @@ export function loweredLocations(
   };
 }
 
+/** A finding outside generated CSS, such as an inline style: css.webOnly does not reach it, so it names no entry. */
+export const withoutWebOnly = ({ webOnly: _, ...finding }: any) => finding;
+
 /** css.webOnly entries with the CSS each left out of a target: `[{ entry, css: [...] }]`. */
 export function webOnlyReport(dropped: any[]): { entry: string; css: string[] }[] {
   const by = new Map<string, string[]>();

@@ -25,6 +25,7 @@ import {
   swiftUiTarget,
   LOWERED_CSS,
   loweredLocations,
+  withoutWebOnly,
   intlLint,
   lintCSS,
   moduleSupport,
@@ -394,7 +395,7 @@ export function checkStyles(
       }
       outsideErrors = combined.filter((d: any) => d.file !== LOWERED_CSS);
     }
-    errors.push(...loweredFindings.map(where), ...outsideErrors);
+    errors.push(...loweredFindings.map(where), ...outsideErrors.map(withoutWebOnly));
   } else {
     const plainKey = sha256(JSON.stringify([lintTarget, unique]));
     let plainErrors = cssLintCache.get(plainKey);
@@ -402,7 +403,7 @@ export function checkStyles(
       plainErrors = lintCSS({ sources: unique, ...lintTarget });
       cssLintCache.set(plainKey, plainErrors);
     }
-    errors.push(...plainErrors);
+    errors.push(...plainErrors.map(withoutWebOnly));
   }
   return { lowering, lintTarget };
 }

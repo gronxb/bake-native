@@ -16,6 +16,7 @@ import {
   failClosed,
   lintCSS,
   loweredLocations,
+  withoutWebOnly,
   realpathOr,
   throwErrors,
 } from './build-checks.ts';
@@ -176,7 +177,7 @@ export async function rebuildNativeCssIncremental(params: {
       plainErrors = lintCSS({ sources: unique, ...lintTarget });
       cssLintCache.set(plainKey, plainErrors);
     }
-    errors.push(...plainErrors);
+    errors.push(...plainErrors.map(withoutWebOnly));
   }
   if (errors.length) {
     throwErrors(failClosed(errors, opts.root), target);
