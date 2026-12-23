@@ -7,22 +7,30 @@ import android.widget.EditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 import java.time.Duration
 
 /** The movement of the keyboard on Android 9 and 10. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 29])
+@Config(sdk = [28, 29], qualifiers = WINDOW_400_BY_800)
 class BakeImeMotionTest {
-    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity: Activity = visibleActivity().get()
     private val decor = activity.window.decorView as ViewGroup
     private val events = mutableListOf<Pair<String, Int>>()
     private var visibleBottom = 800
+
+    /** Without this one frame runs right after the other and moves the clock, so a movement is over at once. */
+    @Before
+    fun framesComeWithTheClock() {
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
 
     private fun root(): BakeNativeRootView {
         val root = try {
@@ -49,7 +57,8 @@ class BakeImeMotionTest {
         decor.viewTreeObserver.dispatchOnGlobalLayout()
     }
 
-    private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    /** Frame by frame: one long `idleFor` gives a single frame. */
+    private fun pass(ms: Long) = repeat((ms / 16).toInt()) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
 
     private fun BakeNativeRootView.isOpen() = handleKeyboardModuleCallTyped("isVisible") as Boolean
 
@@ -153,20 +162,17 @@ class BakeImeMotionTest {
         root.destroy()
     }
 
+    /** What a hidden page hears when it is shown again is in [BakeImeReturnTest]. */
     @Test
-    fun aRootHiddenOnTheWayIsToldTheEndWhenItIsShownAgain() {
+    fun aRootRemovedOnTheWayHearsNothingMore() {
         val root = root()
         tell(500)
         pass(32)
+        assertTrue("on the way: $events", moves().last() in 1..299)
         decor.removeView(root)
         events.clear()
         pass(400)
-        assertEquals("nothing runs for a removed root", emptyList<Any>(), events)
-        visibleBottom = 800
-        decor.addView(root)
-        root.layout(0, 0, 400, 800)
-        decor.viewTreeObserver.dispatchOnGlobalLayout()
-        assertEquals(listOf("didHide" to 0), events.filter { it.first.startsWith("did") })
+        assertEquals(emptyList<Any>(), events)
         root.destroy()
     }
 }

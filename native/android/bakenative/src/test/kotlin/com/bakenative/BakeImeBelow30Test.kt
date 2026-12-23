@@ -16,7 +16,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -29,9 +28,9 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
  * device tests. Animations are off here: [BakeImeMotionTest] has the movement.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 29])
+@Config(sdk = [28, 29], qualifiers = WINDOW_400_BY_800)
 class BakeImeBelow30Test {
-    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity: Activity = visibleActivity().get()
     private val decor = activity.window.decorView as ViewGroup
     private val events = mutableListOf<Pair<String, Int>>()
     private var visibleBottom = 0
@@ -365,6 +364,8 @@ class BakeImeBelow30Test {
             val field = BakeTextInput(activity)
             panel.addView(field)
             panel.applyFrame(0, 0, 400, 800)
+            // The new window lays itself out before the test can tell it of a navigation bar, so it has none until then.
+            visibleBottom = 800
             if (sheet) root.presentOrUpdateSheetDialog(panel) else root.presentOrUpdateModalDialog(panel, 0)
             shadowOf(Looper.getMainLooper()).idle()
             val dialog = checkNotNull(if (sheet) root.sheetState.dialog else root.modalState.dialog)

@@ -19,7 +19,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -32,9 +31,9 @@ import java.lang.reflect.Proxy
  * here, and what the system says to the extra window is put in by hand. That a device says it is for the device tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 29])
+@Config(sdk = [28, 29], qualifiers = WINDOW_400_BY_800)
 class BakeImeWindowTest {
-    private val controller = Robolectric.buildActivity(Activity::class.java).setup()
+    private val controller = visibleActivity()
     private val activity: Activity = controller.get()
     private val decor = activity.window.decorView as ViewGroup
     private val events = mutableListOf<Pair<String, Int>>()
