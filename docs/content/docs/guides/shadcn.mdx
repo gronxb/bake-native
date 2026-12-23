@@ -124,8 +124,8 @@ For a named Tailwind class such as `brightness-95`, the end of the error prints 
 ```text title="bake check"
 src/App.tsx:4:27: error: `--tw-brightness: brightness(95%)` (a `filter` reads it) is not supported
 on native targets: native hosts draw no CSS filter. … (css-filter-function). The class
-`data-nested-drawer-open:brightness-95` generates this CSS (src/styles.css). To leave it out on the
-native targets that cannot draw it, add this line to css.webOnly in bake.config.ts: `'--tw-brightness',`
+`data-nested-drawer-open:brightness-95` generates this CSS (src/styles.css, line 2 after bundling).
+To leave it out on the native targets that cannot draw it, add this line to css.webOnly in bake.config.ts: `'--tw-brightness',`
 ```
 
 Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
