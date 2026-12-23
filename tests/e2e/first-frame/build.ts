@@ -8,8 +8,7 @@
 // on another screen (Stats instead of Starter: build B), its frame.baked the one baked from
 // examples/app itself (build A); first-frame/stale-snapshot.e2e.ts checks A's screen never shows.
 // And `stale-hbc`: build A's bundle (manifest.json, app.css, frame.baked) with only its code
-// (app.hbc and chunks/) replaced by build B's: its frame cache key (manifest.json's app.hbc sha) is
-// build A's, so it shares `app`'s cached frames; none of A's may show.
+// (app.hbc and chunks/) replaced by build B's; build A's screen may not show.
 // Build output: tests/e2e/.out/first-frame (git-ignored).
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
