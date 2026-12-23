@@ -1,0 +1,242 @@
+package com.bakenative
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** A text longer than its field: the caret is in view after an edit, and what the user scrolled stays (#844). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TextFieldScrollTest {
+    private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val host = createPointerTestHost(activity)
+    private val page = BakeView(activity)
+    private val main = shadowOf(Looper.getMainLooper())
+    private val digits = "1234567890".repeat(20)
+    private val lines = (1..9).joinToString("\n")
+
+    init {
+        activity.setContentView(page)
+        host.setFrame(page, 0f, 0f, 400f, 600f)
+        main.idle()
+    }
+
+    private fun style(field: BakeTextInput, borderArgb: Int = Color.GRAY) {
+        host.setVisual(field, Color.WHITE, 6f, 6f, 6f, 6f, 1f, borderArgb, 1f, 0, 0f)
+        host.setText(
+            field, "", Color.BLACK, 15f, 400, 0, 0,
+            insetTopDp = 6f, insetRightDp = 8f, insetBottomDp = 6f, insetLeftDp = 8f,
+        )
+    }
+
+    /** Mounts a field with the calls of the core in their order: the frame first, the parent last (`host_apply.rs`). */
+    private fun mount(multiline: Boolean, value: String = "", focused: Boolean = true): BakeTextInput {
+        val field = if (multiline) BakeTextArea(activity) else BakeTextInput(activity)
+        host.batchRegistry.commit {
+            frame(field, 200f, if (multiline) 72f else 36f)
+            style(field)
+            field.applyControlValue(value, disabled = false)
+            host.insertChild(page, field, 0)
+        }
+        frames()
+        if (focused) assertTrue(field.requestFocus())
+        frames()
+        return field
+    }
+
+    private fun frame(field: BakeTextInput, width: Float, height: Float) = host.setFrame(field, 10f, 10f, width, height)
+
+    /** Two frames of the window: a field can ask for the second one while it draws the first. */
+    private fun frames() = repeat(2) {
+        main.idle()
+        page.viewTreeObserver.dispatchOnPreDraw()
+    }
+
+    private fun BakeTextInput.type(text: String) {
+        val input: InputConnection = checkNotNull(onCreateInputConnection(EditorInfo()))
+        for (letter in text) input.commitText(letter.toString(), 1)
+        frames()
+    }
+
+    private fun BakeTextInput.tap(x: Float, y: Float) {
+        val now = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0)
+            dispatchTouchEvent(event)
+            event.recycle()
+        }
+        frames()
+    }
+
+    private fun assertCaretInView(field: BakeTextInput) {
+        val layout = checkNotNull(field.layout)
+        val line = layout.getLineForOffset(field.selectionEnd)
+        val x = layout.getPrimaryHorizontal(field.selectionEnd) - field.scrollX
+        val width = field.width - field.compoundPaddingLeft - field.compoundPaddingRight
+        val height = field.height - field.extendedPaddingTop - field.extendedPaddingBottom
+        assertTrue("caret at x $x of $width, scroll ${field.scrollX}", x >= -1f && x <= width + 1f)
+        val top = layout.getLineTop(line) - field.scrollY
+        val bottom = layout.getLineBottom(line) - field.scrollY
+        val lineInView = top >= -1 && bottom <= height + 1
+        assertTrue("caret line at $top to $bottom of $height, scroll ${field.scrollY}", lineInView)
+    }
+
+    @Test
+    fun aFieldHasNoOpenLayoutRequestAfterItsFirstFrame() {
+        // TextView.bringPointIntoView scrolls nothing while the request is open.
+        for (multiline in listOf(false, true)) {
+            assertFalse("multiline $multiline", mount(multiline).isLayoutRequested)
+        }
+    }
+
+    @Test
+    fun typingAtTheEndShowsTheEnd() {
+        val field = mount(multiline = false)
+        field.type(digits)
+        assertTrue("scroll ${field.scrollX}", field.scrollX > 0)
+        assertCaretInView(field)
+        val area = mount(multiline = true)
+        area.type(lines)
+        assertTrue("scroll ${area.scrollY}", area.scrollY > 0)
+        assertCaretInView(area)
+    }
+
+    @Test
+    fun aKeyAfterATextOfTheAppShowsTheEnd() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline)
+            field.applyControlValue(text, disabled = false)
+            frames()
+            field.type("7")
+            assertEquals(text + "7", field.text.toString())
+            assertCaretInView(field)
+        }
+    }
+
+    @Test
+    fun aTapAtTheEndOfTheFieldPutsTheNextKeyAtTheEndOfTheText() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline)
+            field.applyControlValue(text, disabled = false)
+            frames()
+            field.type("7")
+            field.tap(field.width - 9f, field.height - 9f)
+            field.type("8")
+            assertEquals(text + "78", field.text.toString())
+        }
+    }
+
+    @Test
+    fun aCaretInTheMiddleComesIntoView() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline, text)
+            for (at in listOf(text.length, text.length / 2, 0)) {
+                field.setSelection(at)
+                frames()
+                assertCaretInView(field)
+            }
+        }
+    }
+
+    @Test
+    fun aFieldWithoutFocusShowsItsStart() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline, text, focused = false)
+            assertFalse(field.isFocused)
+            assertEquals(0 to 0, field.scrollX to field.scrollY)
+        }
+    }
+
+    @Test
+    fun aShorterTextOfTheAppIsNotLeftOutsideTheField() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline)
+            field.type(text)
+            page.isFocusableInTouchMode = true
+            assertTrue(page.requestFocus())
+            assertFalse(field.isFocused)
+            field.applyControlValue("ok", disabled = false)
+            frames()
+            assertEquals(0 to 0, field.scrollX to field.scrollY)
+            page.isFocusableInTouchMode = false
+        }
+    }
+
+    @Test
+    fun theCaretStaysInViewWhenTheFieldGetsAnotherSize() {
+        val field = mount(multiline = false, digits)
+        field.type("7")
+        for (width in listOf(90f, 320f)) {
+            host.batchRegistry.commit { frame(field, width, 36f) }
+            frames()
+            assertCaretInView(field)
+        }
+        val area = mount(multiline = true, lines)
+        area.type("0")
+        for (height in listOf(40f, 100f)) {
+            host.batchRegistry.commit { frame(area, 200f, height) }
+            frames()
+            assertCaretInView(area)
+        }
+    }
+
+    @Test
+    fun aFieldMountedWithoutASizeShowsTheCaretOnceItHasOne() {
+        val field = mount(multiline = false, digits)
+        host.batchRegistry.commit { frame(field, 0f, 0f) }
+        frames()
+        field.type("7")
+        host.batchRegistry.commit { frame(field, 200f, 36f) }
+        frames()
+        assertCaretInView(field)
+    }
+
+    @Test
+    fun rightToLeftTextFollowsTheCaret() {
+        val field = mount(multiline = false)
+        field.type("\u05e9\u05dc\u05d5\u05dd ".repeat(30))
+        assertCaretInView(field)
+        val atEnd = field.scrollX
+        field.setSelection(0)
+        frames()
+        assertCaretInView(field)
+        assertTrue("the start is to the right of the end: $atEnd, ${field.scrollX}", field.scrollX > atEnd)
+    }
+
+    @Test
+    fun aCommitThatLeavesTheFieldAloneKeepsWhatTheUserScrolledTo() {
+        for ((multiline, text) in listOf(false to digits, true to lines)) {
+            val field = mount(multiline, text)
+            field.type("7")
+            assertTrue(field.scrollX + field.scrollY > 0)
+            field.scrollTo(0, 0)
+            repeat(3) {
+                host.batchRegistry.commit {
+                    frame(field, 200f, if (multiline) 72f else 36f)
+                    // The border of the focus, for example: the same box in another color.
+                    style(field, if (it % 2 == 0) Color.BLUE else Color.GRAY)
+                    field.applyControlValue(text + "7", disabled = false)
+                }
+                frames()
+                assertEquals(0 to 0, field.scrollX to field.scrollY)
+            }
+            field.type("8")
+            assertCaretInView(field)
+        }
+    }
+}
