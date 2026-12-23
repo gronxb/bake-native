@@ -1,0 +1,55 @@
+diff --git a/native/rust/crates/bake-core/tests/text_field.rs b/native/rust/crates/bake-core/tests/text_field.rs
+index 77366b8bf..f9c0c970e 100644
+--- a/native/rust/crates/bake-core/tests/text_field.rs
++++ b/native/rust/crates/bake-core/tests/text_field.rs
+@@ -568,7 +568,7 @@ fn text_input_intrinsic_width_matches_blink_avg_and_max_char_width_formula() {
+ 
+         // 3. Windows zoom-for-DSF at 2x DPR (13.333333px -> 166px content, matching Chromium --force-device-scale-factor=2).
+         let mut win2x = mock_doc();
+-        win2x.dpr = 2.0;
++        win2x.set_device_scale(2.0);
+         win2x.hooks_mut().measure_text = Some(measure_parity_sans);
+         win2x.styled_font_metrics = Some(windows_styled_metrics);
+         win2x.load_stylesheet(
+diff --git a/native/rust/crates/bake-core/tests/text_field_width.rs b/native/rust/crates/bake-core/tests/text_field_width.rs
+index 99ff4a73e..4888824ff 100644
+--- a/native/rust/crates/bake-core/tests/text_field_width.rs
++++ b/native/rust/crates/bake-core/tests/text_field_width.rs
+@@ -80,7 +80,7 @@ unsafe fn document(css: &str) -> Box<Doc> {
+     ASKED.set(0);
+     STRETCH.set(1.0);
+     let mut doc = mock_doc();
+-    doc.dpr = DPR;
++    doc.set_device_scale(DPR);
+     doc.hooks_mut().measure_text = Some(measure);
+     doc.hooks_mut().font_metrics = Some(metrics);
+     doc.char_advances = Some(advances);
+@@ -212,6 +212,28 @@ fn registering_a_font_resizes_a_field_already_on_screen() {
+     }
+ }
+ 
++/// The host can pick another font for another language. The scale stays the same here, so the
++/// scale kept with a width cannot make it stale.
++#[test]
++fn a_locale_change_resizes_a_field_already_on_screen() {
++    unsafe {
++        let mut doc = document(".f { font-size: 15px }");
++        doc.set_environment(false, DPR, false, "en");
++        let root = doc.root;
++        let col = add(&mut doc, root, Tag::View, "");
++        let field = add(&mut doc, col, Tag::TextInput, "f");
++        doc.commit(390.0, 844.0);
++        assert!((width(field) - 167.333).abs() < 0.01);
++
++        STRETCH.set(2.0);
++        doc.set_environment(false, DPR, false, "ko");
++        doc.commit(390.0, 844.0);
++        assert!((width(field) - (907.0 / 3.0 + 8.0)).abs() < 0.01, "{}", width(field));
++        assert_eq!(doc.default_width_runs(), 2);
++        assert_eq!(ASKED.get(), 2, "the font is asked again");
++    }
++}
++
+ const FONTS: &str = "
+     .f { font-size: 15px } .size { font-size: 23px } .wide { font-family: Wide }
+     .bold { font-weight: 700 } .italic { font-style: italic } .content { field-sizing: content }

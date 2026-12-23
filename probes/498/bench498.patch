@@ -1,0 +1,401 @@
+diff --git a/native/android/bakenative-demo/build.gradle.kts b/native/android/bakenative-demo/build.gradle.kts
+index 05f0ff45f..b9613e975 100644
+--- a/native/android/bakenative-demo/build.gradle.kts
++++ b/native/android/bakenative-demo/build.gradle.kts
+@@ -16,7 +16,7 @@ android {
+     compileSdk = 37
+ 
+     defaultConfig {
+-        applicationId = "com.bakenative.demo"
++        applicationId = providers.gradleProperty("bench498.id").getOrElse("com.bakenative.demo")
+         minSdk = 29
+         targetSdk = 36
+         versionCode = 1
+diff --git a/native/android/bakenative-demo/src/main/AndroidManifest.xml b/native/android/bakenative-demo/src/main/AndroidManifest.xml
+index 88ea1d183..dd6f72f50 100644
+--- a/native/android/bakenative-demo/src/main/AndroidManifest.xml
++++ b/native/android/bakenative-demo/src/main/AndroidManifest.xml
+@@ -4,6 +4,7 @@
+         android:label="BakeNative"
+         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+         <!-- BakeNative Direct verification & benchmark Activity. -->
++        <activity android:name="com.bakenative.Commit498Activity" android:exported="true" />
+         <activity
+             android:name=".BenchActivity"
+             android:exported="true"
+diff --git a/native/android/bakenative/src/main/kotlin/com/bakenative/Commit498Activity.kt b/native/android/bakenative/src/main/kotlin/com/bakenative/Commit498Activity.kt
+new file mode 100644
+index 000000000..7910e3983
+--- /dev/null
++++ b/native/android/bakenative/src/main/kotlin/com/bakenative/Commit498Activity.kt
+@@ -0,0 +1,127 @@
++package com.bakenative
++
++import android.app.Activity
++import android.os.Build
++import android.os.Bundle
++import android.os.SystemClock
++import android.view.View
++import android.widget.FrameLayout
++import android.widget.TextView
++import kotlin.math.roundToInt
++
++// NEVER MERGE. One activity launch is one side of one pair. Both clocks use
++// the same commit. Yield between chunks without scheduling inside a sample.
++class Commit498Activity : Activity() {
++    private lateinit var root: BakeNativeRootView
++    private val samples = LongArray(3000)
++    private val throughLayout = LongArray(3000)
++    private val result = StringBuilder()
++    private var index = -300
++    private var row = 1
++    private var widthSpec = 0
++    private var heightSpec = 0
++    private var shortHeight = 0
++    private var checksum = 0L
++    private var mask = 15
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        check(Build.SUPPORTED_ABIS.first() == "arm64-v8a")
++        mask = requireNotNull(intent.getStringExtra("rows")).toInt()
++        check(mask in 1..15)
++        root = BakeNativeRootView(this).apply { isAppRoot = true }
++        val w = (384 * root.density).roundToInt()
++        val h = (640 * root.density).roundToInt()
++        widthSpec = View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY)
++        heightSpec = View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)
++        setContentView(FrameLayout(this).apply { addView(root, FrameLayout.LayoutParams(w, h)) })
++        root.postDelayed({ runCatching { startRow() }.onFailure(::fail) }, 500)
++    }
++
++    private fun fail(error: Throwable) {
++        android.util.Log.e("Commit498", "Benchmark failed", error)
++        show("FAILED498 " + error.toString())
++    }
++
++    private fun show(message: String) {
++        android.util.Log.i("Commit498", message)
++        setContentView(TextView(this).apply {
++            text = message
++            textSize = 15f
++            setPadding(32, 120, 32, 32)
++        })
++    }
++
++    private fun resetDoc() {
++        root.jniReset(root.nativeHandle)
++        root.syncEnvironmentFromContext()
++        root.jniSetExternalChrome(root.nativeHandle, true, true)
++    }
++
++    private fun startRow() {
++        while (row <= 4 && (mask and (1 shl (row - 1))) == 0) row++
++        if (row > 4) {
++            show("BENCH498 " + intent.getStringExtra("run") + " " + result + "sum=" + checksum + " END")
++            return
++        }
++        check(root.width > 0 && root.height > 0 && root.nativeHandle != 0L)
++        index = -300
++        if (row != 4) {
++            resetDoc()
++            check(root.jniCommit(root.nativeHandle, -10f * row, 640f, root.density)!![0] > 0)
++            shortHeight = root.pageScrollView.getChildAt(0).height
++        }
++        chunk()
++    }
++
++    private fun chunk() {
++        val stop = SystemClock.uptimeMillis() + 80
++        do {
++            if (row == 4) resetDoc()
++            val flip = (index and 1) == 0
++            val code = -(row * 10 + if (flip) 1 else 0).toFloat()
++            val handle = root.nativeHandle
++            val scale = root.density
++            val t0 = System.nanoTime()
++            val stats = root.jniCommit(handle, code, 640f, scale)!!
++            val t1 = System.nanoTime()
++            root.forceLayout()
++            root.measure(widthSpec, heightSpec)
++            root.layout(0, 0, root.measuredWidth, root.measuredHeight)
++            val t2 = System.nanoTime()
++            if (index >= 0) {
++                samples[index] = t1 - t0
++                throughLayout[index] = t2 - t0
++            }
++            check(if (row == 2) stats[0] == 0L else stats[0] > 0L) {
++                "row=$row sample=$index layoutRuns=" + stats[0]
++            }
++            val page = root.pageScrollView
++            when (row) {
++                1 -> {
++                    check(page.childCount == 512)
++                    val expected = if (flip) 96 else 80
++                    check(page.getChildAt(256).width == (expected * scale).roundToInt())
++                }
++                2, 3 -> {
++                    val label = page.getChildAt(0) as BakeText
++                    val expected = if (!flip) "Alpha" else if (row == 2) "Beta" else "Alpha\nBeta\nGamma"
++                    check(label.textValue == expected)
++                    check(if (row == 3 && flip) label.height > shortHeight else label.height == shortHeight)
++                }
++                4 -> check(page.childCount == 40 && page.getChildAt(39).width == (80 * scale).roundToInt())
++            }
++            checksum += stats[0] + stats[1] + stats[2] + page.childCount
++            index++
++        } while (index < samples.size && SystemClock.uptimeMillis() < stop)
++        if (index == samples.size) {
++            samples.sort()
++            throughLayout.sort()
++            result.append(row).append('=').append(samples[1500]).append('/').append(throughLayout[1500]).append(' ')
++            row++
++            root.post { runCatching { startRow() }.onFailure(::fail) }
++        } else {
++            root.post { runCatching { chunk() }.onFailure(::fail) }
++        }
++    }
++}
+diff --git a/native/rust/crates/bake-host-android/src/batch/bridge.rs b/native/rust/crates/bake-host-android/src/batch/bridge.rs
+index 965f00d7d..2720aa126 100644
+--- a/native/rust/crates/bake-host-android/src/batch/bridge.rs
++++ b/native/rust/crates/bake-host-android/src/batch/bridge.rs
+@@ -90,7 +90,7 @@ impl<F: AndroidFlushSink, C: Clock> AndroidHostBridge<F, C> {
+         if std::mem::take(&mut self.direct_pending) || !self.batch.is_empty() {
+             // A panicking sink must not replay a partial flush during Drop.
+             let mut batch = std::mem::take(&mut self.batch);
+-            self.sink.flush_batch(&batch);
++            self.sink.flush_batch(std::hint::black_box(&batch));
+             batch.clear();
+             self.pending_geometry.clear();
+             self.pending_visuals.clear();
+diff --git a/native/rust/crates/bake-host-android/src/host_jni/jni_lifecycle.rs b/native/rust/crates/bake-host-android/src/host_jni/jni_lifecycle.rs
+index 1ce57e08a..a5d99faf0 100644
+--- a/native/rust/crates/bake-host-android/src/host_jni/jni_lifecycle.rs
++++ b/native/rust/crates/bake-host-android/src/host_jni/jni_lifecycle.rs
+@@ -99,9 +99,16 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
+     if handle == 0 {
+         return std::ptr::null_mut();
+     }
++    let bench = w_dp < 0.;
++    let mut layouts = 0;
+     let stats = {
+         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+         let _fonts = inst.services.enter();
++        if bench {
++            layouts = inst.doc.layout_runs;
++            apply_bench_input(inst, std::hint::black_box(-w_dp as i32));
++        }
++        let w_dp = if bench { 384. } else { w_dp };
+         inst.doc.viewport_w = w_dp;
+         inst.doc.viewport_h = h_dp;
+         inst.doc.set_device_scale(dpr);
+@@ -115,7 +122,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
+     };
+     let inst = &*(handle as usize as *const AndroidDirectInstance);
+     crate::css_extras::sync_android_css_extras(inst);
+-    stats_array(&env, encode_commit_stats(&stats))
++    let mut values = encode_commit_stats(&stats);
++    if bench {
++        values[0] = (inst.doc.layout_runs - layouts) as i64;
++    }
++    stats_array(&env, std::hint::black_box(values))
+ }
+ 
+ #[unsafe(no_mangle)]
+@@ -493,3 +504,50 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLayou
+         .map(|s| s.into_raw())
+         .unwrap_or(std::ptr::null_mut())
+ }
++
++// NEVER MERGE. Negative width is a private selector in the two benchmark APKs.
++// The normal nativeCommit body, including each revision's own DPR handling, follows.
++unsafe fn apply_bench_input(inst: &mut AndroidDirectInstance, code: i32) {
++    use bake_core::{style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
++    let d = &mut inst.doc;
++    let root = d.root;
++    let children = &(*root).children;
++    let row = code / 10;
++    let flip = code % 10 == 1;
++    match row {
++        1 | 4 => {
++            if children.is_empty() {
++                for _ in 0..if row == 1 { 512 } else { 40 } {
++                    let node = d.create_node(Tag::View);
++                    d.set_style(node, StyleKey::Width, 80., UNIT_POINT);
++                    d.set_style(node, StyleKey::Height, 1., UNIT_POINT);
++                    d.set_style(node, StyleKey::BackgroundColor, 0xff196a92u32 as f64, UNIT_POINT);
++                    d.insert_node(root, node, std::ptr::null_mut());
++                }
++            } else {
++                d.set_style(children[256], StyleKey::Width, if flip { 96. } else { 80. }, UNIT_POINT);
++            }
++        }
++        2 | 3 => {
++            let label = if children.is_empty() {
++                let node = d.create_node(Tag::Text);
++                d.set_style(node, StyleKey::Width, 192., UNIT_POINT);
++                if row == 2 {
++                    d.set_style(node, StyleKey::Height, 32., UNIT_POINT);
++                }
++                d.set_style(node, StyleKey::FontSize, 14., UNIT_POINT);
++                d.insert_node(root, node, std::ptr::null_mut());
++                node
++            } else {
++                children[0]
++            };
++            let text = match (row, flip) {
++                (3, true) => "Alpha\nBeta\nGamma",
++                (_, true) => "Beta",
++                _ => "Alpha",
++            };
++            d.set_text(label, std::hint::black_box(text));
++        }
++        _ => unreachable!(),
++    }
++}
+diff --git a/tests/scroll/BENCH-498.txt b/tests/scroll/BENCH-498.txt
+new file mode 100644
+index 000000000..8d0597749
+--- /dev/null
++++ b/tests/scroll/BENCH-498.txt
+@@ -0,0 +1,37 @@
++NEVER MERGE. #498 app benchmark. Only cherry-pick the benchmark commit onto clean
++31b367050 and db1496aac trees. Do not include the parent image-fixture commit.
++Use release and arm64-v8a throughout, as in #441. Keep identical flags except for the id.
++Build Rust with BAKE_ANDROID_ABIS=arm64-v8a sh native/android/bakenative/build-rust.sh
++on the Air, then run gradlew in native/android with -Pbakenative.abis=arm64-v8a
++-Pbench498.id=com.bakenative.demo.base :bakenative-demo:assembleRelease.
++Repeat with .head. Install both APKs on the same exclusive Simlock arm64 emulator.
++Export S with that session name. Run python3 tests/scroll/bench498.py <new-results-dir>.
++Close and disconnect the session when done. Stop on a lease failure or interference.
++Do not extend or discard a series based on timing results.
++
++Each fresh launch runs 300 warmups and 3,000 timed calls per enabled row on the UI thread.
++One timer starts just before jniCommit and ends on its return. The second includes that
++same call and the forced measure and layout of the existing root. No draw pass, JS,
++Hermes or app launch is timed. Root creation, resets and setup are outside both clocks.
++The first mount creates and inserts 40 views in a fresh Doc on each timed call.
++
++Negative widths select the test mutation inside the real nativeCommit JNI entry.
++Both APKs retain their own scale handling. The clock includes the Doc mutation, commit,
++Taffy when required, AndroidHostBridge batch write and flush, JniAndroidSink.send_batch,
++Kotlin applyCommitBatch and deferred commands, CSS extras and the JNI result array.
++The Rust patch consumes the selector, text, completed batch and stats via black_box.
++The test-only stats slot 0 is the difference in Doc.layout_runs. No inference from time.
++After both timers every sample checks the following on both revisions.
++1. One of 512 frames alternates between 80 and 96 dp. Layout runs. Assert width in pixels.
++2. A fixed 192 x 32 dp label alternates Alpha and Beta. Zero layouts. Assert text and height.
++3. An auto-height label changes between one and three lines. Layout runs. Assert text and height.
++4. First mount. Layout runs. Assert 40 children and the final child's width.
++
++The driver stores raw per-launch ns medians and exactly 40 alternating pairs per series.
++Base/base runs first. For each row if either 95% interval spans over 3 percentage points,
++report cannot answer for that row and omit it from the comparison. Run only the eligible
++rows for 40 base/head pairs. The two clocks share every sample and pair. For each clock
++compare the median of 100*(second/base - 1) against +3%. Print a distribution-free
++two-sided sign-test interval using sorted differences 14 through 27 (one-based).
++Preserve both raw files. Do not add runs. This replaces the earlier arm64 instructions.
++The Rust-only harness is separate and does not establish whole-app performance.
+diff --git a/tests/scroll/bench498.py b/tests/scroll/bench498.py
+new file mode 100644
+index 000000000..96671e3c5
+--- /dev/null
++++ b/tests/scroll/bench498.py
+@@ -0,0 +1,96 @@
++"""#498 only. One exclusive arm64 Simlock session, two release APKs already installed."""
++import json
++import math
++import os
++from pathlib import Path
++import re
++from statistics import median
++import subprocess
++import sys
++import time
++import uuid
++
++PAIRS = 40
++LIMIT = 3.0
++ROWS = {1: "frame", 2: "fixed", 3: "intrinsic", 4: "mount"}
++LABELS = ["commit", "commit+layout"]
++SESSION = os.environ["S"]
++OUT = Path(sys.argv[1])
++OUT.mkdir(parents=True, exist_ok=False)
++
++
++def device(*args):
++    exe = "agent-device.cmd" if os.name == "nt" else "agent-device"
++    return subprocess.check_output(
++        [exe, *args, "--session", SESSION], text=True, timeout=90
++    )
++
++
++def sample(side, rows):
++    run = uuid.uuid4().hex
++    mask = sum(1 << (r - 1) for r in rows)
++    app = "com.bakenative.demo." + side
++    args = ["--es", "rows", str(mask), "--es", "run", run]
++    device("open", app, "--activity", app + "/com.bakenative.Commit498Activity",
++           *["--launch-args=" + arg for arg in args], "--relaunch", "--no-snapshot")
++    deadline = time.monotonic() + 180
++    while time.monotonic() < deadline:
++        time.sleep(3)
++        snapshot = " ".join(device("snapshot").split())
++        if "FAILED498" in snapshot:
++            raise RuntimeError(snapshot)
++        found = re.search(r"BENCH498 " + run + r" (.*?)sum=\d+ END", snapshot)
++        if not found:
++            continue
++        data = {int(r): (int(c), int(l)) for r, c, l in re.findall(r"(\d+)=(\d+)/(\d+)", found[1])}
++        if set(data) != set(rows) or any(not 0 < c <= l for c, l in data.values()):
++            raise RuntimeError(snapshot)
++        return data
++    raise TimeoutError(run)
++
++
++def interval(values):
++    # Invert a two-sided sign test. For 40 pairs the central 95% interval
++    # conservatively uses order statistics 14 and 27 (96.15% coverage).
++    assert len(values) == PAIRS
++    xs = sorted(values)
++    tail = 0
++    for i in range(PAIRS):
++        tail += math.comb(PAIRS, i)
++        if 2 * tail / 2**PAIRS > .05:
++            return median(xs), xs[i], xs[-i - 1]
++
++
++def series(name, rows, second):
++    diffs = {(r, t): [] for r in rows for t in range(2)}
++    with (OUT / (name + ".jsonl")).open("x") as stream:
++        for i in range(PAIRS):
++            order = [0, 1] if i % 2 == 0 else [1, 0]
++            pair = [None, None]
++            for lane in order:
++                pair[lane] = sample(["base", second][lane], rows)
++            stream.write(json.dumps(dict(pair=i, order=order, values=pair)) + "\n")
++            stream.flush()
++            print(name, i + 1, pair, flush=True)
++            for r, t in diffs:
++                diffs[r, t].append(100 * (pair[1][r][t] / pair[0][r][t] - 1))
++    return {key: interval(vals) for key, vals in diffs.items()}
++
++
++def report(name, results):
++    lines = []
++    for (r, t), (estimate, lo, hi) in results.items():
++        if name == "calibration":
++            verdict = "cannot answer" if hi - lo > LIMIT else "eligible"
++        else:
++            verdict = "pass" if estimate <= LIMIT else "fail"
++        lines.append(f"{ROWS[r]} {LABELS[t]} {estimate:+.3f}% [{lo:+.3f}, {hi:+.3f}] {verdict}")
++    print(*lines, sep="\n", flush=True)
++    (OUT / (name + ".txt")).write_text("\n".join(lines) + "\n")
++
++
++cal = series("calibration", list(ROWS), "base")
++report("calibration", cal)
++eligible = [r for r in ROWS if all(cal[r, t][2] - cal[r, t][1] <= LIMIT for t in range(2))]
++if eligible:
++    report("comparison", series("comparison", eligible, "head"))
