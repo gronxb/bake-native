@@ -465,6 +465,8 @@ typedef struct {
   uint16_t weight_min;
   uint16_t weight_max;
   uint8_t italic;
+  /* OS/2 usWidthClass, 1 to 9; 5 is normal, and so is 0. */
+  uint8_t width_class;
 } BakeNativeFontFace;
 /// Writes the indices of the faces that draw `weight` and `italic` (CSS Fonts 4), last declared
 /// first, and returns how many there are. `out` has room for `count` indices.

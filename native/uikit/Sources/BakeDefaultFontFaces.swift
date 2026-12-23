@@ -21,11 +21,14 @@ struct BakeDefaultFontFaces {
     self.names = names
     faces = names.map { name in
       guard let font = UIFont(name: name, size: 16) else {
-        return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0)
+        return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0, width_class: 0)
       }
-      let weight = Self.weight(of: font as CTFont)
+      let os2 = Self.os2(of: font as CTFont)
+      let weight = Self.weight(of: font as CTFont, os2: os2)
       let italic = font.fontDescriptor.symbolicTraits.contains(.traitItalic)
-      return BakeNativeFontFace(weight_min: weight, weight_max: weight, italic: italic ? 1 : 0)
+      return BakeNativeFontFace(
+        weight_min: weight, weight_max: weight, italic: italic ? 1 : 0, width_class: UInt8(clamping: os2?.width ?? 0)
+      )
     }
   }
 
@@ -41,16 +44,22 @@ struct BakeDefaultFontFaces {
   }
 
   /// A named instance of a variable font has its weight on the `wght` axis, any other font in its OS/2 table.
-  private static func weight(of font: CTFont) -> UInt16 {
+  private static func weight(of font: CTFont, os2: (weight: UInt16, width: UInt16)?) -> UInt16 {
     let wght = 0x7767_6874
     if let axes = CTFontCopyVariation(font) as? [Int: Double], let value = axes[wght] {
       return UInt16(max(1, min(1000, value.rounded())))
     }
-    guard let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) as Data?, table.count >= 6 else {
-      return font.symbolicTraits.contains(.traitBold) ? 700 : 400
+    guard let os2 else { return font.symbolicTraits.contains(.traitBold) ? 700 : 400 }
+    return max(1, min(1000, os2.weight))
+  }
+
+  /// `usWeightClass` and `usWidthClass`.
+  private static func os2(of font: CTFont) -> (weight: UInt16, width: UInt16)? {
+    guard let table = CTFontCopyTable(font, CTFontTableTag(kCTFontTableOS2), []) as Data?, table.count >= 8 else {
+      return nil
     }
-    let value = UInt16(table[table.startIndex + 4]) << 8 | UInt16(table[table.startIndex + 5])
-    return max(1, min(1000, value))
+    let bytes = [UInt8](table.prefix(8))
+    return (UInt16(bytes[4]) << 8 | UInt16(bytes[5]), UInt16(bytes[6]) << 8 | UInt16(bytes[7]))
   }
 }
 

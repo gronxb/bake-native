@@ -19,6 +19,23 @@ pub struct FaceDescriptors {
     pub weight: (f32, f32),
 }
 
+/// The `font-stretch` of a font file with the OS/2 `usWidthClass` `class` (CSS Fonts 4 §2.4, OpenType
+/// OS/2). A value outside 1 to 9 says nothing, so the file counts as normal.
+pub fn stretch_of_width_class(class: u16) -> (f32, f32) {
+    let percent = match class {
+        1 => 50.0,
+        2 => 62.5,
+        3 => 75.0,
+        4 => 87.5,
+        6 => 112.5,
+        7 => 125.0,
+        8 => 150.0,
+        9 => 200.0,
+        _ => 100.0,
+    };
+    (percent, percent)
+}
+
 /// The faces of the best match, as indices into `faces` (in declaration order), last declared
 /// first. Empty only when `faces` is.
 pub fn match_faces(faces: &[FaceDescriptors], weight: f32, italic: bool, stretch: f32) -> Vec<usize> {

@@ -1,7 +1,7 @@
 //! CSS font matching on DirectWrite collections: family list → `IDWriteFont` (custom collection
 //! first, then the system one), with the generic families Chromium uses on Windows.
 
-use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces};
+use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces, stretch_of_width_class};
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::core::{BOOL, Interface, PCWSTR};
 
@@ -235,7 +235,9 @@ pub fn find_app(collection: &IDWriteFontCollection, family: &str, weight: i64, i
                     DWRITE_FONT_STYLE_OBLIQUE => FaceSlant::Oblique,
                     _ => FaceSlant::Upright,
                 };
-                FaceDescriptors { stretch: (100.0, 100.0), slant, weight: (weight, weight) }
+                // `DWRITE_FONT_STRETCH` has the numbers of `usWidthClass`.
+                let stretch = stretch_of_width_class(f.GetStretch().0 as u16);
+                FaceDescriptors { stretch, slant, weight: (weight, weight) }
             })
             .collect();
         let first = *match_faces(&faces, weight as f32, italic, 100.0).first()?;

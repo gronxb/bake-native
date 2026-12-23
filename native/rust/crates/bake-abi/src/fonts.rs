@@ -1,6 +1,6 @@
 //! Font matching for hosts that open font files themselves (`bake_native_match_font_faces`).
 
-use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces};
+use bake_text::face_match::{FaceDescriptors, FaceSlant, match_faces, stretch_of_width_class};
 
 /// One face of a family, as the host read it from the file or the `@font-face` rule.
 #[repr(C)]
@@ -9,6 +9,8 @@ pub struct BakeNativeFontFace {
     pub weight_min: u16,
     pub weight_max: u16,
     pub italic: u8,
+    /// OS/2 `usWidthClass`, 1 to 9; 5 is normal, and so is 0.
+    pub width_class: u8,
 }
 
 /// Writes the indices of the faces that draw `weight` and `italic` (CSS Fonts 4), last declared
@@ -30,7 +32,7 @@ pub unsafe extern "C" fn bake_native_match_font_faces(
     let faces: Vec<FaceDescriptors> = unsafe { std::slice::from_raw_parts(faces, count) }
         .iter()
         .map(|f| FaceDescriptors {
-            stretch: (100.0, 100.0),
+            stretch: stretch_of_width_class(f.width_class.into()),
             slant: if f.italic != 0 { FaceSlant::Italic } else { FaceSlant::Upright },
             weight: (f32::from(f.weight_min), f32::from(f.weight_max)),
         })
@@ -54,13 +56,23 @@ mod tests {
 
     #[test]
     fn a_host_gets_the_indices_of_the_core_rule() {
-        let face = |weight, italic| BakeNativeFontFace { weight_min: weight, weight_max: weight, italic };
+        let face = |weight, italic| BakeNativeFontFace { weight_min: weight, weight_max: weight, italic, width_class: 0 };
         let faces = [face(400, 0), face(700, 0), face(400, 0), face(400, 1)];
         assert_eq!(matched(&faces, 500, 0), [2, 0]);
         assert_eq!(matched(&faces, 501, 0), [1]);
         assert_eq!(matched(&faces, 501, 1), [3]);
         assert!(matched(&[], 400, 0).is_empty());
-        let variable = BakeNativeFontFace { weight_min: 100, weight_max: 900, italic: 0 };
+        let variable = BakeNativeFontFace { weight_min: 100, weight_max: 900, italic: 0, width_class: 5 };
         assert_eq!(matched(&[variable, face(400, 0)], 650, 0), [0]);
+    }
+
+    #[test]
+    fn a_face_of_normal_width_goes_first_in_any_order() {
+        let bold = |width_class| BakeNativeFontFace { weight_min: 700, weight_max: 700, italic: 0, width_class };
+        for other in [1, 3, 4, 6, 7, 9] {
+            assert_eq!(matched(&[bold(5), bold(other)], 700, 0), [0], "width class {other}");
+            assert_eq!(matched(&[bold(other), bold(5)], 700, 0), [1], "width class {other}");
+        }
+        assert_eq!(matched(&[bold(3)], 700, 0), [0]);
     }
 }
