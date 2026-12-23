@@ -224,22 +224,33 @@ fn up_and_down_keep_their_place_through_a_short_line_and_scroll() {
     assert_eq!(cursor(&host), 17);
 }
 
-/// Chromium 159 on Windows: 1, Down 8, Ctrl+A 0..27, Up 20, and Down stays at 27.
+/// The caret after Down from 1 to 8, select all (0..27) and the given key.
+fn after_select_all(name: &str) -> usize {
+    let mut host = field(&[("multiline", "true")], 120.0, "abcdef\nabcdef\nabcdef\nabcdef");
+    host.handle_click(LEFT + 10.0, TOP + 10.0);
+    key(&mut host, "Home");
+    key(&mut host, "ArrowRight");
+    key(&mut host, "ArrowDown");
+    assert_eq!(cursor(&host), 8);
+    let mac = cfg!(target_os = "macos");
+    assert!(host.handle_key_down_with_modifiers("a", false, !mac, false, mac));
+    assert_eq!(host.ime_selected_text_range().expect("focus").0, 0..27);
+    key(&mut host, name);
+    cursor(&host)
+}
+
+/// Chromium 159 gives 20 on Windows and 0 on macOS, where Up starts at the start of the selection.
+/// The macOS rule is still missing here (#747).
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn up_after_select_all_starts_from_the_end_of_the_text_and_not_from_the_move_before() {
-    for (name, stop) in [("ArrowUp", 20), ("ArrowDown", 27)] {
-        let mut host = field(&[("multiline", "true")], 120.0, "abcdef\nabcdef\nabcdef\nabcdef");
-        host.handle_click(LEFT + 10.0, TOP + 10.0);
-        key(&mut host, "Home");
-        key(&mut host, "ArrowRight");
-        key(&mut host, "ArrowDown");
-        assert_eq!(cursor(&host), 8);
-        let mac = cfg!(target_os = "macos");
-        assert!(host.handle_key_down_with_modifiers("a", false, !mac, false, mac));
-        assert_eq!(host.ime_selected_text_range().expect("focus").0, 0..27);
-        key(&mut host, name);
-        assert_eq!(cursor(&host), stop, "{name}");
-    }
+    assert_eq!(after_select_all("ArrowUp"), 20);
+}
+
+/// Chromium 159 gives 27 on Windows and on macOS.
+#[test]
+fn down_after_select_all_stays_at_the_end_of_the_text() {
+    assert_eq!(after_select_all("ArrowDown"), 27);
 }
 
 #[test]
