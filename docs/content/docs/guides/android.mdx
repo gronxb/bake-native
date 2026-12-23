@@ -145,13 +145,26 @@ root.installScreenStack(this)
 For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
 Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
 
-If the root is inside one of your Fragments, make that Fragment the primary navigation fragment in the transaction that adds it:
+### Preview the previous screen on a Back swipe [#back-preview]
 
-```kotlin
-.setPrimaryNavigationFragment(fragment)
+Android 14 and newer can show the previous screen while the user swipes back.
+On Android 14 and 15, turn this on in the manifest. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+
+```xml title="AndroidManifest.xml"
+<application android:enableOnBackInvokedCallback="true">
 ```
 
-Android 14 and newer then show the previous screen while the user swipes back. AndroidX looks for it only in primary navigation fragments.
+If the root is inside one of your Fragments, call `root.installScreenStack(requireActivity())` there.
+Also make that Fragment the primary navigation fragment when you add it:
+
+```kotlin
+supportFragmentManager.beginTransaction()
+    .add(R.id.checkout, fragment)
+    .setPrimaryNavigationFragment(fragment) // [!code ++]
+    .commit()
+```
+
+AndroidX looks for the previous screen only in primary navigation fragments. If your Fragments are nested, do this for each of them.
 Without this line, Back still closes the screen, but the swipe has no preview.
 
 <Callout type="warn" title="Keep AndroidX Transition at 1.7.1 or newer">
