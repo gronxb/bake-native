@@ -7,8 +7,12 @@ import android.view.ViewTreeObserver
  * Notices that something else moved [root]. A list, a sheet or a sliding screen moves it without a
  * layout and mostly without insets, so its place is compared before every drawn frame.
  *
- * That comparison only starts a frame callback: it never commits, never lays out and never cancels
- * the draw. The callback waits for the rest of the root, tells the page once, and stops.
+ * For a root that only moved, that comparison starts a frame callback and does nothing else. The
+ * callback waits for the rest of the root, tells the page once, and stops.
+ *
+ * Insets that were read for this very frame are read again if the host moved the root after its
+ * layout, so no picture shows the insets of a place where the root never was. Another layout would
+ * not help: such a host starts each one at the wrong place. The draw is never cancelled.
  */
 internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     ViewTreeObserver.OnPreDrawListener, Choreographer.FrameCallback {
@@ -24,6 +28,7 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
 
     /** Called when the root is detached, while it still has the observer of its window, and at its end. */
     fun stop() {
+        placement.leaves()
         Choreographer.getInstance().removeFrameCallback(this)
         if (!watching) return
         watching = false
@@ -32,7 +37,14 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     }
 
     override fun onPreDraw(): Boolean {
-        if (!placement.moves && placeMatters()) look(root.laidOutPlaceInWindow())
+        if ((placement.moves && !placement.unchecked) || !placeMatters()) return true
+        val place = root.laidOutPlaceInWindow()
+        if (placement.wasReadElsewhere(place)) {
+            root.takeSafeAreaBeforeDraw(place)
+            root.reportKeyboardAtRest()
+        } else {
+            look(place)
+        }
         return true
     }
 

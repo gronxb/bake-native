@@ -9,6 +9,9 @@ import org.junit.Test
 class BakeRootPlacementTest {
     private val placement = BakeRootPlacement()
 
+    /** A frame that is drawn where the layout read the place. */
+    private fun draws(y: Int) = assertFalse(placement.wasReadElsewhere(placeOf(0, y)))
+
     private fun reads(y: Int, height: Int = 400, windowHeight: Int = 1400, newBars: Boolean = false) =
         placement.readsAtOnce(placeOf(0, y), 800, height, 800, windowHeight, newBars)
 
@@ -35,6 +38,7 @@ class BakeRootPlacementTest {
     @Test
     fun aMovementStartsOnceAndEndsAtTheSamePlaceInTwoFramesInARow() {
         reads(0)
+        draws(0)
         assertFalse(placement.startsToMove(placeOf(0, 0)))
         assertTrue(placement.startsToMove(placeOf(0, 20)))
         assertFalse("already moves", placement.startsToMove(placeOf(0, 40)))
@@ -52,9 +56,49 @@ class BakeRootPlacementTest {
     @Test
     fun aNewSizeDoesNotEndAMovement() {
         reads(0)
+        draws(0)
         placement.startsToMove(placeOf(0, 20))
         assertTrue(reads(40, height = 300))
         assertTrue(placement.moves)
+    }
+
+    @Test
+    fun aPlaceReadForAFrameIsCheckedOnceBeforeThatFrameIsDrawn() {
+        reads(0)
+        assertFalse("not a movement yet", placement.startsToMove(placeOf(0, 800)))
+        assertTrue("moved after the layout", placement.wasReadElsewhere(placeOf(0, 800)))
+        assertTrue(placement.restsAt(placeOf(0, 800)))
+        assertFalse("the next frame", placement.wasReadElsewhere(placeOf(0, 760)))
+        assertTrue("now it moves", placement.startsToMove(placeOf(0, 760)))
+        // A new size during the movement is checked as well, and the movement goes on.
+        assertTrue(reads(0, height = 300))
+        assertTrue(placement.wasReadElsewhere(placeOf(0, 720)))
+        assertTrue(placement.moves)
+    }
+
+    @Test
+    fun aRootThatLeavesTheWindowComesBackToAnUnknownPlace() {
+        reads(0)
+        draws(0)
+        placement.startsToMove(placeOf(0, 20))
+        placement.comesToRest(placeOf(0, 20))
+        placement.leaves()
+        assertFalse(placement.moves)
+        assertFalse("shown before, so it waits for its rest", reads(20))
+        assertFalse(placement.restsAt(placeOf(0, 20)))
+        assertTrue("also at the same place", placement.startsToMove(placeOf(0, 20)))
+        assertFalse("two frames of its own", placement.comesToRest(placeOf(0, 20)))
+        assertTrue(placement.comesToRest(placeOf(0, 20)))
+    }
+
+    @Test
+    fun aRootThatLeavesBeforeItIsDrawnStartsAgain() {
+        placement.leaves()
+        assertFalse("never had a place", placement.startsToMove(placeOf(0, 20)))
+        reads(0)
+        placement.leaves()
+        assertFalse(placement.startsToMove(placeOf(0, 20)))
+        assertTrue("first place", reads(20))
     }
 
     /** In a window of 1080 x 2400 px with a status bar of 63 px and a navigation bar of 126 px. */

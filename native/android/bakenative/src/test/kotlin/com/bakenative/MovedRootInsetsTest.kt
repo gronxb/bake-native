@@ -354,6 +354,17 @@ class MovedRootInsetsTest {
         assertFalse(waitsForAFrame())
     }
 
+    @Test
+    fun aRootThatComesBackAtTheSamePlaceHearsNothingAndNoticesTheNextMovement() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        leaveAndComeBackAlive(top = 400)
+        assertEquals("back", nothing, atRestInTheWindow())
+        assertFalse(waitsForAFrame())
+        move(360 downTo 0 step 40, ::offset)
+        assertEquals("full height", once(628f), atRest())
+    }
+
     /** It rested when it left, so only its place tells that something changed. */
     @Test
     fun aRootThatLeftAtRestHearsOnceOfTheBarsAtItsNewPlace() {
