@@ -1,5 +1,5 @@
 #!/bin/sh
-# Memory of 20 closed screens in one living root (#547). About 2.5 minutes for one run.
+# Memory of 20 closed screens in one living root (#547). About 3 minutes for one run.
 #   sh tests/closed-screens/measure.sh <serial> <app.apk> <output directory>
 # The numbers of Hermes come from the app's log, the others from `dumpsys meminfo`. No screenshots, no taps.
 set -eu
@@ -31,6 +31,8 @@ adb shell am start -W -n $pkg/.CatalogActivity --es open closed-screens > "$out/
 sleep 1
 
 step start 30; memory start
+step open 30; memory open
+step again 30; memory again
 step closed 60; memory closed
 step idle 90; memory idle
 adb shell am send-trim-memory $pkg RUNNING_CRITICAL
@@ -42,8 +44,8 @@ rounds=$(grep -c "N547 step=round-" "$out/log.txt")
 if grep -q "N547.*external=undefined" "$out/log.txt"; then echo "Hermes gave no numbers"; exit 1; fi
 grep -o "N547 step=.*" "$out/log.txt" | tee "$out/hermes.txt"
 echo "step nativeHeapPss javaHeapPss totalPss nativeAlloc views (KB)" | tee "$out/memory.txt"
-for s in start closed idle trimmed collected; do
+for s in start open again closed idle trimmed collected; do
   awk -v s=$s '/^  Native Heap /{a=$(NF-1)} /Java Heap:/{j=$3} /Native Heap:/{n=$3} /TOTAL:/{t=$2} /TOTAL PSS:/{t=$3} / Views:/{v=$2}
     END{ if (n=="" || t=="" || v=="") exit 1; print s, n, j, t, a, v }' "$out/mem-$s.txt" | tee -a "$out/memory.txt"
 done
-[ "$(wc -l < "$out/memory.txt")" -eq 6 ] || { echo "a reading is missing"; exit 1; }
+[ "$(wc -l < "$out/memory.txt")" -eq 8 ] || { echo "a reading is missing"; exit 1; }

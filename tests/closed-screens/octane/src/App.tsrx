@@ -42,7 +42,16 @@ export function App() @{
       await wait(3000);
       await round();
       await settle('start');
-      await wait(8000);
+      await wait(6000);
+      // One open screen, for the native memory of a node with its view.
+      setOpen(true);
+      await wait(2000);
+      setLine(report('open'));
+      await wait(6000);
+      setOpen(false);
+      await wait(1000);
+      await settle('again');
+      await wait(6000);
       for (let i = 1; i <= ROUNDS; i++) {
         await round();
         report('round-' + i);
