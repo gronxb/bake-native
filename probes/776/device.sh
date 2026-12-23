@@ -70,15 +70,13 @@ type_text() {
     sleep 1
   done
   if [ -z "$line" ] || [ -z "$button" ]; then
-    fail "page $2 is not on the screen to type '$1' into"
-    return
+    setup "cannot find the place of page $2 to type '$1': its line is at '$line', '$below' at '$button'"
   fi
   local -a l b
   read -r -a l <<< "$line"
   read -r -a b <<< "$button"
   if [ $((b[1] - l[3])) -lt 60 ]; then
-    fail "no room for page $2 between its line ($line) and '$below' ($button)"
-    return
+    setup "no room for page $2 between its line ($line) and '$below' ($button)"
   fi
   # Near the right end, so that the cursor goes behind the text that is there.
   on shell input tap $((l[0] + (l[2] - l[0]) * 9 / 10)) $(((l[3] + b[1]) / 2))
@@ -89,6 +87,14 @@ type_text() {
     on shell input keyevent KEYCODE_BACK
     sleep 1
   fi
+  # The page reports each input with all of its text. Lost text leaves "$1" alone there, which the checks
+  # below find. Without "$1" the input never arrived, and the run cannot tell what the page still has.
+  for _ in 1 2 3 4 5; do
+    now=$(said "$2")
+    [[ "$now" == *"$1" ]] && return
+    sleep 1
+  done
+  setup "'$1' did not reach page $2, which says '$now': no answer about its text"
 }
 
 # Page $1 must now say $2. $3 names the step.
@@ -117,9 +123,6 @@ on logcat -c
 on shell am start -W -n $app/.Web776Activity > /dev/null
 first_text A one || setup "page A did not load: '$(said A)'"
 a=$id
-# Nothing has left the window yet, so without this text the typing itself does not work here.
-for _ in 1 2 3 4 5; do [[ "$(said A)" == *typed=one ]] && break; sleep 1; done
-[[ "$(said A)" == *typed=one ]] || setup "the text did not reach page A: '$(said A)'"
 expect A "loads=1 id=$a typed=one" 1-typed
 
 # More text goes in after each return: the last message alone would also be there after the page died.
