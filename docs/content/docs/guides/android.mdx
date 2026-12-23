@@ -124,10 +124,12 @@ fun CheckoutScreen() {
 
 The app starts at the first layout with a width, so a view that you create but never lay out does not run.
 
-If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root. To show the screen again, create a new root.
-
 Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
+
+With Views, call `root.destroy()` when you take a root out of an activity that stays open. The Compose example does this in `onRelease`.
+
+`destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
 
 <Callout type="info" title="When the host handles system bars">
   Pass the remaining insets to `setSafeAreaInsets(top, right, bottom, left)` in dp.
@@ -143,10 +145,19 @@ root.installScreenStack(this)
 For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
 Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
 
+<Callout type="warn" title="Keep AndroidX Transition at 1.7.1 or newer">
+  BakeNative brings `androidx.transition:transition` 1.7.2. If your app pins a version below 1.7.1, for example with `strictly("1.6.0")`, it still builds,
+  but screens closed with the system’s Back on Android 14 or newer stay in memory. AndroidX fixed this leak in [1.7.1](https://developer.android.com/jetpack/androidx/releases/transition#1.7.1).
+</Callout>
+
+Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#android) to register custom AndroidX transitions.
+
 ### Preview the previous screen on a Back swipe [#back-preview]
 
 Android 14 and newer can show the previous screen while the user swipes back.
 On Android 14 and 15, turn this on for the activity. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+
+If the activity overrides `onBackPressed()`, first move that code to `onBackPressedDispatcher`: Android no longer calls the override.
 
 ```xml title="AndroidManifest.xml"
 <activity
@@ -167,13 +178,6 @@ supportFragmentManager.beginTransaction()
 
 AndroidX looks for the previous screen only in primary navigation fragments. If your Fragments are nested, do this for each of them.
 Without this line, Back still closes the screen, but the swipe has no preview.
-
-<Callout type="warn" title="Keep AndroidX Transition at 1.7.1 or newer">
-  BakeNative brings `androidx.transition:transition` 1.7.2. If your app pins a version below 1.7.1, for example with `strictly("1.6.0")`, it still builds,
-  but screens closed with the system’s Back on Android 14 or newer stay in memory. AndroidX fixed this leak in [1.7.1](https://developer.android.com/jetpack/androidx/releases/transition#1.7.1).
-</Callout>
-
-Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#android) to register custom AndroidX transitions.
 
 <Cards>
   <Card title="Send data between screens" href="/docs/guides/brownfield#example-an-order-screen" description="Pass initial values and register callbacks before loading." />
