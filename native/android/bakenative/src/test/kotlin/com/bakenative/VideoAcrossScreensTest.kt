@@ -64,6 +64,11 @@ class SurfaceVideoView : ShadowVideoView() {
         onCompletionListener.onCompletion(MINUTE_LONG)
     }
 
+    fun fails() {
+        releasePlayer()
+        getOnErrorListener().onError(MINUTE_LONG, MediaPlayer.MEDIA_ERROR_UNKNOWN, 0)
+    }
+
     fun state() = "${if (playing) "playing" else "paused"} at $position"
 
     @Implementation
@@ -309,6 +314,26 @@ class VideoAcrossScreensTest : StackTestBase() {
             assertTold("timeupdate", at = 30.0, paused = false)
         })
         assertState("playing at 30000")
+    }
+
+    @Test
+    fun anErrorWhilePlayingPausesTheVideo() {
+        playTo12Seconds()
+        frames(300)
+        player.fails()
+        assertTold("error", at = 12.0, paused = true)
+        coverAndReturn()
+        surface()
+        assertState("paused at 12000")
+    }
+
+    /** The file cannot be opened again, for example because the network is gone. */
+    @Test
+    fun anErrorOnTheReturnPausesTheVideo() {
+        playTo12Seconds()
+        coverAndReturn()
+        player.fails()
+        assertTold("error", at = 12.0, paused = true)
     }
 
     /** The controls of `MediaController` call the platform's view, not ours. */
