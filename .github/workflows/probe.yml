@@ -1,0 +1,32 @@
+name: Probe
+on: { pull_request: {} }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    name: deleted font
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: android-actions/setup-android@v3
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: probe-none
+          restore-keys: android-gradle-robolectric-${{ runner.os }}-
+      - working-directory: native/android
+        run: |
+          set +e
+          F=bakenative/src/main/kotlin/com/bakenative/BakeTypefaceCache.kt; cp $F after.txt
+          for s in before after; do
+            [ $s = before ] && cp ../../probe/Before.txt $F || cp after.txt $F
+            ./gradlew :bakenative:testDebugUnitTest --tests '*BakeDeletedFontFileTest' --console=plain > o.txt 2>&1
+            echo "#### $s"; grep -E 'FAILED|Error: |tests completed|Exception|^e: |BUILD|FontFileTest.kt:' o.txt
+            grep -ohE '<testcase name="[^"]*"' bakenative/build/test-results/testDebugUnitTest/*DeletedFont*.xml
+          done
+          true
