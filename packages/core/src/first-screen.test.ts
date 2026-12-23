@@ -63,7 +63,7 @@ test('a render that throws after its reads fails with them, and the error it thr
   throwIfRead(thrown);
 });
 
-test('time and randomness fail a render together; what follows the language is left to the comparison', () => {
+test('time, randomness and Intl fail a render together; local time is left to the comparison', () => {
   const now = Date.now;
   baking(() => {
     assert.equal(Date.now(), 0);
@@ -93,17 +93,14 @@ test('time and randomness fail a render together; what follows the language is l
           'performance.now()',
           'Math.random()',
           'crypto.randomUUID()',
+          'Intl.NumberFormat',
+          'Number.prototype.toLocaleString()',
+          'Date.prototype.toLocaleDateString()',
         ]) &&
       e.reads.every((r) => typeof r.stack === 'string') &&
       e.message.startsWith('FirstScreenReads: ['),
   );
-  assert.deepEqual(takeOpenReads(), [
-    'Intl.NumberFormat',
-    'Number.prototype.toLocaleString()',
-    'new Date() with local calendar fields',
-    'Date.prototype.getFullYear()',
-    'Date.prototype.toLocaleDateString()',
-  ]);
+  assert.deepEqual(takeOpenReads(), ['new Date() with local calendar fields', 'Date.prototype.getFullYear()']);
   // Read once: nothing left, and everything is back.
   throwIfRead();
   assert.equal(Date.now, now);
@@ -121,14 +118,15 @@ test('collation and case mapping are reads too, answered in code point order and
     assert.equal('i'.toLocaleUpperCase('tr'), 'I');
     assert.equal('İ'.toLocaleLowerCase(), 'i̇');
   });
-  throwIfRead();
-  assert.deepEqual(
-    [...new Set(takeOpenReads())],
-    [
-      'String.prototype.localeCompare()',
-      'String.prototype.toLocaleUpperCase()',
-      'String.prototype.toLocaleLowerCase()',
-    ],
+  assert.throws(
+    throwIfRead,
+    (e) =>
+      JSON.stringify([...new Set(e.reads.map((r) => r.what))]) ===
+      JSON.stringify([
+        'String.prototype.localeCompare()',
+        'String.prototype.toLocaleUpperCase()',
+        'String.prototype.toLocaleLowerCase()',
+      ]),
   );
   assert.equal(String.prototype.localeCompare, compare);
   assert.equal('a'.localeCompare('B'), -1);
@@ -138,14 +136,18 @@ test('an engine without Intl gets the same read, not a ReferenceError (a Hermes 
   const real = Object.getOwnPropertyDescriptor(globalThis, 'Intl');
   delete globalThis.Intl;
   try {
+    let withIntl;
     baking(() => {
       assert.equal(typeof Intl, 'object');
       assert.equal(new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(12), '1');
       assert.equal(Intl.DateTimeFormat().format(0), '1');
       assert.equal(typeof Intl.getCanonicalLocales('en'), 'object');
     });
-    throwIfRead();
-    assert.deepEqual(takeOpenReads(), ['Intl.NumberFormat', 'Intl.DateTimeFormat', 'Intl.getCanonicalLocales']);
+    assert.throws(throwIfRead, (e) => {
+      withIntl = e.reads.map((r) => r.what);
+      return e instanceof FirstScreenReads && e.reads.every((r) => typeof r.stack === 'string');
+    });
+    assert.deepEqual(withIntl.slice(0, 3), ['Intl.NumberFormat', 'Intl.DateTimeFormat', 'Intl.getCanonicalLocales']);
     // The stand-in goes with the bake: the engine has no Intl again.
     assert.equal(typeof globalThis.Intl, 'undefined');
   } finally {
@@ -153,7 +155,7 @@ test('an engine without Intl gets the same read, not a ReferenceError (a Hermes 
   }
   // With Intl the first read is reported the same way.
   baking(() => new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(12));
-  assert.deepEqual(takeOpenReads(), ['Intl.NumberFormat']);
+  assert.throws(throwIfRead, (e) => e.reads[0].what === 'Intl.NumberFormat');
 });
 
 test('host.props and native members record only while baking', () => {

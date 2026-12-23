@@ -1,6 +1,6 @@
 # Intl in baked first screens, and its cost
 
-> **TL;DR** A baked first screen that shows what Intl or a locale-dependent method returned fails the build. A frame holds no device ICU string. At runtime the root's locale and time zone become every Intl default; reuse formatters, since each format is one provider call.
+> **TL;DR** A baked first render that reads Intl or a locale-dependent method fails the build. A frame holds no device ICU string. At runtime the root's locale and time zone become every Intl default; reuse formatters, since each format is one provider call.
 
 Status: Done · Owner: gronxb · Date: 2026-12-12 · Type: reference
 
@@ -18,7 +18,7 @@ Part of the main page [hermes-intl.md](../hermes-intl.md).
 - `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, and `Number` and `Array` `toLocaleString`;
 - `String.prototype.localeCompare`, `toLocaleUpperCase` and `toLocaleLowerCase`.
 
-The build prepares the screen with other languages and time zones (`packages/cli/src/first-screen-samples.ts`). When they differ, it fails at the line that read one.
+A first render that reads any of them fails the build at that line. While a module loads, only a read that changes the screen does (`packages/cli/src/first-screen-samples.ts`).
 
 The fix says to format in an effect, or to sort and map case deterministically: code point order, `toUpperCase` / `toLowerCase`.
 So the frame depends only on the locale, and the formatted values arrive right after the first commit as ordinary updates.

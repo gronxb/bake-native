@@ -160,6 +160,23 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
     60_000,
   );
 
+  test.each([
+    ['Intl.NumberFormat', 'new Intl.NumberFormat().format(5)'],
+    ['Number.prototype.toLocaleString()', '(5).toLocaleString()'],
+  ])(
+    '%s in a render is refused, also when it is not shown',
+    async (name, code) => {
+      const r = await build({ [file]: app('', `typeof ${code}`) });
+      assert.deepEqual(
+        r.reads.map((e: any) => e[2]),
+        [`the first render reads ${name}`],
+        r.text,
+      );
+      assert.match(r.messages, /in an effect/);
+    },
+    60_000,
+  );
+
   test('local time of a fixed date in a render: refused when shown, not when hidden', async () => {
     const [hidden, shown] = await Promise.all([
       build({ [file]: app('', 'typeof new Date(0).getHours()') }),
@@ -244,10 +261,7 @@ export function App() {
     ['the first render reads Intl.NumberFormat [en]'],
     number.text,
   );
-  assert.match(
-    number.messages,
-    /by the package .*, and the value is on the first screen \(src\/App\.tsx -> react-intl/,
-  );
+  assert.match(number.messages, /read by the package .* \(src\/App\.tsx -> react-intl/);
 }, 60_000);
 
 test('react: alert() in the first render is an error, though the host adds it after the prelude', async () => {

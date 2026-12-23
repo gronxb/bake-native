@@ -8,7 +8,7 @@
 // the bake with the list (a FirstScreenReads error whose message is `FirstScreenReads: <JSON>`),
 // which `bake build` turns into one error per place: the app's file, line and column, the line of
 // code, the value, the component path and the fix (first-screen-report.ts).
-// Reads of the time zone and the language, and any read while a module loads, are not refused at
+// Reads of the time zone, and any clock, random or language read while a module loads, are not refused at
 // once: the build evaluates the screen again with other samples and refuses those that change it.
 //
 // The fix: draw the first screen with a default and read the value after the first render
@@ -285,11 +285,11 @@
         () => uuid('ffffffff-ffff-4fff-bfff-'),
       ]),
     );
-    // The language, like the time zone, is compared in a render too: a translation library makes
-    // its formatters there, whether or not the screen shows a number or a date.
+    // What follows the language: refused in a render, compared while a module loads.
     const byLanguage = (what, answers) =>
       function (...args) {
-        return pick(what, answers).apply(this, args);
+        const answer = loading ? pick(what, answers) : (recordRead(what), answers[0]);
+        return answer.apply(this, args);
       };
     // Real formatters of two languages, so an app finds the parts and options it looks for. All they
     // print differs: the digits, the words and the time zone.
