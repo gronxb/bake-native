@@ -1,6 +1,8 @@
 //! `Doc::page_is_dark`: whether text over a page needs light colours. In order: the header's own
 //! background, the opaque colour behind the text, `color-scheme` (CSS Color Adjustment 1: the used
 //! scheme is light unless the page supports dark, and dark with `light dark` in a dark system).
+//! Without a `color-scheme` the system's mode stands for a surface nobody can judge, a gradient or
+//! a picture; a page with no background at all shows the white canvas.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -32,37 +34,54 @@ unsafe fn is_dark(doc: &Doc) -> bool {
     doc.page_is_dark(std::ptr::null(), 0)
 }
 
-/// `color-scheme`, the page is dark in a light system, in a dark system.
-const SCHEMES: [(&str, bool, bool); 5] = [
-    ("", false, false),
-    ("color-scheme: normal;", false, false),
-    ("color-scheme: light;", false, false),
-    ("color-scheme: dark;", true, true),
-    ("color-scheme: light dark;", false, true),
+/// `color-scheme`, and the used scheme in a light and in a dark system. None: the page names none.
+const SCHEMES: [(&str, Option<(bool, bool)>); 5] = [
+    ("", None),
+    ("color-scheme: normal;", None),
+    ("color-scheme: light;", Some((false, false))),
+    ("color-scheme: dark;", Some((true, true))),
+    ("color-scheme: light dark;", Some((false, true))),
 ];
 
+/// What body's background says about the text over it.
+#[derive(Clone, Copy)]
+enum Says {
+    Dark,
+    Light,
+    /// There is none: the canvas shows.
+    Nothing,
+    /// There is one, and its colour behind the text is not known.
+    Unknown,
+}
+
 #[test]
-fn a_known_surface_wins_over_color_scheme_and_nothing_else_does() {
+fn a_known_surface_wins_then_color_scheme_then_the_system() {
     let backgrounds = [
-        // (body's declaration, Some(dark) when the colour itself decides)
-        ("", None),
-        ("background: #0b0e14;", Some(true)),
-        ("background: #f3f7f7;", Some(false)),
-        ("background: rgba(0, 0, 0, 0.9);", None),
-        ("background: rgba(255, 255, 255, 0.9);", None),
-        ("background-image: linear-gradient(#000, #000);", None),
-        ("background-image: linear-gradient(#fff, #fff);", None),
-        ("background-image: radial-gradient(#000, #000);", None),
-        ("background: #000 url(photo.png);", None),
-        ("background: #fff url(photo.png);", None),
-        ("background: #000 linear-gradient(#fff, #fff);", None),
+        ("", Says::Nothing),
+        ("background: transparent;", Says::Nothing),
+        ("background: #0b0e14;", Says::Dark),
+        ("background: #f3f7f7;", Says::Light),
+        ("background: rgba(0, 0, 0, 0.9);", Says::Unknown),
+        ("background: rgba(255, 255, 255, 0.9);", Says::Unknown),
+        ("background-image: linear-gradient(#000, #000);", Says::Unknown),
+        ("background-image: linear-gradient(#fff, #fff);", Says::Unknown),
+        ("background-image: radial-gradient(#000, #000);", Says::Unknown),
+        ("background: #000 url(photo.png);", Says::Unknown),
+        ("background: #fff url(photo.png);", Says::Unknown),
+        ("background: #000 linear-gradient(#fff, #fff);", Says::Unknown),
     ];
     let mut wrong = Vec::new();
     for system_dark in [false, true] {
-        for (scheme, in_light, in_dark) in SCHEMES {
-            for (background, known) in backgrounds {
+        for (scheme, used) in SCHEMES {
+            let used = used.map(|(in_light, in_dark)| if system_dark { in_dark } else { in_light });
+            for (background, says) in backgrounds {
                 let css = format!(":root {{ {scheme} }} body {{ {background} }}");
-                let want = known.unwrap_or(if system_dark { in_dark } else { in_light });
+                let want = match says {
+                    Says::Dark => true,
+                    Says::Light => false,
+                    Says::Nothing => used.unwrap_or(false),
+                    Says::Unknown => used.unwrap_or(system_dark),
+                };
                 if unsafe { is_dark(&page(system_dark, &css)) } != want {
                     wrong.push(format!("{css} system dark: {system_dark}, expected dark: {want}"));
                 }
@@ -70,6 +89,42 @@ fn a_known_surface_wins_over_color_scheme_and_nothing_else_does() {
         }
     }
     assert!(wrong.is_empty(), "{} wrong answers:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same on a box in the page, which takes the scheme named on it or on a box around it.
+#[test]
+fn a_picture_on_a_box_follows_the_nearest_named_scheme_then_the_system() {
+    let css = format!(
+        ".fill {{ {FILL} }} .photo {{ background: #fff url(photo.png) }}
+         .is-light {{ color-scheme: light }} .is-dark {{ color-scheme: dark }}
+         .is-normal {{ color-scheme: normal }} .is-inherit {{ color-scheme: inherit }}"
+    );
+    // (the outer box, the box with the picture, dark in a light system, in a dark system)
+    let cases = [
+        ("fill", "fill photo", false, true),
+        ("fill", "fill photo is-light", false, false),
+        ("fill", "fill photo is-dark", true, true),
+        ("fill is-light", "fill photo", false, false),
+        ("fill is-dark", "fill photo", true, true),
+        ("fill is-dark", "fill photo is-light", false, false),
+        ("fill is-dark", "fill photo is-inherit", true, true),
+        ("fill is-dark", "fill photo is-normal", false, true),
+        ("fill", "fill", false, false),
+        ("fill is-dark", "fill", true, true),
+    ];
+    for system_dark in [false, true] {
+        for (outer, inner, in_light, in_dark) in cases {
+            unsafe {
+                let mut doc = page(system_dark, &css);
+                let root = doc.root;
+                let around = add(&mut doc, root, outer);
+                add(&mut doc, around, inner);
+                doc.commit(390.0, 844.0);
+                let want = if system_dark { in_dark } else { in_light };
+                assert_eq!(is_dark(&doc), want, "{outer} > {inner}, system dark: {system_dark}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -100,7 +155,7 @@ fn the_headers_own_background_wins_over_the_page() {
         let dark = page(false, "body { background: #000 }");
         assert!(light.page_is_dark(std::ptr::null(), 0xff11_2233));
         assert!(!dark.page_is_dark(std::ptr::null(), 0xffff_ffff));
-        // A partly transparent one is not a known surface: color-scheme decides (light here).
+        // A partly transparent one is not a known surface: here the system decides (light).
         assert!(!dark.page_is_dark(std::ptr::null(), 0x8000_0000));
         assert!(dark.page_is_dark(std::ptr::null(), 0));
     }
