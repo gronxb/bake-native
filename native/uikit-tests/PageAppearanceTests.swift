@@ -273,6 +273,7 @@ final class PageAppearanceTests: XCTestCase {
   }
 
   func testEveryWayAHostStylesItsBarIsKept() async throws {
+    let own = hostAppearance()
     let yellow: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor.yellow]
     let ways: [(String, (UIViewController, UINavigationController) -> Void)] = [
       ("titleTextAttributes", { $1.navigationBar.titleTextAttributes = yellow }),
@@ -280,6 +281,11 @@ final class PageAppearanceTests: XCTestCase {
       ("barStyle", { $1.navigationBar.barStyle = .black }),
       ("barTintColor", { $1.navigationBar.barTintColor = .purple }),
       ("isTranslucent", { $1.navigationBar.isTranslucent = false }),
+      ("backgroundImage", { $1.navigationBar.setBackgroundImage(UIImage(), for: .default) }),
+      ("the bar's standard", { $1.navigationBar.standardAppearance = own }),
+      ("the bar's scrollEdge", { $1.navigationBar.scrollEdgeAppearance = own }),
+      ("the bar's compact", { $1.navigationBar.compactAppearance = own }),
+      ("the item's compact", { vc, _ in vc.navigationItem.compactAppearance = own }),
       ("the bar's compactScrollEdge", { $1.navigationBar.compactScrollEdgeAppearance = UINavigationBarAppearance() }),
       ("the item's compactScrollEdge", { vc, _ in
         vc.navigationItem.compactScrollEdgeAppearance = UINavigationBarAppearance()
@@ -380,6 +386,46 @@ final class PageAppearanceTests: XCTestCase {
     for color in try titleColors("Host", in: screen) { XCTAssertEqual(color, .yellow) }
   }
 
+  /// The second header must not take the first one's look for the host's, with or without a moment
+  /// between them when no header is there.
+  func testTheHostsLookComesBackAfterTwoHeaders() async throws {
+    let own = hostAppearance()
+    let first = ##","backgroundColor":"#112233","tintColor":"#ff0000""##
+    let second = ##"{"title":"Second","backgroundColor":"#ddeeff","tintColor":"#0000ff"}"##
+    for hasGap in [false, true] {
+      let screen = try makeScreen(Self.lightPage, systemDark: true, header: first) { vc, nav in
+        nav.navigationBar.tintColor = .green
+        vc.navigationItem.standardAppearance = own
+        vc.navigationItem.scrollEdgeAppearance = own
+      }
+      await screen.settle()
+      let page = screen.root.pageContentView
+      screen.root.findHeaderView(in: page)?.removeFromSuperview()
+      if hasGap {
+        screen.root.syncHeaderChrome()
+        await screen.settle()
+      }
+      let next = BakeHeaderView(frame: .zero)
+      next.applyPayload(second)
+      page.addSubview(next)
+      screen.root.syncHeaderChrome()
+      await screen.settle()
+      let what = "a moment without a header: \(hasGap)"
+      try assertTitle("Second", in: screen, isDark: true, what)
+      XCTAssertNotEqual(screen.vc.navigationItem.standardAppearance, own, what)
+
+      next.removeFromSuperview()
+      screen.root.syncHeaderChrome()
+      await screen.settle()
+      XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own, what)
+      XCTAssertEqual(screen.vc.navigationItem.scrollEdgeAppearance, own, what)
+      XCTAssertNil(screen.vc.navigationItem.compactAppearance, what)
+      XCTAssertEqual(screen.nav.navigationBar.tintColor, .green, what)
+      for color in try titleColors("Host", in: screen) { XCTAssertEqual(color, .yellow, what) }
+      screen.close()
+    }
+  }
+
   /// A root below the bar and smaller than the window is not the screen: the host's bar is the host's.
   func testAnOffsetCardLeavesTheHostsBarAlone() async throws {
     for page in [Self.lightPage, Self.darkPage] {
@@ -421,6 +467,22 @@ final class PageAppearanceTests: XCTestCase {
     let header = try makeScreen(Self.darkPage, systemDark: false, header: ##","backgroundColor":"#ffffff""##)
     await header.settle()
     XCTAssertEqual(header.root.preferredStatusBarStyle, .darkContent, "a white header")
+  }
+
+  /// A bar that is hidden, or that belongs to a screen the root is only a card in, is not behind it.
+  func testABarThatIsNotBehindTheStatusBarChangesNothing() async throws {
+    let white = hostAppearance(background: .white)
+    let card = CGRect(x: 16, y: 300, width: 358, height: 240)
+    for (what, hidden, frame) in [("hidden", true, nil), ("card", false, card)] as [(String, Bool, CGRect?)] {
+      let screen = try makeScreen(Self.darkPage, systemDark: false, header: nil, frame: frame) { vc, nav in
+        vc.navigationItem.standardAppearance = white
+        vc.navigationItem.scrollEdgeAppearance = white
+        nav.isNavigationBarHidden = hidden
+      }
+      await screen.settle()
+      XCTAssertEqual(screen.root.preferredStatusBarStyle, .lightContent, what)
+      screen.close()
+    }
   }
 
   func testTheTabBarFollowsThePage() async throws {
