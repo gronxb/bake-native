@@ -200,36 +200,88 @@ final class PageAppearanceTests: XCTestCase {
     assertUntouched(screen.vc)
   }
 
+  /// On the screen's item or on the bar, over a light and a dark page, and under a `<Header>` that
+  /// sets no colors: background, title color and button tint stay the host's.
   func testAHostThatSetItsBarsAppearanceKeepsIt() async throws {
-    let own = UINavigationBarAppearance()
-    own.configureWithOpaqueBackground()
-    own.backgroundColor = .purple
-    own.titleTextAttributes = [.foregroundColor: UIColor.yellow]
+    let own = hostAppearance()
+    for (page, systemDark) in [(Self.lightPage, true), (Self.darkPage, false)] {
+      for header in [nil, ""] {
+        let title = header == nil ? "Host" : "Page"
+        let what = "\(title) over \(page)"
+        let onItem = try makeScreen(page, systemDark: systemDark, header: header) { vc, nav in
+          nav.navigationBar.tintColor = .green
+          vc.navigationItem.standardAppearance = own
+          vc.navigationItem.scrollEdgeAppearance = own
+        }
+        await onItem.settle()
+        XCTAssertEqual(onItem.vc.navigationItem.standardAppearance, own, what)
+        XCTAssertEqual(onItem.vc.navigationItem.scrollEdgeAppearance, own, what)
+        XCTAssertNil(onItem.vc.navigationItem.compactAppearance, what)
+        XCTAssertEqual(onItem.nav.navigationBar.tintColor, .green, what)
+        for color in try titleColors(title, in: onItem) { XCTAssertEqual(color, .yellow, what) }
+        onItem.close()
 
-    let onItem = try makeScreen(Self.lightPage, systemDark: true, header: nil) { vc, _ in
+        let onBar = try makeScreen(page, systemDark: systemDark, header: header) { _, nav in
+          nav.navigationBar.standardAppearance = own
+          nav.navigationBar.scrollEdgeAppearance = own
+        }
+        await onBar.settle()
+        for color in try titleColors(title, in: onBar) { XCTAssertEqual(color, .yellow, what) }
+        onBar.close()
+      }
+    }
+  }
+
+  /// A style the host fixed for its screen comes back when the page is gone.
+  func testAHostsFixedStyleIsRestored() async throws {
+    let screen = try makeScreen(Self.lightPage, systemDark: true, header: nil) { vc, _ in
+      vc.overrideUserInterfaceStyle = .dark
+    }
+    await screen.settle()
+    screen.root.removeFromSuperview()
+    await screen.settle()
+    XCTAssertEqual(screen.vc.overrideUserInterfaceStyle, .dark)
+  }
+
+  /// What the page set earlier is not the host's: the bar goes on following the page after a
+  /// `<Header>` is gone, after a system switch and under the next root, and is empty at the end.
+  func testAnAppearanceThePageSetIsNotTakenForTheHosts() async throws {
+    let css = "body { background-color: #000000 } "
+      + "@media (prefers-color-scheme: dark) { body { background-color: #ffffff } }"
+    let screen = try makeScreen(css, systemDark: false, header: "")
+    await screen.settle()
+    try assertTitle("Page", in: screen, isDark: false, "dark page, light system")
+    screen.root.findHeaderView(in: screen.root.pageContentView)?.removeFromSuperview()
+    screen.root.syncHeaderChrome()
+    for systemDark in [false, true, false, true] {
+      screen.window.overrideUserInterfaceStyle = systemDark ? .dark : .light
+      await screen.settle()
+      try assertTitle("Host", in: screen, isDark: systemDark, "after the header, system dark: \(systemDark)")
+    }
+
+    try screen.replaceRoot(css: Self.lightPage)
+    await screen.settle()
+    try assertTitle("Host", in: screen, isDark: true, "the next root, system dark")
+    screen.root.removeFromSuperview()
+    await screen.settle()
+    try assertTitle("Host", in: screen, isDark: false, "no page, system dark")
+    assertUntouched(screen.vc)
+  }
+
+  /// The colors a `<Header>` sets go on the host's item for as long as it is there.
+  func testAHostsAppearanceComesBackAfterAHeaderWithColors() async throws {
+    let own = hostAppearance()
+    let screen = try makeScreen(Self.lightPage, systemDark: true, header: ##","backgroundColor":"#112233""##) { vc, _ in
       vc.navigationItem.standardAppearance = own
       vc.navigationItem.scrollEdgeAppearance = own
     }
-    await onItem.settle()
-    XCTAssertEqual(onItem.vc.navigationItem.standardAppearance, own)
-    XCTAssertEqual(onItem.vc.navigationItem.scrollEdgeAppearance, own)
-    for color in try titleColors("Host", in: onItem) { XCTAssertEqual(color, .yellow) }
-
-    let onBar = try makeScreen(Self.lightPage, systemDark: true, header: nil) { _, nav in
-      nav.navigationBar.standardAppearance = own
-      nav.navigationBar.scrollEdgeAppearance = own
-    }
-    await onBar.settle()
-    for color in try titleColors("Host", in: onBar) { XCTAssertEqual(color, .yellow) }
-
-    // A style the host fixed for its screen comes back when the page is gone.
-    let fixedStyle = try makeScreen(Self.lightPage, systemDark: true, header: nil) { vc, _ in
-      vc.overrideUserInterfaceStyle = .dark
-    }
-    await fixedStyle.settle()
-    fixedStyle.root.removeFromSuperview()
-    await fixedStyle.settle()
-    XCTAssertEqual(fixedStyle.vc.overrideUserInterfaceStyle, .dark)
+    await screen.settle()
+    try assertTitle("Page", in: screen, isDark: false, "header #112233")
+    screen.root.findHeaderView(in: screen.root.pageContentView)?.removeFromSuperview()
+    screen.root.syncHeaderChrome()
+    await screen.settle()
+    XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own)
+    for color in try titleColors("Host", in: screen) { XCTAssertEqual(color, .yellow) }
   }
 
   /// A root below the bar and smaller than the window is not the screen: the host's bar is the host's.
@@ -304,7 +356,7 @@ final class PageAppearanceTests: XCTestCase {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let nav: UINavigationController
     let vc = UIViewController()
-    let root: BakeNativeRootView
+    private(set) var root: BakeNativeRootView
     private var isOpen = true
 
     init(systemDark: Bool, frame: CGRect?, prepare: (UIViewController, UINavigationController) -> Void) {
@@ -320,6 +372,20 @@ final class PageAppearanceTests: XCTestCase {
       vc.view.addSubview(root)
       window.layoutIfNeeded()
       root.syncEnvironment()
+    }
+
+    /// Another root on the same screen after the first one.
+    func replaceRoot(css: String) throws {
+      let old = root
+      root = BakeNativeRootView(frame: vc.view.bounds)
+      root.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      old.removeFromSuperview()
+      old.destroy()
+      vc.view.addSubview(root)
+      window.layoutIfNeeded()
+      root.syncEnvironment()
+      let doc = try XCTUnwrap(root.doc)
+      XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
     }
 
     /// A page of the renderer: a node of the document, with its view.
@@ -369,6 +435,14 @@ final class PageAppearanceTests: XCTestCase {
       screen.root.syncHeaderChrome()
     }
     return screen
+  }
+
+  private func hostAppearance() -> UINavigationBarAppearance {
+    let own = UINavigationBarAppearance()
+    own.configureWithOpaqueBackground()
+    own.backgroundColor = .purple
+    own.titleTextAttributes = [.foregroundColor: UIColor.yellow]
+    return own
   }
 
   /// The colours UIKit draws `title` with in the bar (a large title has two labels).

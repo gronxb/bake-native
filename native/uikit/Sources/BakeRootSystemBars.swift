@@ -139,8 +139,6 @@ extension BakeNativeRootView {
     }
 
     if savedSystemChrome == nil {
-      // What a hosted `<Header>` set is ours; the host gets its item back empty (restoreHeaderChrome).
-      let hostItem = isHostingExternalHeader ? nil : vc.navigationItem
       savedSystemChrome = SavedSystemChrome(
         viewController: vc,
         navBarTintColor: nav?.navigationBar.tintColor,
@@ -149,10 +147,7 @@ extension BakeNativeRootView {
         vcBackgroundColor: vc.view.backgroundColor,
         didMutateVcBackgroundColor: false,
         overrideUserInterfaceStyle: vc.overrideUserInterfaceStyle,
-        didMutateOverrideUserInterfaceStyle: false,
-        standardAppearance: hostItem?.standardAppearance,
-        scrollEdgeAppearance: hostItem?.scrollEdgeAppearance,
-        compactAppearance: hostItem?.compactAppearance
+        didMutateOverrideUserInterfaceStyle: false
       )
     } else if savedSystemChrome?.hasSavedNavBarTint == false, let nav {
       savedSystemChrome?.navBarTintColor = nav.navigationBar.tintColor
@@ -179,28 +174,23 @@ extension BakeNativeRootView {
     }
 
     if !isHostingExternalHeader {
-      let hostKeepsItsBar = style == .light
-        && nav.flatMap { nav in savedSystemChrome.map { Self.hostStyled(nav.navigationBar, item: $0) } } == true
-      if style != .system && navBarVisible && !hostKeepsItsBar {
-        let standard = style.standardAppearance()
-        vc.navigationItem.standardAppearance = standard
-        vc.navigationItem.compactAppearance = standard
-        vc.navigationItem.scrollEdgeAppearance = style.scrollEdgeAppearance()
+      // A bar the host styled keeps its title color, button tint and background, unless the host
+      // opted in to our styling.
+      let hostKeepsItsBar = !syncsHost && BakeHostBar.isStyled(vc.navigationItem, in: nav?.navigationBar)
+      if style == .system || hostKeepsItsBar {
+        BakeHostBar.giveBack(vc.navigationItem)
+      } else if navBarVisible {
+        BakeHostBar.replace(
+          on: vc.navigationItem, standard: style.standardAppearance(), scrollEdge: style.scrollEdgeAppearance()
+        )
         if syncsHost, style == .dark, savedSystemChrome?.hasSavedNavBarTint == true {
           savedSystemChrome?.didMutateNavBarTint = true
           nav?.navigationBar.tintColor = .white
         }
       }
-      if style != .dark, let saved = savedSystemChrome {
-        if style == .system || hostKeepsItsBar {
-          vc.navigationItem.standardAppearance = saved.standardAppearance
-          vc.navigationItem.scrollEdgeAppearance = saved.scrollEdgeAppearance
-          vc.navigationItem.compactAppearance = saved.compactAppearance
-        }
-        if saved.didMutateNavBarTint {
-          nav?.navigationBar.tintColor = saved.navBarTintColor
-          savedSystemChrome?.didMutateNavBarTint = false
-        }
+      if style != .dark, let saved = savedSystemChrome, saved.didMutateNavBarTint {
+        nav?.navigationBar.tintColor = saved.navBarTintColor
+        savedSystemChrome?.didMutateNavBarTint = false
       }
     }
 

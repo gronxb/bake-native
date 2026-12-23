@@ -95,6 +95,10 @@ export function App() @{
 | `shadowVisible` | `boolean` | `true` | Set `false` to remove the separator line. |
 | `hidden` | `boolean` | `false` | Hides the bar. |
 
+On iOS, a header without colors uses dark text over a light page and light text over a dark page. The page color comes from `html` or `body`, or from a box that fills the page. Such a box covers at least 90% of the page's width and 75% of its height, and starts within 16 pixels of its top.
+
+Over a gradient, an image, a partly transparent color or no color, `color-scheme` decides.
+
 [Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/ui#header-tabbar), give each screen its own `Header`.
 
 ### Header actions [#items]

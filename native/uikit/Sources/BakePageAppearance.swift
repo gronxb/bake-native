@@ -128,14 +128,6 @@ extension BakeNativeRootView {
       onPreferredChromeStyleChanged?()
     }
   }
-
-  /// Whether the host app styled this screen's bar itself, which it then keeps.
-  static func hostStyled(_ bar: UINavigationBar, item saved: SavedSystemChrome) -> Bool {
-    saved.standardAppearance != nil || saved.scrollEdgeAppearance != nil || saved.compactAppearance != nil
-      || bar.scrollEdgeAppearance != nil || bar.compactAppearance != nil
-      || bar.titleTextAttributes != nil || bar.barTintColor != nil
-      || bar.standardAppearance != UINavigationBar().standardAppearance
-  }
 }
 
 extension BakeHeaderSpec {

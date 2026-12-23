@@ -262,9 +262,6 @@ public final class BakeNativeRootView: UIView {
     var didMutateVcBackgroundColor: Bool
     var overrideUserInterfaceStyle: UIUserInterfaceStyle
     var didMutateOverrideUserInterfaceStyle: Bool
-    var standardAppearance: UINavigationBarAppearance?
-    var scrollEdgeAppearance: UINavigationBarAppearance?
-    var compactAppearance: UINavigationBarAppearance?
   }
 
   var savedNavBar: SavedNavBarState?

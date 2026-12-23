@@ -19,6 +19,8 @@ final class BakePageController: UIViewController {
   /// Whether text over this page needs light colors; nil before its first header sync.
   private(set) var pageIsDark: Bool?
   private(set) weak var pageView: UIView?
+  /// The bar this page gets, known before the push puts the page under it.
+  private weak var bar: UINavigationBar?
   private var originalTint: UIColor?
   private var originalLargeTitles = false
   private var originalHidden = false
@@ -32,6 +34,7 @@ final class BakePageController: UIViewController {
     view.addSubview(viewport)
     viewport.addSubview(page)
     pageView = page
+    bar = nav.navigationBar
     originalTint = nav.navigationBar.tintColor
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
     originalHidden = nav.isNavigationBarHidden
@@ -55,7 +58,7 @@ final class BakePageController: UIViewController {
     appliedStyle = style
     if let next, let spec = appliedSpec {
       next.hostedExternally = true
-      root.applyHeader(spec, from: next, to: self, style: style)
+      root.applyHeader(spec, from: next, to: self, in: bar, style: style)
     } else {
       navigationItem.title = nil
       navigationItem.titleView = nil
@@ -64,7 +67,8 @@ final class BakePageController: UIViewController {
       navigationItem.rightBarButtonItems = nil
       navigationItem.backButtonTitle = nil
       navigationItem.largeTitleDisplayMode = .automatic
-      BakeNativeRootView.setPlainBar(style, on: navigationItem)
+      let hostKeepsItsBar = BakeHostBar.isStyled(navigationItem, in: bar)
+      BakeNativeRootView.setPlainBar(hostKeepsItsBar ? .system : style, on: navigationItem)
     }
     if navigationController?.topViewController === self {
       updateBar(appliedSpec, animated: false)
