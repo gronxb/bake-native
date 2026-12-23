@@ -1,0 +1,6 @@
+{
+  "name": "@bake-native/fling-probe-octane",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@bake-native/octane": "*", "octane": "*", "vite": "*" }
+}

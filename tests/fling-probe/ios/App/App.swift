@@ -1,8 +1,9 @@
 import BakeNativeKit
 import UIKit
 
-/// Probe for #711, not for a release. `flingprobe://page`, `nested`, `list` or `host` opens one page
-/// of tests/fling-probe. The label `log` says what every touch did and where the content was.
+/// Probe for #711, not for a release. `flingprobe://page`, `nested`, `list`, `octane` opens one page of
+/// tests/fling-probe. In a scroll view of the app: `host` (fitsContent, as the docs say), `hostpage`
+/// (without it) and `button` (plain UIButtons, no root: what iOS itself does). The label `log` says what every touch did and where the content was.
 @MainActor final class Log {
   static let label = UILabel()
   static var lines: [String] = []
@@ -19,12 +20,37 @@ import UIKit
 }
 
 final class ProbeWindow: UIWindow {
-  var onDown: ((TimeInterval) -> Void)?
+  var onDown: ((UITouch) -> Void)?
+  var onLookup: (() -> Void)?
+  private var looked: TimeInterval = 0
+  /// UIKit looks the touched view up before it sends the touch, more than once.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if let event, event.type == .touches, event.timestamp != looked {
+      looked = event.timestamp
+      onLookup?()
+    }
+    return super.hitTest(point, with: event)
+  }
   override func sendEvent(_ event: UIEvent) {
     if event.type == .touches, let touch = event.allTouches?.first(where: { $0.phase == .began }) {
-      onDown?(touch.timestamp)
+      onDown?(touch)
     }
     super.sendEvent(event)
+  }
+}
+
+/// The reference: a system button with the same events.
+final class ProbeButton: UIButton {
+  override var isHighlighted: Bool {
+    didSet { if oldValue != isHighlighted { say(isHighlighted ? "lookOn" : "lookOff") } }
+  }
+  func say(_ event: String) {
+    Log.add("\(Int(ProcessInfo.processInfo.systemUptime * 1000)) PROBE \(event) row=\(tag)")
+  }
+  func listen() {
+    addAction(UIAction { [weak self] _ in self?.say("onPressIn") }, for: .touchDown)
+    addAction(UIAction { [weak self] _ in self?.say("onPressOut") }, for: [.touchUpInside, .touchUpOutside, .touchCancel])
+    addAction(UIAction { [weak self] _ in self?.say("onPress") }, for: .touchUpInside)
   }
 }
 
@@ -51,10 +77,23 @@ final class ProbeController: UIViewController {
       guard text.contains("PROBE ") else { return }
       Log.add("\(Int(ProcessInfo.processInfo.systemUptime * 1000)) \(text)")
     }
-    if name == "host" {
-      // The root is as tall as its content, so only the app's own scroll view scrolls.
+    if ["host", "hostpage", "button"].contains(name) {
       let scroll = UIScrollView()
-      scroll.addSubview(root)
+      if name == "button" {
+        for row in 0 ..< 80 {
+          let button = ProbeButton(type: .custom)
+          button.tag = row
+          button.setTitle("Button \(row)", for: .normal)
+          button.setTitleColor(.black, for: .normal)
+          button.backgroundColor = row % 2 == 0 ? .white : .systemGray5
+          button.frame = CGRect(x: 32, y: 60 + row * 100, width: 280, height: 100)
+          button.listen()
+          scroll.addSubview(button)
+        }
+      } else {
+        root.fitsContent = name == "host"
+        scroll.addSubview(root)
+      }
       view.addSubview(scroll)
       outer = scroll
     } else {
@@ -79,14 +118,51 @@ final class ProbeController: UIViewController {
     } else {
       root.frame = view.bounds
     }
-    let folder = name == "host" ? "page" : name
+    if name == "button" {
+      ready()
+      return
+    }
+    let folder = name.hasPrefix("host") ? "page" : name
     guard let dir = Bundle.main.url(forResource: "Bundles/\(folder)", withExtension: nil) else {
       Log.add("NO BUNDLE \(folder)")
       return
     }
     root.loadBundle(at: dir, initialSize: root.bounds.size)
+    ready()
+  }
+
+  private func ready() {
     Log.add("LOADED case=\(name) size=\(Int(view.bounds.width))x\(Int(view.bounds.height))")
-    (view.window as? ProbeWindow)?.onDown = { [weak self] at in self?.down(at) }
+    let window = view.window as? ProbeWindow
+    window?.onLookup = { [weak self] in
+      guard let self else { return }
+      self.beforeTouch = self.lastFrame.map { "  SCROLL lastframe \($0)" } + self.scrollers().map { "  SCROLL lookup \($0)" }
+    }
+    window?.onDown = { [weak self] touch in self?.down(touch) }
+  }
+
+  private var lastFrame: [String] = []
+  private var beforeTouch: [String] = []
+  private var after = 0
+
+  /// Every scroll view in the window: where it is, how far it can go, what it does.
+  private func scrollers() -> [String] {
+    var out: [String] = []
+    func walk(_ v: UIView) {
+      if let s = v as? UIScrollView {
+        let i = s.adjustedContentInset
+        let top = -i.top
+        let end = max(top, s.contentSize.height + i.bottom - s.bounds.height)
+        out.append(
+          "\(type(of: s)) y=\(String(format: "%.1f", s.contentOffset.y)) of \(Int(top))...\(Int(end)) h=\(Int(s.bounds.height))"
+            + " content=\(Int(s.contentSize.height)) drag=\(s.isDragging) decel=\(s.isDecelerating) track=\(s.isTracking)"
+            + " enabled=\(s.isScrollEnabled) safeTop=\(Int(s.superview?.safeAreaInsets.top ?? -1))"
+        )
+      }
+      v.subviews.forEach(walk)
+    }
+    walk(view)
+    return out
   }
 
   private func frame() {
@@ -97,12 +173,22 @@ final class ProbeController: UIViewController {
     }
     frames.append(y)
     if frames.count > 3 { frames.removeFirst() }
+    lastFrame = scrollers()
+    if after > 0 {
+      after -= 1
+      if after % 4 == 0 { lastFrame.forEach { Log.add("  SCROLL after \($0)") } }
+    }
   }
 
-  private func down(_ at: TimeInterval) {
+  private func down(_ touch: UITouch) {
+    let at = touch.timestamp
     let still = Int((at - movedAt) * 1000)
     Log.add("\(Int(at * 1000)) DOWN y=\(position(view)) frames=\(frames.map(String.init).joined(separator: ",")) still=\(still) moves=\(moves)")
     moves = 0
+    beforeTouch.forEach { Log.add($0) }
+    scrollers().forEach { Log.add("  SCROLL down \($0)") }
+    Log.add("  HIT \(touch.view.map { String(describing: type(of: $0)) } ?? "nothing")")
+    after = 12
   }
 
   /// How far everything here has scrolled, in thirds of a point, the pixels of the screen.
@@ -113,17 +199,29 @@ final class ProbeController: UIViewController {
 }
 
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
+  func application(
+    _: UIApplication, configurationForConnecting session: UISceneSession, options _: UIScene.ConnectionOptions
+  ) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+    configuration.delegateClass = SceneDelegate.self
+    return configuration
+  }
+}
+
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
-  func application(_: UIApplication, didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-    let window = ProbeWindow(frame: UIScreen.main.bounds)
+  func scene(_ scene: UIScene, willConnectTo _: UISceneSession, options: UIScene.ConnectionOptions) {
+    guard let scene = scene as? UIWindowScene else { return }
+    let window = ProbeWindow(windowScene: scene)
     window.rootViewController = UIViewController()
     window.makeKeyAndVisible()
     self.window = window
-    return true
+    show(options.urlContexts)
   }
-  func application(_: UIApplication, open url: URL, options _: [UIApplication.OpenURLOptionsKey: Any]) -> Bool {
+  func scene(_: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { show(contexts) }
+  private func show(_ contexts: Set<UIOpenURLContext>) {
+    guard let url = contexts.first?.url else { return }
     Log.lines = []
     window?.rootViewController = ProbeController(url.host ?? "page")
-    return true
   }
 }

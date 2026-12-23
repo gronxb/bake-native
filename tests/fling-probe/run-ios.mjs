@@ -2,12 +2,14 @@
 //   node tests/fling-probe/run-ios.mjs <main|branch> --session <id> [--soon] [case ...]
 // A fling, a tap while it still moves, a tap after the rest. --soon: a fling that ends by itself,
 // then one tap 100 to 200 ms after the content stopped. It must press.
+// --bounce: a drag past the top of the page, a tap while the content runs back, a tap at rest.
+// --scrolls prints what every scroll view did around the first counted stopping tap.
 import { execFileSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { session: { type: 'string' }, soon: { type: 'boolean' } },
+  options: { session: { type: 'string' }, soon: { type: 'boolean' }, bounce: { type: 'boolean' }, scrolls: { type: 'boolean' } },
 });
 const [build, ...only] = positionals;
 if ((build !== 'main' && build !== 'branch') || !values.session) throw new Error('Give main or branch, and --session');
@@ -16,6 +18,7 @@ const device = (...args) =>
   execFileSync('agent-device', [...args, '--session', values.session], { encoding: 'utf8', maxBuffer: 16 << 20 });
 
 const FLING = { command: 'swipe', input: { from: { x: 200, y: 680 }, to: { x: 200, y: 280 } } };
+const PULL = { command: 'swipe', input: { from: { x: 200, y: 280 }, to: { x: 200, y: 680 } } };
 const TAP = { command: 'press', input: { x: 200, y: 450 } };
 const pause = (durationMs) => ({ command: 'wait', input: { kind: 'duration', durationMs } });
 
@@ -32,8 +35,10 @@ function touches(text) {
         still: Number(down[3]),
         movedBefore: Number(down[4]),
         events: [],
+        scrolls: [],
       });
     }
+    if (/^\s+(SCROLL|HIT)/.test(line)) out.at(-1)?.scrolls.push(line);
     const event = line.match(/PROBE (\w+) row=/);
     if (event) out.at(-1)?.events.push({ name: event[1], ms: at - out.at(-1).at });
   }
@@ -52,13 +57,14 @@ function run(name, steps) {
 }
 
 let bad = 0;
-for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
+for (const name of only.length ? only : ['page', 'nested', 'list', 'host', 'octane']) {
   let valid = 0;
   let wait = 2500;
   for (let tries = 0; valid < RUNS && tries < RUNS * 4; tries++) {
     let ok;
     let text;
     let skip;
+    let stops;
     if (values.soon) {
       const [fling, tap, extra] = run(name, [FLING, pause(wait), TAP]);
       if (!tap || extra) skip = 'wrong number of touches';
@@ -72,13 +78,14 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
         text = `coasted to y=${tap.y} in ${tap.movedBefore} moves after ${count(fling)} | tap ${tap.still} ms after the last move ${count(tap)} (${times(tap)})`;
       }
     } else {
-      const [fling, stop, rest, extra] = run(name, [FLING, TAP, pause(1500), TAP]);
+      const [fling, stop, rest, extra] = run(name, [values.bounce ? PULL : FLING, TAP, pause(1500), TAP]);
+      stops = stop;
       if (!rest || extra) skip = 'wrong number of touches';
       else if (new Set([...stop.frames, stop.y]).size < 3 || stop.still > 50)
         skip = `the content was at rest: ${stop.frames} y=${stop.y} still=${stop.still}`;
       else if (rest.still < 500) skip = `only ${rest.still} ms of rest`;
       else {
-        ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && Math.abs(rest.y - stop.y) < 100;
+        ok = count(stop) === '0/0/0' && count(rest) === '1/1/1' && (values.bounce || Math.abs(rest.y - stop.y) < 100);
         text =
           `fling ${count(fling)} | stop: frames ${stop.frames.join(',')} touch y=${stop.y}, later y=${rest.y} ` +
           `${count(stop)} (${times(stop)}) | rest: ${rest.still} ms still ${count(rest)} (${times(rest)})`;
@@ -90,6 +97,7 @@ for (const name of only.length ? only : ['page', 'nested', 'list', 'host']) {
     }
     valid++;
     if (!ok) bad++;
+    if (values.scrolls && valid === 1 && !values.soon) console.log(stops.scrolls.join('\n'));
     console.log(`${name} ${valid} ${ok ? 'as wanted' : 'BUG'} | ${text}`);
   }
   if (valid < RUNS) {
