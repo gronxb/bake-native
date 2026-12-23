@@ -1,9 +1,10 @@
 .page { font-family: sans-serif; padding: 8px; gap: 4px; }
 .status { font-size: 14px; height: 20px; }
-/* z-index orders the buttons among themselves. */
+/* The buttons are not positioned: every look here gives them another place in the paint order. As flex items
+   they take a z-index. The group keeps it among themselves. */
 .group { position: relative; z-index: 0; gap: 4px; }
 .scroll { height: 216px; position: relative; z-index: 0; }
-.button { position: relative; height: 32px; flex-shrink: 0; justify-content: center; padding: 0 8px; background-color: #dde6f5; }
+.button { height: 32px; flex-shrink: 0; justify-content: center; padding: 0 8px; background-color: #dde6f5; }
 .rest { height: 300px; flex-shrink: 0; }
 /* "Over" covers the right end of "Under", also after "Under" was drawn above it. */
 .pair { position: relative; z-index: 0; height: 64px; width: 260px; }
