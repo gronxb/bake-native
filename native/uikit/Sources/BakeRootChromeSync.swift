@@ -269,7 +269,8 @@ extension BakeNativeRootView {
     }
 
     let style = barStyle(spec: spec)
-    if lastAppliedHeaderSpec != spec || lastAppliedHeaderStyle != style {
+    if lastAppliedHeaderSpec != spec || lastAppliedHeaderStyle != style || lastAppliedHeaderEnvDark != lastEnvDark {
+      lastAppliedHeaderEnvDark = lastEnvDark
       lastAppliedHeaderSpec = spec
       lastAppliedHeaderStyle = style
       if spec.largeTitle { nav.navigationBar.prefersLargeTitles = true }

@@ -93,6 +93,12 @@ enum BakeHostBar {
     return argb >> 24 == 0xff && argb == bakeArgb(atTop) ? color : nil
   }
 
+  /// Whether the bar's background runs under the status bar.
+  static func reachesWindowTop(_ bar: UINavigationBar) -> Bool {
+    let container = bar.superview ?? bar
+    return container.convert(container.bounds, to: nil).minY < 1
+  }
+
   // MARK: - The tint of a bar
 
   private final class Tint {

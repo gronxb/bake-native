@@ -6,6 +6,17 @@ use bake_css::ColorScheme;
 const MAX_WRAPPERS: u8 = 3;
 
 impl DocCore {
+    /// The host shows `page` on a screen of its own, for as long as the node lives: it no longer
+    /// answers for the page it was pushed over.
+    ///
+    /// # Safety
+    /// `page` is null or a live node of this document.
+    pub unsafe fn set_on_own_screen(&mut self, page: *mut Node) {
+        if !page.is_null() {
+            (*page).on_own_screen = true;
+        }
+    }
+
     /// Whether text over the top of `page` stands on a dark page ([`crate::page_appearance`]):
     /// over the header's own `header_argb` (0: it has none), else over `page` with what is behind
     /// and inside it. Null stands for the document root.
@@ -56,7 +67,12 @@ impl DocCore {
         }
         let mut clear = None;
         for &child in &(*parent).children {
-            if child.is_null() || (*child).removed || (*child).computed.is_hidden() || self.overlays.is_open(child) {
+            if child.is_null()
+                || (*child).removed
+                || (*child).on_own_screen
+                || (*child).computed.is_hidden()
+                || self.overlays.is_open(child)
+            {
                 continue;
             }
             let frame = self.layout.frame((*child).layout_id);

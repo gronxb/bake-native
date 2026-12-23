@@ -267,6 +267,8 @@ public final class BakeNativeRootView: UIView {
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
   var lastAppliedHeaderStyle: BakeBarStyle = .system
+  /// The system mode it was applied in: the host's look is read again when that changes.
+  var lastAppliedHeaderEnvDark: UInt8?
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()

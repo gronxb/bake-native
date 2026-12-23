@@ -16,6 +16,7 @@ final class BakePageController: UIViewController {
   private weak var header: BakeHeaderView?
   private(set) var appliedSpec: BakeHeaderSpec?
   private var appliedStyle: BakeBarStyle = .system
+  private var appliedEnvDark: UInt8?
   /// Whether text over this page needs light colors; nil before its first header sync.
   private(set) var pageIsDark: Bool?
   private(set) weak var pageView: UIView?
@@ -35,6 +36,8 @@ final class BakePageController: UIViewController {
     view.addSubview(viewport)
     viewport.addSubview(page)
     pageView = page
+    // The first page of a tab is the tab's own page; every later one is pushed over another.
+    if nav.topViewController != nil { root.setOnOwnScreen(page) }
     bar = nav.navigationBar
     previousTint = BakeHostBar.pageTint(of: nav.navigationBar)
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
@@ -55,10 +58,13 @@ final class BakePageController: UIViewController {
       statusStyle = statusBarStyle
       setNeedsStatusBarAppearanceUpdate()
     }
-    guard next !== header || next?.spec != appliedSpec || style != appliedStyle else { return }
+    guard next !== header || next?.spec != appliedSpec || style != appliedStyle
+      || root.lastEnvDark != appliedEnvDark
+    else { return }
     header = next
     appliedSpec = next?.spec
     appliedStyle = style
+    appliedEnvDark = root.lastEnvDark
     if let next, let spec = appliedSpec {
       next.hostedExternally = true
       root.applyHeader(spec, from: next, to: self, in: bar, style: style)
@@ -288,7 +294,9 @@ final class BakeScreenStack {
   func detachPendingPage() {
     tabs?.detachPendingPages()
     guard let enter = pending else { return }
-    root?.transitionSource(id: enter.key)?.removeFromSuperview()
+    guard let page = root?.transitionSource(id: enter.key) else { return }
+    root?.setOnOwnScreen(page)
+    page.removeFromSuperview()
   }
 
   private func scheduleAfterTransition(_ nav: UINavigationController) {

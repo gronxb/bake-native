@@ -122,6 +122,17 @@ pub unsafe extern "C" fn bake_native_node_set_handlers(node: *mut Node, mask: u3
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_set_on_own_screen(node: *mut Node) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    (*(*node).doc.cast::<NativeDoc>()).set_on_own_screen(node);
+}
+
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. Inputs must be readable and outputs writable for their declared lengths.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_node_hide_overlay(node: *mut Node) {
     if node.is_null() || (*node).doc.is_null() {
         return;

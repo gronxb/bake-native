@@ -10,8 +10,9 @@ enum BakeBarStyle {
   case light
   case dark
 
-  init(pageIsDark: Bool, systemIsDark: Bool) {
-    self = pageIsDark ? .dark : systemIsDark ? .light : .system
+  /// `screenIsDark`: the traits the bar gets from its screen.
+  init(pageIsDark: Bool, screenIsDark: Bool) {
+    self = pageIsDark ? .dark : screenIsDark ? .light : .system
   }
 
   var foreground: UIColor? {
@@ -106,21 +107,31 @@ extension BakeNativeRootView {
   }
 
   func barStyle(over page: UIView? = nil, spec: BakeHeaderSpec? = nil) -> BakeBarStyle {
-    BakeBarStyle(
-      pageIsDark: pageIsDark(page, bar: spec?.ownBackground),
-      systemIsDark: environmentUserInterfaceStyle() == .dark
-    )
+    let background = spec?.ownBackground
+    let isDark = pageIsDark(page, bar: background)
+    // A dark page makes its screen dark, and with it the default text of a light header.
+    let screenIsDark = environmentUserInterfaceStyle() == .dark || (background != nil && !isDark && pageIsDark(page))
+    return BakeBarStyle(pageIsDark: isDark, screenIsDark: screenIsDark)
+  }
+
+  /// `page` got a screen of its own: it no longer answers for the root's page.
+  func setOnOwnScreen(_ page: UIView) {
+    if let node = host.findNode(for: page) { bake_native_node_set_on_own_screen(node) }
   }
 
   /// Whether the status bar needs light text. It lies over the header's own background, or over an
-  /// opaque bar the host styled, or over the page.
+  /// opaque bar the host styled, or over the page. A bar lower in the window is not behind it.
   func statusBarIsDark(
     over page: UIView?, spec: BakeHeaderSpec?, on screen: UIViewController?, in pushBar: UINavigationBar?
   ) -> Bool {
+    let nav = screen?.navigationController
+    guard spec?.hidden != true, let bar = pushBar ?? (nav?.isNavigationBarHidden == false ? nav?.navigationBar : nil),
+          BakeHostBar.reachesWindowTop(bar)
+    else { return pageIsDark(page) }
     var color = spec?.ownBackground
-    if color == nil, !syncsHostSystemChrome, spec?.stylesBar != true, spec?.hidden != true,
-       let screen, let bar = pushBar ?? screen.navigationController?.navigationBar,
-       pushBar != nil || screen.navigationController?.isNavigationBarHidden == false
+    // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
+    if color == nil, let screen, spec?.stylesBar != true,
+       !syncsHostSystemChrome || barStyle(over: page, spec: spec) == .system
     {
       color = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
     }

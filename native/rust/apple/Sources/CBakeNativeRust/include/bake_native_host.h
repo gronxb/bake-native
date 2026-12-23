@@ -379,6 +379,8 @@ uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
 /* 1 when text over the top of page (null: the document root) needs light colors. header_argb is the
    header's own background, 0 when it has none. */
 uint8_t  bake_native_doc_page_is_dark(const BakeNativeDoc *doc, const bake_node *page, uint32_t header_argb);
+/* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
+void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);

@@ -64,6 +64,8 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// The host shows this page on a screen of its own, over the root's page.
+    pub(crate) on_own_screen: bool,
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -177,6 +179,7 @@ impl Node {
             doc,
             kind,
             is_root,
+            on_own_screen: false,
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),
