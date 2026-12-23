@@ -1,0 +1,31 @@
+name: Probe
+on: { pull_request: {} }
+permissions: { contents: read }
+concurrency: { group: "probe-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  probe:
+    name: Android tests with transition ${{ matrix.v }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { v: ['1.6.0', '1.7.2'] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-none
+          restore-keys: android-gradle-robolectric-${{ runner.os }}-
+      - run: sed -i 's/androidx.transition:transition:[0-9.]*/androidx.transition:transition:${{ matrix.v }}/' native/android/bakenative/build.gradle.kts && grep -n transition: native/android/bakenative/build.gradle.kts
+      - working-directory: native/android
+        run: |
+          ./gradlew :bakenative:testDebugUnitTest --tests '*BakeScreenPageReleaseTest' --tests '*ScreenUnderlayReleaseTest' --tests '*BakeScreenStackTest' --console=plain > out.txt 2>&1 || true
+          echo PROBE-BEGIN; grep -vE '^\s+at (org\.junit|java|jdk|org\.gradle|org\.robolectric)' out.txt | tail -400; echo PROBE-END
+          grep -hE '<testsuite |<testcase ' bakenative/build/test-results/testDebugUnitTest/*.xml | cut -c1-200
+          grep -q 'BUILD SUCCESSFUL' out.txt
