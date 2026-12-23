@@ -7,8 +7,28 @@ import SwiftUI
 
 /// The weight and style that modifiers around a view ask for. The innermost one counts.
 struct SUIFontTraits: Equatable {
-  var weight: Int?
+  /// SwiftUI can draw the system font differently for `.bold()` and `.fontWeight(.bold)`.
+  enum Weight: Equatable {
+    case bold
+    case css(Int)
+  }
+
+  var weight: Weight?
   var italic = false
+
+  /// For a bundle font, where bold is 700 as in CSS.
+  var cssWeight: Int? {
+    switch weight {
+    case .bold: 700
+    case let .css(value): value
+    case nil: nil
+    }
+  }
+
+  /// For another font, beside `.bold(_:)`.
+  var fontWeight: Font.Weight? {
+    if case let .css(value) = weight { Self.weight(css: value) } else { nil }
+  }
 
   static func cssWeight(_ name: String) -> Int {
     switch name {
@@ -49,7 +69,7 @@ struct SUIFontRequest {
   let size: CGFloat
 
   @MainActor func font(_ traits: SUIFontTraits) -> Font? {
-    fonts.current.bundleFont(named: family, size: size, weight: traits.weight ?? weight, italic: traits.italic)
+    fonts.current.bundleFont(named: family, size: size, weight: traits.cssWeight ?? weight, italic: traits.italic)
       .map { Font($0) }
   }
 }
@@ -117,9 +137,9 @@ struct SUIFontTrait: ViewModifier {
   private var traits: SUIFontTraits {
     var traits = outer
     switch trait {
-    case .bold: traits.weight = 700
+    case .bold: traits.weight = .bold
     case .italic: traits.italic = true
-    case let .weight(name): traits.weight = SUIFontTraits.cssWeight(name)
+    case let .weight(name): traits.weight = .css(SUIFontTraits.cssWeight(name))
     }
     return traits
   }
@@ -150,8 +170,9 @@ struct SUIOtherFont: ViewModifier {
     } else {
       content.environment(\.suiFontRequest, nil)
         .font(font)
+        .bold(traits.weight == .bold)
         .italic(traits.italic)
-        .fontWeight(traits.weight.map { SUIFontTraits.weight(css: $0) })
+        .fontWeight(traits.fontWeight)
     }
   }
 }

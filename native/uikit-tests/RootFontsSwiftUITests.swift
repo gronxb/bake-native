@@ -40,6 +40,12 @@ final class RootFontsSwiftUITests: XCTestCase {
     let expected = try pixels(files, text: [system], around: [bold])
     XCTAssertNotEqual(try pixels(files, text: [system]), expected, "SETUP: regular and bold look the same")
     XCTAssertTrue(try pixels(files, text: [system], around: [font, bold]) == expected)
+    // SwiftUI can draw `.fontWeight(.bold)` differently from `.bold()`, so each keeps its own.
+    let weight = #"{"$type":"font","weight":"bold"}"#
+    XCTAssertTrue(
+      try pixels(files, text: [system], around: [font, weight]) == pixels(files, text: [system], around: [weight]),
+      "a weight"
+    )
   }
 
   private func assertBold(_ files: [String: Data], line: UInt = #line) throws {
