@@ -1,13 +1,21 @@
 #!/bin/sh
-# Builds probes/404/insets.swift alone and runs it on a new simulator, which it deletes afterwards.
+# Builds probes/404/insets.swift alone and runs it on an existing simulator: the one whose
+# UDID is $1, so that it never takes one that somebody else uses. It creates and deletes none.
 set -eu
+if [ $# -ne 1 ]; then
+  echo "usage: ios.sh <UDID>, one of:"
+  xcrun simctl list devices available | grep iPhone
+  exit 2
+fi
 cd "$(dirname "$0")"
 OUT="$(mktemp -d)"
 APP="$OUT/Insets404.app"
 ID=dev.probe.insets404
 SIM=
+BOOTED=
 cleanup() {
-  [ -z "$SIM" ] || xcrun simctl delete "$SIM" >/dev/null 2>&1 || true
+  [ -z "$SIM" ] || xcrun simctl uninstall "$SIM" "$ID" >/dev/null 2>&1 || true
+  [ -z "$BOOTED" ] || xcrun simctl shutdown "$SIM" >/dev/null 2>&1 || true
   rm -rf "$OUT"
 }
 trap cleanup EXIT
@@ -36,8 +44,12 @@ cat > "$APP/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 codesign --force --sign - "$APP"
-SIM="$(xcrun simctl create insets404 "${1:-iPhone 17}")"
-xcrun simctl bootstatus "$SIM" -b >/dev/null
+SIM="$1"
+if ! xcrun simctl list devices booted | grep -q "$SIM"; then
+  BOOTED=1
+  xcrun simctl bootstatus "$SIM" -b >/dev/null
+fi
+echo "simulator $SIM"
 xcrun simctl install "$SIM" "$APP"
 xcrun simctl launch --console-pty "$SIM" "$ID" | tee "$OUT/log"
 grep -q 'PROBE done' "$OUT/log"

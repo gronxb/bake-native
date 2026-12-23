@@ -3,6 +3,7 @@ package com.bakenative
 import android.graphics.Insets
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -15,7 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.junit.After
@@ -78,11 +81,23 @@ class ScrolledCardInsetsProbe {
         decor.setOnApplyWindowInsetsListener { _, _ -> bars }
     }
 
-    /** One frame of the window. Robolectric has no bars of its own, so `rootWindowInsets` gets ours. */
+    private fun composeRoot(view: View): RootForTest? = when (view) {
+        is RootForTest -> view
+        is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { composeRoot(view.getChildAt(it)) }
+        else -> null
+    }
+
+    /**
+     * One frame of the window. Robolectric has no bars of its own, so `rootWindowInsets` gets ours, and
+     * it draws nothing. Compose lays a scrolled page out when it draws, so that step is run by hand,
+     * after the views' layout as in a real frame.
+     */
     private fun frame() {
         val window = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
         ReflectionHelpers.setField(window, "mLastWindowInsets", bars)
+        Snapshot.sendApplyNotifications()
         shadowOf(activity.mainLooper).idleFor(Duration.ofMillis(16))
+        composeRoot(decor)?.measureAndLayoutForTest()
     }
 
     private fun top() = IntArray(2).also { root.getLocationInWindow(it) }[1]

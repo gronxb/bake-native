@@ -949,6 +949,25 @@ class BakeScreenStackTest {
         root.destroy()
     }
 
+    /** Places in the window, in px, of what a status bar of [bar] px could cover. */
+    private fun printPlaces(name: String, bar: Int, root: View, header: View?, page: View) {
+        fun top(view: View) = IntArray(2).also { view.getLocationInWindow(it) }[1]
+        fun box(view: View) = "${top(view)}..${top(view) + view.height}"
+        fun texts(view: View): List<String> = when (view) {
+            is android.widget.TextView -> listOf("'${view.text}' ${box(view)} paddingTop=${view.paddingTop}")
+            is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+            else -> emptyList()
+        }
+        val id = activity.resources.getIdentifier("action_bar_container", "id", "android")
+        val actionBar = activity.window.decorView.findViewById<View>(id)
+        println(
+            "PROBE $name | statusBar=0..$bar actionBar=${actionBar?.let(::box)} root=${box(root)} " +
+                "header=${header?.let(::box)} headerPaddingTop=${header?.paddingTop} " +
+                "headerContentTop=${header?.let { top(it) + it.paddingTop }} headerTexts=${header?.let(::texts)} " +
+                "pageTop=${top(page)} coveredPx=${maxOf(0, bar - top(root))}",
+        )
+    }
+
     @Test
     fun nonEdgeToEdgePerFragmentHeaderInsetsPageBelowHeaderWithoutClippingTabBar() {
         BakeNativeRootView.skipNativeInitForTest = true
@@ -1010,6 +1029,7 @@ class BakeScreenStackTest {
             .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 80, 0, 0))
             .build()
         root.onApplyWindowInsets(insets)
+        printPlaces("lateInsets", 80, root, aboutInline, about)
         assertEquals(80, aboutInline.paddingTop)
         assertEquals(beforeH + 80, aboutInline.height)
         assertEquals(aboutInline.height, about.top)
@@ -1089,6 +1109,7 @@ class BakeScreenStackTest {
         assertEquals(0, root.pageScrollView.top)
         val homeContainer = home.parent as BakePageContainer
         assertEquals("Home Fresh", homeContainer.headerView?.headerTitleText)
+        printPlaces("firstPush", 64, root, homeContainer.headerView, home)
         assertEquals(64, homeContainer.headerView?.paddingTop)
 
         navStack.call("startPostponedEnterTransition", emptyList())

@@ -81,7 +81,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let hosting = UIHostingController(rootView: Page(cards: cards, gap: gap))
     window.rootViewController = hosting
     await frames(30)
-    guard let scroll = find(hosting.view) else { return say("PROBE SwiftUI: no UIScrollView found") }
+    guard let scroll = findScroll(hosting.view) else { return say("PROBE SwiftUI: no UIScrollView found") }
     await walk("SwiftUI.ScrollView", scroll, cards, window)
   }
 
@@ -144,9 +144,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     String(format: "(top %.1f, bottom %.1f)", insets.top, insets.bottom)
   }
 
-  private func find(_ view: UIView) -> UIScrollView? {
+  private func findScroll(_ view: UIView) -> UIScrollView? {
     if let scroll = view as? UIScrollView { return scroll }
-    for child in view.subviews { if let found = find(child) { return found } }
+    for child in view.subviews { if let found = findScroll(child) { return found } }
     return nil
   }
 }

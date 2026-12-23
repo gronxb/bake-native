@@ -14,14 +14,22 @@ echo "gradle logs: $LOGS"
 run() {
   echo "== $1"
   rm -rf "$R"
-  sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest \
-    --tests com.bakenative.ScrolledCardInsetsProbe >"$LOGS/$1.log" 2>&1 || { code=1; tail -n 60 "$LOGS/$1.log"; }
-  grep -h '^PROBE' "$R"/*.xml || { code=1; echo "no result"; }
+  name="$1"
+  shift
+  sh native/android/gradlew --project-dir native/android --continue :bakenative:testDebugUnitTest \
+    "$@" >"$LOGS/$name.log" 2>&1 || { code=1; tail -n 60 "$LOGS/$name.log"; }
+  grep -ho 'PROBE .*' "$R"/*.xml || { code=1; echo "no result"; }
 }
-run a
+SCROLL=com.bakenative.ScrolledCardInsetsProbe
+STACK=com.bakenative.BakeScreenStackTest
+run a --tests $SCROLL
+# Two tests of this class fail on purpose: they print the places first.
+before=$code
+run places --tests "$STACK.nonEdgeToEdgePerFragment*" --tests "$STACK.firstPushWithoutPreShown*"
+code=$before
 git rm -rq "$S"
 git checkout 291fc1519 -- "$S"
 git checkout "$BRANCH" -- "$T"
-run main
+run main --tests $SCROLL
 git reset -q --hard "$BRANCH"
 exit $code
