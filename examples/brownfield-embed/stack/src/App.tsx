@@ -1,87 +1,46 @@
-import { Image, Pressable, Text, View } from '@bake-native/react';
-import { createContext, useContext, useState } from 'react';
-import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
-import { startPostponedEnterTransition } from '@bake-native/screens';
-import coast from './coast.jpg';
+// Test only (#811): not for merging. A page that opens a modal or a sheet by itself, see
+// probes/811/pictures.ts.
+import { Modal, Text, View } from '@bake-native/react';
+import { BottomSheet, Host } from '@bake-native/react/ui';
+import { createElement, useEffect, useState } from 'react';
 
-const Favorites = createContext({ count: 0, add: () => {} });
+// The element of a sheet that has a window of its own. No public component makes it.
+const WINDOW_SHEET = ['bake', 'modal'].join('-');
 
-const appRouter = createRouter([
-  route('/', { component: Library }),
-  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
-]);
-
-function Library() {
-  const router = useRouter<typeof appRouter>();
-  const [visits, setVisits] = useState(0);
-  const { count } = useContext(Favorites);
-  function open() {
-    setVisits((n) => n + 1);
-    router.push('/photo/$id', {
-      params: { id: 'coast' },
-      transition: {
-        template: 'zoom',
-        context: { sourceId: 'coast', destinationId: 'full', postpone: true },
-      },
-    });
-  }
-  return (
-    <View accessibilityRole="main" className="page">
-      <Text accessibilityRole="heading" className="heading">
-        Photo library
-      </Text>
-      <Text className="small">{'Opened ' + visits + ' times'}</Text>
-      <Text className="small">{'Favorites ' + count}</Text>
-      <Pressable className="action" onPress={open}>
-        <Image nativeID="coast" className="thumbnail" source={coast} alt="" />
-        <Text className="small">Open coast</Text>
-      </Pressable>
+export default function App({ show = '', black = false }: { show?: string; black?: boolean }) {
+  const [open, setOpen] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setOpen(show), 1000);
+    return () => clearTimeout(timer);
+  }, [show]);
+  const close = () => setOpen('');
+  const background = black ? '#000000' : '#ffffff';
+  // The script looks for the pink of what is open.
+  const content = (name: string, top: number, color: string) => (
+    <View style={{ flexGrow: 1, padding: 24, paddingTop: top, backgroundColor: background }}>
+      <View style={{ height: 80, backgroundColor: color }}>
+        <Text style={{ color: '#ffffff' }}>{name}</Text>
+      </View>
     </View>
   );
-}
-
-function Photo({ route }: RouteProps<'/photo/$id'>) {
-  const router = useRouter<typeof appRouter>();
-  const { add } = useContext(Favorites);
-  const [copies, setCopies] = useState(0);
-  function openAgain() {
-    setCopies((n) => n + 1);
-    router.push('/photo/$id', { params: route.params });
-  }
   return (
-    <View accessibilityRole="main" className="page">
-      <Image
-        nativeID="full"
-        className="photo"
-        source={coast}
-        alt="Blue water"
-        onLoad={startPostponedEnterTransition}
-        onError={startPostponedEnterTransition}
-      />
-      <Text accessibilityRole="heading" className="heading">
-        {'Photo ' + route.params.id}
-      </Text>
-      <Pressable className="action" onPress={openAgain}>
-        {'Open again (' + copies + ')'}
-      </Pressable>
-      <Pressable
-        className="action"
-        onPress={() => {
-          add();
-          router.back();
-        }}
-      >
-        Save and go back
-      </Pressable>
+    <View style={{ flex: 1, backgroundColor: background }}>
+      {content('page', 24, '#2563eb')}
+      <Modal visible={open === 'modal'} onRequestClose={close}>
+        <View style={{ flex: 1, backgroundColor: background }}>{content('modal', 240, '#e11d8f')}</View>
+      </Modal>
+      <Host>
+        <BottomSheet isPresented={open === 'sheet'} onIsPresentedChange={close}>
+          {content('sheet', 24, '#e11d8f')}
+        </BottomSheet>
+      </Host>
+      {open === 'window'
+        ? createElement(
+            WINDOW_SHEET,
+            { role: 'dialog', open: true, style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 180 } },
+            content('window', 24, '#e11d8f'),
+          )
+        : null}
     </View>
-  );
-}
-
-export default function App() {
-  const [count, setCount] = useState(0);
-  return (
-    <Favorites.Provider value={{ count, add: () => setCount((n) => n + 1) }}>
-      <RouterProvider router={appRouter} />
-    </Favorites.Provider>
   );
 }
