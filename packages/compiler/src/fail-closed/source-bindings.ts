@@ -7,10 +7,12 @@ export const propName = (node: any) => (node.computed && node.key.type !== 'Lite
 
 // Imports and constants resolve where the expression is declared. A prop, destructured
 // parameter or local mutable binding shadows an outer constant even before its first use.
+// The bundler writes a file's own constants as `var`, so a `var` that gets one value is a constant too.
 export function bindings(program: any) {
   const frames = new WeakMap();
   const frame = (parent: any) => ({ parent, names: new Map(), resolved: null });
   const root = frame(null);
+  const writes: { local: any; target: any; value?: any }[] = [];
   function scan(node: any, local: any, fn: any) {
     if (!node?.type) return;
     const functionNode = ['ArrowFunctionExpression', 'FunctionExpression', 'FunctionDeclaration'].includes(node.type);
@@ -41,18 +43,34 @@ export function bindings(program: any) {
         });
     }
     if (node.type === 'VariableDeclaration') {
-      const defined = node.kind === 'var' ? fn : local;
-      for (const d of node.declarations)
+      const isVar = node.kind === 'var';
+      const defined = isVar ? fn : local;
+      for (const d of node.declarations) {
         for (const name of patternNames(d.id)) {
-          defined.names.set(name, node.kind === 'const' && d.id.type === 'Identifier' ? { value: d.init } : null);
+          if (!isVar)
+            defined.names.set(name, node.kind === 'const' && d.id.type === 'Identifier' ? { value: d.init } : null);
+          else defined.names.set(name, defined.names.has(name) ? null : { assigned: [] });
         }
+        if (isVar && d.init) writes.push({ local: defined, target: d.id, value: d.init });
+      }
     }
+    if (node.type === 'AssignmentExpression')
+      writes.push({ local, target: node.left, value: node.operator === '=' ? node.right : undefined });
+    if (node.type === 'UpdateExpression') writes.push({ local, target: node.argument });
+    if (node.type === 'ForInStatement' || node.type === 'ForOfStatement')
+      writes.push({ local, target: node.left.declarations?.[0].id ?? node.left });
     for (const child of Object.values<any>(node)) {
       if (Array.isArray(child)) for (const n of child) scan(n, local, fn);
       else if (child?.type) scan(child, local, fn);
     }
   }
   scan(program, root, root);
+  for (const { local, target, value } of writes)
+    for (const name of patternNames(target)) {
+      let owner = local;
+      while (owner && !owner.names.has(name)) owner = owner.parent;
+      owner?.names.get(name)?.assigned?.push(target.type === 'Identifier' ? value : undefined);
+    }
   function resolveFrame(f: any): any {
     if (f.resolved) return f.resolved;
     const parent = f.parent && resolveFrame(f.parent);
@@ -60,7 +78,8 @@ export function bindings(program: any) {
       imports = new Map(parent?.imports),
       params = new Set(parent?.params);
     for (const [name, decl] of f.names) {
-      if (decl?.value) values.set(name, decl.value);
+      const value = decl?.assigned?.length === 1 ? decl.assigned[0] : decl?.value;
+      if (value) values.set(name, value);
       else values.delete(name);
       if (decl?.imported) imports.set(name, decl.imported);
       else imports.delete(name);

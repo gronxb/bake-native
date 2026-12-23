@@ -294,10 +294,6 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
   }
 }
 
-/**
- * Markup findings of a native bundle: every host plan the bundle still references, with the
- * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
- */
 /** `StyleSheet` of @bake-native/octane in the bundle, which may have renamed it. */
 const styleSheetMethod = (call: any): string | undefined =>
   /^StyleSheet(?:\$\d+)?$/.test(call.callee.object?.name ?? '') ? call.callee.property.name : undefined;
@@ -308,6 +304,10 @@ const styleSheetCalls: CallRules = {
   object: (call) => (styleSheetMethod(call) === 'create' ? call.arguments[0] : undefined),
 };
 
+/**
+ * Markup findings of a native bundle: every host plan the bundle still references, with the
+ * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
+ */
 export function markupIssues(
   program: any,
   target: string,
@@ -362,7 +362,9 @@ export function markupIssues(
     if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
       for (const finding of inlineStyleIssues(val, { resolve: valueOf })) {
-        out.push({ ...finding, tag, nth });
+        // A style reached by name has its own place in the source. One in the slot is looked up from its element.
+        const inSlot = finding.start >= val.start && finding.start < val.end;
+        out.push(inSlot ? { ...finding, tag, nth } : finding);
       }
     }
   };
