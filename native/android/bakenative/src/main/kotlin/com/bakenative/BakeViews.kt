@@ -167,17 +167,29 @@ internal class BakePaintGroup(context: Context) : BakeView(context) {
         canvas.restoreToCount(save)
         return false
     }
-
-    // Moving an attached child must not clear focus or dispatch a window detach.
-    fun move(child: View, index: Int) {
-        if (getChildAt(index) === child) return
-        detachViewFromParent(child)
-        attachViewToParent(child, index, child.layoutParams)
-        invalidate()
-    }
 }
 
 open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
+    // Moving an attached child must not clear focus or dispatch a window detach.
+    internal fun move(child: View, index: Int) {
+        val at = index.coerceIn(0, childCount - 1)
+        if (getChildAt(at) === child) return
+        detachViewFromParent(child)
+        attachViewToParent(child, at, child.layoutParams)
+        invalidate()
+    }
+
+    /** Takes [child] over from another parent in the same window. It never detaches from the window, so it keeps the focus. */
+    internal fun adopt(child: View, from: BakeView, index: Int) {
+        val focused = child.findFocus()
+        from.detachViewFromParent(child)
+        if (focused != null) from.clearChildFocus(child)
+        from.invalidate()
+        attachViewToParent(child, index.coerceIn(0, childCount), child.layoutParams)
+        if (focused != null) requestChildFocus(child, focused)
+        invalidate()
+    }
+
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0

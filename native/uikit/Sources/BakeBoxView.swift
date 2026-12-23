@@ -126,6 +126,13 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   // makes UIKit positions differ from core indices, then use the filtered fallback.
   private(set) var plainSubviewCount: Int? = 0
 
+  /// Changes the order only. UIKit does not say if it reports this as an add or a removal, so the count is kept.
+  func moveSubview(_ subview: UIView, to index: Int) {
+    let count = plainSubviewCount
+    insertSubview(subview, at: index)
+    plainSubviewCount = count
+  }
+
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
     if let count = plainSubviewCount {
