@@ -94,6 +94,8 @@ export const SCENARIOS = {
   'focus-loop': scenario('react/focus-loop'),
   'press-target': scenario('octane/press-target'),
   'press-target-react': scenario('react/press-target'),
+  'layer-focus': scenario('octane/layer-focus'),
+  'layer-focus-react': scenario('react/layer-focus'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),

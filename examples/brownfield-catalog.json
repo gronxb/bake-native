@@ -1250,11 +1250,33 @@
       "bundle": "press-target"
     },
     {
+      "id": "layer-focus",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 100,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/octane",
+      "bundle": "layer-focus"
+    },
+    {
+      "id": "layer-focus",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 101,
+      "title": "Focus in layers",
+      "description": "Modals and overlays that close while a field above them has the focus (tests/e2e/scenarios/layer-focus)",
+      "example": "tests/layer-focus/react",
+      "bundle": "layer-focus"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 100,
+      "order": 102,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
