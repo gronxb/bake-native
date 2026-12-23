@@ -730,7 +730,7 @@ export function App() {
   );
 
   return (
-    <View className="root" onKeyDown={onKey}>
+    <View className="root system-font" onKeyDown={onKey}>
       {dashboard}
       <Overlays
         shown={shown}

@@ -18,6 +18,7 @@ name: CI
 #     and iOS Simulator xcodebuild test
 #   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
 #   - ci-gate (ubuntu-latest): one result for all of the above
+# A push to main skips the macOS jobs when a merge train passed them on the same files (`tools/ci-main-plan.ts`).
 # A draft pull request skips the macOS jobs, and its gate fails as "not complete". Marking it ready
 # for review starts a new run with all jobs.
 on:
@@ -26,9 +27,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+  schedule:
+    # Every job on main once a day, also the macOS jobs that pushes skip.
+    - cron: '17 19 * * *'
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The daily run has its own group: in main's, a push would replace it while it waits.
+  group: ci-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   # main: let every push finish (its caches are the ones PRs restore); PRs: newest wins.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -274,7 +279,8 @@ jobs:
   # Lightweight Linux planner (~10s, no pnpm install): decides whether a PR touches any path tested
   # by the macOS jobs (`tools/ci-parity-plan.ts`), computes the macOS Hermes cache key, and checks
   # the Actions Cache API so JS/web/docs PRs and warm-cache runs never wait for a Mac runner on `hermes`.
-  # On `push` to `main` and `workflow_dispatch`, both macOS test jobs always run.
+  # On `push` to `main` both macOS test jobs run, unless a merge train passed them on the same files
+  # (`tools/ci-main-plan.ts`). On `schedule` and `workflow_dispatch` they always run.
   plan:
     name: Plan macOS Jobs (Linux)
     runs-on: ubuntu-latest
@@ -498,6 +504,7 @@ jobs:
           path: |
             ${{ runner.temp }}/apple-host-diagnostics/
             ${{ runner.temp }}/BakeNativeKitTests.xcresult/
+          retention-days: 14
       - name: Save SwiftPM builds
         if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
