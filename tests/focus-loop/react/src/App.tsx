@@ -4,7 +4,8 @@ import { type ComponentRef, useRef, useState } from 'react';
 
 type Field = ComponentRef<typeof TextInput>;
 
-// Issue 638: one handler that moves the focus twice. "Heard" lists what the app hears. "answers" turns
+// Issue 638: one handler that moves the focus twice, or (type "z" in Field A) a field with the focus
+// that makes room for a new one with autoFocus. "Heard" lists what the app hears. "answers" turns
 // to yes one second after the press, so a page that hangs keeps "no". The log gets the first 40 events.
 export default function App() {
   const a = useRef<Field>(null);
@@ -12,6 +13,7 @@ export default function App() {
   const count = useRef(0);
   const [heard, setHeard] = useState('');
   const [answers, setAnswers] = useState('-');
+  const [swapped, setSwapped] = useState(false);
   const hear = (what: string) => {
     count.current += 1;
     if (count.current > 40) return;
@@ -48,13 +50,32 @@ export default function App() {
         })}
       </View>
       <Text testID="state">{`FOCUSLOOP answers ${answers} heard${heard}`}</Text>
-      <TextInput
-        ref={a}
-        className="field"
-        accessibilityLabel="Field A"
-        onFocus={() => hear('+a')}
-        onBlur={() => hear('-a')}
-      />
+      {swapped ? (
+        <TextInput
+          key="c"
+          className="field"
+          accessibilityLabel="Field C"
+          autoFocus
+          onFocus={() => hear('+c')}
+          onBlur={() => hear('-c')}
+        />
+      ) : (
+        <TextInput
+          key="a"
+          ref={a}
+          className="field"
+          accessibilityLabel="Field A"
+          onFocus={() => hear('+a')}
+          onBlur={() => hear('-a')}
+          onChangeText={(text) => {
+            if (!text.endsWith('z')) return;
+            console.log('FOCUSLOOP press Type z');
+            setAnswers('no');
+            setTimeout(() => setAnswers('yes'), 1000);
+            setSwapped(true);
+          }}
+        />
+      )}
       <TextInput
         ref={b}
         className="field"
