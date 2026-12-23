@@ -16,6 +16,9 @@ import org.robolectric.shadows.ShadowVideoView
  * The platform's video view with a player that lives as long as its surface, as in AOSP: without a surface the position
  * and the wish to play are gone, and a new surface opens the video from its start. The surface goes before the parent
  * view hears that it left the window. Robolectric's own keeps everything.
+ *
+ * On a device it goes even earlier, in `SurfaceView.onWindowVisibilityChanged`: code that reads the position in
+ * `onDetachedFromWindow` of the video view passes here and is too late there.
  */
 @Implements(VideoView::class)
 class SurfaceVideoView : ShadowVideoView() {
@@ -44,6 +47,13 @@ class SurfaceVideoView : ShadowVideoView() {
     fun playedTo(ms: Int) {
         assertTrue("SETUP: not playing", playing)
         position = ms
+    }
+
+    fun playedToTheEnd() {
+        playedTo(60_000)
+        playing = false
+        wantsToPlay = false
+        onCompletionListener.onCompletion(MINUTE_LONG)
     }
 
     fun state() = "${if (playing) "playing" else "paused"} at $position"
@@ -99,83 +109,184 @@ class SurfaceVideoView : ShadowVideoView() {
     }
 }
 
-/** A `<video>` goes on where it was when its screen comes back (#739). */
+/** A `<video>` goes on where it was when its screen or the app comes back. */
 @Config(shadows = [SurfaceVideoView::class])
 class VideoAcrossScreensTest : StackTestBase() {
+    private val events = ArrayList<String>()
+
     // Made in the test, after the base has set the clock.
     private val screen by lazy { Screen().show() }
     private val video by lazy {
-        BakeVideoView(stage.activity).also { (screen.views.getValue("bn-screen-0") as BakeView).addView(it) }
+        BakeVideoView(stage.activity).also {
+            it.setMediaEventHandler { type, _ -> events.add(type) }
+            (screen.views.getValue("bn-screen-0") as BakeView).addView(it)
+        }
     }
     private val player by lazy {
         val inner = (0 until video.childCount).map { video.getChildAt(it) }.filterIsInstance<VideoView>().single()
         Shadow.extract<SurfaceVideoView>(inner)
     }
 
-    private fun open(src: String = "one", autoplay: Boolean = false) {
-        video.applyVideoPayload("""{"src":"https://example.com/$src.mp4","autoplay":$autoplay,"controls":false}""")
+    private fun load(src: String = "one", autoplay: Boolean = false) = video.applyVideoPayload(
+        """{"src":"https://example.com/$src.mp4","autoplay":$autoplay,"controls":false}""",
+    )
+
+    private fun surface() {
         player.surfaceCreated()
         frames(100)
     }
 
+    private fun playTo12Seconds(autoplay: Boolean = false) {
+        load(autoplay = autoplay)
+        surface()
+        if (!autoplay) video.play()
+        player.playedTo(12_000)
+    }
+
+    private fun pauseAt12Seconds(autoplay: Boolean = false) {
+        playTo12Seconds(autoplay)
+        video.pause()
+        assertEquals("SETUP", "paused at 12000", player.state())
+    }
+
+    /** Another screen covers the video, and Back uncovers it. The new surface comes with [surface]. */
     private fun coverAndReturn(meanwhile: () -> Unit = {}) {
+        val pages = screen.popped.size
         screen.push("a")
         assertTrue("SETUP: the video is still in the window", !video.isAttachedToWindow)
         meanwhile()
         back()
+        assertEquals("SETUP: popped", pages + 1, screen.popped.size)
         assertTrue("SETUP: the video is not back", video.isAttachedToWindow)
-        player.surfaceCreated()
-        frames(100)
     }
 
-    @Test
-    fun aPlayingVideoGoesOnWhereItWasAfterAPushedScreen() {
-        open()
-        video.play()
-        player.playedTo(12_000)
-        coverAndReturn()
-        assertEquals("playing at 12000", player.state())
-    }
-
-    @Test
-    fun aPausedVideoStaysWhereItWasAfterAPushedScreen() {
-        open()
-        video.play()
-        player.playedTo(12_000)
-        video.pause()
-        assertEquals("SETUP", "paused at 12000", player.state())
-        coverAndReturn()
-        assertEquals("paused at 12000", player.state())
-    }
-
-    /** `autoplay` starts a video once. It does not undo the pause of the user. */
-    @Test
-    fun aVideoThatTheUserPausedDoesNotStartAgainByItself() {
-        open(autoplay = true)
-        player.playedTo(12_000)
-        video.pause()
-        coverAndReturn()
-        assertEquals("paused at 12000", player.state())
-    }
-
-    /** The surface goes, but the view stays in its window. Whether the video plays on then is not decided here. */
-    @Test
-    fun aVideoKeepsItsPlaceWhileTheAppIsInTheBackground() {
-        open()
-        video.play()
-        player.playedTo(12_000)
+    /** The surface goes, but the view stays in its window. */
+    private fun leaveTheAppAndReturn() {
         player.surfaceDestroyed()
-        player.surfaceCreated()
-        assertEquals(12_000, player.state().substringAfter("at ").toInt())
+        frames(100)
+        surface()
     }
 
-    /** The guard: the place belongs to the old video. */
+    private fun assertState(expected: String) = assertEquals(expected, player.state())
+
     @Test
-    fun aNewVideoStartsAtItsBeginning() {
-        open()
+    fun aPlayingVideoGoesOnAfterACoveringScreen() {
+        playTo12Seconds()
+        coverAndReturn()
+        surface()
+        assertState("playing at 12000")
+    }
+
+    @Test
+    fun aPausedVideoStaysAfterACoveringScreen() {
+        pauseAt12Seconds()
+        coverAndReturn()
+        surface()
+        assertState("paused at 12000")
+    }
+
+    /** The place is the last one that the page heard of, so it can be one `timeupdate` old. */
+    @Test
+    fun aPlayingVideoGoesOnAfterTheBackground() {
+        playTo12Seconds()
+        frames(300)
+        player.playedTo(12_200)
+        leaveTheAppAndReturn()
+        val (state, at) = player.state().split(" at ")
+        assertEquals("playing", state)
+        assertTrue("at $at", at.toInt() in 11_950..12_200)
+    }
+
+    @Test
+    fun aPausedVideoStaysAfterTheBackground() {
+        pauseAt12Seconds()
+        leaveTheAppAndReturn()
+        assertState("paused at 12000")
+    }
+
+    /** `autoplay` starts each source once. It does not undo the pause of the user. */
+    @Test
+    fun autoplayDoesNotUndoAPause() {
+        pauseAt12Seconds(autoplay = true)
+        coverAndReturn()
+        surface()
+        assertState("paused at 12000")
+    }
+
+    @Test
+    fun thePageHearsNothingOfTheReturn() {
+        playTo12Seconds()
+        events.clear()
+        coverAndReturn()
+        surface()
+        assertState("playing at 12000")
+        assertEquals("events", emptyList<String>(), events.filter { it != "timeupdate" })
+    }
+
+    @Test
+    fun aVideoThatHadEndedStaysAtItsEnd() {
+        load()
+        surface()
         video.play()
-        player.playedTo(12_000)
-        coverAndReturn(meanwhile = { video.applyVideoPayload("""{"src":"https://example.com/two.mp4","controls":false}""") })
-        assertEquals("paused at 0", player.state())
+        player.playedToTheEnd()
+        assertEquals("SETUP: ended", 1, events.count { it == "ended" })
+        coverAndReturn()
+        surface()
+        assertState("paused at 60000")
+        assertEquals("ended", 1, events.count { it == "ended" })
+        video.play()
+        assertState("playing at 0")
+    }
+
+    @Test
+    fun aPauseWhileHiddenCounts() {
+        playTo12Seconds()
+        coverAndReturn(meanwhile = { video.pause() })
+        surface()
+        assertState("paused at 12000")
+    }
+
+    @Test
+    fun aPlayWhileHiddenCounts() {
+        pauseAt12Seconds()
+        coverAndReturn(meanwhile = { video.play() })
+        surface()
+        assertState("playing at 12000")
+    }
+
+    @Test
+    fun aSeekWhileHiddenCounts() {
+        playTo12Seconds()
+        coverAndReturn(meanwhile = { video.seek(30.0) })
+        surface()
+        assertState("playing at 30000")
+    }
+
+    /** It is covered again before the file is ready. */
+    @Test
+    fun thePlaceIsKeptUntilTheFileIsReady() {
+        playTo12Seconds()
+        coverAndReturn()
+        coverAndReturn()
+        surface()
+        assertState("playing at 12000")
+    }
+
+    /** Guard: the place belongs to the old source. */
+    @Test
+    fun aNewSourceStartsAtItsBeginning() {
+        playTo12Seconds()
+        coverAndReturn(meanwhile = { load("two") })
+        surface()
+        assertState("paused at 0")
+    }
+
+    /** Guard: the first start, also when the file is not ready before the video is covered. */
+    @Test
+    fun autoplayStartsASourceThatWasNeverReady() {
+        load(autoplay = true)
+        coverAndReturn()
+        surface()
+        assertState("playing at 0")
     }
 }
