@@ -326,17 +326,11 @@ export function settledKeyboardHeight(state) {
   return state.visible ? Math.max(state.targetHeight, state.height) : 0;
 }
 
-function measureRectInSpace(el, inWindow) {
-  if (inWindow) {
-    const measure = globalThis.__bakeTextFields?.measureInWindow;
-    if (typeof measure === 'function' && typeof el?.id === 'number') {
-      const r = measure(el);
-      if (r && typeof r.y === 'number' && typeof r.height === 'number') {
-        return { top: r.y, bottom: r.y + r.height };
-      }
-    }
-  }
-  return el.getBoundingClientRect();
+/** The BakeNative root viewport's top edge in OS window coordinates (0 on web or when at origin). */
+function readRootWindowTop() {
+  const bn = globalThis.__bn;
+  if (typeof bn?.rootWindowOrigin === 'function') return Number(bn.rootWindowOrigin()?.y) || 0;
+  return typeof bn?.root === 'function' && typeof bn?.rect === 'function' ? Number(bn.rect(bn.root())?.y) || 0 : 0;
 }
 
 /**
@@ -346,24 +340,22 @@ function measureRectInSpace(el, inWindow) {
  */
 export function revealFieldDelta(scroller, field, keyboardHeight, bottomOffset = 0, keyboardTop) {
   if (!scroller || !field || !scroller.contains(field)) return 0;
-  let kbTop = keyboardTop;
-  let inWindow = typeof kbTop === 'number' && Number.isFinite(kbTop);
-  if (!inWindow) {
-    const coords = keyboardHeight > 0 ? keyboardBridge._endCoordinates() : null;
-    if (coords && coords.height > 0) {
-      kbTop = coords.screenY;
-      inWindow = true;
-    } else {
+  // Rects are in OS window coordinates, and so is the keyboard's own frame. Without a frame, its top
+  // edge follows from the root.
+  let top = keyboardTop;
+  if (!Number.isFinite(top)) {
+    const frame = keyboardHeight > 0 ? keyboardBridge._endCoordinates() : null;
+    if (frame && frame.height > 0) top = frame.screenY;
+    else {
+      const isWeb = detectOs() === 'web';
       const viewport =
-        detectOs() === 'web' && globalThis.window?.innerHeight
-          ? globalThis.window.innerHeight
-          : readDimensions().window.height;
-      kbTop = viewport - keyboardHeight;
+        isWeb && globalThis.window?.innerHeight ? globalThis.window.innerHeight : readDimensions().window.height;
+      top = (isWeb ? 0 : readRootWindowTop()) + viewport - keyboardHeight;
     }
   }
-  const box = measureRectInSpace(scroller, inWindow);
-  const f = measureRectInSpace(field, inWindow);
-  return revealDelta(f.top, f.bottom, box.top, box.bottom, kbTop, bottomOffset);
+  const box = scroller.getBoundingClientRect();
+  const f = field.getBoundingClientRect();
+  return revealDelta(f.top, f.bottom, box.top, box.bottom, top, bottomOffset);
 }
 
 // Keep the scroll origin across focus changes. On dismissal interpolate from the user's

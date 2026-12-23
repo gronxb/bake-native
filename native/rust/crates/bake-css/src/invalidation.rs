@@ -101,7 +101,7 @@ impl InvalidationIndex {
             self.siblings = true;
         }
         for (i, c) in sel.compounds.iter().enumerate() {
-            self.reads_inline_style |= c.attrs.iter().any(|a| a.name == "style");
+            self.reads_inline_style |= c.attrs.iter().any(|a| a.name_lower == "style");
             let next_is_sibling = i < last
                 && matches!(sel.combinators[i], Combinator::NextSibling | Combinator::SubsequentSibling);
             let prev_is_sibling =
@@ -186,7 +186,7 @@ impl InvalidationIndex {
             self.relational_ids.insert(id.clone());
         }
         for a in &c.attrs {
-            self.relational_attrs.insert(a.name.to_ascii_lowercase());
+            self.relational_attrs.insert(a.name_lower.clone());
         }
         for p in &c.pseudos {
             self.relational_attrs.extend(pseudo_attrs(p).iter().map(|s| (*s).to_owned()));

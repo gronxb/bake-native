@@ -40,6 +40,12 @@ impl Default for LayoutEnv {
     }
 }
 
+/// The height of a header the core lays out (`packages/core/src/header-heights.json`, which the web
+/// header reads).
+pub const HEADER_HEIGHT: f32 = 44.0;
+/// The same with a large title.
+pub const LARGE_HEADER_HEIGHT: f32 = 56.0;
+
 fn native_header_height(payload: &str, external_header: bool) -> f32 {
     let hidden = payload.contains("\"hidden\":true");
     let transparent = payload.contains("\"transparent\":true");
@@ -47,9 +53,9 @@ fn native_header_height(payload: &str, external_header: bool) -> f32 {
     if hidden || transparent || external_header {
         0.0
     } else if large {
-        56.0
+        LARGE_HEADER_HEIGHT
     } else {
-        44.0
+        HEADER_HEIGHT
     }
 }
 
@@ -192,20 +198,37 @@ where
                     height: known_dims.height.unwrap_or(h),
                 };
             }
-            let lh = if node.computed.inherited.line_height > 0.0 {
-                node.computed.inherited.line_height
-            } else {
-                measure(node_ptr, MeasureWidth::MaxContent).1
-            };
             if textarea {
+                let lh = if node.computed.inherited.line_height > 0.0 {
+                    node.computed.inherited.line_height
+                } else {
+                    measure(node_ptr, MeasureWidth::MaxContent).1
+                };
                 let rows = crate::controls::textarea_rows(node.get_attr("rows"));
                 return Size {
                     width: known_dims.width.unwrap_or(220.0),
                     height: known_dims.height.unwrap_or(lh * rows as f32),
                 };
             }
+            let need_h = known_dims.height.is_none() && node.computed.inherited.line_height <= 0.0;
+            let (measured_w, measured_h) = if known_dims.width.is_none() || need_h {
+                let width_mode = match known_dims.width {
+                    Some(w) => MeasureWidth::Definite(w),
+                    None => MeasureWidth::MaxContent,
+                };
+                measure(node_ptr, width_mode)
+            } else {
+                (0.0, 0.0)
+            };
+            let lh = if node.computed.inherited.line_height > 0.0 {
+                node.computed.inherited.line_height
+            } else {
+                measured_h
+            };
+            // `measure` already estimates the width when the host measures no text, so 0 is a
+            // real answer here (a `letter-spacing` that cancels the width of '0').
             return Size {
-                width: known_dims.width.unwrap_or(180.0),
+                width: known_dims.width.unwrap_or(measured_w),
                 height: known_dims.height.unwrap_or(lh),
             };
         }
@@ -329,6 +352,15 @@ mod tests {
         assert_eq!(native_tab_bar_height("", false), 50.0);
         assert_eq!(native_tab_bar_height(r#"{"hidden":true}"#, false), 0.0);
         assert_eq!(native_tab_bar_height("", true), 0.0);
+    }
+
+    #[test]
+    fn header_heights_are_the_ones_the_web_header_reads() {
+        const SHARED: &str = include_str!("../../../../../../packages/core/src/header-heights.json");
+        let shared: serde_json::Value = serde_json::from_str(SHARED).unwrap();
+        let core = serde_json::json!({ "standard": HEADER_HEIGHT as u32, "large": LARGE_HEADER_HEIGHT as u32 });
+        assert_eq!(shared, core);
+        assert_eq!((HEADER_HEIGHT.fract(), LARGE_HEADER_HEIGHT.fract()), (0.0, 0.0));
     }
 
     #[test]

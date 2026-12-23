@@ -33,6 +33,13 @@ test('a Text with only a fontSize gets a line that grows with it, so a Row can a
   assert.equal(renderToStaticMarkup(h(Text, null, 'min')), '<div class="bake-ui-text">min</div>');
 });
 
+test('a hidden Text with a line clamp has no inline display that would show it', () => {
+  assert.equal(
+    renderToStaticMarkup(h(Text, { numberOfLines: 2, hidden: true }, 'Leave the parcel')),
+    '<div hidden="" class="bake-ui-text">Leave the parcel</div>',
+  );
+});
+
 test('a Text never grows past its container, so numberOfLines ends in an ellipsis at its edge', () => {
   // A Column's children are as wide as their content: a nowrap label was wider than the Column and
   // its ellipsis fell past the screen's edge, where the Host cut the text (ui-text example).
@@ -99,10 +106,12 @@ test('Slider forwards style and class/className cleanly on Web and Native withou
   assert.match(nativeStyled, /^<bake-slider class="bake-ui-range custom-slider extra-cls" style="width:100%"/);
 
   const controlsCss = readFileSync(new URL('../../../core/src/controls.css', import.meta.url), 'utf8');
-  const nativeControls = controlsCss.slice(controlsCss.indexOf('@supports (-bake-native: true)'));
-  const webControls = controlsCss.slice(0, controlsCss.indexOf('@supports (-bake-native: true)'));
-  assert.match(webControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
-  assert.match(nativeControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;/);
+  const sharedControls = controlsCss.slice(0, controlsCss.indexOf('@supports not (-bake-native: true)'));
+  assert.match(sharedControls, /:where\(\.bake-ui-slider\)\s*\{[^}]*width:\s*160px;[^}]*height:\s*28px;/);
+  assert.match(
+    sharedControls,
+    /:where\(\.bake-ui-range\)\s*\{[^}]*flex:\s*none;[^}]*width:\s*160px;[^}]*height:\s*28px;[^}]*margin:\s*0;/,
+  );
 });
 
 test('React CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via onLayout and getBoundingClientRect', async () => {
@@ -143,26 +152,28 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         return ev.listener.id;
       };
 
+      let currentRect = { left: 16, top: 40, width: 288, height: 28 };
       try {
         renderAt(50);
         const sliderCreate = commands.find((c) => c.op === 'create');
         assert.equal(sliderCreate.type, isNative ? 'bake-container' : 'div');
         assert.equal(sliderCreate.props.className, 'bake-ui-slider');
+        assert.equal(
+          commands.some((c) => c.op === 'event' && c.type === 'layout'),
+          false,
+          `${mode} CssSlider must not mix onLayout with pointer coordinates`,
+        );
 
-        let currentRect = { left: 16, width: 288 };
-        const pointerDown = (x: number, withRect = !isNative, clientX = x) => {
+        const pointerDown = (clientX: number, scrollX = 0) => {
           root.dispatchEvent(listenerId('pointerdown'), {
             pointerId: 1,
-            pageX: x,
+            pageX: clientX + scrollX,
             clientX,
-            currentTarget: withRect ? { getBoundingClientRect: () => currentRect } : {},
+            currentTarget: { getBoundingClientRect: () => currentRect },
           });
         };
 
-        // 1) Initial wide track (x=16, width=288) via onLayout (native) or getBoundingClientRect (web)
-        if (isNative) {
-          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 288, height: 28 });
-        }
+        // 1) Initial wide track (window x=16, width=288)
         pointerDown(16 + 288 * 0.25);
         assert.equal(values.at(-1), 25);
         renderAt(25);
@@ -170,11 +181,8 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         assert.equal(values.at(-1), 75);
         renderAt(75);
 
-        // 2) Resized narrow track (x=16, width=168)
-        currentRect = { left: 16, width: 168 };
-        if (isNative) {
-          root.dispatchEvent(listenerId('layout'), { x: 16, y: 40, width: 168, height: 28 });
-        }
+        // 2) Resized narrow track (window x=16, width=168)
+        currentRect = { left: 16, top: 40, width: 168, height: 28 };
         pointerDown(16 + 168 * 0.25);
         assert.equal(values.at(-1), 25);
         renderAt(25);
@@ -182,9 +190,9 @@ test('React CssSlider remaps 25% and 75% track taps accurately after dynamic wid
         assert.equal(values.at(-1), 75);
         renderAt(75);
 
-        // 3) Live getBoundingClientRect with horizontal scroll offset works even before onLayout fires
-        currentRect = { left: 10, width: 240 };
-        pointerDown(50 + 10 + 240 * 0.25, true, 10 + 240 * 0.25);
+        // 3) Offset root below opaque header (window origin (24, 186)) + horizontal scroll (50)
+        currentRect = { left: 34, top: 226, width: 240, height: 28 };
+        pointerDown(34 + 240 * 0.25, 50);
         assert.equal(values.at(-1), 25);
       } finally {
         root.dispose?.();
@@ -354,7 +362,7 @@ test('Web Header adapts to dark mode via zero-specificity .bake-ui-header rules 
   assert.match(darkHeader, /color:\s*#f5f5f7;/);
 
   const reactNav = readFileSync(new URL('./navigation.js', import.meta.url), 'utf8');
-  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/header.tsrx', import.meta.url), 'utf8');
+  const octaneHeader = readFileSync(new URL('../../../octane/src/ui/css-header.tsrx', import.meta.url), 'utf8');
   assert.match(reactNav, /className:\s*'bake-ui-header'/);
   assert.doesNotMatch(reactNav, /rgba\(249,\s*249,\s*249/);
   assert.match(octaneHeader, /class="bake-ui-header"/);

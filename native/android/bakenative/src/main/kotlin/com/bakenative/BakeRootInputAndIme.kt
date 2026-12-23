@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Rect
 import android.os.Build
@@ -11,10 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
-import android.view.WindowInsetsAnimation
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.core.view.OneShotPreDrawListener
+import com.bakenative.newer.Insets30
 
 internal class RootImeState(touchSlopPx: Int) {
     var imeAnimTargetOverlapPx: Int = 0
@@ -38,7 +37,7 @@ internal class RootImeState(touchSlopPx: Int) {
     var keyboardEmitterForTest: ((String, Int, Int, Boolean, Double, Double, Double, Double) -> Unit)? = null
 }
 
-private fun BakeNativeRootView.imeOverlay(): ViewGroup? =
+internal fun BakeNativeRootView.imeOverlay(): ViewGroup? =
     modalState.container?.takeIf { modalState.dialog?.isShowing == true }
         ?: sheetState.container?.takeIf { sheetState.dialog?.isShowing == true }
 
@@ -92,9 +91,9 @@ internal fun BakeNativeRootView.fillImeWindowFrameDp(
     val winH = if (decor != null && decor.height > 0) decor.height else height
     if (Build.VERSION.SDK_INT >= 30) {
         val imePx = overrideImePx ?: imeBottomInsetPx
-        val insets = (targetView.rootWindowInsets ?: rootWindowInsets)?.getInsets(WindowInsets.Type.ime())
-        val leftPx = if (imePx > 0) (insets?.left ?: 0) else 0
-        val rightPx = if (imePx > 0) (insets?.right ?: 0) else 0
+        val insets = targetView.rootWindowInsets ?: rootWindowInsets
+        val leftPx = if (imePx > 0 && insets != null) Insets30.imeLeft(insets) else 0
+        val rightPx = if (imePx > 0 && insets != null) Insets30.imeRight(insets) else 0
         computeImeWindowFrameDp(winW, winH, leftPx, rightPx, imePx, density, out)
         return
     }
@@ -231,9 +230,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
 
 private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
     if (Build.VERSION.SDK_INT < 30 || insets == null) return 0 to false
-    val bottomPx = insets.getInsets(WindowInsets.Type.ime()).bottom
-    val visible = insets.isVisible(WindowInsets.Type.ime())
-    return bottomPx to visible
+    return Insets30.imeBottom(insets) to Insets30.imeVisible(insets)
 }
 
 internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
@@ -370,7 +367,7 @@ internal fun BakeNativeRootView.dismissVisibleImeOnBack(
                 ?: sheetState.container
             BackImeTargetWindow.ROOT -> findFocus() ?: rootView ?: this
         } ?: this
-        controllerView.windowInsetsController?.hide(WindowInsets.Type.ime())
+        Insets30.hideIme(controllerView)
         return true
     }
 
@@ -399,7 +396,7 @@ internal fun BakeNativeRootView.dismissSoftKeyboardOnEscape(event: KeyEvent, foc
     val focused = focusRoot?.findFocus() as? EditText
     val imeVisible = if (Build.VERSION.SDK_INT >= 30) {
         imeBottomInsetPx > 0 ||
-            (focusRoot?.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0) > 0
+            (focusRoot?.rootWindowInsets?.let { Insets30.imeBottom(it) } ?: 0) > 0
     } else {
         true
     }
@@ -518,12 +515,12 @@ internal inline fun BakeNativeRootView.dispatchEditingTouch(
  * window's own insets still say how tall the keyboard is.
  */
 internal fun BakeNativeRootView.windowImeBottomPx(): Int =
-    if (Build.VERSION.SDK_INT >= 30) rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0 else 0
+    if (Build.VERSION.SDK_INT >= 30) rootWindowInsets?.let { Insets30.imeBottom(it) } ?: 0 else 0
 
 internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootImePx: Int = 0) {
     if (Build.VERSION.SDK_INT < 30) return
     val prevIme = imeBottomInsetPx
-    imeBottomInsetPx = maxOf(insets.getInsets(WindowInsets.Type.ime()).bottom, rootImePx)
+    imeBottomInsetPx = maxOf(Insets30.imeBottom(insets), rootImePx)
     val nextIme = imeBottomInsetPx
     if (!imeState.imeInsetsGate.reportsChange(prevIme, nextIme)) {
         if (nextIme > 0 && !imeState.imeInsetsGate.isAnimating) {
@@ -543,83 +540,5 @@ internal fun BakeNativeRootView.applyImeWindowInsets(insets: WindowInsets, rootI
             targetOverlapPx = overlap,
             progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
         )
-    }
-}
-
-@TargetApi(30)
-internal fun BakeNativeRootView.createImeWindowInsetsAnimationCallback(): WindowInsetsAnimation.Callback {
-    return object : WindowInsetsAnimation.Callback(
-        WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE,
-    ) {
-        private var showing = false
-
-        override fun onPrepare(animation: WindowInsetsAnimation) {
-            if ((animation.typeMask and WindowInsets.Type.ime()) != 0) imeState.imeInsetsGate.prepare(animation)
-        }
-
-        override fun onStart(
-            animation: WindowInsetsAnimation,
-            bounds: WindowInsetsAnimation.Bounds,
-        ): WindowInsetsAnimation.Bounds {
-            if ((animation.typeMask and WindowInsets.Type.ime()) != 0) {
-                val activeInsets = imeOverlay()?.rootWindowInsets ?: rootWindowInsets
-                val endIme = activeInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: bounds.upperBound.bottom
-                // Insets already describe the end frame. A shorter keyboard is still visible,
-                // even when adjustResize leaves no overlap with this view.
-                showing = endIme > 0
-                val targetOverlap = computeImeOverlapPx(overrideImePx = endIme)
-                imeState.imeAnimTargetOverlapPx = targetOverlap
-                if (!imeState.imeInsetsGate.start(animation, endIme)) return bounds
-                emitKeyboardEvent(
-                    state = if (showing) "willShow" else "willHide",
-                    overlapPx = computeImeOverlapPx(),
-                    targetOverlapPx = targetOverlap,
-                    progress = if (showing) 0f else 1f,
-                    durationMs = animation.durationMillis,
-                    frameImePx = endIme,
-                    explicitVisible = showing || imeBottomInsetPx > 0,
-                )
-            }
-            return bounds
-        }
-
-        override fun onProgress(
-            insets: WindowInsets,
-            runningAnimations: MutableList<WindowInsetsAnimation>,
-        ): WindowInsets {
-            val imeAnim = runningAnimations.firstOrNull { imeState.imeInsetsGate.acceptsProgress(it) } ?: return insets
-            imeBottomInsetPx = insets.getInsets(WindowInsets.Type.ime()).bottom
-            val overlap = computeImeOverlapPx()
-            val frac = computeImeAnimationProgress(imeAnim.interpolatedFraction, showing)
-            emitKeyboardEvent(
-                state = "move",
-                overlapPx = overlap,
-                targetOverlapPx = imeState.imeAnimTargetOverlapPx,
-                progress = frac,
-                durationMs = imeAnim.durationMillis,
-            )
-            return insets
-        }
-
-        override fun onEnd(animation: WindowInsetsAnimation) {
-            val gate = imeState.imeInsetsGate
-            if (!gate.awaitFinalLayout(animation)) return
-            val surface = imeOverlay() ?: this@createImeWindowInsetsAnimationCallback
-            OneShotPreDrawListener.add(surface) {
-                val endIme = surface.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: imeBottomInsetPx
-                if (!gate.end(animation, endIme)) return@add
-                imeBottomInsetPx = endIme
-                val overlap = computeImeOverlapPx()
-                imeState.imeAnimTargetOverlapPx = overlap
-                emitKeyboardEvent(
-                    state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
-                    overlapPx = overlap,
-                    targetOverlapPx = overlap,
-                    progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
-                    durationMs = 0L,
-                )
-            }
-            surface.invalidate()
-        }
     }
 }

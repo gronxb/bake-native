@@ -109,8 +109,6 @@ export function Editorial() {
 
   const stage = useRect((r) => {
     const s = st.current;
-    s.x = r.x;
-    s.y = r.y;
     s.w = r.width;
     s.h = r.height;
   });
@@ -122,6 +120,9 @@ export function Editorial() {
   const down = (e: PointerEvent<HTMLDivElement>) => {
     const s = st.current;
     if (!s.orbs) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    s.x = r.left;
+    s.y = r.top;
     const p = local(e);
     const index = hitOrb(s.orbs, p.x, p.y, s.w < 760);
     if (index < 0) return;

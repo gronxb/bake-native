@@ -13,6 +13,14 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.bakenative.newer.Back33
+import com.bakenative.newer.ImeAnimation30
 
 private open class BakeInputDialog(
     activity: android.app.Activity,
@@ -22,6 +30,16 @@ private open class BakeInputDialog(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }
+    }
+
+    /** A plain Dialog has none of the owners that Compose looks for. It gets those of the page's window. */
+    override fun show() {
+        window?.decorView?.let { top ->
+            top.setViewTreeLifecycleOwner(root.findViewTreeLifecycleOwner())
+            top.setViewTreeViewModelStoreOwner(root.findViewTreeViewModelStoreOwner())
+            top.setViewTreeSavedStateRegistryOwner(root.findViewTreeSavedStateRegistryOwner())
+        }
+        super.show()
     }
 }
 
@@ -61,6 +79,7 @@ internal class BakeModalDialogContainer(
     private val hoistedEntries: ArrayList<HoistedOverlayRecord>,
     private val activePress: BakeActivePress? = null,
     private val singleViewFallback: (() -> View?)? = null,
+    private val onHoverEvent: ((ViewGroup, MotionEvent) -> Unit)? = null,
 ) : BakeView(context) {
     constructor(
         context: android.content.Context,
@@ -74,6 +93,12 @@ internal class BakeModalDialogContainer(
         activePress = activePress,
         singleViewFallback = hoistedViewProvider,
     )
+
+    override fun dispatchHoverEvent(ev: MotionEvent): Boolean {
+        val handled = super.dispatchHoverEvent(ev)
+        onHoverEvent?.invoke(this, ev)
+        return handled
+    }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val press = activePress ?: return super.dispatchTouchEvent(ev)
@@ -415,6 +440,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             backdrop = newBackdrop,
             hoistedEntries = modalState.hoistedModals,
             activePress = activePress,
+            onHoverEvent = { modalView, ev -> host.routeHover(ev, modalView.width, modalView.height, modalView) },
         ).apply {
             clipChildren = false
             clipToPadding = false
@@ -429,7 +455,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
-                setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+                ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
@@ -452,11 +478,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             setCancelable(false)
             setCanceledOnTouchOutside(false)
             if (Build.VERSION.SDK_INT >= 33) {
-                onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                ) {
-                    handleBackPress()
-                }
+                Back33.registerDefault(Back33.dispatcherOf(this)) { handleBackPress() }
             } else {
                 setOnKeyListener { _, keyCode, event ->
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -635,7 +657,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipChildren = false
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
-                setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+                ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
             }
             setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)

@@ -23,6 +23,15 @@ export declare class NativeListenerList<E = unknown> {
   clear(): void;
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
+export {
+  addDeclarations,
+  addLonghands,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export declare function browserFrame(
   box: object,
@@ -145,7 +154,11 @@ export declare function submitOnKey(
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;
+/** Views BakeNative brings itself. A host may lack one. */
+export declare const BUILTIN_VIEWS: readonly string[];
 export declare function customViewBindings(spec: {
+  readonly name?: string;
+  readonly typeId?: number;
   readonly props?: readonly string[];
   readonly events?: readonly string[];
   readonly serializePayload?: (props: any) => unknown;
@@ -154,6 +167,13 @@ export declare function customViewBindings(spec: {
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
+export declare function svgTextIssue(
+  tag: string,
+  isText?: boolean,
+): { id: string; subject: string; message: string } | undefined;
+export declare function svgHasText(xml: string): boolean;
+export declare function svgDataSource(uri: string): string | undefined;
+export declare function svgImageTextMessage(name: string): string;
 export declare function valueChecked(tag: string, name: string): boolean;
 export declare function validateInlineCssVarValue(
   name: string,
@@ -180,6 +200,21 @@ export declare function unitOpacity(o: unknown): number;
 export declare function viewRef(el: unknown): any;
 export declare function viewRefCallback(ref: unknown): any;
 export declare function writtenStyle(style: unknown): unknown;
+export interface NativeLayoutEvent {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  nativeEvent: { layout: { x: number; y: number; width: number; height: number } };
+}
+export declare function createLayoutEvent(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rootTop: number,
+): NativeLayoutEvent;
+export declare function listPageTop(event: { y: number }, scrollY: number): number;
 export declare function virtualFirst(
   scrollY: number,
   top: number,
@@ -209,6 +244,47 @@ export declare function validateListProps(
   props: Record<string, unknown>,
   options?: { allowOctaneExtras?: boolean; hasRef?: boolean },
 ): void;
+export interface ListSlot {
+  readonly id: number;
+  readonly index: number;
+  subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
+}
+export interface ListWindow<T = unknown> {
+  readonly slots: readonly ListSlot[];
+  readonly data: readonly T[];
+  readonly count: number;
+  readonly capacity: number;
+  readonly first: number;
+  row(slot: ListSlot): number;
+  key(index: number): string;
+  renderKey(index: number): string | null;
+}
+export declare function defaultListKey(item: unknown, index: number): string;
+export declare function listRowKey<T>(
+  keyExtractor: (item: T, index: number) => string,
+  item: T,
+  index: number,
+  recycleItems?: boolean,
+): string;
+type PrepareListWindow = <T>(
+  data: readonly T[],
+  capacity?: number,
+  keyExtractor?: (item: T, index: number) => string,
+  recycleItems?: boolean,
+) => ListWindow<T>;
+export declare function createListSlotPool(
+  capacity: number,
+  hostBinds?: boolean,
+): {
+  readonly capacity: number;
+  prepare: PrepareListWindow;
+  commit(view: ListWindow): void;
+  update: PrepareListWindow;
+  scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
+  bind(slot: number, index: number): void;
+  onBind(event: { slot: number; position: number }): void;
+  dispose(): void;
+};
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function detectPrependDelta(
@@ -387,20 +463,36 @@ export declare const HANDLER_TOUCH_ACTION_PAN_Y: number;
 export declare const HANDLER_WHEEL: number;
 export declare const HANDLER_LIST_BIND_ONLY: number;
 export declare const CUSTOM_TYPE: Readonly<Record<string, number>>;
+/** Why an app-registered custom view refuses `points`, and what to use: one text for the build and the runtime. */
+export declare const CUSTOM_VIEW_POINTS: Readonly<{ what: string; why: string; instead: string }>;
 export declare function resolveSignalTag(
   type: string,
   props?: Record<string, unknown>,
 ): { tag: number; customTypeId: number };
 export declare function resolveTag(type: string): number;
+export declare const BAKE_CSS_SUPPORTED_PROPS: ReadonlySet<string>;
+export declare const ENUM_TABLES: Readonly<Record<string, Readonly<Record<string, number>>>>;
+export declare const UNENCODABLE_SCHEMA_KEYS: ReadonlySet<string>;
+export declare function isInlineStyleChecked(): boolean;
+export interface InlineStyleDiagnostic {
+  id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
+  key: string;
+  cssProp: string;
+  message: string;
+}
+export declare function validateInlineStyleKey(rawKey: unknown): InlineStyleDiagnostic | null;
+export declare function validateInlineStyleEntry(rawKey: unknown, value: unknown): InlineStyleDiagnostic | null;
 export declare function tryParseColor(input: unknown): number | null;
 export declare function parseColor(input: unknown): number;
 export declare function parseDim(val: unknown): any;
 export declare function flattenStyle(style: unknown, out?: Record<string, unknown>): Record<string, unknown>;
 export declare function parseCssInlineString(cssText: string): Record<string, unknown>;
 export declare function encodeExtraInlineCss(style: unknown): string;
-export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra: boolean }): any;
+export declare function encodePropsStyles(props: unknown, outMeta?: { mayHaveExtra?: boolean; checked?: boolean }): any;
 export declare const swiftHost: Record<string, any>;
 export declare const headerIcons: Record<string, any>;
+/** The height in px a `<Header>` takes in the page where BakeNative draws it (web, macOS, Windows). */
+export declare const headerHeights: { standard: number; large: number };
 export declare const TAB_ICONS: Record<string, any>;
 export declare function tabIcon(name: unknown): any;
 export declare function tabLabel(item: unknown): any;
@@ -466,3 +558,14 @@ export declare function webViewProps<T extends WebViewProps>(
   onLoadError?: WebViewProps['onError'];
 };
 export declare const webViewSpec: Parameters<typeof customViewBindings>[0] & { name: string };
+export declare const PRESSABLE_ALLOWED_DISPLAYS: ReadonlySet<string>;
+export declare function pressableDisplayWarning(display: unknown): string | undefined;
+export declare function checkWebPressableDisplay(
+  el: unknown,
+  classKey: unknown,
+  options?: {
+    getComputedStyle?: (el: unknown) => { display?: string } | null | undefined;
+    warn?: (message: string) => void;
+    warned?: Set<string>;
+  },
+): string | undefined;

@@ -129,6 +129,63 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
     XCTAssertEqual(withTabBar, 701)
 
+    // Opaque UINavigationBar subtracts adjustedTopInset from the page viewport (800 - 56 = 744).
+    let opaqueBar = BakeRootLayoutLogic.effectiveViewportHeight(
+      safeFrameHeight: 800,
+      fitsContent: false,
+      screenHeight: 844,
+      hasPinnedTabBarInRoot: false,
+      tabBarBottomInset: 0,
+      usesPageScrollView: true,
+      adjustedTopInset: 56
+    )
+    XCTAssertEqual(opaqueBar, 744)
+
+    // Transparent or hidden UINavigationBar leaves adjustedTopInset == 0 -> full 800pt root height.
+    let transparentBar = BakeRootLayoutLogic.effectiveViewportHeight(
+      safeFrameHeight: 800,
+      fitsContent: false,
+      screenHeight: 844,
+      hasPinnedTabBarInRoot: false,
+      tabBarBottomInset: 0,
+      usesPageScrollView: true,
+      adjustedTopInset: 0
+    )
+    XCTAssertEqual(transparentBar, 800)
+
+    // Opaque header + pinned tab bar subtracts each bar once (no double subtraction).
+    let opaqueBarAndTabs = BakeRootLayoutLogic.effectiveViewportHeight(
+      safeFrameHeight: 844,
+      fitsContent: false,
+      screenHeight: 844,
+      hasPinnedTabBarInRoot: true,
+      tabBarBottomInset: 84,
+      usesPageScrollView: true,
+      adjustedTopInset: 98
+    )
+    XCTAssertEqual(opaqueBarAndTabs, 662)
+
+    // Embedded / offset card uses its own safeFrameHeight (never the device screen height).
+    let embeddedCard = BakeRootLayoutLogic.effectiveViewportHeight(
+      safeFrameHeight: 300,
+      fitsContent: false,
+      screenHeight: 844,
+      hasPinnedTabBarInRoot: false,
+      tabBarBottomInset: 0,
+      usesPageScrollView: true,
+      adjustedTopInset: 0
+    )
+    XCTAssertEqual(embeddedCard, 300)
+
+    // Toggling header opaque <-> transparent updates viewportSizeChanged.
+    XCTAssertTrue(
+      BakeRootLayoutLogic.viewportSizeChanged(
+        next: CGSize(width: 400, height: 744),
+        previous: CGSize(width: 400, height: 800),
+        fitsContent: false
+      )
+    )
+
     XCTAssertFalse(
       BakeRootLayoutLogic.viewportSizeChanged(
         next: CGSize(width: 390, height: 900),
@@ -145,26 +202,103 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
-  func testJsViewportHeightAndScrollBottomInset() {
-    // Non-scroll page returns rawHeight unchanged.
+  func testEffectiveViewportHeightBottomInsetCasesAndScrollBottomInset() {
+    // Non-scroll page ignores adjustedTopInset and keeps full safeFrameHeight.
     XCTAssertEqual(
-      BakeRootLayoutLogic.jsViewportHeight(
-        rawHeight: 785,
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: 785,
+        fitsContent: false,
+        screenHeight: 844,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
         usesPageScrollView: false,
-        adjustedTopInset: 96,
-        adjustedBottomInset: 336
+        adjustedTopInset: 96
       ),
       785
     )
 
+    // Pinned BakeNative <TabBar> (84pt) + opaque header (103pt) in 852pt root -> 665pt (no double subtraction).
     XCTAssertEqual(
-      BakeRootLayoutLogic.jsViewportHeight(
-        rawHeight: 844,
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: 852,
+        fitsContent: false,
+        screenHeight: 852,
+        hasPinnedTabBarInRoot: true,
+        tabBarBottomInset: 84,
         usesPageScrollView: true,
-        adjustedTopInset: 98,
-        adjustedBottomInset: 84
+        adjustedTopInset: 103
       ),
-      662
+      665
+    )
+
+    // Case (a): Hosted tab bar (tabBarHostView != nil on pushed detail screen with hidesTabBar)
+    // + opaque header (103pt) -> only header is subtracted (852 - 103 = 749pt).
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: 852,
+        fitsContent: false,
+        screenHeight: 852,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 103
+      ),
+      749
+    )
+
+    // Case (b): Brownfield root inside a host UITabBarController with translucent 83pt UITabBar
+    // + opaque header (103pt): only the opaque header is excluded from 100vh (749pt); the
+    // translucent host UITabBar stays in env(safe-area-inset-bottom) (83pt), matching UIKit/RN.
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: 852,
+        fitsContent: false,
+        screenHeight: 852,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 103
+      ),
+      749
+    )
+    XCTAssertEqual(
+      BakeRootLayoutLogic.cssSafeInsets(
+        ignoresSafeArea: false,
+        hasVisibleTabBar: false,
+        safeAreaInsets: BakeRootInsets(top: 59, left: 0, bottom: 83, right: 0)
+      ).bottom,
+      83
+    )
+
+    // Case (c): No tab bar with 34pt home indicator -> 0pt subtracted at bottom (page reaches
+    // bottom edge; env(safe-area-inset-bottom) exposes 34pt).
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: 852,
+        fitsContent: false,
+        screenHeight: 852,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 103
+      ),
+      749
+    )
+    XCTAssertEqual(
+      BakeRootLayoutLogic.cssSafeInsets(
+        ignoresSafeArea: false,
+        hasVisibleTabBar: false,
+        safeAreaInsets: BakeRootInsets(top: 59, left: 0, bottom: 34, right: 0)
+      ).bottom,
+      34
+    )
+    XCTAssertEqual(
+      BakeRootLayoutLogic.cssSafeInsets(
+        ignoresSafeArea: false,
+        hasVisibleTabBar: true,
+        safeAreaInsets: BakeRootInsets(top: 59, left: 0, bottom: 84, right: 0)
+      ).bottom,
+      0
     )
 
     // Scroll bottom inset removes system home-indicator inset when adjustment != .never.
@@ -183,6 +317,14 @@ final class BakeRootLayoutLogicTests: XCTestCase {
         tabBarBottomInset: 84
       ),
       50
+    )
+    XCTAssertEqual(
+      BakeRootLayoutLogic.pageScrollBottomInset(
+        contentInsetAdjustmentIsNever: false,
+        scrollViewSafeAreaBottom: 34,
+        tabBarBottomInset: 0
+      ),
+      -34
     )
   }
 
@@ -913,5 +1055,156 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(nodes[2]["inWindow"] as? Bool, false)
     XCTAssertEqual(nodes[2]["onScreen"] as? Bool, false)
     XCTAssertEqual((nodes[2]["rect"] as? [Double]), [0, 0, 0, 0])
+  }
+
+  func testBrownfieldOffsetSmallerRootViewportWithAndWithoutHostNavBarOverlap() {
+    // Embedded 358x300 card positioned at y = 120 below a 91pt host UINavigationBar:
+    // no safe-area overlap -> full 300pt page viewport (never uses 844pt screen height).
+    let noOverlapInsets = BakeRootLayoutLogic.effectiveLayoutSafeInsets(
+      fitsContent: false,
+      ignoresSafeArea: false,
+      isHostingExternalHeader: false,
+      safeAreaInsets: .zero
+    )
+    let noOverlapFrame = BakeRootLayoutLogic.effectiveSafeFrame(
+      boundsSize: CGSize(width: 358, height: 300),
+      insets: noOverlapInsets
+    )
+    XCTAssertEqual(noOverlapFrame, CGRect(x: 0, y: 0, width: 358, height: 300))
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: noOverlapFrame.height,
+        fitsContent: false,
+        screenHeight: 844,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 0
+      ),
+      300
+    )
+
+    // Embedded 358x300 card positioned at y = 60 (partially overlapping 91pt host UINavigationBar
+    // by 31pt): subtracts only the 31pt overlapping portion inside the root -> 269pt.
+    let partialOverlapInsets = BakeRootLayoutLogic.effectiveLayoutSafeInsets(
+      fitsContent: false,
+      ignoresSafeArea: false,
+      isHostingExternalHeader: false,
+      safeAreaInsets: BakeRootInsets(top: 31, left: 0, bottom: 0, right: 0)
+    )
+    let partialOverlapFrame = BakeRootLayoutLogic.effectiveSafeFrame(
+      boundsSize: CGSize(width: 358, height: 300),
+      insets: partialOverlapInsets
+    )
+    XCTAssertEqual(partialOverlapFrame, CGRect(x: 0, y: 31, width: 358, height: 269))
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: partialOverlapFrame.height,
+        fitsContent: false,
+        screenHeight: 844,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 0
+      ),
+      269
+    )
+
+    // Offset root hosting an external header inside a host UINavigationBar:
+    // effectiveLayoutSafeInsets.top is 0 so adjustedTopInset (44pt) is subtracted exactly once.
+    let externalInsets = BakeRootLayoutLogic.effectiveLayoutSafeInsets(
+      fitsContent: false,
+      ignoresSafeArea: false,
+      isHostingExternalHeader: true,
+      safeAreaInsets: BakeRootInsets(top: 44, left: 0, bottom: 0, right: 0)
+    )
+    XCTAssertEqual(externalInsets.top, 0)
+    let externalFrame = BakeRootLayoutLogic.effectiveSafeFrame(
+      boundsSize: CGSize(width: 358, height: 300),
+      insets: externalInsets
+    )
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: externalFrame.height,
+        fitsContent: false,
+        screenHeight: 844,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 44
+      ),
+      256
+    )
+    // Transparent header in the same offset root subtracts 0 -> full 300pt.
+    XCTAssertEqual(
+      BakeRootLayoutLogic.effectiveViewportHeight(
+        safeFrameHeight: externalFrame.height,
+        fitsContent: false,
+        screenHeight: 844,
+        hasPinnedTabBarInRoot: false,
+        tabBarBottomInset: 0,
+        usesPageScrollView: true,
+        adjustedTopInset: 0
+      ),
+      300
+    )
+  }
+
+  func testWindowCoordinateAlignmentOnOffsetRootWithOpaqueHeaderAndModal() {
+    // Embedded Brownfield card (320x260) at window (24, 130) below an opaque 56pt header
+    // -> page viewport origin in UIWindow = (24, 186). Target at (16, 20) inside page -> window (40, 206).
+    let targetWindowOrigin = CGPoint(x: 40, y: 206)
+    let touchInWindow = CGPoint(x: targetWindowOrigin.x + 15, y: targetWindowOrigin.y + 18)
+    let scroll = CGPoint(x: 4, y: 12)
+
+    // 1. Page & fixed touch/hover attached to UIWindow: clientX/Y == UIWindow coords; pageX/Y adds scroll.
+    let pageCoords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: touchInWindow,
+      hasWindow: true,
+      pageViewportOrigin: CGPoint(x: 0, y: 56),
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(pageCoords.client.x, 55, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.client.y, 224, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.page.x, 59, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.page.y, 236, accuracy: 0.001)
+
+    // 2. Hoisted <Modal> touch at the same window point: identical clientX/Y AND per CSSOM View
+    //    pageX/Y also adds viewport scroll offset for fixed views and dialogs/modals.
+    let modalCoords = BakeRootLayoutLogic.resolvePointerCoords(
+      pointInCoordView: touchInWindow,
+      hasWindow: true,
+      pageViewportOrigin: .zero,
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(modalCoords.client.x, pageCoords.client.x, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.y, pageCoords.client.y, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.page.x, 59, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.page.y, 236, accuracy: 0.001)
+
+    // 3. Drag subtraction (clientX - rect.x, clientY - rect.y) yields exact local offset (15, 18).
+    XCTAssertEqual(pageCoords.client.x - targetWindowOrigin.x, 15, accuracy: 0.001)
+    XCTAssertEqual(pageCoords.client.y - targetWindowOrigin.y, 18, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.x - targetWindowOrigin.x, 15, accuracy: 0.001)
+    XCTAssertEqual(modalCoords.client.y - targetWindowOrigin.y, 18, accuracy: 0.001)
+
+    // 4. Top-band scrim tap emits OS window coordinates (live gesture location or rootWindowOrigin fallback).
+    let liveTap = BakeRootLayoutLogic.resolveTopBandScrimTapCoords(
+      gestureLocationInWindow: CGPoint(x: 120, y: 40),
+      rootWindowOrigin: CGPoint(x: 24, y: 186),
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(liveTap.client.x, 120, accuracy: 0.001)
+    XCTAssertEqual(liveTap.client.y, 40, accuracy: 0.001)
+    XCTAssertEqual(liveTap.page.x, 124, accuracy: 0.001)
+    XCTAssertEqual(liveTap.page.y, 52, accuracy: 0.001)
+
+    let fallbackTap = BakeRootLayoutLogic.resolveTopBandScrimTapCoords(
+      gestureLocationInWindow: nil,
+      rootWindowOrigin: CGPoint(x: 24, y: 186),
+      scrollOffset: scroll
+    )
+    XCTAssertEqual(fallbackTap.client.x, 24, accuracy: 0.001)
+    XCTAssertEqual(fallbackTap.client.y, 186, accuracy: 0.001)
   }
 }

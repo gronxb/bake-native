@@ -188,3 +188,48 @@ test('rejects corrupt packages, incompatible indexes, mismatched digests and uns
   index.packs.PluralRules.ko.file = '../bad';
   await assert.rejects(intlSdk(root, 'android', plan), /Invalid FormatJS data path/);
 });
+
+test('a package that is not on npm is named with its version, the APIs that need it and what to do', async () => {
+  root = mkdtempSync(join(tmpdir(), 'bake-missing-'));
+  vi.stubGlobal('fetch', async () => new Response('Not found', { status: 404 }));
+  const error = await intlSdk(root, 'android', { ...plan, apis: ['PluralRules', 'ListFormat'] }).catch((e) => e);
+  assert(error.message.includes(`@bake-native/formatjs-android@${version} is not on npm`), error.message);
+  assert.match(error.message, /Intl\.PluralRules, Intl\.ListFormat/);
+  assert.match(error.message, /remove `locales` from bake\.config\.ts/);
+  assert.doesNotMatch(error.message, /network/i);
+  await assert.rejects(intlSdk(root, 'ios', plan), /@bake-native\/formatjs-apple@/);
+});
+
+test('missing locale data names the data package, not the platform package', async () => {
+  fixture();
+  const registry = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string) =>
+    /formatjs-data/.test(url) ? new Response('Not found', { status: 404 }) : registry(url),
+  );
+  await assert.rejects(intlSdk(root, 'android', plan), /@bake-native\/formatjs-data@.* is not on npm/);
+});
+
+test('no connection, no answer in time and a server error are not reported as a missing package', async () => {
+  root = mkdtempSync(join(tmpdir(), 'bake-network-'));
+  const failures: [() => Promise<Response>, RegExp][] = [
+    [
+      async () => {
+        throw new TypeError('fetch failed', { cause: Object.assign(new Error('lookup'), { code: 'ENOTFOUND' }) });
+      },
+      /Could not reach registry\.npmjs\.org \(ENOTFOUND\).*network connection/,
+    ],
+    [
+      async () => {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      },
+      /Could not reach registry\.npmjs\.org \(no answer within 120 seconds\).*network connection/,
+    ],
+    [async () => new Response('', { status: 503 }), /registry\.npmjs\.org answered 503 .*Try again later/],
+  ];
+  for (const [answer, message] of failures) {
+    vi.stubGlobal('fetch', answer);
+    const error = await intlSdk(root, 'android', plan).catch((e) => e);
+    assert.match(error.message, message);
+    assert.doesNotMatch(error.message, /not on npm/);
+  }
+});

@@ -13,6 +13,12 @@ use std::fmt;
 pub trait CssElement: Clone {
     /// Lowercase tag name, e.g. "div", "button", "svg".
     fn tag(&self) -> &str;
+    /// Whether this element is in the HTML namespace (attribute names in selectors match ASCII
+    /// case-insensitively per W3C Selectors Level 4 §6.3.1). Non-HTML elements such as `<svg>`
+    /// and SVG descendants return `false` so attribute names match case-sensitively.
+    fn is_html_element(&self) -> bool {
+        self.tag() != "svg"
+    }
     fn id(&self) -> Option<&str>;
     fn classes(&self) -> &[String];
     fn attribute(&self, name: &str) -> Option<Cow<'_, str>>;

@@ -1,3 +1,7 @@
+import { svgTextIssue } from '../markup-support.js';
+import { svgLeftOut } from './svg-left-out.js';
+import { TEXT_TAG_SET } from './tags.js';
+
 export const SVG_CHILD_TAGS = new Set([
   'g',
   'path',
@@ -15,10 +19,8 @@ export const SVG_CHILD_TAGS = new Set([
   'stop',
   'clipPath',
   'mask',
-  'tspan',
   'title',
   'desc',
-  'text',
 ]);
 
 function escapeXml(str) {
@@ -229,7 +231,12 @@ function collectStyleEntries(rawStyle, out) {
 export function serializeSvgNode(rec, isRoot = false) {
   if (rec.type === '#text') return escapeXml(rec.textValue || '');
   const tag = rec.type === 'Svg' ? 'svg' : rec.type;
-  if (tag !== 'svg' && !SVG_CHILD_TAGS.has(tag)) throw new Error('Unsupported SVG child: ' + tag);
+  if (tag !== 'svg' && !SVG_CHILD_TAGS.has(tag)) {
+    const isText = TEXT_TAG_SET.has(tag);
+    if (svgLeftOut(tag, isText)) return '';
+    const text = svgTextIssue(tag, isText);
+    throw new Error(text?.message ?? 'Unsupported SVG child: ' + tag);
+  }
   let out = '<' + tag;
   const props = rec.props || {};
   const classes = props.class ?? props.className;
@@ -250,13 +257,24 @@ export function serializeSvgNode(rec, isRoot = false) {
     styleEntries.has('opacity') &&
     isHostForwardedOpacity(styleEntries.get('opacity'));
 
-  for (const k of Object.keys(props)) {
+  for (const k in props) {
     if (k === 'children' || k === 'style' || k === 'class' || k === 'className' || k.startsWith('on')) continue;
     if (hostOwnsOpacity && k === 'opacity') continue;
     const v = props[k];
-    if (v === undefined || v === null || v === false) continue;
+    if (v === undefined || v === null || (v === false && !k.startsWith('data-') && !k.startsWith('aria-'))) continue;
+    if (k.charCodeAt(0) === 100 && k === 'data-bake-attrs') {
+      if (typeof v === 'object') {
+        for (const ek in v) {
+          const ev = v[ek];
+          if (ev === undefined || ev === null) continue;
+          if (!ek.startsWith('data-') && !ek.startsWith('aria-')) continue;
+          out += ` ${ek}="${escapeXml(ev === true ? 'true' : ev === false ? 'false' : ev)}"`;
+        }
+      }
+      continue;
+    }
     const attrName = SVG_ATTR_MAP[k] || k;
-    out += ` ${attrName}="${escapeXml(v === true ? 'true' : v)}"`;
+    out += ` ${attrName}="${escapeXml(v === true ? 'true' : v === false ? 'false' : v)}"`;
   }
   if (styleEntries && styleEntries.size > 0) {
     if (hostOwnsOpacity) styleEntries.delete('opacity');

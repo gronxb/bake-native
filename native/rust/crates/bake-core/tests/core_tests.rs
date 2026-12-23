@@ -245,9 +245,12 @@ fn baked_roundtrip_and_all_fail_closed_refusals() {
     bad_magic[0..4].copy_from_slice(&(BAKED_MAGIC ^ 1).to_le_bytes());
     assert_eq!(load_baked(&mut doc3, &bad_magic, None).unwrap_err(), BakedError::BadMagic);
 
-    let mut bad_ver = bytes1.clone();
-    bad_ver[4..6].copy_from_slice(&(BAKED_VERSION + 1).to_le_bytes());
-    assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    // A newer bundle on this host, and an older one.
+    for version in [BAKED_VERSION + 1, BAKED_VERSION - 1] {
+        let mut bad_ver = bytes1.clone();
+        bad_ver[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(load_baked(&mut doc3, &bad_ver, None).unwrap_err(), BakedError::BadVersion);
+    }
 
     let mut bad_schema = bytes1.clone();
     bad_schema[12..14].copy_from_slice(&999u16.to_le_bytes());
@@ -2445,7 +2448,7 @@ fn ffi_bake_resolve_screen_baked_unbaked_and_not_found() {
 // The root's handlers reach the host view the page is in (the document's pointerdown listeners
 // give the root HANDLER_POINTER), as a node's handlers reach its view; once per change.
 fn root_handlers(doc: &MockDoc) -> Vec<(MockViewId, u32)> {
-    let id = bake_host::NodeId(unsafe { u64::from((*doc.root).layout_id) } as usize);
+    let id = bake_core::layout::host_node_id(unsafe { (*doc.root).layout_id });
     doc.host.calls.iter().filter_map(|call| match call {
         HostCall::SetHandlers { view, node_id, mask } if *node_id == id => Some((*view, *mask)),
         _ => None,
@@ -3244,5 +3247,87 @@ fn measure_in_window_modal_and_nested_menu_skip_titlebar_origin_with_or_without_
             (item_hidden_tb.x - 150.0).abs() < 0.5 && (item_hidden_tb.y - 523.0).abs() < 0.5,
             "item_hidden_tb={item_hidden_tb:?}"
         );
+    }
+}
+
+#[test]
+fn bounding_client_rect_aligns_with_measure_in_window_on_offset_root_with_opaque_header_and_modal() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet("body { margin: 0; }");
+        // Offset smaller-than-window root (320x260) sitting at window (24, 186) below an opaque
+        // native/in-flow 56px header inside a 390x844 OS window.
+        let header = doc.create_node(Tag::View);
+        doc.set_style(header, StyleKey::Width, 320.0, UNIT_POINT);
+        doc.set_style(header, StyleKey::Height, 56.0, UNIT_POINT);
+
+        let scroller = doc.create_node(Tag::ScrollView);
+        doc.set_style(scroller, StyleKey::Width, 320.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Height, 204.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingLeft, 16.0, UNIT_POINT);
+        doc.set_style(scroller, StyleKey::PaddingTop, 20.0, UNIT_POINT);
+
+        let target = doc.create_node(Tag::View);
+        doc.set_style(target, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::Height, 44.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::TranslateX, 10.0, UNIT_POINT);
+        doc.set_style(target, StyleKey::TranslateY, 6.0, UNIT_POINT);
+
+        let modal = doc.create_node(Tag::Modal);
+        doc.set_style(modal, StyleKey::Position, 1.0, UNIT_POINT);
+        for k in [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left] {
+            doc.set_style(modal, k, 0.0, UNIT_POINT);
+        }
+        // Place modal cover at target's expected OS window coords:
+        // root-local: x = 16 - 4 + 10 = 22, y = 56 + 20 - 12 + 6 = 70
+        // window (rootOrigin = (24, 186)): x = 46, y = 256
+        let cover = doc.create_node(Tag::View);
+        doc.set_style(cover, StyleKey::Position, 1.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Left, 46.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Top, 256.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Width, 120.0, UNIT_POINT);
+        doc.set_style(cover, StyleKey::Height, 44.0, UNIT_POINT);
+
+        doc.insert_node(modal, cover, std::ptr::null_mut());
+        doc.insert_node(scroller, target, std::ptr::null_mut());
+        doc.insert_node(doc.root, header, std::ptr::null_mut());
+        doc.insert_node(doc.root, scroller, std::ptr::null_mut());
+        doc.insert_node(doc.root, modal, std::ptr::null_mut());
+
+        doc.set_scroll_offset(scroller, 4.0, 12.0);
+        doc.set_modal_viewport(390.0, 844.0, 0.0, 0.0, 0.0, 0.0);
+        doc.show_modal(modal);
+        doc.commit(320.0, 260.0);
+
+        let (ox, oy) = (24.0f32, 186.0f32);
+        let page_miw = doc.measure_in_window(target, ox, oy);
+        let modal_miw = doc.measure_in_window(cover, ox, oy);
+        let page_bcr = bake_core::events::bounding_client_rect_in_window(
+            target,
+            doc.is_in_modal_overlay(target),
+            ox,
+            oy,
+        );
+        let modal_bcr = bake_core::events::bounding_client_rect_in_window(
+            cover,
+            doc.is_in_modal_overlay(cover),
+            ox,
+            oy,
+        );
+
+        // Exact 0.0px agreement between bounding_client_rect_in_window, measure_in_window, and <Modal> cover.
+        assert_eq!(page_bcr, page_miw);
+        assert_eq!(modal_bcr, modal_miw);
+        assert!((page_bcr.x - 46.0).abs() <= 0.01 && (page_bcr.y - 256.0).abs() <= 0.01, "page_bcr={page_bcr:?}");
+        assert!((modal_bcr.x - page_bcr.x).abs() <= 0.01 && (modal_bcr.y - page_bcr.y).abs() <= 0.01);
+
+        // Simulated OS window pointer at target's interior offset (+15, +18):
+        // drag subtraction (clientX - rect.x, clientY - rect.y) yields exact local offset (15, 18)
+        // on both the page target and the modal cover.
+        let (client_x, client_y) = (46.0 + 15.0, 256.0 + 18.0);
+        assert!(((client_x - page_bcr.x) - 15.0).abs() <= 0.01);
+        assert!(((client_y - page_bcr.y) - 18.0).abs() <= 0.01);
+        assert!(((client_x - modal_bcr.x) - 15.0).abs() <= 0.01);
+        assert!(((client_y - modal_bcr.y) - 18.0).abs() <= 0.01);
     }
 }

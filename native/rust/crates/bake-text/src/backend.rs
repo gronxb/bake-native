@@ -158,6 +158,17 @@ pub trait TextBackend: Send + Sync {
         None
     }
 
+    /// Blink `SimpleFontData` `(avg_char_width, max_char_width)` in CSS px for `<input>`
+    /// intrinsic width (`TextFieldIntrinsicInlineSize`), evaluated at `style.scale` device px
+    /// per CSS px.
+    ///
+    /// `None` (the default) lets the core derive `avg_char_width` from `'x'` and `max_char_width`
+    /// from the font's rounded ascent (Blink's Apple formula).
+    fn char_width_metrics(&self, style: &TextStyle) -> Option<(f64, f64)> {
+        let _ = style;
+        None
+    }
+
     /// Shapes the paragraph `text` (UTF-16) whose styled ranges are `runs` (ascending,
     /// covering the text).
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped;

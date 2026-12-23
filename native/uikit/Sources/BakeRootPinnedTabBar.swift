@@ -43,8 +43,7 @@ extension BakeNativeRootView {
         tabBarBottomInset = 0
         syncPageScrollBottomInset()
       }
-      let cssChanged = syncEffectiveCssSafeInsets()
-      commitViewportIfNeeded(forceCommit: cssChanged)
+      commitViewportIfNeeded(notifySafeAreaChange: false)
       target.superview?.layoutIfNeeded()
       target.layoutIfNeeded()
       layoutHostedTabBar(in: target)
@@ -54,8 +53,7 @@ extension BakeNativeRootView {
         tabBar.isUserInteractionEnabled = true
       }
       layoutPinnedTabBarIfNeeded()
-      let cssChanged = syncEffectiveCssSafeInsets()
-      commitViewportIfNeeded(forceCommit: cssChanged)
+      commitViewportIfNeeded(notifySafeAreaChange: false)
     }
   }
 

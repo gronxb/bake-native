@@ -91,15 +91,16 @@ enum BakeRootLayoutLogic {
     fitsContent: Bool,
     screenHeight: CGFloat,
     hasPinnedTabBarInRoot: Bool,
-    tabBarBottomInset: CGFloat
+    tabBarBottomInset: CGFloat,
+    usesPageScrollView: Bool = false,
+    adjustedTopInset: CGFloat = 0
   ) -> CGFloat {
     if fitsContent {
       return max(safeFrameHeight, max(screenHeight, 844))
     }
-    if hasPinnedTabBarInRoot {
-      return max(0, safeFrameHeight - tabBarBottomInset)
-    }
-    return safeFrameHeight
+    let topInset = usesPageScrollView ? max(0, adjustedTopInset) : 0
+    let bottomInset = hasPinnedTabBarInRoot ? max(0, tabBarBottomInset) : 0
+    return max(0, safeFrameHeight - topInset - bottomInset)
   }
 
   static func viewportSizeChanged(
@@ -113,17 +114,6 @@ enum BakeRootLayoutLogic {
     }
     return abs(next.width - previous.width) > tolerance
       || abs(next.height - previous.height) > tolerance
-  }
-
-  static func jsViewportHeight(
-    rawHeight: CGFloat,
-    usesPageScrollView: Bool,
-    adjustedTopInset: CGFloat,
-    adjustedBottomInset: CGFloat
-  ) -> CGFloat {
-    guard usesPageScrollView else { return rawHeight }
-    let baseBottom = max(0, adjustedBottomInset)
-    return max(1, rawHeight - adjustedTopInset - baseBottom)
   }
 
   static func pageScrollBottomInset(
@@ -268,6 +258,41 @@ enum BakeRootLayoutLogic {
       && abs(frameInVC.width - vcBoundsSize.width) <= 0.5
       && abs(frameInVC.maxY - vcBoundsSize.height) <= 0.5
       && frameInVC.minY <= vcSafeAreaTop + 0.5
+  }
+
+  /// Resolves OS window `clientX/Y` and CSSOM View `pageX/Y` (`client + scrollOffset`) from a
+  /// UIKit pointer location. When attached to a `UIWindow`, `pointInCoordView` is already in
+  /// `UIWindow` coordinates on both the page and inside a hoisted `<Modal>` (matching
+  /// `measureInWindow` and `getBoundingClientRect`); when detached (unit tests without a window),
+  /// falls back to subtracting `pageViewportOrigin`. Per CSSOM View, viewport scroll is added for
+  /// every element, including fixed views and dialogs/modals.
+  static func resolvePointerCoords(
+    pointInCoordView: CGPoint,
+    hasWindow: Bool,
+    pageViewportOrigin: CGPoint,
+    scrollOffset: CGPoint
+  ) -> (client: CGPoint, page: CGPoint) {
+    let origin = hasWindow ? CGPoint.zero : pageViewportOrigin
+    let client = CGPoint(x: pointInCoordView.x - origin.x, y: pointInCoordView.y - origin.y)
+    let page = CGPoint(x: client.x + scrollOffset.x, y: client.y + scrollOffset.y)
+    return (client, page)
+  }
+
+  /// Resolves OS window `clientX/Y` and `pageX/Y` for a tap on the hoisted top-band scrim backdrop
+  /// (falling back to `rootWindowOrigin` when invoked synthetically without a valid gesture point).
+  static func resolveTopBandScrimTapCoords(
+    gestureLocationInWindow: CGPoint?,
+    rootWindowOrigin: CGPoint,
+    scrollOffset: CGPoint
+  ) -> (client: CGPoint, page: CGPoint) {
+    let client: CGPoint
+    if let loc = gestureLocationInWindow, loc.x.isFinite, loc.y.isFinite {
+      client = loc
+    } else {
+      client = rootWindowOrigin
+    }
+    let page = CGPoint(x: client.x + scrollOffset.x, y: client.y + scrollOffset.y)
+    return (client, page)
   }
 
   /// Post-commit actions for `BakeNativeRootView` after a native document commit completes.

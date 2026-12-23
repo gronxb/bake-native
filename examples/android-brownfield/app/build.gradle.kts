@@ -80,6 +80,7 @@ tasks.named("preBuild") { dependsOn(copyBundles, copyRegistryViews) }
 
 dependencies {
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
     implementation(project(":bakenative"))
     implementation("androidx.window:window:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")

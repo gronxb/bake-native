@@ -1,5 +1,6 @@
 // expect: attribute-aria
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container aria-owns="x">Text</bake-container>
+  <View aria-owns="x">Text</View>
 }

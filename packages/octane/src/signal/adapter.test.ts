@@ -103,6 +103,11 @@ test('Octane list binds recycled slots directly via signals', () => {
   // Native recycler binds slot 2 -> row 420
   assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 420), true);
   assert.equal(slot2Text.text, 'Coin 420');
+  assert.equal(adapter.dispatch(bn.key(listNode), 'unbind', 2), true);
+  assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 420), true);
+  assert.equal(slot2Text.text, 'Coin 420');
+  assert.equal(adapter.dispatch(bn.key(listNode), 'bind', 2 * 16777216 + 421), true);
+  assert.equal(slot2Text.text, 'Coin 421');
 });
 
 test('Octane keeps the adopted parent when a new sibling precedes a retained button and a stale tail disappears', () => {
@@ -194,4 +199,45 @@ test('Octane signal adapter delegates non-canonical and repeated transforms to s
   styleSig.set({ width: 120, height: 48, opacity: 0.9 });
   assert.equal(node.attrs.has('style'), false);
   assert.equal(node.styles.get(STYLE_KEY.width)?.value, 120);
+});
+
+test('Octane signal adapter forwards viewBox, data-*, and aria-* attributes (static and reactive)', () => {
+  const host = createMockHost();
+  const adapter = createOctaneSignalAdapter(host);
+  const count = adapter.createSignal('1');
+
+  adapter.hydrateRoot(() =>
+    adapter.element('View', { 'data-foo': 'bar', 'data-n': count, 'aria-label': 'Item' }, () => [
+      adapter.element('svg', { viewBox: '0 0 24 24', 'data-foo': 'bar', 'aria-label': 'Icon' }),
+      adapter.element('Text', { text: 'First', 'data-foo': 'bar', 'aria-label': 'Label' }),
+    ]),
+  );
+
+  const view = host.root().children[0];
+  const [svg, text] = view.children;
+
+  assert.equal(view.attrs.get('data-foo'), 'bar');
+  assert.equal(view.attrs.get('data-n'), '1');
+  assert.equal(view.attrs.get('aria-label'), 'Item');
+
+  assert.equal(svg.attrs.get('viewBox'), '0 0 24 24');
+  assert.equal(svg.attrs.get('data-foo'), 'bar');
+  assert.equal(svg.attrs.get('aria-label'), 'Icon');
+
+  assert.equal(text.attrs.get('data-foo'), 'bar');
+  assert.equal(text.attrs.get('aria-label'), 'Label');
+
+  count.set('2');
+  assert.equal(view.attrs.get('data-n'), '2');
+});
+
+test('Octane creates no node for a view the host did not register', () => {
+  const g = globalThis as Record<string, unknown>;
+  g.__bn = { invokeModule: (_module: string, _method: string, [id]: [number]) => id === 1234 };
+  onTestFinished(() => void delete g.__bn);
+  const bn = createMockHost();
+  const adapter = createOctaneSignalAdapter(bn);
+  adapter.element('bake-custom', { customTypeId: 1234 });
+  assert.throws(() => adapter.element('bake-custom', { customTypeId: 1235 }), /1235 is not registered on this host/);
+  assert.equal(bn._stats.nodesCreated, 1);
 });

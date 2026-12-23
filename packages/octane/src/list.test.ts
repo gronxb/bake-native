@@ -1,0 +1,325 @@
+import assert from 'node:assert/strict';
+import { flushUniversalSync } from 'octane/universal/native';
+import { test, vi } from 'vitest';
+import { createTestRoot } from '../test/host-commands.js';
+import { compileNative, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
+
+import {
+  appLayoutPlacement,
+  checkAppLayoutEvent,
+  checkListRootCase,
+  listRootCases,
+  sendLayout,
+} from '../../core/test/list-root-cases.ts';
+
+test('a native Octane List drops old bindings on empty and binds fresh slots after growing again', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const shown = [];
+  const renderItem = ({ item }) => {
+    shown.push(item);
+    return item;
+  };
+  const show = (data) =>
+    root.render(List, { data, itemHeight: 40, initialCount: 2, style: { height: 80 }, renderItem });
+  try {
+    show(['a', 'b', 'c', 'd']);
+    assert.deepEqual(shown.splice(0), ['a', 'b']);
+    const bind = commands.find((c) => c.type === 'onBind').listener.id;
+    root.dispatchEvent(bind, { slot: 0, position: 3 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown.splice(0), ['d']);
+    show([]);
+    assert.deepEqual(shown, []);
+    show(['e', 'f', 'g', 'h']);
+    assert.deepEqual(shown.splice(0), ['e', 'f']);
+    root.dispatchEvent(bind, { slot: 0, position: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown, ['g']);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('a suspended Octane sibling cannot discard the active List window or its bindings', async () => {
+  const source = `
+    import { use } from 'bake:renderer';
+    import { List } from 'test:list';
+    function Hold(props) @{
+      if (props.wait) use(props.wait);
+      <bake-text>ready</bake-text>
+    }
+    export function App(props) @{
+      <>
+      <List data={props.data} itemHeight={40} initialCount={2} style={{ height: 80 }} renderItem={props.renderItem} />
+      @try {
+        <Hold wait={props.wait} />
+      } @pending {
+        <bake-text>pending</bake-text>
+      }
+      </>
+    }`;
+  const code = compileNative(source, 'suspended-list.tsrx')
+    .code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')))
+    .replaceAll("'test:list'", JSON.stringify(await primitiveModule('ios', 'list')));
+  const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const { root, commands } = createTestRoot();
+  const shown = [];
+  const renderItem = ({ item }) => {
+    shown.push(item);
+    return item;
+  };
+  try {
+    root.render(App, { data: ['a', 'b', 'c', 'd', 'e'], renderItem });
+    const bind = commands.find((c) => c.type === 'onBind').listener.id;
+    root.dispatchEvent(bind, { slot: 1, position: 3 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown.splice(0), ['a', 'b', 'd']);
+    commands.length = 0;
+    const abandoned = root.prepare(App, { data: [], renderItem, wait: new Promise(() => {}) });
+    assert.equal(abandoned.status, 'prepared');
+    assert.equal(commands.length, 0);
+    root.render(App, { data: ['a', 'b', 'c', 'd'], renderItem });
+    assert.deepEqual(shown.splice(0), ['a', 'd']);
+    root.dispatchEvent(bind, { slot: 1, position: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown, ['c']);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('a discarded renderSlot binder cannot replace the committed binder', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const seen = [];
+  const props = (name) => ({
+    data: ['a', 'b', 'c'],
+    itemHeight: 40,
+    initialCount: 1,
+    style: { height: 40 },
+    renderItem: ({ item }) => item,
+    renderSlot(initial, register) {
+      register((row) => seen.push([name, row]));
+      return String(initial);
+    },
+  });
+  try {
+    root.render(List, props('live'));
+    const bind = commands.find((c) => c.type === 'onBind').listener.id;
+    const attempt = root.prepare(List, props('discarded'));
+    assert.equal(attempt.status, 'prepared');
+    attempt.abort();
+    root.dispatchEvent(bind, { slot: 0, position: 2 });
+    assert.deepEqual(seen, [['live', 2]]);
+  } finally {
+    root.unmount();
+  }
+});
+
+test.each([false, true])(
+  'a renderSlot child registers once and detaches across updates (inline %s)',
+  async (inline) => {
+    const source = `
+    import { useLayoutEffect } from 'bake:renderer';
+    import { List } from 'test:list';
+    function Child(props) @{
+      props.probe.callback(props.register);
+      useLayoutEffect(() => {
+        const unregister = props.register(props.probe.bind);
+        props.probe.mounted(unregister);
+        return unregister;
+      }, []);
+      <bake-text>{props.initial}</bake-text>
+    }
+    export function App(props) @{
+      const stable = (initial, register) => <Child initial={initial} register={register} probe={props.probe} />;
+      <List data={props.data} itemHeight={40} initialCount={1} style={{ height: 40 }}
+        renderItem={props.renderItem} renderSlot={props.inline
+          ? (initial, register) => <Child initial={initial} register={register} probe={props.probe} />
+          : props.probe.stable(stable)} />
+    }`;
+    const code = compileNative(source, 'once-list.tsrx')
+      .code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')))
+      .replaceAll("'test:list'", JSON.stringify(await primitiveModule('ios', 'list')));
+    const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+    {
+      const { root, commands } = createTestRoot();
+      const seen = [];
+      const registrations = [];
+      const callbacks = [];
+      let stable;
+      const probe = {
+        callback: (register) => callbacks.push(register),
+        stable: (callback) => (stable ??= callback),
+        mounted: (unregister) => registrations.push(unregister),
+        bind: (row) => seen.push(row),
+      };
+      const data = ['a', 'b', 'c'];
+      const renderItem = ({ item }) => item;
+      try {
+        root.render(App, { data, probe, inline, renderItem });
+        const listener = commands.find((c) => c.type === 'onBind').listener.id;
+        root.render(App, { data: inline ? data : data.slice(), probe, inline, renderItem });
+        assert.equal(registrations.length, 1);
+        assert.equal(new Set(callbacks).size, 1);
+        root.dispatchEvent(listener, { slot: 0, position: 2 });
+        assert.deepEqual(seen, [2], inline ? 'inline renderSlot' : 'new data');
+        const shorter = { data: ['a', 'b'], probe, inline, renderItem };
+        const attempt = root.prepare(App, shorter);
+        assert.deepEqual(seen, [2]);
+        attempt.abort();
+        root.render(App, shorter);
+        assert.deepEqual(seen.splice(0), [2, 0]);
+        root.dispatchEvent(listener, { slot: 0, position: 0 });
+        root.render(App, { ...shorter, data: ['x', 'y'] });
+        root.render(App, { ...shorter, data: ['x'] });
+        assert.deepEqual(seen, []);
+        assert.equal(registrations.length, 1);
+        root.render(App, { data, probe, inline, renderItem });
+        root.dispatchEvent(listener, { slot: 0, position: 2 });
+        registrations[0]();
+        root.dispatchEvent(listener, { slot: 0, position: 1 });
+        assert.deepEqual(seen, [2]);
+
+        // The original callback must use the latest committed row (1), not
+        // spuriously replay it as a change from the first render (0).
+        root.render(App, { data: data.slice(0, 2), probe, inline, renderItem });
+        assert.equal(new Set(callbacks).size, 1);
+        const late = callbacks[0](probe.bind);
+        assert.deepEqual(seen, [2]);
+        root.dispatchEvent(listener, { slot: 0, position: 0 });
+        assert.deepEqual(seen, [2, 0]);
+        late();
+      } finally {
+        root.unmount();
+      }
+    }
+  },
+);
+
+test('unmount detaches a renderSlot listener even without a child cleanup', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  // Use the same native ESM instance as the compiled template.
+  const { createListSlotPool } = await import(
+    'data:text/javascript,' +
+      encodeURIComponent(
+        'export { createListSlotPool } from ' + JSON.stringify(import.meta.resolve('@bake-native/core/host')),
+      )
+  );
+  const prototype = Object.getPrototypeOf(createListSlotPool(1).update(['a']).slots[0]);
+  const subscribe = vi.spyOn(prototype, 'subscribe');
+  const { root } = createTestRoot();
+  try {
+    root.render(List, {
+      data: ['a', 'b'],
+      itemHeight: 40,
+      initialCount: 1,
+      style: { height: 40 },
+      renderItem: ({ item }) => item,
+      renderSlot(initial, register) {
+        register(() => {});
+        return String(initial);
+      },
+    });
+    const slot = subscribe.mock.contexts[0];
+    assert.equal(typeof slot.listener, 'function');
+    root.unmount();
+    assert.equal(slot.listener, undefined);
+  } finally {
+    subscribe.mockRestore();
+  }
+});
+
+test('a retained renderItem slot renders once per shrink or data replacement', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const calls = [];
+  const renderItem = ({ item }) => {
+    calls.push(item);
+    return item;
+  };
+  const show = (data) =>
+    root.render(List, { data, itemHeight: 40, initialCount: 1, style: { height: 40 }, renderItem });
+  try {
+    show(['a', 'b', 'c']);
+    const listener = commands.find((c) => c.type === 'onBind').listener.id;
+    root.dispatchEvent(listener, { slot: 0, position: 2 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.splice(0), ['a', 'c']);
+    show(['a', 'b']);
+    root.dispatchEvent(listener, { slot: 0, position: 0 });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls.splice(0), ['a']);
+    show(['x', 'y']);
+    show(['x']);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls, ['x', 'x']);
+  } finally {
+    root.unmount();
+  }
+});
+
+// The compiled List imports core through native ESM. Load layout events from
+// the same module instance so the private coordinate symbol matches.
+function loadLayoutEvents() {
+  const url = new URL('../../core/src/signal/layout-events.js', import.meta.url).href;
+  return import(
+    'data:text/javascript,' + encodeURIComponent('export { flushNodeLayoutListeners } from ' + JSON.stringify(url))
+  );
+}
+
+for (const listCase of listRootCases) {
+  test('a page-scrolled Octane List shows the rows at the scroll position: ' + listCase.name, async () => {
+    const { List: BakeList } = await loadPrimitives('ios', 'list');
+    const { flushNodeLayoutListeners } = await loadLayoutEvents();
+    const hostListeners = new Map<string, Set<(viewport: unknown) => void>>();
+    vi.stubGlobal('__bakeHostListeners', hostListeners);
+    const { root, commands } = createTestRoot();
+    const seen = new Set<number>();
+    try {
+      root.render(BakeList, {
+        data: Array.from({ length: 100 }, (_, index) => ({ id: 'row-' + index })),
+        itemHeight: 40,
+        initialCount: 4,
+        overscan: 0,
+        renderItem({ index }: { index: number }) {
+          seen.add(index);
+          return null;
+        },
+      });
+      await new Promise((r) => setImmediate(r));
+      const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'onLayout').listener.id;
+      checkListRootCase(listCase, {
+        seen,
+        layoutListener,
+        flush: flushNodeLayoutListeners,
+        dispatchEvent: (id, e) => flushUniversalSync(() => root.dispatchEvent(id, e)),
+        scroll: (viewport) => flushUniversalSync(() => hostListeners.get('scroll').forEach((fn) => fn(viewport))),
+      });
+    } finally {
+      root.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+}
+
+test('an Octane onLayout handler under an offset root receives only the documented keys', async () => {
+  const { flushNodeLayoutListeners } = await loadLayoutEvents();
+  const code = compileNative(
+    'export function App(props) @{ <bake-container onLayout={props.onLayout} /> }',
+    'layout-app.tsrx',
+  ).code.replaceAll("'bake:renderer'", JSON.stringify(import.meta.resolve('octane/universal/native')));
+  const { App } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const { root, commands } = createTestRoot();
+  const events = [];
+  try {
+    root.render(App, { onLayout: (e) => events.push(e) });
+    const layoutListener = commands.find((c) => c.op === 'event' && c.type === 'onLayout').listener.id;
+    sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e), flushNodeLayoutListeners);
+    assert.equal(events.length, 1);
+    checkAppLayoutEvent(events[0]);
+  } finally {
+    root.unmount();
+  }
+});

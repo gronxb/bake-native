@@ -100,6 +100,8 @@ pub struct Node {
     pub image_natural_size: Option<(f32, f32)>,
     pub custom: Option<CustomViewData>,
     pub control: Option<ControlState>,
+    /// The default width of a text field. Only layout fills it, and only when it needs one.
+    pub(crate) default_width: std::cell::Cell<Option<crate::text_field_size::DefaultWidth>>,
     pub(crate) paragraph: Option<Box<crate::doc::inline_text::ParagraphState>>,
     /// The text of a flex container is its anonymous flex item: the item's box from the content
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
@@ -130,7 +132,14 @@ pub struct Node {
     pub(crate) paint_colors: [u32; 4],
     pub(crate) paint_ring: (f32, u32),
     pub(crate) paint_order_dirty: bool,
-    pub(crate) move_children: bool,
+    /// Still in its host parent, but no longer at its place there.
+    pub(crate) reordered: bool,
+    /// Some child is `reordered`.
+    pub(crate) children_reordered: bool,
+    /// The view waits in its old host parent for its new place (`doc/parked_views.rs`).
+    pub(crate) parked: bool,
+    /// Parked views may be in this view.
+    pub(crate) holds_parked: bool,
     pub(crate) stack_key: Option<(i32, bool, i32)>,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
@@ -202,6 +211,7 @@ impl Node {
             paragraph: None,
             text_item_insets: [0.0; 4],
             shared_line_limit: None,
+            default_width: Default::default(),
             a11y: A11yProps::default(),
             tab_index: None,
             relational_key: None,
@@ -217,7 +227,10 @@ impl Node {
             paint_colors: [0; 4],
             paint_ring: (0., 0),
             paint_order_dirty: true,
-            move_children: false,
+            reordered: false,
+            children_reordered: false,
+            parked: false,
+            holds_parked: false,
             stack_key: None,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
@@ -250,9 +263,22 @@ impl Node {
             .map(|(_, v)| v.as_str())
     }
 
+    pub fn get_attr_exact(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
     pub fn set_attr(&mut self, name: &str, value: Option<&str>) -> bool {
-        let lower = name.to_ascii_lowercase();
-        if let Some(pos) = self.attributes.iter().position(|(k, _)| k == &lower) {
+        // SVG attributes (e.g. `viewBox`, `preserveAspectRatio`) are case-sensitive in the DOM
+        // and W3C Selectors 4 §6.3.1; HTML/BakeNative elements normalize attribute names to ASCII lowercase.
+        let key: std::borrow::Cow<'_, str> = if self.kind == Tag::Svg {
+            std::borrow::Cow::Borrowed(name)
+        } else {
+            std::borrow::Cow::Owned(name.to_ascii_lowercase())
+        };
+        if let Some(pos) = self.attributes.iter().position(|(k, _)| k == key.as_ref()) {
             match value {
                 Some(v) => {
                     if self.attributes[pos].1 == v {
@@ -268,7 +294,7 @@ impl Node {
                 }
             }
         } else if let Some(v) = value {
-            self.attributes.push((lower, v.to_owned()));
+            self.attributes.push((key.into_owned(), v.to_owned()));
             true
         } else {
             false

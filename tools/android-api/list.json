@@ -1,0 +1,36 @@
+{
+  "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/ChangeCue.kt": {
+    "android.view.HapticFeedbackConstants#CONFIRM": 1
+  },
+  "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/FrameProbe.kt": {
+    "android.view.ViewTreeObserver#registerFrameCommitCallback": 1
+  },
+  "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/HomeActivity.kt": {
+    "android.view.HapticFeedbackConstants#CONFIRM": 1
+  },
+  "examples/android-brownfield/app/src/main/res/values/themes.xml": {
+    "@android:style/Theme.DeviceDefault.DayNight": 1
+  },
+  "packages/create-bake-app/templates/base/android/app/src/main/res/values/themes.xml": {
+    "@android:style/Theme.DeviceDefault.DayNight": 1,
+    "android:enforceNavigationBarContrast": 1
+  },
+  "registry/modules/biometrics/Biometrics.kt": {
+    "android.hardware.biometrics.BiometricManager": 1,
+    "android.hardware.biometrics.BiometricManager#BIOMETRIC_ERROR_NO_HARDWARE": 1,
+    "android.hardware.biometrics.BiometricManager#BIOMETRIC_SUCCESS": 1,
+    "android.hardware.biometrics.BiometricManager#canAuthenticate": 1,
+    "android.hardware.biometrics.BiometricPrompt.Builder#setDeviceCredentialAllowed": 1
+  },
+  "registry/modules/hinge/Hinge.kt": {
+    "android.app.Activity#unregisterActivityLifecycleCallbacks": 1
+  },
+  "registry/modules/permissions/Permissions.kt": {
+    "android.Manifest.permission#ACCESS_BACKGROUND_LOCATION": 2,
+    "android.Manifest.permission#BLUETOOTH_CONNECT": 1,
+    "android.Manifest.permission#BLUETOOTH_SCAN": 1,
+    "android.Manifest.permission#POST_NOTIFICATIONS": 2,
+    "android.Manifest.permission#READ_MEDIA_IMAGES": 2,
+    "android.Manifest.permission#READ_MEDIA_VIDEO": 1
+  }
+}

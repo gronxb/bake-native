@@ -1,0 +1,530 @@
+use super::*;
+use bake_host::MockHostConfig;
+use std::ptr::null_mut;
+
+fn frame(phase: u8, height: f64) -> KeyboardFrame {
+    KeyboardFrame { height, phase, progress: height / 300., target: 300., visible: height > 0., ..Default::default() }
+}
+
+unsafe fn view(doc: &mut Doc<MockHostConfig>, parent: *mut Node, kind: Tag) -> *mut Node {
+    let n = doc.create_baked_node(kind);
+    doc.insert_node(parent, n, null_mut());
+    n
+}
+
+// In content coordinates, every offset in this interval reveals the entire
+// 40px field. The nearest such offset preserves as much user scroll as possible.
+fn reveals(bottom: f32, gap: f32, edge: f32, y: f32, current: f32, max: f32) -> bool {
+    let first = bottom + gap - edge;
+    let last = bottom - 40.;
+    let visible = (bottom - y + gap <= edge || y == max) && (last >= y || y == 0.);
+    visible && y == current.clamp(first, last).clamp(0., max)
+}
+
+#[test]
+fn band_rejects_absolute_delta_missing_offset_and_both_upward_suppressions() {
+    let valid = |bottom, y| reveals(bottom, 20., 500., y, 260., 400.);
+    assert!(!valid(820., 80.)); // delta used as destination
+    assert!(!valid(820., 320.)); // no bottomOffset
+    for smooth in [true, false] {
+        assert!(!valid(120., 260.)); // ignore all negative deltas
+        let gated = if smooth { 80. } else { 260. };
+        assert_eq!(valid(120., gated), smooth); // opening must also move up
+    }
+}
+
+#[test]
+fn toolbar_tracks_both_directions_and_rejects_a_zero_closed_offset() {
+    for bar in [44., 63.5] {
+        for i in (0..=100).chain((0..100).rev()) {
+            let progress = i as f32 / 100.;
+            let height = 300. * progress;
+            let keyboard_top = 800. - height;
+            let valid = |y: f32| {
+                let bottom = 800. + y;
+                bottom - bar >= keyboard_top - bar * progress - 0.0001
+                    && (i != 100 || bottom == keyboard_top)
+            };
+            if i == 0 { assert!(!valid(0.)); }
+            for offset in [0., 12.] {
+                let mut b = Binding { kind: TOOLBAR, offset, closed: bar, layout: 0.,
+                    y: 0., node: null_mut(), suspended: false, scroll: None };
+                b.update(KeyboardFrame { progress: progress as f64, ..frame(MOVE, height as f64) });
+                if offset == 0. { assert!(valid(b.y), "frame {i}, y={}", b.y); }
+                let bottom = 800. + b.y;
+                let expected = (keyboard_top + offset).min(800.) + bar - bar * progress;
+                assert!((bottom - expected).abs() < 0.0001);
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_toolbar_binding_clears_previous_transform() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let bar = view(&mut doc, root, Tag::View);
+        doc.keyboard_frame(frame(SHOWN, 300.));
+        for bad in [-1., f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+            for (opened, closed) in [(bad, 44.), (0., bad)] {
+                doc.bind_keyboard(bar, TOOLBAR, 0., 44.);
+                assert_eq!((*bar).keyboard_y, -300.);
+                doc.bind_keyboard(bar, TOOLBAR, opened, closed);
+                assert!(doc.keyboard.active(bar).is_none());
+                assert_eq!((*bar).keyboard_y, 0.);
+            }
+        }
+    }
+}
+
+#[test]
+fn reveal_uses_the_nearer_edge_and_prefers_the_bottom_for_oversized_fields() {
+    assert_eq!(reveal_delta(450., 500., 100., 480., 600., 12.), 32.);
+    assert_eq!(reveal_delta(50., 510., 100., 600., 500., 12.), 22.);
+    assert_eq!(reveal_delta(50., 488., 100., 600., 500., 12.), -50.);
+    assert_eq!(reveal_delta(100., 488., 100., 600., 500., 12.), 0.);
+}
+
+#[test]
+fn opening_scroll_is_visible_and_minimal_at_the_live_offset() {
+    // Absolute content coordinates are the independent model, including after a resize.
+    for (start, current, bottom, height, viewport) in [
+        (260_f32, 260., 820_f32, 300., 800.), // partially obscured
+        (260., 260., 700., 300., 800.), // already clear
+        (260., 260., 120., 300., 800.), // above the scrollport
+        (260., 260., 750., 300., 800.), // only the clearance is obscured
+        (260., 260., 1180., 300., 800.), // clamped
+        (260., 370., 820., 300., 800.), // user scrolled during the animation
+        (260., 420., 820., 300., 800.), // past the new maximum
+        (260., 260., 700., 380., 800.), // retarget now obscures the field
+        (260., 260., 820., 240., 800.), // shorter keyboard retarget
+        (260., 260., 820., 200., 700.), // resized viewport with residual overlap
+        (260., 260., 820., 0., 500.), // adjustResize, no overlap
+    ] {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let scroll = view(&mut doc, root, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            let field = view(&mut doc, content, Tag::TextInput);
+            doc.set_attr(scroll, "style", Some("height:100%"));
+            doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+            doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
+            doc.set_style(field, StyleKey::Top, (bottom - 40.) as f64, UNIT_POINT);
+            let gap: f32 = 20.;
+            doc.bind_keyboard(content, SCROLL, gap + 10., 0.); // extra space is only padding
+            doc.commit(390., 800.);
+            doc.focus_node(field, true);
+            doc.set_scroll_offset(scroll, 0., start);
+            doc.keyboard_frame(frame(WILL_SHOW, 1.));
+            let delta = start.clamp(bottom + gap - 500., bottom - 40.) - start;
+            doc.bind_keyboard(scroll, SCROLL_PLAN, gap, delta);
+            doc.keyboard_frame(frame(MOVE, 150.));
+            assert_eq!((*content).keyboard_y, -delta.min(400. - start) / 2.);
+            doc.set_scroll_offset(scroll, 0., current);
+            doc.commit(390., viewport);
+            doc.keyboard_frame(KeyboardFrame { visible: true, target: height, ..frame(SHOWN, height) });
+
+            let edge = viewport - height as f32;
+            let max = 1200. - viewport;
+            let actual = (*scroll).scroll_y;
+            let rect = doc.node_rect(field);
+            assert_eq!(rect.h, 40.);
+            assert_eq!(rect.y + rect.h, bottom - actual);
+            assert!(reveals(bottom, gap, edge, actual, current, max), "bottom={bottom}, y={actual}");
+        }
+    }
+}
+
+// Every motion frame places the field between its two settled screen positions.
+// The last translation and the real scroll must trade places in one host commit.
+#[test]
+fn scroll_follows_keyboard_and_settles_without_a_flash() {
+    use bake_host::HostCall;
+    for modal in [false, true] {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let mut parent = doc.root;
+            if modal {
+                parent = view(&mut doc, parent, Tag::Modal);
+                doc.show_modal(parent);
+            }
+            let scroll = view(&mut doc, parent, Tag::ScrollView);
+            let content = view(&mut doc, scroll, Tag::View);
+            let field = view(&mut doc, content, Tag::TextInput);
+            doc.set_style(scroll, StyleKey::Height, 500., UNIT_POINT);
+            doc.set_style(content, StyleKey::Height, 900., UNIT_POINT);
+            doc.set_style(content, StyleKey::FlexShrink, 0., UNIT_POINT);
+            doc.set_attr(field, "style", Some("margin-top:690px;box-sizing:border-box;height:40px;flex-shrink:0"));
+            doc.bind_keyboard(content, SCROLL, 20., 0.);
+            doc.commit(390., 844.);
+            assert_eq!(doc.node_rect(field).h, 40.);
+            doc.focus_node(field, true);
+            doc.scroll_to(scroll, 0., 40., false);
+            doc.keyboard.observers = 2;
+            let initial = doc.node_rect(field).y;
+            for opening in [true, false] {
+                let (from, to) = if opening { (40., 250.) } else { (270., 40.) };
+                // A user scroll while shown changes the starting position for dismissal.
+                if !opening { doc.scroll_to(scroll, 0., from, false); }
+                let mut start = frame(if opening { WILL_SHOW } else { WILL_HIDE }, if opening { 0. } else { 300. });
+                start.visible = true;
+                if !opening { start.target = 0.; }
+                assert!(doc.keyboard_frame(start));
+                if opening {
+                    doc.bind_keyboard(scroll, SCROLL_PLAN, 20., to - from);
+                } else {
+                    doc.bind_keyboard(scroll, SCROLL_PLAN, from, to);
+                }
+                let layouts = doc.layout_runs;
+                let writes = doc.host.direct_gpu_calls;
+                let mut last = initial + 40. - from;
+                for i in 1..=50 {
+                    let height = if opening { i * 6 } else { 300 - i * 6 };
+                    assert!(!doc.keyboard_frame(frame(MOVE, height as f64)));
+                    let y = doc.node_rect(field).y;
+                    let expected = initial + 40. - from + (from - to) * i as f32 / 50.;
+                    assert!((y - expected).abs() < 0.01, "modal={modal}, opening={opening}, frame {i}: {y} vs {expected}");
+                    assert!((y - last).abs() <= 7. && (y - last) * (from - to) > 0.);
+                    assert_eq!((*scroll).scroll_y, from);
+                    last = y;
+                }
+                assert_eq!(doc.layout_runs, layouts);
+                assert_eq!(doc.host.direct_gpu_calls - writes, 50);
+                doc.host.calls.clear();
+                let end = if opening { frame(SHOWN, 300.) } else { KeyboardFrame::default() };
+                assert!(doc.keyboard_frame(end));
+                assert_eq!((*content).applied.transform.unwrap().ty, 0.);
+                assert_eq!((*scroll).scroll_y, to);
+                assert!((doc.node_rect(field).y - last).abs() < 0.01);
+                let calls = &doc.host.calls;
+                assert!(calls.iter().any(|c| matches!(c, HostCall::SetScrollTo { y, animated: false, .. } if *y == to)));
+                assert!(calls.iter().any(|c| matches!(c, HostCall::SetTransform { transform, .. } if transform.ty == 0.)));
+                assert_eq!(calls.iter().filter(|c| matches!(c, HostCall::OnCommitEnd)).count(), 1);
+                assert!(matches!(calls.last(), Some(HostCall::OnCommitEnd)));
+            }
+        }
+    }
+}
+
+#[test]
+fn scroll_inset_survives_dismissal_and_the_plan_expires_at_rest() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let scroll = view(&mut doc, root, Tag::ScrollView);
+        let content = view(&mut doc, scroll, Tag::View);
+        doc.set_style(scroll, StyleKey::Height, 200., UNIT_POINT);
+        doc.bind_keyboard(content, SCROLL, 20., 0.);
+        doc.commit(390., 844.);
+        let height = || (*content).applied.frame.unwrap().h;
+        assert_eq!(height(), 0.);
+        doc.keyboard_frame(frame(WILL_SHOW, 1.));
+        assert_eq!(height(), 320.);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 0., 80.);
+        doc.keyboard_frame(frame(SHOWN, 300.));
+        doc.scroll_to(scroll, 0., 60., false);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 60., 90.);
+        doc.keyboard_frame(frame(MOVE, 240.));
+        assert_eq!((*content).keyboard_y, 0.);
+        doc.keyboard_frame(KeyboardFrame { target: 0., ..frame(WILL_HIDE, 240.) });
+        assert_eq!(height(), 320.);
+        doc.keyboard_frame(frame(MOVE, 180.));
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 60., -10.);
+        doc.keyboard_frame(frame(MOVE, 75.));
+        assert_eq!((*content).keyboard_y, 45.);
+        doc.keyboard_frame(KeyboardFrame::default());
+        assert_eq!(height(), 0.);
+        assert_eq!((*scroll).scroll_y, 0.);
+    }
+}
+
+#[test]
+fn scroll_plan_targets_only_its_content_and_preserves_horizontal_scroll() {
+    use bake_host::HostCall;
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let other = view(&mut doc, root, Tag::View);
+        doc.bind_keyboard(other, SCROLL, 0., 0.);
+        let scroll = view(&mut doc, root, Tag::ScrollView);
+        let sibling = view(&mut doc, scroll, Tag::View);
+        let content = view(&mut doc, scroll, Tag::View);
+        doc.set_attr(scroll, "style", Some("width:200px;height:200px"));
+        doc.set_attr(content, "style", Some("width:500px;height:600px;flex-shrink:0"));
+        doc.bind_keyboard(scroll, POSITION, 0., 0.);
+        doc.bind_keyboard(sibling, STICKY, 12., 8.);
+        doc.bind_keyboard(content, SCROLL, 0., 0.);
+        doc.commit(390., 844.);
+        doc.keyboard_frame(frame(WILL_SHOW, 1.));
+        doc.scroll_to(scroll, 30., 40., false);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 40., 900.);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, f32::NAN, 120.);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 40., f32::NEG_INFINITY);
+        doc.keyboard_frame(frame(MOVE, 150.));
+        assert_eq!((*scroll).keyboard_y, -150.);
+        assert_eq!((*other).keyboard_y, 0.);
+        assert_eq!((*sibling).keyboard_y, -140.);
+        assert_eq!((*content).keyboard_y, -180.);
+        doc.host.calls.clear();
+        doc.keyboard_frame(frame(SHOWN, 300.));
+        let calls = &doc.host.calls;
+        let reset = calls.iter().position(|c| matches!(c, HostCall::SetTransform { transform, .. } if transform.ty == 0.)).unwrap();
+        let scroll_to = calls.iter().position(|c| matches!(c, HostCall::SetScrollTo { x: 30., y: 400., animated: false, .. })).unwrap();
+        assert!(reset < scroll_to);
+    }
+}
+
+#[test]
+fn recycled_scroll_content_drops_motion_from_the_previous_row() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let list = view(&mut doc, root, Tag::List);
+        let slot = view(&mut doc, list, Tag::View);
+        let scroll = view(&mut doc, slot, Tag::ScrollView);
+        let content = view(&mut doc, scroll, Tag::View);
+        doc.bind_keyboard(content, SCROLL, 0., 0.);
+        doc.commit(390., 844.);
+        doc.keyboard_frame(frame(MOVE, 60.));
+        assert_eq!((*content).keyboard_y, 0.);
+        doc.keyboard_frame(KeyboardFrame { target: 0., ..frame(WILL_HIDE, 240.) });
+        doc.set_scroll_offset(scroll, 0., 80.);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+        doc.keyboard_frame(frame(MOVE, 150.));
+        assert_eq!((*content).keyboard_y, 40.);
+        doc.set_list_slot_row(slot, None);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 100., 0.);
+        assert!(doc.keyboard.bindings.iter().all(|b| b.scroll.is_none()));
+        doc.set_list_slot_row(slot, Some(5));
+        doc.keyboard_frame(frame(MOVE, 240.));
+        assert_eq!((*content).keyboard_y, 0.);
+    }
+}
+
+#[test]
+fn unmounted_content_never_sends_motion_or_settle_calls() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        doc.commit(390., 844.);
+        doc.keyboard_frame(frame(MOVE, 60.));
+        let scroll = view(&mut doc, root, Tag::ScrollView);
+        let content = view(&mut doc, scroll, Tag::View);
+        doc.bind_keyboard(content, SCROLL, 0., 0.);
+        assert_eq!((*content).keyboard_y, 0.);
+        doc.bind_keyboard(scroll, SCROLL_PLAN, 80., 0.);
+        doc.host.calls.clear();
+        doc.keyboard_frame(frame(MOVE, 150.));
+        doc.keyboard_frame(KeyboardFrame::default());
+        assert!(doc.host.calls.is_empty());
+    }
+}
+
+#[test]
+fn motion_uses_only_direct_writes_and_settles_exactly_once() {
+    for kind in [PADDING, HEIGHT, POSITION, STICKY, TOOLBAR] {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let root = doc.root;
+            let node = view(&mut doc, root, Tag::View);
+            doc.set_style(node, StyleKey::PaddingBottom, 10., UNIT_POINT);
+            doc.bind_keyboard(node, kind, 0., 0.);
+            doc.commit(390., 844.);
+            for opening in [true, false] {
+                let before = doc.layout_runs;
+                let direct = doc.host.direct_gpu_calls;
+                for i in 1..=60 {
+                    let height = if opening { i * 5 } else { 300 - i * 5 };
+                    assert!(!doc.keyboard_frame(frame(MOVE, height as f64)));
+                    doc.commit(390., 844.);
+                    assert_eq!(doc.layout_runs - before, 0, "kind {kind}, step {i}");
+                    assert_eq!(doc.host.direct_gpu_calls - direct, i);
+                }
+                let end = if opening { frame(SHOWN, 300.) } else { KeyboardFrame::default() };
+                doc.keyboard_frame(end);
+                doc.keyboard_frame(end);
+                let relayout = matches!(kind, PADDING | HEIGHT);
+                if relayout { assert_eq!(doc.host.direct_gpu_calls - direct, 60); }
+                assert_eq!(doc.layout_runs - before, u64::from(relayout));
+                let expected = match (kind, opening) {
+                    (PADDING, true) => 310.,
+                    (HEIGHT, true) => 544.,
+                    _ => 10.,
+                };
+                assert_eq!((*node).applied.frame.unwrap().h, expected, "kind {kind}");
+                assert_eq!((*node).applied.transform.unwrap().ty, if opening && !relayout { -300. } else { 0. });
+                doc.keyboard.observers = 1;
+                assert!(!doc.keyboard_frame(end));
+                doc.keyboard.observers = 0;
+            }
+        }
+    }
+}
+
+#[test]
+fn recycling_suspends_bindings_and_reseeds_reused_slots() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let list = view(&mut doc, root, Tag::List);
+        let slot = view(&mut doc, list, Tag::View);
+        let child = view(&mut doc, slot, Tag::View);
+        doc.bind_keyboard(child, POSITION, 10., 0.);
+        doc.commit(390., 844.);
+        doc.keyboard_frame(frame(MOVE, 50.));
+        assert_eq!((*child).keyboard_y, -40.);
+        doc.set_list_slot_row(slot, None);
+        doc.commit(390., 844.);
+        let calls = doc.host.direct_gpu_calls;
+        doc.keyboard_frame(frame(MOVE, 100.));
+        assert_eq!((*child).keyboard_y, 0.);
+        assert_eq!(doc.host.direct_gpu_calls, calls);
+        doc.set_list_slot_layout(slot, Some(5), 0., 200.);
+        doc.commit(390., 844.);
+        assert_eq!((*child).keyboard_y, -90.);
+    }
+}
+
+#[test]
+fn late_binding_composes_with_live_user_matrix_and_restores_on_hide_or_disable() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let node = view(&mut doc, root, Tag::View);
+        doc.keyboard.observers = 2;
+        assert!(!doc.keyboard_frame(frame(MOVE, 123.)));
+        assert!(doc.keyboard_frame(frame(SHOWN, 300.)));
+        doc.bind_keyboard(node, STICKY, 12., 0.);
+        doc.commit(390., 844.);
+        let identity = Transform2D::IDENTITY;
+        for user in [
+            identity,
+            Transform2D { tx: 7., ty: -5., ..identity },
+            Transform2D { a: 2., d: 3., ..identity },
+            Transform2D { a: 0., b: 1., c: -1., d: 0., tx: 4., ty: 8. },
+        ] {
+            assert!(doc.set_transform_direct(node, user));
+            let expected = Transform2D::multiply(user, Transform2D { ty: -288., ..identity });
+            assert_eq!((*node).applied.transform, Some(expected));
+            assert_eq!((*node).computed.transform, user);
+            doc.keyboard_frame(KeyboardFrame::default());
+            assert_eq!((*node).applied.transform, Some(user));
+            doc.keyboard_frame(frame(SHOWN, 300.));
+            doc.bind_keyboard(node, 0, 0., 0.);
+            doc.commit(390., 844.);
+            assert_eq!((*node).applied.transform, Some(user));
+            doc.bind_keyboard(node, STICKY, 12., 0.);
+            doc.commit(390., 844.);
+            assert_eq!((*node).applied.transform, Some(expected));
+        }
+        doc.remove_node(root, node);
+        assert!(doc.keyboard.bindings.is_empty());
+    }
+}
+
+#[test]
+fn modal_scroll_in_embedded_card_uses_modal_window_not_card_height() {
+    for with_screen_y in [true, false] {
+        for (field_top, expected_scroll) in [(400_f32, 0_f32), (520., 68.)] {
+            unsafe {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                let root = doc.root;
+                let modal = view(&mut doc, root, Tag::Modal);
+                doc.show_modal(modal);
+                doc.set_modal_viewport(390., 844., 0., 0., 0., 0.);
+                let scroll = view(&mut doc, modal, Tag::ScrollView);
+                let content = view(&mut doc, scroll, Tag::View);
+                let field = view(&mut doc, content, Tag::TextInput);
+                doc.set_attr(scroll, "style", Some("position:absolute;top:60px;height:700px;width:390px"));
+                doc.set_attr(content, "style", Some("height:1200px;flex-shrink:0"));
+                doc.set_attr(field, "style", Some("position:absolute;box-sizing:border-box;height:40px"));
+                // Field sits at `field_top` in window coordinates (`scroll.top` is 60px).
+                doc.set_style(field, StyleKey::Top, (field_top - 60.) as f64, UNIT_POINT);
+                doc.bind_keyboard(content, SCROLL, 16., 0.);
+                // Embedded card is only 350x300 while the Modal fills the 390x844 window.
+                doc.commit(350., 300.);
+                doc.focus_node(field, true);
+
+                let mut will = KeyboardFrame {
+                    phase: WILL_SHOW, height: 0., target: 336., visible: true, progress: 0.,
+                    ..Default::default()
+                };
+                let mut shown = KeyboardFrame {
+                    phase: SHOWN, height: 336., target: 336., visible: true, progress: 1.,
+                    ..Default::default()
+                };
+                if with_screen_y {
+                    will.screen_y = 508.;
+                    will.frame_width = 390.;
+                    will.frame_height = 336.;
+                    shown.screen_y = 508.;
+                    shown.frame_width = 390.;
+                    shown.frame_height = 336.;
+                }
+                doc.keyboard_frame(will);
+                doc.bind_keyboard(scroll, SCROLL_PLAN, 16., expected_scroll);
+                doc.keyboard_frame(shown);
+                assert_eq!(
+                    (*scroll).scroll_y, expected_scroll,
+                    "with_screen_y={with_screen_y}, field_top={field_top}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn keyboard_frame_updates_when_real_window_coordinates_change_at_zero_overlap() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        doc.commit(350., 300.);
+        doc.keyboard.observers = 2;
+        let text_kb = KeyboardFrame {
+            phase: SHOWN, height: 0., target: 0., visible: true, progress: 1.,
+            screen_x: 120., screen_y: 508., frame_width: 320., frame_height: 260.,
+            ..Default::default()
+        };
+        assert!(doc.keyboard_frame(text_kb));
+        assert!(!doc.keyboard_frame(text_kb));
+        let numeric_kb = KeyboardFrame { screen_y: 542., frame_height: 226., ..text_kb };
+        assert!(doc.keyboard_frame(numeric_kb));
+        assert_eq!(doc.keyboard.frame.screen_x, 120.);
+        assert_eq!(doc.keyboard.frame.screen_y, 542.);
+        assert_eq!(doc.keyboard.frame.frame_width, 320.);
+        assert_eq!(doc.keyboard.frame.frame_height, 226.);
+    }
+}
+
+#[test]
+fn keyboard_frame_scroll_reveal_stays_invariant_under_offset_root_window_origin() {
+    unsafe {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        let root = doc.root;
+        let scroller = view(&mut doc, root, Tag::ScrollView);
+        let content = view(&mut doc, scroller, Tag::View);
+        let spacer = view(&mut doc, content, Tag::View);
+        let field = view(&mut doc, content, Tag::TextInput);
+        doc.set_style(scroller, StyleKey::Width, 320., UNIT_POINT);
+        doc.set_style(scroller, StyleKey::Height, 500., UNIT_POINT);
+        doc.set_style(spacer, StyleKey::Height, 440., UNIT_POINT);
+        doc.set_style(field, StyleKey::Height, 40., UNIT_POINT);
+        doc.set_style(content, StyleKey::PaddingBottom, 200., UNIT_POINT);
+        doc.bind_keyboard(content, SCROLL, 0., 0.);
+        doc.commit(320., 500.);
+        doc.focus_node(field, false);
+
+        // Offset root window origin (24, 186): JS-facing measure_in_window / __bn.rect shifts by (24, 186),
+        // while internal keyboard_frame uses root-local node_rect against viewport_h - kb_height.
+        let win_rect = doc.measure_in_window(field, 24., 186.);
+        assert!((win_rect.y - (440. + 186.)).abs() < 0.5);
+
+        // Keyboard overlaps the 500px root by 200px (visible edge = 300px). Field bottom is 480px;
+        // with 16px clearance, scroll must reveal to 480 + 16 - 300 = 196px (NOT shifted by +186px).
+        doc.keyboard_frame(frame(WILL_SHOW, 1.));
+        doc.bind_keyboard(scroller, SCROLL_PLAN, 16., 196.);
+        doc.keyboard_frame(frame(SHOWN, 200.));
+        assert!(((*scroller).scroll_y - 196.).abs() < 0.5, "scroll_y={}", (*scroller).scroll_y);
+    }
+}

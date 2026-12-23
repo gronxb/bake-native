@@ -104,7 +104,7 @@ export function App() @{
         <View class="offset-stage" testID="offset-stage">
           <View class="offset-wrap" onLayout={measure('wrap')}>
             <View class="offset-box" testID="offset-box" onLayout={measure('box')} nativeID="offset-box">
-              <Element class="bounds" ref={probe} />
+              <View class="bounds" ref={probe} />
             </View>
           </View>
         </View>

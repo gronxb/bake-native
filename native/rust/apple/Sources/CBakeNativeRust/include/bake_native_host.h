@@ -180,6 +180,7 @@ typedef struct BakeCHostVTable {
   void *ctx;
   void *(*create_view)(void *, BakeHostNodeKind, uint32_t custom_type);
   void (*release_view)(void *, void *);
+  /* A child the parent already has moves to index, counted without it, and is not removed. */
   void (*insert_child)(void *, void *parent, void *child, uint32_t index);
   void (*remove_child)(void *, void *parent, void *child);
   void (*set_frame)(void *, void *, float x, float y, float w, float h);
@@ -195,7 +196,7 @@ typedef struct BakeCHostVTable {
   void (*set_opacity_direct)(void *, void *, float opacity);
   void (*set_list_config)(void *, void *, const BakeListConfig *);
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
-  void (*set_handlers)(void *, void *, uintptr_t node_id, uint32_t mask);
+  void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
@@ -312,6 +313,18 @@ typedef void (*BakeNativeTypography)(
 typedef struct BakeNativeStyle BakeNativeStyle;
 BakeNativeStyle *bake_native_doc_set_styled_text_hooks(
     BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics);
+/// The advances of 'x' and '0' in the font a CSS `font-family` CSV resolves to (empty: the default
+/// font), in CSS px. Do not round them: a text field multiplies them by its `size`.
+typedef bool (*BakeNativeCharAdvances)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    float *out_x,
+    float *out_zero);
+void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,

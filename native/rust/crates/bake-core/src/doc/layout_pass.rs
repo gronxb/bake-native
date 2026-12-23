@@ -17,6 +17,7 @@ impl DocCore {
             {
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+                    char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
                 };
                 let layout = &mut self.layout;
                 let clamps = {
@@ -54,7 +55,10 @@ impl DocCore {
         let mut items = std::mem::take(&mut *text_items.borrow_mut());
         items.sort_unstable();
         items.dedup();
-        let mut metrics = measurement::Measurement { hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr };
+        let mut metrics = measurement::Measurement {
+            hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+            char_advances: self.char_advances, field_fonts: &mut self.field_fonts,
+        };
         let mut measure = text_measure::measurer(
             &mut metrics,
             self.styled_measure,

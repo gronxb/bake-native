@@ -6,6 +6,7 @@
 //   installed by the host before this runs: globalThis.__bn (JSI bridge + module allowlist/constants),
 //   __bakeInitialProps (root component props), __bakeEmit(name, payload) (JS -> host events),
 //   __bakeReportError({kind, message, stack, code}) (debug cores only: the red error overlay)
+import { createElementMethods } from './element-methods.js';
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createSignalSession } from './signal/signal-driver.js';
 import { installDOMException } from './dom-exception.js';
@@ -324,13 +325,15 @@ if (signalSession) {
   });
   globalThis.__bakeTextFields = {
     planScroll: bindKeyboard && ((el, from, to) => bindKeyboard(signalSession.getHandle(el.id), 7, from, to)),
-    measureInWindow: (el) => (el && typeof el.id === 'number' ? signalSession.measureInWindow(el.id) : null),
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
     last: () => handle(lastTextFieldId),
     isTextField: (el) => el != null && signalSession.isTextField(el.id),
     focus: (el) => signalSession.focus(el.id),
-    watch: (fn) => (focusWatchers.add(fn), () => focusWatchers.delete(fn)),
+    watch(fn) {
+      focusWatchers.add(fn);
+      return () => focusWatchers.delete(fn);
+    },
   };
 }
 const post = globalThis.__bakePost ?? (typeof __host !== 'undefined' ? __host.post : () => {});
@@ -631,46 +634,9 @@ if (signalSession && mediaApi) {
 const elements = new Map();
 const captured = new Map(); // pointerId -> node id (what JS asked for; the core decides)
 let pendingCaptures = null;
-const elementProtoMethods = {
-  nodeType: 1,
-  setPointerCapture(pointerId) {
-    captured.set(pointerId, this.id);
-    if (signalSession) signalSession.capturedPointers.set(pointerId, this.id);
-    (pendingCaptures ??= []).push([this.id, pointerId, 1]);
-  },
-  releasePointerCapture(pointerId) {
-    if (captured.get(pointerId) === this.id) captured.delete(pointerId);
-    if (signalSession && signalSession.capturedPointers.get(pointerId) === this.id)
-      signalSession.capturedPointers.delete(pointerId);
-    (pendingCaptures ??= []).push([this.id, pointerId, 0]);
-  },
-  hasPointerCapture(pointerId) {
-    return captured.get(pointerId) === this.id;
-  },
-  scrollTo(xOrOpts, y) {
-    if (!signalSession) return;
-    if (xOrOpts && typeof xOrOpts === 'object') {
-      signalSession.scrollTo(this.id, xOrOpts.left ?? 0, xOrOpts.top ?? 0, xOrOpts.behavior === 'smooth');
-    } else {
-      signalSession.scrollTo(this.id, Number(xOrOpts) || 0, Number(y) || 0, false);
-    }
-  },
-  scrollIntoView(arg) {
-    if (!signalSession) return;
-    signalSession.scrollIntoView(this.id, arg);
-  },
-  get value() {
-    if (Object.prototype.hasOwnProperty.call(this, '__bakeExpandoValue')) return this.__bakeExpandoValue;
-    if (signalSession) return signalSession.getControlValue(this.id);
-    return undefined;
-  },
-  set value(v) {
-    if (signalSession && signalSession.setControlValue(this.id, v)) {
-      return;
-    }
-    this.__bakeExpandoValue = v;
-  },
-};
+const elementProtoMethods = createElementMethods(signalSession, captured, (request) => {
+  (pendingCaptures ??= []).push(request);
+});
 const elementProtos = new WeakMap();
 const elementProtoDescriptors = Object.getOwnPropertyDescriptors(elementProtoMethods);
 const baseElementProto = Object.defineProperties(Object.create(null), elementProtoDescriptors);

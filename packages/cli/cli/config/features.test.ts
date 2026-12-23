@@ -93,18 +93,14 @@ describe('validateDirect, validateCss, validateRegistries', () => {
 });
 
 describe('validateLocales, validateBake, validateResumable', () => {
-  test('validateLocales validates BCP 47 tags, duplicates, and RTL target restrictions', () => {
+  test('validateLocales validates BCP 47 tags, duplicates, and accepts RTL on every target', () => {
     assert.doesNotThrow(() => validateLocales(undefined, ['windows'], '', fail));
     assert.doesNotThrow(() => validateLocales(['en', 'ko', 'zh-Hant', 'pt-BR'], ['web', 'windows'], '', fail));
-    assert.doesNotThrow(() => validateLocales(['en', 'ar'], ['web', 'ios', 'android', 'mac'], '', fail));
+    assert.doesNotThrow(() => validateLocales(['en', 'ar'], ['web', 'ios', 'android', 'mac', 'windows'], '', fail));
 
     assert.throws(() => validateLocales([], ['web'], '', fail), /non-empty array/);
     assert.throws(() => validateLocales(['not_a_tag'], ['web'], '', fail), /not a BCP 47 language tag/);
     assert.throws(() => validateLocales(['en-US', 'en-us'], ['web'], '', fail), /listed twice/);
-    assert.throws(
-      () => validateLocales(['en', 'ar'], ['web', 'windows'], '', fail),
-      /written right to left, and windows does not lay out right-to-left text yet/,
-    );
   });
 
   test('validateBake & validateResumable', () => {

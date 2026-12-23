@@ -93,6 +93,12 @@ public final class BakeNativeCustomViewRegistry {
     factories.removeValue(forKey: id)
   }
 
+  /// Whether a view can be created now. An app may register views while the bundle runs.
+  func isRegistered(typeId: UInt32) -> Bool {
+    factories[typeId] != nil || Self.builtins[typeId] != nil
+      || typeId == BakeCameraView.customTypeId || typeId == BakeWebView.customTypeId
+  }
+
   public func create(typeId: UInt32) -> UIView? {
     factories[typeId]?.make()
   }
@@ -341,13 +347,16 @@ extension UIView {
     bakeAuxState(for: self, create: false)?.pointerRecognizer != nil
   }
 
-  func bakeSetPointerHandler(_ handler: (@MainActor (String, [String: Any]) -> Void)?) {
+  func bakeSetPointerHandler(
+    rootView: BakeNativeRootView? = nil,
+    _ handler: (@MainActor (String, [String: Any]) -> Void)?
+  ) {
     if let existing = bakeAuxState(for: self, create: false)?.pointerRecognizer {
       removeGestureRecognizer(existing)
       bakeAuxState(for: self, create: false)?.pointerRecognizer = nil
     }
     if let handler {
-      let rec = BakePointerRecognizer(onPointer: handler)
+      let rec = BakePointerRecognizer(rootView: rootView, onPointer: handler)
       addGestureRecognizer(rec)
       bakeAuxState(for: self, create: true)?.pointerRecognizer = rec
       isUserInteractionEnabled = true

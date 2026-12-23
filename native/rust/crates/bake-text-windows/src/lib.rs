@@ -33,6 +33,8 @@ mod font;
 mod mask;
 #[cfg(windows)]
 mod outline;
+#[cfg(windows)]
+mod text_props;
 
 #[cfg(windows)]
 pub use backend::{DirectWriteBackend, LineWidthMode};

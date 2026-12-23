@@ -211,6 +211,7 @@ impl DocCore {
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
     /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
     /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    /// Shared by both `getBoundingClientRect()` (`__bn.rect`) and `ref.measureInWindow()`.
     pub unsafe fn measure_in_window(
         &self,
         node: *const Node,
@@ -224,12 +225,12 @@ impl DocCore {
         {
             return Frame::default();
         }
-        let mut rect = self.node_rect(node);
-        if !self.is_in_modal_overlay(node) {
-            rect.x += root_origin_x;
-            rect.y += root_origin_y;
-        }
-        rect
+        crate::events::bounding_client_rect_in_window(
+            node,
+            self.is_in_modal_overlay(node),
+            root_origin_x,
+            root_origin_y,
+        )
     }
 
     /// Last committed border box relative to the immediate parent, before paint transforms.
@@ -299,6 +300,22 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// The host moved the focus: a tap, or a command of ours that it has played by now. Sends the host
+    /// nothing. `input.host_focused` is what the host did, `input.focused` what the app wants. While a
+    /// wish waits for its view the two differ, and a report does not undo the wish.
+    pub unsafe fn focus_reported(&mut self, node: *mut Node, focused: bool) {
+        let input = &mut self.input;
+        let waits = input.focused != input.host_focused;
+        input.host_focused = match focused {
+            true => node,
+            false if input.host_focused == node => std::ptr::null_mut(),
+            false => return, // Late: the focus is elsewhere already.
+        };
+        if !waits {
+            input.set_focus(input.host_focused, false);
+        }
+    }
+
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
         build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
     }

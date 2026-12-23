@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, vi } from 'vitest';
-import { build as viteBuild, parseAst } from 'vite';
+import { parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
 import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
-import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
+import { createMockHost, createSignalSession, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { lowerViews } from '../compiler/lower-views.ts';
+import { compileNative, buildNativeTemplates, loadPrimitives, primitiveModule } from '../test/native-templates.ts';
 import { createTestRoot } from '../test/host-commands.js';
 import { octaneRenderer } from './octane-renderer.js';
 import { pressableChildren } from './pressable-children.js';
@@ -422,61 +423,6 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
 });
 
 const nativeTargets = ['ios', 'android', 'mac', 'windows'] as const;
-function compileNative(code: string, id: string) {
-  return compile(code, id, {
-    mode: 'client',
-    hmr: false,
-    renderer: {
-      id: 'native',
-      target: 'universal',
-      text: 'host',
-      module: 'bake:renderer',
-      capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
-    },
-  });
-}
-
-async function buildNativeTemplates(target: string, entries: string[]) {
-  const output = await viteBuild({
-    logLevel: 'silent',
-    define: {
-      'import.meta.env.BAKE_TARGET': JSON.stringify(target),
-    },
-    plugins: [
-      {
-        name: 'compile-tsrx-native',
-        transform(code, id) {
-          if (!id.endsWith('.tsrx')) return null;
-          const compiled = compileNative(lowerViews(code, id, target)?.code ?? code, id);
-          return { code: compiled.code, map: null };
-        },
-      },
-    ],
-    build: {
-      write: false,
-      minify: false,
-      lib: {
-        entry: entries.map((entry) => join(here, entry + '.tsrx')),
-        formats: ['es'],
-      },
-      rollupOptions: {
-        external: [
-          'octane',
-          'bake:renderer',
-          '@bake-native/core',
-          '@bake-native/core/host',
-          '@bake-native/core/ui.css',
-          '@bake-native/screens',
-        ],
-      },
-    },
-  });
-  const chunks = Array.isArray(output) ? output : [output];
-  const scripts = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
-  assert.equal(scripts.filter((item) => item.isEntry).length, entries.length);
-  return scripts;
-}
-
 test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
   for (const target of nativeTargets) {
     const scripts = await buildNativeTemplates(target, ['list']);
@@ -502,6 +448,7 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
+      'ui/native-header',
       'ui/css-tab-bar',
       'ui/slider',
       'ui/elements',
@@ -552,42 +499,20 @@ const attrs = {
   'data-side': 'left',
 };
 
-// Compile both target branches against Octane's universal driver to inspect their host props and dispatch events.
-async function loadPrimitives(target: string, entry: string) {
-  return import(await primitiveModule(target, entry));
-}
-
-async function primitiveModule(target: string, entry: string) {
-  const [chunk] = await buildNativeTemplates(target, [entry]);
-  const linked = chunk.code
-    .replace(/import ["']@bake-native\/core\/ui\.css["'];?/g, '')
-    .replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
-      // Universal hooks use bake:renderer. The DOM child predicate comes from Octane itself.
-      const id =
-        specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
-          ? 'octane/universal/native'
-          : specifier;
-      return keyword + ' ' + JSON.stringify(import.meta.resolve(id));
-    });
-  return (
-    'data:text/javascript,' + encodeURIComponent(entry === 'list' ? linked + '\nexport { BakeList as List };' : linked)
-  );
-}
-
 for (const [name, tag, component, attrs] of [
   ['static pressable', 'pressable', 'Pressable', 'class="action"'],
   ['dynamic pressable', 'pressable', 'Pressable', 'class={props.cls} onPress={props.press}'],
   ['pressable ref', 'pressable', 'Pressable', 'ref={props.ref}'],
   ['pressable spread', 'pressable', 'Pressable', '{...props.rest}'],
   ['list', 'list', 'List', 'data={["row"]} itemHeight={40} renderItem={({item}) => item}'],
-  ['svg with svg-text', 'svg', 'Svg', 'width="32"'],
+  ['svg with a title', 'svg', 'Svg', 'width="32"'],
 ]) {
   test(name + ' emits identical lowered source, Octane code and native host commands', async () => {
     const file = '/app/src/App.tsrx';
     const lower = (name: string) => {
-      const child = tag === 'svg' ? '<svg-text x="1">Title</svg-text>' : '';
+      const child = tag === 'svg' ? '<title>Title</title>' : '';
       const source = `export function App(props) @{ <${name} ${attrs}>${child}</${name}> }`;
-      return lowerViews(source, file, 'ios')!.code;
+      return lowerViews(source, file, 'ios')?.code ?? source;
     };
     const a = lower(tag);
     const b = lower(component);
@@ -822,7 +747,7 @@ test('native BottomSheet mounts only while presented', async () => {
     assert.equal(modal.props.style.justifyContent, 'flex-end');
     const dialog = commands.find((c) => c.op === 'create' && c.type === 'bake-container' && c.props.role === 'dialog');
     assert.equal(dialog.props.class, 'bake-ui-sheet');
-    const close = commands.find((c) => c.id === modal.id && c.type === 'onClose');
+    const close = commands.find((c) => c.id === modal.id && c.type === 'onRequestClose');
     root.dispatchEvent(close.listener.id, {});
     const pressOutside = commands.find((c) => c.id === modal.id && c.type === 'onPressOutside');
     root.dispatchEvent(pressOutside.listener.id, {});
@@ -853,6 +778,67 @@ test('native Modal, Pressable and TextInput forward focus scope, tab order and m
   }
 });
 
+test('TextInput size reaches the native node of a single-line field, and no other primitive sends one', async () => {
+  const { ActivityIndicator, CustomView, TextInput } = await loadPrimitives('ios', 'components');
+  for (const [Component, props, size] of [
+    [TextInput, { size: 10 }, '10'],
+    [TextInput, { size: 10, multiline: true }, undefined],
+    [ActivityIndicator, { size: 36 }, undefined],
+    [CustomView, { customTypeId: 201, size: 5 }, undefined],
+  ]) {
+    const session = createSignalSession(createMockHost());
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Component, props);
+      session.applyBatch({ commands }, root, (id: number) => ({ id }));
+      const { id } = commands.find((c) => c.op === 'create');
+      assert.equal(session.getHandle(id).attrs.get('size'), size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('TextInput drops size when it becomes multiline and takes it back', async () => {
+  const { TextInput } = await loadPrimitives('ios', 'components');
+  const session = createSignalSession(createMockHost());
+  const { root, commands } = createTestRoot();
+  try {
+    let id;
+    for (const [multiline, size] of [
+      [false, '10'],
+      [true, undefined],
+      [false, '10'],
+    ]) {
+      const from = commands.length;
+      root.render(TextInput, { size: 10, multiline });
+      session.applyBatch({ commands: commands.slice(from) }, root, (id: number) => ({ id }));
+      id ??= commands.find((c) => c.op === 'create').id;
+      assert.equal(session.getHandle(id).attrs.get('size'), size, `multiline ${multiline}`);
+    }
+  } finally {
+    root.unmount();
+  }
+});
+
+test('web TextInput passes size to its input and not to a textarea', async () => {
+  const { TextInput } = await loadPrimitives('web', 'components');
+  for (const [multiline, type, size] of [
+    [false, 'input', 10],
+    [true, 'textarea', undefined],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(TextInput, { size: 10, multiline });
+      const host = commands.find((c) => c.op === 'create');
+      assert.equal(host.type, type);
+      assert.equal(host.props.size, size);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
 test('native Picker.Item and both Slider hosts use supported attributes', async () => {
   const { PickerItem, Slider } = await loadPrimitives('android', 'ui/elements');
   const { Slider: CssSlider } = await loadPrimitives('windows', 'ui/slider');
@@ -868,6 +854,28 @@ test('native Picker.Item and both Slider hosts use supported attributes', async 
       } else {
         assert.equal(host.props['aria-label'], 'Volume');
       }
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('web TextInput and Switch leave their size to controls.css: no inline width, height, flex or margin', async () => {
+  const { Switch, TextInput } = await loadPrimitives('web', 'components');
+  for (const [component, props] of [
+    [TextInput, { value: 'a' }],
+    [TextInput, { value: 'a', multiline: true }],
+    [Switch, { value: true }],
+  ]) {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(component, props);
+      const style = commands.find((cmd) => cmd.op === 'create').props.style ?? {};
+      const sizing = Object.keys(style).filter((key) => /width|height|^flex|alignSelf|^margin/i.test(key));
+      assert.deepEqual(
+        sizing.filter((key) => !/^(border|line)/.test(key)),
+        [],
+      );
     } finally {
       root.unmount();
     }
@@ -971,7 +979,6 @@ test('web Modal attaches bake-modal without inline outline or border and preserv
 
 test('Octane View, Text, and Pressable refs expose measureInWindow on web and native targets', async () => {
   const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
-  const { createSignalSession } = await import('@bake-native/core/host');
   const { usesViewRef } = await import('../../compiler/src/index.ts');
 
   // Compiler enables __BAKE_VIEW_REF__ when a bundle calls only .measureInWindow(.
@@ -1090,4 +1097,87 @@ test('Octane View, Text, and Pressable refs expose measureInWindow on web and na
     if (prevTarget === undefined) delete (globalThis as any).__BAKE_TARGET__;
     else (globalThis as any).__BAKE_TARGET__ = prevTarget;
   }
+});
+
+test('native Octane View, Text, and Svg forward arbitrary data-* (data-n, data-foo), viewBox, and aria-label to signal host attrs', async () => {
+  const { View, Text, Svg } = await loadPrimitives('android', 'view');
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const { octaneRenderer } = await import('./octane-renderer.js');
+
+  const mountWithSignal = (Component: any, initialProps: Record<string, any>) => {
+    const root = octaneRenderer.createRoot(
+      {
+        id: 'native',
+        events: { classify: (type: string) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+        updates: { classify: () => 'update' },
+        getPublicInstance: () => null,
+        prepareBatch: (r: any, batch: any) => ({
+          apply: () => session.applyBatch(batch, r, () => null),
+          abort() {},
+        }),
+      },
+      { scheduleMicrotask: queueMicrotask },
+    );
+    root.render(Component, initialProps);
+    return root;
+  };
+
+  // Issue #382: CssC1 `<view role="listitem" class="c1-item" data-n="1">First</view>` (via View)
+  const viewRoot = mountWithSignal(View, {
+    role: 'listitem',
+    class: 'c1-item',
+    'data-n': '1',
+    'data-foo': 'bar',
+    'aria-label': 'Close',
+    children: 'First',
+  });
+  const viewNode = bn.root().children[0];
+  assert.equal(viewNode.attrs.get('data-n'), '1', 'View must forward arbitrary data-n attribute to native host');
+  assert.equal(viewNode.attrs.get('data-foo'), 'bar', 'View must forward arbitrary data-foo attribute');
+  assert.equal(viewNode.attrs.get('aria-label'), 'Close');
+  assert.equal(viewNode.attrs.has('data-bake-attrs'), false);
+
+  // Dynamic update of data-n on View
+  viewRoot.render(View, {
+    role: 'listitem',
+    class: 'c1-item',
+    'data-n': '2',
+    'aria-label': 'Close',
+    children: 'First',
+  });
+  assert.equal(viewNode.attrs.get('data-n'), '2', 'View must update arbitrary data-n attribute dynamically');
+  assert.equal(viewNode.attrs.get('data-foo'), undefined, 'View must clear removed data-foo attribute');
+  viewRoot.unmount();
+
+  // Text with arbitrary data-* and aria-label
+  const textRoot = mountWithSignal(Text, {
+    'data-n': '7',
+    'data-foo': 'bar',
+    'aria-label': 'Notice',
+    children: 'Hello',
+  });
+  const textNode = bn.root().children[0];
+  assert.equal(textNode.attrs.get('data-n'), '7', 'Text must forward arbitrary data-n attribute');
+  assert.equal(textNode.attrs.get('data-foo'), 'bar', 'Text must forward arbitrary data-foo attribute');
+  assert.equal(textNode.attrs.get('aria-label'), 'Notice');
+  textRoot.unmount();
+
+  // Issue #434: Svg with viewBox, arbitrary data-*, and aria-label (including false values!)
+  const svgRoot = mountWithSignal(Svg, {
+    viewBox: '0 0 24 24',
+    'data-foo': 'bar',
+    'data-open': false,
+    'aria-expanded': false,
+    'aria-label': 'Alert icon',
+  });
+  const svgNode = bn.root().children[0];
+  assert.equal(svgNode.attrs.get('viewBox'), '0 0 24 24', 'Svg must forward exact-case viewBox to native host');
+  assert.equal(svgNode.attrs.get('data-foo'), 'bar', 'Svg must forward arbitrary data-foo attribute');
+  assert.equal(svgNode.attrs.get('data-open'), 'false', 'Svg must preserve false on data-*');
+  assert.equal(svgNode.attrs.get('aria-expanded'), 'false', 'Svg must preserve false on aria-*');
+  assert.equal(svgNode.attrs.get('aria-label'), 'Alert icon');
+  assert.equal(svgNode.customPayload.includes('data-bake-attrs'), false, 'Svg XML must not contain data-bake-attrs');
+  svgRoot.unmount();
+  session.dispose();
 });

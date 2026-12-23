@@ -343,3 +343,18 @@ fn text_measure_and_raster_share_the_same_core_text_line() {
     paint(&mut cache, 2.0);
     assert_eq!(cache.shape_count, 2);
 }
+
+/// The first face loads and gives the line its height, but the face that covers the text is missing.
+#[cfg(test)]
+#[test]
+fn text_whose_face_did_not_load_has_no_width_rather_than_zero() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5");
+    let bodies = [
+        r#"font-family: "Sample"; src: url("fonts/BakeParitySans-Regular.ttf"); unicode-range: U+20;"#.to_owned(),
+        r#"font-family: "Sample"; src: url("fonts/not-there.ttf"); unicode-range: U+21-7E;"#.to_owned(),
+    ];
+    let mut fonts = crate::fonts::AppFontRegistry::from_manifest_css(&bodies, &dir);
+    let mut measure = |text| fonts.measure_wrapped(text, &["Sample".into()], None, 16.0, 400, false, 1, f32::INFINITY, 0, 0);
+    assert!(measure(" ").is_some_and(|(w, _)| w > 0.0));
+    assert_eq!(measure("x"), None);
+}

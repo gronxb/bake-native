@@ -1,5 +1,33 @@
 use super::*;
 
+#[inline]
+fn resolve_disabled(disabled: Option<&str>, aria_disabled: Option<&str>) -> bool {
+    match disabled {
+        Some(v) => v != "false",
+        None => matches!(aria_disabled, Some("true") | Some("1") | Some("")),
+    }
+}
+
+#[inline]
+fn resolve_checked(
+    checked: Option<&str>,
+    aria_checked: Option<&str>,
+    writing_checked_attr: bool,
+) -> (Option<bool>, bool, bool) {
+    if let Some(v) = checked {
+        let chk = v != "false";
+        (Some(chk), false, chk)
+    } else if let Some(v) = aria_checked {
+        let mixed = v == "mixed";
+        let chk = v != "false" && v != "0";
+        (Some(chk), mixed, chk)
+    } else if writing_checked_attr {
+        (Some(false), false, false)
+    } else {
+        (None, false, false)
+    }
+}
+
 impl DocCore {
     pub unsafe fn set_attr(&mut self, node: *mut Node, name: &str, value: Option<&str>) {
         if node.is_null() || (*node).removed {
@@ -110,7 +138,7 @@ impl DocCore {
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
-            let dis = matches!(value, Some("true") | Some("1") | Some(""));
+            let dis = resolve_disabled((*node).get_attr("disabled"), value);
             if (*node).a11y.disabled != dis {
                 (*node).a11y.disabled = dis;
                 mark_dirty(node, DIRTY_A11Y);
@@ -122,15 +150,13 @@ impl DocCore {
                 }
             }
         } else if name.eq_ignore_ascii_case("aria-checked") {
-            let mixed = matches!(value, Some("mixed"));
-            let next = value.map(|v| v != "false" && v != "0");
+            let (next, mixed, chk) = resolve_checked((*node).get_attr("checked"), value, false);
             if (*node).a11y.checked != next || (*node).a11y.checked_mixed != mixed {
                 (*node).a11y.checked = next;
                 (*node).a11y.checked_mixed = mixed;
                 mark_dirty(node, DIRTY_A11Y);
             }
             if let Some(ctrl) = &mut (*node).control {
-                let chk = next.unwrap_or(false);
                 if ctrl.checked != chk {
                     ctrl.checked = chk;
                     mark_dirty(node, DIRTY_CONTROL | DIRTY_A11Y);
@@ -227,16 +253,21 @@ impl DocCore {
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("disabled") {
-            let dis = value.is_some() && value != Some("false");
-            (*node).a11y.disabled = dis;
-            mark_dirty(node, DIRTY_A11Y);
+            let dis = resolve_disabled(value, (*node).get_attr("aria-disabled"));
+            if (*node).a11y.disabled != dis {
+                (*node).a11y.disabled = dis;
+                mark_dirty(node, DIRTY_A11Y);
+            }
             if let Some(ctrl) = &mut (*node).control {
-                ctrl.disabled = dis;
-                mark_dirty(node, DIRTY_CONTROL | DIRTY_A11Y);
+                if ctrl.disabled != dis {
+                    ctrl.disabled = dis;
+                    mark_dirty(node, DIRTY_CONTROL | DIRTY_A11Y);
+                }
             }
         } else if name.eq_ignore_ascii_case("checked") {
-            let chk = value.is_some() && value != Some("false");
-            (*node).a11y.checked = Some(chk);
+            let (next, mixed, chk) = resolve_checked(value, (*node).get_attr("aria-checked"), true);
+            (*node).a11y.checked = next;
+            (*node).a11y.checked_mixed = mixed;
             mark_dirty(node, DIRTY_A11Y);
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.checked = chk;
@@ -367,11 +398,24 @@ impl DocCore {
                 || ((matches!((*node).kind, Tag::Svg | Tag::Image) || (*node).is_custom(crate::custom_view::CUSTOM_TYPE_CANVAS))
                     && (name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height")))
                 || ((*node).kind == Tag::Text && name.eq_ignore_ascii_case("data-bake-text"))
+                || ((*node).kind == Tag::TextInput
+                    && (name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("rows")))
             {
+                if (*node).kind == Tag::TextInput
+                    && (name.eq_ignore_ascii_case("size") || name.eq_ignore_ascii_case("rows"))
+                {
+                    (*node).default_width.set(None);
+                    self.layout.mark_dirty((*node).layout_id);
+                }
                 self.layout_state.invalidate();
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL);
             }
         }
+    }
+
+    /// Dev-only validation of a raw inline CSS `style` attribute via `bake-css`.
+    pub fn lint_inline_style(&self, style_attr: &str) -> Option<String> {
+        self.css.lint_inline_style(style_attr)
     }
 
     pub unsafe fn set_handlers(&mut self, node: *mut Node, mask: u32) {

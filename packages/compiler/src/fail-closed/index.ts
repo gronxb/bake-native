@@ -6,6 +6,7 @@ export {
   globalMemberIssues,
   timerStringIssues,
 } from './api-rules.ts';
+export { regexpFlagIssues } from './regexp-rules.ts';
 export { styleCss, VISITOR_KEYS } from './ast-utils.ts';
 export { componentDeclarations, deadBranches, liveReferences } from './dead-branches.ts';
 export { allowed, refineLine } from './escape-hatch.ts';
@@ -22,6 +23,9 @@ export {
   VIEW_REF_MEMBERS,
 } from './globals.ts';
 export { HEADER_ICONS, headerIconIssues } from './header-icons.ts';
+export { inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
+export { targetSides } from './target-sides.ts';
+export { alternatives, type AlternativesOptions, bindings, type CallRules, propName } from './source-bindings.ts';
 export {
   annotateVendorFindings,
   findImportChain,
@@ -71,6 +75,7 @@ export {
   type GuardSets,
 } from './scope.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
+export { builtinViewIssues, type BuiltinViewIssue } from './builtin-views.ts';
 export {
   checkElement,
   importLine,

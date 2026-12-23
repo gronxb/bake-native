@@ -134,7 +134,6 @@ extension BakeNativeRootView {
     let dir = hbcURL.deletingLastPathComponent()
     bundleDirectory = dir
     host.bundleDirectory = dir
-    BakeResourceLoader.registerBundleFonts(in: dir)
 
     guard let bundleData = try? Data(contentsOf: hbcURL, options: .mappedIfSafe) else { return }
     let bakedData = bakedURL.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }
@@ -159,6 +158,7 @@ extension BakeNativeRootView {
     syncEnvironment()
     if let dir = bundleDirectory {
       host.bundleDirectory = dir
+      BakeBundleFonts.use(host.fonts.open(dir))
       BakeResourceLoader.registerBundleFonts(in: dir)
     }
 
@@ -172,8 +172,9 @@ extension BakeNativeRootView {
       fitsContent: fitsContent,
       screenHeight: UIScreen.main.bounds.height
     )
-    _ = syncEffectiveCssSafeInsets()
+    syncEffectiveCssSafeInsets()
     viewportSize = sz
+    viewportCommitGate.begin(with: viewportInputs(rootSize: rawSize, layoutInsets: effInsets, viewport: sz))
     bake_native_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
@@ -327,7 +328,7 @@ extension BakeNativeRootView {
       doc,
       &jsiEnv,
       Float(viewportSize.width),
-      Float(jsViewportHeight(for: viewportSize.height)),
+      Float(viewportSize.height),
       scale
     )
     let t1 = CFAbsoluteTimeGetCurrent()

@@ -77,6 +77,7 @@ export function encodeBaked(rootNode, options = {}) {
       }
     }
     const styleCount = styles.length - firstStyle;
+    if (styleCount > 0xffff) throw new RangeError('baked style count ' + styleCount + ' does not fit in 16 bits');
 
     const [textOffset, textLen] = pushStr(node.text || '');
 
@@ -122,8 +123,11 @@ export function encodeBaked(rootNode, options = {}) {
       const normalized = new Map();
       for (const [rawKey, rawVal] of node.attrs) {
         if (!rawKey) continue;
-        const key = String(rawKey).toLowerCase();
-        if (key === 'class' || key === 'classname') continue;
+        const raw = String(rawKey);
+        const lower = raw.toLowerCase();
+        if (lower === 'class' || lower === 'classname') continue;
+        // Preserve exact attribute case on `<svg>` (e.g. `viewBox`) to match Rust `Node::set_attr`.
+        const key = node.kind === TAG_ID.Svg && lower !== 'id' ? raw : lower;
         normalized.set(key, rawVal == null ? '' : String(rawVal));
       }
       const sorted = Array.from(normalized.entries()).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));

@@ -3,8 +3,11 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.os.Looper
+import android.view.FocusFinder
 import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
@@ -15,6 +18,8 @@ import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -76,6 +81,148 @@ class BakeControlAndImeTest {
             assertFalse(edit.isFocused)
             assertFalse(ime.isSoftInputVisible)
         }
+    }
+
+    @Test
+    @Config(sdk = [29, 34])
+    fun everyAncestorKnowsWhereTheFocusIsAfterAMove() {
+        // The focus is some levels down in the row: in our field, or in a native view of the app.
+        for (native in listOf(false, true)) {
+            val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+            val page = BakeScroll(activity)
+            val groups = List(2) { BakePaintGroup(activity) }
+            val row = BakePaintGroup(activity)
+            val inner = if (native) android.widget.FrameLayout(activity) else BakePaintGroup(activity)
+            val field: EditText = if (native) EditText(activity) else BakeTextInput(activity)
+            val (before, after) = List(2) { BakeTextInput(activity) }
+            activity.setContentView(page)
+            listOf(groups[0], before, groups[1], after).forEach(page::addView)
+            groups[0].addView(row)
+            row.addView(inner)
+            inner.addView(field)
+            val host = host()
+            val main = shadowOf(Looper.getMainLooper())
+            main.idle()
+            // The tab order follows the places on the screen, so each one gets its own.
+            listOf(groups[0], before, groups[1], after).forEachIndexed { i, view -> view.layout(0, i * 80, 400, i * 80 + 80) }
+            listOf(row, inner, field).forEach { it.layout(0, 0, 400, 80) }
+            assertTrue(field.requestFocus())
+            val root = page.rootView
+            fun next(view: View) = FocusFinder.getInstance().findNextFocus(root as android.view.ViewGroup, view, View.FOCUS_FORWARD)
+            assertSame(before, next(field))
+
+            host.batchRegistry.commit { host.insertChild(groups[1], row, 0) }
+            assertNull(groups[0].findFocus())
+            assertFalse(groups[0].hasFocus())
+            for (view in listOf(root, page, groups[1], row, inner)) {
+                assertTrue(view.hasFocus())
+                assertSame(field, view.findFocus())
+            }
+            assertSame(after, next(field))
+            assertSame(field, next(before))
+
+            host.batchRegistry.commit { host.removeChild(page, groups[0]) }
+            assertSame(field, root.findFocus())
+            assertTrue(before.requestFocus())
+            assertFalse(field.isFocused)
+            for (view in listOf(groups[1], row, inner)) assertNull(view.findFocus())
+            assertSame(before, root.findFocus())
+
+            assertTrue(field.requestFocus())
+            // A field that can no longer have the focus clears it, and no other field may take it.
+            listOf(before, after, field).forEach { it.isFocusable = false }
+            for (view in listOf(groups[1], row, inner, field)) {
+                assertNull(view.findFocus())
+                assertFalse(view.hasFocus())
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [29, 34])
+    fun aMovedFieldKeepsFocusSelectionAndKeyboardWithoutEvents() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val page = BakeScroll(activity)
+        val groups = List(2) { BakePaintGroup(activity) }
+        val row = BakePaintGroup(activity)
+        val field = BakeTextInput(activity)
+        activity.setContentView(page)
+        groups.forEach(page::addView)
+        groups[0].addView(row)
+        groups[0].addView(BakePaintGroup(activity))
+        // Android gives the focus to the first other field when a focused view leaves the window.
+        val other = BakeTextInput(activity)
+        page.addView(other, 0)
+        row.addView(field)
+        field.setText("typed")
+        val host = host()
+        val ime = shadowOf(context.getSystemService(InputMethodManager::class.java))
+        val main = shadowOf(Looper.getMainLooper())
+        // A view without a size cannot take the focus, and then the test would prove nothing.
+        main.idle()
+        other.applyFrame(0, 0, 400, 80)
+        assertTrue(other.requestFocus())
+        host.setFocus(field, true)
+        main.idle()
+        field.setSelection(1, 3)
+        val events = mutableListOf<String>()
+        field.setFocusHandlers({ events += "focus" }, { events += "blur" })
+        other.setFocusHandlers({ events += "other focus" }, { events += "other blur" })
+        fun check(parent: android.view.ViewGroup, index: Int) {
+            main.idle()
+            assertSame(row, parent.getChildAt(index))
+            assertTrue(field.isFocused)
+            assertSame(field, page.rootView.findFocus())
+            assertEquals(1 to 3, field.selectionStart to field.selectionEnd)
+            assertTrue(ime.isSoftInputVisible)
+            assertEquals(emptyList<String>(), events)
+        }
+
+        host.batchRegistry.commit { host.insertChild(groups[0], row, 1) }
+        check(groups[0], 1)
+        // The calls of the core for another parent: `keyed_move.rs`. The first one is past the end.
+        host.batchRegistry.commit {
+            host.insertChild(groups[1], row, Int.MAX_VALUE)
+            host.insertChild(groups[1], row, 0)
+        }
+        check(groups[1], 0)
+        repeat(3) { i ->
+            host.batchRegistry.commit { host.insertChild(groups[i % 2], row, Int.MAX_VALUE) }
+            check(groups[i % 2], groups[i % 2].childCount - 1)
+        }
+        // The old parent goes in the same commit.
+        host.batchRegistry.commit {
+            host.insertChild(page, row, Int.MAX_VALUE)
+            host.removeChild(page, groups[0])
+            host.insertChild(groups[1], row, 0)
+        }
+        check(groups[1], 0)
+        // A new parent is in the window before the row goes into it.
+        val wrapper = BakePaintGroup(activity)
+        host.batchRegistry.commit {
+            host.insertChild(page, row, Int.MAX_VALUE)
+            host.insertChild(page, wrapper, 2)
+            host.insertChild(wrapper, row, 0)
+        }
+        check(wrapper, 0)
+        // A Korean syllable that is being composed goes on in the moved field.
+        val input = checkNotNull(field.onCreateInputConnection(EditorInfo()))
+        field.setSelection(field.length())
+        input.setComposingText("\uD558", 1)
+        host.batchRegistry.commit { host.insertChild(groups[1], row, 0) }
+        main.idle()
+        assertEquals(5 to 6, BaseInputConnection.getComposingSpanStart(field.text) to BaseInputConnection.getComposingSpanEnd(field.text))
+        input.setComposingText("\uD55C", 1)
+        assertEquals("typed\uD55C", field.text.toString())
+        assertEquals(emptyList<String>(), events)
+        host.batchRegistry.commit { host.insertChild(wrapper, row, 0) }
+
+        // Only for the removal: the page takes the focus, not the other field.
+        page.isFocusableInTouchMode = true
+        host.batchRegistry.commit { host.removeChild(wrapper, row) }
+        main.idle()
+        assertEquals(listOf("blur"), events)
+        assertFalse(ime.isSoftInputVisible)
     }
 
     @Test

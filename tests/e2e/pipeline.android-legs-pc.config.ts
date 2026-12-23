@@ -1,6 +1,7 @@
 import type { E2EConfig } from 'e2e';
 import { mobile } from '@e2e-dev/mobile';
 import { pcAndroidTarget } from '@bake-native/testing/targets';
+import { checkAndroidRun } from './support/device-motion.ts';
 
 // A measurement pipeline, not E2E (E2E is `pnpm e2e:android`, e2e.config.ts): the Android legs of
 // pipeline.android-legs.config.ts on the Windows PC's emulator, driven from this machine over
@@ -20,6 +21,8 @@ import { pcAndroidTarget } from '@bake-native/testing/targets';
 // debug-featured APK and runs on the PC (pipeline.android-legs.config.ts).
 // One emulator: one worker. The tests' `[pc-android]` lines time each step (round trips over
 // the tailnet included).
+// The serial the tests' own adb uses (android/fixtures.ts).
+checkAndroidRun('android-pc', { serial: process.env.E2E_ANDROID_SERIAL || process.env.BAKE_PC_ANDROID_SERIAL });
 export default {
   tests: ['pc-android/**/*.e2e.ts', 'flicker/android.e2e.ts', 'parity5/android.e2e.ts', 'a11y/android.e2e.ts'],
   targets: [pcAndroidTarget(mobile)],

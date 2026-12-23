@@ -11,10 +11,12 @@ type Ptr = *mut c_void;
 type Str = *const c_char;
 type Measure = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, f32, u8, *mut f32, *mut f32) -> bool;
 type Metrics = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32, *mut f32) -> bool;
+type Advances = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32) -> bool;
 pub struct NativeStyle {
     ctx: Ptr,
     measure: Option<Measure>,
     metrics: Option<Metrics>,
+    advances: Option<Advances>,
     paint: PaintCache,
 }
 
@@ -33,12 +35,26 @@ pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
         ctx: hooks.ctx,
         measure,
         metrics,
+        advances: None,
         paint: PaintCache::default(),
     }));
     hooks.ctx = state.cast();
     doc.styled_measure = measure.map(|_| measure_styled as _);
     doc.styled_font_metrics = metrics.map(|_| styled_metrics as _);
     state
+}
+
+/// Text fields size themselves by the unrounded advances of `'x'` and `'0'` this reports.
+/// # Safety
+/// Pass a live, idle document and the handle installed on it, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_char_advances_hook(
+    doc: *mut NativeDoc, state: *mut NativeStyle, advances: Option<Advances>,
+) {
+    let (Some(doc), Some(state)) = (doc.as_mut(), state.as_mut()) else { return };
+    state.advances = advances;
+    doc.char_advances = advances.map(|_| char_advances as _);
+    doc.invalidate_font_metrics();
 }
 
 /// # Safety
@@ -88,7 +104,18 @@ unsafe fn styled_metrics(
     metrics(
         s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(),
         &mut ascent, &mut descent, &mut normal_line_height,
-    ).then_some(HostFontMetrics { ascent, descent, normal_line_height })
+    ).then_some(HostFontMetrics { ascent, descent, normal_line_height, ..Default::default() })
+}
+
+unsafe fn char_advances(
+    ctx: Ptr, families: &[String], size: f32, weight: u16, italic: bool,
+) -> Option<(f32, f32)> {
+    let s = ctx.cast::<NativeStyle>().as_ref()?;
+    let advances = s.advances?;
+    let csv = families.join(",");
+    let (mut x, mut zero) = (0., 0.);
+    advances(s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(), &mut x, &mut zero)
+        .then_some((x, zero))
 }
 
 #[cfg(test)]
