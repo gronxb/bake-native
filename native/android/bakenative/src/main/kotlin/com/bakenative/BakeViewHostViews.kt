@@ -13,6 +13,10 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.dismissPicker()
     }
     if (view is BakeImageView) view.releaseCallbacks()
+    if (view is BakeWebView) {
+        webViews.remove(view)
+        view.end()
+    }
     if (view is BakeScroll) {
         view.scrollLimit = null
         view.setScrollDetailHandler(null)
@@ -35,10 +39,16 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     if (view is BakeView) backdropBlurViews.remove(view)
     BakePointerPassThrough.clear(view)
     if (view is DefinedView<*>) view.setCustomEventEmitter(null)
+    factoryPasses.remove(view)
     viewNodePtrs.remove(view)?.let { ptr ->
         handlerBindings.remove(ptr)
         nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
     }
+}
+
+internal fun BakeViewHost.endWebViews() {
+    for (view in webViews) view.end()
+    webViews.clear()
 }
 
 internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
@@ -57,7 +67,10 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
                 )
             }
         }
-        VIEW_KIND_LIST -> BakeRecyclerList(context).also { activeLists.add(it) }
+        VIEW_KIND_LIST -> BakeRecyclerList(context).also {
+            activeLists.add(it)
+            it.passOf = { view -> factoryPasses[view] }
+        }
         VIEW_KIND_IMAGE -> BakeImageView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
             bundleDir = this@createViewImpl.bundleDir
@@ -97,6 +110,12 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
                 notifyNaturalSize(customView, wDp, hDp)
             }
         }
+        if (customView !is DefinedView<*>) {
+            factoryPasses[customView] = NativeViewPass(customView) {
+                customView.measureExactly(customView.width, customView.height)
+                customView.layout(customView.left, customView.top, customView.right, customView.bottom)
+            }
+        }
         viewsCreated++
         return customView
     }
@@ -124,7 +143,7 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
     if (customTypeId == BakeWebView.CUSTOM_TYPE_ID ||
         customTypeId == BakeNativeCustomViewRegistry.typeIdFor("WebView")
     ) {
-        val wv = BakeWebView(context)
+        val wv = BakeWebView(context).also { webViews.add(it) }
         wv.setCustomEventEmitter { event, payloadJson ->
             val nodePtr = viewNodePtrs[wv] ?: return@setCustomEventEmitter
             onDispatchEvent(nodePtr, event, 0.0, payloadJson)
@@ -138,6 +157,7 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
         VIEW_KIND_SVG, VIEW_KIND_MODAL, VIEW_KIND_IMAGE,
         VIEW_KIND_SCROLL, VIEW_KIND_LIST, VIEW_KIND_TEXT -> createView(viewKind)
         else -> {
+            if (customTypeId >= 100) missingViewTypes.add(customTypeId)
             viewsCreated++
             BakeView(context)
         }
@@ -157,15 +177,19 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         return
     }
     if (BakeHoistedOverlays.isHoisted(child)) {
+        BakeHoistedOverlays.move(child, index)
         return
     }
     val vg = parent as? ViewGroup ?: return
     val existingParent = child.parent as? ViewGroup
-    if (existingParent === vg && vg is BakePaintGroup) {
+    if (existingParent === vg && vg is BakeView) {
         vg.move(child, index)
+        BakeStickyHelper.refreshEnclosingScrolls(child)
         return
     }
-    if (existingParent != null && existingParent !== vg) {
+    if (existingParent is BakeView && vg is BakeView) {
+        vg.adopt(child, existingParent, index)
+    } else if (existingParent != null && existingParent !== vg) {
         existingParent.removeView(child)
     }
     if (child.parent == null) {
@@ -204,6 +228,11 @@ internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     }
     (child.parent as? ViewGroup)?.removeView(child)
 }
+
+private fun View.measureExactly(width: Int, height: Int) = measure(
+    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+    View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+)
 
 internal fun BakeViewHost.setFrameImpl(view: View, xDp: Float, yDp: Float, wDp: Float, hDp: Float) {
     val bounds = computeFrameBoundsPx(xDp, yDp, wDp, hDp, density, frameBounds)

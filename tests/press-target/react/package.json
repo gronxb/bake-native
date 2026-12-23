@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-press-target",
+  "private": true,
+  "type": "module",
+  "description": "A press that closes a hint, so that a button comes under the pointer. tests/e2e/scenarios/press-target drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

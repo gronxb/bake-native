@@ -7,6 +7,8 @@ type Distribution = 'flex-start' | 'flex-end' | 'center' | 'space-between' | 'sp
 export interface ViewStyle {
   display?: 'flex' | 'none';
   position?: 'relative' | 'absolute';
+  /** The four sides at once. */
+  inset?: Dimension;
   top?: Dimension;
   bottom?: Dimension;
   left?: Dimension;
@@ -63,6 +65,8 @@ export interface ViewStyle {
   borderStyle?: 'solid' | 'dashed' | 'dotted';
   backgroundColor?: string;
   overflow?: 'visible' | 'hidden' | 'scroll';
+  overflowX?: 'visible' | 'hidden' | 'scroll';
+  overflowY?: 'visible' | 'hidden' | 'scroll';
   pointerEvents?: 'auto' | 'none';
   opacity?: number;
   /** A CSS transform string of translate / scale / rotate functions, or a `transform()` value. */
@@ -88,6 +92,7 @@ export interface TextStyle extends ViewStyle {
   textAlign?: 'auto' | 'left' | 'center' | 'right' | 'justify';
   textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through';
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line';
 }
 
 export type StyleProp<T> = T | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
