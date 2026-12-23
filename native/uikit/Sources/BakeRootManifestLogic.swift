@@ -265,8 +265,8 @@ enum BakeLayoutDumpLogic {
   /// Enriches raw `bake_native_doc_layout_dump_json` output with real UIKit view geometry,
   /// clipping, visibility, window attachment, resolved fonts, stripped pointer
   /// fields, and iOS metadata (`source`, `scale`, `fontScale`, `contentSize`).
-  /// `lines` stays the core's. UIKit breaks text again while drawing and keeps no line count, so the
-  /// dump has no `drawnLines`.
+  /// `lines` stays the core's. UIKit breaks text again while drawing; only a build with
+  /// `BAKE_DRAWN_LINES` keeps that count (`drawnLines`, BakeTextDrawnLines.swift).
   static func enrichLayoutDump(
     jsonString: String,
     defaultFontFamily: String,

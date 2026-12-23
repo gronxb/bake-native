@@ -140,6 +140,8 @@ if (targets.includes('ios')) {
     session ? 'generic/platform=iOS Simulator' : `platform=iOS Simulator,id=${udid}`,
     '-derivedDataPath',
     derived,
+    // The hosts' text then says in the layout dump how many lines it drew.
+    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES',
     'build',
   ]);
   const app = join(derived, 'Build/Products/Debug-iphonesimulator/iOSBrownfield.app');
