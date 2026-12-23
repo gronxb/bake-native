@@ -433,11 +433,11 @@ mod tests {
             assert!(doc.has_visible_banner());
 
             // Hide via display: none, then show again.
-            doc.update_style(banner, StyleKey::Display, DISPLAY_NONE as f32, UNIT_POINT);
+            doc.update_style(banner, StyleKey::Display, DISPLAY_NONE as f64, UNIT_POINT);
             doc.commit(390., 844.);
             assert!(!doc.has_visible_banner());
 
-            doc.update_style(banner, StyleKey::Display, DISPLAY_FLEX as f32, UNIT_POINT);
+            doc.update_style(banner, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
             doc.commit(390., 844.);
             assert!(doc.has_visible_banner());
 
@@ -457,11 +457,11 @@ mod tests {
             doc.commit(390., 844.);
             assert!(doc.has_visible_banner());
 
-            doc.update_style(wrapper, StyleKey::Display, DISPLAY_NONE as f32, UNIT_POINT);
+            doc.update_style(wrapper, StyleKey::Display, DISPLAY_NONE as f64, UNIT_POINT);
             doc.commit(390., 844.);
             assert!(!doc.has_visible_banner());
 
-            doc.update_style(wrapper, StyleKey::Display, DISPLAY_FLEX as f32, UNIT_POINT);
+            doc.update_style(wrapper, StyleKey::Display, DISPLAY_FLEX as f64, UNIT_POINT);
             doc.commit(390., 844.);
             assert!(doc.has_visible_banner());
 
