@@ -520,8 +520,7 @@ switch for before / after runs of the same binaries:
   ClearType 3x1 coverage averaged, Skia's mask gamma table (gamma 2.2, contrast 1.0, fitted;
   chosen by the text colour's green channel, as Skia's A8 masks do), `FillOpacityMask` in device
   px. `ink-probe.ts` (24 colour pairs, `opacity` included, 12–28 px): 0.973–1.035×, per-pixel
-  RMS 3.4 instead of 9.2 at 14 px. Cost: about 55 µs per glyph run; `examples/app`'s snapshot
-  first frame 13.5 → 16.5 ms median (`mask.rs`).
+  RMS 3.4 instead of 9.2 at 14 px. Cost: about 55 µs per glyph run (`mask.rs`).
 
 ```powershell
 cargo build --release -p bake-text-windows --example ink_probe
