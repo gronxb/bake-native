@@ -663,6 +663,7 @@ oracleProperty({
       letterSpacing: -n,
       fontStyle: 'italic',
       textTransform: 'uppercase',
+      whiteSpace: 'pre-wrap',
     };
     const stack = shape === 'stack';
     const special = {

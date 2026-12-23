@@ -27,11 +27,12 @@ globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); retur
 const APPS = {
   react: {
     entry: '/app/src/App.tsx',
-    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, View } from '@bake-native/react';
+    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/react';
 const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/>
   : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
   : p.kind === 'KeyboardToolbar' ? <KeyboardToolbar testID="t" style={p.style}/>
   : p.kind === 'SafeAreaView' ? <SafeAreaView testID="t" style={p.style}/>
+  : p.kind === 'Text' ? <Text testID="t" style={p.style}>a</Text>
   : p.kind === 'Modal' ? <Modal visible testID="t" style={p.style}/>
   : <View testID="t" className={p.name} style={p.style}/>;
 const makeRoot = (box) => { const root = createRoot(box); return (style, name, kind) => { flushSync(() => root.render(<App style={style} name={name} kind={kind}/>)); return box; }; };
@@ -39,12 +40,13 @@ ${setup}`,
   },
   octane: {
     entry: '/app/src/App.tsrx',
-    source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, View } from '@bake-native/octane';
+    source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, KeyboardToolbar, List, Modal, SafeAreaView, Text, View } from '@bake-native/octane';
 function App(p) @{
   @if (p.kind === 'List') { <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/> }
   @else if (p.kind === 'KeyboardAwareScrollView') { <KeyboardAwareScrollView testID="t" style={p.style}/> }
   @else if (p.kind === 'KeyboardToolbar') { <KeyboardToolbar testID="t" style={p.style}/> }
   @else if (p.kind === 'SafeAreaView') { <SafeAreaView testID="t" style={p.style}/> }
+  @else if (p.kind === 'Text') { <Text testID="t" style={p.style}>a</Text> }
   @else if (p.kind === 'Modal') { <Modal visible={true} testID="t" style={p.style}/> }
   @else { <View testID="t" class={p.name} style={p.style}/> }
 }
@@ -170,6 +172,7 @@ for (const name of ['react', 'octane'] as const) {
         ['List', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
         ['KeyboardAwareScrollView', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
         ['KeyboardToolbar', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
+        ['Text', 'white-space', [{ whiteSpace: 'nowrap' }, { whiteSpace: 'pre-line' }], 'pre-line'],
         ['KeyboardToolbar', 'left', [{ inset: 3 }, { inset: 5 }], '5px'],
         [
           'SafeAreaView',

@@ -153,3 +153,20 @@ describe('StyleSheet.flatten and flattenStyle put the declarations in the same o
     }
   }
 });
+
+describe('Text takes every whiteSpace of the support list', () => {
+  for (const checked of [true, false]) {
+    test(checked ? 'checked build' : 'release build', () => {
+      const { hostStyle, styleKind } = createStyleEngine(checked);
+      const text = styleKind('Text', undefined);
+      for (const [value, code] of Object.entries({ normal: 0, nowrap: 1, pre: 2, 'pre-wrap': 3, 'pre-line': 4 })) {
+        const sent = [...encodePropsStyles({ style: hostStyle(text, { whiteSpace: value }) }, { checked })];
+        assert.deepEqual(
+          sent.map(([key, entry]: any) => [STYLE_KEY_NAMES[key], entry.value]),
+          [['whiteSpace', code]],
+          value,
+        );
+      }
+    });
+  }
+});

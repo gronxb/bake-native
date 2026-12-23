@@ -100,6 +100,7 @@ register(
   'none, underline, line-through or underline line-through',
 );
 keywords('textTransform', 'none uppercase lowercase capitalize');
+keywords('whiteSpace', 'normal nowrap pre pre-wrap pre-line');
 register(
   'fontWeight',
   (v) =>
@@ -140,6 +141,7 @@ for (const name of [
   'textAlign',
   'textDecorationLine',
   'textTransform',
+  'whiteSpace',
 ])
   rules[name].text = true;
 

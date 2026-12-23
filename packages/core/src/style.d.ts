@@ -92,6 +92,7 @@ export interface TextStyle extends ViewStyle {
   textAlign?: 'auto' | 'left' | 'center' | 'right' | 'justify';
   textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through';
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line';
 }
 
 export type StyleProp<T> = T | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
