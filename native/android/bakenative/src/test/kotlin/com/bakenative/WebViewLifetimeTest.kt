@@ -170,6 +170,16 @@ class WebViewLifetimeTest {
             settle()
         }
 
+        /** As a keyed move does it: the node stays, and its view gets a new parent. */
+        fun moveInto(parent: BakeView) {
+            root.host.insertChildImpl(parent, web, 0)
+            settle()
+            assertSame("SETUP: the parent", parent, web.parent)
+            assertTrue("SETUP: the web view is not in the window", web.isAttachedToWindow)
+        }
+
+        fun anotherParent(): BakeView = group(screen)
+
         fun deleteNode() {
             (web.parent as ViewGroup).removeView(web)
             registry.releaseView(NODE)
@@ -224,6 +234,21 @@ class WebViewLifetimeTest {
         assertSame("SETUP: not in the page again", window, stage.web.rootView)
         assertLives(stage, page)
         assertEquals("in the page again", "resume", calls(page).last())
+    }
+
+    /** The view never leaves the window then, so the page hears nothing at all. */
+    @Test
+    fun thePageIsKeptWhenItsNodeMovesToAnotherParent() {
+        val stage = Stage()
+        val page = stage.page()!!
+        val before = calls(page).toList()
+        for (parent in listOf(stage.anotherParent(), stage.screen)) {
+            stage.moveInto(parent)
+            assertLives(stage, page)
+            assertEquals("told by the move", before, calls(page).toList())
+        }
+        stage.deleteNode()
+        assertEndedOnce(page)
     }
 
     @Test
