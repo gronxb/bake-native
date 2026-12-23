@@ -118,7 +118,7 @@ class BakeImeDeviceTest {
         }
     }
 
-    /** The library is made to see 930 px where Android has 867, and the check of the test above has to find that. Not with adjustResize: there the height comes in an inset. */
+    /** The library is made to see 63 px more than Android has, and the check of the test above has to find that. Not with adjustResize: there the height comes in an inset. */
     @Test
     fun aHeightThatAndroidDidNotGiveIsFound() = withoutTheFullScreenMessage {
         assumeTrue("Android 9 and 10", api < 30)
@@ -129,7 +129,12 @@ class BakeImeDeviceTest {
                 screen.recordHeights()
                 screen.openKeyboard(screen.field)
                 screen.waitUntilQuiet()
-                fun complaint() = screen.read { complaintAboutMovements(screen.times.toList(), 867) }
+                // As this test itself reads them from Android, which can give 63 px more itself at the first opening. So the
+                // false height is above all of them.
+                val heights = screen.read { screen.times.filter { it.what == ImeTime.HEIGHT }.map { it.px } }
+                val right = heights.last()
+                val wrong = heights.max() + 63
+                fun complaint() = screen.read { complaintAboutMovements(screen.times.toList(), right) }
                 assertNull("mode $mode: before", complaint())
                 val below30 = screen.root.imeState.below30
                 val real = below30.visibleBottom
@@ -138,10 +143,10 @@ class BakeImeDeviceTest {
                     SystemClock.sleep(1000)
                     screen.waitUntilQuiet()
                 }
-                see { screen.decor.height - 930 }
+                see { screen.decor.height - wrong }
                 see(real)
                 note("false height mode=$mode: ${complaint()}, events=${screen.read { screen.events.toList() }}")
-                assertEquals("mode $mode", "Android never gave 930", complaint())
+                assertEquals("mode $mode", "Android never gave $wrong", complaint())
             } finally {
                 screen.close()
             }

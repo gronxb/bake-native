@@ -285,13 +285,15 @@ internal class ImeTestScreen(
     /**
      * From now on [times] also has what Android says itself: how far the keyboard covers the window, read by this test in each
      * frame and at each layout of the window, and the questions of the library. With adjustNothing only the extra window hears of
-     * the keyboard, so that one is read.
+     * the keyboard, so that one is read. The change to that window has a line of its own. It is a new height only when the number
+     * is another one, because the keyboard can be there before that window is.
      */
     fun recordHeights() = main {
         val frame = Rect()
         val seen = Rect()
         val at = IntArray(2)
         var covered = 0
+        var from: View = decor
         val observed = HashSet<View>()
         lateinit var look: () -> Unit
         val onLayout = ViewTreeObserver.OnGlobalLayoutListener { look() }
@@ -303,7 +305,11 @@ internal class ImeTestScreen(
                 window.getLocationOnScreen(at)
                 val now = at[1] + window.height - frame.bottom
                 val time = SystemClock.uptimeMillis()
-                if (now != covered) times += ImeTime(ImeTime.HEIGHT, now, time) else if (frame != seen) times += ImeTime(ImeTime.FRAME, frame.top, time)
+                val name = if (window === decor) "page" else "extra"
+                val other = window !== from
+                if (other) times += ImeTime(ImeTime.WINDOW, now, time, name)
+                if (now != covered) times += ImeTime(ImeTime.HEIGHT, now, time, name) else if (frame != seen && !other) times += ImeTime(ImeTime.FRAME, frame.top, time, name)
+                from = window
                 covered = now
                 seen.set(frame)
             }

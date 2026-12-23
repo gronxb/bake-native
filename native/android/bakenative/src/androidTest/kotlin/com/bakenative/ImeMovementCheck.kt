@@ -1,13 +1,21 @@
 package com.bakenative
 
-/** One line of what happened while the keyboard opened. [what] is an event of the library, or one of the others here. */
-internal data class ImeTime(val what: String, val px: Int, val at: Long) {
+/**
+ * One line of what happened while the keyboard opened. [what] is an event of the library, or one of the others here. [window]
+ * is the one that the test read, only for the log.
+ */
+internal data class ImeTime(val what: String, val px: Int, val at: Long, val window: String? = null) {
+    override fun toString() = "ImeTime(what=$what, px=$px, at=$at${window?.let { ", window=$it" }.orEmpty()})"
+
     companion object {
         /** How far the keyboard covers the window from now on, as the test itself reads it from Android. */
         const val HEIGHT = "height"
 
         /** The visible part of the window has changed in another way, for example at the top. */
         const val FRAME = "frame"
+
+        /** The test reads another window from now on, with its first height. That is no change of Android's. The check does not use it. */
+        const val WINDOW = "window"
 
         /** The library asks the system for another layout. */
         const val QUESTION = "question"
@@ -55,7 +63,10 @@ internal fun complaintAboutMovements(times: List<ImeTime>, right: Int): String? 
 
 private val EVENTS = setOf("willShow", "move", "didShow", "willHide", "didHide")
 
-/** The test looks in each frame and layout, and the library asks a second time. Both can take a few frames. */
+/**
+ * The test looks in each frame and layout, and the library asks a second time. Both can take a few frames. So a height that
+ * comes in the last [LATE_MS] of a movement can also be the reason for the next one: a movement too many there is not found.
+ */
 private const val LATE_MS = 100L
 
 /** A movement takes 160 ms, and on a slow emulator up to 300. */
