@@ -264,16 +264,16 @@
       "registry": "bakenative",
       "module": "ScreenUtils",
       "version": "1.1.3",
-      "sha256": "d43336fa0e26da9ed35bbed3a0e983293261f47e024e335d125e4dd345f9eff0",
+      "sha256": "0c61d65403a99ae040bad21658fd37dbb2686ab7bc74f6ee883d4fc1dfd560f7",
       "files": {
         "KeepAwakeOwners.ios.swift": "9ced1f5ff2d374eca8357cc487f6999fe5152e7b56d361dc309a1bdebca668d1",
-        "ScreenUtils.ios.swift": "1de571b8f6495cff47e66cd4318657e9cb5e7b475b38182cf233b61c6f36e002",
-        "ScreenUtils.kt": "4d7b969109bc68523d9d11f5652f1b006a0f1f3b7f2fa27fd3435547ddc6b43d",
+        "ScreenUtils.ios.swift": "1636d9e274afd98079bb9385695ae3e831ad8a2d0853601a35cb682de0539d6c",
+        "ScreenUtils.kt": "14bf855d7a9ebf5531aa129db83c7ebc69120c91978280a0e2bcaa2bc9abe09f",
         "ScreenUtils.mac.swift": "d7207be69fdbb256754f3083a10e2f53069e2c3b180c2640299e5371208ffdc9",
         "ScreenUtils.native.ts": "f8c838f9abb8d4e1a9a2858ca3f986e5a0b5a4b4f9aa5366a53b719e778e3426",
         "ScreenUtils.web.ts": "23510dbce88e32d981ec8448e784215a3840254e411f6549e4759472f2bcab9b",
         "ScreenUtilsTest.kt": "c8528fcd35b50f8d3a10761924a3f4345b3b9005549a329fc046947bd34e3d5c",
-        "ScreenUtilsTests.swift": "4580617a188891db0df4d84a7acb8ca6966974442af4a0a2fa73bf5ffe555450",
+        "ScreenUtilsTests.swift": "ff84d515325331356a8147bb0e6f6cca721051b04c0e06d2814c963b71245ad1",
         "screen_utils.rs": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
       }
     },

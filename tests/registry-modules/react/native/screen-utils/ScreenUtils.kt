@@ -65,16 +65,27 @@ class ScreenUtilsModule(
      */
     private var awakeView: View? = null
 
-    override suspend fun setKeepAwake(enabled: Boolean) = onMain {
-        val activity = requireActivity()
-        if (!enabled) {
-            letSleep()
-        } else if (awakeView == null) {
-            awakeView = View(activity).apply {
-                keepScreenOn = true
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                (activity.window.decorView as ViewGroup).addView(this, ViewGroup.LayoutParams(0, 0))
+    /** How often a screen with this module closed. Written on the main thread. */
+    @Volatile private var closes = 0
+
+    override suspend fun setKeepAwake(enabled: Boolean) {
+        val began = closes
+        onMain {
+            // A call that comes late may neither keep the screen on nor turn off what is on since.
+            if (closes != began) {
+                throw BakeNativeModuleError("E_FAILED", "ScreenUtils.setKeepAwake: the screen closed before it ran")
             }
+            val activity = requireActivity()
+            if (enabled) stayAwake(activity) else letSleep()
+        }
+    }
+
+    private fun stayAwake(activity: Activity) {
+        if (awakeView != null) return
+        awakeView = View(activity).apply {
+            keepScreenOn = true
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            (activity.window.decorView as ViewGroup).addView(this, ViewGroup.LayoutParams(0, 0))
         }
     }
 
@@ -87,7 +98,10 @@ class ScreenUtilsModule(
     }
 
     /** The screen closed: takes back its keep-awake. */
-    override fun releaseResources() = letSleep()
+    override fun releaseResources() {
+        closes += 1
+        letSleep()
+    }
 
     override suspend fun getBrightness(): Double = onMain {
         val winValue = context.activity()?.window?.attributes?.screenBrightness ?: -1f

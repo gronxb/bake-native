@@ -8427,7 +8427,7 @@
               "platforms": [
                 "ios"
               ],
-              "sha256": "1de571b8f6495cff47e66cd4318657e9cb5e7b475b38182cf233b61c6f36e002"
+              "sha256": "1636d9e274afd98079bb9385695ae3e831ad8a2d0853601a35cb682de0539d6c"
             },
             {
               "path": "ScreenUtils.kt",
@@ -8435,7 +8435,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "4d7b969109bc68523d9d11f5652f1b006a0f1f3b7f2fa27fd3435547ddc6b43d"
+              "sha256": "14bf855d7a9ebf5531aa129db83c7ebc69120c91978280a0e2bcaa2bc9abe09f"
             },
             {
               "path": "ScreenUtils.mac.swift",
@@ -8480,7 +8480,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "4580617a188891db0df4d84a7acb8ca6966974442af4a0a2fa73bf5ffe555450"
+              "sha256": "ff84d515325331356a8147bb0e6f6cca721051b04c0e06d2814c963b71245ad1"
             },
             {
               "path": "screen_utils.rs",
@@ -8491,7 +8491,7 @@
               "sha256": "b88641d6cf80e9b53a36e4c3bb65c163e13167e6ac332b8b1765e5d7d20e2bc0"
             }
           ],
-          "sha256": "d43336fa0e26da9ed35bbed3a0e983293261f47e024e335d125e4dd345f9eff0"
+          "sha256": "0c61d65403a99ae040bad21658fd37dbb2686ab7bc74f6ee883d4fc1dfd560f7"
         }
       }
     },

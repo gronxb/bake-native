@@ -44,9 +44,12 @@ class AudioRootEndTest {
 
     private val activity: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
 
-    private fun audio(open: (File) -> AudioModule.RecorderHandle) = AudioModule(
+    private fun audio(
+        play: () -> AudioModule.PlayerHandle = { error("no playback in this test") },
+        open: (File) -> AudioModule.RecorderHandle,
+    ) = AudioModule(
         context = activity,
-        playerFactory = { _, _, _ -> error("no playback in this test") },
+        playerFactory = { _, _, _ -> play() },
         recorderFactory = open,
         cacheDirProvider = { activity.cacheDir },
     )
@@ -246,6 +249,85 @@ class AudioRootEndTest {
         // Once it has let go, the same screen can record.
         assertTrue(settles { runCatching { new.invokeAsync("startRecording") }.isSuccess })
         new.invokeAsync("stopRecording")
+    }
+
+    /** `startRecording` opens the recorder on a module thread, so the root can end before it is open. */
+    @Test fun aRecorderThatOpensAfterTheRootClosedIsFreed() {
+        val opening = CountDownLatch(1)
+        val closed = CountDownLatch(1)
+        val recorder = Recorder()
+        val module = audio {
+            opening.countDown()
+            closed.await(5, TimeUnit.SECONDS)
+            recorder
+        }
+        val root = rootIn(activity).apply { registerModule(module) }
+        root.call("Audio", "startRecording")
+        assertTrue(opening.await(5, TimeUnit.SECONDS))
+
+        root.destroy()
+        closed.countDown()
+
+        assertTrue("the microphone is still open", freed(recorder))
+    }
+
+    /** Any call of the old document that settles late, here one that fails to load a sound. */
+    @Test fun aCallFromBeforeAReloadLeavesTheNewRecordingAlone() {
+        val loading = CountDownLatch(1)
+        val mayFail = CountDownLatch(1)
+        val opened = CountDownLatch(1)
+        val recorder = Recorder()
+        val module = audio(play = {
+            loading.countDown()
+            mayFail.await(5, TimeUnit.SECONDS)
+            error("no such sound")
+        }) {
+            opened.countDown()
+            recorder
+        }
+        val root = rootIn(activity).apply { registerModule(module) }
+        root.call("Audio", "load", "https://example.com/a.mp3", null)
+        assertTrue(loading.await(5, TimeUnit.SECONDS))
+
+        root.reloadModules()
+        root.call("Audio", "startRecording")
+        assertTrue(opened.await(5, TimeUnit.SECONDS))
+        mayFail.countDown()
+
+        assertFalse("the old call stopped the new recording", settles(500) { recorder.releases.get() > 0 })
+        root.destroy()
+        assertTrue("the microphone is still open", freed(recorder))
+    }
+
+    /** The recorder that the old document asked for goes, and the new document's own one records. */
+    @Test fun onlyTheRecorderFromBeforeAReloadIsFreed() {
+        val opening = CountDownLatch(1)
+        val mayOpen = CountDownLatch(1)
+        val opened = CountDownLatch(2)
+        val recorders = listOf(Recorder(), Recorder())
+        val count = AtomicInteger()
+        val module = audio {
+            val index = count.getAndIncrement()
+            if (index == 0) {
+                opening.countDown()
+                mayOpen.await(5, TimeUnit.SECONDS)
+            }
+            opened.countDown()
+            recorders[index]
+        }
+        val root = rootIn(activity).apply { registerModule(module) }
+        root.call("Audio", "startRecording")
+        assertTrue(opening.await(5, TimeUnit.SECONDS))
+
+        root.reloadModules()
+        root.call("Audio", "startRecording")
+        mayOpen.countDown()
+
+        assertTrue(opened.await(5, TimeUnit.SECONDS))
+        assertTrue("the old recorder is still open", freed(recorders[0]))
+        assertFalse("the new recording stopped", settles(500) { recorders[1].releases.get() > 0 })
+        root.destroy()
+        assertTrue("the microphone is still open", freed(recorders[1]))
     }
 
     /** The recorder was still opening when the screen closed: it must not start for nobody. */

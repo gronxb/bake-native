@@ -15,6 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
@@ -85,6 +87,58 @@ class KeepAwakeRootEndTest {
 
         assertTrue("the host app's flag is gone", staysAwake())
         root.destroy()
+    }
+
+    /** Holds back what the module posts to the main thread, so that a test decides when it runs. */
+    private inner class Held {
+        private val tasks = LinkedBlockingQueue<() -> Unit>()
+        val module = ScreenUtilsModule(activity, runOnMain = { tasks.add(it) })
+        val root = rootIn(activity).apply { registerModule(module) }
+
+        /** JavaScript's call, up to the point where it needs the main thread. */
+        fun call(method: String, vararg args: Any?): () -> Unit {
+            root.call("ScreenUtils", method, *args)
+            return checkNotNull(tasks.poll(5, TimeUnit.SECONDS)) { "$method never came to the main thread" }
+        }
+    }
+
+    @Test fun aCallThatRunsAfterTheRootClosedKeepsNothingOn() {
+        val held = Held()
+        val keepAwake = held.call("setKeepAwake", true)
+
+        held.root.destroy()
+        keepAwake()
+
+        settles(300) { false }
+        assertFalse("a closed root keeps the screen on", staysAwake())
+    }
+
+    @Test fun aCallFromBeforeAReloadLeavesTheNewKeepAwakeOn() {
+        for ((method, args) in listOf("getBrightness" to emptyList(), "setKeepAwake" to listOf(false))) {
+            val held = Held()
+            val old = held.call(method, *args.toTypedArray())
+
+            held.root.reloadModules()
+            held.call("setKeepAwake", true)()
+            old()
+
+            assertFalse("the old $method turned it off", settles(300) { !staysAwake() })
+            held.root.destroy()
+            assertTrue("the screen still stays on", settles { !staysAwake() })
+        }
+    }
+
+    @Test fun aCallFromBeforeAReloadKeepsNothingOnForTheNewDocument() {
+        val held = Held()
+        val old = held.call("setKeepAwake", true)
+
+        held.root.reloadModules()
+        held.call("getBrightness")()
+        old()
+
+        settles(300) { false }
+        assertFalse("nobody in the new document asked for this", staysAwake())
+        held.root.destroy()
     }
 
     @Test fun theLastOfTwoRootsLetsTheScreenSleep() {

@@ -185,6 +185,39 @@ final class ScreenUtilsTests: XCTestCase {
     }
   }
 
+  /// Keeps the main thread busy while a call that began before the close is waiting for it.
+  @MainActor
+  private func startThenClose(_ module: ScreenUtilsModule, enabled: Bool) -> Task<String?, Never> {
+    let call = Task.detached { () -> String? in
+      do {
+        _ = try await module.invokeAsync("setKeepAwake", [enabled])
+        return nil
+      } catch {
+        return "\(error)"
+      }
+    }
+    Thread.sleep(forTimeInterval: 0.3)
+    module.releaseResources()
+    return call
+  }
+
+  @MainActor
+  func testIosALateKeepAwakeCallChangesNothing() async throws {
+    let app = UIApplication.shared
+    let earlier = app.isIdleTimerDisabled
+    defer { app.isIdleTimerDisabled = earlier }
+    app.isIdleTimerDisabled = false
+    let module = ScreenUtilsModule()
+
+    let on = await startThenClose(module, enabled: true).value
+    XCTAssertTrue(on?.contains("the screen closed before it ran") == true, on ?? "no error")
+    XCTAssertFalse(app.isIdleTimerDisabled, "a closed screen keeps the device awake")
+
+    // Nor may an old "off" turn off what a new document has on.
+    let off = await startThenClose(module, enabled: false).value
+    XCTAssertTrue(off?.contains("the screen closed before it ran") == true, off ?? "no error")
+  }
+
   @MainActor
   func testIosTurningKeepAwakeOffLeavesTheHostAppsOwnFlag() async throws {
     let app = UIApplication.shared
