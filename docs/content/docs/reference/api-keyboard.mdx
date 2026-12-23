@@ -143,26 +143,29 @@ For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-awar
 | Platform | What `Keyboard` reports |
 | --- | --- |
 | iOS, Android 11 and newer | The host's keyboard visibility, height and animation. |
-| Android 10 and older | Visibility, height and a 160 ms movement with the curves of AndroidX. BakeNative times it, so it does not follow the keyboard frame by frame. |
+| Android before 11 | Visibility, height and a 160 ms movement. BakeNative times it, so it does not follow the keyboard frame by frame. With animations turned off in the system settings, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
 
 <Callout title="Focus and keyboard visibility can differ">
   A hardware keyboard can leave the height at 0 while a field has focus.
-  On Android, `visible: true` with `height: 0` means the keyboard is open and your screen already ends above it, for example with `adjustResize`.
-  A floating keyboard that takes no space from the window is reported as closed, with height 0.
+  On Android, `'keyboardDidShow'` with `height: 0` means the keyboard is open and your screen already ends above it, for example with `adjustResize`.
+  On Android, a floating keyboard that takes no space from the window is reported as closed, with height 0.
 </Callout>
 
-On Android 9 and 10, a field in a floating sheet does not report the keyboard. The system moves the sheet above it.
+Before Android 11, a field in a floating sheet does not report the keyboard. A floating sheet is an Android window of its own that is less tall than the page, and the system moves it above the keyboard.
 
-If the keyboard was already open for a field of your page, it stays reported as open until it closes. Its height is the part that covers the page.
+[Modal](/docs/reference/api-modal) and [BottomSheet](/docs/reference/ui-bottom-sheet) are not floating sheets. Their window fills the page, also when the content is small, so their fields do report the keyboard.
 
-On Android 10 and older, a window with `android:windowSoftInputMode="adjustNothing"` has four more limits. The keyboard is reported as closed in these cases:
+The keyboard may already be open when the floating sheet opens. Before Android 11, `Keyboard` then keeps reporting the part that covers the page, also while the sheet is open. When a field in the sheet takes the keyboard over, you can get one hide and one show.
 
-- The field is in an Android `PopupWindow` of your host app.
-- The field is in a dialog of your host app, and none of your fields had focus when the dialog opened. With `adjustResize` or `adjustPan`, the keyboard is reported.
-- Your host app changes the mode to `adjustNothing` while a field already has focus. The next focus change corrects it.
-- The user moves to a field inside a `WebView` that already has focus. Android 11 and newer report this keyboard as open, with its height.
+Before Android 11, a window with `android:windowSoftInputMode="adjustNothing"` has more limits. Apps from `create-bake-app` use this mode. The keyboard is reported as closed in these cases:
+
+- The field belongs to your host app and is in the same window. If the keyboard was already open for a BakeNative field, it stays reported until it closes. With `adjustResize` or `adjustPan`, the keyboard is reported.
+- The field is in a dialog of your host app, and no BakeNative field has focus on the page behind it. With `adjustResize` or `adjustPan`, the keyboard is reported.
+- Your BakeNative screen is inside an Android `PopupWindow`.
+- Your host app changes the mode to `adjustNothing` while a BakeNative field already has focus. The next focus change corrects it.
+- The field is inside a `WebView` that already had focus, for example because the user tapped its text first. Android 11 and newer report this keyboard as open, with its height.
 
 To track the focused field instead, use [FocusedInput](/docs/reference/api-focused-input). In a component, [useKeyboardState](/docs/reference/api-use-keyboard-state) re-renders on every change.
 

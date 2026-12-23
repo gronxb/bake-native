@@ -36,8 +36,8 @@ class BakeImeBelow30Test {
     private var visibleBottom = 0
     private var reads = 0
 
-    /** A root at [top]..[bottom] of a window of 400 x 800, with a text field that has the focus. */
-    private fun root(top: Int = 0, bottom: Int = 800, focus: Boolean = true): BakeNativeRootView {
+    /** A root at [top]..[bottom] of a window of 400 x 800, or of [card], with a text field that has the focus. */
+    private fun root(top: Int = 0, bottom: Int = 800, focus: Boolean = true, card: ViewGroup? = null): BakeNativeRootView {
         BakeNativeRootView.skipNativeInitForTest = true
         val root = try {
             BakeNativeRootView(activity)
@@ -50,7 +50,7 @@ class BakeImeBelow30Test {
             reads++
             visibleBottom
         }
-        decor.addView(root)
+        if (card == null) decor.addView(root) else root.mount(card) { _, _, _ -> }
         val field = EditText(activity)
         root.pageScrollView.addView(field)
         place(root, top, bottom)
@@ -185,6 +185,33 @@ class BakeImeBelow30Test {
         tell(decor, system = 300, visible = 500)
         laidOut()
         assertEquals("above the bar, as from Android 11 on", listOf("didShow" to 300 - BAR), events)
+        root.destroy()
+    }
+
+    /** In a card that ends 20 px above the window's end. There Android 10 takes the bars through `WindowInsets.inset`. */
+    @Test
+    fun theKeyboardIsNoSafeAreaOfAnEmbeddedRoot() {
+        val card = FrameLayout(activity)
+        decor.addView(card)
+        decor.layout(0, 0, 400, 800)
+        card.layout(0, 100, 400, 780)
+        val root = root(bottom = 680, card = card)
+        // Laying out the window by hand gives the card its own measured size, so it is placed again.
+        fun inCard() {
+            card.layout(0, 100, 400, 780)
+            root.layout(0, 0, 400, 680)
+        }
+        inCard()
+        root.dispatchApplyWindowInsets(insets(BAR))
+        assertEquals("the part of the bar that is over the card", BAR - 20, root.windowSafeBottomPx)
+
+        tell(decor, system = 300, visible = 500)
+        root.dispatchApplyWindowInsets(insets(300))
+        inCard()
+        assertEquals("the keyboard is no bar", BAR - 20, root.windowSafeBottomPx)
+        laidOut()
+        assertTrue(root.isOpen())
+        assertEquals("above the bar, as in a full window", listOf("didShow" to 300 - BAR), events)
         root.destroy()
     }
 

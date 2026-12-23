@@ -10,7 +10,7 @@
   color: #111827;
   background-color: #ffffff;
 }
-.action { align-items: center; justify-content: center; height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 15px; }
+.action { align-items: center; justify-content: center; height: 44px; border: none; border-radius: 8px; background-color: #111827; color: #ffffff; font-size: 0.875rem; }
 .scroll-spacer { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
 .spacer-row {
   margin: 0;

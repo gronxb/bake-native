@@ -14,7 +14,7 @@ export function App() @{
       setResult(String(error));
     }
   };
-  <View class="transfer">
+  <View class="transfer old-font">
     <Text class="title">Binary upload</Text>
     <Text class="details">Upload sample.bin and note.txt, then compare a view, an ArrayBuffer and a Blob byte for byte.</Text>
     <TextInput class="address" accessibilityLabel="Server URL" placeholder="Local server on port 8792" value={address} onChangeText={setAddress} />

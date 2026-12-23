@@ -315,10 +315,23 @@ private fun BakeNativeRootView.updateMountedSafeArea() {
     }
 }
 
+/**
+ * The page is laid out only for new bounds, so it would keep the request that its new views make when
+ * they come inside a layout ([loadAtLaidOutSize]). Android runs a second layout for that request. A page
+ * that still holds it there would stop every later request of a native view below it.
+ *
+ * Not right after the load: without the request, that second layout would not run.
+ */
+private fun BakeNativeRootView.answerLayoutRequestOfPage() {
+    val page = pageScrollView
+    if (page.isLayoutRequested) page.layout(page.left, page.top, page.right, page.bottom)
+}
+
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     viewportRequests.layingOut = true
     updateMountedSafeArea()
     layoutRootChildren(w, h)
+    answerLayoutRequestOfPage()
     if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
     if (w > 0 && h > 0) {
         syncViewportForSize(w, h)
@@ -333,6 +346,7 @@ internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
             }
         }
     }
+    loadAtLaidOutSize(w, h)
     viewportRequests.layingOut = false
     viewportRequests.heldWhileLayingOut = false
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {

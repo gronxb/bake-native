@@ -124,6 +124,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var hermesStarted = false
     internal var hermesStarting = false
     internal var pendingHbc: ByteArray? = null
+    internal var pendingFirstLoad: PendingFirstLoad? = null
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     internal var imeBottomInsetPx: Int = 0
@@ -215,7 +216,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var hostToolbar: Toolbar? = null
     /** Invoked on the main thread when the measured document content height (dp) changes. */
     var onContentHeight: ((Float) -> Unit)? = null
-    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. */
+    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. Set it before loading. */
     var initialProps: Map<String, Any?>? = null
     /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
     var allowHttpPrefetch: Boolean = false
@@ -363,11 +364,27 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). */
     fun evalScript(code: String, url: String = "eval.js") {
+        pendingFirstLoad?.let {
+            it.calls.add { evalScript(code, url) }
+            return
+        }
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
-    /** Load a CSS stylesheet into this document. */
-    fun loadStylesheet(css: String): Boolean = nativeHandle.let { if (it != 0L) nativeLoadStylesheet(it, css) else false }
+    /**
+     * Loads a CSS stylesheet into this document. True means the text was taken, not that its rules are
+     * valid. While a bundle waits for its first layout the sheet is only kept, so this returns true
+     * before the sheet was read.
+     */
+    fun loadStylesheet(css: String): Boolean {
+        val h = nativeHandle
+        if (h == 0L) return false
+        pendingFirstLoad?.let {
+            it.calls.add { loadStylesheet(css) }
+            return true
+        }
+        return nativeLoadStylesheet(h, css)
+    }
 
     /** Current intrinsic document content height in dp. */
     fun contentHeightDp(): Float = nativeHandle.let { if (it != 0L) nativeContentHeight(it) else 0f }
@@ -380,11 +397,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         applyEffectiveNativeInsets(topDp, rightDp, bottomDp, leftDp)
     }
 
+    /**
+     * Loads a bundle at a size the host knows. With 0 x 0 the first screen waits for this root's
+     * first layout and gets the width laid out there, so no other size is ever rendered. The app
+     * does not run before that. Events, scripts and stylesheets sent until then follow in order.
+     */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleDirectoryImpl(directory, initialWidthDp, initialHeightDp, screen, params) }
 
+    /** Like [loadBundle], from the APK's assets. */
     fun loadBundleFromAssets(
         assetPrefix: String, initialWidthDp: Float, initialHeightDp: Float,
         screen: String? = null, params: Map<String, String>? = null,
