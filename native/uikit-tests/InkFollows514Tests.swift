@@ -311,23 +311,35 @@ final class InkFollows514Tests: XCTestCase {
         }
         // 100 changes back and forth. Cells get rows of the other kind on the way.
         let first = shown.count
-        var kinds: [ObjectIdentifier: Bool] = [:], switches = 0
+        var kinds: [ObjectIdentifier: Bool] = [:], switches = 0, made: [ObjectIdentifier: [Weak]] = [:]
         for i in 0..<100 {
-          list.setContentOffset(CGPoint(x: 0, y: i % 2 == 0 ? 900 : 1500 + 60 * (i % 4)), animated: false)
-          list.layoutIfNeeded()
-          root.layoutIfNeeded()
-          for label in list.visibleCells.flatMap({ labels(in: $0) }) {
-            let accented = label.rawText != "nose\nzoo"
-            if kinds.updateValue(accented, forKey: ObjectIdentifier(label)) == !accented { switches += 1 }
-            XCTAssertEqual(label.overflowTextView != nil, accented && pad == 0, "change \(i)")
-            XCTAssertEqual(label.subviews.count, accented && pad == 0 ? 1 : 0, "change \(i)")
-            XCTAssertLessThanOrEqual(uikitLayers(label), 1, "change \(i)")
-          }
-          let now = try picture(root, scale: scale).pixels
-          if i < 4 { shown.append(now) } else {
-            XCTAssertEqual(different(now, shown[first + i % 4], by: 2), 0, "change \(i)")
+          try autoreleasepool {
+            list.setContentOffset(CGPoint(x: 0, y: i % 2 == 0 ? 900 : 1500 + 60 * (i % 4)), animated: false)
+            list.layoutIfNeeded()
+            root.layoutIfNeeded()
+            for label in list.visibleCells.flatMap({ labels(in: $0) }) {
+              let accented = label.rawText != "nose\nzoo"
+              if kinds.updateValue(accented, forKey: ObjectIdentifier(label)) == !accented { switches += 1 }
+              XCTAssertEqual(label.overflowTextView != nil, accented && pad == 0, "change \(i)")
+              XCTAssertEqual(label.subviews.count, accented && pad == 0 ? 1 : 0, "change \(i)")
+              XCTAssertLessThanOrEqual(uikitLayers(label), 1, "change \(i)")
+              if let view = label.overflowTextView, made[ObjectIdentifier(label)]?.last?.view !== view {
+                made[ObjectIdentifier(label), default: []].append(Weak(view))
+              }
+            }
+            let now = try picture(root, scale: scale).pixels
+            if i < 4 { shown.append(now) } else {
+              XCTAssertEqual(different(now, shown[first + i % 4], by: 2), 0, "change \(i)")
+            }
           }
         }
+        // Every larger view that is still alive belongs to a label, and each label has at most one.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let views = made.values.flatMap { $0 }, alive = views.compactMap { $0.view }
+        print("INK514 reuse pad=\(pad) larger views made=\(views.count) alive=\(alive.count)")
+        if pad == 0 { XCTAssertGreaterThan(views.count, 50, "too few larger views were made") }
+        XCTAssertTrue(alive.allSatisfy { ($0.superview as? BakeText)?.overflowTextView === $0 }, "a larger view without its label is alive")
+        XCTAssertLessThanOrEqual(alive.count, made.count, "a label kept more than one larger view")
         print("INK514 reuse pad=\(pad) switches=\(switches)")
         XCTAssertGreaterThan(switches, 100, "too few cells changed their kind")
         XCTAssertTrue(rows.values.contains { $0.count == 2 }, "no label was reused for the other kind of row")
