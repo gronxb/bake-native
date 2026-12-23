@@ -121,7 +121,9 @@ Give each card a width. This renders every child, so use it for short rows.
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
 A row can show different items as you scroll. In React and Octane, enabling `recycleItems` keeps the row mounted, so local state can move to another contact.
 
-Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can create such a row again: a text field in it loses focus and any unsaved text. Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
+Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can still create a row again. A text field in that row then loses focus and any text you did not store outside the row.
+
+Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
 
 ## List props [#list-props]
 
