@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import androidx.compose.ui.platform.AbstractComposeView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -31,6 +33,16 @@ class BackdropBlurNativeViewTest {
             canvas.translate(37f, 41f)
             canvas.clipRect(0, 0, 1, 1)
             require(canvas.isHardwareAccelerated) { "Software rendering doesn't support hardware bitmaps" }
+        }
+    }
+
+    /** Counts its draws: a Compose host must not start one, as an error in it leaves the host broken. */
+    private class ComposeHost(context: Context) : AbstractComposeView(context) {
+        var draws = 0
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
+        override fun dispatchDraw(canvas: Canvas) {
+            draws++
+            canvas.drawColor(Color.GREEN)
         }
     }
 
@@ -110,5 +122,48 @@ class BackdropBlurNativeViewTest {
         checkNotNull(glass.backdropBlur?.bitmap)
         val shot = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
         assertThrows(IllegalArgumentException::class.java) { root.pageScrollView.draw(Canvas(shot)) }
+    }
+
+    @Test
+    fun composeContentIsLeftOutBeforeItDraws() {
+        val direct = ComposeHost(activity).apply { layout(0, 0, 120, 20) }
+        val nested = ComposeHost(activity)
+        val page = box(Color.RED, 0, 0, 120, 120)
+        page.addView(direct)
+        page.addView(FrameLayout(activity).apply { addView(nested); layout(0, 40, 120, 60) })
+        nested.layout(0, 0, 120, 20)
+        page.addView(box(Color.BLUE, 0, 80, 120, 120))
+        root.pageScrollView.addView(page)
+        val glass = glass().also(root.pageScrollView::addView)
+        root.refreshActiveBackdropBlurs()
+        val blur = checkNotNull(glass.backdropBlur?.bitmap)
+        assertEquals("draws of the hosts", 0 to 0, direct.draws to nested.draws)
+        assertEquals("behind the host", Color.RED, blur.getPixel(60, 10))
+        assertEquals("behind the nested host", Color.RED, blur.getPixel(60, 50))
+        assertEquals("after the hosts", Color.BLUE, blur.getPixel(60, 100))
+
+        root.pageScrollView.draw(Canvas(Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)))
+        assertEquals("draws in a normal frame", 1 to 1, direct.draws to nested.draws)
+    }
+
+    @Test
+    fun aNativeViewAroundBakeViewsKeepsThemInTheBlur() {
+        // As in a List: only the Compose content inside a row's own view is left out.
+        val row = box(Color.BLUE, 0, 0, 120, 120)
+        row.addView(ComposeHost(activity).apply { layout(0, 0, 120, 40) })
+        root.pageScrollView.addView(FrameLayout(activity).apply { addView(row); layout(0, 0, 120, 120) })
+        row.applyFrame(0, 0, 120, 120)
+        val glass = glass().also(root.pageScrollView::addView)
+        root.refreshActiveBackdropBlurs()
+        assertEquals(Color.BLUE, checkNotNull(glass.backdropBlur?.bitmap).getPixel(60, 20))
+    }
+
+    @Test
+    fun whereOnlyComposeContentIsTheBlurShowsThePagesBackground() {
+        root.lastSyncedPageBg = Color.CYAN
+        root.pageScrollView.addView(ComposeHost(activity).apply { layout(0, 0, 120, 120) })
+        val glass = glass().also(root.pageScrollView::addView)
+        root.refreshActiveBackdropBlurs()
+        assertEquals(Color.CYAN, checkNotNull(glass.backdropBlur?.bitmap).getPixel(60, 60))
     }
 }

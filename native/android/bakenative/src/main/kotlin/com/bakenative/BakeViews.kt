@@ -571,7 +571,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     private fun drawCapturedChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
         if (child is BakeView) super.drawChild(canvas, child, drawingTime)
-        else BackdropCaptureSuppression.drawNative(canvas) { super.drawChild(canvas, child, drawingTime) }
+        else BackdropCaptureSuppression.drawNative(canvas, child) { super.drawChild(canvas, child, drawingTime) }
 
     override fun dispatchDraw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this)) return
