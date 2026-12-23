@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.SurfaceHolder
 import android.widget.FrameLayout
 import android.widget.MediaController
 import android.widget.VideoView
@@ -17,6 +18,10 @@ import kotlin.math.roundToInt
 
 /**
  * Native video player (`VIEW_KIND_VIDEO`) backed by Android `VideoView` with optional poster & controls.
+ *
+ * `VideoView` releases its player when its surface goes: when another screen covers the video, and when the app goes to
+ * the background. A new surface opens the file again, at its start. So this view keeps what the `<video>` was doing, and
+ * restores it when the file is ready again, without an event for the page.
  */
 class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     private val boxBackground = BakeBoxDrawable()
@@ -25,7 +30,32 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) =
         boxBackground.applyBorderWidths(top, right, bottom, left)
 
-    private val videoView = VideoView(context)
+    private val videoView: VideoView = object : VideoView(context) {
+        // The platform's controls call these three as well.
+        override fun start() {
+            if (isEnded) seekTo(0)
+            plays = true
+            super.start()
+        }
+
+        override fun pause() {
+            keepPlace()
+            plays = false
+            super.pause()
+        }
+
+        override fun seekTo(msec: Int) {
+            isEnded = false
+            placeMs = msec
+            super.seekTo(msec)
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            // The last moment at which the player answers when a screen covers the video.
+            if (visibility != VISIBLE) keepPlace()
+            super.onWindowVisibilityChanged(visibility)
+        }
+    }
     private val posterView = BakeImageView(context)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var frameL = 0
@@ -37,9 +67,15 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     private var volume = 1f
     private var loop = false
     private var autoplay = false
-    private var pendingPlay = false
+
+    /** The player exists and answers. */
     private var isPrepared = false
+
+    // What the video does, also while there is no player.
+    private var wasReady = false
+    private var plays = false
     private var isEnded = false
+    private var placeMs = 0
     private var lastDurationSec = 0.0
     private var lastVideoWidth = 0
     private var lastVideoHeight = 0
@@ -54,6 +90,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         override fun run() {
             if (!timeUpdateRunning) return
             if (isPrepared && runCatching { videoView.isPlaying }.getOrDefault(false)) {
+                keepPlace()
                 emitMediaEvent("timeupdate")
                 mainHandler.postDelayed(this, 250L)
             } else {
@@ -67,10 +104,14 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         addView(videoView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(posterView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         posterView.visibility = GONE
+        videoView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) = Unit
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+            override fun surfaceDestroyed(holder: SurfaceHolder) = playerIsGone()
+        })
         videoView.setOnPreparedListener { mp ->
             mediaPlayer = mp
             isPrepared = true
-            isEnded = false
             mp.isLooping = loop
             applyEffectiveVolume()
             lastDurationSec = if (mp.duration > 0) mp.duration / 1000.0 else 0.0
@@ -80,14 +121,19 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
                 onNaturalSize?.invoke(lastVideoWidth.toFloat(), lastVideoHeight.toFloat())
             }
             posterView.visibility = GONE
-            emitMediaEvent("loadedmetadata")
-            if (autoplay || pendingPlay) {
-                pendingPlay = false
-                play()
+            if (wasReady) {
+                goOn()
+            } else {
+                wasReady = true
+                isEnded = false
+                emitMediaEvent("loadedmetadata")
+                if (autoplay || plays) play()
             }
         }
         videoView.setOnCompletionListener {
             if (!loop) {
+                keepPlace()
+                plays = false
                 isEnded = true
                 stopTimeUpdates()
                 emitMediaEvent("timeupdate")
@@ -125,17 +171,38 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
         mainHandler.removeCallbacks(timeUpdateRunnable)
     }
 
+    private fun keepPlace() {
+        if (isPrepared) placeMs = runCatching { videoView.currentPosition }.getOrDefault(placeMs)
+    }
+
+    private fun playerIsGone() {
+        stopTimeUpdates()
+        isPrepared = false
+        mediaPlayer = null
+    }
+
+    /** The file is ready again after its player was gone. */
+    private fun goOn() {
+        val ended = isEnded
+        videoView.seekTo(placeMs)
+        isEnded = ended
+        if (plays) {
+            videoView.start()
+            startTimeUpdates()
+        }
+    }
+
     private fun emitMediaEvent(type: String, errorMsg: String? = null) {
         val listener = onMediaEventListener ?: return
-        val curMs = if (isPrepared) runCatching { videoView.currentPosition }.getOrDefault(0) else 0
+        val curMs = if (isPrepared) runCatching { videoView.currentPosition }.getOrDefault(0) else placeMs
         val durMs = if (isPrepared) runCatching { videoView.duration }.getOrDefault(-1) else -1
-        val isPlaying = runCatching { videoView.isPlaying }.getOrDefault(false)
+        val isPlaying = if (isPrepared || !wasReady) runCatching { videoView.isPlaying }.getOrDefault(false) else plays
         val detail = BakeVideoLogic.buildMediaEventDetail(
             type = type,
             currentPositionMs = curMs,
             durationMs = durMs,
             lastDurationSec = lastDurationSec,
-            isPrepared = isPrepared,
+            isPrepared = isPrepared || wasReady,
             isPlaying = isPlaying,
             isEnded = isEnded,
             videoWidth = lastVideoWidth,
@@ -146,24 +213,20 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     }
 
     internal fun play() {
-        isEnded = false
         if (isPrepared) {
             posterView.visibility = GONE
             videoView.start()
             startTimeUpdates()
             emitMediaEvent("play")
         } else {
-            pendingPlay = true
             runCatching { videoView.start() }
             emitMediaEvent("play")
         }
     }
 
     internal fun pause() {
-        pendingPlay = false
-        if (runCatching { videoView.isPlaying }.getOrDefault(false)) {
-            videoView.pause()
-        }
+        // Also without a player: a play() before this one would start the video as soon as its file is ready.
+        runCatching { videoView.pause() }
         stopTimeUpdates()
         emitMediaEvent("pause")
     }
@@ -171,7 +234,6 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
     internal fun seek(seconds: Double) {
         if (!seconds.isFinite()) return
         val ms = (seconds.coerceAtLeast(0.0) * 1000.0).roundToInt()
-        isEnded = false
         runCatching { videoView.seekTo(ms) }
         emitMediaEvent("timeupdate")
     }
@@ -228,6 +290,10 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
             currentSrc = src
             isPrepared = false
             isEnded = false
+            placeMs = 0
+            // A play() that came before any file was ready is for this one.
+            plays = plays && !wasReady
+            wasReady = false
             stopTimeUpdates()
             if (src.isEmpty()) {
                 videoView.stopPlayback()
@@ -235,10 +301,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
                 val uri = resolveVideoUri(src)
                 if (uri != null) {
                     videoView.setVideoURI(uri)
-                    if (autoplay) {
-                        pendingPlay = true
-                        videoView.start()
-                    }
+                    if (autoplay) videoView.start()
                 } else {
                     emitMediaEvent("error", "Unable to resolve video source: $src")
                 }
@@ -310,9 +373,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        stopTimeUpdates()
-        isPrepared = false
+        playerIsGone()
         videoView.stopPlayback()
-        mediaPlayer = null
     }
 }
