@@ -602,12 +602,14 @@ extension BakeNativeRootView {
   public func e2eLayoutDump() -> [String: Any]? {
     guard let doc, let cPtr = bake_native_doc_layout_dump_json(doc) else { return nil }
     defer { bake_core_string_free(cPtr) }
-    var jsonStr = String(cString: cPtr)
+    let coreJson = String(cString: cPtr)
     #if BAKE_DRAWN_LINES
-    jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: jsonStr) { nodePtrVal in
+    let jsonStr = BakeLayoutDumpLogic.addDrawnLines(jsonString: coreJson) { nodePtrVal in
       guard let rawView = bake_native_doc_node_view(doc, nodePtrVal) else { return nil }
       return (bakeMountedView(rawView) as? BakeText)?.drawnLines
     }
+    #else
+    let jsonStr = coreJson
     #endif
     let defaultFam = BakeFontRegistry.defaultFamily ?? UIFont.systemFont(ofSize: 16).familyName
     return BakeLayoutDumpLogic.enrichLayoutDump(
