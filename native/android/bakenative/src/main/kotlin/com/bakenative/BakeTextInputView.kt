@@ -134,6 +134,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             override fun afterTextChanged(s: Editable?) {
                 if (suppressWatcher) return
                 revealsCaret = true
+                FieldMeter.letter()
                 handleAfterTextChanged(s)
             }
         })
@@ -194,6 +195,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     }
 
     fun applyPlaceholder(placeholder: String) {
+        FieldMeter.part(this, placeholder)
         if (hint?.toString() != placeholder) {
             hint = placeholder
         }

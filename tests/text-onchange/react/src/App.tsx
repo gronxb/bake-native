@@ -1,236 +1,65 @@
 /** @jsxImportSource @bake-native/react */
-import { KeyboardAwareScrollView, Pressable, Text, View } from '@bake-native/react';
+import { Pressable, ScrollView, Text, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
-import type { TextInputProps } from '@bake-native/react';
-type Key = NonNullable<Parameters<NonNullable<TextInputProps['onKeyDown']>>[0]> & { keyCode?: number };
+import './styles.css';
 
-// The mirror follows every TextInput edit. A separate change listener records commits.
+// Throw-away page of #844, never for `main`: bytes and layout passes of a text field on Android. The host's
+// FieldMeter reads the part from the marker field's placeholder and writes one line to logcat.
+const PARTS = ['empty', 'known', 'line', 'area', 'controlled', 'idle', 'commits', 'scroll'] as const;
+type Part = (typeof PARTS)[number];
+const long = '0123456789'.repeat(20);
+
+function Field({ part }: { part: Part }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState('');
+  useEffect(() => {
+    if (part !== 'empty' && part !== 'known') ref.current?.focus();
+  }, [part]);
+  const plain = { autoCapitalize: 'none', autoCorrect: false } as const;
+  if (part === 'area') return <input ref={ref} multiline={true} className="area" accessibilityLabel="Field" {...plain} />;
+  if (part === 'controlled')
+    return <input ref={ref} className="field" accessibilityLabel="Field" value={value} onChangeText={setValue} {...plain} />;
+  const filled = part === 'idle' || part === 'commits' || part === 'scroll';
+  return <input ref={ref} className="field" accessibilityLabel="Field" defaultValue={filled ? long : ''} {...plain} />;
+}
+
+/** Another view that gets a new colour in every frame: one commit a frame that leaves the field alone. */
+function Blinker({ on }: { on: boolean }) {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    let frame = requestAnimationFrame(function next() {
+      setTick((n) => n + 1);
+      frame = requestAnimationFrame(next);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [on]);
+  return <View className="blinker" style={{ backgroundColor: tick % 2 ? '#2563eb' : '#16a34a' }} />;
+}
+
 export default function App() {
-  const [field, setField] = useState('');
-  const [area, setArea] = useState('');
-  const [edits, setEdits] = useState('');
-  const [sent, setSent] = useState('');
-  const [blurs, setBlurs] = useState(0);
-  const record: TextInputProps['onChange'] = (event) => {
-    const value = event.target.value;
-    setEdits((previous) => previous + '/' + value);
-  };
-  const fieldRef = useRef<HTMLInputElement>(null);
-  const areaRef = useRef<HTMLTextAreaElement>(null);
-  const [changes, setChanges] = useState<string[]>([]);
-  useEffect(() => {
-    const input = fieldRef.current;
-    if (!input) return;
-    const change = (event: Event) => {
-      if (event.target !== input || event.currentTarget !== input) return;
-      const value = input.value;
-      setChanges((previous) => [...previous, value]);
-    };
-    input.addEventListener('change', change);
-    return () => input.removeEventListener('change', change);
-  }, []);
-
-  const [traits, setTraits] = useState('');
-  const [clamped, setClamped] = useState('100');
-  const [imperativeSeen, setImperativeSeen] = useState('50');
-  const [trace, setTrace] = useState('');
-  const [keys, setKeys] = useState('');
-  const [digits, setDigits] = useState(false);
-  const [block, setBlock] = useState<'key' | 'edit' | 'set' | null>(null);
-  function key(field: string, phase: 'D' | 'U', event: Key) {
-    setKeys((text) => text + ` ${field}:${phase}:${event.key}`);
-  }
-  function arm(mode: typeof block) {
-    fieldRef.current?.blur();
-    areaRef.current?.blur();
-    setBlock(mode);
-  }
-  function editDigits(enabled: boolean) {
-    arm(null);
-    setDigits(enabled);
-    setField(enabled ? '1' : '');
-    setArea(enabled ? '1' : '');
-  }
-  function down(field: string, event: Key, setValue: (value: string) => void) {
-    key(field, 'D', event);
-    setTrace('D:' + event.key + ':' + event.code + ':' + event.keyCode);
-    if (block === 'key' || block === 'set') event.preventDefault?.();
-    if (block === 'set') {
-      setBlock(null);
-      setValue(digits ? '2' : 'x');
-    }
-  }
-  function append(kind: string, event: Event) {
-    if (!('inputType' in event) || !('data' in event)) return;
-    setTrace((text) => text + ' ' + kind + ':' + event.inputType + ':' + event.data);
-  }
-  function before(event: Event) {
-    append('B', event);
-    if (block === 'edit') event.preventDefault();
-  }
-  function composition(phase: 'C' | 'E', event: Event) {
-    setTrace((text) => text + ` ${phase}:` + (event as CompositionEvent).data);
-  }
-  function up(field: string, event: Key) {
-    key(field, 'U', event);
-    setTrace((text) => text + ' U:' + event.key);
-  }
-
-  // These raw editing events are available on the element, outside TextInput's value callbacks.
-  const traitsRef = useRef<HTMLInputElement>(null);
-  const limitRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const cleanups: (() => void)[] = [];
-    for (const [field, el] of [
-      ['name', fieldRef.current],
-      ['notes', areaRef.current],
-      ['traits', traitsRef.current],
-    ] as const) {
-      if (!el) continue;
-      const listen = (name: string, handler: (event: Event) => void) => {
-        el.addEventListener(name, handler);
-        cleanups.push(() => el.removeEventListener(name, handler));
-      };
-      listen('keyup', (e) =>
-        field === 'traits' ? key(field, 'U', e as KeyboardEvent) : up(field, e as KeyboardEvent),
-      );
-      if (field === 'traits') continue;
-      listen('compositionupdate', (e) => composition('C', e));
-      listen('compositionend', (e) => composition('E', e));
-      if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'android')
-        listen('beforeinput', before);
-      if (import.meta.env.BAKE_TARGET === 'web') {
-        // Let React's delegated onChange read the edit before updating the trace.
-        const input = (event: Event) => {
-          if (event.target === el) append('I', event);
-        };
-        document.addEventListener('input', input);
-        cleanups.push(() => document.removeEventListener('input', input));
-      } else listen('input', (e) => append('I', e));
-    }
-    return () => cleanups.forEach((remove) => remove());
-  }, [block]);
+  const [run, setRun] = useState<{ part: Part; n: number } | null>(null);
   return (
-    <KeyboardAwareScrollView style={{ height: '100dvh' }} contentContainerClassName="page" bottomOffset={32}>
-      <input
-        ref={fieldRef}
-        className="field"
-        testID="field"
-        accessibilityLabel="Name"
-        placeholder="Name"
-        value={field}
-        onChangeText={setField}
-        onChange={record}
-        onBlur={() => setBlurs((n) => n + 1)}
-        keyboardType={digits ? 'numeric' : 'default'}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onKeyDown={(e) => down('name', e, setField)}
-      />
-      <Text className="mirror" testID="field-mirror">
-        {'field: ' + field}
-      </Text>
-      <input
-        multiline={true}
-        ref={areaRef}
-        className="area"
-        testID="area"
-        accessibilityLabel="Notes"
-        placeholder="Notes"
-        value={area}
-        onChangeText={setArea}
-        onChange={record}
-        keyboardType={digits ? 'numeric' : 'default'}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onKeyDown={(e) => down('notes', e, setArea)}
-      />
-      <Text className="mirror" testID="area-mirror">
-        {'area: ' + area}
-      </Text>
-      <View className="actions">
-        <Text className="mirror" testID="edits">
-          {'Edits' + edits}
-        </Text>
-        <Text className="mirror" testID="actions">
-          {'Blurs ' + blurs + ' sent ' + (sent || '-')}
-        </Text>
-        <Text className="mirror">{'Committed names: ' + (changes.join(', ') || 'none')}</Text>
-      </View>
-      <input
-        className="field"
-        ref={traitsRef}
-        testID="traits"
-        accessibilityLabel="Keyboard traits"
-        value={traits}
-        onChange={(event) => {
-          setTraits(event.target.value);
-          record(event);
-        }}
-        onSubmitEditing={(e) => setSent(e.nativeEvent.text)}
-        onKeyDown={(e) => key('traits', 'D', e)}
-        keyboardType="email-address"
-        returnKeyType="send"
-        autoCapitalize="none"
-        autoCorrect={false}
-      />
-      <Text className="mirror">{'traits: ' + traits}</Text>
-      <Text className="mirror" testID="soft-trace">
-        {trace}
-      </Text>
-      <View className="actions">
-        <Pressable className="btn" onPress={() => arm('key')} accessibilityLabel="Block key">
-          <Text>Block key</Text>
+    <View className="page">
+      {PARTS.map((part, i) => (
+        <Pressable
+          key={part}
+          className="btn"
+          style={{ left: 8 + (i % 4) * 88, top: 8 + Math.floor(i / 4) * 48 }}
+          accessibilityLabel={part}
+          onPress={() => setRun((last) => ({ part, n: (last?.n ?? 0) + 1 }))}
+        >
+          <Text>{part}</Text>
         </Pressable>
-        <Pressable className="btn" onPress={() => arm('edit')} accessibilityLabel="Block edit">
-          <Text>Block edit</Text>
-        </Pressable>
-        <Pressable className="btn" onPress={() => arm('set')} accessibilityLabel="Set value on key">
-          <Text>Set value on key</Text>
-        </Pressable>
-        <Pressable className="btn" onPress={() => editDigits(!digits)}>
-          <Text>{digits ? 'Use letters' : 'Use digits'}</Text>
-        </Pressable>
-      </View>
-      <Text className="mirror">{'keys:' + keys}</Text>
-      <input
-        className="field"
-        testID="clamped"
-        accessibilityLabel="Max 100"
-        value={clamped}
-        keyboardType="numeric"
-        onChangeText={(text) => {
-          const digitsOnly = text.replace(/[^0-9]/g, '');
-          if (digitsOnly === '') {
-            setClamped('');
-            return;
-          }
-          const n = Number(digitsOnly);
-          setClamped(n > 100 ? '100' : String(n));
-        }}
-      />
-      <Text className="mirror" testID="clamped-mirror">
-        {'clamped: ' + clamped}
-      </Text>
-      <input
-        className="field"
-        ref={limitRef}
-        testID="imperative"
-        accessibilityLabel="Imperative max 50"
-        defaultValue="50"
-        keyboardType="numeric"
-        onChangeText={(text) => {
-          const digitsOnly = text.replace(/[^0-9]/g, '');
-          const next = digitsOnly !== '' && Number(digitsOnly) > 50 ? '50' : digitsOnly;
-          if (limitRef.current && text !== next) {
-            limitRef.current.value = next;
-          }
-          setImperativeSeen(next);
-        }}
-      />
-      <Text className="mirror" testID="imperative-mirror">
-        {'imperative: ' + imperativeSeen}
-      </Text>
-    </KeyboardAwareScrollView>
+      ))}
+      <input className="marker" accessibilityLabel="Marker" placeholder={run ? `meter:${run.part}:${run.n}` : 'meter:none:0'} />
+      <View className="slot">{run ? <Field key={run.n} part={run.part} /> : null}</View>
+      <Blinker on={run?.part === 'commits'} />
+      <ScrollView className="scroll">
+        {Array.from({ length: 60 }, (_, i) => (
+          <Text key={i} className="row">{`Row ${i + 1}`}</Text>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
