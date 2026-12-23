@@ -8,7 +8,6 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.compose.ui.platform.AbstractComposeView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -33,16 +32,6 @@ class BackdropBlurNativeViewTest {
             canvas.translate(37f, 41f)
             canvas.clipRect(0, 0, 1, 1)
             require(canvas.isHardwareAccelerated) { "Software rendering doesn't support hardware bitmaps" }
-        }
-    }
-
-    /** Counts its draws: a Compose host must not start one, as an error in it leaves the host broken. */
-    private class ComposeHost(context: Context) : AbstractComposeView(context) {
-        var draws = 0
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = Unit
-        override fun dispatchDraw(canvas: Canvas) {
-            draws++
-            canvas.drawColor(Color.GREEN)
         }
     }
 
@@ -124,6 +113,7 @@ class BackdropBlurNativeViewTest {
         assertThrows(IllegalArgumentException::class.java) { root.pageScrollView.draw(Canvas(shot)) }
     }
 
+    /** A Compose host must not start a draw, as an error in it leaves the host broken. */
     @Test
     fun composeContentIsLeftOutBeforeItDraws() {
         val direct = ComposeHost(activity).apply { layout(0, 0, 120, 20) }
