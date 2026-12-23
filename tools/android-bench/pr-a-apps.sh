@@ -10,7 +10,7 @@
 # SOURCES=1 only swaps the sources there and back, and checks them. Stops below 25 GB free (STOP_GB).
 set -eu
 BASE=4ba00255211557bab0d511e2afaf45f037cc0e87; HEAD_A=ecc1099fdecd1224f5238c671ddacaff52f1592f
-SB=88a570f9e598591e0d9e1e297d69edb00562d371; SH=b3e97df45c22e0e2287ec49ab34f2bf2d627dd85 # main and PR A, each with the bench of moved.sh
+SB=53427d659f6a9a47c4ded8540d6d1a434b95223e; SH=db08a3a123c39136f3f29a97c71246a80c1edeea # main and PR A, each with the bench of moved.sh
 O=build/pr-a; G=native/android/bakenative/build.gradle.kts; OUT=examples/android-brownfield/app/build/outputs/apk/release
 SWAP="native examples/android-brownfield examples/brownfield-catalog.json tests/scroll tests/field-width"
 fail() { echo "FAIL: $1"; exit 1; }

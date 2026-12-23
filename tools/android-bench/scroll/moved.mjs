@@ -8,9 +8,19 @@ const DECIDING = ['frame', 'main thread'];
 const PAIRS = 40;
 const LOW = 14; // the 14th smallest to the 14th largest of 40: at least 95 % by the binomial distribution
 const LIMIT = 3;
+const REDO = 8; // of 160 launches: this many short ones are measured again
+const MORE = 3; // so many more short launches of the head than of the base beside it give no answer
+
+/** A launch in which Android drew or reported fewer frames than the others. It is measured again. */
+export class ShortLaunch extends Error {}
+/** Too many short launches. */
+export class NoAnswer extends Error {}
 
 /** The µs of each row in the log of one process, and in `ran` how often the changed code ran in it. Undefined while it still runs. */
 export function parse(log) {
+  const short = /^FAILED (\d+) frames instead of (\d+), (\d+) lost/m.exec(log);
+  if (short && !/FATAL EXCEPTION/.test(log) && (Number(short[1]) < Number(short[2]) || Number(short[3]) > 0))
+    throw new ShortLaunch(short[0]);
   if (/^FAILED|FATAL EXCEPTION/m.test(log)) throw new Error(log.trim());
   if (!/^BENCH done/m.test(log)) return undefined;
   const read = (word) =>
@@ -54,6 +64,38 @@ export function judge(control, change) {
   return { answers, status };
 }
 
+/**
+ * 40 pairs of the base and `other`, taking turns in who goes first. A short launch is measured again at once, in its place in the pair.
+ * `redone` counts them for each campaign and side, over the whole run.
+ */
+export async function campaign(other, measure, redone, after = () => {}) {
+  const pairs = [];
+  const short = (redone[other] = { base: 0, [other]: 0 });
+  const total = () => Object.values(redone).flatMap(Object.values).reduce((a, b) => a + b, 0);
+  const full = async (side) => {
+    for (;;) {
+      try {
+        return await measure(side);
+      } catch (error) {
+        if (!(error instanceof ShortLaunch)) throw error;
+        short[side]++;
+        console.log(`short launch of ${side} in pair ${pairs.length + 1} against ${other}, ${total()} so far: ${error.message}`);
+        if (total() > REDO) throw new NoAnswer(`more than ${REDO} short launches`);
+      }
+    }
+  };
+  for (let n = 0; n < PAIRS; n++) {
+    const time = {};
+    for (const side of n % 2 ? [other, 'base'] : ['base', other]) time[side] = await full(side);
+    pairs.push([time.base, time[other]]);
+    after(pairs);
+  }
+  return pairs;
+}
+
+/** Short launches are left out of the times, so they must not happen more often to the head: that would hide what is asked. */
+export const moreShort = (redone) => redone.head.head - redone.head.base >= MORE;
+
 async function main([serial, folder]) {
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', maxBuffer: 1 << 26 });
   const id = (side) => `com.bakenative.examples.brownfield.${side}`;
@@ -80,18 +122,14 @@ async function main([serial, folder]) {
     }
     throw new Error(`${side}: no result after a minute`);
   };
-  const saved = { api };
-  const campaign = async (other) => {
-    const pairs = (saved[other] = []);
-    for (let n = 0; n < PAIRS; n++) {
-      const time = {};
-      for (const side of n % 2 ? [other, 'base'] : ['base', other]) time[side] = await measure(side);
-      pairs.push([time.base, time[other]]);
+  const redone = {};
+  const saved = { api, redone };
+  const take = (other) =>
+    campaign(other, measure, redone, (pairs) => {
+      saved[other] = pairs;
       writeFileSync(`${folder}/moved.json`, JSON.stringify(saved, null, 1));
-      if (n % 5 === 4) console.log(`base against ${other}: pair ${n + 1} of ${PAIRS}`);
-    }
-    return pairs;
-  };
+      if (pairs.length % 5 === 0) console.log(`base against ${other}: pair ${pairs.length} of ${PAIRS}`);
+    });
   const table = (pairs, name, answers) => {
     console.log(
       `\nAPI ${api}, ${PAIRS} pairs\n| Row | base, µs | ${name}, % [95 %] | Changed code ran, base / ${name} | Answer |\n| --- | --- | --- | --- | --- |`,
@@ -109,7 +147,7 @@ async function main([serial, folder]) {
       );
     });
   };
-  const control = await campaign('control');
+  const control = await take('control');
   table(control, 'control');
   if (controlStatus(control)) {
     console.log(
@@ -117,9 +155,14 @@ async function main([serial, folder]) {
     );
     return 2;
   }
-  const change = await campaign('head');
+  const change = await take('head');
   const { answers, status } = judge(control, change);
   table(change, 'head', answers);
+  console.log(`short launches measured again: ${JSON.stringify(redone)}`);
+  if (moreShort(redone)) {
+    console.log('CANNOT ANSWER: the head had clearly more short launches than the base');
+    return 2;
+  }
   console.log(
     ['WITHIN THE LIMIT', 'TOO SLOW', 'CANNOT ANSWER: the changed code never ran in a row that decides'][status],
   );
@@ -127,4 +170,8 @@ async function main([serial, folder]) {
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
-  process.exitCode = await main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2)).catch((error) => {
+    if (!(error instanceof NoAnswer)) throw error;
+    console.log(`CANNOT ANSWER: ${error.message}`);
+    return 2;
+  });
