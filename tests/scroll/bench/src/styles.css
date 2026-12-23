@@ -1,4 +1,4 @@
-.page { flex: 1; background-color: #ffffff; }
+.page { height: 100vh; background-color: #ffffff; }
 .upper { flex: 1; }
 .lower { height: 120px; }
 .head { position: sticky; top: 0; height: 48px; padding: 10px 16px; background-color: #1d2330; }
