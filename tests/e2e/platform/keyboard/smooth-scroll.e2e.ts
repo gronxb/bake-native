@@ -1,3 +1,4 @@
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { recordKeyboard } from '../../support/keyboard/record.ts';
 import { execFileSync } from 'node:child_process';
 import { expect, test } from 'e2e';
@@ -72,9 +73,16 @@ for (const id of ['keyboard', 'keyboard-react'] as const) {
       const label = await screen.getByText('Postal code', { exact: true }).first().boundingBox();
       const { path, result: end } = await recordKeyboard(device!, async () => {
         await postal.tap();
-        await expect(screen.getByRole('button', 'Done')).toBeVisible();
+        // Read the keyboard only once this has failed: a snapshot could disturb the recorded frames.
+        await expect(screen.getByRole('button', 'Done'))
+          .toBeVisible()
+          .catch(async (error) => {
+            await expectKeyboardWindow(device!, 'Postal code tapped', { timeout: 0 });
+            throw error;
+          });
         return atRest(postal);
       });
+      await expectKeyboardWindow(device!, 'Postal code tapped');
       const travel = start.y - end.y;
       const distance = Math.round((travel * 400) / width);
       expect(distance).toBeGreaterThan(20);

@@ -15,36 +15,47 @@ test('the iOS suggestion strip covers an action even when it clears the keys', a
 });
 
 /** A device that gives these readings one after the other, then the last one again. */
-const reading = (shown: boolean, ...keyboards: unknown[]) => {
+const reading = (platform: 'ios' | 'android', ...keyboards: unknown[]) => {
   const snapshot = async () => ({ keyboard: keyboards.length > 1 ? keyboards.shift() : keyboards[0], nodes: [] });
-  return {
-    isKeyboardShown: async () => shown,
-    unstable_raw: { client: { capture: { snapshot } } },
-  } as unknown as Device;
+  return { unstable_raw: { platform, client: { capture: { snapshot } } } } as unknown as Device;
 };
 const frame = { x: 0, y: 1500, width: 1080, height: 900 };
+const shown = { kind: 'visibility-only', visible: true };
 const soon = { timeout: 20, interval: 1 };
+const failure = (device: Device) =>
+  expectKeyboardWindow(device, 'the field tapped', soon).then(
+    () => 'passed',
+    (error: Error) => error.message,
+  );
 
 test('a keyboard with a measured frame passes, also when it comes up late', async () => {
-  await expectKeyboardWindow(reading(true, { kind: 'visible', frame }), 'the field tapped', soon);
-  await expectKeyboardWindow(reading(true, { kind: 'derived', frame }), 'the field tapped', soon);
-  const late = reading(true, { kind: 'visibility-only', visible: true }, { kind: 'visible', frame });
-  await expectKeyboardWindow(late, 'the field tapped', soon);
-});
-
-test('"shown" without a frame fails and says that the device draws no keyboard', async () => {
-  for (const keyboard of [{ kind: 'visibility-only', visible: true }, { kind: 'unmeasurable' }, undefined]) {
-    const device = reading(true, keyboard);
-    await expect(expectKeyboardWindow(device, 'the field tapped', soon)).rejects.toThrow(
-      /this device draws no keyboard.*apksim/,
-    );
-    await expect(keyboardTop(device)).rejects.toThrow(/this device draws no keyboard.*apksim/);
+  for (const platform of ['ios', 'android'] as const) {
+    expect(await failure(reading(platform, { kind: 'visible', frame }))).toBe('passed');
+    expect(await failure(reading(platform, { kind: 'derived', frame }))).toBe('passed');
+    expect(await failure(reading(platform, { kind: 'absent' }, shown, { kind: 'visible', frame }))).toBe('passed');
   }
 });
 
+test('"shown" without a frame fails on Android and says that the device draws no keyboard', async () => {
+  for (const keyboard of [shown, { kind: 'unmeasurable', reason: 'keyboard-not-observed' }, undefined]) {
+    const device = reading('android', keyboard);
+    expect(await failure(device)).toMatch(/^the field tapped: this device draws no keyboard.*apksim/);
+    await expect(keyboardTop(device)).rejects.toThrow(/^this device draws no keyboard.*apksim/);
+  }
+});
+
+test('"shown" without a frame fails on iOS too, and does not name an Android tool', async () => {
+  const message = await failure(reading('ios', shown));
+  expect(message).toMatch(/^the field tapped: no frame of the soft keyboard was measured/);
+  expect(message).not.toMatch(/apksim|agent-device|emulator|draws no keyboard/);
+});
+
 test('a keyboard that is not up is a failure of its own', async () => {
-  const device = reading(false, { kind: 'absent' });
-  await expect(expectKeyboardWindow(device, 'the field tapped', soon)).rejects.toThrow(
-    /^the field tapped: the soft keyboard is not up$/,
-  );
+  for (const keyboard of [{ kind: 'absent' }, { kind: 'visibility-only', visible: false }]) {
+    for (const platform of ['ios', 'android'] as const) {
+      const device = reading(platform, keyboard);
+      expect(await failure(device)).toMatch(/^the field tapped: the soft keyboard is not up \(\{.*\}\)$/);
+      await expect(keyboardTop(device)).rejects.toThrow(/^the soft keyboard is not up/);
+    }
+  }
 });

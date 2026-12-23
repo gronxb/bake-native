@@ -16,7 +16,8 @@ export async function expectRaisedOverlay(
   action: Locator,
   before: Awaited<ReturnType<typeof overlayPosition>>,
 ) {
-  const keyboard = measuredKeyboard((await device.unstable_raw.client.capture.snapshot()).keyboard);
+  const snapshot = await device.unstable_raw.client.capture.snapshot();
+  const keyboard = measuredKeyboard(device, snapshot.keyboard);
   const { field, button } = await overlayPosition(input, action);
   const lift = before.field.y - field.y;
   expect(lift, 'input moves up with the keyboard').toBeGreaterThan(field.height);

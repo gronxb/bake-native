@@ -3,13 +3,18 @@ import type { Device } from '@e2e-dev/mobile';
 type Snapshot = Awaited<ReturnType<Device['unstable_raw']['client']['capture']['snapshot']>>;
 type Keyboard = Snapshot['keyboard'];
 
-/** The keyboard with the frame the driver measured. Throws when it has none. */
-export function measuredKeyboard(keyboard: Keyboard) {
+/** The keyboard with the frame the driver measured. Throws when it has none, and says why. */
+export function measuredKeyboard(device: Device, keyboard: Keyboard) {
   if (keyboard?.kind === 'visible' || keyboard?.kind === 'derived') return keyboard;
+  const reading = JSON.stringify(keyboard);
+  if (keyboard?.kind === 'absent' || (keyboard && 'visible' in keyboard && keyboard.visible === false))
+    throw new Error(`the soft keyboard is not up (${reading})`);
+  if (device.unstable_raw.platform === 'ios')
+    throw new Error(`no frame of the soft keyboard was measured (${reading}). Check the simulator's keyboard first.`);
   throw new Error(
-    `this device draws no keyboard: no frame was measured (${JSON.stringify(keyboard)}). ` +
+    `this device draws no keyboard: no frame was measured (${reading}). ` +
       'This is not a fault of the app. apksim reports a keyboard as shown and draws none, and so does ' +
-      "agent-device's test keyboard. Run this test on an emulator, a simulator or a phone with a real keyboard.",
+      "agent-device's test keyboard. Run this test on an emulator or a phone with a real keyboard.",
   );
 }
 
@@ -25,10 +30,11 @@ export async function expectKeyboardWindow(
   const end = Date.now() + timeout;
   for (;;) {
     const { keyboard } = await device.unstable_raw.client.capture.snapshot();
-    if (keyboard?.kind === 'visible' || keyboard?.kind === 'derived') return;
-    if (Date.now() >= end) {
-      if (!(await device.isKeyboardShown())) throw new Error(`${after}: the soft keyboard is not up`);
-      measuredKeyboard(keyboard);
+    try {
+      measuredKeyboard(device, keyboard);
+      return;
+    } catch (error) {
+      if (Date.now() >= end) throw new Error(`${after}: ${(error as Error).message}`);
     }
     await new Promise((resolve) => setTimeout(resolve, interval));
   }
@@ -41,7 +47,7 @@ export async function expectKeyboardWindow(
 export async function keyboardTop(device: Device) {
   const { keyboard, nodes } = await device.unstable_raw.client.capture.snapshot();
   // XCTest can report the prediction strip as a sibling above the docked keys.
-  const top = measuredKeyboard(keyboard).frame.y;
+  const top = measuredKeyboard(device, keyboard).frame.y;
   const strip = nodes.find(
     (node) => node.identifier === 'SystemInputAssistantView' && node.visibleToUser !== false,
   )?.rect;
