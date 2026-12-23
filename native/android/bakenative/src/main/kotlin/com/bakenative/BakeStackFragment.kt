@@ -74,12 +74,12 @@ internal open class BakeStackFragment : Fragment() {
     var onHidden: () -> Unit = {}
 
     /**
-     * False while a Fragment or a view around this stack is hidden. The outermost view does not count: it is the one
-     * of the window, and the system hides it while the activity is stopped.
+     * False while a Fragment or a view around this stack is hidden, or the dialog that it is in. The view of the
+     * activity's window does not count: the system hides it while the activity is stopped.
      */
     val isInView: Boolean
         get() = !isHidden && generateSequence<View>(view) { it.parent as? View }
-            .all { it.visibility == View.VISIBLE || it.parent !is View }
+            .all { it.visibility == View.VISIBLE || it.parent == null || it === activity?.window?.decorView }
 
     /** [isInView] at the last [measure]. */
     private var wasInView = true
