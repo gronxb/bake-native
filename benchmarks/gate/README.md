@@ -70,6 +70,22 @@ scroll. It says nothing about dropped frames:** a program moves the list, not a 
 a phone. `scroll prove` runs one build against itself with 1 ms of extra main-thread work per step on one side; it runs
 before the control and has to show about 480 ms more. The prices follow the clock, so the number of commits can differ by a few between two runs of one build.
 
+## What each row measures
+
+The report names it for each row (#738).
+
+| Rows | Measures | Taken from each side | The same on both sides |
+| --- | --- | --- | --- |
+| `scale`, `perf` | the Rust core alone, with a mock host | core | the scenes |
+| `ios` `all`, `one`, `flex` | host and core: Swift calls the C interface; no JavaScript, no compiler, no page | core, iOS host | the test program |
+| `start` `firstCommitMs` | host and core: the first commit after the first-screen snapshot was read. The snapshot is made by that side's compiler, so its content is not the host's alone | core, iOS host, compiler, page | the bench app's code |
+| `start` `processHydratedMs` | the whole version | core, iOS host, runtime, renderer, compiler, page | |
+| `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler, page | the scripted scroll |
+| Android scrolling (`android/`) | the whole version | core, Android host, runtime, renderer, compiler | the page source, that of `31b367050` |
+
+`start` uses each side's own Norrow source. Between `31b367050` and `92030e160` the Octane page and its files are the same, and the
+React page has `fontSize: 14` written on texts in `Browse`, `Orders`, `Sheets` and `Shop`. The coin lists of `scroll` and the bench app are the same.
+
 ## Reading the result
 
 - A pair is one run of each side; the order alternates. A pair with a failed run or a missing row is dropped and
