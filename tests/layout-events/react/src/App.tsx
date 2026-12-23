@@ -88,6 +88,9 @@ export default function App() {
   const measureWidth = (event: unknown) =>
     Math.round((event as { currentTarget: Element }).currentTarget.getBoundingClientRect().width);
   const probe = useRef<Element | null>(null);
+  // One word per event of "Probe active", in the order they came.
+  const [pressOrder, setPressOrder] = useState('');
+  const heard = (event: string) => setPressOrder((order) => `${order} ${event}`);
   return (
     <View>
       <Pressable onPress={() => setEnabled((e) => !e)}>
@@ -140,12 +143,19 @@ export default function App() {
       <View nativeID="press-area">
         <Pressable
           nativeID="press-probe"
-          onPressIn={(event) => setPressedWidth(measureWidth(event))}
+          onPressIn={(event) => {
+            heard('in');
+            setPressedWidth(measureWidth(event));
+          }}
           onPressOut={(event) => {
+            heard('out');
             probe.current = (event as { currentTarget: Element }).currentTarget;
             setPointerUpWidth(measureWidth(event));
           }}
-          onPress={() => setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0))}
+          onPress={() => {
+            heard('press');
+            setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0));
+          }}
           accessibilityLabel="Probe active"
         >
           <Text style={{ fontSize: 14 }}>Probe active</Text>
@@ -154,7 +164,10 @@ export default function App() {
       <Text style={{ fontSize: 14 }}>
         Press widths {pressedWidth}/{releasedWidth}
       </Text>
-      <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <Text style={{ fontSize: 14 }}>Pointer up width {pointerUpWidth}</Text>
+        <Text style={{ fontSize: 14 }}>{`Press order${pressOrder}`}</Text>
+      </View>
       <Pressable
         nativeID="shrink-probe"
         onPressIn={(event) => setShrunkWidth(measureWidth(event))}
