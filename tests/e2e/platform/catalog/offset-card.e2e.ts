@@ -9,6 +9,14 @@ function parseRect(text: string | null): [number, number, number, number] {
   return [Number(m![1]), Number(m![2]), Number(m![3]), Number(m![4])];
 }
 
+/** Taps the native button in the middle. On iOS its title is an element of its own, so a tap by name is refused. */
+async function scrollNativePage(screen: Fixtures['screen']) {
+  const button = screen.getByRole('button', 'Scroll native host');
+  await expect(button).toBeVisible();
+  const box = await button.boundingBox();
+  await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+}
+
 test(
   'fixed-size offset Brownfield card measures in window coordinates, aligns Modal cover within 0.5px, and tracks native parent scroll',
   {
@@ -54,13 +62,7 @@ test(
 
     // 2. Scroll the native parent so the embedded card moves up, then re-measure:
     //    measureInWindow must update live with the new window y and keep the Modal cover aligned within 0.5px.
-    const scrollBtn = screen.getByRole('button', 'Scroll native host');
-    await expect(scrollBtn).toBeVisible();
-    const scrollBtnBox = await scrollBtn.boundingBox();
-    await screen.tapAt({
-      x: scrollBtnBox.x + scrollBtnBox.width / 2,
-      y: scrollBtnBox.y + scrollBtnBox.height / 2,
-    });
+    await scrollNativePage(screen);
     await expect(target).toBeVisible();
     const afterBox = cssBox(await target.boundingBox(), scale);
     const movedY = beforeBox.y - afterBox.y;
@@ -105,7 +107,7 @@ test(
 
     const target = screen.getByTestId('offset-card-target');
     const before = (await target.boundingBox()).y;
-    await screen.getByRole('button', 'Scroll native host').tap();
+    await scrollNativePage(screen);
     await expect.poll(async () => (await target.boundingBox()).y).toBeLessThan(before);
   },
 );
