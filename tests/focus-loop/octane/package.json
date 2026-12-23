@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-focus-loop-octane",
+  "private": true,
+  "type": "module",
+  "description": "Two focus changes in one handler (tools/android-ime-probe/focus-loop.sh, issue 638). Not for main.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

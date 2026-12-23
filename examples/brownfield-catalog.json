@@ -1151,6 +1151,28 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "focus-loop",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 92,
+      "title": "Focus loop",
+      "description": "Two focus changes in one handler (tools/android-ime-probe/focus-loop.sh, issue 638). Not for main.",
+      "example": "tests/focus-loop/octane",
+      "bundle": "focus-loop"
+    },
+    {
+      "id": "focus-loop",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 93,
+      "title": "Focus loop",
+      "description": "Two focus changes in one handler (tools/android-ime-probe/focus-loop.sh, issue 638). Not for main.",
+      "example": "tests/focus-loop/react",
+      "bundle": "focus-loop"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",

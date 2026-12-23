@@ -1,0 +1,67 @@
+/** @jsxImportSource @bake-native/react */
+import { Pressable, Text, TextInput, View } from '@bake-native/react';
+import { type ComponentRef, useRef, useState } from 'react';
+
+type Field = ComponentRef<typeof TextInput>;
+
+// Issue 638: one handler that moves the focus twice. "Heard" lists what the app hears. "answers" turns
+// to yes one second after the press, so a page that hangs keeps "no". The log gets the first 40 events.
+export default function App() {
+  const a = useRef<Field>(null);
+  const b = useRef<Field>(null);
+  const count = useRef(0);
+  const [heard, setHeard] = useState('');
+  const [answers, setAnswers] = useState('-');
+  const hear = (what: string) => {
+    count.current += 1;
+    if (count.current > 40) return;
+    console.log('FOCUSLOOP ' + count.current + ' ' + what);
+    setHeard((all) => all + ' ' + what);
+  };
+  const button = (name: string, run: () => void) => (
+    <Pressable
+      className="btn"
+      accessibilityLabel={name}
+      onPress={() => {
+        console.log('FOCUSLOOP press ' + name);
+        count.current = 0;
+        setHeard('');
+        setAnswers('no');
+        setTimeout(() => setAnswers('yes'), 1000);
+        run();
+      }}
+    >
+      <Text>{name}</Text>
+    </Pressable>
+  );
+  return (
+    <View className="page">
+      <View className="actions">
+        {button('Focus A', () => a.current?.focus())}
+        {button('A then blur', () => {
+          a.current?.focus();
+          a.current?.blur();
+        })}
+        {button('A then B', () => {
+          a.current?.focus();
+          b.current?.focus();
+        })}
+      </View>
+      <Text testID="state">{`FOCUSLOOP answers ${answers} heard${heard}`}</Text>
+      <TextInput
+        ref={a}
+        className="field"
+        accessibilityLabel="Field A"
+        onFocus={() => hear('+a')}
+        onBlur={() => hear('-a')}
+      />
+      <TextInput
+        ref={b}
+        className="field"
+        accessibilityLabel="Field B"
+        onFocus={() => hear('+b')}
+        onBlur={() => hear('-b')}
+      />
+    </View>
+  );
+}
