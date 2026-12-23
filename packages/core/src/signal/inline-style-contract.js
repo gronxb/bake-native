@@ -599,15 +599,20 @@ const CLOSED_TEXT = /\\[^\n]|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'|\/\*[^]
  * comment, quote or bracket takes in the next one. CSSOM refuses or closes such a value.
  */
 function leavesDeclaration(value) {
-  if (!/[;{}"'\\([]|\/\*/.test(value)) return false;
+  if (!/[;{}"'\\()[\]]|\/\*/.test(value)) return false;
   const rest = value.replace(CLOSED_TEXT, ' ');
   if (/[;{}"'\\]|\/\*/.test(rest)) return true;
-  let depth = 0;
+  // The closing brackets still owed, the next one last.
+  let open = '';
   for (const c of rest) {
-    if (c === '(' || c === '[') depth++;
-    else if (c === ')' || c === ']') depth--;
+    if (c === '(') open += ')';
+    else if (c === '[') open += ']';
+    else if (c === ')' || c === ']') {
+      if (!open.endsWith(c)) return true;
+      open = open.slice(0, -1);
+    }
   }
-  return depth > 0;
+  return open !== '';
 }
 
 /** What the shadow keys of React Native take: they have no CSS text that the engine could check. */

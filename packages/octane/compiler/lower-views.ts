@@ -148,10 +148,13 @@ function isPassThroughStyle(attr: any): boolean {
   // RN style arrays, StyleSheet.create member lookups, or dynamic style identifiers may contain RN
   // shorthands (paddingHorizontal, flex, numeric fontSize) that the View/Text component normalizes.
   if (expr?.type === 'ObjectExpression') {
+    const spacing = new Set<string>();
     for (const p of expr.properties ?? []) {
       if (p.type !== 'Property' || p.computed) return false;
       const key = p.key?.name ?? p.key?.value;
       if (RN_STYLE_KEYS.has(key)) return false;
+      const [, box, side] = /^(margin|padding)(Top|Right|Bottom|Left)?$/.exec(key) ?? [];
+      if (box) spacing.add(side ? `${box} side` : box);
       if (
         (key === 'fontSize' || key === 'lineHeight') &&
         p.value?.type === 'Literal' &&
@@ -161,7 +164,8 @@ function isPassThroughStyle(attr: any): boolean {
       if (key === 'fontFamily' && p.value?.type === 'Literal' && p.value.value === 'System') return false;
       if (key === 'textAlign' && p.value?.type === 'Literal' && p.value.value === 'auto') return false;
     }
-    return true;
+    // octaneStyle writes a shorthand next to one of its sides as four sides.
+    return !['margin', 'padding'].some((box) => spacing.has(box) && spacing.has(`${box} side`));
   }
   return false;
 }

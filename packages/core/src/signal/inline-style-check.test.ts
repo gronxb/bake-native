@@ -120,6 +120,16 @@ test('a value cannot leave a comment, a quote or a bracket open for the declarat
     ['backgroundColor', 'red \\'],
     ['--accent', 'red /*'],
     ['--accent', 'calc(1px'],
+    ['borderRadius', '1px)('],
+    ['width', '1px)(2px'],
+    ['backgroundColor', 'red)('],
+    ['backgroundColor', 'rgb(1 2 3]'],
+    ['fontFamily', 'a)(b'],
+    ['borderRadius', '1px]('],
+    ['width', 'calc(1px]'],
+    ['--accent', 'red)('],
+    ['--accent', '(]'],
+    ['--accent', '[(])'],
     ['paddingInline', '1px /*'],
   ] as const) {
     assert.throws(() => checkInlineStyle(key, value), /inline/, `${key}: ${value}`);
@@ -131,6 +141,7 @@ test('a value cannot leave a comment, a quote or a bracket open for the declarat
     ['background', 'url(data:image/png;base64,AA==)'],
     ['width', 'calc((1px + 2px) * 2)'],
     ['--accent', '"a;(b"'],
+    ['--accent', '[(a) (b)]'],
   ] as const)
     checkInlineStyle(key, value);
 });

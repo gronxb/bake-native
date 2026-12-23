@@ -13,12 +13,13 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-const { boxSide, checkShorthands, flexParts } = engine;
+const { boxSide, checkShorthands, flexParts, staysWhole } = engine;
 export { passesThrough, validateStyleProperty };
 
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
 const EDGES = ['Top', 'Right', 'Bottom', 'Left'];
 const AXES = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
+const SPACING_EDGES = new Set(EDGES.flatMap((edge) => [`margin${edge}`, `padding${edge}`]));
 const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
@@ -73,7 +74,7 @@ function needsTransform(obj) {
     if (RN_TRANSFORM_KEYS.has(k)) {
       const v = obj[k];
       if (k === 'padding' || k === 'margin') {
-        if (typeof v === 'number') return true;
+        if (typeof v === 'number' || EDGES.some((edge) => obj[k + edge] != null)) return true;
         continue;
       }
       if (k === 'fontSize' || k === 'lineHeight') {
@@ -118,6 +119,7 @@ export function octaneStyle(style, defaults) {
   for (const k in flat) {
     const v = flat[k];
     if (v === undefined || v === null) continue;
+    if (SPACING_EDGES.has(k)) hasSpacing = true;
     if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
       hasSpacing = true;
       continue;
@@ -172,18 +174,25 @@ export function octaneStyle(style, defaults) {
     result[k] = v;
   }
   if (hasSpacing) {
+    const sides = [undefined, undefined, undefined, undefined];
+    // A shorthand next to one of its sides is split: a renderer that updates the shorthand alone
+    // would reset the side.
     for (const prefix of ['margin', 'padding']) {
+      const all = own[prefix];
+      const whole = staysWhole(all);
+      let split = false;
       for (let i = 0; i < 4; i++) {
         const edge = prefix + EDGES[i];
-        const v = own[edge] ?? own[prefix + AXES[i]] ?? boxSide(own[prefix], i) ?? defaults?.[edge];
-        if (v !== undefined && v !== null) result[edge] = v;
+        const side = own[edge] ?? own[prefix + AXES[i]];
+        split ||= side != null || defaults?.[edge] != null;
+        const v = side ?? (whole ? undefined : (boxSide(all, i) ?? defaults?.[edge]));
+        sides[i] = v ?? undefined;
       }
-      if (
-        own[prefix + 'Horizontal'] != null ||
-        own[prefix + 'Vertical'] != null ||
-        defaults?.[prefix + 'Top'] != null
-      ) {
-        delete result[prefix];
+      if (!split) continue;
+      if (!whole) delete result[prefix];
+      for (let i = 0; i < 4; i++) {
+        if (sides[i] === undefined) delete result[prefix + EDGES[i]];
+        else result[prefix + EDGES[i]] = sides[i];
       }
     }
   }

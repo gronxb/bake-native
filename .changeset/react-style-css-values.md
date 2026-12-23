@@ -13,6 +13,6 @@ React and `StyleSheet.create` now refuse `borderStyle: 'dashed'`, `borderStyle: 
 
 A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.
 
-React and Octane now write a text `flex` as its grow, shrink and basis. On the web, a change of `flex` alone no longer resets a `flexShrink` next to it.
+React and Octane now write a text `flex` as its grow, shrink and basis, and Octane writes a `padding` or `margin` next to one of its sides as four sides. On the web, a change of the shorthand alone no longer resets the longhand next to it. The longhand now wins in any order, also in Octane.
 
 Also refused now, in both: a `padding`, `margin` or `flex` with a `var()` next to one of its own sides or parts, a value with an open quote, comment or bracket, a shadow number as text, and a `shadowOffset` with one number.

@@ -489,6 +489,7 @@ export function createStyleEngine(checked) {
     passesThrough,
     flatten,
     boxSide,
+    staysWhole,
     flexParts,
     checkShorthands,
   };

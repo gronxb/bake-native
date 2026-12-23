@@ -114,6 +114,8 @@ In `lineHeight`, text without a unit such as `'1.5'` is a multiple of the font s
 
 Native supports a subset of CSS. For example, `transform: 'skewX(10deg)'` works on the web, and native refuses it. In a native development app, an unsupported value also throws at run time.
 
+In `padding`, `margin` and `flex`, the more specific property always wins. `{ paddingTop: 4, padding: 10 }` keeps a top padding of 4, but in a stylesheet the later `padding` wins.
+
 A `var()` can hold several sides, so `padding: 'var(--gap)'` does not work next to `paddingTop`. Write each side, or use a `className`.
 
 ## API [#api]

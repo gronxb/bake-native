@@ -12,8 +12,10 @@ test('an axis or edge next to a shorthand takes its own side of the text', () =>
     paddingLeft: '16px',
   });
   assert.deepEqual(octaneStyle({ margin: '1px calc(2px + 1rem) 3px', marginHorizontal: undefined, marginTop: 9 }), {
-    margin: '1px calc(2px + 1rem) 3px',
     marginTop: 9,
+    marginRight: 'calc(2px + 1rem)',
+    marginBottom: '3px',
+    marginLeft: 'calc(2px + 1rem)',
   });
   assert.deepEqual(octaneStyle({ margin: '1px calc(2px + 1rem)\n3px', marginVertical: 5 }), {
     marginTop: 5,
@@ -51,4 +53,27 @@ test('a text flex becomes its parts, and a var() next to a side is refused as in
   });
   assert.deepEqual(octaneStyle({ flex: 'var(--flex)' }), { flex: 'var(--flex)' });
   assert.throws(() => octaneStyle({ padding: 'var(--pad)', paddingVertical: 4 }), /next to `paddingVertical`/);
+});
+
+test('a margin or padding next to one of its sides becomes four sides, in any order', () => {
+  const sides = { paddingTop: 4, paddingRight: 10, paddingBottom: 10, paddingLeft: 10 };
+  assert.deepEqual(octaneStyle({ padding: 10, paddingTop: 4 }), sides);
+  assert.deepEqual(octaneStyle({ paddingTop: 4, padding: 10 }), sides);
+  assert.deepEqual(octaneStyle({ margin: '1px 2px', marginLeft: 0 }), {
+    marginTop: '1px',
+    marginRight: '2px',
+    marginBottom: '1px',
+    marginLeft: 0,
+  });
+  // Alone it stays as it is written.
+  const alone = { padding: '1px 2px', margin: 'auto' };
+  assert.equal(octaneStyle(alone), alone);
+  // The sides of the margin say nothing about the padding.
+  assert.deepEqual(octaneStyle({ padding: 'var(--pad)', marginHorizontal: 2 }), {
+    padding: 'var(--pad)',
+    marginRight: 2,
+    marginLeft: 2,
+  });
+  const defaults = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
+  assert.deepEqual(octaneStyle({ padding: 'var(--pad)' }, defaults), { padding: 'var(--pad)' });
 });
