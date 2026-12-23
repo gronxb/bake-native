@@ -1,4 +1,4 @@
-// expect: inline-style-property
+// expect: css-property, inline-style-property
 // A style object written elsewhere in the file is checked as one written on the element.
 import { View } from '@bake-native/octane';
 
