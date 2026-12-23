@@ -137,11 +137,15 @@ class MovedRootInsetsTest {
         root.dispatchApplyWindowInsets(bars)
     }
 
-    /** As [compose], with the insets that Compose 1.11 really gives: without what lies between its view and the window's edge. */
+    /**
+     * As [compose], with the insets that Compose 1.11 really gives: without what lies between its view and the window's
+     * edge. The window itself goes on reporting its full bars.
+     */
     private fun composeByPlace(top: Int) {
         stage.childTop = top
         slot.layout(0, top, slot.width, top + slot.height)
         val below = root.rootView.height - (top + slot.height)
+        setViewRootWindowInsets(root, bars)
         root.dispatchApplyWindowInsets(bars.inset(0, top.coerceAtLeast(0), 0, below.coerceAtLeast(0)))
     }
 
