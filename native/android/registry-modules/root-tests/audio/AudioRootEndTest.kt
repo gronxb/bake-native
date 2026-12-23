@@ -9,6 +9,7 @@ import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.invokeAsync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -238,6 +239,7 @@ class AudioRootEndTest {
             root.destroy()
             val start = Start(new)
             assertTrue(start.ends())
+            assertNotNull("the new screen was not told", start.error)
             val error = start.error as BakeNativeModuleError
             assertEquals("E_FAILED", error.code)
             assertEquals("Audio.startRecording: another screen has not let go of the microphone yet", error.message)
