@@ -92,8 +92,6 @@ class CheckoutActivity : ComponentActivity() {
 
 From your existing activity, call `startActivity(android.content.Intent(this, CheckoutActivity::class.java))`.
 
-If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root. To show the screen again, create a new root.
-
 </Tab>
 <Tab value="Jetpack Compose">
 
@@ -128,6 +126,8 @@ fun CheckoutScreen() {
 </Tab>
 </Tabs>
 
+If you take a root out of an activity that stays open, call `root.destroy()`. It also removes the screens and tabs of that root. To show the screen again, create a new root.
+
 Open Checkout. Confirm that the screen responds to taps and that images appear.
 If images are missing, check the asset prefix and copy the entire bundle again.
 
@@ -148,10 +148,13 @@ Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentMa
 ### Preview the previous screen on a Back swipe [#back-preview]
 
 Android 14 and newer can show the previous screen while the user swipes back.
-On Android 14 and 15, turn this on in the manifest. Android 16 does it by default for apps with `targetSdk` 36 or newer.
+On Android 14 and 15, turn this on for the activity. Android 16 does it by default for apps with `targetSdk` 36 or newer.
 
 ```xml title="AndroidManifest.xml"
-<application android:enableOnBackInvokedCallback="true">
+<activity
+    android:name=".CheckoutActivity"
+    android:enableOnBackInvokedCallback="true"
+    android:exported="false" />
 ```
 
 If the root is inside one of your Fragments, call `root.installScreenStack(requireActivity())` there.
