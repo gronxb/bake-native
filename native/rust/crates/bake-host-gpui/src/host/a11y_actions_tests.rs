@@ -18,7 +18,7 @@ fn find<'a>(tree: &'a DesktopA11yNode, role: &str, name: &str) -> &'a DesktopA11
     found[0]
 }
 
-/// A page with a CSS header (banner, level-1 heading, back button, star button, disabled add button)
+/// A page with a CSS header (banner, level-1 heading, back button, star button with a badge, disabled add button)
 /// whose press events are logged as `ev=<type>:<id>`.
 fn host_with_header() -> BakeDesktopHost {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
@@ -53,6 +53,11 @@ fn host_with_header() -> BakeDesktopHost {
         __bn.className(star, "item");
         __bn.attr(star, "role", "button");
         __bn.attr(star, "aria-label", "star");
+        __bn.attr(star, "aria-description", "2");
+        var badge = __bn.create({text});
+        __bn.attr(badge, "aria-hidden", "true");
+        __bn.text(badge, "2");
+        __bn.insert(star, badge, null);
         __bn.handlers(star, {press});
         __bn.insert(header, star, null);
 
@@ -102,6 +107,9 @@ fn a_css_header_is_a_banner_with_its_title_and_bar_buttons() {
     let title = find(&tree, "heading", "Contacts");
     assert_eq!(title.heading_level, 1);
     let star = find(&tree, "button", "star");
+    // Its badge is its hint: the value of a button is the state it is in.
+    assert_eq!((star.hint.as_str(), star.value.as_str()), ("2", ""));
+    assert_eq!(find(&tree, "button", "add").hint, "");
     assert_eq!(star.actions, ["invoke"]);
     assert!(find(&tree, "button", "add").disabled);
     let back = find(&tree, "button", "Back");

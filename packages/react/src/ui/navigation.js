@@ -5,6 +5,8 @@ const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGE
 const web = target === 'web';
 const css = web || target === 'mac' || target === 'windows';
 const cls = (...names) => names.filter(Boolean).join(' ');
+/** The text of a badge that is drawn. The badge itself is hidden from screen readers, so its button or tab says it. */
+const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));
 
 function activateOnKey(handler) {
   return (e) => {
@@ -22,6 +24,7 @@ function headerItems(items, p) {
     const className = cls('bake-ui-header-item', path && 'bake-ui-header-item-icon', it.disabled && 'bake-ui-disabled');
     const style = p.tintColor ? { color: p.tintColor } : undefined;
     const label = path ? (it.title ?? it.id) : undefined;
+    const badge = badgeText(it.badge);
     const props = web
       ? {
           key: it.id,
@@ -30,6 +33,7 @@ function headerItems(items, p) {
           disabled: it.disabled,
           style,
           'aria-label': label,
+          'aria-description': badge,
           title: path ? it.title : undefined,
           onClick: press,
         }
@@ -40,6 +44,7 @@ function headerItems(items, p) {
           tabIndex: it.disabled ? -1 : 0,
           'aria-disabled': String(!!it.disabled),
           'aria-label': label,
+          'aria-description': badge,
           style,
           onClick: press,
           onKeyDown: press ? activateOnKey(press) : undefined,
@@ -61,9 +66,7 @@ function headerItems(items, p) {
             h('path', { d: path }),
           )
         : h(web ? 'span' : 'bake-text', null, it.title ?? it.systemImage ?? it.id),
-      it.badge != null &&
-        it.badge !== '' &&
-        h(web ? 'span' : 'bake-text', { className: 'bake-ui-header-badge', 'aria-hidden': 'true' }, String(it.badge)),
+      badge && h(web ? 'span' : 'bake-text', { className: 'bake-ui-header-badge', 'aria-hidden': 'true' }, badge),
     );
   });
 }
@@ -144,6 +147,7 @@ function CssTabBar(p) {
       (p.tabs ?? []).map((t) => {
         const selected = t.id === p.selected;
         const color = selected ? (p.tintColor ?? '#007aff') : (p.inactiveTintColor ?? '#8e8e93');
+        const badge = badgeText(t.badge);
         const select = !t.disabled && p.onSelect ? () => p.onSelect(t.id, { reselect: selected }) : undefined;
         return h(
           web ? 'div' : 'bake-container',
@@ -155,6 +159,7 @@ function CssTabBar(p) {
             'aria-selected': String(selected),
             'aria-disabled': String(!!t.disabled),
             'aria-label': tabLabel(t),
+            'aria-description': badge,
             style: { color },
             onClick: select,
             onKeyDown: select ? activateOnKey(select) : undefined,
@@ -165,9 +170,7 @@ function CssTabBar(p) {
             h('path', { d: tabIconPath(t, selected), fill: color }),
           ),
           labeled && h(web ? 'span' : 'bake-text', { className: 'bake-ui-tab-label' }, tabLabel(t)),
-          t.badge != null &&
-            t.badge !== '' &&
-            h(web ? 'span' : 'bake-text', { className: 'bake-ui-badge', 'aria-hidden': 'true' }, String(t.badge)),
+          badge && h(web ? 'span' : 'bake-text', { className: 'bake-ui-badge', 'aria-hidden': 'true' }, badge),
         );
       }),
     ),

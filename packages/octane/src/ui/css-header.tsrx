@@ -9,6 +9,8 @@ import '@bake-native/core/ui.css';
 const ICONS = headerIcons.icons;
 const iconPath = (it) => (it.systemImage ? ICONS?.[it.systemImage]?.path : undefined);
 const cls = (...names) => names.filter(Boolean).join(' ');
+/** The text of a badge that is drawn. The badge itself is hidden from screen readers, so its button or tab says it. */
+const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));
 
 function onActivateKey(e, run) {
   if (e.key === 'Enter' || e.key === ' ') {
@@ -36,6 +38,7 @@ export function CssHeader(props) @{
           class={cls('bake-ui-header-item', iconPath(it) ? 'bake-ui-header-item-icon' : '', it.disabled ? 'bake-ui-disabled' : '')}
           style={props.tintColor ? { color: props.tintColor } : undefined}
           aria-label={iconPath(it) ? (it.title ?? it.id) : undefined}
+          aria-description={badgeText(it.badge)}
           title={iconPath(it) ? it.title : undefined}
           disabled={it.disabled}
           onClick={() => props.onItemPress?.(it.id)}
@@ -48,8 +51,8 @@ export function CssHeader(props) @{
           } @else {
             <Label>{it.title ?? it.systemImage ?? it.id}</Label>
           }
-          @if (it.badge != null && it.badge !== '') {
-            <Label class="bake-ui-header-badge" aria-hidden="true">{String(it.badge)}</Label>
+          @if (badgeText(it.badge)) {
+            <Label class="bake-ui-header-badge" aria-hidden="true">{badgeText(it.badge)}</Label>
           }
         </HeaderButton>
       }
@@ -69,6 +72,7 @@ export function CssHeader(props) @{
           class={cls('bake-ui-header-item', iconPath(it) ? 'bake-ui-header-item-icon' : '', it.disabled ? 'bake-ui-disabled' : '')}
           style={props.tintColor ? { color: props.tintColor } : undefined}
           aria-label={iconPath(it) ? (it.title ?? it.id) : undefined}
+          aria-description={badgeText(it.badge)}
           title={iconPath(it) ? it.title : undefined}
           disabled={it.disabled}
           onClick={() => props.onItemPress?.(it.id)}
@@ -81,8 +85,8 @@ export function CssHeader(props) @{
           } @else {
             <Label>{it.title ?? it.systemImage ?? it.id}</Label>
           }
-          @if (it.badge != null && it.badge !== '') {
-            <Label class="bake-ui-header-badge" aria-hidden="true">{String(it.badge)}</Label>
+          @if (badgeText(it.badge)) {
+            <Label class="bake-ui-header-badge" aria-hidden="true">{badgeText(it.badge)}</Label>
           }
         </HeaderButton>
       }

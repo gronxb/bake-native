@@ -466,3 +466,48 @@ test('The CSS tab bar draws every tab symbol, at rest and selected, and none for
     vi.resetModules();
   }
 });
+
+test('A badge of the CSS bars is the description of its button or tab, exactly when it is drawn', async () => {
+  try {
+    for (const target of ['web', 'mac', 'windows']) {
+      vi.stubGlobal('__BAKE_TARGET__', target);
+      vi.resetModules();
+      const { Header, TabBar } = await import('./navigation.js');
+      for (const [badge, text] of [
+        [3, '3'],
+        [0, '0'],
+        ['new', 'new'],
+        ['', undefined],
+        [null, undefined],
+        [undefined, undefined],
+      ] as const) {
+        // One button with a symbol and one with text.
+        const items = [
+          { id: 'star', systemImage: 'star.fill', badge },
+          { id: 'clear', title: 'Clear', badge },
+        ];
+        const tabs = [{ id: 'inbox', title: 'Inbox', icon: 'inbox', badge }];
+        for (const [bar, owner, badgeClass, count] of [
+          [
+            h(Header, { title: 'Contacts', leftItems: items, rightItems: items }),
+            'bake-ui-header-item',
+            'bake-ui-header-badge',
+            4,
+          ],
+          [h(TabBar, { tabs, selected: 'inbox' }), 'bake-ui-tab', 'bake-ui-badge', 1],
+        ] as const) {
+          const tags = renderToStaticMarkup(bar).match(/<[^/][^>]*>[^<]*/g) ?? [];
+          const has = (name: string) => tags.filter((tag) => new RegExp(`class="(?:[^"]* )?${name}[ "]`).test(tag));
+          const at = `${target} ${owner} ${JSON.stringify(badge)}`;
+          const descriptions = has(owner).map((tag) => /aria-description="([^"]*)"/.exec(tag)?.[1]);
+          assert.deepEqual(descriptions, Array(count).fill(text), at);
+          const badges = has(badgeClass).map((tag) => /aria-hidden="true">(.*)$/.exec(tag)?.[1]);
+          assert.deepEqual(badges, Array(text === undefined ? 0 : count).fill(text), at);
+        }
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  }
+});

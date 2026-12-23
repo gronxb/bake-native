@@ -13,13 +13,13 @@ const source = readFileSync(new URL('./elements.tsrx', import.meta.url), 'utf8')
 const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
 const nativeCss = css.slice(0, css.indexOf('@supports not (-bake-native: true)'));
 
-async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
+async function loadUi(target: 'web' | 'windows' | 'mac' | 'android', file: string) {
   const output = await viteBuild({
     logLevel: 'silent',
     define: { 'import.meta.env.BAKE_TARGET': JSON.stringify(target) },
     plugins: [
       {
-        name: 'compile-tsrx-slider-test',
+        name: 'compile-tsrx-ui-test',
         transform(code, id) {
           if (!id.endsWith('.tsrx')) return null;
           const compiled = compile(lowerViews(code, id, target)?.code ?? code, id, {
@@ -40,7 +40,7 @@ async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
     build: {
       write: false,
       minify: false,
-      lib: { entry: join(uiDir, 'slider.tsrx'), formats: ['es'] },
+      lib: { entry: join(uiDir, file), formats: ['es'] },
       rollupOptions: {
         external: [
           'octane',
@@ -54,7 +54,8 @@ async function loadSlider(target: 'web' | 'windows' | 'mac' | 'android') {
   });
   const chunks = Array.isArray(output) ? output : [output];
   const [chunk] = chunks.flatMap((o) => ('output' in o ? o.output : [])).filter((item) => item.type === 'chunk');
-  const linked = chunk.code.replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
+  const code = chunk.code.replace(/import ["'][^"']+\.css["'];?/g, '');
+  const linked = code.replace(/(from|import) ["']([^"']+)["']/g, (_, keyword, specifier) => {
     const id =
       specifier === 'bake:renderer' || (target !== 'web' && specifier === 'octane')
         ? 'octane/universal/native'
@@ -81,7 +82,7 @@ test('Octane BottomSheet anchors native sheet to bottom via Modal and scrollable
 
 test('Octane Slider forwards style and class/className across Web, Windows, macOS, and Android without clobbering defaults', async () => {
   // Web (CssSlider + appearance="native" <input type="range">)
-  const { Slider: WebSlider } = await loadSlider('web');
+  const { Slider: WebSlider } = await loadUi('web', 'slider.tsrx');
   for (const [props, expectedTag, expectedClass, expectedStyle] of [
     [{ value: 0.5 }, 'div', 'bake-ui-slider', undefined],
     [
@@ -117,7 +118,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
 
   // Windows & macOS (CssSlider on native bake-container)
   for (const target of ['windows', 'mac'] as const) {
-    const { Slider: DesktopSlider } = await loadSlider(target);
+    const { Slider: DesktopSlider } = await loadUi(target, 'slider.tsrx');
     const { root, commands } = createTestRoot();
     try {
       root.render(DesktopSlider, { value: 0.25, class: 'custom', style: { width: '100%' } });
@@ -132,7 +133,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   }
 
   // Android (RangeSlider on native bake-slider)
-  const { Slider: AndroidSlider } = await loadSlider('android');
+  const { Slider: AndroidSlider } = await loadUi('android', 'slider.tsrx');
   {
     const { root, commands } = createTestRoot();
     try {
@@ -157,7 +158,7 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
 
 test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
-    const { Slider: TargetSlider } = await loadSlider(target);
+    const { Slider: TargetSlider } = await loadUi(target, 'slider.tsrx');
     const { root, commands } = createTestRoot();
     const values: number[] = [];
     const renderAt = (value: number) =>
@@ -253,4 +254,63 @@ test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modul
   assert.match(cssTabBarSrc, /onKeyDown=/);
   // The icon is core's choice (core's tab-icon-path.test.ts), as in React.
   assert.match(cssTabBarSrc, /d=\{tabIconPath\(t, t\.id === props\.selected\)\}/);
+});
+
+test('A badge of the Octane CSS bars is the description of its button or tab, exactly when it is drawn', async () => {
+  for (const target of ['web', 'windows', 'mac'] as const) {
+    const [{ CssHeader }, { CssTabBar }] = await Promise.all([
+      loadUi(target, 'css-header.tsrx'),
+      loadUi(target, 'css-tab-bar.tsrx'),
+    ]);
+    for (const [badge, text] of [
+      [3, '3'],
+      [0, '0'],
+      ['new', 'new'],
+      ['', undefined],
+      [null, undefined],
+      [undefined, undefined],
+    ] as const) {
+      // One button with a symbol and one with text.
+      const items = [
+        { id: 'star', systemImage: 'star.fill', badge },
+        { id: 'clear', title: 'Clear', badge },
+      ];
+      const tabs = [{ id: 'inbox', title: 'Inbox', icon: 'inbox', badge }];
+      for (const [Bar, props, owner, badgeClass, count] of [
+        [
+          CssHeader,
+          { title: 'Contacts', leftItems: items, rightItems: items },
+          'bake-ui-header-item',
+          'bake-ui-header-badge',
+          4,
+        ],
+        [CssTabBar, { tabs, selected: 'inbox' }, 'bake-ui-tab', 'bake-ui-badge', 1],
+      ] as const) {
+        const { root, commands } = createTestRoot();
+        try {
+          root.render(Bar, props);
+          const created = commands.filter((c) => c.op === 'create').map((c) => c.props);
+          const has = (name: string) =>
+            created.filter((p) =>
+              String(p.class ?? '')
+                .split(' ')
+                .includes(name),
+            );
+          const at = `${target} ${owner} ${JSON.stringify(badge)}`;
+          assert.deepEqual(
+            has(owner).map((p) => p['aria-description']),
+            Array(count).fill(text),
+            at,
+          );
+          assert.deepEqual(
+            has(badgeClass).map((p) => p['aria-hidden']),
+            Array(text === undefined ? 0 : count).fill('true'),
+            at,
+          );
+        } finally {
+          root.unmount();
+        }
+      }
+    }
+  }
 });

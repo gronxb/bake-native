@@ -22,3 +22,5 @@
 - **On macOS, the `systemImage` of a header item must be a name from BakeNative's icon table.** Before, any SF Symbol name was accepted there. Now `bake build` refuses a name that is not in the table, as it already does for web, Windows and Android. Use one of the names in `node_modules/@bake-native/core/src/header-icons.json`, or give the item a `title` without `systemImage`.
 
 Web, macOS and Windows also show the header's `subtitle` when `largeTitle` is off.
+
+The `badge` of a header button or a tab is now its description for screen readers on web, macOS and Windows.

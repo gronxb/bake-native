@@ -11,6 +11,7 @@ export function Box(p) @{
       role={p.role}
       tabindex={p.tabindex}
       aria-label={p['aria-label']}
+      aria-description={p['aria-description']}
       aria-checked={p['aria-checked']}
       aria-disabled={p['aria-disabled']}
       aria-selected={p['aria-selected']}
@@ -27,6 +28,7 @@ export function Box(p) @{
       role={p.role}
       tabindex={p.tabindex}
       aria-label={p['aria-label']}
+      aria-description={p['aria-description']}
       aria-checked={p['aria-checked']}
       aria-disabled={p['aria-disabled']}
       aria-selected={p['aria-selected']}
@@ -67,6 +69,7 @@ export function HeaderButton(p) @{
       class={p.class}
       style={p.style}
       aria-label={p['aria-label']}
+      aria-description={p['aria-description']}
       title={p.title}
       disabled={p.disabled}
       onClick={p.onClick}
@@ -79,6 +82,7 @@ export function HeaderButton(p) @{
       tabindex={p.disabled ? -1 : 0}
       aria-disabled={p.disabled ? 'true' : 'false'}
       aria-label={p['aria-label']}
+      aria-description={p['aria-description']}
       onClick={p.disabled ? undefined : p.onClick}
       onKeyDown={p.disabled ? undefined : p.onKeyDown}
     >{p.children}</bake-container>

@@ -7,6 +7,8 @@ import '@bake-native/core/ui.css';
 // the platform bar instead and do not contain it or ui.css.
 
 const cls = (...names) => names.filter(Boolean).join(' ');
+/** The text of a badge that is drawn. The badge itself is hidden from screen readers, so its button or tab says it. */
+const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));
 
 /**
  * The CSS tab bar: fixed to the bottom of the root viewport, with a spacer of its height at its
@@ -29,6 +31,7 @@ export function CssTabBar(props) @{
           aria-selected={t.id === props.selected ? 'true' : 'false'}
           aria-disabled={t.disabled ? 'true' : 'false'}
           aria-label={tabLabel(t)}
+          aria-description={badgeText(t.badge)}
           style={{ color: t.id === props.selected ? tint : idle }}
           onClick={() => {
             if (!t.disabled) props.onSelect?.(t.id, { reselect: t.id === props.selected });
@@ -50,8 +53,8 @@ export function CssTabBar(props) @{
           @if (labeled) {
             <Label class="bake-ui-tab-label">{tabLabel(t)}</Label>
           }
-          @if (t.badge != null && t.badge !== '') {
-            <Label class="bake-ui-badge" aria-hidden="true">{String(t.badge)}</Label>
+          @if (badgeText(t.badge)) {
+            <Label class="bake-ui-badge" aria-hidden="true">{badgeText(t.badge)}</Label>
           }
         </Box>
       }
