@@ -46,12 +46,12 @@ interface Card {
 }
 
 const cards = (): Card[] =>
-  [...shell('dumpsys', 'activity', ACTIVITY).matchAll(/CARD\|([^|]*)\|(-?\d+)\|(-?\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)/g)].map(
-    ([, label, ...rest]) => {
-      const [x, y, width, height, seenWidth, seenHeight] = rest.map(Number);
-      return { label, x, y, width, height, whole: height > 0 && seenWidth === width && seenHeight === height };
-    },
-  );
+  [
+    ...shell('dumpsys', 'activity', ACTIVITY).matchAll(/CARD\|([^|]*)\|(-?\d+)\|(-?\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)/g),
+  ].map(([, label, ...rest]) => {
+    const [x, y, width, height, seenWidth, seenHeight] = rest.map(Number);
+    return { label, x, y, width, height, whole: height > 0 && seenWidth === width && seenHeight === height };
+  });
 
 async function until<T>(what: string, find: () => T | undefined): Promise<T> {
   for (let i = 0; i < 20; i++) {
@@ -154,16 +154,46 @@ async function fresh(...extra: string[]) {
   }
 }
 
-const rows = () => cards().filter((card) => card.label.startsWith('row ') && card.whole);
+// The list's own box, from its first rows: the page makes it 192 high with rows of 48. A row that
+// sticks out of the list still says that it is whole, so the box decides.
+let list = { top: 0, bottom: 0 };
+const shownRows = () => cards().filter((card) => card.label.startsWith('row '));
+const rows = () =>
+  shownRows()
+    .filter((card) => card.whole && card.y >= list.top && card.y + card.height <= list.bottom)
+    .sort((a, b) => a.y - b.y);
+const places = () =>
+  shownRows()
+    .sort((a, b) => a.y - b.y)
+    .map((card) => `${card.label.slice(4)}@${card.y}`)
+    .join(' ');
 
-async function swipeRows(direction: 'on' | 'back') {
-  const shown = rows().sort((a, b) => a.y - b.y);
-  if (shown.length < 2) throw new Error(`${shown.length} whole rows are on the screen`);
+/** Where the rows are when they no longer move. */
+async function rest(): Promise<string> {
+  let last = places();
+  for (let i = 0; i < 20; i++) {
+    await sleep(300);
+    const now = places();
+    if (now === last) return now;
+    last = now;
+  }
+  throw new Error('the list does not come to rest');
+}
+
+/** One swipe that starts and ends inside the list. Says whether the list moved. */
+async function swipeRows(direction: 'on' | 'back'): Promise<boolean> {
+  const before = await rest();
+  const shown = rows();
+  if (shown.length < 2) throw new Error(`${shown.length} whole rows are in the list: ${before}`);
   const middle = (card: Card) => String(card.y + (card.height >> 1));
   const x = String(shown[0].x + (shown[0].width >> 1));
   const [top, bottom] = [middle(shown[0]), middle(shown[shown.length - 1])];
-  shell('input', 'swipe', x, direction === 'on' ? bottom : top, x, direction === 'on' ? top : bottom, '250');
-  await sleep(700);
+  const [start, end] = direction === 'on' ? [bottom, top] : [top, bottom];
+  shell('input', 'swipe', x, start, x, end, '250');
+  await sleep(400);
+  const after = await rest();
+  say(`  swipe ${direction} ${start} -> ${end}: ${before} | ${after}`);
+  return after !== before;
 }
 
 say(`API ${shell('getprop', 'ro.build.version.sdk').trim()}, ${shell('getprop', 'ro.product.model').trim()}`);
@@ -171,7 +201,9 @@ say(`API ${shell('getprop', 'ro.build.version.sdk').trim()}, ${shell('getprop', 
 await fresh('--ez', 'early', 'true');
 await check('page-loaded-before-attach', async () => {
   const card = await wholeCard('page');
-  const before = adb('logcat', '-d', '-s', 'Compose785').toString().match(/views before the attach: (\d+)/)?.[1];
+  const before = adb('logcat', '-d', '-s', 'Compose785')
+    .toString()
+    .match(/views before the attach: (\d+)/)?.[1];
   if (!before || before === '0') throw new Error(`not tested: ${before ?? 'no'} Compose views before the attach`);
   return card;
 });
@@ -182,7 +214,9 @@ await check('hidden-root-shown-by-the-host', async () => {
   await sleep(3000);
   if (cards().length > 0) throw new Error('not tested: a card was shown before the host showed the root');
   const card = await wholeCard('page');
-  const ready = adb('logcat', '-d', '-s', 'Compose785').toString().match(/hidden views in the window: (\d+)/)?.[1];
+  const ready = adb('logcat', '-d', '-s', 'Compose785')
+    .toString()
+    .match(/hidden views in the window: (\d+)/)?.[1];
   if (!ready || ready === '0') throw new Error(`not tested: ${ready ?? 'no'} hidden Compose views had a size`);
   return card;
 });
@@ -195,15 +229,24 @@ await check('hidden-view-shown-by-the-page', async () => {
 });
 
 await fresh();
-await check('list-first-rows', () => wholeCard('row 0'));
+await check('list-first-rows', async () => {
+  const card = await wholeCard('row 0');
+  list = { top: card.y, bottom: card.y + 4 * card.height };
+  if (rows().length !== 4) throw new Error(`${rows().length} whole rows are in the list, not 4: ${places()}`);
+  return card;
+});
 await check('list-scrolled-on', async () => {
-  for (let i = 0; i < 6; i++) await swipeRows('on');
+  for (let i = 0; i < 6; i++) if (!(await swipeRows('on'))) throw new Error(`swipe ${i + 1} did not move the list`);
   if (cards().some((card) => card.label === 'row 0')) throw new Error('row 0 is still in the window');
   return until('a whole row', () => rows()[0]);
 });
 await check('list-row-back', async () => {
-  for (let i = 0; i < 20 && !rows().some((card) => card.label === 'row 0'); i++) await swipeRows('back');
-  return wholeCard('row 0');
+  let swipes = 1;
+  while (await swipeRows('back')) if (++swipes > 60) throw new Error('the list moves on after 60 swipes');
+  if (swipes === 1) throw new Error('the first swipe did not move the list');
+  const card = rows().find((row) => row.label === 'row 0');
+  if (!card || card.y !== list.top) throw new Error(`row 0 is not at the top of the list: ${places()}`);
+  return card;
 });
 
 for (const name of ['modal', 'sheet', 'window']) {
