@@ -23,5 +23,6 @@
             android:name=".Parity5WebActivity"
             android:exported="true"
             android:configChanges="uiMode|fontScale|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboardHidden|keyboard" />
+        <activity android:name=".SurfaceCheckActivity" android:exported="true" />
     </application>
 </manifest>
