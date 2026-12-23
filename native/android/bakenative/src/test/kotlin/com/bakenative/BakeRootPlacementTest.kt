@@ -131,6 +131,8 @@ class BakeRootPlacementTest {
         assertEquals("above the window", listOf(0, 0, 0, 0), atRest(-900, 500, intArrayOf(63, 0, 0, 0)))
         // A Material sheet at full height rests right below the status bar, and ends below the window.
         assertEquals("bottom sheet", listOf(0, 0, 126, 0), atRest(63, 2400, BARS))
+        assertEquals("bottom sheet that was hidden", listOf(0, 0, 126, 0), atRest(63, 2400, none))
+        assertEquals("card half under the lower bar, scrolled there", listOf(0, 0, 0, 0), atRest(2000, 500, none))
     }
 
     @Test
