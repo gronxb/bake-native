@@ -73,6 +73,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: `${SUPPORT_DOCS}#javascript-globals`,
   },
   {
+    id: 'regexp-flag',
+    category: 'globals',
+    severity: 'error',
+    summary: 'Disallow regular expression flags Hermes does not have',
+    why: 'Hermes throws a SyntaxError where such an expression is created. At the top of a module, the app does not start.',
+    fix: 'Use the `u` flag, and write a set operation of the `v` flag as a lookahead: `(?![a-z])\\p{L}`.',
+    docs: `${SUPPORT_DOCS}#javascript-globals`,
+  },
+  {
     id: 'global-formdata-arg',
     category: 'globals',
     severity: 'error',
