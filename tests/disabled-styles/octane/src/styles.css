@@ -1,0 +1,15 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; gap: 8px; padding: 12px; align-items: flex-start; }
+.unit { width: 100px; height: 8px; background-color: #9ca3af; }
+.toggle { padding: 8px 12px; border-radius: 6px; background-color: #e5e7eb; }
+.save { align-items: flex-start; width: 60px; height: 32px; background-color: #dbeafe; }
+.save:enabled { width: 120px; }
+.save:disabled { width: 200px; background-color: #d1d5db; }
+.mark { width: 20px; height: 32px; background-color: #1d4ed8; }
+.save:disabled .mark { width: 80px; }
+.save:disabled ~ .after { width: 160px; }
+.after { width: 40px; height: 12px; background-color: #16a34a; }
+.plain { width: 60px; height: 12px; background-color: #f59e0b; }
+.plain:disabled, .plain:enabled { width: 180px; }
+.switch-row { flex-direction: row; }
+.sound:checked ~ .on { width: 140px; }
+.on { width: 30px; height: 12px; background-color: #7c3aed; }

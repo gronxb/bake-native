@@ -1173,11 +1173,33 @@
       "bundle": "list-insert"
     },
     {
+      "id": "disabled-styles",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 93,
+      "title": "Disabled styles",
+      "description": "Buttons and a switch whose size comes from :disabled, :enabled and :checked rules (tests/e2e/scenarios/disabled-styles)",
+      "example": "tests/disabled-styles/octane",
+      "bundle": "disabled-styles"
+    },
+    {
+      "id": "disabled-styles",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 94,
+      "title": "Disabled styles",
+      "description": "Buttons and a switch whose size comes from :disabled, :enabled and :checked rules (tests/e2e/scenarios/disabled-styles)",
+      "example": "tests/disabled-styles/react",
+      "bundle": "disabled-styles"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 93,
+      "order": 95,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

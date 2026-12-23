@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-disabled-styles-octane",
+  "private": true,
+  "type": "module",
+  "description": "Boxes whose width comes from :disabled, :enabled and :checked rules on Pressable and Switch. tests/e2e/scenarios/disabled-styles measures them on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}
