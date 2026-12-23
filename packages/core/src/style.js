@@ -89,7 +89,7 @@ keywords('alignSelf', 'auto flex-start flex-end center stretch baseline');
 keywords('justifyContent', 'flex-start flex-end center space-between space-around space-evenly');
 keywords('flexDirection', 'row column row-reverse column-reverse');
 keywords('flexWrap', 'wrap nowrap wrap-reverse');
-keywords('overflow', 'visible hidden scroll');
+keywords('overflow overflowX overflowY', 'visible hidden scroll');
 keywords('pointerEvents', 'auto none');
 keywords('borderStyle', 'solid dashed dotted');
 keywords('fontStyle', 'normal italic');

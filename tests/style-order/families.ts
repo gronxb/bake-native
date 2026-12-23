@@ -39,7 +39,7 @@ export const FAMILIES: Record<string, Family> = {
   borderRadius: { short: ['borderRadius', 4, 8], long: ['borderTopLeftRadius', 0, 2], react: true },
   gap: { short: ['gap', 3, 5], long: ['rowGap', 2, 1], react: true },
   flex: { short: ['flex', 1, 3], long: ['flexGrow', 2, 5], react: true },
-  overflow: { short: ['overflow', 'hidden', 'scroll'], long: ['overflowX', 'scroll', 'hidden'], react: false },
+  overflow: { short: ['overflow', 'hidden', 'scroll'], long: ['overflowX', 'scroll', 'hidden'], react: true },
   background: {
     short: ['background', '#0000ff', '#00ff00'],
     long: ['backgroundColor', '#ff0000', '#ffff00'],

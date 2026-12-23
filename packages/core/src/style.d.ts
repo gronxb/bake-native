@@ -65,6 +65,8 @@ export interface ViewStyle {
   borderStyle?: 'solid' | 'dashed' | 'dotted';
   backgroundColor?: string;
   overflow?: 'visible' | 'hidden' | 'scroll';
+  overflowX?: 'visible' | 'hidden' | 'scroll';
+  overflowY?: 'visible' | 'hidden' | 'scroll';
   pointerEvents?: 'auto' | 'none';
   opacity?: number;
   /** A CSS transform string of translate / scale / rotate functions, or a `transform()` value. */

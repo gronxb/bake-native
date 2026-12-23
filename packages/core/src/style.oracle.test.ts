@@ -644,6 +644,8 @@ oracleProperty({
       flexDirection: 'row',
       flexWrap: 'wrap',
       overflow: 'hidden',
+      overflowX: 'scroll',
+      overflowY: 'visible',
       pointerEvents: 'none',
       opacity,
       zIndex: -n,
@@ -676,7 +678,7 @@ oracleProperty({
   },
   model({ plain, text, special, n, numeric }) {
     // The longhands come after their shorthands here, so each side has the longhand's value.
-    const { inset, gap, borderWidth, borderRadius, borderColor, borderStyle, ...sides } = plain;
+    const { inset, gap, borderWidth, borderRadius, borderColor, borderStyle, overflow, ...sides } = plain;
     const host = {
       ...sides,
       borderStyle,
