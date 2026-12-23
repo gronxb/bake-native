@@ -87,6 +87,10 @@ final class BakeTabStacks {
     for tab in tabs.values { tab.stack.mount() }
   }
 
+  func syncPageBackgrounds() {
+    for tab in tabs.values { tab.stack.syncPageBackgrounds() }
+  }
+
   func removeAll() {
     for id in Array(tabs.keys) { remove(id) }
   }

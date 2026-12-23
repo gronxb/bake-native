@@ -79,11 +79,25 @@ pub unsafe extern "C" fn bake_native_doc_has_active_motion(doc: *const NativeDoc
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_doc_root_bg_argb(doc: *const NativeDoc) -> u32 {
+pub unsafe extern "C" fn bake_native_doc_canvas_argb(doc: *const NativeDoc) -> u32 {
     if doc.is_null() {
         return 0;
     }
-    (*doc).root_bg_argb()
+    (*doc).canvas_argb()
+}
+
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. Inputs must be readable and outputs writable for their declared lengths.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_background_argb(
+    doc: *const NativeDoc,
+    page: *const Node,
+) -> u32 {
+    if doc.is_null() {
+        return 0;
+    }
+    (*doc).page_background_argb(page)
 }
 
 /// # Safety

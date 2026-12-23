@@ -200,7 +200,6 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = .systemBackground
     scrollContainer.frame = view.bounds
     scrollContainer.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     scrollContainer.alwaysBounceVertical = false
@@ -231,6 +230,18 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
     } else {
       sheet.detents = [.medium()]
     }
+  }
+
+  /// The color of the page under the sheet, shown where the sheet's content has none.
+  private var pageBackground: UIColor = .systemBackground
+
+  /// The sheet is light or dark as the page is, not as the system is.
+  func follow(pageIsDark: Bool, background: UIColor) {
+    pageBackground = background
+    let style: UIUserInterfaceStyle = pageIsDark ? .dark : .light
+    guard overrideUserInterfaceStyle != style else { return }
+    overrideUserInterfaceStyle = style
+    setNeedsStatusBarAppearanceUpdate()
   }
 
   func attach(view contentView: UIView, frame: CGRect) {
@@ -265,9 +276,9 @@ final class BakeSheetViewController: UIViewController, UISheetPresentationContro
     if !isScrollableContent {
       scrollContainer.contentSize = CGSize(width: w, height: h)
     }
-    if let bg = contentView.backgroundColor, bg != .clear {
-      view.backgroundColor = bg
-    }
+    let own = contentView.backgroundColor.flatMap { $0 == .clear ? nil : $0 }
+    let background = own ?? pageBackground
+    if view.backgroundColor != background { view.backgroundColor = background }
     let effectiveH = (contentView as? UIScrollView).map { max(h, $0.contentSize.height) } ?? h
     let desiredH = max(120, effectiveH + 24)
     if abs(desiredH - contentHeight) > 1.0 {

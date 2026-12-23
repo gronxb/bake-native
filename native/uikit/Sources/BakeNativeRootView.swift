@@ -279,8 +279,10 @@ public final class BakeNativeRootView: UIView {
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
+  var lastSystemBarBgArgb: UInt32?
   var lastSystemBarBg: UIColor?
+  /// The background this view gave itself; any other one is the host app's.
+  var paintedBackground: UIColor?
   var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
@@ -336,6 +338,7 @@ public final class BakeNativeRootView: UIView {
       }
       if fitsContent {
         backgroundColor = .clear
+        paintedBackground = backgroundColor
         invalidateIntrinsicContentSize()
       }
       syncPageContainerHierarchy()
@@ -396,10 +399,9 @@ public final class BakeNativeRootView: UIView {
 
   public override init(frame: CGRect) {
     super.init(frame: frame)
-    // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
-    // whenever the page paints its own background).
+    // White until the document says what it paints (`pageBackground`).
     backgroundColor = .white
+    paintedBackground = backgroundColor
     setupEngine()
   }
 

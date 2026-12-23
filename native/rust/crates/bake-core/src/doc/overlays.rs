@@ -1,4 +1,5 @@
 use super::*;
+use crate::page_appearance::over_opaque;
 
 /// Host-facing snapshot of one active top-layer overlay entry, ordered back-to-front.
 #[repr(C)]
@@ -231,13 +232,13 @@ impl DocCore {
     }
 
     /// What the page paints behind everything (ARGB, opaque), as Chromium: the root's own
-    /// background, else html's or body's, else the `Canvas` color for the root's color-scheme
+    /// background, else html's or body's, over the `Canvas` color for the root's color-scheme
     /// (white unless the page opts into dark). Hosts paint this behind the page, never a system
     /// color of their own.
     pub unsafe fn canvas_argb(&self) -> u32 {
         match self.root_bg_argb() {
-            0 => self.css.canvas_argb(),
-            bg => bg,
+            bg if bg >> 24 == 0xff => bg,
+            bg => over_opaque(bg, self.css.canvas_color_argb()),
         }
     }
 

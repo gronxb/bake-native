@@ -106,6 +106,15 @@ extension BakeNativeRootView {
     return bake_native_doc_page_is_dark(doc, page.flatMap { host.findNode(for: $0) }, bar.map(bakeArgb) ?? 0) != 0
   }
 
+  /// The color (ARGB) behind `page` (nil: the root's own page). Core decides; a page without a
+  /// background shows the document's canvas. Nil: the host app gave this view a color of its own,
+  /// which stands as long as the page paints none.
+  func pageBackground(of page: UIView? = nil, in doc: OpaquePointer) -> UInt32? {
+    let argb = bake_native_doc_page_background_argb(doc, page.flatMap { host.findNode(for: $0) })
+    if argb != 0 { return argb }
+    return backgroundColor == paintedBackground ? bake_native_doc_canvas_argb(doc) : nil
+  }
+
   func barStyle(over page: UIView? = nil, spec: BakeHeaderSpec? = nil) -> BakeBarStyle {
     let background = spec?.ownBackground
     let isDark = pageIsDark(page, bar: background)

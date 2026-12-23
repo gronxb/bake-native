@@ -7,34 +7,6 @@ import UIKit
 extension BakeNativeRootView {
   // MARK: - System Bars & Post-Commit Chrome Sync
 
-  private func detectOpaquePageBackground(in container: UIView, depth: Int = 0) -> UIColor? {
-    if depth > 3 { return nil }
-    let safeFrame = effectiveSafeFrame()
-    let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
-    let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
-    guard vpW > 1 && vpH > 1 else { return nil }
-    for child in container.subviews {
-      if child.isHidden || child.alpha <= 0.01 { continue }
-      // Only consider full-viewport wrappers starting near the top; ignore below-the-fold spacers, cards, or headers.
-      let inScroll = container.convert(child.frame, to: pageContentView)
-      guard BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: inScroll,
-        viewportWidth: vpW,
-        viewportHeight: vpH
-      ) else { continue }
-      if let bg = child.backgroundColor, bg != .clear {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        if bg.getRed(&r, green: &g, blue: &b, alpha: &a), a > 0.5 {
-          return bg
-        }
-      }
-      if let nested = detectOpaquePageBackground(in: child, depth: depth + 1) {
-        return nested
-      }
-    }
-    return nil
-  }
-
   /// Whether this root is `vc`'s screen: the whole width of its view down to the bottom, from
   /// the top or the top of its safe area (under a navigation bar).
   func isScreenOf(_ vc: UIViewController) -> Bool {
@@ -63,7 +35,7 @@ extension BakeNativeRootView {
     return nil
   }
 
-  /// Mirrors a full-viewport page background color onto `self` and `pageScrollView`, updates
+  /// Paints the page's background (`pageBackground`) on `self` and `pageScrollView`, updates
   /// `preferredStatusBarStyle`, and for a full-screen `BakeNativeRootView` (`isScreenOf(vc)`) whose
   /// page needs other colors than the system's bar (`BakeBarStyle`) sets the screen's own
   /// transparent `scrollEdgeAppearance` and translucent `standardAppearance` / `compactAppearance`
@@ -71,33 +43,23 @@ extension BakeNativeRootView {
   /// Only mutates `nav.navigationBar.tintColor` and `vc.view.backgroundColor` when `syncsHostSystemChrome` is explicitly opted in.
   func syncSystemBarsToPageBackground() {
     guard !fitsContent, let doc else { return }
-    let rootBgArgb = bake_native_doc_root_bg_argb(doc)
-    let hasOpaqueRootBg = ((rootBgArgb >> 24) & 0xFF) > 128
-
-    // Without a background the root keeps its canvas; the bars still follow the page.
-    let bg: UIColor?
-    if hasOpaqueRootBg {
-      if lastSystemBarBgArgb == rootBgArgb, let cached = lastSystemBarBg {
-        bg = cached
-      } else {
-        bg = bakeColor(rootBgArgb)
-      }
-    } else if let detected = detectOpaquePageBackground(in: pageContentView) {
-      bg = detected
-    } else {
-      bg = nil
-    }
-
+    let argb = pageBackground(in: doc)
+    let bg = argb == lastSystemBarBgArgb ? lastSystemBarBg : argb.map(bakeColor)
     if let bg {
-      if backgroundColor != bg { backgroundColor = bg }
+      if backgroundColor != bg {
+        backgroundColor = bg
+        paintedBackground = backgroundColor
+      }
       if pageScrollView.backgroundColor != bg { pageScrollView.backgroundColor = bg }
+      // Pages under the front one and in other tabs show the document's background too.
+      if lastSystemBarBg != bg { screenStack?.syncPageBackgrounds() }
     }
 
     syncSharedBarsToFrontPage()
     let style = barStyle()
 
     let prevBg = lastSystemBarBg
-    lastSystemBarBgArgb = hasOpaqueRootBg ? rootBgArgb : 0
+    lastSystemBarBgArgb = argb
     lastSystemBarBg = bg
 
     guard !chromeSyncSuspended, let vc = hostViewController() else { return }

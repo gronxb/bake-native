@@ -20,6 +20,7 @@ final class BakePageController: UIViewController {
   /// Whether text over this page needs light colors; nil before its first header sync.
   private(set) var pageIsDark: Bool?
   private(set) weak var pageView: UIView?
+  private var backgroundArgb: UInt32?
   /// The bar this page gets, known before the push puts the page under it.
   private weak var bar: UINavigationBar?
   /// The tint of the page this one was pushed from.
@@ -31,7 +32,6 @@ final class BakePageController: UIViewController {
     self.root = root
     view.isMultipleTouchEnabled = true
     viewport.isMultipleTouchEnabled = true
-    view.backgroundColor = root.backgroundColor ?? .systemBackground
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
     viewport.addSubview(page)
@@ -45,9 +45,18 @@ final class BakePageController: UIViewController {
     syncHeader()
   }
 
+  func syncBackground() {
+    guard let root, let doc = root.doc, let pageView else { return }
+    let argb = root.pageBackground(of: pageView, in: doc)
+    if let argb, argb == backgroundArgb { return }
+    backgroundArgb = argb
+    view.backgroundColor = argb.map(bakeColor) ?? root.backgroundColor
+  }
+
   // UIKit animates the two navigation items, including an interactive pop that reverses.
   func syncHeader() {
     guard let root else { return }
+    syncBackground()
     let next = root.findHeaderView(in: viewport)
     let style = root.barStyle(over: pageView, spec: next?.spec)
     pageIsDark = root.pageIsDark(pageView)
@@ -113,6 +122,14 @@ final class BakePageController: UIViewController {
       }
     }
     if isMovingFromParent { updateBar(nil, animated: animated) }
+  }
+
+  // The root under this page is out of the window and does not hear of the system's switch.
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+      root?.handleEnvironmentColorAppearanceChange()
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -275,6 +292,14 @@ final class BakeScreenStack {
     guard let nav else { return false }
     if let tabs, tabs.isMounted { return tabs.activeNavigation === nav }
     return owner?.navigationController === nav
+  }
+
+  /// Every open page, also a covered one and those in other tabs.
+  func syncPageBackgrounds() {
+    for case let page as BakePageController in owner?.navigationController?.viewControllers ?? [] {
+      page.syncBackground()
+    }
+    tabs?.syncPageBackgrounds()
   }
 
   func removeTabs() {

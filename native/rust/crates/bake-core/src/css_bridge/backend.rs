@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use bake_css::{
-    ComputedStyle as CssComputed, InvalidationIndex, MediaEnvironment, PseudoElement, Rgba,
+    ComputedStyle as CssComputed, InvalidationIndex, MediaEnvironment, PseudoElement,
     SafeAreaInsets,
 };
 use roxmltree::Node as XmlNode;
@@ -46,7 +46,6 @@ pub trait CssBackendResolver {
     fn html_style(&self) -> &CssComputed;
     fn body_style(&self) -> &CssComputed;
     fn root_style(&self) -> &CssComputed;
-    fn canvas_background(&self) -> Rgba;
 
     fn reads_safe_area(&self) -> bool;
     fn set_safe_area(&mut self, insets: SafeAreaInsets);
@@ -143,7 +142,6 @@ mod tests {
         fn html_style(&self) -> &CssComputed { &self.root }
         fn body_style(&self) -> &CssComputed { &self.root }
         fn root_style(&self) -> &CssComputed { &self.root }
-        fn canvas_background(&self) -> Rgba { Rgba::rgb(0.1, 0.2, 0.3) }
         fn reads_safe_area(&self) -> bool { false }
         fn set_safe_area(&mut self, _insets: SafeAreaInsets) {}
         fn has_container_queries(&self) -> bool { false }

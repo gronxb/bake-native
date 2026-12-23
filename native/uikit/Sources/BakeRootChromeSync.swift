@@ -403,7 +403,7 @@ extension BakeNativeRootView {
   }
 
   func invalidateSystemBarCache() {
-    lastSystemBarBgArgb = 0
+    lastSystemBarBgArgb = nil
     lastSystemBarBg = nil
     lastSystemBarStyle = nil
     systemBarSyncedWithVC = false

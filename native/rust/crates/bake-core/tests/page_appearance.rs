@@ -180,11 +180,88 @@ fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
     }
 }
 
+/// The colour the hosts paint behind each page is the one its text is judged on.
+#[test]
+fn text_is_readable_on_the_color_painted_behind_each_page() {
+    let css = |body: &str| {
+        format!(
+            "{body} .page {{ {FILL} }} .dark {{ background: #000 }} .light {{ background: #fff }}
+             .picture {{ background: linear-gradient(#000, #fff) }}"
+        )
+    };
+    let bodies = [
+        ("", 0),
+        (":root { color-scheme: dark }", 0),
+        (":root { color-scheme: light dark }", 0),
+        ("body { background: #0b0e14 }", 0xff0b_0e14),
+        ("body { background: #f3f7f7 }", 0xfff3_f7f7),
+    ];
+    let mut wrong = Vec::new();
+    for (body, author) in bodies {
+        for system_dark in [false, true] {
+            for (class, own) in [("page", None), ("page dark", Some(0xff00_0000)), ("page light", Some(0xffff_ffff))] {
+                unsafe {
+                    let mut doc = page(system_dark, &css(body));
+                    let root = doc.root;
+                    let node = add(&mut doc, root, class);
+                    doc.commit(390.0, 844.0);
+                    let color = doc.page_background_argb(node);
+                    let painted = if color == 0 { doc.canvas_argb() } else { color };
+                    let is_dark_color = (painted & 0xff) < 0x80;
+                    if color != own.unwrap_or(author) || doc.page_is_dark(node, 0) != is_dark_color {
+                        wrong.push(format!("{body} .{class}, system dark: {system_dark}: {color:x}, painted {painted:x}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} wrong answers:\n{}", wrong.len(), wrong.join("\n"));
+    unsafe {
+        // A gradient is not one colour: what the document paints shows around it.
+        let mut doc = page(false, &css("body { background: #0b0e14 }"));
+        let root = doc.root;
+        let node = add(&mut doc, root, "page picture");
+        doc.commit(390.0, 844.0);
+        assert_eq!(doc.page_background_argb(node), 0xff0b_0e14);
+    }
+}
+
+/// A page with only `color-scheme: dark` has white text, on its own dark canvas in a light system.
+#[test]
+fn the_text_of_a_dark_page_without_a_background_is_light_on_dark() {
+    unsafe {
+        let mut doc = page(false, ":root { color-scheme: dark }");
+        let root = doc.root;
+        let text = doc.create_node(Tag::Text);
+        doc.insert_node(root, text, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        assert_eq!((*text).computed.inherited.color, 0xffff_ffff);
+        assert_eq!(doc.canvas_argb(), 0xff12_1212);
+        assert!(is_dark(&doc));
+    }
+}
+
+/// `color-scheme` on a box does not change the canvas behind the page (Chromium: only the root
+/// element's does), so without a background the page stays light.
+#[test]
+fn a_color_scheme_on_a_box_does_not_darken_the_page() {
+    let css = format!(".app {{ {FILL} color-scheme: dark }}");
+    unsafe {
+        let mut doc = page(false, &css);
+        let root = doc.root;
+        let app = add(&mut doc, root, "app");
+        doc.commit(390.0, 844.0);
+        assert_eq!(doc.page_background_argb(app), 0);
+        assert_eq!(doc.canvas_argb(), 0xffff_ffff);
+        assert!(!doc.page_is_dark(app, 0));
+    }
+}
+
 /// There is no `document.documentElement` on native, so an app switches its theme with a class on
-/// a box in the page: its background, or only its `color-scheme`.
+/// a box in the page.
 #[test]
 fn a_theme_class_switched_at_run_time_changes_the_answer() {
-    for theme in ["background: #000", "color-scheme: dark"] {
+    for theme in ["background: #000", "color-scheme: dark; background: linear-gradient(#000, #111)"] {
         let css = format!(".app {{ {FILL} }} .dark {{ {theme} }}");
         unsafe {
             let mut doc = page(false, &css);
