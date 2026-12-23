@@ -13,6 +13,7 @@ async function reveal(screen: Fixtures['screen'], target: Locator) {
 }
 
 const TOAST_MS = 5000;
+const EXTRA_SAVES = 3;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Saves the brief. The toast must be there from `shown` until `TOAST_MS` after `from`, on a slow device too. */
@@ -26,13 +27,14 @@ async function saveBrief({ platform, screen }: Pick<Fixtures, 'platform' | 'scre
 
 /**
  * Where the toast of `saved` is, and the save that showed it. No toast while it must be there is a failure.
- * Only a device that looks after the toast's time is over gets a new save.
+ * Only a phone that looks after the toast's time is over gets a new save, and each one is printed.
  */
 async function toastBox(on: Pick<Fixtures, 'platform' | 'screen'>, saved: { from: number; shown: number }) {
   const toast = on.screen.getByText('Brief saved');
-  for (let saves = 3; ; saves--) {
+  for (let extra = 1; ; extra++) {
+    let began = 0;
     for (let ended = 0; ended < saved.from + TOAST_MS; await pause(100)) {
-      const began = Date.now();
+      began = Date.now();
       if (await toast.isVisible()) {
         const box = await toast.boundingBox().catch(() => null);
         if (box) return { box, saved };
@@ -41,7 +43,10 @@ async function toastBox(on: Pick<Fixtures, 'platform' | 'screen'>, saved: { from
       const late = ended >= saved.from + TOAST_MS;
       expect(late || began < saved.shown, 'the save shows its toast for 5 seconds').toBe(true);
     }
-    if (saves === 0) throw new Error('This device never looks within 5 seconds of a save.');
+    const look = `the last look began ${began - saved.from} ms after the save`;
+    if (!isMobile(on.platform)) throw new Error(`No toast within 5 seconds: ${look}.`);
+    if (extra > EXTRA_SAVES) throw new Error(`No look within 5 seconds of ${EXTRA_SAVES} extra saves: ${look}.`);
+    console.log(`Toast: extra save ${extra} of ${EXTRA_SAVES} on ${on.platform}, ${look}.`);
     saved = await saveBrief(on);
   }
 }
