@@ -52,6 +52,8 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation("androidx.compose.animation:animation")
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.recyclerview)
     implementation("com.google.android.material:material:1.14.0")
     testImplementation(libs.junit)
 }

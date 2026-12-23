@@ -1,43 +1,51 @@
 #!/bin/sh
-# What a root does while something else moves it, for #735, on an existing apksim instance:
+# What a root does while something else moves it, for #735:
 #
 #   BAKE_HERMES_ARTIFACTS=… ANDROID_NDK_ROOT=… sh probes/735/moves.sh <apksim name> [output folder]
+#   BAKE_HERMES_ARTIFACTS=… ANDROID_NDK_ROOT=… sh probes/735/moves.sh emulator-5554 [output folder]
 #
-# main-0.png  bottom sheet, bottom sheet with mount(), Compose offset slide
-# main-1.png  AnimatedVisibility slide, graphicsLayer slide, Compose card that is pushed down
-# main-2.png  Compose list, list of plain views, plain card that is pushed down
-# a-0.png …   the same with the insets of #722
-# fix-0.png … the same with the change for #735
+# On apksim, all sheets of a side at the same time, each in an instance of its own:
+# fix-0.png      bottom sheet, bottom sheet with mount(), Compose offset slide
+# fix-1.png      AnimatedVisibility slide, graphicsLayer slide, Compose card that is pushed down
+# fix-2.png      Compose list, list of plain views, plain card that is pushed down
+# fix-first.png  the insets in the first pictures of a card, in eight hosts
 #
-# main-3.png  the keyboard: opened on a sheet at rest, with its slide, and with two slow slides
+# On an emulator, which has a real keyboard:
+# fix-3.png      the keyboard: opened on a sheet at rest, with its slide, and with two slow slides
 #
-# SIDES=a SHEETS=3 sh probes/735/moves.sh <apksim name>   only the keyboard, one build
+# SIDES="old fix" SHEETS=first sh probes/735/moves.sh <name>   some sides and sheets only
+#
+# Sides: main; a, with the insets of #722; old, the change for #735 before it checked a place before
+# the draw; fix, the change for #735.
 #
 # "main" is ecc1099fd (#654), whose rules for insets are those of main. So Rust is built once.
-# The instance must run with system bars (`--system-bars`): without them the app says FAULT, and this
-# script ends with an error.
+# A sheet without system bars, with a FAULT or without DONE ends this script with an error.
 #
 # Run in a clean, installed worktree of this branch.
 set -eu
 cd "$(dirname "$0")/../.."
-NAME="${1:?name of an existing apksim instance}"
+NAME="${1:?a name for the apksim instances, or the serial of an emulator}"
 OUT="${2:-$(mktemp -d)}"
 MAIN=ecc1099fd
 A=752223306435eaf72e96fc8a58a624f6ce929669
+OLD=ac1450d0df39eb4c5e19917eda75669d0942cd4b
 SRC=native/android/bakenative/src/main
 ASSETS=native/android/bakenative-demo/src/main/assets
 APK=native/android/bakenative-demo/build/outputs/apk/debug/bakenative-demo-debug.apk
 APP=com.bakenative.demo
 SESSION="moves-735-$$"
 SIDES="${SIDES:-fix}"
-SHEETS="${SHEETS:-0 1 2 3}"
-export ANDROID_CLI_APKSIM=1
+case "$NAME" in
+  emulator-* | *:*) EMULATOR=1 SHEETS="${SHEETS:-3}" ;;
+  *) EMULATOR="" SHEETS="${SHEETS:-0 1 2 first}" ;;
+esac
+. probes/apksim-sheet.sh
 [ -z "$(git status --porcelain)" ] || { echo "the worktree is not clean"; exit 1; }
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 echo "output: $OUT"
 
-device() { agent-device "$@" --session "$SESSION" --platform android --serial "apksim:$NAME"; }
+device() { agent-device "$@" --session "$SESSION" --platform android --serial "$NAME"; }
 sources() {
   # Removed first: a checkout alone keeps the files that $1 does not have.
   git rm -rqf "$SRC"
@@ -46,7 +54,8 @@ sources() {
 }
 finish() {
   code=$?
-  agent-device close --session "$SESSION" >/dev/null 2>&1 || true
+  if [ -n "$EMULATOR" ]; then agent-device close --session "$SESSION" >/dev/null 2>&1 || true; fi
+  apksim_quit
   sources HEAD
   rm -rf "$ASSETS/page735" "$ASSETS/keyboard735"
   rmdir "$ASSETS" 2>/dev/null || true
@@ -65,22 +74,38 @@ verdict() {
   if grep -w FAULT "$OUT/log-$1.log"; then echo "FAULT in $1"; exit 1; fi
   grep -q "DONE" "$OUT/log-$1.log" || { echo "$1 is not done, see $OUT/log-$1.log"; exit 1; }
 }
+activity_of() { if [ "$1" = first ]; then echo First735Activity; else echo Moves735Activity; fi; }
+on_emulator() {
+  step "install-$1" device install "$APP" "$OUT/$1.apk"
+  step "start-$1" device open "$APP" --activity .Moves735Activity --relaunch --no-snapshot
+  for sheet in $SHEETS; do
+    step "clear-$1-$sheet" device logs clear --restart
+    step "open-$1-$sheet" device open "$APP" --activity ".$(activity_of "$sheet")" --relaunch --no-snapshot \
+      --launch-args=--es --launch-args=group "--launch-args=$sheet" \
+      --launch-args=--es --launch-args=side "--launch-args=$1"
+    sleep 45
+    step "shot-$1-$sheet" device screenshot "$OUT/$1-$sheet.png"
+    echo "$OUT/$1-$sheet.png"
+    verdict "$1-$sheet"
+  done
+}
+on_apksim() {
+  running=""
+  for sheet in $SHEETS; do
+    APKSIM_INSTANCES="$APKSIM_INSTANCES $NAME-$1-$sheet"
+    apksim_sheet "$NAME-$1-$sheet" "$OUT/$1.apk" "$APP/.$(activity_of "$sheet")" "$OUT/$1-$sheet" 70 \
+      --es group "$sheet" --es side "$1" &
+    running="$running $!"
+  done
+  failed=""
+  for sheet in $running; do wait "$sheet" || failed=1; done
+  [ -z "$failed" ] || exit 1
+}
 measure() {
   node probes/735/count.mjs
   step "gradle-$1" sh native/android/gradlew --project-dir native/android :bakenative-demo:assembleDebug
   cp "$APK" "$OUT/$1.apk"
-  step "install-$1" device install "$APP" "$OUT/$1.apk"
-  step "start-$1" device open "$APP" --activity .Moves735Activity --relaunch --no-snapshot
-  for group in $SHEETS; do
-    step "clear-$1-$group" device logs clear --restart
-    step "open-$1-$group" device open "$APP" --activity .Moves735Activity --relaunch --no-snapshot \
-      --launch-args=--es --launch-args=group "--launch-args=$group" \
-      --launch-args=--es --launch-args=side "--launch-args=$1"
-    sleep 35
-    step "shot-$1-$group" device screenshot "$OUT/$1-$group.png"
-    echo "$OUT/$1-$group.png"
-    verdict "$1-$group"
-  done
+  if [ -n "$EMULATOR" ]; then on_emulator "$1"; else on_apksim "$1"; fi
 }
 
 for page in page keyboard; do
@@ -95,6 +120,7 @@ for side in $SIDES; do
   case "$side" in
     main) sources "$MAIN" ;;
     a) sources "$A" ;;
+    old) sources "$OLD" ;;
     fix) sources HEAD ;;
     *) echo "unknown side $side"; exit 1 ;;
   esac
