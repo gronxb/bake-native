@@ -1,17 +1,7 @@
-// The events that a commit does not hold back. A list binds its rows in the frame that asks for them, and
-// for the others the host waits for the answer: handled, or default prevented. That answer cannot wait for the end
-// of the commit, so such an event may come before a report of the same commit that waits.
-const AT_ONCE = new Set([
-  'bind',
-  'unbind',
-  'closerequest',
-  'press',
-  'pointerdown',
-  'wheel',
-  'keydown',
-  'keyup',
-  'beforeinput',
-]);
+// The events that a commit does not hold back, as the host waits for the answer: handled, or default prevented.
+// That answer cannot wait for the end of the commit, so such an event may come before a report of the same commit
+// that waits. A row that a list binds does wait, as Octane takes no new state in a commit. It runs in the same turn.
+const AT_ONCE = new Set(['closerequest', 'press', 'pointerdown', 'wheel', 'keydown', 'keyup', 'beforeinput']);
 
 /**
  * Work that waits for the end of the running commit. A host can send an event in the middle of one: iOS

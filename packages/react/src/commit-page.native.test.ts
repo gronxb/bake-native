@@ -6,7 +6,7 @@ import { reactRenderer } from './native-reconciler.js';
 const rows = Array.from({ length: 20 }, (_, row) => ({ key: String(row) }));
 
 // The page of `commit-page-cases.ts` in core.
-function App({ report }: PageProps) {
+function App({ report, counts }: PageProps) {
   const [mode, setMode] = useState('start');
   const [second, setSecond] = useState(0);
   const [value, setValue] = useState('old');
@@ -40,13 +40,17 @@ function App({ report }: PageProps) {
     mode !== 'remove' && h(View, { style: { display: mode === 'hide' ? 'none' : 'flex' } }, field),
     h(View, { accessibilityLabel: 'box', onLayout: () => saw('layout') }),
     h(ScrollView, { accessibilityLabel: 'scroll', onScroll: () => saw('scroll') }, h(Text, null, 'Row')),
-    h(List, {
-      className: 'list',
-      data: rows,
-      itemHeight: 20,
-      style: { height: 40 },
-      renderItem: ({ index }) => h(Text, null, 'Row ' + index + ' ' + mode),
-    }),
+    ['list', 'recycled'].map((name) =>
+      h(List<{ key: string }>, {
+        key: name,
+        className: name,
+        recycleItems: name === 'recycled',
+        data: rows.slice(0, counts[second]),
+        itemHeight: 20,
+        style: { height: 40 },
+        renderItem: ({ item }) => h(Text, null, 'Row ' + item.key + ' ' + mode),
+      }),
+    ),
     h(Image, { accessibilityLabel: 'image', source: { uri: 'https://a.test/a.png' }, onLoad: () => saw('load') }),
     h(View, {
       accessibilityLabel: 'moving',

@@ -144,6 +144,8 @@ export function createListSlotPool(initialCapacity) {
       }
       return;
     }
+    // The host asked for this row before the list got shorter. `commit` has given the slot one that exists.
+    if (index >= state.current.count) return;
     slot.index = index;
     slot.deliver(index);
   }

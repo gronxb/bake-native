@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from 'octane';
 const rows = Array.from({ length: 20 }, (_, row) => ({ key: String(row) }));
 
 // The page of `commit-page-cases.ts` in core.
-export function App({ report }) @{
+export function App({ report, counts }) @{
   const [mode, setMode] = useState('start');
   const [second, setSecond] = useState(0);
   const [value, setValue] = useState('old');
@@ -27,8 +27,10 @@ export function App({ report }) @{
     }
     <View accessibilityLabel="box" onLayout={() => saw('layout')} />
     <ScrollView accessibilityLabel="scroll" onScroll={() => saw('scroll')}><Text>Row</Text></ScrollView>
-    <List className="list" data={rows} itemHeight={20} style={{ height: 40 }}
-      renderItem={({ index }) => <Text>{'Row ' + index + ' ' + mode}</Text>} />
+    @for (const name of ['list', 'recycled']; key name) {
+      <List className={name} recycleItems={name === 'recycled'} data={rows.slice(0, counts[second])} itemHeight={20}
+        style={{ height: 40 }} renderItem={({ item }) => <Text>{'Row ' + item.key + ' ' + mode}</Text>} />
+    }
     <Image accessibilityLabel="image" source={{ uri: 'https://a.test/a.png' }} onLoad={() => saw('load')} />
     <View accessibilityLabel="moving" onTransitionEnd={() => saw('transitionend')} onAnimationEnd={() => saw('animationend')} />
   </View>

@@ -5,16 +5,22 @@ import { createSignalSession } from '../src/signal/signal-driver.js';
 // What an app sees when the host sends events inside a commit (#638). Each renderer runs these cases with
 // the same page of its own. The page has the buttons 'once', 'twice', 'hide' and 'remove', which set `mode`.
 // 'twice' also sets a state in a layout effect: a second commit. Each handler calls `report(name, mode)` and
-// adds its name to the text "Seen". The field is controlled, 'submit' reports its value, and each row of the
-// list shows its number and `mode`.
+// adds its name to the text "Seen". The field is controlled, 'submit' reports its value. The lists
+// 'list' and 'recycled' (`recycleItems`) show `counts[0]` rows, and `counts[1]` after the second commit of
+// 'twice'. A row shows the key of its item and `mode`.
 
 export interface PageProps {
   report(name: string, mode: string): void;
+  counts: number[];
 }
 interface Sent {
   /** The number of the commit after the press that the events arrive in. Without it they arrive after the press. */
   inCommit?: number;
+  /** Types of `AT`. 'bind 7' gives the first slot of 'list' row 7, 'recycle 7' that of 'recycled'. */
   events: string[];
+  /** What the host sends in the commit after that one. */
+  next?: string[];
+  counts?: number[];
   throws?: string;
   /** A job of someone else throws before the waiting events run. The press on 'submit' comes then. */
   foreign?: boolean;
@@ -22,6 +28,7 @@ interface Sent {
 
 const AT: Record<string, string> = {
   bind: 'list',
+  recycle: 'recycled',
   blur: 'field',
   input: 'field',
   scroll: 'scroll',
@@ -30,7 +37,12 @@ const AT: Record<string, string> = {
   animationend: 'moving',
 };
 
-async function press(renderer: any, App: unknown, button: string, { inCommit, events, throws, foreign }: Sent) {
+async function press(
+  renderer: any,
+  App: unknown,
+  button: string,
+  { inCommit, events, next = [], counts = [20, 20], throws, foreign }: Sent,
+) {
   const bn: any = createMockHost();
   const microtasks: (() => void)[] = [];
   vi.stubGlobal('__bn', bn);
@@ -46,6 +58,9 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
       .find((value) => value?.startsWith(start))
       ?.slice(start.length)
       .trim();
+  /** What the slots of a list show. */
+  const shown = (list: string): string[] =>
+    label(list).children.map((slot: any) => nodes(slot).find((node) => node.text)?.text ?? '');
   const element = (id: number) => ({ id });
   const log: string[] = [];
   const errors: string[] = [];
@@ -81,13 +96,17 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
     }
   };
   const dispatch = (key: number, type: string, extra = '', payload = 0) =>
-    bridge(() => signal.dispatchFromNative(root, element, null, key, type, payload, extra));
+    bridge(() => {
+      signal.dispatchFromNative(root, element, null, key, type, payload, extra);
+      if (type === 'bind') atReturn = shown('list');
+    });
   bridge(() =>
     root.render(App, {
       report(name: string, mode: string) {
         log.push(name + ' ' + mode);
         if (name === throws) throw new Error('app');
       },
+      counts,
     }),
   );
   expect(errors).toEqual([]);
@@ -104,11 +123,13 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
     if (name === 'value') writes.push(String(value));
     return attr(node, name, value);
   };
-  const send = () => {
-    for (const type of events) {
+  let atReturn: string[] = [];
+  const send = (entries = events) => {
+    for (const entry of entries) {
+      const [type, row = '0'] = entry.split(' ');
       if (type === 'resize') size = 20;
-      // The first slot of the list gets row 7.
-      dispatch(type === 'resize' ? 0 : keys[type], type, type === 'input' ? 'typed' : '', type === 'bind' ? 7 : 0);
+      const key = type === 'resize' ? 0 : keys[type];
+      dispatch(key, type === 'recycle' ? 'bind' : type, type === 'input' ? 'typed' : '', Number(row));
     }
   };
   const commit = bn.commit;
@@ -122,6 +143,7 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
           throw new Error('foreign');
         });
     }
+    if (commits === inCommit! + 1) send(next);
     return result;
   };
   dispatch(bn.key(label(button)), 'press');
@@ -129,11 +151,11 @@ async function press(renderer: any, App: unknown, button: string, { inCommit, ev
   if (!inCommit) send();
   else expect(commits, 'the page made too few commits').toBeGreaterThanOrEqual(inCommit);
   const seen = text('Seen')!.slice(seenBefore).trim();
-  const row = text('Row 7');
+  const rows = { list: shown('list'), recycled: shown('recycled') };
   root.dispose?.();
   root.unmount?.();
   signal.dispose();
-  return { log, errors, seen, writes, row };
+  return { log, errors, seen, writes, rows, atReturn };
 }
 
 /** Which handlers ran, the mode they saw, and what they set: it must be on the screen before the turn ends. */
@@ -158,6 +180,10 @@ export function commitPageCases(renderer: unknown, App: unknown) {
     test('the blur of a field that a press hides with its parent, ' + when, async () => {
       expect(await press(renderer, App, 'hide', { inCommit, events: ['blur'] })).toMatchObject(heard('hide', 'blur'));
     });
+    test('typed text, then the blur, of a field that a press hides: ' + when, async () => {
+      const events = ['input', 'blur'];
+      expect(await press(renderer, App, 'hide', { inCommit, events })).toMatchObject(heard('hide', ...events));
+    });
     test('no onBlur for a field that a press removes, as in Chromium: ' + when, async () => {
       expect(await press(renderer, App, 'remove', { inCommit, events: ['blur'] })).toMatchObject(heard('remove'));
     });
@@ -166,14 +192,48 @@ export function commitPageCases(renderer: unknown, App: unknown) {
       expect({ log, errors }).toEqual({ log: ['input twice'], errors: [] });
       expect(writes.filter((value) => value !== 'typed')).toEqual([]);
     });
+    test('a row that the list binds shows its item and the new state: ' + when, async () => {
+      const { rows, errors } = await press(renderer, App, 'once', { inCommit, events: ['bind 7', 'recycle 7'] });
+      expect([rows.list[0], rows.recycled[0], ...errors]).toEqual(['Row 7 once', 'Row 7 once']);
+    });
     test('a handler that throws stops no other one: ' + when, async () => {
       const got = await press(renderer, App, 'once', { inCommit, events: ['input', 'scroll'], throws: 'input' });
       expect(got).toMatchObject({ log: ['input once', 'scroll once'], errors: ['app'], seen: 'scroll' });
     });
   }
-  test('a row that the list binds shows its item and the new state', async () => {
-    const got = await press(renderer, App, 'once', { events: ['bind'] });
-    expect(got).toMatchObject({ row: 'once', errors: [] });
+  for (const recycle of [false, true]) {
+    const [event, list] = recycle ? (['recycle', 'recycled'] as const) : (['bind', 'list'] as const);
+    const name = recycle ? ' with recycleItems' : '';
+    test('a list' + name + ' gets shorter while a row waits: each slot shows a row that exists', async () => {
+      const { rows, errors } = await press(renderer, App, 'twice', {
+        inCommit: 1,
+        events: [event + ' 7'],
+        counts: [20, 3],
+      });
+      expect(errors).toEqual([]);
+      expect(rows[list]).toEqual(['Row 0 twice', 'Row 1 twice', 'Row 2 twice']);
+    });
+    test('a list' + name + ' gets longer while a row waits: the slot shows that row', async () => {
+      const { rows, errors } = await press(renderer, App, 'twice', {
+        inCommit: 1,
+        events: [event + ' 2'],
+        counts: [3, 20],
+      });
+      expect(errors).toEqual([]);
+      expect(rows[list].slice(0, 4)).toEqual(['Row 2 twice', 'Row 1 twice', 'Row 2 twice', 'Row 3 twice']);
+      expect(rows[list]).toHaveLength(20);
+    });
+    test('rows for one slot' + name + ' keep the order of the host while the waiting work runs', async () => {
+      const { rows, errors } = await press(renderer, App, 'once', {
+        inCommit: 1,
+        events: ['scroll', event + ' 7'],
+        next: [event + ' 8'],
+      });
+      expect([rows[list][0], ...errors]).toEqual(['Row 8 once']);
+    });
+  }
+  test('a fling gets the content of its row before the call returns', async () => {
+    expect((await press(renderer, App, 'once', { events: ['bind 7'] })).atReturn[0]).toBe('Row 7 once');
   });
   test('a press after a failed job sees the text that was typed before it', async () => {
     const got = await press(renderer, App, 'once', { inCommit: 1, events: ['input'], foreign: true });

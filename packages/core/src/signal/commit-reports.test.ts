@@ -118,14 +118,14 @@ test('a handler may retire the session', () => {
   expect(log).toEqual(['commit', 'blur 1']);
 });
 
-test('a list binds its rows, and the host gets its answers, inside the commit', () => {
+test('the host gets its answers inside the commit, and a list binds its rows after it', () => {
   const { page, log, batch, drain, send } = open();
   page.inCommit = () => {
-    for (const type of ['bind', 'press']) send(1, type);
+    for (const type of ['bind', 'press', 'blur']) send(1, type);
   };
   batch([style(1)]);
   drain();
-  expect(log).toEqual(['bind 1', 'press 1', 'commit']);
+  expect(log).toEqual(['press 1', 'commit', 'bind 1', 'blur 1']);
 });
 
 test('a report outside a commit arrives at once', () => {

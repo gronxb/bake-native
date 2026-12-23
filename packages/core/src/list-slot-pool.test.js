@@ -222,3 +222,18 @@ test('a listener that already rendered the new window needs no catch-up on commi
   pool.bind(0, 0);
   assert.deepEqual(seen, []);
 });
+
+test('a bind for a row that the list no longer has leaves the slot on a row that exists', () => {
+  const pool = createListSlotPool(4);
+  const view = pool.update(Array.from({ length: 20 }, (_, id) => ({ id })));
+  const seen = [];
+  view.slots[0].subscribe((row) => seen.push(row));
+  pool.bind(0, 7);
+  const short = pool.update([{ id: 0 }, { id: 1 }, { id: 2 }]);
+  pool.bind(0, 7);
+  pool.bind(0, 3);
+  assert.equal(short.row(short.slots[0]), 0);
+  pool.bind(0, 2);
+  assert.equal(short.row(short.slots[0]), 2);
+  assert.deepEqual(seen, [7, 0, 2]);
+});
