@@ -35,7 +35,6 @@ fn scene_contains_text(host: &mut BakeDesktopHost, w: f32, h: f32, dpr: f32, nee
         PaintContent::Control { value, placeholder, .. } => {
             value.contains(needle) || placeholder.contains(needle)
         }
-        PaintContent::Header(hdr) => hdr.title.contains(needle),
         _ => false,
     })
 }
@@ -369,8 +368,6 @@ fn scene_summary(scene: &SceneFrame) -> Vec<Value> {
                 PaintContent::Svg { .. } => "svg",
                 PaintContent::Image { .. } => "image",
                 PaintContent::Control { .. } => "control",
-                PaintContent::Header(_) => "header",
-                PaintContent::TabBar(_) => "tabbar",
                 PaintContent::Canvas(_) => "canvas",
                 PaintContent::Custom { .. } => "custom",
             };

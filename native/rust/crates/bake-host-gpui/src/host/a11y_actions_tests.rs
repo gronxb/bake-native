@@ -1,4 +1,3 @@
-use bake_core::style::Frame;
 use bake_core::style_keys::HANDLER_KEY;
 use bake_core::tags::Tag;
 
