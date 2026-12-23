@@ -448,6 +448,7 @@ test('Octane native components only mount supported elements on each target', as
       'screen-stack',
       'web-view',
       'ui/header',
+      'ui/native-header',
       'ui/css-tab-bar',
       'ui/slider',
       'ui/elements',
@@ -504,14 +505,14 @@ for (const [name, tag, component, attrs] of [
   ['pressable ref', 'pressable', 'Pressable', 'ref={props.ref}'],
   ['pressable spread', 'pressable', 'Pressable', '{...props.rest}'],
   ['list', 'list', 'List', 'data={["row"]} itemHeight={40} renderItem={({item}) => item}'],
-  ['svg with svg-text', 'svg', 'Svg', 'width="32"'],
+  ['svg with a title', 'svg', 'Svg', 'width="32"'],
 ]) {
   test(name + ' emits identical lowered source, Octane code and native host commands', async () => {
     const file = '/app/src/App.tsrx';
     const lower = (name: string) => {
-      const child = tag === 'svg' ? '<svg-text x="1">Title</svg-text>' : '';
+      const child = tag === 'svg' ? '<title>Title</title>' : '';
       const source = `export function App(props) @{ <${name} ${attrs}>${child}</${name}> }`;
-      return lowerViews(source, file, 'ios')!.code;
+      return lowerViews(source, file, 'ios')?.code ?? source;
     };
     const a = lower(tag);
     const b = lower(component);
@@ -746,7 +747,7 @@ test('native BottomSheet mounts only while presented', async () => {
     assert.equal(modal.props.style.justifyContent, 'flex-end');
     const dialog = commands.find((c) => c.op === 'create' && c.type === 'bake-container' && c.props.role === 'dialog');
     assert.equal(dialog.props.class, 'bake-ui-sheet');
-    const close = commands.find((c) => c.id === modal.id && c.type === 'onClose');
+    const close = commands.find((c) => c.id === modal.id && c.type === 'onRequestClose');
     root.dispatchEvent(close.listener.id, {});
     const pressOutside = commands.find((c) => c.id === modal.id && c.type === 'onPressOutside');
     root.dispatchEvent(pressOutside.listener.id, {});

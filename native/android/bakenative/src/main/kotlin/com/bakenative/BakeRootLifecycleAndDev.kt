@@ -15,9 +15,10 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
-import org.json.JSONObject
+import com.bakenative.newer.ImeAnimation30
 import java.io.File
 import kotlin.system.exitProcess
+import org.json.JSONObject
 
 internal data class QueuedPreHermesEvent(
     val target: BakeViewHost.HandlerBinding,
@@ -30,6 +31,7 @@ internal class RootDevState {
     var bundleScreen: String? = null
     var bundleParams: Map<String, String>? = null
     var screenGroupStorageKey: String = "default"
+    var prefetchProps: PrefetchProps? = null
     var devClient: BakeDevClient? = null
     var devBuild: Long = 0L
     var devShown: JSONObject? = null
@@ -159,6 +161,10 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
     val h = nativeHandle
     if (h == 0L) return
     if (!hermesStarted) {
+        pendingFirstLoad?.let {
+            it.calls.add { sendHostEventValueImpl(name, payload) }
+            return
+        }
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
@@ -244,7 +250,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         app.registerActivityLifecycleCallbacks(cb)
     }
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+        ImeAnimation30.observe(this, this)
     } else if (devState.globalLayoutListener == null) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val overlap = computeImeOverlapPx()
@@ -295,7 +301,7 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
     devState.activityLifecycleCallbacks = null
     devState.registeredLifecycleApp = null
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(null)
+        ImeAnimation30.stop(this)
     }
     devState.globalLayoutListener?.let { listener ->
         if (viewTreeObserver.isAlive) {
@@ -436,6 +442,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
+    pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
     devState.devShown = null
@@ -515,6 +522,8 @@ internal fun BakeNativeRootView.destroyImpl() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
+    pendingFirstLoad = null
+    pendingHbc = null
     mountedInsets = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
@@ -529,5 +538,6 @@ internal fun BakeNativeRootView.destroyImpl() {
         nativeHandle = 0L
         jniDestroy(h)
     }
+    host.endWebViews()
     viewportRequests.awaitingLayout = false
 }

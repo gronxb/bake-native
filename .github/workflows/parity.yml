@@ -18,6 +18,7 @@ name: CI
 #     and iOS Simulator xcodebuild test
 #   - catalog-bundles (ubuntu-latest): four shards bundle the catalog for every native target
 #   - ci-gate (ubuntu-latest): one result for all of the above
+# A push to main skips the macOS jobs when a merge train passed them on the same files (`tools/ci-main-plan.ts`).
 # A draft pull request skips the macOS jobs, and its gate fails as "not complete". Marking it ready
 # for review starts a new run with all jobs.
 on:
@@ -26,9 +27,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+  schedule:
+    # Every job on main once a day, also the macOS jobs that pushes skip.
+    - cron: '17 19 * * *'
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # The daily run has its own group: in main's, a push would replace it while it waits.
+  group: ci-${{ github.event_name == 'schedule' && 'daily' || github.ref }}
   # main: let every push finish (its caches are the ones PRs restore); PRs: newest wins.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -39,8 +44,8 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: never
-  # Caches that grow with every run (cargo target, SwiftPM .build) are saved by main and by manual
-  # runs only; a PR restores main's and does not spend the repository's cache quota.
+  # Caches are saved by main and by manual runs only; a PR restores main's and does not spend the
+  # repository's cache quota (`tools/ci-caches.test.ts`).
   SAVE_CACHES: ${{ github.event_name != 'pull_request' }}
   # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
   BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
@@ -55,12 +60,7 @@ jobs:
         with:
           fetch-depth: 0
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (bake-css-lint)
         uses: Swatinem/rust-cache@v2
         with:
@@ -93,12 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - run: pnpm build
       - name: Restore cargo cache (bake-css-lint)
         uses: Swatinem/rust-cache@v2
@@ -123,18 +118,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/4, 2/4, 3/4, 4/4]
+        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (bake-css-lint)
         uses: Swatinem/rust-cache@v2
         with:
@@ -142,12 +132,12 @@ jobs:
           shared-key: ci-js-rules-tools
           cache-on-failure: true
           save-if: false
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      # The web-and-docs job saves the browsers and the packages.
+      - name: Restore Playwright browsers
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      # The web-and-docs job saves them.
       - name: Restore browser packages (Ubuntu)
         uses: actions/cache/restore@v4
         with:
@@ -182,12 +172,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -208,18 +193,35 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
-      - name: Cache Gradle and Robolectric Maven jars
-        uses: actions/cache@v4
+      # The Robolectric version is in libs.versions.toml, the SDK levels are read from the tests.
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      # A new level starts from the last cache, so only its jar is downloaded.
+      - name: Restore Gradle and Robolectric Maven jars
+        id: gradle
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.m2/repository
-          key: android-gradle-robolectric-${{ runner.os }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
       - name: pnpm check (android-host, android-api, kotlin-api)
         run: pnpm check --only android-host,android-api,kotlin-api --no-cache
+      - name: Save Gradle and Robolectric Maven jars
+        if: env.SAVE_CACHES == 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job android
 
@@ -230,12 +232,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: Cache cargo (studio WASM)
         uses: Swatinem/rust-cache@v2
         with:
@@ -243,8 +240,9 @@ jobs:
           shared-key: ci-web-docs-wasm
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -266,6 +264,12 @@ jobs:
           path: ~/.cache/browser-packages
           key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
       - name: pnpm check (web-virtual, docs)
         run: pnpm check --only web-virtual,docs --no-cache
@@ -275,7 +279,8 @@ jobs:
   # Lightweight Linux planner (~10s, no pnpm install): decides whether a PR touches any path tested
   # by the macOS jobs (`tools/ci-parity-plan.ts`), computes the macOS Hermes cache key, and checks
   # the Actions Cache API so JS/web/docs PRs and warm-cache runs never wait for a Mac runner on `hermes`.
-  # On `push` to `main` and `workflow_dispatch`, both macOS test jobs always run.
+  # On `push` to `main` both macOS test jobs run, unless a merge train passed them on the same files
+  # (`tools/ci-main-plan.ts`). On `schedule` and `workflow_dispatch` they always run.
   plan:
     name: Plan macOS Jobs (Linux)
     runs-on: ubuntu-latest
@@ -365,12 +370,7 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: Restore Hermes
         id: hermes-cache
         uses: actions/cache/restore@v4
@@ -400,12 +400,19 @@ jobs:
           shared-key: ci-signal-rust
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Cache Playwright Chromium (Bake Inspector)
-        uses: actions/cache@v4
+      - name: Restore Playwright Chromium (Bake Inspector)
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: Save Playwright Chromium (Bake Inspector)
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm check (signal-engine + live conformance:hermes)
         run: pnpm check --only signal-engine --no-cache
       - name: Reclaim debug/tools targets before Rust workspace tests
@@ -436,12 +443,7 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
       - name: Restore Hermes
         id: hermes-cache
         uses: actions/cache/restore@v4
@@ -469,9 +471,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
-          restore-keys: |
-            swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
       - name: Build Rust Apple xcframework (rust-apple)
         run: pnpm check --only rust-apple --no-cache
       - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
@@ -504,12 +504,13 @@ jobs:
           path: |
             ${{ runner.temp }}/apple-host-diagnostics/
             ${{ runner.temp }}/BakeNativeKitTests.xcresult/
+          retention-days: 14
       - name: Save SwiftPM builds
-        if: always() && env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
+        if: env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: .build
-          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
+          key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
   # One result for the whole workflow (`tools/ci-gate.ts`): fails when a job failed or was cancelled,
   # and accepts a skipped job only when `plan` said this change does not need it. It never passes for

@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { printReport } from '../src/build-report.ts';
 import {
   formatTypecheckDiagnostic,
   parseTypecheckDiagnostics,
@@ -88,5 +92,71 @@ describe('bake check --typecheck pass', () => {
     expect(res.ok).toBe(false);
     expect(res.errors).toHaveLength(1);
     expect(res.diagnostics[0]).toContain('src/App.tsx:5:3');
+  });
+});
+
+// Neither `tsc` nor `tsrs` reads `.tsrx`, so a pass must not speak for those files (#621).
+describe('--typecheck in an app with .tsrx components', () => {
+  const app = (files: Record<string, string>) => {
+    const root = mkdtempSync(join(tmpdir(), 'bake-typecheck-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    for (const [path, text] of Object.entries({ 'tsconfig.json': '{}', ...files })) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), text);
+    }
+    return root;
+  };
+  const check = (root: string, stdout = '') =>
+    runAppTypecheck(root, {
+      resolveBin: () => ({ bin: 'tsc', tool: 'tsc' }),
+      exec: () => ({ status: stdout ? 2 : 0, stdout, stderr: '' }),
+    });
+  const printed = (typecheck: ReturnType<typeof check>) => {
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((text) => void lines.push(text));
+    onTestFinished(() => log.mockRestore());
+    const ui = { rich: false, end() {}, line: (_: string, __: string, plain: string) => lines.push(plain) };
+    printReport({ ok: true, targets: {}, diagnostics: [], typecheck } as any, ui as any, false, 'bake check');
+    return lines.join('\n');
+  };
+
+  it('names the files that were not checked and prints no pass', () => {
+    const result = check(
+      app({
+        'src/App.tsrx': '',
+        'src/ui/Card.tsrx': '',
+        'src/util.ts': '',
+        'node_modules/kit/Kit.tsrx': '',
+        'dist/ios/Old.tsrx': '',
+        '.bake/Copy.tsrx': '',
+      }),
+    );
+    expect(result.unchecked).toEqual(['src/App.tsrx', 'src/ui/Card.tsrx']);
+    const text = printed(result);
+    expect(text).not.toContain('✓ typecheck');
+    expect(text).toContain('2 .tsrx files were not type checked');
+    expect(text).toContain('src/ui/Card.tsrx');
+  });
+
+  it('prints a pass when every source file was checked', () => {
+    const result = check(app({ 'src/App.tsx': '' }));
+    expect(result.unchecked).toEqual([]);
+    expect(printed(result)).toContain('✓ typecheck');
+  });
+
+  it('does not report an import of an existing .tsrx file as missing', () => {
+    const missing = (path: string) =>
+      `src/main.ts(1,21): error TS2307: Cannot find module '${path}' or its corresponding type declarations.\n`;
+    const root = app({ 'src/App.tsrx': '', 'src/main.ts': '' });
+    expect(check(root, missing('./App.tsrx')).ok).toBe(true);
+    expect(check(root, missing('./Gone.tsrx')).ok).toBe(false);
+    expect(check(root, missing('./App.tsrx') + missing('./other')).errors).toHaveLength(1);
+  });
+
+  it('still fails on an error in a file that was checked', () => {
+    const root = app({ 'src/App.tsrx': '', 'src/util.ts': '' });
+    const result = check(root, "src/util.ts(1,14): error TS2322: Type 'string' is not assignable to type 'number'.\n");
+    expect(result.ok).toBe(false);
+    expect(result.unchecked).toEqual(['src/App.tsrx']);
   });
 });

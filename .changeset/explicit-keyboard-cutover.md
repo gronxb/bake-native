@@ -1,10 +1,10 @@
 ---
-"@bake-native/core": major
-"@bake-native/react": major
-"@bake-native/octane": major
-"@bake-native/compiler": major
-"@bake-native/bundler-vite": major
-"create-bake-app": major
+"@bake-native/core": minor
+"@bake-native/react": minor
+"@bake-native/octane": minor
+"@bake-native/compiler": minor
+"@bake-native/bundler-vite": minor
+"create-bake-app": minor
 ---
 
 **Breaking change.** Choose which content moves when the keyboard opens.

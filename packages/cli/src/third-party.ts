@@ -13,6 +13,8 @@
 //
 // Third-party code a package carries without declaring it is a packaging error either way.
 
+import { ANDROID_ABIS } from '@bake-native/codegen';
+
 /** How the host gets a library: one copy for every package, or the package's own renamed copy. */
 export type ThirdPartyMode = 'shared' | 'isolated';
 export type ThirdPartyPlatform = 'android' | 'ios';
@@ -68,7 +70,7 @@ export const ANDROID_RUNTIME = {
   ndk: '>=28.0.0 <29.0.0',
   ndkPinned: '28.2.13676358',
   minSdk: 29,
-  abis: ['arm64-v8a'],
+  abis: ANDROID_ABIS.filter(({ phone }) => phone).map(({ abi }) => abi),
   javaPackages: ['com.bakenative'],
   so: ['libbakenative.so', 'libbakehermes.so', 'libhermesvm.so'],
 } as const;

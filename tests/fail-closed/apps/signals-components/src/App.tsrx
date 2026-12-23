@@ -1,22 +1,23 @@
 // expect: (none)
 // A module that imports octane/signals and renders child components: the compiler's warm plan
 // (child prefetch) must not bring the DOM runtime into a native bundle.
+import { Text, View } from '@bake-native/octane';
 import { signal$ } from 'octane/signals';
 
 const count$ = signal$(0);
 
 function Label(props) @{
-  <bake-text class="label">{props.title as string}</bake-text>
+  <Text class="label">{props.title as string}</Text>
 }
 
 function Count() @{
-  <bake-text>{count$}</bake-text>
+  <Text>{count$}</Text>
 }
 
 export function App() @{
-  <bake-container>
+  <View>
     <Label title="Count" />
     <Count />
-    <bake-container onClick={() => count$.set((value) => value + 1)}>Add</bake-container>
-  </bake-container>
+    <View onClick={() => count$.set((value) => value + 1)}>Add</View>
+  </View>
 }

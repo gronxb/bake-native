@@ -1,5 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { isDesktop, isMobile } from '../../support/platform.ts';
 
 const FRAME_RE = /(\d+)x(\d+)@(-?\d+),(-?\d+)/;
@@ -158,13 +160,16 @@ test(
     const note = screen.getByRole('textbox', 'Modal note');
     const close = screen.getByRole('button', 'Close full');
     await expect(trigger).toBeVisible();
-    const initial = await trigger.boundingBox();
+    // After a cold start Android's splash animation still moves the whole page for up to two seconds.
+    // Five equal reads in a row, because it moves in more than one step.
+    const initial = await atRest(trigger, 8000, 5);
     for (const value of ['First', 'Second']) {
       await trigger.tap();
       await expect(note).toBeVisible();
       if (value === 'Second') await expect(note).toHaveValue('First');
       await note.tap();
       if (isMobile(platform)) await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(true);
+      if (isMobile(platform)) await expectKeyboardWindow(device!, 'the note tapped');
       await note.fill(value);
       await expect(note).toHaveValue(value);
       // Tapping the real close button with the IME still up also checks it isn't covered.

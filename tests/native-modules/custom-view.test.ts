@@ -41,7 +41,13 @@ ${renderer === 'react' ? `export function App() { return ${view}; }` : `export f
       '--target',
       'ios',
     ]);
-    const host = createMockHost();
+    // The build puts the app in a chunk of its own, which the host loads.
+    const host = createMockHost({
+      evalChunk: (id: string) =>
+        runInContext(readFileSync(join(root, 'dist/ios', id.replace(/\.hbc$/, '.js')), 'utf8'), context, {
+          filename: id,
+        }),
+    });
     const selected: string[] = [];
     const context = createContext({
       __bn: host,
