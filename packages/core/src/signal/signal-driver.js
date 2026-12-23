@@ -609,6 +609,8 @@ export function createSignalSession(bn, opts = {}) {
           const nextProps = c.props || {};
           if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
+          const endPress = events.pressEvents.rowReplaced(rec, nextProps);
+          if (endPress) scheduleAfterCommit(endPress);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
           if (rec.portalHost) {

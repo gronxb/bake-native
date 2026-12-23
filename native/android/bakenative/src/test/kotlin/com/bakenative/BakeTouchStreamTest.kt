@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
  * order of commit and events. The core is a script here; its rule has its own tests.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 34])
+@Config(sdk = [29, 34])
 class BakeTouchStreamTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
@@ -36,8 +36,15 @@ class BakeTouchStreamTest {
 
     /** What the core answers to a landing, a lift, a wake-up or a cancel: flags, or a delay from bit 8. */
     private val answers = HashMap<Int, Int>()
+    private val host = BakeViewHost(
+        activity,
+        onDispatchEvent = { node, type, held, _ -> log.add("$type $node ${held.toInt()}") },
+        onFireTimer = {},
+        onFireRaf = { _, _ -> },
+        onResolveFetch = { _, _, _, _, _ -> },
+    )
     private val stream = BakeTouchStream(
-        root.host, Handler(Looper.getMainLooper()),
+        host, Handler(Looper.getMainLooper()),
         step = { _, _, step, time ->
             log.add("step ${step and 0xf} facts ${step shr 4} at ${time - start}")
             answers[step and 0xf] ?: 0
@@ -47,10 +54,6 @@ class BakeTouchStreamTest {
     private val press = BakeActivePress(8, { stream.commit() }, { stream.tell() }) { x, y, surface -> stream.update(x, y, surface) }
         .also { it.stream = stream }
     private var start = 0L
-
-    init {
-        root.host.onDispatchEvent = { node, type, held, _ -> log.add("$type $node ${held.toInt()}") }
-    }
 
     private fun send(target: ViewGroup, action: Int, x: Float = 20f, y: Float = 20f) {
         if (action == MotionEvent.ACTION_DOWN) start = SystemClock.uptimeMillis()
@@ -62,7 +65,7 @@ class BakeTouchStreamTest {
         }
     }
 
-    private fun wait(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+    private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
 
     private fun box(): FrameLayout = FrameLayout(activity).also {
         activity.setContentView(it, ViewGroup.LayoutParams(400, 400))
@@ -79,7 +82,7 @@ class BakeTouchStreamTest {
         // Nothing ran on the main looper in between, so no frame did either.
         assertEquals(listOf("step 1 facts 0 at 0", "views", "commit", "pressin 0 0"), log)
         log.clear()
-        wait(30)
+        pass(30)
         send(box, MotionEvent.ACTION_UP)
         assertEquals(listOf("step 4 facts 0 at 30", "commit", "pressout 0 30", "views"), log)
     }
@@ -91,11 +94,11 @@ class BakeTouchStreamTest {
         val box = box()
         send(box, MotionEvent.ACTION_DOWN)
         log.clear()
-        wait(99)
+        pass(99)
         assertEquals(emptyList<String>(), log)
-        wait(1)
+        pass(1)
         assertEquals(listOf("step 5 facts 0 at 100", "commit", "pressin 0 100"), log)
-        wait(1000)
+        pass(1000)
         assertEquals(3, log.size)
     }
 
@@ -105,10 +108,10 @@ class BakeTouchStreamTest {
             answers[1] = WANTED or (100 shl 8)
             val box = box()
             send(box, MotionEvent.ACTION_DOWN)
-            wait(20)
+            pass(20)
             log.clear()
             send(box, end, y = if (end == MotionEvent.ACTION_MOVE) 60f else 20f)
-            wait(1000)
+            pass(1000)
             assertEquals(listOf("step 0 facts 0 at 20", "views"), log)
         }
     }
@@ -120,7 +123,7 @@ class BakeTouchStreamTest {
         send(box, MotionEvent.ACTION_DOWN)
         log.clear()
         stream.close()
-        wait(1000)
+        pass(1000)
         stream.tell()
         assertEquals(emptyList<String>(), log)
     }
@@ -129,13 +132,15 @@ class BakeTouchStreamTest {
     fun aScrollViewOfTheAppAroundTheRootIsAFactOnlyWhileItCanScroll() {
         val box = FrameLayout(activity)
         val outer = android.widget.ScrollView(activity)
-        outer.addView(box, FrameLayout.LayoutParams(300, 5000))
+        // A ScrollView asks its child how tall it is and ignores the height of the layout params.
+        box.minimumHeight = 5000
+        outer.addView(box, FrameLayout.LayoutParams(300, ViewGroup.LayoutParams.WRAP_CONTENT))
         activity.setContentView(outer, ViewGroup.LayoutParams(400, 400))
         main.idle()
         send(box, MotionEvent.ACTION_DOWN)
         assertEquals("step 1 facts 4 at 0", log.first())
         log.clear()
-        box.layoutParams = FrameLayout.LayoutParams(300, 100)
+        box.minimumHeight = 100
         main.idle()
         send(box, MotionEvent.ACTION_DOWN)
         assertTrue("$log", "step 1 facts 0 at 0" in log)
@@ -163,24 +168,24 @@ class BakeTouchStreamTest {
         }
         fun tap() {
             event(MotionEvent.ACTION_DOWN, 300f)
-            wait(40)
+            pass(40)
             event(MotionEvent.ACTION_UP, 300f)
             main.idle()
         }
 
         event(MotionEvent.ACTION_DOWN, 600f)
         for (i in 1..8) {
-            wait(10)
+            pass(10)
             event(MotionEvent.ACTION_MOVE, 600f - 40f * i)
         }
         event(MotionEvent.ACTION_UP, 280f)
         val before = scroller.scrollY
-        wait(50)
+        pass(50)
         assertTrue("the content must still coast", scroller.scrollY != before)
         tap()
         assertEquals(0, clicks)
         val stopped = scroller.scrollY
-        wait(500)
+        pass(500)
         assertEquals(stopped, scroller.scrollY)
         tap()
         assertEquals(1, clicks)
@@ -202,10 +207,10 @@ class BakeTouchStreamTest {
         val box = box()
         val ev = MotionEvent.obtain(5L, 5L, MotionEvent.ACTION_DOWN, 1f, 1f, 0)
         try {
-            root.host.stoppedScrollDownTime = 5L
-            assertTrue(root.host.stoppedScroll(ev))
+            host.stoppedScrollDownTime = 5L
+            assertTrue(host.stoppedScroll(ev))
             stream.before(box, ev)
-            assertFalse("a touch at rest is a normal one", root.host.stoppedScroll(ev))
+            assertFalse("a touch at rest is a normal one", host.stoppedScroll(ev))
         } finally {
             ev.recycle()
         }

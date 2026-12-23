@@ -54,17 +54,18 @@ describe.each([false, true])('recycleItems %s', (recycleItems) => {
     send(list, 'bind', 7);
     assert.equal(button().children[0].text, 'row 7');
     assert.equal(looksPressed(), false, 'row 7 was never pressed');
-    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
+    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
     send(button(), 'pressout');
     assert.deepEqual(log, []);
   });
 
-  test('new data puts another row there', () => {
+  test('new data puts another row there', async () => {
     const { show, button, send, log, looksPressed } = setup();
     show(['first', ...names]);
+    await Promise.resolve();
     assert.equal(button().children[0].text, 'first');
     assert.equal(looksPressed(), false, 'the new row was never pressed');
-    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'at once');
+    assert.deepEqual(log.splice(0), ['out row 0', 'out page'], 'once, with its own handler and item');
     send(button(), 'pressout');
     assert.deepEqual(log, []);
   });

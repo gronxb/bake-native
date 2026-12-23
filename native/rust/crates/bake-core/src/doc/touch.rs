@@ -1,6 +1,9 @@
 //! The primary touch: from the host's facts to `:active` and the press signals.
 use super::*;
-use crate::press_intent::{Landing, PressChange};
+use crate::press_intent::{Landing, PressChange, MIN_SHOWN_MS};
+
+/// How often new data put another row in a list slot. A renderer writes it on the slot's element.
+pub(super) const ROW_CHANGE_ATTR: &str = "data-bake-row-change";
 
 /// What only the host can know about a touch that landed.
 #[derive(Clone, Copy, Debug, Default)]
@@ -118,25 +121,34 @@ impl DocCore {
             crate::events::outside_at(&self.overlays, blocker, x, y)
         });
         let press = self.input.press.lift(now);
+        if let Some((_, until @ None)) = &mut self.input.dead_slot {
+            // Android posts the click after the touch ended.
+            *until = Some(now + MIN_SHOWN_MS);
+        }
         TouchChange { outside: outside.unwrap_or_default(), ..self.show(press) }
     }
 
     /// A scroll or drag started, a second finger joined, the system took the touch, or the root closed.
     pub unsafe fn touch_cancel(&mut self) -> TouchChange {
         self.overlays.cancel_outside();
+        self.input.dead_slot = None;
         let press = self.input.press.cancel();
         self.show(press)
     }
 
     /// The host's wake-up at [`Self::touch_deadline`]. An early or late one is harmless.
     pub unsafe fn touch_tick(&mut self, now: u64) -> TouchChange {
+        if self.input.dead_slot.is_some_and(|(_, until)| until.is_some_and(|due| due <= now)) {
+            self.input.dead_slot = None;
+        }
         let press = self.input.press.tick(now);
         self.show(press)
     }
 
     /// The time of the one wake-up the host has to set, or none to cancel it.
     pub fn touch_deadline(&self) -> Option<u64> {
-        self.input.press.deadline()
+        let forget = self.input.dead_slot.and_then(|(_, until)| until);
+        self.input.press.deadline().into_iter().chain(forget).min()
     }
 
     /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
@@ -183,6 +195,7 @@ impl DocCore {
             self.overlays.begin_outside(hit);
         }
         self.input.pressed_row = pressed_row(hit);
+        self.input.dead_slot = None;
         let press = self.input.press.down((!hit.is_null()).then_some(hit), now, landing);
         self.show(press)
     }
@@ -225,7 +238,12 @@ impl DocCore {
                 3 => pan_x = false,
                 _ => {}
             }
-            if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            // The page grows with its content, so its range is what does not fit in the viewport.
+            if n.is_root {
+                return (host && (pan_x || pan_y))
+                    || (pan_y && !self.root_scroll_locked() && self.content_height() - self.viewport_h > 0.5);
+            }
+            if matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 if (pan_x && x > 0.) || (pan_y && y > 0.) {
                     return true;
@@ -242,11 +260,29 @@ impl DocCore {
     /// The recycler put another row in `slot`: a press that began on the old row is not one on the new.
     pub(super) unsafe fn rebind_pressed_row(&mut self, slot: *mut Node, row: u32) {
         if self.input.pressed_row.is_some_and(|(at, old)| at == slot && old != row) {
-            self.input.pressed_row = None;
-            self.input.press.disown();
-            let active = self.input.press.shown().unwrap_or_default();
-            self.input.set_active(active);
+            self.end_press_in(slot);
         }
+    }
+
+    /// `slot` shows another row now, so the touch on the old one is over: no look, and no click at
+    /// lift for the new row or for anything around it.
+    pub(super) unsafe fn end_press_in(&mut self, slot: *mut Node) {
+        if !is_inside(self.touch_target(), slot) {
+            return;
+        }
+        self.input.pressed_row = None;
+        if self.input.press.holds() {
+            self.input.dead_slot = Some((slot, None));
+        }
+        self.input.press.disown();
+        let active = self.input.press.shown().unwrap_or_default();
+        self.input.set_active(active);
+    }
+
+    /// False for the click of a touch whose row left its list slot under the finger.
+    pub unsafe fn takes_click(&self, node: *mut Node) -> bool {
+        let Some((slot, _)) = self.input.dead_slot else { return true };
+        !is_inside(node, slot) && !is_inside(slot, node)
     }
 }
 
@@ -256,6 +292,13 @@ pub unsafe fn press_listener(mut node: *mut Node) -> *mut Node {
         node = (*node).parent;
     }
     node
+}
+
+unsafe fn is_inside(mut node: *mut Node, outer: *mut Node) -> bool {
+    while !node.is_null() && node != outer {
+        node = (*node).parent;
+    }
+    !node.is_null()
 }
 
 /// The nearest list slot around `node` and the row it shows.

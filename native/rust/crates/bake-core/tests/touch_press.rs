@@ -188,7 +188,7 @@ fn a_page_that_scrolls_behind_a_modal_does_not_delay_the_modal() {
         let modal = modal(&mut doc);
         let node = add(&mut doc, modal, Tag::View, "short");
         doc.commit(320., 200.);
-        assert!(doc.node_scroll_metrics(doc.root).1.1 > 0.);
+        assert!(doc.content_height() > 200.);
         assert_eq!(doc.hit_test(10., 10.), node);
         assert_at_once(&mut doc, node, AT_REST);
     }
@@ -250,22 +250,62 @@ fn a_press_no_one_asked_about_tells_no_one() {
 #[test]
 fn a_node_removed_while_the_look_waits_leaves_no_wake_up() {
     unsafe {
-        for quick_tap in [false, true] {
-            let mut doc = page();
-            let root = doc.root;
-            let scroll = add(&mut doc, root, Tag::View, "scroll");
-            let node = add(&mut doc, scroll, Tag::View, "tall");
-            doc.commit(320., 640.);
-            doc.touch_down(10., 10., 1, 1000, AT_REST);
-            if quick_tap {
-                doc.touch_lift(10., 10., 1040);
-            }
-            doc.remove_node(scroll, node);
-            assert_eq!(doc.touch_deadline(), None);
-            let late = doc.touch_tick(5000);
-            assert!(late.enter.is_null() && late.leave.is_null());
-            assert!(doc.input.active.is_null());
-        }
+        let mut doc = page();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::View, "scroll");
+        let node = add(&mut doc, scroll, Tag::View, "tall");
+        doc.commit(320., 640.);
+        doc.touch_down(10., 10., 1, 1000, AT_REST);
+        doc.remove_node(scroll, node);
+        assert_eq!(doc.touch_deadline(), None);
+        let late = doc.touch_tick(5000);
+        assert!(late.enter.is_null() && late.leave.is_null());
+        assert!(doc.input.active.is_null());
+    }
+}
+
+/// The nodes around it heard the start at lift, so they are owed one end, at the usual time.
+#[test]
+fn a_node_removed_after_a_quick_tap_leaves_the_end_to_the_node_around_it() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::View, "scroll");
+        doc.set_handlers(scroll, HANDLER_PRESS_STATE);
+        let node = add(&mut doc, scroll, Tag::View, "tall");
+        doc.commit(320., 640.);
+        assert!(doc.touch_down(10., 10., 1, 1000, AT_REST).enter.is_null());
+        let lift = doc.touch_lift(10., 10., 1040);
+        assert_eq!((lift.enter, lift.leave), (node, null_mut()));
+        doc.remove_node(scroll, node);
+        assert!(doc.input.active.is_null());
+        assert_eq!(doc.touch_deadline(), Some(1190));
+        let early = doc.touch_tick(1189);
+        assert!(early.enter.is_null() && early.leave.is_null());
+        let end = doc.touch_tick(1190);
+        assert_eq!((end.enter, end.leave), (null_mut(), scroll));
+        assert_eq!(doc.touch_deadline(), None);
+        let late = doc.touch_tick(5000);
+        assert!(late.enter.is_null() && late.leave.is_null());
+    }
+}
+
+#[test]
+fn a_quick_tap_whose_whole_chain_is_removed_owes_no_one_an_end() {
+    unsafe {
+        let mut doc = page();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::View, "scroll");
+        let row = add(&mut doc, scroll, Tag::View, "tall");
+        let node = add(&mut doc, row, Tag::View, "short");
+        doc.commit(320., 640.);
+        doc.touch_down(10., 10., 1, 1000, AT_REST);
+        assert_eq!(doc.touch_lift(10., 10., 1040).enter, node);
+        doc.remove_node(root, scroll);
+        assert_eq!(doc.touch_deadline(), None);
+        let late = doc.touch_tick(5000);
+        assert!(late.enter.is_null() && late.leave.is_null());
+        assert!(doc.input.active.is_null());
     }
 }
 
@@ -289,6 +329,46 @@ fn a_list_slot_that_got_another_row_is_not_pressed() {
             let slot = if presses { slot } else { null_mut() };
             assert_eq!(doc.touch_tick(1100).enter, slot);
             assert_eq!(doc.touch_lift(10., 10., 1400).leave, slot);
+            assert_eq!(doc.takes_click(list), presses);
+        }
+    }
+}
+
+/// New data puts another row in a slot that keeps its number. The renderer says so on the slot.
+#[test]
+fn a_row_that_new_data_replaced_takes_the_rest_of_the_touch_with_it() {
+    unsafe {
+        for held_ms in [40, 99, 100, 700] {
+            let mut doc = page();
+            let root = doc.root;
+            let list = add(&mut doc, root, Tag::List, "scroll");
+            let slot = add(&mut doc, list, Tag::View, "");
+            let row = add(&mut doc, slot, Tag::View, "short");
+            // After the list: in it, this would lie on the row.
+            let beside = add(&mut doc, root, Tag::View, "short");
+            doc.commit(320., 640.);
+            doc.set_list_content_size(list, 200., 4000.);
+            doc.set_list_slot_layout(slot, Some(0), 0., 0.);
+            assert_eq!(doc.hit_test(10., 10.), row);
+            doc.touch_down(10., 10., 1, 1000, AT_REST);
+            doc.touch_tick(1000 + held_ms);
+            assert_eq!(active(row), held_ms >= 100);
+            assert!(doc.takes_click(row));
+
+            doc.set_attr(slot, "data-bake-row-change", Some("1"));
+            assert!(!active(row) && !active(slot) && !active(list));
+            let up = doc.touch_lift(10., 10., 2000);
+            assert_eq!((up.enter, up.leave), (null_mut(), if held_ms >= 100 { row } else { null_mut() }));
+            assert!(!doc.takes_click(row) && !doc.takes_click(list), "no click for the new row or around it");
+            assert!(doc.takes_click(beside));
+            assert_eq!(doc.touch_deadline(), Some(2150));
+            doc.touch_tick(2150);
+            assert!(doc.takes_click(row), "a later click, also one from accessibility, is a new one");
+            assert_eq!(doc.touch_deadline(), None);
+
+            doc.touch_down(10., 10., 1, 3000, AT_REST);
+            assert_eq!(doc.touch_lift(10., 10., 3040).enter, row);
+            assert!(doc.takes_click(row));
         }
     }
 }

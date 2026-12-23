@@ -147,6 +147,11 @@ export function Pressable(props) @{
     cancelLongPress();
     setPressed(false);
   };
+  // Also while disabled: a press that began before still ends.
+  const pressOut = (e) => {
+    end();
+    props.onPressOut?.(e);
+  };
   const handlers = WEB
     ? {
         ...host,
@@ -176,12 +181,10 @@ export function Pressable(props) @{
         onPressIn: isDisabled ? undefined : (e) => {
           begin(e, e.heldMs);
           props.onPressIn?.(e);
+          // For the case that a List row leaves its slot while it is pressed.
+          e.rowEnd = pressOut;
         },
-        // Also while disabled: a press that began before still ends.
-        onPressOut: (e) => {
-          end();
-          props.onPressOut?.(e);
-        },
+        onPressOut: pressOut,
       };
   @if (WEB) {
     <button

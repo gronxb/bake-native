@@ -52,14 +52,23 @@ pub struct InputState {
     pub(crate) press_told: bool,
     /// The list slot the touch landed in and the row it showed then.
     pub(crate) pressed_row: Option<(*mut Node, u32)>,
+    /// A slot whose row was replaced under the finger, and when to forget it once the finger left.
+    pub(crate) dead_slot: Option<(*mut Node, Option<u64>)>,
 }
 
 impl InputState {
     pub unsafe fn clear_node(&mut self, node: *mut Node) {
         self.arena.remove(node);
-        self.press.remove(node, (!(*node).parent.is_null()).then_some((*node).parent));
+        if self.press.owner() == Some(node) {
+            // Children go first, so the nodes around it are still there.
+            let heir = crate::doc::press_listener((*node).parent);
+            self.press.remove(node, (!heir.is_null()).then_some(heir));
+        }
         if self.pressed_row.is_some_and(|(slot, _)| slot == node) {
             self.pressed_row = None;
+        }
+        if self.dead_slot.is_some_and(|(slot, _)| slot == node) {
+            self.dead_slot = None;
         }
         if self.hovered == node {
             self.hovered = std::ptr::null_mut();

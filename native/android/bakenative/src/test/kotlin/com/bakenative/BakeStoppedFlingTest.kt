@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
  * through the window, and each test first shows that the content still moves.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 34])
+@Config(sdk = [29, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class BakeStoppedFlingTest {
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
@@ -73,7 +73,7 @@ class BakeStoppedFlingTest {
         try { target.dispatchTouchEvent(ev) } finally { ev.recycle() }
     }
 
-    private fun wait(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+    private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
 
     /** Window coordinates of a point in [view]. */
     private fun at(view: View, x: Float, y: Float): Pair<Float, Float> {
@@ -87,7 +87,7 @@ class BakeStoppedFlingTest {
         val step = if (up) -40f else 40f
         send(MotionEvent.ACTION_DOWN, x, y)
         for (i in 1..8) {
-            wait(10)
+            pass(10)
             send(MotionEvent.ACTION_MOVE, x, y + step * i)
         }
         send(MotionEvent.ACTION_UP, x, y + step * 8)
@@ -98,20 +98,20 @@ class BakeStoppedFlingTest {
     private fun tap(view: View, x: Float = 100f, y: Float = 300f) {
         val (wx, wy) = at(view, x, y)
         send(MotionEvent.ACTION_DOWN, wx, wy)
-        wait(40)
+        pass(40)
         send(MotionEvent.ACTION_UP, wx, wy)
         main.idle()
     }
 
     private fun assertCoasts(offset: () -> Int) {
         val before = offset()
-        wait(50)
+        pass(50)
         assertNotEquals("the content must still coast", before, offset())
     }
 
     private fun assertStopped(offset: () -> Int) {
         val before = offset()
-        wait(500)
+        pass(500)
         assertEquals("the touch stops the content", before, offset())
     }
 
@@ -143,7 +143,7 @@ class BakeStoppedFlingTest {
         assertCoasts { page.scrollY }
         val (x, y) = at(page, 100f, 600f)
         send(MotionEvent.ACTION_DOWN, x, y)
-        wait(200)
+        pass(200)
         val stopped = page.scrollY
         send(MotionEvent.ACTION_MOVE, x, y - 100f)
         send(MotionEvent.ACTION_MOVE, x, y - 200f)
@@ -175,7 +175,7 @@ class BakeStoppedFlingTest {
         // 200 px to scroll: the fling has far more speed than room.
         val page = page(height = 1000)
         fling(page)
-        wait(100)
+        pass(100)
         assertEquals(200, page.scrollY)
         tap(page)
         assertEquals(1, clicks)
@@ -271,10 +271,12 @@ class BakeStoppedFlingTest {
         root.pageScrollView.applyFrame(0, 0, 400, 30_000)
         root.pageScrollView.addView(row)
         row.applyFrame(0, 0, 400, 30_000)
+        // Only a draw moves a ScrollView's fling on, and nothing draws here.
+        val offset = { outer.computeScroll(); outer.scrollY }
         fling(outer)
-        assertCoasts { outer.scrollY }
+        assertCoasts(offset)
         tap(outer)
-        assertStopped { outer.scrollY }
+        assertStopped(offset)
         assertEquals(0, clicks)
         tap(outer)
         assertEquals(1, clicks)

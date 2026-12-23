@@ -120,7 +120,7 @@ impl<T: Copy + Eq> PressIntent<T> {
         }
     }
 
-    /// `target` is about to be freed: nothing may name it again. `heir`, the node it was in, gets
+    /// `target` is about to be freed: nothing may name it again. `heir`, the listener around it, gets
     /// the end of a press that was shown: a pressable often swaps its content while it is pressed.
     pub fn remove(&mut self, target: T, heir: Option<T>) {
         if self.owner() != Some(target) {
@@ -142,6 +142,11 @@ impl<T: Copy + Eq> PressIntent<T> {
             State::Waiting { .. } => State::Idle,
             state => state,
         };
+    }
+
+    /// The finger is still on the target, or was at the last call that could tell.
+    pub fn holds(&self) -> bool {
+        matches!(self.state, State::Waiting { .. } | State::Held { .. } | State::Dropped { due: None, .. })
     }
 
     /// When `tick` has something to do.

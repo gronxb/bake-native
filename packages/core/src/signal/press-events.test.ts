@@ -82,6 +82,26 @@ test('a node that is gone hears nothing, the ones around it still hear the end',
   assert.deepEqual(take(), ['pressout@outer']);
 });
 
+// What the core and a host send for a quick tap whose view goes away after the lift.
+test('a view removed after a quick tap got its one press, and only the node around it hears the end', () => {
+  const { apply, send, take } = setup();
+  apply([
+    { op: 'event', id: 2, type: 'press', listener: { id: 32 } },
+    { op: 'event', id: 1, type: 'press', listener: { id: 31 } },
+  ]);
+  send('pressin', 2, 40);
+  send('press', 2);
+  // An `onPress` listener gets the DOM event, whose type is `click`.
+  assert.deepEqual(take(), ['pressin@inner', 'pressin@outer', 'click@inner', 'click@outer']);
+  apply([
+    { op: 'remove', id: 2, parent: 1 },
+    { op: 'destroy', id: 2 },
+  ]);
+  send('pressout', 1, 40);
+  send('pressout', 1, 40);
+  assert.deepEqual(take(), ['pressout@outer']);
+});
+
 test('the event says where the finger is and how long it was down', () => {
   const { session, send, take } = setup();
   const seen: any[] = [];
