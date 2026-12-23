@@ -109,7 +109,10 @@ class BakeImeSheetDeviceTest {
                 }
                 screen.openKeyboard(field)
                 val sheet = screen.told("$name, sheet field")
-                screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
+                // The keyboard was open for the page when the sheet came, and the page's field keeps the focus of its own window. So
+                // the page is told until the sheet has gone, and its extra window stays for that.
+                assertTrue("$name: the page's field has the focus of its window", screen.read { screen.field.isFocused })
+                screen.hasWindows("$name, sheet field", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG, screen.extraOfPage)
                 if (api < 30) {
                     assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
@@ -118,7 +121,7 @@ class BakeImeSheetDeviceTest {
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
                 if (close == "dismiss") screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, screen.extraOfPage)
-                else screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG)
+                else screen.hasWindows("$name, afterwards", ImeTestScreen.ACTIVITY, ImeTestScreen.OUR_DIALOG, screen.extraOfPage)
                 if (api >= 30) return@everyCase
                 assertEquals("$name: $after", after.shown, after.open)
                 if (after.shown) {
