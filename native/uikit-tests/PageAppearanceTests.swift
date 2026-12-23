@@ -82,8 +82,12 @@ final class PageAppearanceTests: PageAppearanceTestCase {
       // With only a background set, the default text follows that background.
       for (background, textIsDark) in [("#112233", false), ("#ffffff", true)] {
         let filled = try makeScreen(page, systemDark: systemDark, header: ##","backgroundColor":"\##(background)""##)
-        await filled.settle()
-        try assertTitle("Page", in: filled, isDark: textIsDark, "header \(background) over \(page)")
+        for dark in [systemDark, !systemDark, systemDark] {
+          filled.window.overrideUserInterfaceStyle = dark ? .dark : .light
+          await filled.settle()
+          let what = "header \(background) over \(page), system dark: \(dark)"
+          try assertTitle("Page", in: filled, isDark: textIsDark, what)
+        }
         filled.close()
       }
     }
@@ -353,6 +357,8 @@ final class PageAppearanceTests: PageAppearanceTestCase {
       try assertTitle(title, in: screen, isDark: false, "\(title), opted in")
       XCTAssertNotEqual(screen.vc.navigationItem.standardAppearance, own, title)
       XCTAssertEqual(screen.nav.navigationBar.tintColor, .white, title)
+      // As a host does in `viewWillDisappear`.
+      screen.root.restoreNavigationChrome()
       screen.root.removeFromSuperview()
       await screen.settle()
       XCTAssertEqual(screen.vc.navigationItem.standardAppearance, own, title)
@@ -543,7 +549,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
       let tabs = BakeTabBarView(frame: CGRect(x: 0, y: 600, width: 390, height: 83))
       tabs.applyPayload(#"{"selected":"a","items":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#)
       screen.root.pageContentView.addSubview(tabs)
-      screen.root.pinnedTabBar = tabs
+      screen.root.host.tabBarViewCount = 1  // As for a tab bar the renderer made.
       await screen.settle()
       let bar = try XCTUnwrap(tabs.subviews.compactMap { $0 as? UITabBar }.first)
       XCTAssertEqual(bar.traitCollection.userInterfaceStyle, pageIsDark ? .dark : .light, css)

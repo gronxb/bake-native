@@ -374,6 +374,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
