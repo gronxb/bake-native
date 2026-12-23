@@ -83,6 +83,9 @@ class Moves735Activity : FragmentActivity() {
         const val CASES_IN_GROUP = 3
         const val KEYBOARD_GROUP = 3
         const val SLOW_MOVE_MS = 1500
+
+        /** The movement is sampled once in a frame, so a smaller lead proves nothing. */
+        const val CLEARLY_MS = 50L
         const val CARD_DP = 200
         const val SCROLL_FRAMES = 90
         val rows = ArrayList<Row>()
@@ -380,9 +383,19 @@ class Moves735Activity : FragmentActivity() {
         val told = Probe735.keyboard.toList()
         val moved = lastMoveAt - startedAt
         if (told.isEmpty()) return "$phase: root moved until $moved ms, no keyboard event"
-        val order = if (told.last().atMs < lastMoveAt) "KEYBOARD RESTED FIRST" else "the root rested first"
-        return "$phase: root moved until $moved ms, keyboard events ${told.first().atMs - startedAt}.." +
-            "${told.last().atMs - startedAt} ms ($order), last ${told.last().state} with an overlap of " +
+        // Only what the keyboard itself did counts. The root's report at rest always follows its last movement.
+        val own = told.filter { !it.atRest }
+        val ended = own.lastOrNull()
+        val ahead = if (ended == null) 0 else lastMoveAt - ended.atMs
+        val order = when {
+            ended == null || ended.state != "didShow" -> "INVALID: the keyboard never came to rest"
+            ahead >= CLEARLY_MS -> "KEYBOARD RESTED FIRST, $ahead ms before the root"
+            else -> "the root rested first or at the same time"
+        }
+        val ownTimes = own.map { it.atMs - startedAt }
+        val reports = told.filter { it.atRest }.map { "${it.overlapPx} px at ${it.atMs - startedAt} ms" }
+        return "$phase: root moved until $moved ms, the keyboard's own events ${ownTimes.firstOrNull()}.." +
+            "${ownTimes.lastOrNull()} ms ($order), own end ${ended?.overlapPx} px, reports at rest $reports, last ${told.last().state} with an overlap of " +
             "${told.last().overlapPx} px, all ${summary(told.map { it.overlapPx })} px"
     }
 

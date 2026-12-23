@@ -27,6 +27,20 @@ edit(
   '    val visible = overlapPx > 0 || imeBottomInsetPx > 0 ||',
   '    Probe735.told(state, overlapPx)\n    val visible = overlapPx > 0 || imeBottomInsetPx > 0 ||',
 );
+// The report at rest is no event of the keyboard, and it always comes after the last movement.
+if (readFileSync(dir + 'BakeRootInputAndIme.kt', 'utf8').includes('fun BakeNativeRootView.reportKeyboardAtRest()')) {
+  edit(
+    'BakeRootInputAndIme.kt',
+    `    emitKeyboardEvent(
+        state = if (open) "didShow" else "didHide", overlapPx = overlap, progress = if (open) 1f else 0f,
+    )`,
+    `    Probe735.atRest = true
+    emitKeyboardEvent(
+        state = if (open) "didShow" else "didHide", overlapPx = overlap, progress = if (open) 1f else 0f,
+    )
+    Probe735.atRest = false`,
+  );
+}
 const hasWatch = existsSync(dir + 'BakeRootPlaceWatch.kt');
 writeFileSync(
   dir + 'Probe735.kt',
@@ -60,11 +74,13 @@ object Probe735 {
     }
 
     /** Overlap that each keyboard event gave the page, and when. */
-    class Told(val state: String, val overlapPx: Int, val atMs: Long)
+    class Told(val state: String, val overlapPx: Int, val atMs: Long, val atRest: Boolean)
+    /** True while the root reports the overlap once more, because it came to rest. */
+    internal var atRest = false
     val keyboard = ArrayList<Told>()
 
     internal fun told(state: String, overlapPx: Int) {
-        keyboard.add(Told(state, overlapPx, android.os.SystemClock.uptimeMillis()))
+        keyboard.add(Told(state, overlapPx, android.os.SystemClock.uptimeMillis(), atRest))
     }
 
     /** What the root would say now, and the keyboard's own height. */
