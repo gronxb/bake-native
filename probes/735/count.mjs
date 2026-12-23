@@ -22,6 +22,11 @@ edit(
   'publishViewportAfterNativeCall() else sendEvent("safeArea", null)',
   'publishViewportAfterNativeCall() else { Probe735.safeAreas++; sendEvent("safeArea", null) }',
 );
+edit(
+  'BakeRootInputAndIme.kt',
+  '    val visible = overlapPx > 0 || imeBottomInsetPx > 0 ||',
+  '    Probe735.told(state, overlapPx)\n    val visible = overlapPx > 0 || imeBottomInsetPx > 0 ||',
+);
 writeFileSync(
   dir + 'Probe735.kt',
   `package com.bakenative
@@ -37,7 +42,20 @@ object Probe735 {
         commits.add(IntArray(2).also { root.getLocationInWindow(it) }[1] to pageDp)
     }
 
+    /** Overlap that each keyboard event gave the page, and when. */
+    class Told(val state: String, val overlapPx: Int, val atMs: Long)
+    val keyboard = ArrayList<Told>()
+
+    internal fun told(state: String, overlapPx: Int) {
+        keyboard.add(Told(state, overlapPx, android.os.SystemClock.uptimeMillis()))
+    }
+
+    /** What the root would say now, and the keyboard's own height. */
+    fun overlapPx(root: BakeNativeRootView): Int = root.computeImeOverlapPx()
+    fun imePx(root: BakeNativeRootView): Int = root.imeBottomInsetPx
+
     fun reset() {
+        keyboard.clear()
         resizes = 0
         safeAreas = 0
         commits.clear()

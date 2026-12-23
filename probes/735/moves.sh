@@ -8,6 +8,10 @@
 # main-2.png  Compose list, list of plain views, plain card that is pushed down
 # a-0.png …   the same with the insets of #722
 #
+# main-3.png  the keyboard: opened on a sheet at rest, with its slide, and with two slow slides
+#
+# SIDES=a SHEETS=3 sh probes/735/moves.sh <apksim name>   only the keyboard, one build
+#
 # "main" is ecc1099fd (#654), whose rules for insets are those of main. So Rust is built once.
 # Run in a clean, installed worktree of this branch.
 set -eu
@@ -20,6 +24,8 @@ ASSETS=native/android/bakenative-demo/src/main/assets
 APK=native/android/bakenative-demo/build/outputs/apk/debug/bakenative-demo-debug.apk
 APP=com.bakenative.demo
 SESSION="moves-735-$$"
+SIDES="${SIDES:-main a}"
+SHEETS="${SHEETS:-0 1 2 3}"
 export ANDROID_CLI_APKSIM=1
 [ -z "$(git status --porcelain)" ] || { echo "the worktree is not clean"; exit 1; }
 mkdir -p "$OUT"
@@ -37,7 +43,7 @@ finish() {
   code=$?
   agent-device close --session "$SESSION" >/dev/null 2>&1 || true
   sources HEAD
-  rm -rf "$ASSETS/page735"
+  rm -rf "$ASSETS/page735" "$ASSETS/keyboard735"
   rmdir "$ASSETS" 2>/dev/null || true
   exit $code
 }
@@ -53,7 +59,7 @@ measure() {
   step "gradle-$1" sh native/android/gradlew --project-dir native/android :bakenative-demo:assembleDebug
   cp "$APK" "$OUT/$1.apk"
   step "install-$1" device install "$APP" "$OUT/$1.apk"
-  for group in 0 1 2; do
+  for group in $SHEETS; do
     step "open-$1-$group" device open "$APP" --activity .Moves735Activity --relaunch --no-snapshot \
       --launch-args=--es --launch-args=group "--launch-args=$group" \
       --launch-args=--es --launch-args=side "--launch-args=$1"
@@ -63,14 +69,16 @@ measure() {
   done
 }
 
-step bundle node packages/cli/dist/bake.js build --root probes/735/page --target android
-mkdir -p "$ASSETS/page735"
-cp -R probes/735/page/dist/android/. "$ASSETS/page735/"
-[ -f "$ASSETS/page735/frame.baked" ] || { echo "the page has no baked first screen"; exit 1; }
+for page in page keyboard; do
+  step "bundle-$page" node packages/cli/dist/bake.js build --root "probes/735/$page" --target android
+  mkdir -p "$ASSETS/${page}735"
+  cp -R "probes/735/$page/dist/android/." "$ASSETS/${page}735/"
+  [ -f "$ASSETS/${page}735/frame.baked" ] || { echo "$page has no baked first screen"; exit 1; }
+done
 step rust sh native/android/bakenative/build-rust.sh
 
-sources "$MAIN"
-measure main
-sources HEAD
-measure a
+for side in $SIDES; do
+  if [ "$side" = main ]; then sources "$MAIN"; else sources HEAD; fi
+  measure "$side"
+done
 echo "done: every sheet must begin with DONE"

@@ -10,13 +10,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.PixelCopy
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -59,7 +62,7 @@ import kotlin.math.roundToInt
  * What a root does while something else moves it, for #735: pictures, commits, `resize` and
  * `safeArea` before, during and after each movement. Every case has an activity of its own.
  *
- *   --es group 0..2   --es side <label>
+ *   --es group 0..3   --es side <label>
  */
 class Moves735Activity : FragmentActivity() {
     private class Phase(val name: String, val ms: Long, val start: () -> Unit)
@@ -78,6 +81,8 @@ class Moves735Activity : FragmentActivity() {
         const val REST_MS = 1800L
         const val MOVE_MS = 700
         const val CASES_IN_GROUP = 3
+        const val KEYBOARD_GROUP = 3
+        const val SLOW_MOVE_MS = 1500
         const val CARD_DP = 200
         const val SCROLL_FRAMES = 90
         val rows = ArrayList<Row>()
@@ -92,6 +97,12 @@ class Moves735Activity : FragmentActivity() {
             Case("List of plain views") { viewList(it) },
             Case("Plain card under the bar, pushed down") { viewPushed(it) },
         )
+        val KEYBOARD_CASES = listOf(
+            Case("Bottom sheet, keyboard after it rests") { keyboardSheet(it, whileMoving = false) },
+            Case("Bottom sheet, keyboard with the slide") { keyboardSheet(it, whileMoving = true) },
+            Case("Compose, up from below in 1.5 s, keyboard with the slide") { keyboardSlide(it, from = 0.6f) },
+            Case("Compose, down from above in 1.5 s, keyboard with the slide") { keyboardSlide(it, from = -0.4f) },
+        )
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -100,6 +111,7 @@ class Moves735Activity : FragmentActivity() {
     private lateinit var root: BakeNativeRootView
     private var statusBar = 0
     private var navigationBar = 0
+    private var page = "page735"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(null)
@@ -109,10 +121,12 @@ class Moves735Activity : FragmentActivity() {
         if (index == 0) rows.clear()
         val stage = FrameLayout(this).apply { setBackgroundColor(Color.LTGRAY) }
         setContentView(stage)
-        if (index >= CASES_IN_GROUP) return showSheet(stage, group)
+        val cases = if (group == KEYBOARD_GROUP) KEYBOARD_CASES else CASES.drop(group * CASES_IN_GROUP).take(CASES_IN_GROUP)
+        if (group == KEYBOARD_GROUP) page = "keyboard735"
+        if (index >= cases.size) return showSheet(stage, group)
         stage.post {
             readBars(stage.rootWindowInsets)
-            val case = CASES[group * CASES_IN_GROUP + index]
+            val case = cases[index]
             val row = Row(case.name).also { rows.add(it) }
             val phases = case.show(this, stage)
             main.postDelayed({
@@ -143,34 +157,71 @@ class Moves735Activity : FragmentActivity() {
 
     private fun newRoot(heightPx: Int): BakeNativeRootView {
         root = BakeNativeRootView(this)
-        root.bundleAssetPrefix = "page735"
-        fun asset(name: String) = assets.open("page735/$name").use { it.readBytes() }
+        root.bundleAssetPrefix = page
+        fun asset(name: String) = assets.open("$page/$name").use { it.readBytes() }
         root.loadBundle(asset("frame.baked"), asset("app.hbc"), window.decorView.width / density, heightPx / density)
         return root
     }
 
+    private fun openKeyboard() {
+        fun field(view: View): EditText? = view as? EditText
+            ?: (view as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { field(group.getChildAt(it)) } }
+        field(root)?.requestFocus()
+        // Waits for the field's connection to the keyboard, which showSoftInput() does not.
+        if (Build.VERSION.SDK_INT >= 30) window.insetsController?.show(WindowInsets.Type.ime())
+    }
+
+    private fun keyboardSheet(stage: FrameLayout, whileMoving: Boolean): List<Phase> {
+        val behavior = addSheet(stage, mounted = false, peekPx = 0)
+        fun expand() { behavior.state = BottomSheetBehavior.STATE_EXPANDED }
+        if (whileMoving) {
+            return listOf(Phase("sheet and keyboard", 1800) { expand(); openKeyboard() })
+        }
+        return listOf(Phase("sheet", 1000) { expand() }, Phase("keyboard", 1800) { openKeyboard() })
+    }
+
+    /** Longer than any keyboard animation, so that the keyboard rests first. */
+    private fun keyboardSlide(stage: FrameLayout, from: Float): List<Phase> {
+        var shown by mutableStateOf(false)
+        val start = windowHeight * from
+        compose(stage) {
+            val y = remember { Animatable(start) }
+            LaunchedEffect(shown) { if (shown) y.animateTo(0f, tween(SLOW_MOVE_MS)) }
+            AndroidView(
+                factory = { newRoot(windowHeight) },
+                modifier = Modifier.offset { IntOffset(0, y.value.roundToInt()) }.fillMaxSize(),
+            )
+        }
+        return listOf(Phase("slide and keyboard", 2500) { shown = true; openKeyboard() })
+    }
+
     private fun sheet(stage: FrameLayout, mounted: Boolean): List<Phase> {
+        val sheetBehavior = addSheet(stage, mounted, peekPx = (300 * density).roundToInt())
+        return listOf(
+            Phase("to full height", 1000) { sheetBehavior.state = BottomSheetBehavior.STATE_EXPANDED },
+            Phase("back", 1000) { sheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED },
+        )
+    }
+
+    private fun addSheet(stage: FrameLayout, mounted: Boolean, peekPx: Int): BottomSheetBehavior<View> {
         val coordinator = CoordinatorLayout(this)
         val sheet = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         if (mounted) {
             BakeNativeRootView(this).also { root = it }.mount(sheet) { view, widthDp, heightDp ->
-                fun asset(name: String) = assets.open("page735/$name").use { it.readBytes() }
-                view.bundleAssetPrefix = "page735"
+                fun asset(name: String) = assets.open("$page/$name").use { it.readBytes() }
+                view.bundleAssetPrefix = page
                 view.loadBundle(asset("frame.baked"), asset("app.hbc"), widthDp, heightDp)
             }
         } else {
             sheet.addView(newRoot(windowHeight), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         }
-        val sheetBehavior = BottomSheetBehavior<View>().apply { peekHeight = (300 * density).roundToInt() }
+        val sheetBehavior = BottomSheetBehavior<View>().apply { peekHeight = peekPx }
         coordinator.addView(
             sheet,
             CoordinatorLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { behavior = sheetBehavior },
         )
         stage.addView(coordinator, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        return listOf(
-            Phase("to full height", 1000) { sheetBehavior.state = BottomSheetBehavior.STATE_EXPANDED },
-            Phase("back", 1000) { sheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED },
-        )
+        return sheetBehavior
     }
 
     private fun compose(stage: FrameLayout, content: @Composable () -> Unit) =
@@ -287,6 +338,8 @@ class Moves735Activity : FragmentActivity() {
         var place = top(root)
         val insets = LinkedHashSet<Int>()
         var sampling = true
+        val startedAt = SystemClock.uptimeMillis()
+        var lastMoveAt = startedAt
         // A callback runs before the layout of its frame, so it sees what the frame before it did.
         val sample = object : Choreographer.FrameCallback {
             override fun doFrame(now: Long) {
@@ -296,6 +349,7 @@ class Moves735Activity : FragmentActivity() {
                 insets.add(Probe735.insetTopPx(root))
                 if (now735 != place) {
                     movingFrames++
+                    lastMoveAt = SystemClock.uptimeMillis()
                     commitsWhileMoving += Probe735.commits.size - seen
                 }
                 seen = Probe735.commits.size
@@ -315,8 +369,31 @@ class Moves735Activity : FragmentActivity() {
                     "pages ${summary(commits.map { it.second.roundToInt() })} dp), ${Probe735.resizes} resize, " +
                     "${Probe735.safeAreas} safeArea, top insets seen ${summary(insets.toList())} px",
             )
+            if (page == "keyboard735") row.notes.add(keyboardTimes(phase.name, startedAt, lastMoveAt))
             shoot(row, "after: ${phase.name}") { run(row, phases.drop(1), done) }
         }, phase.ms + 600)
+    }
+
+    private fun keyboardTimes(phase: String, startedAt: Long, lastMoveAt: Long): String {
+        val told = Probe735.keyboard.toList()
+        val moved = lastMoveAt - startedAt
+        if (told.isEmpty()) return "$phase: root moved until $moved ms, no keyboard event"
+        val order = if (told.last().atMs < lastMoveAt) "KEYBOARD RESTED FIRST" else "the root rested first"
+        return "$phase: root moved until $moved ms, keyboard events ${told.first().atMs - startedAt}.." +
+            "${told.last().atMs - startedAt} ms ($order), last ${told.last().state} with an overlap of " +
+            "${told.last().overlapPx} px, all ${summary(told.map { it.overlapPx })} px"
+    }
+
+    /** The end of the field against the keyboard's top: below 0 it is under the keyboard. */
+    private fun keyboard(): String {
+        if (page != "keyboard735") return ""
+        val keyboard = Probe735.imePx(root)
+        if (keyboard == 0) return ", no keyboard"
+        val last = root.transitionSource("last") ?: return ", FAULT: no field"
+        val fieldBottom = top(last) + last.height + (FIELD_DP * density).roundToInt()
+        val room = windowHeight - keyboard - fieldBottom
+        val verdict = if (room < 0) "UNDER THE KEYBOARD by ${-room} px" else "$room px above the keyboard"
+        return ", keyboard $keyboard px, field ends at $fieldBottom: $verdict, overlap read now ${Probe735.overlapPx(root)} px"
     }
 
     private fun summary(values: List<Int>): String {
@@ -342,7 +419,7 @@ class Moves735Activity : FragmentActivity() {
         }
         return "root ${top(root)}..${top(root) + root.height}, page ${Probe735.pageDp(root).roundToInt()} dp, " +
             "insets ${Probe735.insetTopPx(root)}/${Probe735.insetBottomPx(root)} px, " +
-            "covered: first line $coveredTop px, last line $coveredBottom px"
+            "covered: first line $coveredTop px, last line $coveredBottom px" + keyboard()
     }
 
     private fun shoot(row: Row, name: String, then: () -> Unit) {
@@ -354,6 +431,10 @@ class Moves735Activity : FragmentActivity() {
             Canvas(picture).apply {
                 drawRect(0f, 0f, width.toFloat(), statusBar.toFloat(), tint)
                 drawRect(0f, (height - navigationBar).toFloat(), width.toFloat(), height.toFloat(), tint)
+                // The keyboard is a window of its own, which this picture does not contain.
+                val keyboard = if (page == "keyboard735" && root.isAttachedToWindow) Probe735.imePx(root) else 0
+                tint.color = Color.argb(150, 55, 65, 81)
+                drawRect(0f, (height - keyboard).toFloat(), width.toFloat(), height.toFloat(), tint)
             }
             row.shots.add(Shot(name, picture))
             row.notes.add("$name: $state$how")
@@ -430,3 +511,4 @@ class Moves735Activity : FragmentActivity() {
 }
 
 private const val LIST_TOP_DP = 80
+private const val FIELD_DP = 40
