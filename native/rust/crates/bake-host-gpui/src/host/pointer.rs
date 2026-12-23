@@ -21,12 +21,15 @@ mod click;
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
+/// The part of the window itself that a press reached: a sheet's backdrop, or the item of a bar. The node goes by
+/// its layout ID, which no later node gets. A pointer can come back with another node.
+type PressedControl = (u64, Option<String>);
+
 pub(super) struct OverlayPress {
     origin: (f32, f32),
     /// The open modal's show. A press on one show makes no click on another.
     show: Option<u64>,
-    /// What the press reached. Only compared: a node in it may be gone at the release.
-    route: ClickRoute,
+    control: Option<PressedControl>,
     interrupted: bool,
 }
 
@@ -36,7 +39,7 @@ enum SheetHit {
 }
 
 /// What a click at a point reaches (`BakeDesktopHost::click_route`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(super) enum ClickRoute {
     /// Outside the presented sheet: the click dismisses it.
     DismissSheet(*mut Node),
@@ -364,7 +367,7 @@ impl BakeDesktopHost {
         self.overlay_press = Some(OverlayPress {
             origin: (x, y),
             show: self.doc.overlays.press_target(id).map(|(show, _)| show),
-            route,
+            control: route.control(),
             interrupted: false,
         });
         let over = self.nearest_pointer_node(hit);
