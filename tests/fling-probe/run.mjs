@@ -1,9 +1,18 @@
-// Probe for #711: node tests/fling-probe/run.mjs <main|branch> [serial] [case ...]
+// Probe for #711: node tests/fling-probe/run.mjs <main|branch> [--serial <id>] [--apk <file>] [case ...]
+// --apk installs that file first, so the machine with the device needs no build.
 // The same touches on every build: a fling, a tap while it still moves, a tap after the rest.
 import { execFileSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 
-const [build, serial, ...only] = process.argv.slice(2);
-if (build !== 'main' && build !== 'branch') throw new Error('Say which build is installed: main or branch');
+const { values, positionals } = parseArgs({
+  allowPositionals: true,
+  options: { serial: { type: 'string' }, apk: { type: 'string' } },
+});
+const { serial, apk } = values;
+const [build, ...only] = positionals;
+if (build !== 'main' && build !== 'branch') throw new Error('Say which build this is: main or branch');
+const unknown = only.filter((name) => !['page', 'nested', 'list', 'host'].includes(name));
+if (unknown.length) throw new Error(`Unknown case: ${unknown.join(', ')}`);
 const PKG = 'com.bakenative.examples.brownfield';
 const RUNS = 5;
 // onPressIn / onPressOut / onPress of the tap that stops the fling. On main a measurement, not a rule.
@@ -13,6 +22,8 @@ const REST = '1/1/1';
 const adb = (...args) => execFileSync('adb', [...(serial ? ['-s', serial] : []), ...args], { encoding: 'utf8' });
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const log = () => adb('logcat', '-d', '-v', 'epoch', '-s', 'FlingProbe:*', 'bn:*');
+
+if (apk) console.log(adb('install', '-r', apk).trim());
 
 const size = adb('shell', 'wm', 'size').match(/(\d+)x(\d+)\s*$/);
 const x = Math.round(size[1] / 2);
