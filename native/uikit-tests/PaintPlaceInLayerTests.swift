@@ -82,6 +82,36 @@ final class PaintPlaceInLayerTests: XCTestCase {
     XCTAssertEqual(try names(root.pageContentView), ["b", "scrim", "a"])
   }
 
+  /// `relative` and `absolute` have the same place in the paint order as `fixed`, only not in the layer.
+  func testABoxThatStaysPositionedLeavesTheLayerAndComesBack() throws {
+    let fixed = "position: fixed; top: 0; left: 0"
+    for position in ["position: relative", "position: absolute; top: 0; left: 0"] {
+      for first in [fixed, position] {
+        try open(["scrim", "a", "b", "c"])
+        defer { close() }
+        try commit(["scrim": "", "a": first, "b": "", "c": "position: relative"])
+        for turn in 0 ..< 2 {
+          let what = "\(position), first \(first), turn \(turn)"
+          try commit(["a": fixed])
+          try check(layer: ["scrim", "a"], page: ["b", "c"], "\(what), fixed")
+          try commit(["a": position])
+          try check(layer: ["scrim"], page: ["b", "a", "c"], what)
+          // The same place, now after another sibling of it changed.
+          try commit(["b": "opacity: 0.5"])
+          try check(layer: ["scrim"], page: ["a", "b", "c"], "\(what), a sibling moved")
+          try commit(["b": ""])
+          if turn == 0 { continue }
+          root.teardownFixedOverlay()
+          XCTAssertEqual(try names(root.pageContentView), ["b", "scrim", "a", "c"], "\(what), no scrim")
+          root.syncFixedScrimTopBand()
+          try commit(["a": fixed])
+          root.teardownFixedOverlay()
+          XCTAssertEqual(try names(root.pageContentView), ["b", "scrim", "a", "c"], "\(what), fixed, no scrim")
+        }
+      }
+    }
+  }
+
   func testABoxLiftedNextToTheScrimGetsAnotherPlace() throws {
     try open(["scrim", "a", "c"])
     defer { close() }
