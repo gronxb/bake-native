@@ -821,10 +821,10 @@ const groups = new Set<number>();
  *  to the exit status (and the stdout). */
 function spawnLogged(s, log, keep = false, stageEnv = {}, own = new Set<any>()): Promise<any> {
   return new Promise((done) => {
-    const [cmd, args] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
+    const [cmd, args, niceEnv] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
     const child = spawn(cmd, args, {
       cwd: repo,
-      env: { ...env, ...stageEnv, ...s.env },
+      env: { ...env, ...niceEnv, ...stageEnv, ...s.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

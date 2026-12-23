@@ -46,8 +46,9 @@ export function readOffsets({ wrap, box, fixed }, probe) {
   // The stage has a 4px border. Layout events are relative to parent border boxes.
   const x = Math.round(wrap.x + box.x - 4);
   const y = Math.round(wrap.y + box.y - 4);
-  // Measure the painted box independently of its pre-transform layout.
-  const bounds = probe.getBoundingClientRect();
+  // Measure the painted box independently of its pre-transform layout. The callback runs at once.
+  let bounds = { width: 0, height: 0 };
+  probe.measureInWindow((_x, _y, width, height) => (bounds = { width, height }));
   const size = (w, h) => Math.round(w) + 'x' + Math.round(h);
   return (
     'offset: ' +
