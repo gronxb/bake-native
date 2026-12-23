@@ -19,6 +19,7 @@ fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
         __bn.style(pad, {pt}, {TOP}, 0);
         __bn.style(pad, {pl}, {LEFT}, 0);
         __bn.style(pad, {h}, 900, 0);
+        __bn.style(pad, {shrink}, 0, 0);
         var input = __bn.create({input});
         __bn.style(input, {w}, {WIDTH}, 0);
         __bn.style(input, {h}, {height}, 0);
@@ -35,6 +36,7 @@ fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
         pl = StyleKey::PaddingLeft as u32,
         w = StyleKey::Width as u32,
         h = StyleKey::Height as u32,
+        shrink = StyleKey::FlexShrink as u32,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "text-field.js")
         .expect("eval the field");
@@ -167,12 +169,21 @@ fn up_and_down_keep_their_place_through_a_short_line_and_scroll() {
 fn a_click_in_a_password_counts_bullets_and_not_the_letters_behind_them() {
     let mut host = field(&[("type", "password")], 36.0, "iiiiWWWW");
     key(&mut host, "Home");
+    let mut xs = Vec::new();
     for at in 0..=8 {
         let (x, y) = caret_in_view(&mut host, 36.0);
+        xs.push(x);
         host.handle_click(x + 0.5, y + 5.0);
         assert_eq!(cursor(&host), at);
         if at < 8 {
             key(&mut host, "ArrowRight");
         }
     }
+    // Without a window a width is an estimate that adds the same to every text but the empty one.
+    let steps: Vec<f32> = xs[1..].windows(2).map(|x| x[1] - x[0]).collect();
+    assert!(steps[0] > 0.0);
+    assert!(
+        steps.iter().all(|step| (step - steps[0]).abs() < 0.1),
+        "all bullets are equally wide: {xs:?}"
+    );
 }
