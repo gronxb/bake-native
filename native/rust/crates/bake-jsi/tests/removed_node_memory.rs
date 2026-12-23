@@ -91,10 +91,50 @@ fn closed_screens_do_not_pile_up() {
     let left = app.nodes_after_idle(limit);
     // Known good state: nothing holds the nodes, so a collection frees them all. Only the root stays.
     app.rt.collect_garbage();
-    assert_eq!(app.nodes_after_idle(1), 1, "nodes are held after a collection");
+    assert_eq!(
+        app.nodes_after_idle(1),
+        1,
+        "nodes are held after a collection"
+    );
     assert!(
         left <= limit,
         "{left} nodes left after {ROUNDS} closed screens; after each round: {after_round:?}"
+    );
+}
+
+/// Hydration makes further handles of living nodes.
+#[test]
+fn a_second_handle_does_not_count_the_node_again() {
+    let mut app = App::start();
+    app.run("open(10)");
+    let before = app.external_bytes();
+    app.run("var again = []; for (var i = 0; i < 20; i++) again.push(__bn.bakedNode(i % 10));");
+    app.run(
+        "if (again.some(function (h) { return !h; })) throw new Error('SETUP: no second handle');",
+    );
+    assert_eq!(app.external_bytes(), before);
+    // Without the second handles, the first ones still count.
+    app.run("again = null;");
+    app.rt.collect_garbage();
+    app.nodes_after_idle(1);
+    assert!(app.external_bytes() >= size_of::<Node>());
+}
+
+/// JavaScript keeps only the handle of the screen here. The other nodes stay in the tree but no
+/// longer count, so Hermes knows less than there is, never more.
+#[test]
+fn an_attached_node_without_a_handle_only_lowers_the_number() {
+    let mut app = App::start();
+    app.rt.collect_garbage();
+    let before = app.external_bytes();
+    app.run("open(100)");
+    app.rt.collect_garbage();
+    assert_eq!(app.nodes_after_idle(1), 101, "the tree keeps its nodes");
+    let known = app.external_bytes().saturating_sub(before);
+    let one = bake_core::layout::NODE_NATIVE_BYTES;
+    assert!(
+        (one..2 * one).contains(&known),
+        "{known} bytes for one held node of {one}"
     );
 }
 
