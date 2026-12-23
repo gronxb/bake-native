@@ -1,12 +1,12 @@
 """Compares two builds of build.sh. See README.md.
 
-  gate.py scale|perf|ios control <base-out> <base-out> <results-dir> <pairs>
-  gate.py scale|perf|ios compare <base-out> <head-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|start control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|start compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
-iOS needs SIM, the simulator's id.
+ios and start need SIM, the simulator's id.
 """
-import glob, json, os, random, re, statistics as st, subprocess, sys
+import filecmp, glob, json, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
 LIMIT = 3  # %, for the median change of a row, and points, for the width of its control
 UNIT = {"ns": 1, "µs": 1e3, "ms": 1e6}
@@ -19,6 +19,15 @@ def parse(kind, text):
     if kind == "perf":
         found = re.finditer(r"(?m)^(.*?): median ([\d.]+)(ns|µs|ms)/op", text)
         return {re.sub(r"^test \S+ \.\.\. ", "", m[1]): float(m[2]) * UNIT[m[3]] for m in found}
+    if kind == "start":
+        found = {}
+        for app, text in re.findall(r"(?m)^(\w+)-norrow .*?BAKE_IOS_HYDRATED (.*)$", text):
+            fields = dict(f.split("=", 1) for f in text.split() if "=" in f)
+            if fields.get("baked") != "true" or fields.get("viewsCreatedOnAdopt") != "0":
+                return {}  # the first-screen snapshot was not taken over: another path, not a time
+            for metric in ("firstCommitMs", "processHydratedMs"):
+                found[f"{app} {metric}"] = float(fields[metric]) * 1e6
+        return found
     line = re.search(r"BENCH (.*)", text)
     return {k: float(v) for k, v in re.findall(r"(\w+)=(\d+) ?\[", line[1])} if line else {}
 
@@ -28,9 +37,40 @@ def command(kind, out):
         return [f"{out}/scale", "commit_scenes", "--ignored", "--nocapture", "--test-threads=1"]
     if kind == "perf":
         return [f"{out}/perf", "doc::perf", "--nocapture", "--test-threads=1"]
+    if kind == "start":
+        return [sys.executable, os.path.abspath(__file__), "start-once", out]
     run = glob.glob(f"{out}/ios/Build/Products/*.xctestrun")
     return ["xcodebuild", "test-without-building", "-xctestrun", run[0], "-destination", f"platform=iOS Simulator,id={os.environ['SIM']}",
             "-only-testing:BakeNativeKitTests/FullCommitBench"]
+
+
+def simctl(*args):
+    return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def start(out):
+    """One cold start of each Norrow app. Prints the host's line for each, with the app's name in front."""
+    sim, bundle, app = os.environ["SIM"], "com.bakenative.bench", f"{out}/BakeBenchIOS.app"
+    simctl("install", sim, app)
+    installed = simctl("get_app_container", sim, bundle, "app")
+    for name in ("react-norrow", "octane-norrow"):
+        for file in ("BakeBenchIOS", f"BenchAssets/{name}/app.hbc"):
+            if not filecmp.cmp(f"{app}/{file}", f"{installed}/{file}", shallow=False):
+                sys.exit(f"another build is installed: {file}")
+        with tempfile.TemporaryDirectory() as folder:
+            log = f"{folder}/log"
+            simctl("launch", "--terminate-running-process", f"--stdout={log}", f"--stderr={log}.err", sim, bundle, "-BenchBundle", name, "-BenchMode", "cold-norrow", "-BenchLabel", name)
+            hit = None
+            for _ in range(150):
+                time.sleep(0.1)
+                text = open(log).read() if os.path.exists(log) else ""
+                hit = re.search(r"(?m)^.*BAKE_IOS_HYDRATED .*\n", text)
+                if hit:
+                    break
+            simctl("terminate", sim, bundle)
+            if not hit:
+                sys.exit(f"{name} did not report in 15 s\n{text[-2000:]}")
+            print(name, hit[0].strip())
 
 
 def rows_of(pairs):
@@ -102,6 +142,8 @@ def main(kind, mode, base, other, results, pairs):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if len(a) != 6 or a[0] not in ("scale", "perf", "ios") or a[1] not in ("control", "compare"):
+    if a[:1] == ["start-once"] and len(a) == 2:
+        sys.exit(start(a[1]))
+    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start") or a[1] not in ("control", "compare"):
         sys.exit(__doc__)
     sys.exit(main(*a))
