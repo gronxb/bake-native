@@ -10,7 +10,7 @@ StyleSheet.flatten([{ flexGrow: 2 }, [false, { flex: 0 }]]) // → { flex: 0 }
 hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → left 0, right 3, top and bottom 5
 hostStyle(view, { flex: -1 }) // → grow 0, shrink 1, basis 'auto' with the view defaults
 hostStyle(text, [title, { fontSize: 18 }]) // → title with fontSize '1.125rem', even on a cache hit
-validateStyleProperty('width', '12px', 'View') // → throws an error naming width
+validateStyleProperty('width', '12px', 'View') // → passes; '12', '12foo' and -8 throw an error naming width
 encodePropsStyles({ style: { transform: transform().translate(10, 0).rotate(45).translate(10, 0) } })
 // → no direct transform keys; encodeExtraInlineCss emits ordered CSS text whose matrix matches Chromium within 0.001
 ```
@@ -24,15 +24,19 @@ one fixed order (`T * R * Skew * S`) with one value per axis, so repeating an ax
 reordering operations changes the final matrix unless the ordered list falls back to CSS text.
 
 For every nested composition, the last declaration wins, ignoring falsy parts and
-discarding longhands older than the last finite flex (style.d.ts and style.test.ts).
+discarding longhands older than the last finite or text flex (style.d.ts and style.test.ts).
 For every margin or padding edge, the explicit value beats the axis, which beats the
 shorthand, including zero (react/src/primitives.test.ts and Yoga spacing precedence).
+A text shorthand names one to four sides, clockwise from the top (CSS Box 4).
 For every finite supported flex, positive, zero and -1 give (v,1,0), (0,0,auto) and
-(0,1,auto) respectively, with explicit overrides and unrelated defaults intact.
+(0,1,auto) respectively, with explicit overrides and unrelated defaults intact. A text flex
+stays as written, ahead of its overrides, and ends the default longhands.
 For every sheet and patch, cached conversion owes the same fields as fresh conversion,
 even across repeated writes, skipped declarations and different component defaults.
-For every checked declaration, only supported names, components and values pass, and
-valid lengths remain dp except for font size and line height in sixteenths of a rem.
+For every checked declaration, only supported names, components and values pass. A value is
+supported when the CSS grammar of the subset has it (Values 4, Sizing 3, Box 4, Text 3).
+Numbers remain dp except for font size and line height in sixteenths of a rem, and text stays
+as written.
 For every shadow, native preserves its fields and web combines offset, blur and opacity
 into one visible shadow (style.test.ts and signal/signal.test.ts).
 For every transform list of up to 5 operations across Transform builder instances, RN
@@ -46,6 +50,9 @@ evaluates transform chains by applying geometric point transforms right-to-left 
 basis points (0, 0), (1, 0), and (0, 1). Angles use the written input because scaling
 can amplify rounding in fractional turns. It generates legal values and their invalid
 neighbors by type, and constructs colors from channels so it never has to parse them.
+Lengths are a number and a unit; a table of units, signs and words per property, written from
+the grammar, decides them. The driver plays the native host: it gives production the real
+CSS checker as `lintInlineStyle`, which the model never asks.
 Cache histories compare two public paths because convert is private. Drivers observe
 returns, identity where reuse matters, rejection at each public boundary, and the 2D
 affine matrix core composes from the emitted direct keys or fallback CSS text.
@@ -55,6 +62,7 @@ translate offsets and bounded skew angles (away from ±90deg asymptotes) for lay
 matrix comparison. Layout, rasterization and native drawing belong to the host.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
+import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
 import { getStyleOverlay } from './direct-style.js';
@@ -69,6 +77,7 @@ import {
 } from './signal/style-keys.js';
 import { encodeTransformFallbackCss, parseScaleNum } from './signal/style-transform.js';
 
+import { nativeTool } from '../../cli/src/toolchain.ts';
 import { transform } from './transform.js';
 
 // Loading the registry is part of using the API. Keep import failures inside the
@@ -123,7 +132,7 @@ function calibration(law: string, constructed: string, name: string, change: (v:
 // Use the last writer of each key independently. Only longhands have a lower bound
 // on the writer's position. A later explicit longhand still wins after that bound.
 const longhands = ['flexGrow', 'flexShrink', 'flexBasis'];
-const mergeShapes = ['reset', 'override', 'simultaneous', 'nonfinite', 'no shorthand', 'empty'];
+const mergeShapes = ['reset', 'override', 'simultaneous', 'text', 'nonfinite', 'no shorthand', 'empty'];
 const mergeInputs = fc.record({
   shape: fc.constantFrom(...mergeShapes),
   n: dp,
@@ -134,7 +143,7 @@ oracleProperty({
   id: 'style-composition',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every composition, the last writer wins except longhands preceding a finite flex reset.',
+    statement: 'For every composition, the last writer wins except longhands preceding a finite or text flex reset.',
     authority: contract + ', packages/react/src/primitives.test.ts (nested RN style array)',
     limits: 'Plain styles nested up to four levels, including falsy parts and nonfinite unchecked flex.',
   },
@@ -147,11 +156,12 @@ oracleProperty({
     if (shape === 'override') parts.push({ ...end, flexGrow: 0, flexBasis: '30%' }, { flexShrink: n });
     if (shape === 'reset') parts.push(end);
     if (shape === 'simultaneous') parts.push({ ...end, flexGrow: n, flexShrink: n, flexBasis: 0 });
+    if (shape === 'text') parts.push({ flex: `${n} 1 0%` });
     if (shape === 'nonfinite') parts.push({ flex: Infinity });
     return { shape, parts };
   },
   model({ parts }) {
-    const reset = parts.findLastIndex((s) => Number.isFinite(s.flex));
+    const reset = parts.findLastIndex((s) => typeof s.flex === 'string' || Number.isFinite(s.flex));
     const flat: Style = {};
     // A reset ends the lifetime of absent longhands. Explicit overrides keep
     // their insertion positions, as on any other own property assignment.
@@ -211,9 +221,10 @@ oracleProperty({
 });
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const spacingShapes = ['sparse', 'all', 'axes', 'edges', 'mixed', 'auto'];
+const spacingShapes = ['sparse', 'all', 'axes', 'edges', 'mixed', 'auto', 'sides', 'sides and axis'];
 const spacingInputs = fc.record({
   shape: fc.constantFrom(...spacingShapes),
+  sides: fc.array(fc.constantFrom('0', '8px', '1rem', '25%', 'calc(1px + (2 * 3px))'), { minLength: 1, maxLength: 4 }),
   n: dp,
   order: fc.shuffledSubarray([0, 1, 2, 3, 4, 5, 6], { minLength: 7 }),
 });
@@ -223,26 +234,35 @@ oracleProperty({
   law: {
     statement: 'For every edge, explicit spacing beats axis spacing and axis beats shorthand in any key order.',
     authority: contract + ', packages/react/src/primitives.test.ts (card padding)',
-    limits: 'Physical edges, dp, percentages and margin auto, without logical writing modes.',
+    limits:
+      'Physical edges, dp, percentages, margin auto and text of one to four sides, without logical writing modes.',
   },
   work: { ratio: 1.07 },
   histories: shapes(spacingInputs, spacingShapes),
   reached,
-  resolve({ shape, n, order }) {
+  resolve({ shape, n, order, sides }) {
+    const text = shape.startsWith('sides');
     const entries: [string, unknown][] = [];
     for (const prefix of ['margin', 'padding']) {
       const values = [prefix === 'margin' ? -n : n, n + 1, n + '%', 0, n + 2, '.5%', n + 3];
       if (shape === 'auto' && prefix === 'margin') values[1] = 'auto';
+      if (text) values[0] = sides.join(' ');
       for (const i of order) {
-        if (shape === 'sparse' && i !== 4) continue;
+        if ((shape === 'sparse' && i !== 4) || (shape === 'sides' && i > 0)) continue;
+        if (shape === 'sides and axis' && i > 1) continue;
         if ((shape === 'all' && i > 0) || (shape === 'axes' && i > 2) || (shape === 'edges' && i < 3)) continue;
         if ((shape === 'mixed' || shape === 'auto') && i > 4) continue;
         entries.push([prefix + ['', 'Horizontal', 'Vertical', ...edges][i], values[i]]);
       }
     }
-    return { shape, style: Object.fromEntries(entries), reversed: Object.fromEntries(entries.reverse()) };
+    return {
+      shape,
+      sides: text ? sides : null,
+      style: Object.fromEntries(entries),
+      reversed: Object.fromEntries(entries.reverse()),
+    };
   },
-  model({ style }) {
+  model({ style, sides }) {
     const out: Style = {};
     for (const p of ['margin', 'padding']) {
       for (const [suffix, destinations] of [
@@ -252,6 +272,11 @@ oracleProperty({
         ...edges.map((e) => [e, [e]] as const),
       ] as const) {
         if (Object.hasOwn(style, p + suffix)) for (const edge of destinations) out[p + edge] = style[p + suffix];
+        if (sides && suffix === '') {
+          // A side that is left out repeats the opposite one, and the right one repeats the top.
+          const [top, right = top, bottom = top, left = right] = sides;
+          Object.assign(out, { [p + 'Top']: top, [p + 'Right']: right, [p + 'Bottom']: bottom, [p + 'Left']: left });
+        }
       }
     }
     return { forward: out, backward: out };
@@ -273,7 +298,7 @@ oracleProperty({
   })),
 });
 
-const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'no flex'];
+const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'text', 'text and longhand', 'no flex'];
 oracleProperty({
   id: 'style-flex',
   owns: ['packages/core/src/style.js'],
@@ -287,13 +312,33 @@ oracleProperty({
   reached,
   resolve({ shape, n }) {
     const flex = shape === 'negative' ? -1 : shape === 'zero' ? 0 : n / 4;
-    const overrides = shape === 'longhands' ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' } : {};
-    return { shape, flex: shape === 'no flex' ? undefined : flex, overrides };
+    const text = shape.startsWith('text') ? `${n} 1 0%` : undefined;
+    const overrides: Style =
+      shape === 'longhands'
+        ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' }
+        : shape === 'text and longhand'
+          ? { flexShrink: n + 1 }
+          : {};
+    return { shape, text, flex: shape === 'no flex' ? undefined : (text ?? flex), overrides };
   },
-  model({ flex, overrides }) {
+  model({ text, flex, overrides }) {
+    // The host reads the shorthand and its longhands in the order of the keys.
+    if (text !== undefined) {
+      const host = { ...defaults, flex: text, ...overrides };
+      const last = Object.keys(overrides).at(-1) ?? 'flex';
+      return { host, last, absent: defaults, falsy: defaults, original: defaults, replaced: undefined };
+    }
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
     const host = { ...defaults, ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
-    return { host, absent: defaults, falsy: defaults, original: defaults };
+    const last = Object.keys(host).at(-1);
+    return {
+      host,
+      last,
+      absent: defaults,
+      falsy: defaults,
+      original: defaults,
+      replaced: flex === undefined ? 9 : triple[1],
+    };
   },
   driver({ flex, overrides }, observe) {
     observe(
@@ -302,8 +347,11 @@ oracleProperty({
         const { hostStyle, styleKind } = engine(true);
         const original = { ...defaults };
         const kind = styleKind('View', original);
+        const host = hostStyle(kind, { ...overrides, flex });
         return {
-          host: hostStyle(kind, { flex, ...overrides }),
+          host,
+          last: Object.keys(host ?? {}).at(-1),
+          replaced: hostStyle(styleKind('View', { flexShrink: 9 }), { flex })?.flexShrink,
           absent: hostStyle(kind, null),
           falsy: hostStyle(kind, false),
           original,
@@ -339,6 +387,7 @@ const patches = [
   'nested patch',
   'triple',
   'empty patch',
+  'css text',
 ];
 const patchInputs = fc.record({ shape: fc.constantFrom(...patches), n: dp, warm: fc.boolean() });
 oracleProperty({
@@ -370,6 +419,7 @@ oracleProperty({
       'nested patch': { height: n },
       triple: { height: n },
       'empty patch': {},
+      'css text': { fontSize: '24px', lineHeight: '1.5' },
       falsy: {},
       unsheeted: { top: n },
       limit: { left: n },
@@ -438,30 +488,31 @@ const invalid: Record<string, unknown[]> = {
   ['__proto__']: [null, 1, {}],
   toString: ['red'],
   madeUp: [undefined, 42],
-  width: [-1, '-.1%', '12px', '1', NaN, Infinity, {}, false],
-  minHeight: ['auto', -1],
+  width: [NaN, Infinity, {}, false],
+  minHeight: [{}, true],
   padding: ['auto', '-1%'],
-  margin: ['1rem', NaN, false],
-  top: ['auto', Infinity, {}],
-  gap: [-1, NaN, Infinity, '1'],
-  letterSpacing: ['2', NaN, Infinity],
-  flex: [-2, -0.1, '1'],
-  opacity: [-0.01, 1.01, '0'],
-  shadowOpacity: [2],
-  zIndex: [0.2, 2 ** 53],
-  fontWeight: [0, 550, 1000, 'heavy', [100], '100x'],
+  margin: ['1px 1px 1px 1px 1px', NaN, false],
+  top: ['1px 2px', Infinity, {}],
+  gap: ['1px 2px 3px', NaN, Infinity],
+  letterSpacing: ['wide', NaN, Infinity],
+  flex: [-2, -0.1, 'wide', '-1', NaN],
+  opacity: ['half', NaN, {}],
+  shadowOpacity: ['half', NaN],
+  zIndex: [0.2, '0.2', NaN],
+  aspectRatio: ['16 : 9', '-1', NaN],
+  fontWeight: [0, 1001, 'heavy', [100], '100x'],
   fontFamily: ['', '  ', 'bad;', 9],
-  color: [12, '#ggg', '#abcde', 'notacolor', 'rgba(1,2,3,2)', 'rgb(1,2)'],
-  textDecorationLine: ['strike', 'line-through underline'],
-  display: ['block'],
-  transform: ['skew(2deg)', 'translate(2px) bad', [], {}, 2],
+  color: [12, '#ggg', '#abcde', 'notacolor', 'rgb(1,2)'],
+  textDecorationLine: ['strike', 'line-through strike'],
+  display: ['table', 'blocky'],
+  // React Native's list of transforms is not a CSS value.
+  transform: ['skew(2deg)', 'translate(2px) bad', [], [{ translateX: 2 }], {}, 2],
   shadowOffset: [
     1,
     [],
     Object.assign([], { width: 1, height: 2 }),
     Object.assign(() => 0, { width: 1, height: 2 }),
     {},
-    { width: 1 },
     { width: '1', height: 0 },
     { width: NaN, height: 1 },
     { width: 0, height: '1' },
@@ -481,6 +532,109 @@ const textValues = {
   textTransform: 'uppercase',
 };
 const badShapes = [...Object.keys(invalid), 'text on view', 'nonplain'];
+
+// The lengths of the supported CSS subset, from the value definitions of the specifications. `words` are
+// the keywords, `percent` and `negative` say which numbers the definition allows (`<length [0,∞]>` has no
+// negative one), and `plain` that a number without a unit is a value of its own.
+interface Lengths {
+  css: string;
+  words: string[];
+  percent?: boolean;
+  negative?: boolean;
+  plain?: boolean;
+}
+const nonNegative = (css: string, ...words: string[]): Lengths => ({ css, words, percent: true });
+const anySign = (css: string, ...words: string[]): Lengths => ({ css, words, percent: true, negative: true });
+const lengths: Record<string, Lengths> = {
+  width: nonNegative('width', 'auto'),
+  height: nonNegative('height', 'auto'),
+  flexBasis: nonNegative('flex-basis', 'auto'),
+  minWidth: nonNegative('min-width', 'auto'),
+  minHeight: nonNegative('min-height', 'auto'),
+  maxWidth: nonNegative('max-width', 'none'),
+  maxHeight: nonNegative('max-height', 'none'),
+  padding: nonNegative('padding'),
+  paddingHorizontal: nonNegative('padding-left'),
+  paddingTop: nonNegative('padding-top'),
+  margin: anySign('margin', 'auto'),
+  marginVertical: anySign('margin-top', 'auto'),
+  marginLeft: anySign('margin-left', 'auto'),
+  top: anySign('top', 'auto'),
+  left: anySign('left', 'auto'),
+  gap: nonNegative('gap', 'normal'),
+  rowGap: nonNegative('row-gap', 'normal'),
+  borderRadius: nonNegative('border-radius'),
+  borderTopLeftRadius: nonNegative('border-top-left-radius'),
+  borderWidth: { css: 'border-width', words: [] },
+  borderTopWidth: { css: 'border-top-width', words: [] },
+  fontSize: nonNegative('font-size'),
+  letterSpacing: anySign('letter-spacing', 'normal'),
+  lineHeight: { ...nonNegative('line-height', 'normal'), plain: true },
+};
+const units = ['px', 'rem', 'em', 'vh', 'vw', 'dvh', 'vmin', '%'];
+const noUnits = ['', 'foo', ' px', 'cqw', 'pxx'];
+const words = ['auto', 'none', 'normal', 'wide'];
+type Candidate = { value: number | string; amount?: number; unit?: string; word?: string };
+function candidates(size: number): Candidate[] {
+  return [
+    // The examples of the maintainers' decision (#746), in every history.
+    { value: '120', amount: 120, unit: '' },
+    { value: '12foo', amount: 12, unit: 'foo' },
+    { value: -8, amount: -8 },
+    { value: '120px', amount: 120, unit: 'px' },
+    ...[size, -size].flatMap((amount) => [
+      { value: amount, amount },
+      ...[...units, ...noUnits].map((unit) => ({ value: `${amount}${unit}`, amount, unit })),
+    ]),
+    ...words.map((word) => ({ value: word, word })),
+  ];
+}
+function supported({ words: keywords, percent, negative, plain }: Lengths, { amount, unit, word }: Candidate) {
+  if (word !== undefined) return keywords.includes(word);
+  if (amount === undefined || (amount < 0 && !negative)) return false;
+  if (unit === undefined) return true; // a number is dp
+  if (unit === '') return plain === true;
+  return unit === '%' ? percent === true : units.includes(unit);
+}
+
+/** The CSS checker of the native hosts, as `__bn.lintInlineStyle` gives it to a development bundle. */
+const checker = nativeTool('bake-css-lint');
+const checked = new Map<string, string | null>();
+const declaration = (css: string) => css.replaceAll(/\s*([:;])\s*/g, '$1').replace(/;$/, '');
+function lintAll(styles: string[]) {
+  const input = styles.map((css, i) => ({ file: String(i), line: 1, css: `x { ${css} }` }));
+  const found: { file: string; message: string }[] = JSON.parse(
+    execFileSync(checker, { input: JSON.stringify(input), encoding: 'utf8' }),
+  );
+  for (const css of styles) checked.set(css, null);
+  for (const { file, message } of found) checked.set(styles[Number(file)], message);
+}
+const sizes = [0.5, 8, 120];
+// One run of the checker for every declaration the histories can write.
+lintAll(
+  Object.values(lengths).flatMap(({ css }) =>
+    sizes.flatMap((size) =>
+      candidates(size).map(({ value }) => `${css}:${typeof value === 'number' ? `${value}px` : value}`),
+    ),
+  ),
+);
+function onHost<T>(run: () => T) {
+  const globals = globalThis as Style;
+  const old = Object.getOwnPropertyDescriptor(globals, '__bn');
+  try {
+    globals.__bn = {
+      lintInlineStyle(css: string) {
+        const text = declaration(css);
+        if (!checked.has(text)) lintAll([text]);
+        return checked.get(text);
+      },
+    };
+    return run();
+  } finally {
+    if (old) Object.defineProperty(globals, '__bn', old);
+    else delete globals.__bn;
+  }
+}
 function rejection(call: () => unknown, key: string) {
   try {
     call();
@@ -522,15 +676,17 @@ oracleProperty({
                 ['plain object', new Date(n)],
               ]
             : invalid[shape].map((v) => [shape, v]);
-        const checks = entries.map(([key, value]) => {
-          const bad = shape === 'nonplain' ? value : { [key]: value };
-          return {
-            direct: rejection(() => hostStyle(kind, bad), key),
-            nested: rejection(() => hostStyle(kind, [{ width: n }, [bad]]), key),
-            create: view || rejection(() => StyleSheet.create({ bad } as Record<string, Style>), key),
-            validation: shape === 'nonplain' || rejection(() => validateStyleProperty(key, value, name), key),
-          };
-        });
+        const checks = entries.map(([key, value]) =>
+          onHost(() => {
+            const bad = shape === 'nonplain' ? value : { [key]: value };
+            return {
+              direct: rejection(() => hostStyle(kind, bad), key),
+              nested: rejection(() => hostStyle(kind, [{ width: n }, [bad]]), key),
+              create: view || rejection(() => StyleSheet.create({ bad } as Record<string, Style>), key),
+              validation: shape === 'nonplain' || rejection(() => validateStyleProperty(key, value, name), key),
+            };
+          }),
+        );
         return Object.fromEntries(Object.keys(checks[0]).map((k) => [k, checks.every((c) => c[k as keyof typeof c])]));
       }),
     );
@@ -542,9 +698,69 @@ oracleProperty({
   })),
 });
 
+const lengthShapes = Object.keys(lengths);
+/** The candidates an API takes, by their text. A refusal must be an error that names the key. */
+function taken(all: Candidate[], key: string, call: (value: unknown) => unknown) {
+  return all
+    .filter(({ value }) => {
+      try {
+        call(value);
+        return true;
+      } catch (error) {
+        if (error instanceof Error && error.message.includes(key)) return false;
+        throw error;
+      }
+    })
+    .map(({ value }) => JSON.stringify(value));
+}
+const wronglyTaken = (value: unknown) =>
+  calibration('checked lengths', 'width', `takes width ${JSON.stringify(value)}`, (v) => ({
+    ...v,
+    direct: [...(v.direct as string[]), JSON.stringify(value)],
+  }));
+oracleProperty({
+  id: 'style-checked-lengths',
+  owns: ['packages/core/src/style.js'],
+  law: {
+    statement: 'For every unsupported key, component or value, checked style APIs reject the offending declaration.',
+    authority: 'issue #746 (one set of values, from the CSS check), CSS Values 4, Sizing 3, Box 4, Align 3 and Text 3',
+    limits: 'Numbers, one length or one keyword per property, on a native host with its CSS checker.',
+  },
+  work: { ratio: 1 },
+  histories: shapes(
+    fc.record({ shape: fc.constantFrom(...lengthShapes), size: fc.constantFrom(...sizes) }),
+    lengthShapes,
+  ),
+  reached,
+  resolve: ({ shape, size }) => ({ shape, all: candidates(size) }),
+  model({ shape, all }) {
+    const direct = all.filter((one) => supported(lengths[shape], one)).map(({ value }) => JSON.stringify(value));
+    return { direct, nested: direct, create: direct, validation: direct };
+  },
+  driver({ shape, all }: { shape: string; all: Candidate[] }, observe) {
+    observe(
+      'return',
+      capture(() =>
+        onHost(() => {
+          const { StyleSheet, styleKind, hostStyle, validateStyleProperty } = engine(true);
+          const kind = styleKind('Text');
+          return {
+            direct: taken(all, shape, (value) => hostStyle(kind, { [shape]: value })),
+            nested: taken(all, shape, (value) => hostStyle(kind, [{ opacity: 1 }, [{ [shape]: value }]])),
+            create: taken(all, shape, (value) => StyleSheet.create({ a: { [shape]: value } } as Record<string, Style>)),
+            validation: taken(all, shape, (value) => validateStyleProperty(shape, value, 'Text')),
+          };
+        }),
+      ),
+    );
+  },
+  check: check('checked lengths'),
+  calibrations: ['120', '12foo', -8].flatMap(wronglyTaken),
+});
+
 // Build a legal TextStyle by construction. The host fields below are grouped
 // by their public representation, independently of the rule registry.
-const goodShapes = ['system', 'stack', 'weight', 'transform', 'null prototype', 'unset'];
+const goodShapes = ['system', 'stack', 'weight', 'transform', 'null prototype', 'unset', 'css text'];
 const goodInputs = fc.record({
   shape: fc.constantFrom(...goodShapes),
   n: dp,
@@ -610,6 +826,25 @@ oracleProperty({
       opacity,
       zIndex: -n,
     };
+    if (shape === 'css text') {
+      Object.assign(plain, {
+        left: 'calc(1px + 2%)',
+        width: `${n}px`,
+        height: '50vh',
+        maxWidth: 'none',
+        aspectRatio: '16 / 9',
+        gap: '1rem',
+        borderRadius: '50%',
+        backgroundColor: 'oklch(0.7 0.1 200)',
+        position: 'sticky',
+        display: 'block',
+        alignItems: 'start',
+        overflow: 'auto',
+        opacity: '50%',
+        zIndex: 'auto',
+      });
+    }
+    const css = shape === 'css text';
     const text = {
       color,
       fontWeight:
@@ -626,8 +861,8 @@ oracleProperty({
     };
     const stack = shape === 'stack';
     const special = {
-      fontSize: n,
-      lineHeight: n + 4,
+      fontSize: css ? `${n}px` : n,
+      lineHeight: css ? '1.5' : n + 4,
       fontFamily: stack ? "'Mono', 한글" : 'System',
       textAlign: stack ? 'center' : 'auto',
       textDecorationLine:
@@ -640,8 +875,8 @@ oracleProperty({
     const host = {
       ...plain,
       ...text,
-      fontSize: n * 0.0625 + 'rem',
-      lineHeight: (n + 4) * 0.0625 + 'rem',
+      fontSize: typeof special.fontSize === 'string' ? special.fontSize : n * 0.0625 + 'rem',
+      lineHeight: typeof special.lineHeight === 'string' ? special.lineHeight : (n + 4) * 0.0625 + 'rem',
       fontFamily: special.fontFamily === 'System' ? 'system-ui' : special.fontFamily,
       textAlign: special.textAlign === 'auto' ? 'start' : special.textAlign,
       textDecoration: special.textDecorationLine,
