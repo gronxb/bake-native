@@ -405,13 +405,15 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
     );
 
     // 7. Click header right item ("star") and tabbar item ("settings")
+    let mut click = |x, y| {
+        host.handle_pointer_down(x, y);
+        host.handle_pointer_up(x, y);
+        host.handle_click(x, y)
+    };
     let star_hb = hdr_collapsed.right_items[0].hit_bounds;
-    assert!(host.handle_click(star_hb.x + star_hb.w * 0.5, star_hb.y + star_hb.h * 0.5));
+    assert!(click(star_hb.x + star_hb.w * 0.5, star_hb.y + star_hb.h * 0.5));
     let settings_hb = tabbar_rec.items[1].hit_bounds;
-    assert!(host.handle_click(
-        settings_hb.x + settings_hb.w * 0.5,
-        settings_hb.y + settings_hb.h * 0.5
-    ));
+    assert!(click(settings_hb.x + settings_hb.w * 0.5, settings_hb.y + settings_hb.h * 0.5));
     assert!(
         host.logs().iter().any(|(_, m)| m == "evt:headeritem:star"),
         "expected headeritem 'star', logs={:?}",

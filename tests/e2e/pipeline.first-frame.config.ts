@@ -9,16 +9,14 @@ import { ios, iosRun, selectedTargets } from './ios-target';
 // screen recording: no blank frame, within the budget (first-frame/README.md).
 //   ios      examples/ios-brownfield (Debug, every example baked, a 10 MB padded showcase):
 //            E2E_IOS_DEVICE=<udid> node tests/e2e/first-frame/build.ts
-//   android  examples/android-brownfield on E2E_ANDROID_SERIAL (the same rows; the launch
-//            arguments as `am start -e` extras), release, every example baked, the padded showcase:
-//            node examples/android-brownfield/make.ts --e2e --serial <serial>; a phone also needs
-//            E2E_ANDROID_DEVICE=<its agent-device name, e.g. "SM A185N"> (an emulator: its serial)
+//   android  not supported yet (#665): a tap shows no reliable start, and the app has no stale rows
 //   macos    FirstFrameMac (first-frame/mac: a catalog list, the screen on the click), the window
 //            recorded through ScreenCaptureKit (screen recording permission):
 //            node tests/e2e/first-frame/build.ts --target mac (first-frame/mac.e2e.ts)
 //   pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.first-frame.config.ts --target ios
 // FIRST_FRAME_REPEAT (10), FIRST_FRAME_EXAMPLES, FIRST_FRAME_BUDGET_MS.
 const targets = selectedTargets();
+if (targets.includes('android')) throw new Error('first frame on tap: Android is not supported yet (#665)');
 // A worker's argv has no --target: it loads the config for the target the main process chose
 // (macos runs need no simulator).
 const worker = typeof process.send === 'function';

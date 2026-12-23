@@ -216,16 +216,19 @@ function iosRole(n, container) {
   if (container) return 'container';
   switch (n.role) {
     case 'button':
-    case 'checkbox':
     case 'switch':
     case 'combobox':
     case 'tab':
+      return 'button';
     case 'date':
     case 'time':
     case 'datetime':
+      return 'datePicker';
     case 'color':
-      return 'button';
-    // No UIKit trait: the value spells the role ("radio button, checked", "menu item").
+      return 'colorWell';
+    // No UIKit trait: the value spells the role ("checkbox, checked", "radio button, checked", "menu item").
+    case 'checkbox':
+      return 'checkbox';
     case 'radio':
       return 'radio';
     case 'menuitem':
@@ -254,9 +257,9 @@ function iosRole(n, container) {
       return 'text';
     case 'textbox':
     case 'searchbox':
+    case 'spinbutton': // <input type="number">, a text field
       return 'textField';
     case 'slider':
-    case 'spinbutton':
       return 'adjustable';
     case 'progressbar':
     case 'meter':
@@ -323,20 +326,12 @@ export function androidExpected(root, visible) {
   (function walk(n, depth) {
     for (const c of n.children ?? []) {
       // uiautomator lists only nodes visible to the user (the provider's isVisibleToUser: on the
-      // page and not clipped away); a native control's view is checked when it is there.
+      // page and not clipped away). A node may be missing only when the host says it is not visible.
       if (visible && visible.get(c.id) === false) continue;
       const role = androidRole(c);
       const native = NATIVE.has(c.role);
-      lines.push({
-        depth,
-        role,
-        name: clean(c.name),
-        native,
-        aria: c.role,
-        id: c.testId ?? '',
-        optional: native && visible && !visible.has(c.id),
-      });
-      if (!NATIVE.has(c.role)) walk(c, depth + 1);
+      lines.push({ depth, role, name: clean(c.name), native, aria: c.role, id: c.testId ?? '' });
+      if (!native) walk(c, depth + 1);
     }
   })(root, 0);
   return lines;
@@ -473,11 +468,11 @@ function same(e, a, platform) {
   if (e.id && (a.id ?? '') !== e.id) return false;
   if (e.role === a.role) return true;
   if (!e.native) return false;
-  return (NATIVE_ROLES[platform]?.[e.aria] ?? NATIVE_ROLES[platform]?.['*'] ?? []).includes(a.role);
+  return (NATIVE_ROLES[platform]?.[e.aria] ?? []).includes(a.role);
 }
 
 /** What a native form control (the platform's own control, not an ARIA widget) reports instead
- *  of the mapped role, per ARIA role. macOS: SwiftUI's controls (a radio is a Toggle, so a
+ *  of the mapped role, per ARIA role. A role without an entry has the mapped role only. macOS: SwiftUI's controls (a radio is a Toggle, so a
  *  checkbox; a meter is a Gauge, which SwiftUI reports as AXUnknown; date / time inputs are
  *  DatePickers, AXDateTimeArea). */
 const NATIVE_ROLES = {
@@ -488,9 +483,9 @@ const NATIVE_ROLES = {
     time: ['AXDateTimeArea'],
     datetime: ['AXDateTimeArea'],
     textbox: ['AXTextArea'],
-    '*': [],
   },
-  ios: { '*': ['control', 'textField', 'button', 'adjustable'] },
+  // iOS: `<Switch>` is a UISwitch; an element with role="switch" has the button trait.
+  ios: { switch: ['switch'] },
   // Android: the Compose controls (androidx.compose semantics: a Material Select is a View
   // with a button, a DatePicker field a View) and the EditText.
   // Material 3's Switch reports android.view.View with a "Switch" role description (also for a
@@ -506,7 +501,6 @@ const NATIVE_ROLES = {
     radio: ['RadioButton', 'View'],
     switch: ['Switch', 'View'],
     checkbox: ['View'],
-    '*': [],
   },
 };
 
@@ -531,12 +525,9 @@ export function compare(expected, actual, platform) {
       i++;
       j++;
     } else if (j < m && (i >= n || dp[i][j + 1] >= dp[i + 1][j])) diff.push(`+ ${formatLine(actual[j++])}`);
-    else {
-      const e = expected[i++];
-      diff.push(`${e.optional ? '?' : '-'} ${formatLine(e)}`);
-    }
+    else diff.push(`- ${formatLine(expected[i++])}`);
   }
-  return { ok: diff.every((l) => l.startsWith('  ') || l.startsWith('? ')), diff };
+  return { ok: diff.every((l) => l.startsWith('  ')), diff };
 }
 
 /** iOS: each container's UIKit container type (VoiceOver's landmark / container rotors), from
@@ -805,7 +796,7 @@ async function main() {
         v,
         ok: r.ok,
         n: expected.length,
-        bad: r.diff.filter((l) => !l.startsWith('  ') && !l.startsWith('? ')).length,
+        bad: r.diff.filter((l) => !l.startsWith('  ')).length,
       });
       console.log(
         `${r.ok ? 'ok  ' : 'FAIL'} ${platform} ${v}: ${expected.length} elements${r.ok ? '' : `, ${rows.at(-1).bad} differing lines (${join(dir, 'diff.txt')})`}`,
@@ -813,7 +804,7 @@ async function main() {
       if (!r.ok)
         console.log(
           r.diff
-            .filter((l) => !l.startsWith('  ') && !l.startsWith('? '))
+            .filter((l) => !l.startsWith('  '))
             .slice(0, 20)
             .join('\n'),
         );

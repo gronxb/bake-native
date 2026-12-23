@@ -286,6 +286,9 @@ enum E2E {
   /// Disable UIKit transitions (`-BakeE2ENoTransitions 1`).
   static var noTransitions: Bool { boolFlag(["BakeE2ENoTransitions"]) }
 
+  /// Write `Documents/bake-e2e.json` for a screen opened from the catalog too (`-BakeE2EReport 1`).
+  static var report: Bool { boolFlag(["BakeE2EReport"]) }
+
   /// Exercise native animation when opening a scenario directly.
   static var animations: Bool { boolFlag(["BakeE2EAnimations"]) }
 
