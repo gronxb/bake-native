@@ -23,7 +23,11 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // Compose reads its own resources and resource IDs.
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 androidComponents {
@@ -46,6 +50,10 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
+    // Only for tests of a Compose child. tools/check-android-dex.ts checks that the AAR does not name it.
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui)
+    testImplementation(libs.androidx.compose.foundation)
 }
 
 // A failed test prints its message (expected and actual), not only its line.
