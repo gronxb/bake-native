@@ -674,9 +674,9 @@ const STEPS = {
   // library, Hermes and its externals, the C/C++ runtimes) has a license text and a license on the
   // allowlist; and of app outputs (the runtimes they contain: guides/packaging.mdx).
   licenses: () => [
-    step('third-party notices: license expressions, rendering (tools/release/third-party.test.ts)', vitest, [
+    step('third-party notices: license rules, crate sources, the DevTools list (tools/release)', vitest, [
       'run',
-      'tools/release/third-party.test.ts',
+      ...['third-party', 'crates', 'devtools-frontend'].map((name) => `tools/release/${name}.test.ts`),
     ]),
     // What bake build writes into an app's outputs: the bundle's packages, the app's entries, each
     // output's layout and the check that its notices list what it contains (packages/cli/test/notices.test.ts);
