@@ -53,6 +53,9 @@ class BakeImeSheetDeviceTest {
                 if (api < 30) {
                     assertTrue("$name: closed while the keyboard is open: $sheet", sheet.shown && sheet.open)
                     assertEquals("$name: the page's height stays", page.height, sheet.height)
+                    // The keyboard may go for a moment. Then the page hears one pair, in this order, and ends on "open".
+                    val pair = sheet.events.filter { it.startsWith("did") }
+                    assertTrue("$name: $sheet", pair.isEmpty() || pair == listOf("didHide", "didShow"))
                 }
                 action(screen, field)
                 val after = screen.told("$name, afterwards")
