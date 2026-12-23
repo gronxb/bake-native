@@ -2,11 +2,17 @@ package com.bakenative
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.widget.FrameLayout
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -20,7 +26,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * A text longer than its field (#844). The expected scroll is what Chromium 159 does: an edit, a caret move and the
- * focus show the caret; a value of the app and another size leave the scroll; a line shows its start without the focus.
+ * focus show the caret, many lines only as far as needed; a tap and a value of the app leave the scroll, and so does
+ * another size, but a caret in view stays there for the keyboard; a line shows its start without the focus.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
@@ -108,6 +115,16 @@ class TextFieldScrollTest {
         assertTrue("caret line at $top to $bottom of $height, scroll ${field.scrollY}", lineInView)
     }
 
+    private val BakeTextInput.viewHeight get() = height - extendedPaddingTop - extendedPaddingBottom
+
+    /** The nearest scroll to [from] that shows the whole line of the caret. */
+    private fun nearestScroll(field: BakeTextInput, from: Int): Int {
+        val layout = checkNotNull(field.layout)
+        val line = layout.getLineForOffset(field.selectionEnd)
+        val top = layout.getLineTop(line)
+        return if (from > top) top else maxOf(from, layout.getLineBottom(line) - field.viewHeight)
+    }
+
     @Test
     fun aFieldHasNoOpenLayoutRequestAfterItsFirstFrame() {
         // TextView.bringPointIntoView scrolls nothing while the request is open.
@@ -174,6 +191,195 @@ class TextFieldScrollTest {
                     SystemClock.sleep(1000)
                 }
             }
+        }
+    }
+
+    @Test
+    fun manyLinesScrollOnlyAsFarAsTheCaretLineNeeds() {
+        val area = mount(multiline = true)
+        area.type(lines)
+        val layout = checkNotNull(area.layout)
+        val end = layout.height - area.viewHeight
+        for (from in listOf(0, end / 2, end)) {
+            for (line in 0 until layout.lineCount) {
+                // The caret starts on another line, so that each step moves it.
+                area.setSelection(if (line == 0) area.length() else 0)
+                frames()
+                area.scrollTo(0, from)
+                area.setSelection(layout.getLineStart(line))
+                frames()
+                assertEquals("from $from to line $line", nearestScroll(area, from), area.scrollY)
+            }
+        }
+    }
+
+    @Test
+    fun aKeyThatMovesTheCaretAboveTheVisibleLinesShowsItsLine() {
+        val area = mount(multiline = true)
+        area.type(lines)
+        for (step in 1..8) {
+            val from = area.scrollY
+            for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+                area.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_DPAD_UP))
+            }
+            frames()
+            assertEquals("step $step", 8 - step, checkNotNull(area.layout).getLineForOffset(area.selectionEnd))
+            assertEquals("step $step", nearestScroll(area, from), area.scrollY)
+        }
+        assertEquals(0 to 0, area.scroll)
+    }
+
+    @Test
+    fun aLineHigherThanTheFieldShowsItsTop() {
+        val area = mount(multiline = true, lines)
+        host.batchRegistry.commit { frame(area, 200f, 24f) }
+        frames()
+        val layout = checkNotNull(area.layout)
+        for (line in listOf(5, 2)) {
+            assertTrue(layout.getLineBottom(line) - layout.getLineTop(line) > area.viewHeight)
+            area.setSelection(layout.getLineStart(line))
+            frames()
+            assertEquals("line $line", layout.getLineTop(line), area.scrollY)
+        }
+    }
+
+    @Test
+    fun aTapLeavesTheScrollAndTheNextKeyShowsTheCaret() {
+        for (focused in listOf(true, false)) {
+            for (part in 0..2) {
+                // The first and the last line in view are cut. The tap goes to the first, a whole one or the last.
+                val area = mount(multiline = true, lines, focused)
+                val layout = checkNotNull(area.layout)
+                val view = area.viewHeight
+                val from = layout.getLineTop(2) + layout.getLineBottom(0) / 2
+                val last = layout.getLineForVertical(from + view - 1)
+                assertTrue("line $last is whole", layout.getLineBottom(last) > from + view)
+                area.scrollTo(0, from)
+                area.tap(area.width / 2f, area.extendedPaddingTop + listOf(2, view / 2, view - 2)[part].toFloat())
+                val line = listOf(2, layout.getLineForVertical(from + view / 2), last)[part]
+                assertEquals("focused $focused, part $part", line, layout.getLineForOffset(area.selectionEnd))
+                assertEquals("focused $focused, part $part", 0 to from, area.scroll)
+                area.type("5")
+                val expected = (1..9).joinToString("\n") { if (it == line + 1) "${it}5" else "$it" }
+                assertEquals(expected, area.text.toString())
+                assertEquals("focused $focused, part $part", nearestScroll(area, from), area.scrollY)
+            }
+        }
+    }
+
+    @Test
+    fun aTapLeavesTheScrollOfOneLine() {
+        val field = mount(multiline = false)
+        field.type(digits)
+        val from = field.scrollX / 2
+        val view = field.width - field.compoundPaddingLeft - field.compoundPaddingRight
+        for (x in listOf(2, view / 2, view - 2)) {
+            field.scrollTo(from, 0)
+            val under = checkNotNull(field.layout).getOffsetForHorizontal(0, (from + x).toFloat())
+            field.tap(field.compoundPaddingLeft + x.toFloat(), field.height / 2f)
+            assertEquals("x $x", under, field.selectionEnd)
+            assertEquals("x $x", from to 0, field.scroll)
+            SystemClock.sleep(1000)
+        }
+    }
+
+    @Test
+    fun aTapBelowTheTextGoesToTheLastLine() {
+        val area = mount(multiline = true, "12\n34")
+        val y = area.height - 7f
+        assertTrue(checkNotNull(area.layout).height + area.extendedPaddingTop < y)
+        area.tap(150f, y)
+        assertEquals(5, area.selectionEnd)
+        SystemClock.sleep(1000)
+        area.tap(area.compoundPaddingLeft + 1f, y)
+        assertEquals(3, area.selectionEnd)
+        assertEquals(0 to 0, area.scroll)
+    }
+
+    @Test
+    fun twoTapsAfterTypingManyLinesEndOnTheLastLine() {
+        // tests/e2e/scenarios/text-onchange/long-text.e2e.ts
+        val area = mount(multiline = true)
+        area.type(lines + "0")
+        area.tap(area.width / 4f, 16f)
+        SystemClock.sleep(1000)
+        area.tap(area.width * 3 / 4f, area.height - 9f)
+        area.type("5")
+        assertEquals(lines + "05", area.text.toString())
+    }
+
+    @Test
+    fun aDragThatSelectsTextScrollsToItsEnd() {
+        val area = mount(multiline = true, lines)
+        area.setSelection(0)
+        frames()
+        assertEquals(0 to 0, area.scroll)
+        val start = SystemClock.uptimeMillis()
+        val x = area.compoundPaddingLeft + 2f
+        val touch = { action: Int, y: Float ->
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            area.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        touch(MotionEvent.ACTION_DOWN, area.height / 2f)
+        // The long press selects the word under the finger, and the drag goes on from there.
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertTrue("nothing is selected", area.hasSelection())
+        // Far below the field, because Android selects some way above the finger.
+        for (step in 1..14) {
+            touch(MotionEvent.ACTION_MOVE, area.height / 2f + step * 10)
+            frames()
+        }
+        assertTrue("${area.selectionStart} to ${area.selectionEnd}", area.selectionEnd - area.selectionStart > 2)
+        assertTrue("scroll ${area.scrollY}, selected to ${area.selectionEnd}", area.scrollY > 0)
+        assertCaretInView(area)
+        val scrolled = area.scroll
+        touch(MotionEvent.ACTION_UP, area.height / 2f + 140)
+        frames()
+        assertEquals(scrolled, area.scroll)
+    }
+
+    @Test
+    fun aCaretInViewStaysInViewWhenTheKeyboardTakesHeight() {
+        // Chromium scrolls to the caret when the keyboard opens (ScrollFocusedEditableElementIntoView).
+        val area = mount(multiline = true, lines, focused = false)
+        area.scrollTo(0, 45)
+        area.tap(area.width / 2f, area.height - 9f)
+        assertEquals(0 to 45, area.scroll)
+        host.batchRegistry.commit { frame(area, 200f, 40f) }
+        frames()
+        assertCaretInView(area)
+        // The user scrolled away from the caret: it does not pull the text back.
+        host.batchRegistry.commit { frame(area, 200f, 72f) }
+        frames()
+        area.scrollTo(0, 0)
+        host.batchRegistry.commit { frame(area, 200f, 40f) }
+        frames()
+        assertEquals(0 to 0, area.scroll)
+    }
+
+    @Test
+    fun theViewsAroundTheFieldAreAskedToShowTheCaretWhereItIsDrawn() {
+        val asked = Rect()
+        val around = object : FrameLayout(activity) {
+            override fun requestChildRectangleOnScreen(child: View, rectangle: Rect, immediate: Boolean): Boolean {
+                asked.set(rectangle)
+                return super.requestChildRectangleOnScreen(child, rectangle, immediate)
+            }
+        }
+        (page.parent as ViewGroup).removeView(page)
+        around.addView(page)
+        activity.setContentView(around)
+        main.idle()
+        val area = mount(multiline = true, lines)
+        val layout = checkNotNull(area.layout)
+        for (line in listOf(1, 5, 3)) {
+            asked.setEmpty()
+            area.setSelection(layout.getLineStart(line))
+            frames()
+            val top = area.top + area.extendedPaddingTop - area.scrollY + layout.getLineTop(line)
+            assertEquals("line $line", top, asked.top)
+            assertEquals("line $line", top + layout.getLineBottom(line) - layout.getLineTop(line), asked.bottom)
         }
     }
 
@@ -286,8 +492,8 @@ class TextFieldScrollTest {
             for ((index, size) in sizes.withIndex()) {
                 host.batchRegistry.commit { frame(field, size.first, size.second) }
                 frames()
-                // The smaller field stays where it was; the larger one has less to scroll and still shows the end.
-                if (index == 0) assertEquals(typed, field.scroll) else assertCaretInView(field)
+                // A narrower line stays where it was; the larger field has less to scroll and still shows the end.
+                if (index == 0 && !multiline) assertEquals(typed, field.scroll) else assertCaretInView(field)
             }
             field.type("7")
             assertCaretInView(field)
