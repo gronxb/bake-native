@@ -28,7 +28,7 @@ extension BakeNativeRootView {
       fitsContent: fitsContent,
       ignoresSafeArea: ignoresSafeArea,
       isHostingExternalHeader: isHostingExternalHeader,
-      safeAreaInsets: safeAreaInsets.bakeRootInsets
+      safeAreaInsets: pageSafeAreaInsets().bakeRootInsets
     ).uiEdgeInsets
   }
 
@@ -39,7 +39,7 @@ extension BakeNativeRootView {
     return BakeRootLayoutLogic.cssSafeInsets(
       ignoresSafeArea: ignoresSafeArea,
       hasVisibleTabBar: hasVisibleTabBar,
-      safeAreaInsets: safeAreaInsets.bakeRootInsets
+      safeAreaInsets: pageSafeAreaInsets().bakeRootInsets
     ).uiEdgeInsets
   }
 

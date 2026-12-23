@@ -280,6 +280,10 @@ public final class BakeNativeRootView: UIView {
   var viewportCommitGate = BakeViewportCommitGate()
   var hasExplicitSafeAreaInsets: Bool = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
+  /// See `pageSafeAreaInsets()`.
+  var takenSafeAreaInsets: UIEdgeInsets = .zero
+  var rootMotion = BakeRootMotion()
+  var rootMotionLink: BakeNativeDisplayLink?
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
   var deferredHermesFallback: DispatchWorkItem?
@@ -426,6 +430,7 @@ public final class BakeNativeRootView: UIView {
   public override func didMoveToWindow() {
     super.didMoveToWindow()
     detachedFromWindow = window == nil
+    notePlaceOfInsets()
     updateRootVisibility()
     invalidateSystemBarCache()
     if window != nil {
@@ -499,6 +504,7 @@ public final class BakeNativeRootView: UIView {
       pendingMount = nil
       load(self, bounds.size)
     }
+    notePlaceOfInsets()
     let effInsets = effectiveLayoutSafeInsets()
     appliedLayoutSafeInsets = effInsets
     let safeFrame = effectiveSafeFrame(insets: effInsets)
@@ -562,6 +568,7 @@ public final class BakeNativeRootView: UIView {
     if let d = doc {
       doc = nil
       host.docPtr = nil
+      notePlaceOfInsets()
       _ = bake_native_doc_drain_release_queue(d)
       withExtendedLifetime((host.nativeHost, pageContentView)) {
         bake_native_doc_free(d)

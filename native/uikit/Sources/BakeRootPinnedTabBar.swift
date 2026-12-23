@@ -74,7 +74,7 @@ extension BakeNativeRootView {
     }
     hostView.bringSubviewToFront(tabBar)
     guard hostView.bounds.width > 0, hostView.bounds.height > 0 else { return }
-    let barH: CGFloat = 50.0 + safeAreaInsets.bottom
+    let barH: CGFloat = 50.0 + pageSafeAreaInsets().bottom
     let targetFrame = CGRect(
       x: 0,
       y: max(0, hostView.bounds.height - barH),
@@ -140,7 +140,7 @@ extension BakeNativeRootView {
     pinnedTabBar = tabBar
     bringSubviewToFront(tabBar)
 
-    let bottomSafe = safeAreaInsets.bottom
+    let bottomSafe = pageSafeAreaInsets().bottom
     let barH: CGFloat = 50.0 + bottomSafe
     let targetFrame = CGRect(
       x: 0,
