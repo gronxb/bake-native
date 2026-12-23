@@ -181,7 +181,7 @@ The topmost blocking layer receives the close request first. Without an active l
 Inline `<svg>` supports paths, shapes, gradients, clipping, masks and `currentColor`.
 Avoid filters, patterns, markers and embedded `<image>` elements.
 
-Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
+Text inside an SVG (`<text>`, `<tspan>` or `<textPath>`) in your app code stops the build on every platform with the error `element-text`. Place `Text` over the SVG, for example for the labels of a chart axis:
 
 <FrameworkTabs label="Chart with axis labels">
 <FrameworkTab value="React">
@@ -234,9 +234,11 @@ export function HoursChart() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-![The chart in the Windows app: four blue bars with Mon, Tue, Wed and Thu below them](/images/svg-chart-labels-windows.png)
+![Windows, React: four blue bars with Mon, Tue, Wed and Thu centered below them](/images/svg-chart-labels-windows.png)
 
-Each label takes an equal share of the width, so it stays centered under its bar. See [SVG text](/docs/reference/support#svg-text) for SVG files and SVGs loaded at run time.
+Each label takes an equal share of the width, so it stays centered under its bar.
+
+Chart libraries that draw their own axis labels have the same limit: turn those labels off and place `Text` over the SVG. With such a library the web build passes and the browser draws the labels, but the build for the other platforms stops. [SVG text](/docs/reference/support#svg-text) lists every such case, and covers SVG files and SVGs loaded at run time.
 
 For a simple line chart on iOS, Android, macOS and Windows, use [`Chart`](/docs/reference/api-chart). It draws no line on the web.
 
