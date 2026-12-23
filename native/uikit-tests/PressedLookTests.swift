@@ -78,6 +78,39 @@ final class PressedLookTests: XCTestCase {
     }
   }
 
+  /// A `z-index` in a plain wrapper puts the view into another parent. UIKit takes it over in the same window.
+  func testALookThatPutsTheViewIntoAnotherParentKeepsItInItsWindow() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    let root = BakeNativeRootView(frame: window.bounds)
+    window.addSubview(root)
+    window.makeKeyAndVisible()
+    defer { root.destroy(); window.isHidden = true }
+    let doc = try XCTUnwrap(root.doc)
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    func add(_ tag: UInt32, _ name: String, to parent: OpaquePointer) throws -> OpaquePointer {
+      let node = try XCTUnwrap(bake_native_node_create(doc, tag))
+      bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
+      bake_native_node_insert(parent, node, nil)
+      return node
+    }
+    let context = try add(0, "context", to: try XCTUnwrap(bake_native_doc_root(doc)))
+    let wrapper = try add(0, "box", to: context)
+    let field = try add(5, "box", to: wrapper)
+    bake_native_doc_set_viewport(doc, 300, 400)
+    bake_native_doc_commit_current(doc, nil)
+    let views = try [context, wrapper, field].map { bakeMountedView(try XCTUnwrap(bake_native_node_view($0))) }
+    let witness = Witness(frame: .zero)
+    views[2].addSubview(witness)
+    XCTAssertTrue(views[2].becomeFirstResponder())
+    for (name, parent) in [("box flat z-index", 0), ("box", 1), ("box flat z-index", 0), ("box", 1)] {
+      bake_native_node_set_attr(field, "class", 5, name, name.utf8.count)
+      bake_native_doc_commit_current(doc, nil)
+      XCTAssertIdentical(views[2].superview, views[parent], name)
+      XCTAssertTrue(views[2].isFirstResponder, "\(name): the field lost its focus")
+    }
+    XCTAssertEqual(witness.left, 0, "the view left the window")
+  }
+
   func testAFieldKeepsItsFocusWhenItsPlaceInThePaintOrderChanges() throws {
     for parent: UInt32? in [nil, 0, 3] { try change("opacity", in: parent, tag: 5) }
   }

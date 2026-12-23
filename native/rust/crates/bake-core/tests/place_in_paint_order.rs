@@ -103,58 +103,159 @@ fn a_box_painted_above_its_wrapper_follows_it_without_leaving() {
     }
 }
 
-/// `z-index` in a plain wrapper lifts the box out of it. Another parent is a removal and an insertion.
+/// `z-index` in a plain wrapper lifts the box out of it, into another host view.
 #[test]
-fn another_parent_is_no_move() {
+fn a_box_lifted_into_another_parent_never_leaves_the_window() {
     unsafe {
         let (mut doc, around, nodes) = page(Some(Tag::View), 3);
         let inner = div(&mut doc, nodes[1], Tag::View, "box");
         commit(&mut doc);
-        doc.set_class_list(inner, "box front");
-        assert_eq!(commit(&mut doc), (1, 1));
-        assert_order(&doc, around, "lifted");
-        assert_order(&doc, nodes[1], "left");
-        doc.set_class_list(inner, "box");
-        assert_eq!(commit(&mut doc), (1, 1));
-        assert_order(&doc, around, "left");
-        assert_order(&doc, nodes[1], "back");
+        // No removal: UIKit and Android take a view over from another parent in the same window, so the
+        // running gesture, focus and scrolling stay (`PressedLookTests`, `BakePaintPlaceTest`).
+        for _ in 0..2 {
+            doc.set_class_list(inner, "box front");
+            assert_eq!(commit(&mut doc), (1, 0));
+            assert_order(&doc, around, "lifted");
+            assert_order(&doc, nodes[1], "left");
+            doc.set_class_list(inner, "box");
+            assert_eq!(commit(&mut doc), (1, 0));
+            assert_order(&doc, around, "left");
+            assert_order(&doc, nodes[1], "back");
+        }
     }
 }
 
-/// A fixed box may be in a layer of the host, which is another parent as well.
+/// The pressed look of a fixed button may change its `z-index`. The press goes on.
 #[test]
-fn a_fixed_box_is_no_move() {
+fn a_fixed_box_takes_its_place_with_one_move() {
     unsafe {
         let (mut doc, around, nodes) = page(None, 3);
         doc.load_stylesheet(&format!("{CSS} .fixed {{ position: fixed }} .top {{ z-index: 3 }}"));
         doc.set_class_list(nodes[0], "box fixed");
         commit(&mut doc);
-        doc.set_class_list(nodes[0], "box fixed top");
-        assert_eq!(commit(&mut doc), (1, 1));
-        assert_order(&doc, around, "fixed");
+        for class in ["box fixed top", "box fixed"] {
+            doc.set_class_list(nodes[1], "box fixed");
+            commit(&mut doc);
+            doc.set_class_list(nodes[0], class);
+            assert_eq!(commit(&mut doc), (1, 0), "{class}");
+            assert_order(&doc, around, class);
+        }
     }
 }
 
-/// Also when the box is fixed only before or only after the commit.
+/// A host that keeps fixed boxes in a layer takes the box there and back itself (`PaintPlaceInLayerTests`).
 #[test]
-fn a_box_that_becomes_fixed_or_stops_is_no_move() {
+fn a_box_that_becomes_fixed_or_stops_never_leaves_the_window() {
     unsafe {
         let (mut doc, around, nodes) = page(None, 3);
         doc.load_stylesheet(&format!("{CSS} .fixed {{ position: fixed }}"));
-        for class in ["box fixed", "box", "box fixed", "box front", "box fixed", "box on"] {
+        let steps = [
+            ("box fixed", 1), ("box", 1), ("box fixed", 1), ("box front", 1), ("box fixed", 1),
+            // The place in the paint order is the same.
+            ("box on", 0), ("box fixed", 0), ("box on", 0),
+            ("box front", 1), ("box fixed", 1), ("box", 1),
+        ];
+        let mut got = vec![];
+        for (class, _) in steps {
             doc.set_class_list(nodes[0], class);
-            let (inserted, removed) = commit(&mut doc);
-            assert_eq!(inserted, removed, "{class}");
+            got.push((class, commit(&mut doc)));
             assert_order(&doc, around, class);
         }
-        // From fixed to relative the place was the same, so nothing was asked. The next change is a move.
-        doc.set_class_list(nodes[0], "box front");
-        assert_eq!(commit(&mut doc), (1, 0));
-        doc.set_class_list(nodes[0], "box fixed");
-        assert_eq!(commit(&mut doc), (1, 1));
-        doc.set_class_list(nodes[0], "box");
-        assert_eq!(commit(&mut doc), (1, 1));
-        assert_order(&doc, around, "static");
+        assert_eq!(got, steps.map(|(class, moves)| (class, (moves, 0))));
+    }
+}
+
+/// `order` of a wrapper places everything that is painted out of it: a box, and a box out of that box.
+/// Only a custom view owns the slots of its children, so a box painted out of a wrapper in there is
+/// removed and inserted. The row of a list keeps its own order.
+#[test]
+fn order_of_a_wrapper_moves_the_boxes_painted_out_of_it() {
+    unsafe {
+        for (between, expected) in [(None, (3, 0)), (Some(Tag::List), (2, 0)), (Some(Tag::Custom), (2, 1))] {
+            let (mut doc, around, nodes) = page(Some(Tag::View), 3);
+            doc.load_stylesheet(&format!("{CSS} .later {{ order: 2 }}"));
+            let mut inside = nodes[0];
+            let mut owner = around;
+            if let Some(tag) = between {
+                owner = div(&mut doc, inside, tag, "box");
+                inside = div(&mut doc, owner, Tag::View, "box");
+                if tag == Tag::List {
+                    owner = inside;
+                    inside = div(&mut doc, inside, Tag::View, "box");
+                }
+            }
+            let outer = div(&mut doc, inside, Tag::View, "box on");
+            let inner = div(&mut doc, if between.is_none() { outer } else { inside }, Tag::View, "box front");
+            commit(&mut doc);
+            let what = format!("{between:?}");
+            let lifted = |n: *mut Node| doc.host.views[&MockViewId((*owner).view as usize)].children
+                .contains(&MockViewId((*n).view as usize));
+            assert!(lifted(outer) && lifted(inner), "{what}: both are painted by the owner");
+            doc.set_class_list(nodes[0], "box later");
+            doc.host.calls.clear();
+            let stats = doc.commit(300., 400.);
+            let of = |f: fn(&HostCall) -> bool| doc.host.calls.iter().filter(|c| f(c)).count();
+            let got = (of(|c| matches!(c, HostCall::InsertChild { .. })), of(|c| matches!(c, HostCall::RemoveChild { .. })));
+            println!("{what}: {got:?}, host_calls {} of {} {:?}", stats.host_calls, doc.host.calls.len(), doc.host.calls);
+            assert_order(&doc, around, &what);
+            assert_order(&doc, owner, &what);
+            assert_eq!(got, expected, "{what}");
+        }
+    }
+}
+
+/// The wrapper gets another `order` while the box painted out of it gets another host view, in one commit.
+#[test]
+fn a_box_gets_another_parent_while_its_wrapper_gets_another_order() {
+    unsafe {
+        let (mut doc, around, nodes) = page(Some(Tag::View), 3);
+        doc.load_stylesheet(&format!("{CSS} .later {{ order: 2 }}"));
+        let middle = div(&mut doc, nodes[0], Tag::View, "box");
+        let inner = div(&mut doc, middle, Tag::View, "box front");
+        let other = div(&mut doc, nodes[1], Tag::View, "box front");
+        commit(&mut doc);
+        let holds = |doc: &Doc, parent: *mut Node| doc.host.views[&MockViewId((*parent).view as usize)].children
+            .contains(&MockViewId((*inner).view as usize));
+        assert!(holds(&doc, around), "at first");
+        for turn in 0..2 {
+            for (wrapper, look, parent) in [("box later", "box up", middle), ("box", "box", around)] {
+                doc.set_class_list(nodes[0], wrapper);
+                doc.set_class_list(middle, look);
+                let what = format!("{wrapper}, turn {turn}");
+                assert_eq!(commit(&mut doc).1, 0, "{what}");
+                assert!(holds(&doc, parent), "{what}");
+                for parent in [around, nodes[0], middle] {
+                    assert_order(&doc, parent, &what);
+                }
+                let moved = doc.host.calls.iter()
+                    .filter(|c| matches!(c, HostCall::InsertChild { child, .. } if child.0 == (*inner).view as usize));
+                assert_eq!(moved.count(), 1, "{what}");
+            }
+        }
+        assert_eq!(places(&doc, around, &[nodes[0], nodes[1], nodes[2], inner, other]), [0, 1, 2, 3, 4]);
+    }
+}
+
+/// A fixed box in a scroll view is painted by the root, over everything between. Its new place is in the
+/// same commit as the new `order` of its wrapper.
+#[test]
+fn order_of_a_wrapper_in_a_scroll_view_moves_its_fixed_box_in_the_root_at_once() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(&format!("{CSS} .fixed {{ position: fixed }} .later {{ order: 2 }}"));
+        let root = doc.root;
+        let scroll = div(&mut doc, root, Tag::ScrollView, "box");
+        let wrappers = [(); 2].map(|_| div(&mut doc, scroll, Tag::View, "box"));
+        let fixed = wrappers.map(|w| div(&mut doc, w, Tag::View, "box fixed"));
+        commit(&mut doc);
+        let nodes = [scroll, fixed[0], fixed[1]];
+        assert_eq!(places(&doc, root, &nodes), [0, 1, 2]);
+        for (class, order) in [("box later", [0, 2, 1]), ("box", [0, 1, 2])] {
+            doc.set_class_list(wrappers[0], class);
+            assert_eq!(commit(&mut doc).1, 0, "{class}");
+            assert_order(&doc, root, class);
+            assert_eq!(places(&doc, root, &nodes), order, "{class}");
+        }
     }
 }
 

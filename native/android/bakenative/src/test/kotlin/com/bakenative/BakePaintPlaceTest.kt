@@ -178,6 +178,22 @@ class BakePaintPlaceTest {
         }
     }
 
+    /** A `z-index` in a plain wrapper puts the view into another parent of the same window. */
+    @Test
+    fun aViewThatGetsAnotherParentKeepsTheClickFocusAndScroll() {
+        for ((name, parent) in parents()) {
+            val other = BakeView(activity)
+            root.host.insertChild(parent, other, 0)
+            place(other, 0, 200)
+            val adopt = { view: View -> root.host.insertChild(other, view, Int.MAX_VALUE) }
+            assertEquals(name, 1, clicksWhenThePlaceChangesAfterTheLift(parent, adopt))
+            val kept = changeWhileCoasting(parent, adopt)
+            assertEquals("$name: focus, detached", listOf(true, 0), listOf(kept.focus, detached))
+            assertTrue("$name: the scroll goes on, ${kept.scrolled}", kept.scrolled > 0)
+            root.host.removeChild(parent, other)
+        }
+    }
+
     /**
      * What the tests above must tell apart. The press itself goes on even then: BakeViewTouchDispatcher
      * holds the view it gave the touch to, and asks only whether that is still its child.
