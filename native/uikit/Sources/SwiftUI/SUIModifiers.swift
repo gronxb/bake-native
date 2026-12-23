@@ -69,7 +69,10 @@ import AppKit
             fonts: model.fonts, family: family, weight: weight.map(SUIFontTraits.cssWeight), size: size
           )))
         }
-        return AnyView(v.fontWeight(SUIFontTraits.weight(weight)).modifier(SUIOtherFont(font: .custom(family, size: size))))
+        let css = weight.map(SUIFontTraits.cssWeight) ?? 400
+        return AnyView(
+          v.fontWeight(SUIFontTraits.weight(css: css)).modifier(SUIOtherFont(font: .custom(family, size: size), weight: css))
+        )
       }
       if let size = cg(m["size"]) {
         let font = Font.system(size: size, weight: SUIFontTraits.weight(weight), design: design(m["design"]?.string))

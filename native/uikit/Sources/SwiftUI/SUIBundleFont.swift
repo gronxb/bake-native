@@ -25,9 +25,14 @@ struct SUIFontTraits: Equatable {
     }
   }
 
-  /// For another font, beside `.bold(_:)`.
-  var fontWeight: Font.Weight? {
-    if case let .css(value) = weight { Self.weight(css: value) } else { nil }
+  /// For a font that SwiftUI finds itself.
+  func apply(to font: Font) -> Font {
+    let weighted = switch weight {
+    case .bold: font.bold()
+    case let .css(value): font.weight(Self.weight(css: value))
+    case nil: font
+    }
+    return italic ? weighted.italic() : weighted
   }
 
   static func cssWeight(_ name: String) -> Int {
@@ -61,16 +66,22 @@ struct SUIFontTraits: Equatable {
   }
 }
 
-/// The bundle font around a view, at the user's text size.
-struct SUIFontRequest {
-  let fonts: BakeRootFonts
-  let family: String
-  let weight: Int?
-  let size: CGFloat
+/// The font around a view, from the outermost bundle font inwards.
+enum SUIFontRequest {
+  /// At the user's text size.
+  case bundle(BakeRootFonts, family: String, weight: Int?, size: CGFloat)
+  /// A font that SwiftUI finds itself, inside a bundle font.
+  case other(Font)
 
   @MainActor func font(_ traits: SUIFontTraits) -> Font? {
-    fonts.current.bundleFont(named: family, size: size, weight: traits.cssWeight ?? weight, italic: traits.italic)
-      .map { Font($0) }
+    switch self {
+    case let .bundle(fonts, family, weight, size):
+      return fonts.current
+        .bundleFont(named: family, size: size, weight: traits.cssWeight ?? weight, italic: traits.italic)
+        .map { Font($0) }
+    case let .other(font):
+      return traits.apply(to: font)
+    }
   }
 }
 
@@ -95,8 +106,9 @@ private extension EnvironmentValues {
 }
 
 private extension View {
-  /// The face has the weight and style already, so SwiftUI must not look for another one.
-  @MainActor func bundleFont(_ request: SUIFontRequest, _ traits: SUIFontTraits) -> some View {
+  /// The font has the weight and style already, so SwiftUI must not add them to it. There is one chain for all
+  /// traits: with a branch per weight, a view inside would lose its state when the weight changes.
+  @MainActor func requestedFont(_ request: SUIFontRequest, _ traits: SUIFontTraits) -> some View {
     font(request.font(traits)).bold(false).italic(false).fontWeight(nil)
   }
 }
@@ -118,8 +130,8 @@ struct SUIBundleFont: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    let request = SUIFontRequest(fonts: fonts, family: family, weight: weight, size: size)
-    content.environment(\.suiFontRequest, request).bundleFont(request, traits)
+    let request = SUIFontRequest.bundle(fonts, family: family, weight: weight, size: size)
+    content.environment(\.suiFontRequest, request).requestedFont(request, traits)
   }
 }
 
@@ -147,7 +159,7 @@ struct SUIFontTrait: ViewModifier {
   @ViewBuilder func body(content: Content) -> some View {
     let inner = content.environment(\.suiFontTraits, traits)
     if let request {
-      inner.bundleFont(request, traits)
+      inner.requestedFont(request, traits)
     } else {
       switch trait {
       case .bold: inner.bold()
@@ -158,21 +170,28 @@ struct SUIFontTrait: ViewModifier {
   }
 }
 
-/// A font that SwiftUI finds itself. Inside a bundle font it gets the weight and style back that were taken away.
+/// A font that SwiftUI finds itself. Inside a bundle font it gets the weight and style that were taken away there.
 struct SUIOtherFont: ViewModifier {
   let font: Font
-  @Environment(\.suiFontTraits) private var traits
+  /// A CSS weight that comes with the font and counts before those around it.
+  var weight: Int?
+  @Environment(\.suiFontTraits) private var outer
   @Environment(\.suiFontRequest) private var request
+
+  private var traits: SUIFontTraits {
+    var traits = outer
+    if let weight { traits.weight = .css(weight) }
+    return traits
+  }
 
   @ViewBuilder func body(content: Content) -> some View {
     if request == nil {
       content.font(font)
     } else {
-      content.environment(\.suiFontRequest, nil)
-        .font(font)
-        .bold(traits.weight == .bold)
-        .italic(traits.italic)
-        .fontWeight(traits.fontWeight)
+      let request = SUIFontRequest.other(font)
+      content.environment(\.suiFontTraits, traits)
+        .environment(\.suiFontRequest, request)
+        .requestedFont(request, traits)
     }
   }
 }

@@ -48,6 +48,23 @@ final class RootFontsSwiftUITests: XCTestCase {
     )
   }
 
+  /// The innermost modifier counts, as it does without the bundle font.
+  func testBoldAndAWeightAroundAndInsideASystemFont() throws {
+    let files = ["Geist.ttf": try FontFileFixtures.core("Geist-Variable")]
+    let system = #"{"$type":"font","size":40}"#
+    let light = #"{"$type":"font","weight":"light"}"#
+    let weight = #"{"$type":"font","weight":"bold"}"#
+    XCTAssertNotEqual(
+      try pixels(files, text: [light, system]), try pixels(files, text: [bold, system]), "SETUP: light and bold look the same"
+    )
+    for (outer, inner) in [(light, bold), (bold, light), (weight, bold), (bold, weight), (bold, italic), (weight, italic)] {
+      XCTAssertTrue(
+        try pixels(files, text: [inner, system], around: [font, outer]) == pixels(files, text: [inner, system], around: [outer]),
+        "\(inner) inside \(outer)"
+      )
+    }
+  }
+
   private func assertBold(_ files: [String: Data], line: UInt = #line) throws {
     let regular = try pixels(files, text: [font])
     let expected = try pixels(files, text: [boldFont])
