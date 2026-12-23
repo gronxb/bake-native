@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-closed-screens-octane",
+  "private": true,
+  "type": "module",
+  "description": "Opens and closes 20 screens of 1,000 nodes in one root and logs what Hermes holds (#547). tests/closed-screens/measure.sh drives it.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}
