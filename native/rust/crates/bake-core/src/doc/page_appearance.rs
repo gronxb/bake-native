@@ -1,5 +1,5 @@
 use super::*;
-use crate::page_appearance::{covers_page, Surface};
+use crate::page_appearance::{covers_page, named_scheme, Surface};
 use bake_css::ColorScheme;
 
 /// How many boxes inside each other may stand between a page and the one that paints it.
@@ -25,17 +25,7 @@ impl DocCore {
     /// `page` is null or a live node of this document.
     pub unsafe fn page_is_dark(&self, page: *const Node, header_argb: u32) -> bool {
         let page: *const Node = if page.is_null() { self.root } else { page };
-        let (mut surface, mut scheme) = self.css.page_surface();
-        let mut path = Vec::new();
-        let mut node = page;
-        while !node.is_null() {
-            path.push(node);
-            node = (*node).parent;
-        }
-        for &node in path.iter().rev() {
-            surface = node_surface(node).over(surface);
-            scheme = node_scheme(node).unwrap_or(scheme);
-        }
+        let (mut surface, mut scheme) = self.surface_with_ancestors(page);
         if !page.is_null() {
             let size = if (*page).is_root {
                 (self.viewport_w, self.viewport_h)
@@ -48,7 +38,16 @@ impl DocCore {
                 scheme = inner.1;
             }
         }
-        Surface::of(header_argb, false).over(surface).is_dark(scheme)
+        Surface::of(header_argb, false).over(surface).is_dark(scheme, self.dark_mode)
+    }
+
+    /// `node` over the boxes around it, down to html and body.
+    unsafe fn surface_with_ancestors(&self, node: *const Node) -> (Surface, Option<ColorScheme>) {
+        if node.is_null() {
+            return self.css.page_surface();
+        }
+        let (behind, scheme) = self.surface_with_ancestors((*node).parent);
+        (node_surface(node).over(behind), node_scheme(node, scheme))
     }
 
     /// The surface and scheme of the boxes in `parent` that fill the page: an app often paints its
@@ -59,9 +58,9 @@ impl DocCore {
         parent: *const Node,
         top: f32,
         size: (f32, f32),
-        scheme: ColorScheme,
+        scheme: Option<ColorScheme>,
         depth: u8,
-    ) -> Option<(Surface, ColorScheme)> {
+    ) -> Option<(Surface, Option<ColorScheme>)> {
         if depth == 0 {
             return None;
         }
@@ -81,7 +80,7 @@ impl DocCore {
                 continue;
             }
             let own = node_surface(child);
-            let scheme = node_scheme(child).unwrap_or(scheme);
+            let scheme = node_scheme(child, scheme);
             let (inner, scheme) =
                 self.inner_surface(child, top, size, scheme, depth - 1).unwrap_or((Surface::Clear, scheme));
             let seen = (inner.over(own), scheme);
@@ -104,6 +103,9 @@ unsafe fn node_surface(node: *const Node) -> Surface {
     Surface::of(if copied { 0 } else { computed.background_color }, has_image)
 }
 
-unsafe fn node_scheme(node: *const Node) -> Option<ColorScheme> {
-    (*node).css_computed.as_ref().map(|css| css.color_scheme)
+unsafe fn node_scheme(node: *const Node, inherited: Option<ColorScheme>) -> Option<ColorScheme> {
+    match (*node).css_computed.as_deref() {
+        Some(css) => named_scheme(css, inherited),
+        None => inherited,
+    }
 }

@@ -104,7 +104,8 @@ On iOS, the header's text follows the page, not the system's light or dark mode.
 1. `titleColor` and `tintColor` always win.
 2. With an opaque `backgroundColor`, the text follows that color.
 3. With an opaque page color, the text follows the page. A box that fills the page comes first, then `html`, then `body`.
-4. Otherwise `color-scheme` decides. Without one the page counts as light, also when the system is dark. Gradients, images and partly transparent colors belong here.
+4. Otherwise `color-scheme` decides. Gradients, images and partly transparent colors belong here.
+5. Without a `color-scheme`, text over one of those follows the system's mode. A page with no background counts as light, also when the system is dark.
 
 A box fills the page when it covers 90% of its width and 75% of its height, and starts within 16 pixels of its top. Only the three outermost nested boxes count.
 

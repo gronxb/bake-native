@@ -3,7 +3,8 @@
 //!
 //! In order: the header's own background, the opaque colour behind the text, `color-scheme`.
 //! A gradient, an image or a partly transparent colour says nothing reliable about what is behind
-//! the text, so `color-scheme` decides there too.
+//! the text, so `color-scheme` decides there too, and the system's mode when the page names none.
+//! A page with no background and no `color-scheme` is the white canvas, also in a dark system.
 
 use bake_css::{ColorScheme, ComputedStyle as CssComputed};
 
@@ -38,12 +39,30 @@ impl Surface {
         if self == Self::Clear { behind } else { self }
     }
 
-    pub(crate) fn is_dark(self, scheme: ColorScheme) -> bool {
+    /// `scheme`: what `color-scheme` makes of the page, None when the page names none.
+    pub(crate) fn is_dark(self, scheme: Option<ColorScheme>, system_dark: bool) -> bool {
         match self {
             Self::Color(argb) => is_dark_argb(argb),
-            Self::Clear | Self::Unknown => scheme == ColorScheme::Dark,
+            Self::Clear => scheme == Some(ColorScheme::Dark),
+            Self::Unknown => scheme.map_or(system_dark, |s| s == ColorScheme::Dark),
         }
     }
+}
+
+/// The scheme an author named for this box, on it or around it (`inherited`). `normal`, the initial
+/// value, names none, and the used value alone (light) does not tell it from `light`.
+pub(crate) fn named_scheme(css: &CssComputed, inherited: Option<ColorScheme>) -> Option<ColorScheme> {
+    let named = match css.declared.get("color-scheme") {
+        None => inherited.is_some(),
+        Some(raw) => {
+            let says = |words: &[&str]| {
+                raw.split_ascii_whitespace().any(|w| words.iter().any(|word| w.eq_ignore_ascii_case(word)))
+            };
+            says(&["light", "dark"])
+                || (inherited.is_some() && says(&["inherit", "unset", "revert", "revert-layer"]))
+        }
+    };
+    named.then_some(css.color_scheme)
 }
 
 fn is_dark_argb(argb: u32) -> bool {
@@ -63,17 +82,20 @@ mod tests {
 
     #[test]
     fn an_opaque_color_decides_whatever_the_scheme_is() {
-        for scheme in [Light, Dark] {
-            assert!(Surface::of(0xff0b_0e14, false).is_dark(scheme));
-            assert!(!Surface::of(0xfff3_f7f7, false).is_dark(scheme));
-            // Green looks light and blue looks dark at the same channel value.
-            assert!(!Surface::of(0xff00_ff00, false).is_dark(scheme));
-            assert!(Surface::of(0xff00_00ff, false).is_dark(scheme));
+        for scheme in [None, Some(Light), Some(Dark)] {
+            for system_dark in [false, true] {
+                let is_dark = |argb| Surface::of(argb, false).is_dark(scheme, system_dark);
+                assert!(is_dark(0xff0b_0e14));
+                assert!(!is_dark(0xfff3_f7f7));
+                // Green looks light and blue looks dark at the same channel value.
+                assert!(!is_dark(0xff00_ff00));
+                assert!(is_dark(0xff00_00ff));
+            }
         }
     }
 
     #[test]
-    fn the_scheme_decides_over_everything_else() {
+    fn a_named_scheme_decides_over_everything_else() {
         for surface in [
             Surface::of(0, false),
             Surface::of(0xfe00_0000, false),
@@ -81,8 +103,18 @@ mod tests {
             Surface::of(0xff00_0000, true),
             Surface::of(0, true),
         ] {
-            assert!(surface.is_dark(Dark), "{surface:?}");
-            assert!(!surface.is_dark(Light), "{surface:?}");
+            for system_dark in [false, true] {
+                assert!(surface.is_dark(Some(Dark), system_dark), "{surface:?}");
+                assert!(!surface.is_dark(Some(Light), system_dark), "{surface:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_scheme_the_system_decides_only_where_something_is_painted() {
+        for system_dark in [false, true] {
+            assert_eq!(Surface::Unknown.is_dark(None, system_dark), system_dark);
+            assert!(!Surface::Clear.is_dark(None, system_dark), "the canvas is white");
         }
     }
 
