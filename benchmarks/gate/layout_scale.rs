@@ -9,12 +9,12 @@ use bake_host::MockHostConfig;
 use std::ptr::null_mut;
 use std::time::Instant;
 
-/// Commits in one sample. `text_update` and `scroll` need several for 100 us together: the clock moves in steps of
+/// Commits in one sample. `text_update`, `text_layout` and `scroll` need several for 100 us together: the clock moves in steps of
 /// about 42 ns.
 fn batch(case: &str) -> usize {
     match case {
         "text_update" => 1000,
-        "scroll" => 20,
+        "text_layout" | "scroll" => 20,
         _ => 1,
     }
 }
@@ -85,7 +85,7 @@ fn seeded_fixed_length_trees_keep_every_frame_and_snapped_edge() {
 fn commit_scenes() {
     unsafe {
         for scale in [1.0, 2.625, 3.0] {
-            for case in ["first", "text_update", "padding", "scroll"] {
+            for case in ["first", "text_update", "text_layout", "padding", "scroll"] {
                 let (mut doc, mut nodes) = scene(scale, 493);
                 if case == "scroll" {
                     // Without a box that follows an anchor, a scroll gives the core nothing to do.
@@ -97,11 +97,20 @@ fn commit_scenes() {
                     doc.set_class_list(tip, "tip");
                     doc.insert_node(root, tip, null_mut());
                 }
+                if case == "text_layout" {
+                    // A text without a width, in front of the other cells of its row: they move when it grows.
+                    let text = doc.create_baked_node(Tag::Text);
+                    doc.set_class_list(text, "cell");
+                    doc.set_text(text, "A");
+                    doc.insert_node(nodes[2], text, nodes[3]);
+                    nodes[3] = text;
+                }
                 doc.commit(390.0, 844.0);
                 let batch = batch(case);
-                let unit = if case == "text_update" { "update" } else { "commit" };
+                let unit = if case.starts_with("text") { "update" } else { "commit" };
                 // Changes that did work, see above. In a batch each one must.
                 let mut worked = 0;
+                let mut width = doc.layout.frame((*nodes[3]).layout_id).w;
                 let mut ns = Vec::new();
                 let mut alt = false;
                 for i in 0..1100 {
@@ -111,6 +120,7 @@ fn commit_scenes() {
                         match case {
                             "first" => (*doc, *nodes) = scene(scale, 493),
                             "text_update" => doc.set_text(nodes[3], if alt { "B" } else { "A" }),
+                            "text_layout" => doc.set_text(nodes[3], if alt { "AAAA" } else { "A" }),
                             "padding" => doc.set_style(
                                 nodes[2],
                                 StyleKey::PaddingLeft,
@@ -140,7 +150,8 @@ fn commit_scenes() {
                         for _ in 0..batch {
                             change(&mut doc, &mut nodes);
                             commit(&mut doc);
-                            worked += usize::from(!doc.host.calls.is_empty());
+                            let before = std::mem::replace(&mut width, doc.layout.frame((*nodes[3]).layout_id).w);
+                            worked += usize::from(!doc.host.calls.is_empty() && (case != "text_layout" || width != before));
                         }
                         start.elapsed()
                     };

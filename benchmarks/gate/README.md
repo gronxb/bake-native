@@ -40,6 +40,7 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | --- | --- | --- |
 | `scale` | `<scale>x first` | first commit of a scroll view with 24 rows of 1 to 4 texts |
 | | `<scale>x text_update` | one text update in a box of fixed size, on the direct path: `set_text`, which writes to the host itself, and its commit. Not the cost of a commit |
+| | `<scale>x text_layout` | one text update that changes the size of its box: `set_text`, and the commit that lays the text and its row out again |
 | | `<scale>x padding` | commit after the padding of one row changed, so layout runs |
 | | `<scale>x scroll` | the scroll offset changes, and the commit moves a box that follows an anchor in the list |
 | `perf` | the five rows of `bake-core/src/doc/perf.rs` | median per operation, printed by the test itself |
@@ -53,10 +54,12 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | | `<renderer> hostCalls` | writes to the host in those commits |
 
 `scale` takes the p50 of 1,000 samples. A sample of `first` and `padding` is one commit; the change before it is not
-timed. One `text_update` or `scroll` is too short for the clock (steps of about 42 ns), so a sample is 1,000 or 20
-changes with their commits, and the number is per change. Each change has another value than the one before. The
-program refuses the row if one of them wrote nothing to the host. For `scroll` only the writes of the commit count, for
-`text_update` those of `set_text` and the commit. A scroll without an
+timed. One `text_update`, `text_layout` or `scroll` is too short for the clock (steps of about 42 ns), so a sample is 1,000
+(`text_update`) or 20 changes with their commits, and the number is per change. Each change has another value than the one before. The
+program refuses the row if one of them wrote nothing to the host. For `scroll` and
+`text_layout` only the writes of the commit count, for `text_update` those of `set_text` and the commit. In
+`text_layout` the box must also have another width after each commit. Its two texts are measured once and then come from
+the cache of the core, so the row times layout, not the measuring of fonts. A scroll without an
 anchored box gives the core nothing to do, so there is no time to compare for it.
 
 `ios` takes the median of 4,000 samples (`one`: 400).
