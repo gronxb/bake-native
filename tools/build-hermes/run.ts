@@ -2,7 +2,7 @@
 // `pnpm hermes`: builds Hermes + BakeNative's bridge for the platforms this machine can build.
 //   macOS    the SwiftPM plugin (tools/build-hermes): hermesvm.xcframework + static libs for
 //            macosx, iphoneos, iphonesimulator; then Android (tools/build-hermes/android.sh:
-//            android/{arm64-v8a,x86_64}/{libhermesvm,libbakehermes}.so) when the Android NDK
+//            android/{arm64-v8a,armeabi-v7a,x86_64}/{libhermesvm,libbakehermes}.so) when the Android NDK
 //            28.2 is installed. The Apple step replaces native/hermes/artifacts, so Android runs
 //            after it.
 //              --android      Android only (needs native/hermes/artifacts/bin/hermesc already)

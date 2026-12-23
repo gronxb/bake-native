@@ -4,10 +4,9 @@ use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jlong};
 
-use super::encode::{
-    is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport, select_scroll_limit,
-};
+use super::encode::{is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport};
 use super::instance::AndroidHost;
+use super::node_ops::{live_node, scroll_limit, set_list_slot_row, set_scroll_offset};
 use crate::batch::AndroidViewId;
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
@@ -142,12 +141,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeScrol
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return 0.0;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
-    if node.is_null() {
-        return 0.0;
-    }
-    let (_, (x, y)) = inst.doc.node_scroll_metrics(node);
-    select_scroll_limit(x, y, horizontal == JNI_TRUE)
+    scroll_limit(&inst.doc, node_id, horizontal == JNI_TRUE)
 }
 
 #[unsafe(no_mangle)]
@@ -167,10 +161,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetSc
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
-    if !node.is_null() {
-        inst.doc.set_scroll_offset(node, x, y);
-    }
+    set_scroll_offset(&mut inst.doc, node_id, x, y);
 }
 
 /// The RecyclerView bound the list's slot `slot` (its child at that index) to `row`.
@@ -188,16 +179,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
-    if list.is_null() {
-        return;
-    }
-    if let Some(&child) = usize::try_from(slot)
-        .ok()
-        .and_then(|i| (&(*list).children).get(i))
-    {
-        inst.doc.set_list_slot_row(child, u32::try_from(row).ok());
-    }
+    set_list_slot_row(&mut inst.doc, list_id, slot, row);
 }
 
 /// The RecyclerView placed the list's slot `slot` (its child at that index) at `row` and
@@ -218,7 +200,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
+    let list = live_node(&inst.doc, list_id);
     if list.is_null() {
         return;
     }
@@ -246,7 +228,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return;
     };
-    let list = inst.doc.node_by_id(list_id as u64);
+    let list = live_node(&inst.doc, list_id);
     if list.is_null() {
         return;
     }
@@ -270,7 +252,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIn
     let Some(inst) = (handle as usize as *mut AndroidDirectInstance).as_mut() else {
         return;
     };
-    let node = inst.doc.node_by_id(node_id as u64);
+    let node = live_node(&inst.doc, node_id);
     if !node.is_null() && !(*node).removed {
         inst.doc.set_intrinsic_size(node, w_dp, h_dp);
     }

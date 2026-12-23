@@ -1,4 +1,5 @@
 import type { InlineConfig } from 'vite';
+import { CHECKED_CSS } from './native-build.ts';
 import type { WebBuildParams } from './types.ts';
 
 const FONT_ASSET_PATTERN = /\.(ttf|otf|woff2?)$/i;
@@ -15,6 +16,7 @@ export function createWebBuildConfig(params: WebBuildParams): InlineConfig {
     logLevel: 'silent',
     plugins: params.plugins,
     define: params.define,
+    css: CHECKED_CSS,
     build: {
       outDir: params.outDir,
       emptyOutDir: true,

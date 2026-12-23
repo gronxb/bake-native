@@ -161,12 +161,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if !customFontFamilyCSV.isEmpty,
        let meta = lastMeta,
        let f = font,
-       BakeFontFaceRegistry.shared.hasCustomMatch(
+       BakeBundleFonts.current.hasCustomMatch(
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: rawText.isEmpty ? nil : rawText
        ),
-       let first = BakeFontFaceRegistry.shared.firstAvailableFont(
+       let first = BakeBundleFonts.current.firstAvailableFont(
          familiesCSV: customFontFamilyCSV,
          size: CGFloat(meta.font_size),
          weight: meta.weight,

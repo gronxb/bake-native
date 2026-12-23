@@ -38,7 +38,7 @@ cat >> "$sdk/BUILD.bazel" <<'EOF'
 
 pkg_tar(
     name = "bake_android",
-    srcs = [":sdk_sources", ":android_library", ":android_x86_64_library"],
+    srcs = [":sdk_sources", ":android_library", ":android_armeabi_v7a_library", ":android_x86_64_library"],
     out = "sdk-android.tar.gz",
     extension = "tar.gz",
 )
@@ -90,7 +90,7 @@ for platform in android apple windows; do
     test -s "$dir/src/$adapter.inc"
   done
   case "$platform" in
-    android) slices=(aarch64-linux-android x86_64-linux-android) ;;
+    android) slices=(aarch64-linux-android armv7-linux-androideabi x86_64-linux-android) ;;
     apple) slices=(aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin) ;;
     windows) slices=(x86_64-pc-windows-msvc) ;;
   esac
