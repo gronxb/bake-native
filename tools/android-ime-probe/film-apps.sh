@@ -14,7 +14,7 @@ back() { git restore --source=HEAD --staged --worktree -- $M; }
 [ -z "$(git status --porcelain)" ] || fail "the worktree has changes"
 git merge-base --is-ancestor $S160 HEAD || fail "this commit does not contain $S160"
 git cat-file -e $F285^{commit} 2>/dev/null || fail "git fetch origin test/557-film-285"
-[ "$(git diff --name-only $F285 HEAD -- native ':!native/android/bakenative/src/test')" = $M ] || fail "the movements differ in more than $M"
+[ "$(git diff --name-only $F285 HEAD -- native ':!native/android/bakenative/src/test' ':!native/android/bakenative/src/androidTest')" = $M ] || fail "the movements differ in more than $M"
 # Both have the lines in the log that film.sh reads, and nothing else is different from the product.
 ! git diff $S160 HEAD -- native/android/bakenative/src/main native/rust native/jsi native/hermes | grep "^-" | grep -qv "^---" || fail "the library is more than $S160 plus log lines"
 mkdir -p $O; trap back EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
