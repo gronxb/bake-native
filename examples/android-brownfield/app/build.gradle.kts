@@ -82,6 +82,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     implementation(project(":bakenative"))
+    implementation(libs.androidx.recyclerview)
     implementation("androidx.window:window:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.google.android.play:review:2.0.2")
