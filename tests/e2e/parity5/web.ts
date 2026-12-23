@@ -289,7 +289,7 @@ export const MEASURE = () => {
       if (SKIP.has(c.tagName.toUpperCase()) || isRadixBubbleInput(c)) continue;
       // Content Chromium does not render but still lays out (the body of a closed <details> is
       // content-visibility: hidden) has no view on native: report no box for it.
-      const shown = c.checkVisibility ? c.checkVisibility() : true;
+      const shown = c.checkVisibility();
       const r = shown ? c.getBoundingClientRect() : { left: -sx, top: -sy, width: 0, height: 0 };
       const p = path ? path + '/' + i : String(i);
       i++;
