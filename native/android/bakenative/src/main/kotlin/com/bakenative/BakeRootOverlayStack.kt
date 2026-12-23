@@ -41,6 +41,9 @@ internal class ResolvedOverlaySlot {
     var explicitLayer: Boolean = false
     var trapFocus: Boolean = false
 
+    /** The core's `in_window`: a modal or a layer above one, so it is shown in the modal's window. */
+    var inWindow: Boolean = false
+
     fun set(
         view: Any,
         xDp: Float,
@@ -50,6 +53,7 @@ internal class ResolvedOverlaySlot {
         isModal: Boolean,
         explicitLayer: Boolean,
         trapFocus: Boolean,
+        inWindow: Boolean = isModal,
     ) {
         this.view = view
         this.xDp = xDp
@@ -59,6 +63,7 @@ internal class ResolvedOverlaySlot {
         this.isModal = isModal
         this.explicitLayer = explicitLayer
         this.trapFocus = trapFocus
+        this.inWindow = inWindow
     }
 
     fun clearView() {
@@ -397,9 +402,8 @@ internal fun restoreSingleHoistedOverlay(
 
 /**
  * Unclipped viewport-pinned overlay host added directly to [BakeNativeRootView] above
- * [BakeNativeRootView.pageScrollView]. Hoists every page-level open `<Overlay>` (and the full
- * stack when a floating layer sits above a modal) out of `overflow: hidden` / transformed
- * ancestors in exact core stack order.
+ * [BakeNativeRootView.pageScrollView]. Hoists every open `<Overlay>` that lies below the modals out
+ * of `overflow: hidden` / transformed ancestors in exact core stack order.
  */
 internal class BakeInlineOverlayContainer(
     context: Context,
@@ -458,15 +462,26 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
     backdropArgb: Int,
     openSheetView: View?,
 ) {
-    var firstModalIdx = activeCount
-    for (i in 0 until activeCount) {
-        if (entries[i].isModal) {
-            firstModalIdx = i
-            break
+    var inlineEnd = 0
+    while (inlineEnd < activeCount && !(useModalDialog && entries[inlineEnd].inWindow)) inlineEnd++
+    val focused = focusThatChangesWindow(entries, activeCount, inlineEnd)
+    if (focused == null) {
+        placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
+    } else {
+        keepFocus(focused) {
+            placeOverlayStack(entries, inlineEnd, activeCount, useModalDialog, backdropArgb, openSheetView)
         }
     }
-    val inlineEnd = if (useModalDialog) firstModalIdx else activeCount
+}
 
+private fun BakeNativeRootView.placeOverlayStack(
+    entries: ArrayList<ResolvedOverlaySlot>,
+    inlineEnd: Int,
+    activeCount: Int,
+    useModalDialog: Boolean,
+    backdropArgb: Int,
+    openSheetView: View?,
+) {
     if (!useModalDialog && (modalState.dialog != null || modalState.hoistedModals.isNotEmpty())) {
         // Restore views leaving the modal dialog to their DOM parents before inlineContainer adopts them.
         dismissModalDialog(clearNativeViewport = nativeHandle != 0L)
@@ -478,7 +493,7 @@ internal fun BakeNativeRootView.applyActiveOverlayStack(
         removeDecorOuterScrim()
     }
     syncInlineOverlays(entries, 0, inlineEnd)
-    if (useModalDialog && firstModalIdx < activeCount) {
-        presentOrUpdateModalDialog(entries, firstModalIdx, activeCount, backdropArgb)
+    if (useModalDialog && inlineEnd < activeCount) {
+        presentOrUpdateModalDialog(entries, inlineEnd, activeCount, backdropArgb)
     }
 }

@@ -31,7 +31,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireTimer();
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
-    fn Java_com_bakenative_BakeNativeRootView_nativeHasModal();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
@@ -73,7 +72,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
     fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion();
-    fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView();
     fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
@@ -100,7 +98,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeFireRaf", c"(JID)V", Java_com_bakenative_BakeNativeRootView_nativeFireRaf),
             (c"nativeFireTimer", c"(JI)V", Java_com_bakenative_BakeNativeRootView_nativeFireTimer),
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
-            (c"nativeHasModal", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasModal),
             (c"nativeKeyboardFrame", c"(JDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
@@ -142,7 +139,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
-            (c"nativeTopModalView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeTopModalView),
             (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),

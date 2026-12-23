@@ -54,7 +54,7 @@ internal class ModalOverlayState {
     val activeScratch = ArrayList<ResolvedOverlaySlot>(4)
     val retainedScratch = ArrayList<HoistedOverlayRecord>(4)
     val singleModalScratch = ArrayList<ResolvedOverlaySlot>(1)
-    val metaScratch = FloatArray(7)
+    val metaScratch = FloatArray(8)
     var lastBackdropArgb: Int = 0
     var hasBackdropArgb: Boolean = false
     var lastInlinePassThrough: Boolean = false
@@ -183,6 +183,7 @@ private fun BakeNativeRootView.collectActiveOverlaysIntoScratch(h: Long): Int {
             isModal = meta[4] != 0f,
             explicitLayer = meta[5] != 0f,
             trapFocus = meta[6] != 0f,
+            inWindow = meta[7] != 0f,
         )
         writeIdx++
     }
@@ -293,7 +294,7 @@ internal fun BakeNativeRootView.syncOverlayAndScrollLock() {
             applyActiveOverlayStack(
                 entries = modalState.activeScratch,
                 activeCount = activeCount,
-                useModalDialog = jniHasModal(h) && jniTopModalView(h) != null,
+                useModalDialog = modalState.activeScratch[activeCount - 1].inWindow,
                 backdropArgb = jniOverlayBackdropArgb(h),
                 openSheetView = jniOpenSheetView(h),
             )
@@ -540,6 +541,8 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         if (seedW > 0 && seedH > 0) {
             val window = decor?.rootWindowInsets
             updateModalViewport(seedW, seedH, window, window, forceSyncCommit = true)
+            // That commit gave the layers of this window their new boxes.
+            if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(nativeHandle)
         }
         newDialog.show()
         newContainer.requestApplyInsets()

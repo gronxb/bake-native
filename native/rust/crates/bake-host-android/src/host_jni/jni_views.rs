@@ -69,37 +69,6 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeHasModal<'local>(
-    _env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jboolean {
-    if handle == 0 {
-        return JNI_FALSE;
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    if inst.doc.has_modal() {
-        JNI_TRUE
-    } else {
-        JNI_FALSE
-    }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTopModalView<'local>(
-    mut env: JNIEnv<'local>,
-    _thiz: JClass<'local>,
-    handle: jlong,
-) -> jobject {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let view = inst.doc.top_modal_view();
-    inst.view(&mut env, view).into_raw()
-}
-
-#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverlayCount<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
@@ -136,6 +105,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeOverl
             f32::from(entry.is_modal),
             f32::from(entry.explicit_layer),
             f32::from(entry.trap_focus),
+            f32::from(entry.in_window),
         ];
         let _ = env.set_float_array_region(&out_meta, 0, &meta);
     }

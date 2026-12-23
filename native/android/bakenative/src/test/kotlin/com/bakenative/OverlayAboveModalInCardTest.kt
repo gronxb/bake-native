@@ -28,21 +28,15 @@ class ShadowRootWithLayers : ShadowViewGroup() {
     class Layer(val view: View, val isModal: Boolean, var width: Float, var height: Float)
 
     @Implementation
-    fun nativeHasModal(handle: Long): Boolean = layers.any { it.isModal }
-
-    /** `top_modal_view` of the core: none while an overlay is on top. */
-    @Implementation
-    fun nativeTopModalView(handle: Long): View? = layers.lastOrNull()?.takeIf { it.isModal }?.view
-
-    @Implementation
     fun nativeOverlayCount(handle: Long): Int = layers.size
 
     @Implementation
     fun nativeOverlayViewAt(handle: Long, index: Int, outMeta: FloatArray): View? {
         val layer = layers[index]
         val modal = if (layer.isModal) 1f else 0f
-        // x, y, width, height (dp), modal, explicit layer, traps focus
-        floatArrayOf(0f, 0f, layer.width, layer.height, modal, 1f, modal).copyInto(outMeta)
+        val inWindow = if (layers.take(index + 1).any { it.isModal }) 1f else 0f
+        // x, y, width, height (dp), modal, explicit layer, traps focus, in the modal's window
+        floatArrayOf(0f, 0f, layer.width, layer.height, modal, 1f, modal, inWindow).copyInto(outMeta)
         return layer.view
     }
 
