@@ -185,6 +185,27 @@ class BakeScreenPageReleaseTest {
         assertFreed(ROUNDS)
     }
 
+    /** The gesture was let go, the page still runs back, and the app pops it. */
+    @Test
+    fun poppedWhileACancelledGestureRunsBack() {
+        val delays = longArrayOf(16, 48, 80, 160, 320)
+        delays.forEachIndexed { round, delay ->
+            push("p$round")
+            startBack()
+            for (step in 1..5) {
+                back.dispatchOnBackProgressed(BackEventCompat(step * 20f, 0f, step / 10f, BackEventCompat.EDGE_LEFT))
+                frames(16)
+            }
+            back.dispatchOnBackCancelled()
+            frames(delay)
+            assertEquals("SETUP: the page stays", 1, manager.backStackEntryCount)
+            stack.call("pop", emptyList())
+            frames(2000)
+            assertEquals("popped pages, $delay ms after the cancel", round + 1, popped.toSet().size)
+        }
+        assertFreed(delays.size)
+    }
+
     @Test
     fun poppedWhileTheNextPageIsPushed() {
         repeat(ROUNDS) {
