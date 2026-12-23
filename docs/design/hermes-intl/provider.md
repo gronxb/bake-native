@@ -1,8 +1,8 @@
 # Hermes Intl provider contract and build
 
-> **TL;DR** `PlatformIntlBake.cpp` asks a provider eight ICU questions over length-prefixed byte messages; Windows answers from `icu.dll` inside `hermesvm.dll`. With no provider, `DateTimeFormat` and `NumberFormat` throw a `RangeError` and collation and case mapping fall back.
+> **TL;DR** `PlatformIntlBake.cpp` asks a provider eight ICU questions over length-prefixed byte messages; Windows answers from `icu.dll` inside `hermesvm.dll`, Android from `android.icu` in the host. With no provider, `DateTimeFormat` and `NumberFormat` throw a `RangeError` and collation and case mapping fall back.
 
-Status: Done on Windows; Android provider removed · Owner: gronxb · Date: 2026-12-12 · Type: reference
+Status: Done on Windows and Android · Owner: gronxb · Date: 2026-12-23 · Type: reference
 
 ## Problem
 
@@ -21,7 +21,7 @@ The edit is idempotent, keeps line endings, and exits 1 when upstream's anchor m
 |---|---|---|
 | `HERMES_ENABLE_INTL` | `ON` | `ON` |
 | `HERMES_INTL_BACKEND_SOURCES` | `intl/PlatformIntlBake.cpp` | `intl/PlatformIntlBake.cpp;intl/bake_intl_windows.cpp` |
-| `HERMES_INTL_BACKEND_INCLUDE` | `intl;native/rust/schema/generated/c` | the same |
+| `HERMES_INTL_BACKEND_INCLUDE` | `intl` | the same |
 
 **Contract.** Each call is `bake_intl_fn(ctx, request, request_len, out, cap, written) -> i32`; `bake_intl_provider` holds eight of them after `struct_size` and `ctx`.
 A message is a sequence of fields: a string is a u32 little-endian byte length plus UTF-8, a number an f64 little-endian (`bake_intl_message.h`).
@@ -61,7 +61,7 @@ Windows needs no install: with none installed, the VM uses `bake_intl_windows_pr
 
 The default locale is `GetUserDefaultLocaleName` without its sort suffix (`de-DE_phoneb`), else `en-US`; `determinism.js` can override it.
 
-**Without a provider** (Android today, or Windows without `icu.dll`), Intl exists with no ICU behind it:
+**Without a provider** (Windows without `icu.dll`, or a host that installs none), Intl exists with no ICU behind it:
 
 - `Intl.DateTimeFormat` and `Intl.NumberFormat` throw `RangeError`: "Intl is unavailable: the host has not installed its ICU provider".
 - `Intl.Collator` and `localeCompare` compare UTF-16 code units; `toLocaleUpperCase` / `toLocaleLowerCase` map ASCII only.
@@ -75,10 +75,4 @@ The default locale is `GetUserDefaultLocaleName` without its sort suffix (`de-DE
 | E3 | Windows resolves 40 ICU functions from System32 | `tools/build-hermes/intl/bake_intl_windows.cpp:31` and `:81` | 40 `X(...)` entries; `LOAD_LIBRARY_SEARCH_SYSTEM32` | ✅ 2026-12-12 |
 | E4 | Fallback collation is code-unit order | `tools/build-hermes/intl/PlatformIntlBake.cpp:1251` | `return x < y ? -1 : x > y ? 1 : 0;` | ✅ 2026-12-12 |
 | E5 | The CMake edit is idempotent | `tools/build-hermes/intl/hermes-cmake.ts:20` | exits 0 when the file already names `HERMES_INTL_BACKEND_SOURCES` | ✅ 2026-12-12 |
-| E6 | The contract header exists for a rebuild | `git ls-files native/rust/schema/generated/c/bake_intl_abi.h` | prints the path | ❌ 2026-12-12: no output; deleted in 297b3a75d |
-
-## Risks
-
-| Risk | Signal | Response |
-|---|---|---|
-| The include path names a deleted directory | E6 fails | restore it from `git show 297b3a75d^:native/rust/schema/generated/c/bake_intl_abi.h` to that path |
+| E6 | The contract header exists for a rebuild | `git ls-files tools/build-hermes/intl/bake_intl_abi.h` | prints the path | ✅ 2026-12-23 |

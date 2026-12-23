@@ -2,6 +2,7 @@
 // (guides/packaging.mdx, "Third-party libraries"). Reads the AAR directly (zip, ELF, manifest XML),
 // with no Android tools, so it runs anywhere `bake` does.
 import { inflateRawSync } from 'node:zlib';
+import { missingIntlLibrary } from './missing-intl-library.ts';
 import {
   ANDROID_RUNTIME,
   type AndroidPackageIdentity,
@@ -337,6 +338,9 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
       message: `${u.jar}: ${g}.* (${nFiles(u.count)}, e.g. ${u.sample}) is not ${pkg.name}'s code (${own.package}.*) and no thirdParty entry claims it`,
       fix: declare(pkg, 'its classes', `"packages": ["${g}"]`),
     });
+
+  const intl = missingIntlLibrary(entries, 'jni/');
+  if (intl) errors.push({ code: 'intl-library-missing', ...intl });
 
   // ---- native libraries
   const soEntries = entries.filter((e) => /^jni\/[^/]+\/[^/]+\.so$/.test(e.name));
