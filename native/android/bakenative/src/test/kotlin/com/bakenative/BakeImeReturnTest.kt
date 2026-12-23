@@ -50,7 +50,10 @@ class BakeImeReturnTest {
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
         root.imeState.below30.animationsAreOn = { true }
         // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
-        root.imeState.below30.layOutAgain = { root.reportImeBelow30() }
+        root.imeState.below30.layOutAgain = {
+            root.reportImeBelow30()
+            true
+        }
         root.imeState.below30.visibleBottom = VisibleBottom { visibleBottom }
         // First, because in this window the views before it would use up the insets of the keyboard.
         decor.addView(root, 0)

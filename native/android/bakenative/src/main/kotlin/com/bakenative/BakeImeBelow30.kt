@@ -2,9 +2,9 @@ package com.bakenative
 
 import android.animation.ValueAnimator
 import android.graphics.Rect
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
-import android.view.WindowManager.LayoutParams
 
 /**
  * How far the keyboard reaches into a window below API 30, in px from the window's bottom edge, or 0. The same
@@ -58,6 +58,7 @@ internal class ImeBelow30State {
 
     /** The last reading compares the visible frame with a size that can be older. See [SystemVisibleBottom]. */
     var isUncertain = false
+    var visiblePx = 0
 
     /** The last reading is the system inset, which comes in one message with the size. */
     var isInset = false
@@ -65,17 +66,28 @@ internal class ImeBelow30State {
     /** The page was told that one. When the keyboard leaves the inset it has gone, and nothing has to be asked again. */
     var wasInset = false
 
-    /** An uncertain change that was read before [layOutAgain], and the window it was read in. */
+    /**
+     * An uncertain change that was read before [layOutAgain], the end of the visible frame then, and the window it was
+     * read in. While a split is dragged at one speed the change can be the same twice, but never the frame.
+     */
     var askedPx = 0
+    var askedVisiblePx = 0
     var askedIn: View? = null
     var askedToMove = true
 
     /**
      * Lays the window out once more with the frame and the insets that the system has by then. Only new attributes make
-     * the view root ask for them, so it gets its own again. A plain requestLayout() would keep the old ones.
+     * the view root ask for them, so it gets its own again. A plain requestLayout() would keep the old ones. False when no layout comes.
      */
-    var layOutAgain: (View) -> Unit = { window ->
-        (window.layoutParams as? LayoutParams)?.let { BakeImeWindow.windowManagerOf(window).updateViewLayout(window, it) }
+    var layOutAgain: (View) -> Boolean = { window ->
+        try {
+            BakeImeWindow.windowManagerOf(window).updateViewLayout(window, window.layoutParams)
+            true
+        } catch (e: IllegalArgumentException) {
+            // The window has just gone, and the keyboard over it with it.
+            Log.i("BakeIme", "No other layout for the keyboard: $e")
+            false
+        }
     }
 
     fun forgetQuestion() {
@@ -183,11 +195,14 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     if (readPx == imeBottomInsetPx) return readPx
     if (extra == null) {
         state.isUncertain = readPx > 0 || !state.wasInset
+        state.visiblePx = visiblePx
         return readPx
     }
     // Both windows have the same display frame. With adjustNothing the visible frame of this one ends at the system
     // inset, so together they give the frame's end, and only what the extra window was told is left of the difference.
     val frameBottomPx = state.visibleBottom.of(window) + systemPx
+    // The frame has changed between the two answers. Its new size lays both windows out once more.
+    if (state.visibleBottom.of(extra) != visiblePx) return imeBottomInsetPx
     @Suppress("DEPRECATION")
     val extraStablePx = extra.rootWindowInsets?.stableInsetBottom ?: stablePx
     return imeBottomBelow30(0, extraStablePx, frameBottomPx, visiblePx)
@@ -206,12 +221,15 @@ internal fun BakeNativeRootView.reportImeBelow30(afterLayout: Boolean = true) {
     var animate = afterLayout
     if (state.isUncertain) {
         val window = (imeOwnerBelow30() ?: this).rootView
-        val isAnswer = afterLayout && state.askedPx == nextPx && state.askedIn === window
+        val isAnswer = afterLayout && state.askedPx == nextPx && state.askedVisiblePx == state.visiblePx && state.askedIn === window
         if (!isAnswer) {
             if (!afterLayout) state.askedToMove = false
             state.askedPx = nextPx
+            state.askedVisiblePx = state.visiblePx
             state.askedIn = window
-            return state.layOutAgain(window)
+            // A question that nobody heard has no answer, and the next change must not be taken for it.
+            if (!state.layOutAgain(window)) state.forgetQuestion()
+            return
         }
         animate = state.askedToMove
     }
