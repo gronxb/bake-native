@@ -42,6 +42,8 @@ class SystemBarIconsTest {
     @Before
     fun setUp() {
         activity.actionBar?.hide()
+        // What the default theme of the test wrote there.
+        activity.window.decorView.systemUiVisibility = 0
         BakeNativeRootView.skipNativeInitForTest = true
         root = try {
             BakeNativeRootView(activity)
@@ -164,6 +166,27 @@ class SystemBarIconsTest {
             ShadowRootWithModal.show(root, null)
             rest()
         }
+    }
+
+    /** Themes and older libraries set the icons through the flags of the view, also on new versions. */
+    @Test
+    fun aModalHasTheIconsThatTheHostSetInTheOldWay() {
+        activity.window.decorView.systemUiVisibility = STATUS_23 or NAVIGATION_26
+        ShadowRootWithModal.show(root, content)
+        rest()
+        assertEquals("modal", "status dark, navigation dark", icons(modalWindow()))
+    }
+
+    @Test
+    fun aRootThatGivesTheWindowBackKeepsIconsSetInTheOldWay() {
+        activity.window.decorView.systemUiVisibility = STATUS_23 or NAVIGATION_26
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        ShadowRootWithModal.show(root, content)
+        rest()
+        assertEquals("modal over a black page", "status white, navigation white", icons(modalWindow()))
+        root.syncsHostWindowChrome = false
+        assertEquals("the host's own again", "status dark, navigation dark", icons(activity.window))
     }
 
     @Test
