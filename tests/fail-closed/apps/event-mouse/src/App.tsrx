@@ -1,5 +1,6 @@
-// expect: event-onMouse
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container onMouseEnter={() => {}}>Hover</bake-container>
+  <View onMouseEnter={() => {}}>Hover</View>
 }

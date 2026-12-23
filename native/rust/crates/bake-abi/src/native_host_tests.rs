@@ -33,6 +33,37 @@ fn apple_payload_layout() {
     assert_eq!(size_of::<Callbacks>(), 48);
 }
 
+// A pointer and a length take 4 bytes each. u64 and f64 keep an alignment of 8 on 32-bit ARM.
+// Constants, so `cargo check --tests` for a 32-bit target proves them without a device.
+#[cfg(target_pointer_width = "32")]
+const _: () = {
+    use crate::prefetch::{Callbacks, Head, Request};
+    use bake_host::*;
+    assert!(align_of::<u64>() == 8);
+    assert!(align_of::<f64>() == 8);
+    assert!(size_of::<HostNodeKind>() == 1);
+    assert!(size_of::<ControlKind>() == 1);
+    assert!(size_of::<Transform2D>() == 24);
+    assert!(size_of::<ShadowSpec>() == 24);
+    assert!(size_of::<GradientSpec>() == 40);
+    assert!(size_of::<StickyConstraint>() == 52);
+    assert!(size_of::<ResolvedVisual>() == 156);
+    assert!(size_of::<ResolvedTextRun>() == 36);
+    assert!(size_of::<ResolvedTextRuns>() == 32);
+    assert!(size_of::<ResolvedImage>() == 44);
+    assert!(size_of::<ControlPatch>() == 64);
+    assert!(size_of::<CustomPayload>() == 24);
+    assert!(size_of::<ListConfig>() == 16);
+    assert!(size_of::<ResolvedA11y>() == 40);
+    assert!(size_of::<TextMeasureReq>() == 36);
+    assert!(size_of::<HttpReq>() == 48);
+    assert!(size_of::<ModuleCall>() == 32);
+    assert!(size_of::<CHostVTable>() == 108);
+    assert!(size_of::<Request>() == 64);
+    assert!(size_of::<Head>() == 24);
+    assert!(size_of::<Callbacks>() == 24);
+};
+
 unsafe fn append(doc: *mut NativeDoc, tag: Tag) -> *mut Node {
     let node = (*doc).create_baked_node(tag);
     (*doc).insert_node(bake_native_doc_root(doc), node, null_mut());
@@ -127,7 +158,7 @@ fn public_snapshot_handles_drive_gpu_and_recycler_callbacks() {
     }
     unsafe extern "C" fn bind(_: *mut c_void, _: *mut c_void, id: bake_host::NodeId, mask: u32) {
         let mut ids = IDS.get();
-        ids[(mask & 1) as usize] = id.0 as u64;
+        ids[(mask & 1) as usize] = id.bits();
         IDS.set(ids);
     }
     let mut mock = MockHostConfig::new();

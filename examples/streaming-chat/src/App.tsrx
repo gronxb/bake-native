@@ -371,7 +371,7 @@ export function App() @{
     }
   };
 
-  <View class="workspace">
+  <View class="workspace old-font">
     <View accessibilityRole="navigation" class={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} accessibilityLabel="Threads">
       <Text class="sidebar-heading">Threads</Text>
       @for (const t of threads; key t.id) {

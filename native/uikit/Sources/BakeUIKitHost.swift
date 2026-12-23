@@ -88,13 +88,14 @@ final class BakeUIKitHost {
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
   var docPtr: OpaquePointer?
   var applyingPatch = false
-  var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt, UInt32)] = [:]
+  var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt64, UInt32)] = [:]
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
   var pendingCommands: [() -> Void] = []
   var commandFlushScheduled = false
   let backdropBlurViews = NSHashTable<UIView>.weakObjects()
   var isRefreshingBackdropBlurs = false
   var styleContext: OpaquePointer?
+  let fonts = BakeRootFonts()
   var bundleDirectory: URL? {
     didSet {
       // Update any image/video views already created before bundleDirectory was assigned

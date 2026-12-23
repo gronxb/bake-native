@@ -1,5 +1,7 @@
-// expect: element-scroll-write
+// expect: element-ref-member
 // target: ios
+// A View ref is a ViewRef, which has no scroll offset.
+import { View } from '@bake-native/octane';
 import { useRef } from 'octane';
 
 export function App() @{
@@ -10,5 +12,5 @@ export function App() @{
     el.scrollTop = 0;
     el['scrollLeft'] += 1;
   };
-  <bake-container ref={box} onClick={reset}>Reset scroll</bake-container>
+  <View ref={box} onClick={reset}>Reset scroll</View>
 }

@@ -1,5 +1,6 @@
-// expect: attribute-unknown
+// expect: view-prop-unknown
 
+import { View } from '@bake-native/octane';
 export function App() @{
-  <bake-container foo="1">Text</bake-container>
+  <View foo="1">Text</View>
 }
