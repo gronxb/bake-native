@@ -95,6 +95,9 @@ async function run(
     { scheduleMicrotask: signal.scheduleAfterCommit },
   );
   signal.setHostContext(root, element);
+  const text = () => nodes().find((node) => node.text?.startsWith('N '))?.text;
+  // What the screen shows when the turn of the update or the press ends, before any later task.
+  let atTurnEnd: string | undefined;
   const box = () => signal.byKey.get(bn.key(label('box'))).id;
   let live = at === 'the first render';
   let count = 0;
@@ -126,12 +129,13 @@ async function run(
     if (at === 'a press')
       turn(() => signal.dispatchFromNative(root, element, null, bn.key(label('go')), 'press', 0, ''));
     else turn(() => api.bump!());
+    atTurnEnd = text();
     await settle();
   }
-  const shown = nodes().find((node) => node.text?.startsWith('N '))?.text;
+  const shown = text();
   root.dispose?.();
   signal.dispose();
-  return { log: count > LIMIT ? 'the effect never stops' : log.join(' '), shown, errors };
+  return { log: count > LIMIT ? 'the effect never stops' : log.join(' '), shown, atTurnEnd, errors };
 }
 
 export function effectFocusCases(renderer: unknown, App: unknown) {
@@ -143,7 +147,7 @@ export function effectFocusCases(renderer: unknown, App: unknown) {
           // Nothing has the focus at the first render.
           if (calls === 'blur()' && at === 'the first render') continue;
           test(`${calls} on a ${kind} in a ${hook === 'layout' ? 'layout effect' : 'useEffect'} after ${at}`, async () => {
-            const { log, shown, errors } = await run(renderer, App, kind, hook, calls, at);
+            const { log, shown, atTurnEnd, errors } = await run(renderer, App, kind, hook, calls, at);
             const n = at === 'the first render' ? 0 : 1;
             const before = calls === 'blur()' ? 1 : 0;
             const heard = CALLS[calls]('focus blur').split(' ');
@@ -155,7 +159,10 @@ export function effectFocusCases(renderer: unknown, App: unknown) {
               expect(log).toBe(`render { ${events} } render`);
               expect(shown).toBe(`N ${n} F ${before + heard.length}`);
             }
-            if (at === 'a press' && !calls.includes('then')) expect(shown).toBe(`N 1 F ${before + 1}`);
+            if (at === 'a press' && !calls.includes('then')) {
+              expect(shown).toBe(`N 1 F ${before + 1}`);
+              expect(atTurnEnd).toBe(shown);
+            }
           });
         }
 }
