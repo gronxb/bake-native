@@ -76,6 +76,11 @@ class MovedRootInsetsTest {
     /** The height of the page (dp) in every frame that was drawn. */
     private val pictures = mutableListOf<Float>()
 
+    /** The commits that the draw listeners of the root made, for every frame. */
+    private val commitsBeforeDraw = mutableListOf<Int>()
+
+    private fun commits() = NativeCalls.log.count { it.startsWith("commit") }
+
     /** Shows a root of [height] px at [top], and checks the page it starts with, from its first picture on. */
     private fun show(top: Int, height: Int, pageDp: Float) {
         NativeCalls.reset()
@@ -93,9 +98,15 @@ class MovedRootInsetsTest {
         stage.setOnApplyWindowInsetsListener { _, _ -> bars }
         ShadowChoreographer.setPaused(true)
         ShadowChoreographer.setFrameDelay(FRAME)
+        var commitsOfLayout = 0
+        // A view hands its listeners over before its children are attached, so this one runs first.
+        stage.viewTreeObserver.addOnPreDrawListener { commitsOfLayout = commits(); true }
         activity.setContentView(stage)
         // Added after the listener of the root, so it sees what the frame shows.
-        stage.viewTreeObserver.addOnPreDrawListener { pictures.add(root.viewportDpForTest.second) }
+        stage.viewTreeObserver.addOnPreDrawListener {
+            commitsBeforeDraw.add(commits() - commitsOfLayout)
+            pictures.add(root.viewportDpForTest.second)
+        }
         stage.dispatchApplyWindowInsets(bars)
         frames(5)
         assertEquals("pages in the first pictures", listOf(pageDp), pictures.distinct())
@@ -251,6 +262,59 @@ class MovedRootInsetsTest {
         stage.laysOutAtTheTopFirst = true
         show(top = 800, height = 1400, pageDp = 652f)
         assertFalse("waits for a rest", waitsForAFrame())
+        assertEquals("commits before the first draw", 1, commitsBeforeDraw.first())
+        assertEquals("commits before the next draws", 0, commitsBeforeDraw.drop(1).sum())
+    }
+
+    /**
+     * The host animates the height of its sheet: it grows from the window's lower edge, and only the
+     * navigation bar covers it in every frame. The top of the window, where each layout starts, must
+     * reach neither the page nor JavaScript.
+     */
+    @Test
+    fun aSheetThatIsResizedInEveryFrameCommitsOnceAFrame() {
+        stage.laysOutAtTheTopFirst = true
+        show(top = 1000, height = 400, pageDp = 152f)
+        val heights = (420..800 step 20).toList()
+        assertEquals(20, heights.size)
+        val sent = heights.map { height ->
+            stage.childTop = 1400 - height
+            slot.layoutParams = slot.layoutParams.apply { this.height = height }
+            // One draws the new height, the other shows that nothing follows.
+            frames(2)
+            NativeCalls.take()
+        }
+        val expected = heights.map { height ->
+            val size = "400.0 x ${(height - 96) / 2f}"
+            listOf("commit $size", "resize $size")
+        }
+        assertEquals(expected, sent)
+        assertEquals("at rest", nothing, atRest())
+    }
+
+    /** The listener commits here, and still lets the frame be drawn. */
+    @Test
+    fun aCorrectionBeforeTheDrawNeverCancelsTheDraw() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        root.windowBars = BakeWindowBars(intArrayOf(0, 0, 48, 0), intArrayOf(0, 0, 48, 0), fresh = false)
+        val top = placeOf(0, 0)
+        root.placeWatch.placement.readsAtOnce(top, root.width, root.height, 800, 1400, newBars = true)
+        assertTrue(root.placeWatch.onPreDraw())
+        assertEquals(once(676f), NativeCalls.take())
+        assertTrue(root.placeWatch.onPreDraw())
+        assertEquals("only once", nothing, NativeCalls.take())
+    }
+
+    /** Nothing is read in the layout of such a list, so nothing is checked before the draw. */
+    @Test
+    fun aRootThatOnlyScrollsNeverCommitsBeforeTheDraw() {
+        show(top = 160, height = 400, pageDp = 200f)
+        commitsBeforeDraw.clear()
+        move(140 downTo -440 step 20, ::scroll)
+        move(-420..160 step 20, ::scroll)
+        atRest()
+        assertTrue("frames", commitsBeforeDraw.size >= 50)
+        assertEquals(0, commitsBeforeDraw.sum())
     }
 
     /** The same layout runs again for new bars, when the root was already shown. */
@@ -365,12 +429,18 @@ class MovedRootInsetsTest {
         assertEquals("full height", once(628f), atRest())
     }
 
-    /** It rested when it left, so only its place tells that something changed. */
+    /**
+     * A decision, not an accident: it was shown before, so it keeps its page until it rests, for about
+     * two frames. A list that takes a row out and back in would change its page at every return.
+     */
     @Test
     fun aRootThatLeftAtRestHearsOnceOfTheBarsAtItsNewPlace() {
         show(top = 0, height = 400, pageDp = 176f)
+        pictures.clear()
         leaveAndComeBackAlive(top = 240)
         assertEquals(once(200f), atRestInTheWindow())
+        assertEquals("pages in the pictures", listOf(176f, 200f), pictures.distinct())
+        assertTrue("pictures with the old page: $pictures", pictures.count { it == 176f } <= 3)
     }
 
     // --- the keyboard ------------------------------------------------------------------------------

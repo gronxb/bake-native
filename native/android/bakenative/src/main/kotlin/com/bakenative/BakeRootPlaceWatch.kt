@@ -10,9 +10,9 @@ import android.view.ViewTreeObserver
  * For a root that only moved, that comparison starts a frame callback and does nothing else. The
  * callback waits for the rest of the root, tells the page once, and stops.
  *
- * Insets that were read for this very frame are read again if the host moved the root after its
- * layout, so no picture shows the insets of a place where the root never was. Another layout would
- * not help: such a host starts each one at the wrong place. The draw is never cancelled.
+ * If the host moved the root after a layout that read its insets, they are read again before the draw,
+ * so no picture shows the insets of a place where the root never was. Another layout would not help:
+ * such a host starts each one at the wrong place. The draw is never cancelled.
  */
 internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     ViewTreeObserver.OnPreDrawListener, Choreographer.FrameCallback {
@@ -39,7 +39,7 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     override fun onPreDraw(): Boolean {
         if ((placement.moves && !placement.unchecked) || !placeMatters()) return true
         val place = root.laidOutPlaceInWindow()
-        if (placement.wasReadElsewhere(place)) {
+        if (placement.readsBeforeDraw(place)) {
             root.takeSafeAreaBeforeDraw(place)
             root.reportKeyboardAtRest()
         } else {

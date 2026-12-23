@@ -10,7 +10,7 @@ class BakeRootPlacementTest {
     private val placement = BakeRootPlacement()
 
     /** A frame that is drawn where the layout read the place. */
-    private fun draws(y: Int) = assertFalse(placement.wasReadElsewhere(placeOf(0, y)))
+    private fun draws(y: Int) = assertFalse(placement.readsBeforeDraw(placeOf(0, y)))
 
     private fun reads(y: Int, height: Int = 400, windowHeight: Int = 1400, newBars: Boolean = false) =
         placement.readsAtOnce(placeOf(0, y), 800, height, 800, windowHeight, newBars)
@@ -66,14 +66,27 @@ class BakeRootPlacementTest {
     fun aPlaceReadForAFrameIsCheckedOnceBeforeThatFrameIsDrawn() {
         reads(0)
         assertFalse("not a movement yet", placement.startsToMove(placeOf(0, 800)))
-        assertTrue("moved after the layout", placement.wasReadElsewhere(placeOf(0, 800)))
+        assertTrue("moved after the layout", placement.readsBeforeDraw(placeOf(0, 800)))
         assertTrue(placement.restsAt(placeOf(0, 800)))
-        assertFalse("the next frame", placement.wasReadElsewhere(placeOf(0, 760)))
+        assertFalse("the next frame", placement.readsBeforeDraw(placeOf(0, 760)))
         assertTrue("now it moves", placement.startsToMove(placeOf(0, 760)))
-        // A new size during the movement is checked as well, and the movement goes on.
-        assertTrue(reads(0, height = 300))
-        assertTrue(placement.wasReadElsewhere(placeOf(0, 720)))
+        // A new size during the movement is read before the draw as well, and the movement goes on.
+        assertFalse(reads(0, height = 300))
+        assertTrue(placement.readsBeforeDraw(placeOf(0, 720)))
         assertTrue(placement.moves)
+    }
+
+    @Test
+    fun aRootThatWasMovedAfterALayoutIsReadOnlyBeforeTheDrawFromThenOn() {
+        assertTrue(reads(0))
+        assertTrue(placement.readsBeforeDraw(placeOf(0, 800)))
+        assertFalse("not in the layout", reads(0, height = 300))
+        assertTrue(placement.readsBeforeDraw(placeOf(0, 800)))
+        assertFalse(reads(0, height = 200))
+        assertTrue("also where the layout put it", placement.readsBeforeDraw(placeOf(0, 0)))
+        assertFalse("nothing new", placement.readsBeforeDraw(placeOf(0, 0)))
+        placement.leaves()
+        assertTrue("another host, perhaps", reads(0, height = 300))
     }
 
     @Test
