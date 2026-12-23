@@ -1,8 +1,9 @@
 // The CPU load of the whole PC, 0 to 100. A busy PC delays the key of an Invoke, so a window waits for a quiet minute.
+// The T3 app alone keeps this PC at about 37 percent, so the limit is above that.
 import { cpus } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export const QUIET_PERCENT = 25;
+export const QUIET_PERCENT = 60;
 
 const read = () => {
   const times = cpus().map((cpu) => cpu.times);
