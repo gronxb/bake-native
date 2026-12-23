@@ -135,4 +135,10 @@ function alternatives(node: any, scope: any, seen = new Set(), expandArrays = tr
   return sharedAlternatives(node, scope, { calls: callRules(scope), expandArrays, includeAbsent }, seen);
 }
 
-export { nameOf, unwrap, propName, loc, bindings, isReactModule, reference, alternatives };
+/** `Platform`, as React code imports it. */
+const isPlatform = (node: any, scope: any): boolean => {
+  const ref = reference(node, scope);
+  return ref?.name === 'Platform' && (isReactModule(ref.module) || ref.module === '@bake-native/core');
+};
+
+export { isPlatform, nameOf, unwrap, propName, loc, bindings, isReactModule, reference, alternatives };

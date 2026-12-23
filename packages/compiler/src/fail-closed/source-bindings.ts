@@ -1,4 +1,5 @@
 // Follows a name in a program to the values its source gives it. Shared by every renderer's style check.
+import { bothSides, isChoice, isUndefined, type Sides } from './ast-utils.ts';
 import { patternNames } from './scope.ts';
 
 const nameOf = (node: any) => node?.name ?? node?.value;
@@ -18,7 +19,11 @@ const BLOCKS = new Set([
 // Imports and constants resolve where the expression is declared. A prop, destructured
 // parameter or local mutable binding shadows an outer constant even before its first use.
 // The bundler writes a file's own constants as `var`: in `bundled` code, a `var` that gets one value is a constant too.
-export function bindings(program: any, { bundled = false } = {}) {
+// `sides` makes the rule for choices from the scope of the program (target-sides.ts).
+export function bindings(
+  program: any,
+  { bundled = false, sides }: { bundled?: boolean; sides?: (scope: any) => Sides } = {},
+) {
   const frames = new Map<any, any>();
   const frame = (parent: any) => ({ parent, names: new Map(), resolved: null });
   const root = frame(null);
@@ -80,6 +85,7 @@ export function bindings(program: any, { bundled = false } = {}) {
       owner?.names.get(name)?.assigned?.push(target.type === 'Identifier' ? value : undefined);
     }
   // Looked up through the enclosing scopes on demand: a bundle has thousands of names and of scopes.
+  let programSides: Sides | undefined;
   function resolveFrame(f: any): any {
     if (f.resolved) return f.resolved;
     const find = (name: string) => {
@@ -97,6 +103,7 @@ export function bindings(program: any, { bundled = false } = {}) {
       params: lookup((decl) => decl?.param),
       has: (name: string) => find(name) !== undefined,
       at: (node: any) => resolveFrame(frames.get(node) ?? f),
+      sides: (choice: any) => (programSides ??= sides?.(resolveFrame(root)) ?? bothSides)(choice),
     };
     return f.resolved;
   }
@@ -120,67 +127,114 @@ export interface AlternativesOptions {
 
 /**
  * The values `node` can have, as far as the source shows: constants, members of constant objects,
- * both sides of a choice, and the items of an array. A value it cannot follow is returned as it is.
+ * the sides of a choice that the target can run, and the items of an array. A value it cannot follow is returned as it is.
  * Each value is returned once, however many ways lead to it.
  */
 export function alternatives(node: any, scope: any, options: AlternativesOptions = {}, seen = new Set<any>()): any[] {
   const { calls, expandArrays = true, includeAbsent = false } = options;
   const path = new Set(seen);
-  const known = new Map<any, any[]>();
+  const known = { true: new Map<any, any[]>(), false: new Map<any, any[]>() };
   // Whether a value refers to itself: what is found inside such a loop depends on where it was entered.
   let looped = false;
-  const choices = (n: any): any[] => {
+  const choices = (n: any, absent: boolean): any[] => {
     if (!n) return [null];
     if (path.has(n)) {
       looped = true;
       return [null];
     }
-    const before = known.get(n);
+    const before = known[`${absent}`].get(n);
     if (before) return before;
     const outer = looped;
     looped = false;
     path.add(n);
-    const found = [...new Set(step(n))];
+    const found = [...new Set(step(n, absent))];
     path.delete(n);
-    if (!looped) known.set(n, found);
+    if (!looped) known[`${absent}`].set(n, found);
     looped ||= outer;
     return found;
   };
-  const step = (n: any): any[] => {
+  const objectOf = (found: any): any => (found?.type === 'CallExpression' ? (calls?.object?.(found) ?? found) : found);
+  /** What an object sets a field to. Undefined when the source does not show it. */
+  type Field = { values: Set<any>; mayLack: boolean } | undefined;
+  const fields = new Map<any, Map<string, Field>>();
+  const fieldOf = (object: any, key: string, absent: boolean): Field => {
+    if (object?.type !== 'ObjectExpression') return;
+    let read = fields.get(object);
+    if (!read) fields.set(object, (read = new Map()));
+    const id = `${absent}:${key}`;
+    if (!read.has(id)) {
+      read.set(id, undefined); // An object that spreads itself.
+      read.set(id, readField(object, key, absent));
+    }
+    return read.get(id);
+  };
+  // From the end: the last property of that name counts.
+  const readField = (object: any, key: string, absent: boolean): Field => {
+    const values = new Set<any>();
+    const add = (more: Iterable<any>) => {
+      for (const value of more) values.add(value);
+    };
+    for (let i = object.properties.length - 1; i >= 0; i--) {
+      const p = object.properties[i];
+      if (p.type === 'SpreadElement') {
+        // Each object the spread can add sets the field, or leaves it to what stands before.
+        let mayLack = false;
+        for (const found of choices(p.argument, true)) {
+          if (!found || isUndefined(found) || (found.type === 'Literal' && !found.value)) {
+            mayLack = true;
+            continue;
+          }
+          const inner = fieldOf(objectOf(found), key, absent);
+          if (!inner) return;
+          add(inner.values);
+          mayLack ||= inner.mayLack;
+        }
+        if (!mayLack) return { values, mayLack: false };
+        continue;
+      }
+      const name = propName(p);
+      if (name === undefined) return;
+      if (String(name) !== key) continue;
+      if (p.kind !== 'init') return;
+      add(choices(p.value, absent));
+      return { values, mayLack: false };
+    }
+    return { values, mayLack: true };
+  };
+  const step = (n: any, absent: boolean): any[] => {
+    const inner = (child: any) => choices(child, absent);
     if (['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'ParenthesizedExpression'].includes(n.type))
-      return choices(n.expression);
+      return inner(n.expression);
     if (n.type === 'Identifier') {
       const value = scope.at(n).values.get(n.name);
-      return value ? choices(value) : [n];
+      return value ? inner(value) : [n];
     }
-    if (n.type === 'ConditionalExpression') return [...choices(n.consequent), ...choices(n.alternate)];
-    if (n.type === 'LogicalExpression') {
+    if (isChoice(n)) {
+      const values = (scope.sides ?? bothSides)(n).flatMap(inner);
       // A falsy spread preserves earlier handlers, even when reached through a field or hook.
-      if (n.operator === '&&') return includeAbsent ? [null, ...choices(n.right)] : choices(n.right);
-      return [...choices(n.left), ...choices(n.right)];
+      return absent && n.operator === '&&' ? [null, ...values] : values;
     }
-    if (expandArrays && n.type === 'ArrayExpression') return n.elements.flatMap(choices);
-    if (n.type === 'CallExpression') return calls?.expand?.(n, choices, includeAbsent) ?? [n];
+    if (expandArrays && n.type === 'ArrayExpression') return n.elements.flatMap(inner);
+    if (n.type === 'CallExpression') return calls?.expand?.(n, inner, absent) ?? [n];
     if (n.type === 'MemberExpression') {
       if (calls?.opaque?.(n)) return [n];
       const key = n.computed ? n.property.value : n.property.name;
       if (key === undefined) return [n];
-      return choices(n.object).flatMap((found) => {
-        const object = found?.type === 'CallExpression' ? (calls?.object?.(found) ?? found) : found;
-        const field = object?.properties?.find((p: any) => p.type === 'Property' && propName(p) === key);
-        return field ? choices(field.value) : [n];
+      return inner(n.object).flatMap((found) => {
+        const values = fieldOf(objectOf(found), String(key), absent)?.values;
+        return values?.size ? [...values] : [n];
       });
     }
     return [n];
   };
-  return choices(node);
+  return choices(node, includeAbsent);
 }
 
 /**
  * The style objects and texts that the style value `node` reaches by name: `styles.a`, `{ ...base }`,
  * an item of an array. What stands in the value itself is not repeated.
  */
-export function referencedStyles(node: any, resolve: (expr: any) => any[]): any[] {
+export function referencedStyles(node: any, resolve: (expr: any) => any[], sides: Sides = bothSides): any[] {
   const out: any[] = [];
   const seen = new Set<any>();
   const visit = (n: any, byName: boolean): void => {
@@ -199,12 +253,8 @@ export function referencedStyles(node: any, resolve: (expr: any) => any[]): any[
         for (const item of n.elements) visit(item?.type === 'SpreadElement' ? item.argument : item, byName);
         return;
       case 'ConditionalExpression':
-        visit(n.consequent, byName);
-        visit(n.alternate, byName);
-        return;
       case 'LogicalExpression':
-        if (n.operator !== '&&') visit(n.left, byName);
-        visit(n.right, byName);
+        for (const side of sides(n)) visit(side, byName);
         return;
       case 'TSAsExpression':
       case 'TSSatisfiesExpression':

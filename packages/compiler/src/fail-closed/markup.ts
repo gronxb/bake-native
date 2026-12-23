@@ -21,6 +21,7 @@ import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
 import { freeReferences } from './scope.ts';
 import { nativeMarkupIssues, SUPPORT, svgCssIssues, VIEW_ELEMENTS } from './support.ts';
+import { targetSides } from './target-sides.ts';
 
 function emittedName(node: any): string | undefined {
   return node?.type === 'MemberExpression' ? node.property?.name : node?.name;
@@ -304,6 +305,15 @@ const styleSheetCalls: CallRules = {
   object: (call) => (styleSheetMethod(call) === 'create' ? call.arguments[0] : undefined),
 };
 
+/** BakeNative's `Platform` in a bundle: the object of that name whose `OS` is a getter. */
+const isBundledPlatform = (node: any, scope: any): boolean =>
+  node.type === 'Identifier' &&
+  /^Platform(?:\$\d+)?$/.test(node.name) &&
+  !!scope
+    .at(node)
+    .values.get(node.name)
+    ?.properties?.some((p: any) => p.kind === 'get' && p.key.name === 'OS');
+
 /**
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
@@ -348,10 +358,15 @@ export function markupIssues(
   const rowMembers = new WeakMap<any, any[]>();
   let scope: any;
   /** The names of the bundle, read only when a style uses one. */
-  const names = { at: (node: any) => (scope ??= bindings(program, { bundled: true })).at(node) };
+  const allNames = () =>
+    (scope ??= bindings(program, {
+      bundled: true,
+      sides: (root) => targetSides(root, { target, isPlatform: isBundledPlatform }),
+    }));
+  const names = { at: (node: any) => allNames().at(node), sides: (choice: any) => allNames().sides(choice) };
   const follow = (expr: any, expandArrays = true): any[] =>
     alternatives(expr, names, { calls: styleSheetCalls, expandArrays });
-  const valueOf = (expr: any): any[] => follow(expr, false);
+  const reading = { resolve: (expr: any): any[] => follow(expr, false), sides: names.sides };
   // A style object used by several elements is one place in the source: it is read and reported once.
   const cssOf = new Map<any, string | null>();
   const reported = new Set<string>();
@@ -359,8 +374,8 @@ export function markupIssues(
   const addStyle = (slot: any): void => {
     const values = rowMembers.get(slot) ?? [slot];
     // The value itself, and each style it reaches by name: a finding then points to that object.
-    for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow)])) {
-      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, valueOf));
+    for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
+      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
       const css = cssOf.get(val);
       if (css) styles.push({ css, start: val.start });
     }
@@ -368,7 +383,7 @@ export function markupIssues(
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
     if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
-      for (const finding of inlineStyleIssues(val, { resolve: valueOf })) {
+      for (const finding of inlineStyleIssues(val, reading)) {
         // A style reached by name has its own place in the source. One in the slot is looked up from its element.
         const byName = finding.start < val.start || finding.start >= val.end;
         if (!byName) out.push({ ...finding, tag, nth });

@@ -134,6 +134,72 @@ App();`;
     assert.deepEqual(check('{ width: 1 }; one.height = size;', 'one'), { issues: [], css: ['x { width: 1px }'] });
   });
 
+  test('the side of a choice for another platform is not checked', () => {
+    // As the bundle holds BakeNative's `Platform`, and as the dev build leaves `import.meta.env.BAKE_TARGET`.
+    const declared = [
+      "var Platform = { get OS() { return detectOs(); }, isTV: false };\nvar isWeb = Platform.OS === 'web';\n",
+      "const Platform$1 = { get OS() { return detectOs(); } };\nconst isWeb = !('ios' !== 'web');\n",
+    ];
+    const web = "{ userSelect: 'none' }";
+    for (const [i, on] of ["Platform.OS === 'web'", "Platform$1.OS === 'web'"].entries()) {
+      const check = (style: string, named = '{}') => findings(style, [`${declared[i]}var one = ${named};\n`]);
+      const none = { issues: [], css: [] };
+      for (const test of [on, 'isWeb', "import.meta.env.BAKE_TARGET === 'web'"]) {
+        for (const side of [`${test} ? ${web} : {}`, `{ ...(${test} ? ${web} : {}) }`, `{ ...(${test} && ${web}) }`]) {
+          assert.deepEqual(check(side), none, side);
+          assert.deepEqual(check('one', side), none, side);
+          assert.deepEqual(check('one.a', `{ a: ${side} }`), none, side);
+          assert.deepEqual(check('{ ...one.a }', `{ a: ${side} }`), none, side);
+        }
+        assert.deepEqual(check(`{ width: ${test} ? 'fit-content' : 3 }`).css, ['x { width: 3px }'], test);
+        // The side this target runs, also behind `||`.
+        assert.deepEqual(check('one.a', `{ a: ${test} ? {} : ${web} }`).issues, [REFUSED], test);
+        assert.deepEqual(check(`{ ...(${test} || ${web}) }`).issues, [REFUSED], test);
+      }
+      // Both sides when the source does not decide.
+      assert.deepEqual(check('one.a', `{ a: on ? ${web} : {} }`).issues, [REFUSED]);
+    }
+    // An app's own object of that name is not BakeNative's.
+    const own = [`var Platform = { OS: read() }; var one = ${web};\n`];
+    assert.deepEqual(findings("Platform.OS === 'web' ? one : {}", own).issues, [REFUSED]);
+  });
+
+  test('macOS is `mac` in `BAKE_TARGET` and `macos` in `Platform.OS`', () => {
+    const checked = (test: string) => {
+      const code = `var Platform = { get OS() { return detectOs(); } };
+var plan = universalPlan('native', { kind: 'host', type: 'bake-container', bindings: [['style', 0]] });
+universalValue(plan, [${test} ? { userSelect: 'none' } : {}]);`;
+      return markupIssues(parseAst(code), 'mac', { code }).issues.length > 0;
+    };
+    assert.ok(checked("Platform.OS === 'macos'"));
+    assert.ok(checked("import.meta.env.BAKE_TARGET === 'mac'"));
+    assert.ok(!checked("Platform.OS === 'mac'"));
+  });
+
+  test('a field set more than once: the last value counts', () => {
+    const X = "{ userSelect: 'none' }";
+    const refused = (object: string, more = '') =>
+      findings('one.a', [`var one = ${object};\n${more}`]).issues.includes(REFUSED);
+    assert.ok(!refused(`{ a: ${X}, a: { width: 1 } }`));
+    assert.ok(refused(`{ a: { width: 1 }, a: ${X} }`));
+    // A spread after the field sets it too.
+    assert.ok(!refused(`{ a: ${X}, ...two }`, 'var two = { a: { width: 1 } };\n'));
+    assert.ok(refused(`{ a: { width: 1 }, ...two }`, `var two = { a: ${X} };\n`));
+    assert.ok(refused('{ ...two }', `var two = { a: ${X} };\n`));
+    assert.ok(refused(`{ a: ${X}, ...two }`, 'var two = { b: { width: 1 } };\n'), 'another field');
+    assert.ok(refused(`{ a: ${X}, ...(on && two) }`, 'var two = { a: { width: 1 } };\n'), 'perhaps not spread');
+    assert.ok(refused(`{ a: ${X}, ...three }`, 'var two = { a: {} }; var three = on && two;\n'), 'by name');
+    assert.ok(refused(`{ a: ${X}, ...(on ? two : {}) }`, 'var two = { a: { width: 1 } };\n'), 'one side');
+    // What the source cannot show may set the field, unless the field stands after it.
+    for (const unknown of ['...props', '...read()', '...(on ? props : {})', '[size]: {}', 'get a() { return {}; }']) {
+      assert.ok(!refused(`{ a: ${X}, ${unknown} }`), unknown);
+      assert.ok(refused(`{ ${unknown}, a: ${X} }`), unknown);
+    }
+    assert.ok(!refused('{ a: { width: 1 }, ...one }'), 'an object that spreads itself');
+    const chain = Array.from({ length: 40 }, (_, i) => `var v${i + 1} = { ...v${i}, ...(on && v${i}) };\n`).join('');
+    assert.ok(refused('{ ...v40 }', `var v0 = { a: ${X} };\n${chain}`), 'each object is read once');
+  });
+
   test('a value is visited once, however many choices lead to it', () => {
     const chain = Array.from({ length: 40 }, (_, i) => `var v${i + 1} = on ? v${i} : v${i};\n`).join('');
     const { issues, css } = findings('v40', [`var v0 = { userSelect: 'none' };\n${chain}`]);

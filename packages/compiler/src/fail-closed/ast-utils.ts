@@ -244,30 +244,42 @@ function hasInvalidInlineCssSyntax(s: string): boolean {
   return quote !== 0 || stack.length > 0;
 }
 
-function unwrapExpr(n: any): any {
+export function unwrapExpr(n: any): any {
   while (
     n &&
     (n.type === 'TSAsExpression' ||
       n.type === 'TSSatisfiesExpression' ||
       n.type === 'TSNonNullExpression' ||
-      n.type === 'ParenthesizedExpression')
+      n.type === 'ParenthesizedExpression' ||
+      n.type === 'ChainExpression')
   ) {
     n = n.expression;
   }
   return n;
 }
 
+/** The parts of a choice (`a ? b : c`, `a && b`, `a || b`, `a ?? b`) that its value can come from. */
+export type Sides = (choice: any) => any[];
+export const isChoice = (n: any): boolean => n.type === 'ConditionalExpression' || n.type === 'LogicalExpression';
+export const bothSides: Sides = (n) => {
+  if (n.type === 'ConditionalExpression') return [n.consequent, n.alternate];
+  return n.operator === '&&' ? [n.right] : [n.left, n.right];
+};
+
+/** How a style check reads what the style's own text does not show. */
+export interface StyleReading {
+  /** The values of a name. */
+  resolve?: (expr: any) => any[];
+  sides?: Sides;
+}
+
 /** Stands for a value the build cannot know. No sheet declares the variable, so the linter treats the value as unknown. */
 const UNKNOWN_VALUE = 'var(--bake-computed)';
 
 /** The values an expression can have, as far as its own text shows: both sides of `on ? a : b`, `a ?? b`, `a || b`. */
-function valueBranches(node: any): any[] {
+function valueBranches(node: any, sides: Sides): any[] {
   const n = unwrapExpr(node);
-  if (n?.type === 'ConditionalExpression') return [...valueBranches(n.consequent), ...valueBranches(n.alternate)];
-  if (n?.type === 'LogicalExpression') {
-    return n.operator === '&&' ? valueBranches(n.right) : [...valueBranches(n.left), ...valueBranches(n.right)];
-  }
-  return [n];
+  return n && isChoice(n) ? sides(n).flatMap((side) => valueBranches(side, sides)) : [n];
 }
 
 /** `undefined`, which the bundler writes as `void 0`. */
@@ -398,14 +410,15 @@ const SIDE_PAIRS: Record<string, [string, string]> = {
   marginVertical: ['margin-top', 'margin-bottom'],
 };
 
-function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) => any[], seen = new Set<any>()): void {
+function collectStyleCssDecls(node: any, decls: string[], reading: StyleReading, seen = new Set<any>()): void {
+  const { resolve, sides = bothSides } = reading;
   const n = unwrapExpr(node);
   if (!n || seen.has(n)) return;
   seen.add(n);
   if (n.type === 'ObjectExpression') {
     for (const p of n.properties) {
       if (p.type === 'SpreadElement') {
-        collectStyleCssDecls(p.argument, decls, resolve, seen);
+        collectStyleCssDecls(p.argument, decls, reading, seen);
         continue;
       }
       if (p.type !== 'Property') continue;
@@ -413,7 +426,7 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
       if (rawKey === undefined) continue;
       if (RN_NON_CSS_STYLE_KEYS.has(rawKey)) continue;
       const name = camelToKebab(rawKey);
-      const branches = (resolve ? resolve(p.value) : [p.value]).flatMap(valueBranches);
+      const branches = (resolve ? resolve(p.value) : [p.value]).flatMap((v) => valueBranches(v, sides));
       for (const branch of branches) {
         const found = name.startsWith('--') ? [customPropDecl(name, branch)] : propertyDecls(rawKey, name, branch);
         for (const decl of found) if (decl && !decls.includes(decl)) decls.push(decl);
@@ -424,25 +437,16 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
   if (n.type === 'ArrayExpression') {
     for (const el of n.elements) {
       if (!el) continue;
-      collectStyleCssDecls(el.type === 'SpreadElement' ? el.argument : el, decls, resolve, seen);
+      collectStyleCssDecls(el.type === 'SpreadElement' ? el.argument : el, decls, reading, seen);
     }
     return;
   }
-  if (n.type === 'ConditionalExpression') {
-    collectStyleCssDecls(n.consequent, decls, resolve, seen);
-    collectStyleCssDecls(n.alternate, decls, resolve, seen);
-    return;
-  }
-  if (n.type === 'LogicalExpression') {
-    if (n.operator === '&&') collectStyleCssDecls(n.right, decls, resolve, seen);
-    else if (n.operator === '||' || n.operator === '??') {
-      collectStyleCssDecls(n.left, decls, resolve, seen);
-      collectStyleCssDecls(n.right, decls, resolve, seen);
-    }
+  if (isChoice(n)) {
+    for (const side of sides(n)) collectStyleCssDecls(side, decls, reading, seen);
     return;
   }
   if ((n.type === 'ArrowFunctionExpression' || n.type === 'FunctionExpression') && n.body) {
-    if (n.body.type !== 'BlockStatement') collectStyleCssDecls(n.body, decls, resolve, seen);
+    if (n.body.type !== 'BlockStatement') collectStyleCssDecls(n.body, decls, reading, seen);
     return;
   }
   const s = lit(n);
@@ -453,9 +457,9 @@ function collectStyleCssDecls(node: any, decls: string[], resolve?: (expr: any) 
  * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
  * or null when it has none. A value the build cannot know is passed on as unknown.
  */
-export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
+export function styleCss(node: any, reading: StyleReading = {}): string | null {
   const decls: string[] = [];
-  collectStyleCssDecls(node, decls, resolve);
+  collectStyleCssDecls(node, decls, reading);
   return decls.length ? `x { ${decls.join('; ')} }` : null;
 }
 

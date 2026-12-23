@@ -19,6 +19,7 @@ export {
   reactDomImportIssues,
   reactDomSubpathIssue,
   styleCss,
+  targetSides,
   SUPPORT,
   UI_COMPONENTS,
   UI_SWIFT_STYLE_KEYS,

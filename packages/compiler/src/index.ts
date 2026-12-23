@@ -112,6 +112,7 @@ export {
   scanBundleCapabilities,
   staticPropName,
   styleCss,
+  targetSides,
   SUPPORT,
   svgCssIssues,
   swiftUiIssues,

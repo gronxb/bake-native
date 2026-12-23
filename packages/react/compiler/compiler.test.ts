@@ -861,6 +861,47 @@ export function callOptClone(getEl, props) {
     );
   });
 
+  test('does not check the side of a style choice for another platform', async () => {
+    const refused = async (declared: string, style: string, target = 'android') =>
+      (
+        await checkJsx(
+          `
+      import { Platform, View } from '@bake-native/react';
+      const web = { userSelect: 'none' };
+      const isWeb = Platform.OS === 'web';
+      ${declared}
+      export function App({ on }) { return <View style={${style}} />; }`,
+          'src/App.tsx',
+          target,
+        )
+      ).errors.filter((e: any) => e.message.includes('userSelect')).length > 0;
+    for (const test of ["Platform.OS === 'web'", 'isWeb', "import.meta.env.BAKE_TARGET === 'web'"]) {
+      assert.ok(!(await refused(`const styles = { a: ${test} ? web : {} };`, 'styles.a')), test);
+      assert.ok(!(await refused(`const styles = { a: { ...(${test} && web) } };`, 'styles.a')), test);
+      assert.ok(!(await refused('', `${test} ? web : {}`)), test);
+      assert.ok(await refused(`const styles = { a: ${test} ? {} : web };`, 'styles.a'), test);
+    }
+    assert.ok(await refused('', "Platform.OS === 'macos' ? web : {}", 'mac'));
+    assert.ok(await refused('', 'on ? web : {}'));
+    assert.ok(await refused("const other = { OS: 'web' };", "other.OS === 'web' ? web : {}"));
+  });
+
+  test('reads the last value of a style field set more than once', async () => {
+    const errors = async (styles: string) =>
+      (
+        await checkJsx(`
+      import { View } from '@bake-native/react';
+      const two = { a: { width: 1 } };
+      const styles = ${styles};
+      export function App() { return <View style={styles.a} />; }`)
+      ).errors.map((e: any) => /userSelect/.test(e.message));
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, a: { width: 1 } }"), []);
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, ...two }"), []);
+    assert.deepEqual(await errors("{ a: { width: 1 }, a: { userSelect: 'none' } }"), [true]);
+    // React asks for a style the build can read, so an unknown one is refused as such.
+    assert.deepEqual(await errors("{ a: { userSelect: 'none' }, ...globalThis.other }"), [false]);
+  });
+
   test('emits inline CSS custom property declarations for CSS linting including local constants', async () => {
     const res = await checkJsx(`
       const BAD_COLOR = 'oklch(0.6 0.2 250)';
