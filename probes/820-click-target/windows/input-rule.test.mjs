@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createGuard, createInvokes, parseInput } from './input-rule.mjs';
+import { INVOKE_KEY, createGuard, createInvokes, parseInput } from './input-rule.mjs';
 
 const T = 1_790_000_000_000;
 const KEY = { key: 18, scan: 56 };
@@ -47,6 +47,14 @@ for (const [what, invokes, inputs] of [
 ]) {
   test(`stops the run: ${what}`, () => assert.equal(run(invokes, inputs).length, 1));
 }
+
+test('the measured lines pass after their Invoke, and stop the run without it', () => {
+  const at = 1798063012157;
+  const lines = ['program key down,185,0,16,1798063012217,0', 'program key up,185,0,144,1798063012223,0'];
+  assert.deepEqual(run([at], lines, { key: INVOKE_KEY }), []);
+  assert.equal(run([], lines, { key: INVOKE_KEY }).length, 1);
+  assert.equal(run([at], ['program key down,18,56,16,1798063012217,0'], { key: INVOKE_KEY }).length, 1);
+});
 
 test('stops the run: any input while the key is not measured', () => {
   assert.equal(run([T], [down(T)], { key: null }).length, 1);

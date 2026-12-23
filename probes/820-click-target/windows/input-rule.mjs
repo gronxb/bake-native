@@ -6,8 +6,11 @@ import { basename } from 'node:path';
 
 const AFTER_INVOKE_MS = 100;
 
-/** The key that `invoke.mjs` measured, as `{ key, scan }`. Null: not measured, so every input stops the run. */
-export const INVOKE_KEY = null;
+/**
+ * The key that `invoke.mjs` measured on Windows 11 (build 22631): one press and one release, 60 and 66 ms after one
+ * Invoke, flags 16 and 144 (sent by a program). 185 is a code that Windows reserves; no keyboard key has it.
+ */
+export const INVOKE_KEY = { key: 185, scan: 0 };
 
 /** One line of watch-input.ps1: `device mouse`, `device key` or `program <kind>,<key>,<scan>,<flags>,<UTC ms>,<extra>`. */
 export function parseInput(line) {
