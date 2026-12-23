@@ -217,6 +217,9 @@ impl World {
                 "motion"
             }
             18 | 19 => {
+                // Often a page itself: its size alone can turn a box of the same size into its background.
+                let pages: Vec<_> = self.pages.iter().copied().filter(|p| !p.is_null()).collect();
+                let node = if pages.is_empty() || self.rng.below(2) == 0 { node } else { self.rng.pick(&pages) };
                 let (key, values): (_, &[f64]) = self.rng.pick(&[
                     (StyleKey::Width, &[390., 100.][..]),
                     (StyleKey::Height, &[844., 844., 500., 0.][..]),
@@ -274,7 +277,8 @@ impl World {
     }
 }
 
-const SEEDS: u64 = 300;
+/// Enough that the rarest signals (`InitialPaint`, `PageSize`) are missed when they are not sent.
+const SEEDS: u64 = 800;
 const STEPS: usize = 150;
 
 fn first_wrong(mut seeds: std::ops::Range<u64>, muted: Option<Signal>) -> Option<String> {
@@ -285,13 +289,22 @@ fn first_wrong(mut seeds: std::ops::Range<u64>, muted: Option<Signal>) -> Option
 
 #[test]
 fn a_kept_answer_is_the_answer_of_a_fresh_search() {
-    assert_eq!(first_wrong(0..SEEDS, None), None);
+    const PART: u64 = SEEDS / 8;
+    let wrong: Vec<_> = std::thread::scope(|threads| {
+        let parts: Vec<_> =
+            (0..8).map(|i| threads.spawn(move || first_wrong(i * PART..(i + 1) * PART, None))).collect();
+        parts.into_iter().filter_map(|part| part.join().unwrap()).collect()
+    });
+    assert_eq!(wrong, [""; 0]);
 }
 
 /// Calibration: without one of the signals the generated changes find a wrong answer.
 #[test]
 fn every_signal_is_needed() {
-    let idle: Vec<_> = ALL.into_iter().filter(|&s| first_wrong(0..SEEDS, Some(s)).is_none()).collect();
+    let idle: Vec<_> = std::thread::scope(|threads| {
+        let runs = ALL.map(|s| (s, threads.spawn(move || first_wrong(0..SEEDS, Some(s)))));
+        runs.into_iter().filter_map(|(s, run)| run.join().unwrap().is_none().then_some(s)).collect()
+    });
     assert_eq!(idle, [], "nobody misses these signals");
 }
 
@@ -380,6 +393,30 @@ fn a_root_of_another_size_raises_the_number() {
         doc.commit(390., 600.);
         assert_ne!(version(&doc), before);
         assert!(doc.page_look(null_mut(), 0).page_is_dark, "500px of 600px are the page");
+    }
+}
+
+/// A pushed page gets shorter around a box that keeps its frame. Nobody asked about the root, so
+/// only the page's own size tells.
+#[test]
+fn a_page_of_another_size_raises_the_number() {
+    unsafe {
+        let mut doc = new_doc();
+        doc.load_stylesheet(SHEET);
+        let [page, black] = ["fill white", "half black"].map(|class| {
+            let node = doc.create_node(Tag::View);
+            doc.set_class_list(node, class);
+            node
+        });
+        doc.insert_node(doc.root, page, null_mut());
+        doc.insert_node(page, black, null_mut());
+        doc.commit(390., 844.);
+        assert!(!doc.page_look(page, 0).page_is_dark, "500px of 844px are a card");
+        let before = version(&doc);
+        doc.set_style(page, StyleKey::Height, 500., UNIT_POINT);
+        doc.commit(390., 844.);
+        assert_ne!(version(&doc), before);
+        assert!(doc.page_look(page, 0).page_is_dark, "500px of 500px are the page");
     }
 }
 

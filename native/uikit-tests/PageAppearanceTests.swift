@@ -543,7 +543,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
       let tabs = BakeTabBarView(frame: CGRect(x: 0, y: 600, width: 390, height: 83))
       tabs.applyPayload(#"{"selected":"a","items":[{"id":"a","title":"A"},{"id":"b","title":"B"}]}"#)
       screen.root.pageContentView.addSubview(tabs)
-      screen.root.pinnedTabBar = tabs
+      screen.root.host.tabBarViewCount = 1  // As for a tab bar the renderer made.
       await screen.settle()
       let bar = try XCTUnwrap(tabs.subviews.compactMap { $0 as? UITabBar }.first)
       XCTAssertEqual(bar.traitCollection.userInterfaceStyle, pageIsDark ? .dark : .light, css)

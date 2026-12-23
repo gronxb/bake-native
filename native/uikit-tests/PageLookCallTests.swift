@@ -92,6 +92,8 @@ final class PageLookCallTests: PageAppearanceTestCase {
 
   func testAnotherPageOnTopAsksOnce() async throws {
     let screen = try makeScreen(Self.css, systemDark: false, header: nil)
+    // Without it the root takes the page it shows for the one in front.
+    screen.root.installScreenStack(in: screen.vc)
     let next = try screen.addPage(className: "page black")
     await screen.settle()
     await screen.settle()

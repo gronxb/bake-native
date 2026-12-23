@@ -120,21 +120,24 @@ final class PageTraitsTests: PageAppearanceTestCase {
   func testAStyleTheHostFixedAroundAPageIsWhatThePageIsTold() async throws {
     let css = "body { background-color: #000000 } "
       + "@media (prefers-color-scheme: dark) { body { background-color: #ffffff } }"
-    let places: [(String, (UIViewController, UINavigationController) -> Void)] = [
-      ("the controller", { vc, _ in vc.overrideUserInterfaceStyle = .light }),
-      ("its view", { vc, _ in vc.view.overrideUserInterfaceStyle = .light }),
-      ("the navigation controller", { _, nav in nav.overrideUserInterfaceStyle = .light }),
+    let places: [(String, (UIViewController, UINavigationController, UIUserInterfaceStyle) -> Void)] = [
+      ("the controller", { vc, _, fixed in vc.overrideUserInterfaceStyle = fixed }),
+      ("its view", { vc, _, fixed in vc.view.overrideUserInterfaceStyle = fixed }),
+      ("the navigation controller", { _, nav, fixed in nav.overrideUserInterfaceStyle = fixed }),
     ]
     for (place, fix) in places {
-      let screen = try makeScreen(css, systemDark: true, header: nil, prepare: fix)
-      for systemDark in [true, false, true] {
-        screen.window.overrideUserInterfaceStyle = style(systemDark)
-        await screen.settle()
-        let what = "fixed on \(place), system dark: \(systemDark)"
-        XCTAssertEqual(screen.root.environmentUserInterfaceStyle(), .light, what)
-        XCTAssertEqual(screen.root.traitCollection.userInterfaceStyle, .dark, what)
+      for fixed in [UIUserInterfaceStyle.light, .dark] {
+        let screen = try makeScreen(css, systemDark: true, header: nil) { vc, nav in fix(vc, nav, fixed) }
+        for systemDark in [true, false, true] {
+          screen.window.overrideUserInterfaceStyle = style(systemDark)
+          await screen.settle()
+          let what = "\(fixed == .dark ? "dark" : "light") fixed on \(place), system dark: \(systemDark)"
+          XCTAssertEqual(screen.root.environmentUserInterfaceStyle(), fixed, what)
+          // Black in light, white in dark: our dark view in the first, the host's own style in the second.
+          XCTAssertEqual(screen.root.traitCollection.userInterfaceStyle, .dark, what)
+        }
+        screen.close()
       }
-      screen.close()
     }
   }
 

@@ -10,8 +10,11 @@ enum BakeBarStyle {
   case light
   case dark
 
-  init(pageIsDark: Bool, systemIsDark: Bool) {
-    self = pageIsDark ? .dark : systemIsDark ? .light : .system
+  /// `hasOwnBackground`: the text stands on the bar's own background, not on the page. UIKit's
+  /// default text follows what is behind the bar, so over a dark page a light bar needs its colors too.
+  init(_ look: bake_page_look, hasOwnBackground: Bool, systemIsDark: Bool) {
+    let isDark = hasOwnBackground ? look.bar_is_dark : look.page_is_dark
+    self = isDark ? .dark : systemIsDark || look.page_is_dark ? .light : .system
   }
 
   var foreground: UIColor? {
@@ -164,6 +167,7 @@ extension BakeNativeRootView {
     let node = page.flatMap { host.findNode(for: $0) }
     return pageLooks.look(of: node, bar: bar.map(bakeArgb), version: version) { bar in
       pageLookCalls += 1
+      print("ASK page=\(page == nil ? "root" : "pushed") bar=\(String(bar, radix: 16)) version=\(version)")
       return bake_native_doc_page_look(doc, node, bar)
     }
   }
@@ -182,7 +186,8 @@ extension BakeNativeRootView {
   var presentedStyle: UIUserInterfaceStyle { pageIsDark(screenStack?.frontPage?.pageView) ? .dark : .light }
 
   func barStyle(over page: UIView? = nil, spec: BakeHeaderSpec? = nil) -> BakeBarStyle {
-    BakeBarStyle(pageIsDark: pageIsDark(page, bar: spec?.ownBackground), systemIsDark: systemIsDark)
+    let own = spec?.ownBackground
+    return BakeBarStyle(pageLook(page, bar: own), hasOwnBackground: own != nil, systemIsDark: systemIsDark)
   }
 
   /// `page` got a screen of its own: it no longer answers for the root's page.
@@ -209,7 +214,7 @@ extension BakeNativeRootView {
         hosts = BakeHostBar.opaqueColor(screen.navigationItem, in: bar)
       }
       let look = pageLook(page, bar: own ?? hosts)
-      let style = BakeBarStyle(pageIsDark: own == nil ? look.page_is_dark : look.bar_is_dark, systemIsDark: systemIsDark)
+      let style = BakeBarStyle(look, hasOwnBackground: own != nil, systemIsDark: systemIsDark)
       // Also for a host that opted in: a page that needs no look of its own leaves the host's bar.
       let barIsSeen = bar != nil && (own != nil || !syncsHostSystemChrome || style == .system)
       return BakeBarLook(
