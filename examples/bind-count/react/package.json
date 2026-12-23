@@ -1,0 +1,7 @@
+{
+  "name": "@bake-native/example-react-bind-count",
+  "private": true,
+  "type": "module",
+  "description": "The React version of examples/bind-count",
+  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
+}
