@@ -5,7 +5,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 // "Sound" keeps itself as the target. Another button changes `mode` in a timer, outside its event, and the
 // effect moves the focus back to "Sound", as when a dialog closes. Its `onFocus` sets state, and the effect must
 // still run once: "Count" writes how often it did (#801). A press can leave the focus on "Sound",
-// so the other button takes it away first.
+// so the other button takes it away first. An effect that starts itself again stops after `LIMIT` runs: without
+// that the app hangs, and "Count" cannot say why.
+const LIMIT = 10;
 export default function App() {
   const [mode, setMode] = useState('');
   const [heard, setHeard] = useState(0);
@@ -20,7 +22,7 @@ export default function App() {
   }, [mode]);
   useEffect(() => {
     if (mode !== 'Effect' && mode !== 'There and back') return;
-    runs.current++;
+    if (++runs.current > LIMIT) return;
     target.current?.focus();
     if (mode === 'There and back') target.current?.blur();
   }, [mode]);
