@@ -82,7 +82,9 @@ function buildConsumer(): { apk: string; mapping: string } {
   const library = join(maven, 'com/bakenative/bakenative', version);
   const read = (extension: string) => readFileSync(join(library, `bakenative-${version}.${extension}`));
   const aar = read('aar');
-  problems.push(...testLibrariesIn(aar, { 'the POM': read('pom').toString(), 'the Gradle module': read('module').toString() }));
+  problems.push(
+    ...testLibrariesIn(aar, { 'the POM': read('pom').toString(), 'the Gradle module': read('module').toString() }),
+  );
   const rules = zipEntries(aar).get('proguard.txt');
   if (!rules || !hasKeepRule(rules().toString())) {
     problems.push(`The AAR's proguard.txt lacks ${KEEP_RULE}`);

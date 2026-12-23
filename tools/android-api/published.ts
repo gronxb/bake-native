@@ -16,6 +16,8 @@ export function testLibrariesIn(aar: Buffer, files: Record<string, string>): str
   texts.set('the AAR', [...entries.keys()].join('\n'));
   texts.set('classes.jar', [...zipEntries(classes()).keys()].join('\n'));
   return [...texts].flatMap(([file, text]) =>
-    TEST_ONLY.filter(([, pattern]) => pattern.test(text)).map(([name]) => `${name} is only for tests, but ${file} names it`),
+    TEST_ONLY.filter(([, pattern]) => pattern.test(text)).map(
+      ([name]) => `${name} is only for tests, but ${file} names it`,
+    ),
   );
 }
