@@ -74,6 +74,30 @@ class BakeDefaultFontWeightTest {
         assertEquals("a later text asks nothing", asked.size, core.questions)
     }
 
+    @Test
+    fun anAppFontAsksTheCoreOncePerWeight() {
+        val rules = listOf(400, 700).map {
+            BakeFontFaceRule(
+                family = "Asked Once", familyLower = "asked once", weightMin = it, weightMax = it, italic = false,
+                unicodeRanges = emptyList(), file = cuts.getValue(it), assetPath = null, assets = null, isVariable = false,
+            )
+        }
+        BakeFontRegistry.replaceManifestFontFaces(rules)
+        val byWidth = listOf(400, 700).associateBy { width(Typeface.createFromFile(cuts.getValue(it))) }
+        try {
+            for (text in listOf("first", "second", "third")) {
+                val drawn = asked.map { weight ->
+                    val font = BakeFontRegistry.resolve(listOf("Asked Once"), weight, false, FONT_SYNTHESIS_ALL, text)
+                    byWidth[width(font?.primaryTypeface)]
+                }
+                assertEquals(text, families[listOf(400, 700)], drawn)
+                assertEquals("questions after the $text text", asked.size, core.questions)
+            }
+        } finally {
+            BakeFontRegistry.replaceManifestFontFaces(emptyList())
+        }
+    }
+
     /** A regular file alone is emboldened for bold text. Its lines must stay as the core laid them out. */
     @Test
     fun anEmboldenedLineThatJustFitsStaysWholeAndOnOneLine() {
