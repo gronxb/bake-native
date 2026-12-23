@@ -292,6 +292,9 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
     }
 }
 
+/** Whether this run of the app named the missing permission. Only tests set it back. */
+internal var missingVibrateWarned = false
+
 @Suppress("DEPRECATION")
 internal fun BakeViewHost.triggerHaptic(method: String) {
     try {
