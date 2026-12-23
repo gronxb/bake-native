@@ -139,6 +139,7 @@ impl DocCore {
             old.last_focus = focused;
         }
         self.overlays.pending_focus = Some(std::ptr::null_mut());
+        self.overlays.pending_from_overlay = false;
     }
 
     pub(super) unsafe fn dirty_ranks(&self) {
@@ -166,10 +167,13 @@ impl DocCore {
 
     pub(super) unsafe fn resolve_overlay_focus(&mut self) -> bool {
         let Some(opener) = self.overlays.pending_focus.take() else { return false };
-        let root = self.overlays.focus_scope().unwrap_or(self.root);
+        let from_overlay = std::mem::take(&mut self.overlays.pending_from_overlay);
+        let scope = self.overlays.focus_scope();
+        let root = scope.unwrap_or(self.root);
         let live = self.overlays.focus_order().unwrap_or_else(|| crate::events::collect_focus_order(root));
         let last = self.overlays.entries.iter().find(|e| e.node == root).map(|e| e.last_focus);
-        let target = [Some(opener), last, live.first().copied()].into_iter().flatten()
+        let first = live.first().copied().filter(|_| scope.is_some() || !from_overlay);
+        let target = [Some(opener), last, first].into_iter().flatten()
             .find(|n| live.contains(n)).unwrap_or_default();
         if self.input.focused == target {
             return false;
@@ -194,20 +198,28 @@ impl<H: NativeHostConfig> Doc<H> {
 
     /// Take `node` out of the top layer and give its focus back.
     pub(super) unsafe fn close_layer(&mut self, node: *mut Node) {
-        let explicit = self.overlays.entries.iter().any(|e| e.node == node && e.explicit);
+        let entry = self.overlays.entries.iter().find(|e| e.node == node).copied();
+        let trapped = self.overlays.focus_scope() == Some(node);
         let restore = self.focus_leaves_with(node);
-        if let Some(prev_focus) = self.overlays.hide(node) {
+        (*node).element_state = (*node).element_state.without(bake_css::ElementState::MODAL);
+        if let Some(entry) = entry {
+            let prev_focus = entry.prev_focus;
+            self.overlays.hide(node);
             // A layer that was opened from in here has no opener any more. Take that of this one.
-            for entry in &mut self.overlays.entries {
-                if contains_node(node, entry.prev_focus) {
-                    entry.prev_focus = prev_focus;
+            for other in &mut self.overlays.entries {
+                if contains_node(node, other.prev_focus) {
+                    other.prev_focus = prev_focus;
                 }
             }
             self.dirty_ranks();
-            if explicit {
-                if restore { self.overlays.pending_focus = Some(prev_focus); }
+            if restore && entry.explicit {
+                self.overlays.pending_focus = Some(prev_focus);
+                self.overlays.pending_from_overlay = !entry.is_modal;
             } else if restore {
                 self.restore_modal_focus(prev_focus);
+            } else if trapped && self.overlays.pending_focus.is_some_and(|n| n.is_null()) {
+                // It opened in this same change and never took the focus.
+                self.overlays.pending_focus = None;
             }
         }
         self.place_layers();
@@ -221,9 +233,6 @@ impl<H: NativeHostConfig> Doc<H> {
         let was_in_window = self.overlays.in_window(node);
         self.close_layer(node);
         if !(*node).removed {
-            (*node).element_state = (*node)
-                .element_state
-                .without(bake_css::ElementState::MODAL);
             if was_in_window {
                 self.mark_subtree_dirty_for_modal(node);
             } else {
@@ -232,25 +241,15 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
+    /// Dismiss the top layer when it is a modal that the host controls.
     pub unsafe fn request_close(&mut self) -> CloseAction {
-        let was_modal = self.overlays.entries.last().is_some_and(|e| e.is_modal);
-        let action = self.overlays.request_close();
-        if let CloseAction::DismissNode { node, restore_focus } = action {
-            self.place_layers();
-            self.layout_state.invalidate();
-            if !node.is_null() && !(*node).removed {
-                (*node).element_state = (*node)
-                    .element_state
-                        .without(bake_css::ElementState::MODAL);
-                if was_modal {
-                    self.mark_subtree_dirty_for_modal(node);
-                } else {
-                    mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
-                }
+        match self.overlays.entries.last().copied() {
+            Some(top) if !top.explicit && top.is_modal => {
+                self.hide_overlay(top.node);
+                CloseAction::DismissNode { node: top.node, restore_focus: top.prev_focus }
             }
-            self.restore_modal_focus(restore_focus);
+            _ => CloseAction::None,
         }
-        action
     }
 
     unsafe fn restore_modal_focus(&mut self, opener: *mut Node) {
@@ -444,13 +443,6 @@ impl DocCore {
 impl<H: NativeHostConfig> Doc<H> {
     /// Dismiss an uncontrolled host modal.
     pub unsafe fn dismiss_top_overlay(&mut self) -> bool {
-        let Some(top) = self.overlays.entries.last().copied() else {
-            return false;
-        };
-        if top.explicit || !top.is_modal {
-            return false;
-        }
-        self.hide_overlay(top.node);
-        true
+        self.request_close() != CloseAction::None
     }
 }

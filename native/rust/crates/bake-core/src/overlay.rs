@@ -31,6 +31,9 @@ pub struct OverlayStack {
     sequence: u64,
     outside_down: Option<u64>,
     pub(crate) pending_focus: Option<*mut Node>,
+    /// The pending focus comes from an overlay that closed. If its opener cannot take it, the page
+    /// gets no focus: a message that closes must not focus a field and open the keyboard.
+    pub(crate) pending_from_overlay: bool,
 }
 
 impl OverlayStack {
@@ -178,19 +181,6 @@ impl OverlayStack {
                 moved(entry.node);
             }
         }
-    }
-
-    pub fn request_close(&mut self) -> CloseAction {
-        if let Some(top) = self.entries.last().copied() {
-            if !top.explicit && top.is_modal {
-                self.entries.pop();
-                return CloseAction::DismissNode {
-                    node: top.node,
-                    restore_focus: top.prev_focus,
-                };
-            }
-        }
-        CloseAction::None
     }
 
     pub fn remove_node(&mut self, node: *mut Node) {
