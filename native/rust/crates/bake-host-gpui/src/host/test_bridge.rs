@@ -9,6 +9,7 @@ use bake_core::tags::Tag;
 use bake_jsi::JsiValue;
 
 use super::{BakeDesktopHost, field_lines};
+use crate::drawn_text::DrawnText;
 
 pub(super) unsafe fn find_live_node(
     node: *mut Node,
@@ -148,8 +149,63 @@ fn abs_doc_rect(node: *mut Node) -> (f32, f32, f32, f32) {
     }
 }
 
+/// Adds to each text what the painters recorded: the lines they drew (`drawnLines`), that they drew
+/// the core's own lines (`coreLines`), or why they left it out (`notDrawn`). A text without any
+/// record gets nothing, and the judge says that its lines were not compared.
+#[cfg(any(test, feature = "layout-dump"))]
+unsafe fn add_drawn_text(nodes: &mut [serde_json::Value], drawn_text: &DrawnText) {
+    let mut left_out = std::collections::HashMap::new();
+    for n in nodes {
+        let Some(obj) = n.as_object_mut() else { continue };
+        let path = obj.get("path").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+        // The dump writes an address as a signed number.
+        let ptr = obj.get("node_ptr").and_then(|v| v.as_i64()).unwrap_or(0) as u64 as usize;
+        if ptr == 0 {
+            continue;
+        }
+        // What an ancestor's box or opacity hides is hidden with it, unless a layer of its own drew it.
+        let why = drawn_text
+            .why_left_out(ptr)
+            .or_else(|| left_out.get(path.rsplit_once('/')?.0).copied());
+        if let Some(why) = why {
+            left_out.insert(path, why);
+        }
+        let laid_out = obj.get("lines").and_then(|v| v.as_u64());
+        if laid_out.is_none() {
+            continue;
+        }
+        // A box with text of its own is drawn as its text child. Several of them have no count together.
+        let mut drawn = drawn_text.is_drawn(ptr).then_some(ptr);
+        if drawn.is_none() {
+            let mut texts = (&(*(ptr as *const Node)).children).iter().map(|&c| c as usize)
+                .filter(|&c| drawn_text.is_drawn(c) || drawn_text.why_left_out(c).is_some());
+            drawn = texts.next().filter(|_| texts.next().is_none());
+        }
+        let Some(node) = drawn else {
+            if let Some(why) = why {
+                obj.insert("notDrawn".into(), why.name().into());
+            }
+            continue;
+        };
+        if let Some(lines) = drawn_text.drawn_lines(node, laid_out) {
+            obj.insert("drawnLines".into(), lines.into());
+        }
+        if drawn_text.is_from_core(node) {
+            obj.insert("coreLines".into(), true.into());
+        }
+        if let Some(why) = drawn_text.why_left_out(node) {
+            obj.insert("notDrawn".into(), why.name().into());
+        }
+    }
+}
+
 impl BakeDesktopHost {
     pub fn layout_dump_json(&self) -> String {
+        self.layout_dump_json_with(&DrawnText::default())
+    }
+
+    /// The layout dump with what the painters drew in the last frame.
+    pub fn layout_dump_json_with(&self, drawn_text: &DrawnText) -> String {
         let raw = unsafe { self.doc.layout_dump_json() };
         let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
             return raw;
@@ -161,6 +217,12 @@ impl BakeDesktopHost {
             .map_or("system-ui", |s| s.as_ref())
             .to_owned();
         if let Some(nodes) = val.get_mut("nodes").and_then(|v| v.as_array_mut()) {
+            #[cfg(any(test, feature = "layout-dump"))]
+            unsafe {
+                add_drawn_text(nodes, drawn_text);
+            }
+            #[cfg(not(any(test, feature = "layout-dump")))]
+            let _ = drawn_text;
             for n in nodes.iter_mut() {
                 if let Some(obj) = n.as_object_mut() {
                     let (is_text_role, has_text) = {
@@ -174,8 +236,7 @@ impl BakeDesktopHost {
                     if has_text && is_text_role {
                         obj.insert("font".into(), serde_json::Value::String(font_name.clone()));
                     }
-                    // Fields break lines themselves. An inline paragraph is drawn from the core's lines,
-                    // and a plain text is broken again while painting, which keeps no count.
+                    // Fields break lines themselves, at line feeds only.
                     let field = obj.get("field");
                     let part = |key: &str| field.and_then(|f| f.get(key)).and_then(|v| v.as_str());
                     let drawn = match (part("shows"), part("text")) {
@@ -347,6 +408,78 @@ mod tests {
         let node = &dump["nodes"][0];
         assert_eq!(node["linesError"], "no content width", "{dump}");
         assert!(node.get("lines").is_none(), "{dump}");
+    }
+
+    /// A host with one `tag.class` per entry under the root, each with the given texts in it.
+    fn host_with(css: &str, boxes: &[(Tag, &str, &[&str])]) -> (BakeDesktopHost, Vec<*mut Node>) {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(css);
+        let nodes = boxes.iter().map(|&(tag, class, texts)| unsafe {
+            let root = host.doc.root;
+            let node = host.doc.create_node(tag);
+            host.doc.set_class_list(node, class);
+            for text in texts {
+                let run = host.doc.create_node(Tag::Text);
+                host.doc.set_text(run, text);
+                host.doc.insert_node(node, run, std::ptr::null_mut());
+            }
+            host.doc.insert_node(root, node, std::ptr::null_mut());
+            node
+        }).collect();
+        host.commit_current();
+        (host, nodes)
+    }
+
+    fn dumped(host: &BakeDesktopHost, drawn: &DrawnText) -> serde_json::Value {
+        serde_json::from_str(&host.layout_dump_json_with(drawn)).unwrap()
+    }
+
+    #[test]
+    fn the_layout_dump_reports_the_lines_the_painters_drew() {
+        let boxes: [(Tag, &str, &[&str]); 3] = [(Tag::View, "a", &["aa"]), (Tag::View, "a", &["bb"]), (Tag::View, "a", &["cc"])];
+        let (host, nodes) = host_with("body { margin: 0 } .a { width: 200px }", &boxes);
+        let text = |i: usize| unsafe { (&(*nodes[i]).children)[0] as usize };
+        let mut drawn = DrawnText::default();
+        drawn.lines(text(0), 1);
+        drawn.lines(text(0), 2);
+        drawn.from_core(text(1));
+        let dump = dumped(&host, &drawn);
+        let node = |path: &str| dump["nodes"].as_array().unwrap().iter().find(|n| n["path"] == path).unwrap();
+        assert_eq!(node("0")["lines"], 1, "{dump}");
+        assert_eq!(node("0")["drawnLines"], 2, "{dump}");
+        assert_eq!(node("1")["coreLines"], true, "{dump}");
+        assert!(node("1").get("drawnLines").is_none(), "{dump}");
+        // No painter said anything about the last one, and the dump does not make it up.
+        for key in ["drawnLines", "coreLines", "notDrawn"] {
+            assert!(node("2").get(key).is_none(), "{dump}");
+        }
+    }
+
+    #[test]
+    fn the_layout_dump_says_why_the_scene_left_a_text_out() {
+        let boxes: [(Tag, &str, &[&str]); 3] =
+            [(Tag::View, "clip", &[]), (Tag::View, "clear", &["bb"]), (Tag::View, "seen", &["cc"])];
+        let css = "body { margin: 0 } .clip { height: 20px; overflow: hidden } .clear { opacity: 0 } \
+                   .below { margin-top: 50px; height: 20px; overflow: hidden }";
+        let (mut host, nodes) = host_with(css, &boxes);
+        unsafe {
+            let below = host.doc.create_node(Tag::View);
+            host.doc.set_class_list(below, "below");
+            let run = host.doc.create_node(Tag::Text);
+            host.doc.set_text(run, "aa");
+            host.doc.insert_node(below, run, std::ptr::null_mut());
+            host.doc.insert_node(nodes[0], below, std::ptr::null_mut());
+        }
+        host.commit_current();
+        let scene = host.build_scene(320.0, 480.0, 1.0);
+        let dump = dumped(&host, &scene.left_out);
+        let why = |path: &str| {
+            let nodes = dump["nodes"].as_array().unwrap();
+            nodes.iter().find(|n| n["path"] == path).unwrap().get("notDrawn").cloned()
+        };
+        assert_eq!(why("0/0"), Some("clipped".into()), "{dump}");
+        assert_eq!(why("1"), Some("transparent".into()), "{dump}");
+        assert_eq!(why("2"), None, "{dump}");
     }
 
     #[test]

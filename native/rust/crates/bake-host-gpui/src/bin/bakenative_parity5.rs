@@ -184,7 +184,7 @@ impl Parity5View {
 
             let dump1 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 let diff_count = if h.baked_loaded {
@@ -264,7 +264,7 @@ impl Parity5View {
             }
             let dump2 = this.update(cx, |view, _cx| {
                 let h = view.host.borrow();
-                let tree: Value = serde_json::from_str(&h.layout_dump_json())
+                let tree: Value = serde_json::from_str(&h.layout_dump_json_with(&view.svg_cache.borrow().drawn_text))
                     .unwrap_or_else(|_| json!({"nodes": []}));
                 let phase = if h.baked_loaded { "adopted" } else { "mounted" };
                 json!({
