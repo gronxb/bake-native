@@ -8,7 +8,11 @@ const WIDTH: f32 = 120.0;
 
 /// A field at (30, 40), 120 wide, on a page that scrolls.
 fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
-    let mut host = BakeDesktopHost::new(400.0, 300.0, 2.0);
+    field_at(2.0, attrs, height, value)
+}
+
+fn field_at(scale: f32, attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
+    let mut host = BakeDesktopHost::new(400.0, 300.0, scale);
     let attrs: String = attrs
         .iter()
         .map(|(name, v)| format!("__bn.attr(input, {name:?}, {v:?});"))
@@ -40,7 +44,7 @@ fn field(attrs: &[(&str, &str)], height: f32, value: &str) -> BakeDesktopHost {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "text-field.js")
         .expect("eval the field");
-    let _ = host.build_scene(400.0, 300.0, 2.0);
+    let _ = host.build_scene(400.0, 300.0, scale);
     host.handle_click(LEFT + 10.0, TOP + 10.0);
     assert!(host.focused_is_text_input(), "the click focuses the field");
     host
@@ -56,7 +60,8 @@ fn cursor(host: &BakeDesktopHost) -> usize {
 
 /// Where the text of the field is drawn: how far it has scrolled.
 fn drawn_scroll(host: &mut BakeDesktopHost) -> (f32, f32) {
-    host.build_scene(400.0, 300.0, 2.0)
+    let scale = host.document().dpr;
+    host.build_scene(400.0, 300.0, scale)
         .records
         .iter()
         .find_map(|r| match &r.content {
@@ -98,6 +103,27 @@ fn one_long_line_follows_the_caret_and_a_click_means_the_text_under_it() {
 
     key(&mut host, "Home");
     assert_eq!(drawn_scroll(&mut host).0, 0.0);
+}
+
+#[test]
+fn the_scale_of_the_display_moves_neither_the_text_nor_the_caret() {
+    let places = [1.0, 1.5, 2.0].map(|scale| {
+        let attrs: [&[(&str, &str)]; 2] = [&[], &[("multiline", "true")]];
+        let texts = ["1234567890".repeat(6), ["1", "2", "3", "4", "5", "6", "7", "8", "9"].join("\n")];
+        [(attrs[0], 36.0, &texts[0]), (attrs[1], 72.0, &texts[1])].map(|(attrs, height, text)| {
+            let mut host = field_at(scale, attrs, height, "");
+            assert!(host.insert_text_at_cursor(text));
+            let (x, y) = caret_in_view(&mut host, height);
+            let scroll = drawn_scroll(&mut host);
+            assert!(scroll.0 + scroll.1 > 0.0, "the text does not fit at {scale}");
+            key(&mut host, "ArrowLeft");
+            host.handle_click(x + 0.5, y + 5.0);
+            assert_eq!(cursor(&host), text.len(), "a click at the caret at {scale}");
+            (x, y, scroll)
+        })
+    });
+    assert_eq!(places[0], places[1], "1.0 and 1.5");
+    assert_eq!(places[0], places[2], "1.0 and 2.0");
 }
 
 #[test]
