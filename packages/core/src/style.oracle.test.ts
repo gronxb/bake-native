@@ -225,7 +225,7 @@ const spacingInputs = fc.record({
 });
 oracleProperty({
   id: 'style-spacing',
-  owns: ['packages/core/src/style.js'],
+  owns: ['packages/core/src/style.js', 'packages/core/src/style-order.js'],
   law: {
     statement:
       'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another.',
@@ -284,6 +284,7 @@ oracleProperty({
   check: check('spacing'),
   calibrations: calibration('spacing', 'mixed', 'an explicit edge stays over a later shorthand', (v) => ({
     ...v,
+    forward: { ...(v.forward as Style), paddingTop: 0 },
     backward: { ...(v.backward as Style), paddingTop: 0 },
   })),
 });
@@ -673,8 +674,11 @@ oracleProperty({
     return { shape, plain, text, special, n, numeric: shape === 'transform' };
   },
   model({ plain, text, special, n, numeric }) {
+    // The longhands come after their shorthands here, so each side has the longhand's value.
+    const { gap, borderWidth, borderRadius, borderColor, borderStyle, ...sides } = plain;
     const host = {
-      ...plain,
+      ...sides,
+      borderStyle,
       ...text,
       fontSize: n * 0.0625 + 'rem',
       lineHeight: (n + 4) * 0.0625 + 'rem',

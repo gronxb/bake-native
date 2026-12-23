@@ -3,6 +3,7 @@
 
 import { setStyleOverlay } from './direct-style.js';
 import { pixelScale } from './platform.js';
+import { addDeclarations, addLonghands, inSourceOrder, overlapsStyle } from './style-order.js';
 import { Transform } from './transform.js';
 
 // How convert() writes a property's value to the host style.
@@ -143,7 +144,6 @@ for (const name of [
   rules[name].text = true;
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
-const axes = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
 // A margin / padding property is expanded to its edges, flex to grow, shrink and basis.
 for (const kind of ['margin', 'padding']) {
   for (const suffix of ['', 'Horizontal', 'Vertical', ...edges]) rules[kind + suffix].write = SPACING;
@@ -194,10 +194,6 @@ export function passesThrough(component, name) {
   const rule = rules[name];
   return rule !== undefined && rule.write === AS_IS && (!rule.text || component === 'Text');
 }
-
-// A style value the host takes. Anything else is an error where the adapter checks; where it
-// does not, the declaration is left out.
-const usable = (value) => (typeof value === 'number' || typeof value === 'string' ? value : undefined);
 
 function applyWebShadowOpacity(color, opacity) {
   if (typeof opacity !== 'number' || !Number.isFinite(opacity)) return color;
@@ -260,7 +256,7 @@ export function createStyleEngine(checked) {
     if (Object.hasOwn(part, '__proto__')) {
       Object.defineProperty(result, '__proto__', { writable: true, enumerable: true, configurable: true });
     }
-    Object.assign(result, part);
+    addDeclarations(result, part);
   }
 
   function flatten(style) {
@@ -298,7 +294,6 @@ export function createStyleEngine(checked) {
     const defaults = kind.defaults;
     const result = defaults === undefined ? {} : { ...defaults };
     const names = Object.keys(flat);
-    let spacing = false;
     let hasShadow = false;
     for (let i = 0; i < names.length; i++) {
       const name = names[i];
@@ -321,10 +316,15 @@ export function createStyleEngine(checked) {
       }
       switch (rule.write) {
         case AS_IS:
+          // The place of a name decides what wins over a default.
+          if (defaults !== undefined && name in result) delete result[name];
           result[name] = value;
           break;
+        case FLEX:
+          if (!Number.isFinite(value)) break;
+        // falls through
         case SPACING:
-          spacing = true;
+          addLonghands(result, name, value);
           break;
         case REM:
           result[name] = value / 16 + 'rem';
@@ -342,7 +342,6 @@ export function createStyleEngine(checked) {
           hasShadow = true;
           if (native) result[name] = value;
           break;
-        // FLEX: written below, with the grow, shrink and basis the style sets itself.
       }
     }
     if (hasShadow && !native) {
@@ -370,22 +369,8 @@ export function createStyleEngine(checked) {
         result.boxShadow = `${ox}px ${oy}px ${blur}px ${color}`;
       }
     }
-    // Yoga resolves explicit edges before axis aliases, then the all-edges shorthand.
-    if (spacing) {
-      for (const prefix of ['margin', 'padding']) {
-        for (let i = 0; i < 4; i++) {
-          const value = usable(flat[prefix + edges[i]]) ?? usable(flat[prefix + axes[i]]) ?? usable(flat[prefix]);
-          if (value !== undefined) result[prefix + edges[i]] = value;
-        }
-      }
-    }
-    const flex = flat.flex;
-    if (typeof flex === 'number' && Number.isFinite(flex)) {
-      result.flexGrow = usable(flat.flexGrow) ?? Math.max(0, flex);
-      result.flexShrink = usable(flat.flexShrink) ?? (flex === 0 ? 0 : 1);
-      result.flexBasis = usable(flat.flexBasis) ?? (flex > 0 ? 0 : 'auto');
-    }
-    return result;
+    // On native the encoder does this (signal/style-keys.js).
+    return native ? result : inSourceOrder(result);
   }
 
   function sheetHostStyle(kind, style) {
@@ -434,7 +419,8 @@ export function createStyleEngine(checked) {
                   (type !== 'number' && type !== 'string') ||
                   write === SPACING ||
                   write === FLEX ||
-                  write === SHADOW
+                  write === SHADOW ||
+                  overlapsStyle(base, name)
                 ) {
                   fallback = true;
                   break;

@@ -6,27 +6,47 @@ import { build, transformWithOxc } from 'vite';
 import { afterAll, beforeAll, describe, test } from 'vitest';
 import { lowerViews as lowerOctane } from '../../packages/octane/compiler/lower-views.ts';
 import { lowerViews as lowerReact } from '../../packages/react/compiler/intrinsics.ts';
-import { FAMILIES, firstRenders, longhands, styleOf, updates, type Part } from './families.ts';
+import {
+  FAMILIES,
+  firstRenders,
+  longhands,
+  styleOf,
+  updates,
+  VARIABLES,
+  WHOLE_FAMILIES,
+  written,
+  type Part,
+} from './families.ts';
 
 const packages = join(import.meta.dirname, '../../packages').replaceAll('\\', '/');
 const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.json'))('playwright');
 
 const setup = `const roots = [];
 globalThis.mount = () => { const box = document.body.appendChild(document.createElement('div')); roots.push(makeRoot(box)); return roots.length - 1; };
-globalThis.show = (i, style) => { roots[i](style); return true; };`;
+globalThis.show = (i, style, name, kind) => { roots[i](style, name, kind); return true; };`;
 const APPS = {
   react: {
     entry: '/app/src/App.tsx',
-    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { View } from '@bake-native/react';
-const App = (p) => <View testID="t" style={p.style}/>;
-const makeRoot = (box) => { const root = createRoot(box); return (style) => { flushSync(() => root.render(<App style={style}/>)); return box; }; };
+    source: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { KeyboardAwareScrollView, List, Modal, SafeAreaView, View } from '@bake-native/react';
+const App = (p) => p.kind === 'List' ? <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/>
+  : p.kind === 'KeyboardAwareScrollView' ? <KeyboardAwareScrollView testID="t" style={p.style}/>
+  : p.kind === 'SafeAreaView' ? <SafeAreaView testID="t" style={p.style}/>
+  : p.kind === 'Modal' ? <Modal visible testID="t" style={p.style}/>
+  : <View testID="t" className={p.name} style={p.style}/>;
+const makeRoot = (box) => { const root = createRoot(box); return (style, name, kind) => { flushSync(() => root.render(<App style={style} name={name} kind={kind}/>)); return box; }; };
 ${setup}`,
   },
   octane: {
     entry: '/app/src/App.tsrx',
-    source: `import { createRoot, flushSync } from 'octane'; import { View } from '@bake-native/octane';
-function App(p) @{ <View testID="t" style={p.style}/> }
-const makeRoot = (box) => { const root = createRoot(box); return (style) => { flushSync(() => root.render(App, { style })); return box; }; };
+    source: `import { createRoot, flushSync } from 'octane'; import { KeyboardAwareScrollView, List, Modal, SafeAreaView, View } from '@bake-native/octane';
+function App(p) @{
+  @if (p.kind === 'List') { <List data={[1]} itemHeight={20} renderItem={() => null} style={p.style}/> }
+  @else if (p.kind === 'KeyboardAwareScrollView') { <KeyboardAwareScrollView testID="t" style={p.style}/> }
+  @else if (p.kind === 'SafeAreaView') { <SafeAreaView testID="t" style={p.style}/> }
+  @else if (p.kind === 'Modal') { <Modal visible={true} testID="t" style={p.style}/> }
+  @else { <View testID="t" class={p.name} style={p.style}/> }
+}
+const makeRoot = (box) => { const root = createRoot(box); return (style, name, kind) => { flushSync(() => root.render(App, { style, name, kind })); return box; }; };
 ${setup}`,
   },
 };
@@ -81,6 +101,11 @@ async function bundle(name: 'react' | 'octane', dev: boolean) {
   return [output].flat()[0].output[0].code;
 }
 
+// A class for the same sides: inline declarations win over it, whatever name each uses.
+const CLASSES =
+  '.sides{padding:40px;margin:41px;inset:42px;border:9px double #999999;border-radius:43px;gap:44px;flex:7 7 45px;overflow:auto;background:#888888}' +
+  '.side{padding-top:40px;margin-left:41px;top:42px;border-top:9px double #999999;border-top-left-radius:43px;row-gap:44px;flex-grow:7;overflow-x:auto;background-color:#888888}';
+
 let browser: any;
 beforeAll(async () => {
   browser = await chromium.launch();
@@ -94,23 +119,30 @@ for (const name of ['react', 'octane'] as const) {
       beforeAll(async () => {
         const code = await bundle(name, dev);
         page = await browser.newPage();
-        await page.setContent('<body></body>');
+        await page.setContent(`<style>:root{${VARIABLES}}${CLASSES}</style><body></body>`);
         await page.addScriptTag({ type: 'module', content: code });
         await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });
       });
 
       // After the last render, the element looks like a new <div> with the same declarations as CSS text.
-      async function check(renders: Part[][], family: (typeof FAMILIES)[string]) {
+      async function check(
+        renders: Part[][],
+        family: (typeof FAMILIES)[string] & { read?: string[] },
+        { name = undefined as string | undefined, rtl = false } = {},
+      ) {
         const last = renders.at(-1)!;
         const declared = [...(family.base ? [family.base] : []), ...last.flat()];
-        const css = declared.flatMap(longhands).map(([key, value]) => `${key}:${value}`);
+        const css = declared.flatMap(family.read ? written : longhands).map(([key, value]) => `${key}:${value}`);
         const names = [...new Set([...family.short.slice(0, 1), ...family.long.slice(0, 1)] as string[])];
-        const properties = [...new Set(names.flatMap((key) => longhands([key, 1]).map(([longhand]) => longhand)))];
+        const properties = family.read ?? [
+          ...new Set(names.flatMap((key) => longhands([key, 1]).map(([longhand]) => longhand))),
+        ];
         const [shown, expected] = await page.evaluate(
-          ([styles, text, read]: [any[], string, string[]]) => {
+          ([styles, text, read, name, rtl]: [any[], string, string[], string | undefined, boolean]) => {
+            document.body.dir = rtl ? 'rtl' : 'ltr';
             const { mount, show } = globalThis as any;
             const index = mount();
-            for (const style of styles) show(index, style);
+            for (const style of styles) show(index, style, name);
             const view = document.body.lastElementChild!.firstElementChild!;
             const fresh = document.createElement('div');
             fresh.className = view.className;
@@ -120,10 +152,42 @@ for (const name of ['react', 'octane'] as const) {
               Object.fromEntries(read.map((key) => [key, getComputedStyle(element).getPropertyValue(key)]));
             return [used(view), used(fresh)];
           },
-          [renders.map((parts) => styleOf(parts, family.base)), css.join(';'), properties],
+          [renders.map((parts) => styleOf(parts, family.base)), css.join(';'), properties, name, rtl],
         );
         assert.deepEqual(shown, expected);
       }
+
+      // A component's own declarations come before those of the app.
+      const OWN: [string, string, any[], string][] = [
+        ['List', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
+        ['KeyboardAwareScrollView', 'overflow-y', [{ overflow: 'scroll' }, { overflow: 'hidden' }], 'hidden'],
+        [
+          'SafeAreaView',
+          'padding-bottom',
+          [
+            { paddingBottom: 8, padding: 4 },
+            { paddingBottom: 8, padding: 5 },
+          ],
+          '5px',
+        ],
+        ['Modal', 'padding-left', [{ padding: 4 }, { paddingLeft: 9, padding: 5 }], '5px'],
+      ];
+      for (const [kind, property, styles, expected] of OWN)
+        test(`${kind}: the app's ${Object.keys(styles[1]).join(' and ')}`, async () => {
+          const used = await page.evaluate(
+            ([kind, property, styles]: [string, string, any[]]) => {
+              const { mount, show } = globalThis as any;
+              const index = mount();
+              for (const style of styles) show(index, style, undefined, kind);
+              const all = document.querySelectorAll(kind === 'List' ? '[role=list]' : '[data-testid=t]');
+              const value = getComputedStyle(all[all.length - 1]).getPropertyValue(property);
+              document.querySelector('.bake-modal')?.remove();
+              return value;
+            },
+            [kind, property, styles],
+          );
+          assert.equal(used, expected);
+        });
 
       for (const [title, family] of Object.entries(FAMILIES)) {
         if (name === 'react' && !family.react) continue;
@@ -131,7 +195,19 @@ for (const name of ['react', 'octane'] as const) {
           test(`${title}: ${form}`, () => check([parts], family));
         for (const [form, renders] of Object.entries(updates(family)))
           test(`${title}: ${form}`, () => check(renders, family));
+        for (const name of ['sides', 'side'])
+          for (const [form, renders] of Object.entries(updates(family)))
+            test(`${title} over the class .${name}: ${form}`, () => check(renders, family, { name }));
       }
+      if (name === 'react') return;
+      for (const [title, family] of Object.entries(WHOLE_FAMILIES))
+        for (const rtl of title.includes('logical') ? [false, true] : [false]) {
+          const all = { ...firstRenders(family), ...updates(family) } as Record<string, Part[] | [Part[], Part[]]>;
+          for (const [form, value] of Object.entries(all)) {
+            const renders = (Array.isArray((value[0] as any)?.[0]?.[0]) ? value : [value]) as Part[][];
+            test(`${title}, ${rtl ? 'rtl' : 'ltr'}: ${form}`, () => check(renders, family, { rtl }));
+          }
+        }
     });
   }
 }

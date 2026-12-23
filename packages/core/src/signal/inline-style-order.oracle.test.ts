@@ -1388,7 +1388,7 @@ type ExpectedResult = {
 
 oracleProperty<InlineOrderHistory, ExpectedResult>({
   id: 'inline-style-declaration-order',
-  owns: ['packages/core/src/signal/style-families.js'],
+  owns: ['packages/core/src/signal/style-families.js', 'packages/core/src/style-order.js'],
   law: {
     statement:
       'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another. Non-conflicting independent longhands preserve sibling numeric fast-path entries.',

@@ -31,6 +31,7 @@ import {
   UI_COMPONENTS,
 } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
+import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
@@ -147,10 +148,14 @@ function isPassThroughStyle(attr: any): boolean {
   // RN style arrays, StyleSheet.create member lookups, or dynamic style identifiers may contain RN
   // shorthands (paddingHorizontal, flex, numeric fontSize) that the View/Text component normalizes.
   if (expr?.type === 'ObjectExpression') {
+    const names: Record<string, number> = {};
     for (const p of expr.properties ?? []) {
       if (p.type !== 'Property' || p.computed) return false;
       const key = p.key?.name ?? p.key?.value;
       if (RN_STYLE_KEYS.has(key)) return false;
+      // Two names for one side: the component writes them in source order.
+      if (overlapsStyle(names, key)) return false;
+      names[key] = 1;
       if (
         (key === 'fontSize' || key === 'lineHeight') &&
         p.value?.type === 'Literal' &&

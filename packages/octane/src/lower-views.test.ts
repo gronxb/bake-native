@@ -61,6 +61,18 @@ test('Text with a level uses the web component and keeps native role inference i
   assert.match(lower(source).code, /<bake-text aria-level=/);
 });
 
+test('a style with two names for one side keeps the component, which writes it in source order', () => {
+  for (const target of ['ios', 'web']) {
+    for (const style of [
+      'borderTopWidth: 1, borderWidth: props.w',
+      "padding: '8px', 'padding-top': '4px'",
+      'inset: 0, top: 4',
+    ])
+      assert.equal(lower(screen(`  <View style={{ ${style} }} />`), target), null, `${target}: ${style}`);
+    assert.equal(lower(screen('  <View style={{ borderTopWidth: 1, borderColor: props.c }} />'), target).count, 1);
+  }
+});
+
 test('a pass-through View and Text become the host elements of the target', () => {
   const source = screen(`  <View class="row" nativeID={props.id} testID="row" accessibilityLabel={props.label}>
     <Text class="name" style={{ color: props.color }}>{props.name}</Text>

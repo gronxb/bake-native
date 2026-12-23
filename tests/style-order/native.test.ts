@@ -3,8 +3,20 @@ import { describe, test } from 'vitest';
 import { STYLE_KEY_NAMES } from '../../packages/core/src/signal/schema.js';
 import { encodeExtraInlineCss, encodePropsStyles, flattenStyle } from '../../packages/core/src/signal/style-keys.js';
 import { createStyleEngine } from '../../packages/core/src/style.js';
-import { octaneStyle } from '../../packages/octane/src/style.js';
-import { FAMILIES, firstRenders, LONGHANDS, longhands, modelOf, styleOf, updates } from './families.ts';
+import { mergeStyle } from '../../packages/core/src/style-order.js';
+import { octaneStyle, withDefaults } from '../../packages/octane/src/style.js';
+import {
+  FAMILIES,
+  firstRenders,
+  LONGHANDS,
+  longhands,
+  modelOf,
+  styleOf,
+  updates,
+  WHOLE_FAMILIES,
+  written,
+  type Part,
+} from './families.ts';
 
 const camel = (name: string) => name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
 const LINES = ['solid', 'dashed', 'dotted', 'none'];
@@ -69,6 +81,59 @@ for (const [route, { style, react }] of Object.entries(ROUTES)) {
   });
 }
 
+/** CSS declarations in order, with each logical side on its physical side in that direction. */
+function resolved(declarations: [string, string][], rtl: boolean): [string, string][] {
+  const out = new Map<string, string>();
+  for (const [name, value] of declarations) {
+    const inline = /^(padding|margin|inset)-inline-(start|end)$/.exec(name);
+    const side = inline && ((inline[2] === 'start') === rtl ? 'right' : 'left');
+    const key = inline ? (inline[1] === 'inset' ? side! : `${inline[1]}-${side}`) : name;
+    for (const one of key === 'margin' || key === 'inset' ? LONGHANDS[key] : [key]) {
+      out.delete(one);
+      out.set(one, value);
+    }
+  }
+  return [...out];
+}
+
+// The core takes these as CSS text and resolves them (bake-css), so the text has to keep the order.
+for (const route of ['plain JavaScript', 'Octane']) {
+  describe(`${route}, kept as CSS text`, () => {
+    for (const [name, family] of Object.entries(WHOLE_FAMILIES)) {
+      const cases: Record<string, Part[]> = { ...firstRenders(family) };
+      for (const [update, [, next]] of Object.entries(updates(family))) cases[`after an update, ${update}`] = next;
+      for (const [title, parts] of Object.entries(cases)) {
+        for (const rtl of name.includes('logical') ? [false, true] : [false]) {
+          test(`${name}, ${rtl ? 'rtl' : 'ltr'}: ${title}`, () => {
+            const style = ROUTES[route].style(styleOf(parts));
+            const css = [...(encodeExtraInlineCss(style) ?? '').matchAll(/([\w-]+):([^;]*);?/g)];
+            const sent = [...encodePropsStyles({ style }, { checked: false })].map(([key, entry]) => {
+              const name = STYLE_KEY_NAMES[key];
+              const css = name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+              return [css, text(name, entry as any)] as [string, string];
+            });
+            // The core applies the numbers over the text.
+            const used = resolved(
+              [...css.map(([, key, value]) => [key, value === '0' ? '0px' : value] as [string, string]), ...sent],
+              rtl,
+            );
+            const expected = resolved(parts.flat().flatMap(written), rtl);
+            const sides = family.short[0].startsWith('border') ? (list: typeof used) => list : Object.fromEntries;
+            assert.deepEqual(sides(used), sides(expected));
+          });
+        }
+      }
+    }
+  });
+}
+
+test("the app's overflow wins over the overflowY of List and KeyboardAwareScrollView", () => {
+  for (const merge of [mergeStyle, withDefaults]) {
+    const used = coreUses(merge({ position: 'relative', overflowY: 'auto' }, { overflow: 'hidden' }));
+    assert.deepEqual([used['overflow-x'], used['overflow-y']], ['hidden', 'hidden']);
+  }
+});
+
 describe('StyleSheet.flatten and flattenStyle put the declarations in the same order', () => {
   for (const [name, family] of Object.entries(FAMILIES)) {
     for (const [title, parts] of Object.entries(firstRenders(family))) {
@@ -76,7 +141,14 @@ describe('StyleSheet.flatten and flattenStyle put the declarations in the same o
         const style = styleOf(parts);
         const expected = Object.entries(flattenStyle(style));
         assert.deepEqual(modelOf([expected as any]), modelOf(parts), 'flattenStyle');
-        assert.deepEqual(Object.entries(engine.StyleSheet.flatten(style)), expected, 'StyleSheet.flatten');
+        // `StyleSheet.flatten` leaves out a flex longhand that a later `flex` sets again.
+        const sheet = engine.StyleSheet.flatten(style);
+        assert.deepEqual(modelOf([Object.entries(sheet) as any]), modelOf(parts), 'StyleSheet.flatten');
+        assert.deepEqual(
+          Object.entries(sheet),
+          expected.filter(([key]) => key in sheet),
+          'the order of the names',
+        );
       });
     }
   }

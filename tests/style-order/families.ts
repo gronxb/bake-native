@@ -47,6 +47,76 @@ export const FAMILIES: Record<string, Family> = {
   },
 };
 
+const borders = ['-width', '-color', '-style'].flatMap((kind) => each('border-', kind));
+/** The variables that the values below read. */
+export const VARIABLES =
+  '--w:3px;--w2:6px;--c:#0000ff;--b:4px solid #00ff00;--b2:7px dotted #123456;--r:5px 9px;--r2:12px';
+
+/**
+ * What cannot be written as longhands: a shorthand of unlike values, a `var()`, whose parts only the
+ * element knows, and a logical side, which is another physical side in right-to-left text. `read` is
+ * what the test compares. React's `View` takes none of them.
+ */
+export const WHOLE_FAMILIES: Record<string, Family & { read: string[] }> = {
+  'border text': {
+    short: ['border', '3px solid #0000ff', '5px dashed #00ff00'],
+    long: ['borderTopWidth', 2, 1],
+    react: false,
+    read: borders,
+  },
+  'border var()': {
+    short: ['border', 'var(--w) solid var(--c)', 'var(--b2)'],
+    long: ['borderTopColor', '#ff0000', 'var(--c)'],
+    react: false,
+    read: borders,
+  },
+  'borderRadius var()': {
+    short: ['borderRadius', 'var(--r)', 'var(--r2)'],
+    long: ['borderTopLeftRadius', 0, 'var(--w)'],
+    react: false,
+    read: corners,
+  },
+  'padding var()': {
+    short: ['padding', 'var(--r2)', 'var(--r)'],
+    long: ['paddingTop', 4, 'var(--w)'],
+    react: false,
+    read: each('padding-'),
+  },
+  'physical and logical side': {
+    short: ['paddingInlineStart', 16, 10],
+    long: ['paddingLeft', 4, 6],
+    react: false,
+    read: each('padding-'),
+  },
+  'axis and logical side': {
+    short: ['paddingHorizontal', 16, 10],
+    long: ['paddingInlineStart', 4, 6],
+    react: false,
+    read: each('padding-'),
+  },
+  'margin and logical side': {
+    short: ['margin', 16, 10],
+    long: ['marginInlineEnd', 4, 6],
+    react: false,
+    read: each('margin-'),
+  },
+  'inset and logical side': {
+    short: ['inset', 16, 10],
+    long: ['insetInlineStart', 4, 6],
+    react: false,
+    read: sides,
+    base: ['position', 'relative'],
+  },
+};
+
+/** One declaration as CSS text, as the app wrote it. */
+export const written = ([name, value]: Declaration): [string, string][] => {
+  const text = typeof value === 'number' ? `${value}px` : value;
+  return name === 'paddingHorizontal'
+    ? ['padding-left', 'padding-right'].map((side) => [side, text])
+    : [[kebab(name), text]];
+};
+
 /** The CSS longhands of each name above, and of each property that native stores. */
 export const LONGHANDS: Record<string, string[]> = {
   padding: each('padding-'),
