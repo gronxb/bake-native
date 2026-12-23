@@ -1,5 +1,5 @@
 #!/bin/bash
-# build.sh <checkout> <out> core|ios|start : builds the bench programs of one checkout into <out>.
+# build.sh <checkout> <out> core|ios|start|scroll : builds the bench programs of one checkout into <out>.
 # The checkout must be clean. The two bench files are copied in and removed again.
 set -euo pipefail
 kit=$(cd "$(dirname "$0")" && pwd); src=$(cd "$1" && pwd); mkdir -p "$2"; out=$(cd "$2" && pwd)
@@ -38,23 +38,33 @@ for p in sys.argv[1:]:
     with open(p, "wb") as f: plistlib.dump(o, f)
 P
   ;;
-start)
+start|scroll)
   # Needs native/hermes/artifacts, node_modules and the built JS packages (pnpm install && pnpm build).
   test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
   trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets' EXIT
   mkdir -p $assets
   export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
-  for app in octane:examples/norrow react:examples/norrow/react; do
-    (cd "${app#*:}" && node "$src/packages/cli/dist/bake.js" build --target ios)
-    cp -R "${app#*:}/dist/ios" "$assets/${app%%:*}-norrow"
-    test -s "$assets/${app%%:*}-norrow/app.hbc"
+  if [ "$3" = start ]; then
+    apps="octane-norrow:examples/norrow react-norrow:examples/norrow/react"; app=BakeBenchIOS.app
+  else
+    lists=benchmarks/apps/bake-native; app=BakeScrollIOS.app; data=benchmarks/.cache/coins.json
+    apps="octane-coinlist20hz:$lists/coinlist-octane react-coinlist20hz:$lists/coinlist-react"
+    trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets; git checkout -q -- native/uikit benchmarks/ios-device' EXIT
+    python3 "$kit/scroll_patch.py" .
+    test -e $data || { mkdir -p benchmarks/.cache; python3 benchmarks/apps/coins.py $data; }
+    echo "d583ce23274bb64785250caa204e860701886243df18161d9d57fbf993618033  $data" | shasum -a 256 -c -
+  fi
+  for a in $apps; do
+    (cd "${a#*:}" && node "$src/packages/cli/dist/bake.js" build --target ios)
+    cp -R "${a#*:}/dist/ios" "$assets/${a%%:*}"
+    test -s "$assets/${a%%:*}/app.hbc"
   done
   BAKE_RUST_SLICES=ios-sim BAKE_RUST_PROFILE=release bash tools/build-rust-apple.sh
   (cd benchmarks/ios-device && xcodegen generate)
   xcodebuild -quiet -project benchmarks/ios-device/BakeBenchIOS.xcodeproj -scheme BakeBenchIOS -configuration Release \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/start" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
-  ditto "$out/start/Build/Products/Release-iphonesimulator/BakeBenchIOS.app" "$out/BakeBenchIOS.app"
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$out/$3" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build
+  ditto "$out/$3/Build/Products/Release-iphonesimulator/BakeBenchIOS.app" "$out/$app"
   ;;
-*) echo "usage: build.sh <checkout> <out> core|ios|start" >&2; exit 2 ;;
+*) echo "usage: build.sh <checkout> <out> core|ios|start|scroll" >&2; exit 2 ;;
 esac
 echo "built $3 in $out"

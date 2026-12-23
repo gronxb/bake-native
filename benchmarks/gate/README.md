@@ -1,7 +1,8 @@
 # Commit, layout and start-up benches for the final gate
 
 Not for `main`. This branch keeps programs that otherwise exist on one disk only. They compare two
-commits of BakeNative on one Mac: what a commit costs in the Rust core and on iOS, and how long an app takes to start.
+commits of BakeNative on one Mac: what a commit costs in the Rust core and on iOS, how long an app takes to start,
+and how much work a scroll of a live list is.
 
 ## Commands
 
@@ -26,6 +27,8 @@ machine, one after the other. A second run needs a new results folder; the scrip
   libraries are taken out of the test run. A simulator says nothing about the speed of a phone.
 - `start`: `examples/norrow` and `examples/norrow/react` in `benchmarks/ios-device`, Release, with their own source on each side.
   The method is that of `benchmarks/pr475` on `test/475-bench-2`.
+- `scroll`: the coin lists of `benchmarks/apps/bake-native` in `benchmarks/ios-device`, Release. `scroll_patch.py` adds the
+  same counters to both sides; the build script takes them out again.
 - `layout_scale.rs` writes `doc.dpr`, which is right for `main` and `31b367050`. A commit with
   `Doc::set_device_scale` (#498) needs that call in the timed line on its side.
 
@@ -45,6 +48,9 @@ All numbers are nanoseconds, start-up is in milliseconds. Lower is better.
 | | `flex` | commit after the width of nested flex boxes with 24 texts changed |
 | `start` | `<renderer> firstCommitMs` | the host's own time of the first commit, one cold start |
 | | `<renderer> processHydratedMs` | age of the process when the app can be used, one cold start |
+| `scroll` | `<renderer> mainCpuMs` | CPU time of the main thread during one scroll |
+| | `<renderer> commits` | commits JavaScript asked for in that time |
+| | `<renderer> hostCalls` | writes to the host in those commits |
 
 `scale` takes the p50 of 1,000 samples. A sample of `first` and `padding` is one commit; the change before it is not
 timed. One commit of `text` or `scroll` is too short for the clock (steps of about 42 ns), so a sample is 1,000 or 20
@@ -55,6 +61,11 @@ anchored box gives the core nothing to do, so there is no time to compare for it
 
 `ios` takes the median of 4,000 samples (`one`: 400).
 
+A scroll is 480 steps of a timer with 60 steps a second: 9,600 points down, one second of rest and back, while four
+visible prices change 20 times a second. The offsets are the same in every run. **It shows whether we do more work per
+scroll. It says nothing about dropped frames:** a program moves the list, not a finger, and a simulator draws other than
+a phone. The prices follow the clock, so the number of commits can differ by a few between two runs of one build.
+
 ## Reading the result
 
 - A pair is one run of each side; the order alternates. A pair with a failed run or a missing row is dropped and
@@ -62,7 +73,7 @@ anchored box gives the core nothing to do, so there is no time to compare for it
 - The change is the median of the change within each pair. In brackets: the 95 % range from a bootstrap over the
   pairs with a fixed seed. The limit is 3 % for the change.
 - If the range of the control is wider than 3 points, the row says "cannot answer". That is not a pass.
-- Start-up also gives the difference in milliseconds.
+- Start-up and the CPU time of a scroll also give the difference in milliseconds.
 - The number of pairs may change after the control, but not after the first comparison.
 
 Every run is kept in `<results>/<program>-<mode>.jsonl` with exit code, load and output.

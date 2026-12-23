@@ -1,10 +1,10 @@
 """Compares two builds of build.sh. See README.md.
 
-  gate.py scale|perf|ios|start control <base-out> <base-out> <results-dir> <pairs>
-  gate.py scale|perf|ios|start compare <base-out> <head-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|start|scroll control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scale|perf|ios|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
-ios and start need SIM, the simulator's id.
+ios, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, os, random, re, statistics as st, subprocess, sys, tempfile, time
 
@@ -29,6 +29,16 @@ def parse(kind, text):
             for metric in ("firstCommitMs", "processHydratedMs"):
                 found[f"{app} {metric}"] = float(fields[metric]) * 1e6
         return found
+    if kind == "scroll":
+        found = {}
+        for app, text in re.findall(r"(?m)^(\w+)-coinlist20hz .*?GATE_SCROLL (.*)$", text):
+            fields = dict(f.split("=", 1) for f in text.split() if "=" in f)
+            if fields["steps"] != "480" or fields["distance"] != "9600" or int(fields["commits"]) == 0:
+                return {}  # not the whole scroll, or a list without live prices
+            found[f"{app} mainCpuMs"] = float(fields["mainCpuMs"]) * 1e6
+            found[f"{app} commits"] = float(fields["commits"])
+            found[f"{app} hostCalls"] = float(fields["hostCalls"])
+        return found
     line = re.search(r"BENCH (.*)", text)
     return {k: float(v) for k, v in re.findall(r"(\w+)=(\d+) ?\[", line[1])} if line else {}
 
@@ -38,8 +48,8 @@ def command(kind, out):
         return [f"{out}/scale", "commit_scenes", "--ignored", "--nocapture", "--test-threads=1"]
     if kind == "perf":
         return [f"{out}/perf", "doc::perf", "--nocapture", "--test-threads=1"]
-    if kind == "start":
-        return [sys.executable, os.path.abspath(__file__), "start-once", out]
+    if kind in APPS:
+        return [sys.executable, os.path.abspath(__file__), "launch", kind, out]
     run = glob.glob(f"{out}/ios/Build/Products/*.xctestrun")
     return ["xcodebuild", "test-without-building", "-xctestrun", run[0], "-destination", f"platform=iOS Simulator,id={os.environ['SIM']}",
             "-only-testing:BakeNativeKitTests/FullCommitBench"]
@@ -49,28 +59,35 @@ def simctl(*args):
     return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, check=True).stdout.strip()
 
 
-def start(out):
-    """One cold start of each Norrow app. Prints the host's line for each, with the app's name in front."""
-    sim, bundle, app = os.environ["SIM"], "com.bakenative.bench", f"{out}/BakeBenchIOS.app"
+APPS = {  # the app, its pages, the host's mode, the line it prints and the seconds to wait for it
+    "start": ("BakeBenchIOS.app", "norrow", "cold-norrow", "BAKE_IOS_HYDRATED ", 15),
+    "scroll": ("BakeScrollIOS.app", "coinlist20hz", "coinlist", "GATE_SCROLL ", 40),
+}
+
+
+def launch(kind, out):
+    """One launch of the React and the Octane page. Prints the host's line for each, with the page's name in front."""
+    file, pages, mode, marker, seconds = APPS[kind]
+    sim, bundle, app = os.environ["SIM"], "com.bakenative.bench", f"{out}/{file}"
     simctl("install", sim, app)
     installed = simctl("get_app_container", sim, bundle, "app")
-    for name in ("react-norrow", "octane-norrow"):
+    for name in (f"react-{pages}", f"octane-{pages}"):
         for file in ("BakeBenchIOS", f"BenchAssets/{name}/app.hbc"):
             if not filecmp.cmp(f"{app}/{file}", f"{installed}/{file}", shallow=False):
                 sys.exit(f"another build is installed: {file}")
         with tempfile.TemporaryDirectory() as folder:
             log = f"{folder}/log"
-            simctl("launch", "--terminate-running-process", f"--stdout={log}", f"--stderr={log}.err", sim, bundle, "-BenchBundle", name, "-BenchMode", "cold-norrow", "-BenchLabel", name)
+            simctl("launch", "--terminate-running-process", f"--stdout={log}", f"--stderr={log}.err", sim, bundle, "-BenchBundle", name, "-BenchMode", mode, "-BenchLabel", name)
             hit = None
-            for _ in range(150):
+            for _ in range(seconds * 10):
                 time.sleep(0.1)
                 text = open(log).read() if os.path.exists(log) else ""
-                hit = re.search(r"(?m)^.*BAKE_IOS_HYDRATED .*\n", text)
+                hit = re.search(rf"(?m)^.*{marker}.*\n", text)
                 if hit:
                     break
             simctl("terminate", sim, bundle)
             if not hit:
-                sys.exit(f"{name} did not report in 15 s\n{text[-2000:]}")
+                sys.exit(f"{name} did not report in {seconds} s\n{text[-2000:]}")
             print(name, hit[0].strip())
 
 
@@ -95,7 +112,9 @@ def line(row, n, control=None):
     if "refused" in n:
         return f"{row}: refused, a commit did no work in {n['refused'][0]} and {n['refused'][1]} runs: cannot answer"
     text = f"{row}: {n['base']:.1f} -> {n['other']:.1f} ns"
-    if row.endswith("Ms"):  # start-up: a percentage of a short start says little
+    if row.endswith(("commits", "hostCalls")):
+        text = f"{row}: {n['base']:.1f} -> {n['other']:.1f}"
+    if row.endswith("Ms"):  # a percentage of a short time says little
         text = f"{row}: {n['base'] / 1e6:.2f} -> {n['other'] / 1e6:.2f} ms, {(n['other'] - n['base']) / 1e6:+.2f} ms"
     if "change" not in n:
         return f"{text}, too short for the clock: cannot answer"
@@ -150,8 +169,8 @@ def main(kind, mode, base, other, results, pairs):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[:1] == ["start-once"] and len(a) == 2:
-        sys.exit(start(a[1]))
-    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start") or a[1] not in ("control", "compare"):
+    if a[:1] == ["launch"] and len(a) == 3:
+        sys.exit(launch(*a[1:]))
+    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start", "scroll") or a[1] not in ("control", "compare"):
         sys.exit(__doc__)
     sys.exit(main(*a))
