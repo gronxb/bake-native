@@ -5,6 +5,7 @@ import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.fragment.app.FragmentActivity
@@ -55,7 +56,7 @@ class BakeScreenPageReleaseTest {
     @After
     fun leaveNothingBehind() {
         setAnimatorScale(1f)
-        controller.pause().stop().destroy()
+        if (!activity.isDestroyed) controller.pause().stop().destroy()
         forgetOtherTests()
     }
 
@@ -116,14 +117,18 @@ class BakeScreenPageReleaseTest {
         assertEquals("SETUP: pages in the stack", 0, manager.backStackEntryCount)
         assertEquals("SETUP: popped pages", rounds, popped.toSet().size)
         assertEquals("SETUP: pages to look at", rounds, pages.size)
-        views.keys.removeAll(popped.toSet())
+        assertNoPageIsHeld()
+    }
+
+    private fun assertNoPageIsHeld() {
+        views.keys.removeAll { it != "bn-screen-0" }
         for (attempt in 1..20) {
             if (alive() == 0) break
             System.gc()
             frames(48)
             Thread.sleep(20)
         }
-        assertEquals("popped pages alive, animators in AndroidX's list", 0 to 0, alive() to running().size)
+        assertEquals("closed pages alive, animators in AndroidX's list", 0 to 0, alive() to running().size)
     }
 
     private fun alive() = pages.count { it.get() != null }
@@ -180,6 +185,27 @@ class BakeScreenPageReleaseTest {
         assertFreed(ROUNDS)
     }
 
+    /** The gesture was let go, the page still runs back, and the app pops it. */
+    @Test
+    fun poppedWhileACancelledGestureRunsBack() {
+        val delays = longArrayOf(16, 48, 80, 160, 320)
+        delays.forEachIndexed { round, delay ->
+            push("p$round")
+            startBack()
+            for (step in 1..5) {
+                back.dispatchOnBackProgressed(BackEventCompat(step * 20f, 0f, step / 10f, BackEventCompat.EDGE_LEFT))
+                frames(16)
+            }
+            back.dispatchOnBackCancelled()
+            frames(delay)
+            assertEquals("SETUP: the page stays", 1, manager.backStackEntryCount)
+            stack.call("pop", emptyList())
+            frames(2000)
+            assertEquals("popped pages, $delay ms after the cancel", round + 1, popped.toSet().size)
+        }
+        assertFreed(delays.size)
+    }
+
     @Test
     fun poppedWhileTheNextPageIsPushed() {
         repeat(ROUNDS) {
@@ -222,16 +248,81 @@ class BakeScreenPageReleaseTest {
         assertFreed(ROUNDS)
     }
 
-    /** On API 29 Back runs the transition, there is no seeking. */
+    /** Below API 34 Back runs the transition, there is no seeking. */
     @Test
-    @Config(sdk = [29])
-    fun poppedByTheBackKeyOnAndroid10() {
+    @Config(sdk = [28, 29, 33])
+    fun poppedByTheBackKeyBeforeAndroid14() {
         repeat(ROUNDS) {
             push("p$it")
             back.onBackPressed()
             frames(2000)
         }
         assertFreed(ROUNDS)
+    }
+
+    /** A new document: the stack is emptied and used again. */
+    @Test
+    fun stackIsResetDuringTheGesture() {
+        repeat(ROUNDS) {
+            push("p$it")
+            startBack()
+            stack.reset()
+            back.dispatchOnBackCancelled()
+            frames(2000)
+        }
+        assertClosed(ROUNDS)
+    }
+
+    @Test
+    fun stackIsResetWhileBackEnds() {
+        repeat(ROUNDS) {
+            push("p$it")
+            startBackEnd("p$it")
+            stack.reset()
+            frames(2000)
+        }
+        assertClosed(ROUNDS)
+    }
+
+    /** The app takes the root out of an Activity that stays. The root disposes its stack while it is detached. */
+    @Test
+    fun rootIsRemovedWhileBackEnds() {
+        push("p0")
+        startBackEnd("p0")
+        removeRoot()
+        frames(2000)
+        assertClosed(1)
+    }
+
+    @Test
+    fun activityIsDestroyedWhileBackEnds() {
+        push("p0")
+        startBackEnd("p0")
+        controller.pause().stop().destroy()
+        frames(2000)
+        assertNoPageIsHeld()
+    }
+
+    /** Lets go of the gesture and stops while the page still moves out. */
+    private fun startBackEnd(key: String) {
+        startBack()
+        back.onBackPressed()
+        frames(32)
+        assertTrue("SETUP: Back has ended already", key !in popped)
+    }
+
+    private fun removeRoot() {
+        container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) = stack.dispose()
+        })
+        (container.parent as ViewGroup).removeView(container)
+    }
+
+    private fun assertClosed(rounds: Int) {
+        assertEquals("SETUP: pages in the stack", 0, manager.backStackEntryCount)
+        assertEquals("SETUP: pages to look at", rounds, pages.size)
+        assertNoPageIsHeld()
     }
 
     @Test
