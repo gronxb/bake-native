@@ -26,7 +26,10 @@ export function Overview({ filter, selectFilter, shipped, open, wide, report }: 
       <Summary shipped={shipped.length} report={report} wide={wide} />
       <View className="flex flex-col gap-4">
         <View className={wide ? 'flex flex-row items-center justify-between' : 'flex flex-col gap-2'}>
-          <Text role="heading" className="flex flex-row items-center gap-2 text-xl font-semibold tracking-tight">
+          <Text
+            role="heading"
+            className="flex flex-row items-center gap-2 whitespace-pre-wrap text-xl font-semibold tracking-tight"
+          >
             Projects{' '}
             <Text className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
               {visible.length}
