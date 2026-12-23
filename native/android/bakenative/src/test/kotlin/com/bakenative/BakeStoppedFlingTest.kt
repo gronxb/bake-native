@@ -21,6 +21,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * A touch that stops a coasting scroll only stops it. Every fling here comes from a real drag
@@ -39,6 +40,9 @@ class BakeStoppedFlingTest {
     private var clicks = 0
 
     init {
+        // Frames follow the test's clock. By default one idle call plays a whole fling to its end.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
         root.host.onDispatchEventFlags = { node, type, _, _ ->
             if (type == "pointerdown") pointerDowns.add(node)
             0
@@ -104,9 +108,12 @@ class BakeStoppedFlingTest {
     }
 
     private fun assertCoasts(offset: () -> Int) {
-        val before = offset()
-        pass(50)
-        assertNotEquals("the content must still coast", before, offset())
+        // Twice: a fling that ended within the first step moved too.
+        repeat(2) {
+            val before = offset()
+            pass(50)
+            assertNotEquals("the content must still coast", before, offset())
+        }
     }
 
     private fun assertStopped(offset: () -> Int) {

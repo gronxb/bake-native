@@ -18,6 +18,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowChoreographer
 
 /**
  * What the Android host adds to the core's press rule: the time, the facts, one wake-up, and the
@@ -54,6 +55,12 @@ class BakeTouchStreamTest {
     private val press = BakeActivePress(8, { stream.commit() }, { stream.tell() }) { x, y, surface -> stream.update(x, y, surface) }
         .also { it.stream = stream }
     private var start = 0L
+
+    init {
+        // Frames follow the test's clock. By default one idle call plays a whole fling to its end.
+        ShadowChoreographer.setPaused(true)
+        ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
+    }
 
     private fun send(target: ViewGroup, action: Int, x: Float = 20f, y: Float = 20f) {
         if (action == MotionEvent.ACTION_DOWN) start = SystemClock.uptimeMillis()
@@ -179,9 +186,11 @@ class BakeTouchStreamTest {
             event(MotionEvent.ACTION_MOVE, 600f - 40f * i)
         }
         event(MotionEvent.ACTION_UP, 280f)
-        val before = scroller.scrollY
-        pass(50)
-        assertTrue("the content must still coast", scroller.scrollY != before)
+        repeat(2) {
+            val before = scroller.scrollY
+            pass(50)
+            assertTrue("the content must still coast", scroller.scrollY != before)
+        }
         tap()
         assertEquals(0, clicks)
         val stopped = scroller.scrollY
