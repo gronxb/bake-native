@@ -6,13 +6,13 @@ final class BakeRootMotionTests: XCTestCase {
   private final class Window {}
   private let window = Window()
 
-  private func place(y: CGFloat = 0, height: CGFloat = 300, bar: CGFloat = 62, screenY: CGFloat = 0, windowBar: CGFloat = 62) -> BakeRootPlace {
+  private func place(y: CGFloat = 0, height: CGFloat = 300, bar: CGFloat = 62, screenX: CGFloat = 0, screenY: CGFloat = 0, windowBar: CGFloat = 62) -> BakeRootPlace {
     BakeRootPlace(
       window: ObjectIdentifier(window),
       windowInsets: BakeRootInsets(top: windowBar, left: 0, bottom: 34, right: 0),
-      screenOrigin: CGPoint(x: 0, y: screenY),
+      screenOrigin: CGPoint(x: screenX, y: screenY),
       screenInsets: BakeRootInsets(top: bar, left: 0, bottom: 34, right: 0),
-      origin: CGPoint(x: 0, y: y),
+      origin: CGPoint(x: screenX, y: y),
       size: CGSize(width: 402, height: height)
     )
   }
@@ -31,6 +31,8 @@ final class BakeRootMotionTests: XCTestCase {
     for (name, next, waits) in [
       ("moved", place(y: 4), true),
       ("moved together with its screen", place(y: 4, bar: 58, screenY: 4), true),
+      ("moved sideways with its screen", place(screenX: 40), true),
+      ("a bar of a screen that comes in from the side", place(bar: 116, screenX: 40), false),
       ("a new size", place(y: 4, height: 400), false),
       ("a bar of its screen", place(y: 4, bar: 116), false),
       ("a bar of the window", place(y: 4, windowBar: 20), false),

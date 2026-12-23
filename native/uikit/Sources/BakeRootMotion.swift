@@ -10,15 +10,24 @@ struct BakeRootPlace: Equatable, Sendable {
   var origin: CGPoint
   var size: CGSize
 
-  /// Whether the root is only somewhere else: the same window, bars and size. The insets of a screen
-  /// that moves with the root change because it moves, so they say nothing about its bars.
+  /// Whether the root is only somewhere else: the same window, bars and size.
   func onlyMoved(to next: BakeRootPlace) -> Bool {
     window == next.window
       && BakeRootInsets.insetsEqual(windowInsets, next.windowInsets)
-      && (BakeRootInsets.insetsEqual(screenInsets, next.screenInsets) || !screenOrigin.isNear(next.screenOrigin))
+      && hasSameBars(as: next)
       && abs(size.width - next.size.width) <= 0.5
       && abs(size.height - next.size.height) <= 0.5
       && !origin.isNear(next.origin)
+  }
+
+  /// A screen that moves down or up gets other insets at its top and bottom because it moves, and one that moves
+  /// sideways at its sides. Any other change of its insets is a bar: a pushed screen comes in from the side and gets
+  /// the navigation bar on the way.
+  private func hasSameBars(as next: BakeRootPlace) -> Bool {
+    var insets = next.screenInsets
+    if abs(screenOrigin.y - next.screenOrigin.y) >= 0.01 { (insets.top, insets.bottom) = (screenInsets.top, screenInsets.bottom) }
+    if abs(screenOrigin.x - next.screenOrigin.x) >= 0.01 { (insets.left, insets.right) = (screenInsets.left, screenInsets.right) }
+    return BakeRootInsets.insetsEqual(screenInsets, insets)
   }
 }
 

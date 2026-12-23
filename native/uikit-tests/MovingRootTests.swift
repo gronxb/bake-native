@@ -32,7 +32,7 @@ final class MovingRootTests: XCTestCase {
     override var isDecelerating: Bool { coasting }
   }
 
-  /// A window with the bars of the device, a host scroll view that leaves the insets alone, and a root 300 pt high in it.
+  /// A window, a screen with bars of 62 and 34 pt also on a device without them, a host scroll view that leaves the insets alone, and a root 300 pt high in it.
   @MainActor private final class Rig {
     let window: UIWindow, controller = UIViewController(), scroll = HostScrollView(), root: BakeNativeRootView
     private let folder: URL
@@ -47,6 +47,8 @@ final class MovingRootTests: XCTestCase {
       window.rootViewController = controller
       window.isHidden = false
       controller.view.frame = window.bounds
+      controller.additionalSafeAreaInsets.top = max(0, 62 - window.safeAreaInsets.top)
+      controller.additionalSafeAreaInsets.bottom = max(0, 34 - window.safeAreaInsets.bottom)
       scroll.frame = controller.view.bounds
       scroll.contentInsetAdjustmentBehavior = .never
       scroll.contentSize = CGSize(width: size.width, height: 2648)
@@ -59,6 +61,8 @@ final class MovingRootTests: XCTestCase {
       wait(0.1)
       _ = take()
     }
+
+    var bars: UIEdgeInsets { controller.view.safeAreaInsets }
 
     func close() {
       root.destroy()
@@ -107,8 +111,8 @@ final class MovingRootTests: XCTestCase {
   /// Calibration: without these insets the other tests prove nothing.
   func testUIKitReportsTheBarsToARootInAScrollView() throws {
     let first = try rig(y: 0), last = try rig(y: size.height - 300), middle = try rig(y: 300)
-    let bars = first.window.safeAreaInsets
-    XCTAssertGreaterThan(min(bars.top, bars.bottom), 20, "this needs a device with bars at both ends")
+    let bars = first.bars
+    XCTAssertGreaterThan(min(bars.top, bars.bottom), 20, "bars at both ends")
     XCTAssertEqual(text(first.root.safeAreaInsets), "\(bars.top)/0.0")
     XCTAssertEqual(text(last.root.safeAreaInsets), "0.0/\(bars.bottom)")
     XCTAssertEqual(text(middle.root.safeAreaInsets), "0.0/0.0")
@@ -168,7 +172,7 @@ final class MovingRootTests: XCTestCase {
   /// the bottom bar.
   func testASlowSlideByAppCodeChangesThePageOnceAtRest() throws {
     for (start, end) in [(100, 20), (size.height - 300, size.height - 340)] as [(CGFloat, CGFloat)] {
-      let rig = try rig(y: start), bars = rig.window.safeAreaInsets
+      let rig = try rig(y: start), bars = rig.bars
       let before = text(rig.root.takenSafeAreaInsets)
       _ = rig.take()
       slide(rig, from: start, to: end)
@@ -183,7 +187,7 @@ final class MovingRootTests: XCTestCase {
 
   /// Off the lower edge the root stays under the whole bar: the same insets, so nothing on the way and nothing at rest.
   func testASlowSlideOffTheEdgeSendsNothing() throws {
-    let rig = try rig(y: size.height - 300), bars = rig.window.safeAreaInsets
+    let rig = try rig(y: size.height - 300), bars = rig.bars
     _ = rig.take()
     slide(rig, from: size.height - 300, to: size.height - 260)
     rig.wait(0.2)
@@ -204,11 +208,35 @@ final class MovingRootTests: XCTestCase {
     XCTAssertEqual(rig.take(), Seen(commits: 1, resize: 1, safeArea: 1))
   }
 
+  /// The device turns while a finger moves the root: a new size and bars at the sides, so one change at once, and
+  /// nothing more at rest.
+  func testARotationWhileMovingIsOneChange() throws {
+    let rig = try rig(y: 1174)
+    rig.scroll(from: 0, to: 1100, step: 100)
+    rig.wait(0.2)
+    _ = rig.take()
+    rig.scroll.finger = true
+    rig.scroll(from: 1100, to: 1140)
+    XCTAssertEqual(rig.take(), Seen(), "on the way")
+    rig.window.frame.size = CGSize(width: size.height, height: size.width)
+    rig.scroll.frame = CGRect(origin: .zero, size: rig.window.bounds.size)
+    rig.root.frame.size.width = size.height
+    rig.controller.additionalSafeAreaInsets.left = 50
+    rig.controller.additionalSafeAreaInsets.right = 50
+    rig.window.layoutIfNeeded()
+    XCTAssertEqual(rig.take(), Seen(commits: 1, resize: 1, safeArea: 1), "at once")
+    rig.scroll.finger = false
+    rig.wait(0.2)
+    XCTAssertEqual(rig.take(), Seen(), "at rest")
+    XCTAssertGreaterThanOrEqual(rig.root.takenSafeAreaInsets.left, 50, "a bar at the side")
+    XCTAssertTrue(rig.root.takenSafeAreaInsets == rig.root.safeAreaInsets, "what UIKit reports")
+  }
+
   /// A bar of the host changes while the root stays: at once.
   func testABarThatShowsIsThereAtOnce() throws {
     let rig = try rig(y: 0)
     _ = rig.take()
-    rig.controller.additionalSafeAreaInsets.top = 20
+    rig.controller.additionalSafeAreaInsets.top += 20
     rig.window.layoutIfNeeded()
     XCTAssertEqual(rig.take(), Seen(commits: 1, resize: 1, safeArea: 1))
   }
@@ -219,7 +247,7 @@ final class MovingRootTests: XCTestCase {
     rig.root.frame.size.height = size.height
     rig.window.layoutIfNeeded()
     rig.wait(0.1)
-    let bars = rig.window.safeAreaInsets
+    let bars = rig.bars
     XCTAssertEqual(text(rig.root.safeAreaInsets), "0.0/\(bars.bottom)", "below the window")
     _ = rig.take()
     UIView.animate(withDuration: 0.2) {
@@ -295,6 +323,87 @@ final class MovingRootTests: XCTestCase {
     }
   }
 
+  /// A navigation bar of the host that hides and shows, with an animation: UIKit's insets at once, nothing at the end.
+  func testAHostBarThatHidesAndShowsIsThereAtOnce() throws {
+    let rig = try rig(y: 0)
+    let navigation = navigate(rig)
+    for hidden in [true, false] {
+      _ = rig.take()
+      navigation.setNavigationBarHidden(hidden, animated: true)
+      rig.window.layoutIfNeeded()
+      XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "hidden=\(hidden) at once")
+      rig.wait(0.6)
+      XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "hidden=\(hidden) at the end")
+      XCTAssertNil(rig.root.rootMotionLink)
+    }
+  }
+
+  /// Another screen covers the root's screen and goes away again. The root has UIKit's insets whenever it is in place.
+  func testAPushedScreenAndASheetLeaveTheRootWithUIKitsInsets() throws {
+    let rig = try rig(y: 0)
+    let navigation = navigate(rig)
+    navigation.pushViewController(UIViewController(), animated: true)
+    rig.wait(0.8)
+    navigation.popViewController(animated: true)
+    rig.wait(0.8)
+    XCTAssertNotNil(rig.root.window, "the screen is back")
+    XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "after the pop")
+    navigation.present(UIViewController(), animated: true)
+    rig.wait(0.8)
+    XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "behind the sheet")
+    navigation.dismiss(animated: true)
+    rig.wait(0.8)
+    XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "after the sheet")
+    XCTAssertNil(rig.root.rootMotionLink)
+  }
+
+  /// A root on a screen that is pushed has its insets before it is seen, and no change when the push ends.
+  func testARootOnAPushedScreenHasItsInsetsFromTheStart() throws {
+    let rig = try rig(y: 0), screen = rig.controller, bars = rig.bars
+    rig.window.rootViewController = nil
+    let navigation = UINavigationController(rootViewController: UIViewController())
+    rig.window.rootViewController = navigation
+    rig.window.layoutIfNeeded()
+    rig.wait(0.1)
+    navigation.pushViewController(screen, animated: true)
+    rig.window.layoutIfNeeded()
+    rig.wait(0.05)
+    XCTAssertNotNil(rig.root.window)
+    XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets), "while it comes in")
+    _ = rig.take()
+    rig.wait(0.8)
+    XCTAssertEqual(rig.take(), Seen(), "nothing at the end")
+    XCTAssertEqual(text(rig.root.takenSafeAreaInsets), text(rig.root.safeAreaInsets))
+    XCTAssertGreaterThan(rig.root.takenSafeAreaInsets.top, bars.top, "under the navigation bar")
+  }
+
+  /// A page that scrolls inside a root that stays: the root does not move.
+  func testScrollingInsideTheRootStartsNothing() throws {
+    let rig = try rig(y: 0)
+    let page = UIScrollView(frame: rig.root.bounds)
+    page.contentSize.height = 2000
+    rig.root.addSubview(page)
+    rig.wait(0.1)
+    _ = rig.take()
+    for y in stride(from: CGFloat(0), through: 100, by: 5) {
+      page.contentOffset.y = y
+      rig.window.layoutIfNeeded()
+      rig.wait(0.017)
+      XCTAssertNil(rig.root.rootMotionLink)
+    }
+    XCTAssertEqual(rig.take(), Seen())
+  }
+
+  /// Puts the screen of the rig into a navigation controller.
+  private func navigate(_ rig: Rig) -> UINavigationController {
+    rig.window.rootViewController = nil
+    let navigation = UINavigationController(rootViewController: rig.controller)
+    rig.window.rootViewController = navigation
+    rig.window.layoutIfNeeded()
+    rig.wait(0.2)
+    return navigation
+  }
+
   private func slide(_ rig: Rig, from start: CGFloat, to end: CGFloat) {
     for y in stride(from: start, through: end, by: start < end ? 1 : -1) {
       rig.root.frame.origin.y = y
@@ -310,7 +419,7 @@ final class MovingRootTests: XCTestCase {
     rig.window.layoutIfNeeded()
     rig.wait(0.1)
     _ = rig.take()
-    return (rig, rig.window.safeAreaInsets)
+    return (rig, rig.bars)
   }
 }
 #endif
