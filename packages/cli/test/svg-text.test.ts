@@ -203,7 +203,16 @@ test('native development warns once per source for SVG text made at run time, an
     vi.spyOn(console, level).mockImplementation((...args) => void said.push(args.join(' ')));
   onTestFinished(() => vi.restoreAllMocks());
   const uri = (body: string) => 'data:image/svg+xml,' + encodeURIComponent(svg(body));
-  const [mon, tue, plain] = [uri('<text>Mon</text>'), uri('<text>Tue</text>'), uri('<path d="M0 0"/>')];
+  const [mon, tue, plain] = [
+    uri('<text>Mon</text>'),
+    uri(`<text>${'Tue'.repeat(5_000)}</text>`),
+    uri('<path d="M0 0"/>'),
+  ];
+  // The build does not read the code of installed packages, so `mon` from one gets here.
+  const { plugin, errors } = imageAssets(tmpdir(), 'android') as any;
+  for (const file of ['node_modules/icons/index.js', '.bake/vite/deps/icons.js'])
+    plugin.transform(`export const icon = ${JSON.stringify(mon)};`, join(tmpdir(), file));
+  assert.deepEqual(errors, []);
   const host = createMockHost();
   const session = createSignalSession(host);
   const commands = [mon, mon, tue, plain].flatMap((src, i) => [
@@ -213,10 +222,13 @@ test('native development warns once per source for SVG text made at run time, an
   session.applyBatch({ commands }, {}, () => {});
   assert.equal(host.root().children.length, 4);
   assert.equal(said.length, 2, said.join('\n'));
-  for (const message of said) assertRefusal(message, message);
+  for (const message of said) {
+    assertRefusal(message, message);
+    assert.ok(message.length < 400, 'a long source is shortened');
+  }
 });
 
-// The two runtime files that set an image source, built with the constants of a real build. The dev bundle
+// The runtime files that set an image source and pass on its load event, built with the constants of a real build. The dev bundle
 // shows that the check can see the code.
 test('a release bundle does not contain the check of network SVG files', async () => {
   const core = join(import.meta.dirname, '../../core/src/signal');
@@ -234,7 +246,7 @@ test('a release bundle does not contain the check of network SVG files', async (
           resolveId: (id) => (id === entry ? id : null),
           load: (id) =>
             id === entry
-              ? ['properties', 'direct-mutations']
+              ? ['properties', 'direct-mutations', 'signal-driver']
                   .map((name) => `export * from ${JSON.stringify(join(core, name + '.js').replaceAll('\\', '/'))};`)
                   .join('\n')
               : null,
@@ -252,7 +264,7 @@ test('a release bundle does not contain the check of network SVG files', async (
       .join('\n') as string;
   };
   const [dev, release] = [await code('dev'), await code('build')];
-  for (const name of ['noticeSvgText', 'checkFile', 'svgHasText']) {
+  for (const name of ['noticeSvgText', 'watchSvgLoads', 'checkFile']) {
     assert.ok(dev.includes(name), name + ' is in a development bundle');
     assert.ok(!release.includes(name), name + ' is not in a release bundle');
   }

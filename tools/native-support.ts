@@ -161,9 +161,14 @@ export function supportMarkdown(css) {
       'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
     '',
     'The build cannot read an SVG made at run time or loaded from the network. ' +
-      'In development, such an SVG gives one warning per source, and the rest of it is drawn. Two cases on the web give no warning:',
+      'It also does not look for `data:` SVGs in the code of installed packages (`node_modules`). ' +
+      'In development, such an SVG gives one warning per source, and the rest of it is drawn.',
+    '',
+    'To read an SVG from the network, development downloads it a second time, after the image has loaded. ' +
+      'A release build does not. Three cases on the web give no warning:',
     '',
     '- An SVG from a server that does not allow your page to read it (CORS). The browser draws the image but hides the file from scripts.',
+    '- An SVG that CSS loads at run time, for example as a `background-image`. The development check reads image elements only.',
     '- SVG text that plain JavaScript creates in a production build. The browser draws it.',
     '',
   );

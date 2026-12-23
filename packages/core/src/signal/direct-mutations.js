@@ -105,7 +105,7 @@ export function createDirectMutations({
           if (imgSrc === null) return 0;
           rec.props = nextProps;
           if (imgSrc === rec.lastImageSrc) return 2;
-          if (IS_DEV) noticeSvgText(imgSrc);
+          if (IS_DEV) noticeSvgText(rec, imgSrc);
           bn.image(h, imgSrc);
           rec.lastImageSrc = imgSrc;
           markDirty();

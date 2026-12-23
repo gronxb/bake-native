@@ -312,32 +312,23 @@ export function imageAssets(root: string, target: string) {
     if (!css) {
       // Literal image sources and video posters in components and their host tags.
       replace(/(<Image\b[^>]*?\bsource\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
-      replace(
-        /(<(?:img|bake-image)\b[^>]*?\bsrc\s*=\s*)(["'])()([^"']+)\2/g,
-        (m, url) => `${m[1]}${m[2]}${url}${m[2]}`,
-      );
-      replace(
-        /(<(?:video|bake-view-video)\b[^>]*?\bposter\s*=\s*)(["'])()([^"']+)\2/g,
-        (m, url) => `${m[1]}${m[2]}${url}${m[2]}`,
-      );
+      replace(/(<(?:img|bake-image)\b[^>]*?\bsrc\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
+      replace(/(<(?:video|bake-view-video)\b[^>]*?\bposter\s*=\s*)(["'])()([^"']+)\2/g, (m, url) => `${m[1]}${m[2]}${url}${m[2]}`);
       // <video ... src="./clip.mp4">
-      out = out.replace(
-        /(<(?:video|bake-view-video)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/g,
-        (m0, head, q, spec, index) => {
-          if (!/^\.{1,2}\//.test(spec)) return m0;
-          const loc = where(id, code, index);
-          if (OTHER_MEDIA.test(spec) || !MEDIA_FILE.test(spec)) {
-            fail(
-              loc,
-              'video-format',
-              `\`${spec}\` is not a video every native player decodes. Instead: an MP4 (H.264 video, AAC audio), .mp4 / .m4v / .mov (video-format).`,
-            );
-            return m0;
-          }
-          const e = addMedia(spec, id, loc);
-          return e ? `${head}${q}${urlOf(e)}${q}` : m0;
-        },
-      );
+      out = out.replace(/(<(?:video|bake-view-video)\b[^>]*?\bsrc\s*=\s*)(["'])([^"']+)\2/g, (m0, head, q, spec, index) => {
+        if (!/^\.{1,2}\//.test(spec)) return m0;
+        const loc = where(id, code, index);
+        if (OTHER_MEDIA.test(spec) || !MEDIA_FILE.test(spec)) {
+          fail(
+            loc,
+            'video-format',
+            `\`${spec}\` is not a video every native player decodes. Instead: an MP4 (H.264 video, AAC audio), .mp4 / .m4v / .mov (video-format).`,
+          );
+          return m0;
+        }
+        const e = addMedia(spec, id, loc);
+        return e ? `${head}${q}${urlOf(e)}${q}` : m0;
+      });
     }
     return out;
   }
@@ -384,7 +375,8 @@ export function imageAssets(root: string, target: string) {
     },
     transform(code: string, id: string) {
       const file = id.split('?')[0];
-      if (id.startsWith('\0') || file.includes('node_modules')) return null;
+      // Installed packages; `bake dev` serves Vite's copy of them from .bake/vite.
+      if (id.startsWith('\0') || /node_modules|[\\/]\.bake[\\/]vite[\\/]/.test(file)) return null;
       const css = /\.css$/.test(file);
       if (css || /\.[cm]?[jt]sx?$|\.tsrx$/.test(file)) svgDataText(code, file);
       if (css && !native) {

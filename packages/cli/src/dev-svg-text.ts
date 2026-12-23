@@ -11,6 +11,9 @@ const SOURCE = '%SOURCE%';
  *
  * A server that does not allow this origin (CORS) hides its file from scripts, so such an image is
  * drawn without a warning.
+ *
+ * A file is read again only after its image has loaded, so an address that works only once is used up by
+ * the image, not by this check.
  */
 export function watchSvgText(tags: string[], inlineMessage: string, imageMessage: string, placeholder: string) {
   const SVG = 'http://www.w3.org/2000/svg';
@@ -38,6 +41,7 @@ export function watchSvgText(tags: string[], inlineMessage: string, imageMessage
   }
 
   async function checkImage(img: HTMLImageElement) {
+    if (!img.complete) return; // Its load event comes here again.
     const url = img.currentSrc || img.src;
     if (!url || images.has(url)) return;
     images.add(url);
@@ -66,6 +70,8 @@ export function watchSvgText(tags: string[], inlineMessage: string, imageMessage
       else record.addedNodes.forEach(check);
     }
   }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset'] });
+  // Load events do not bubble, so listen on the way down.
+  document.addEventListener('load', (event) => event.target instanceof Element && check(event.target), true);
   check(document.documentElement);
 }
 

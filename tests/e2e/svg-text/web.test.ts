@@ -22,6 +22,7 @@ const svg = (body: string) =>
 const source = (network: string) => `
 import { useEffect } from 'react';
 import { Image, Text, View } from '@bake-native/react';
+import { icon } from 'installed-icons';
 
 const data = (body: string) => 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><path d="M0 10H40"/>' + body + '</svg>');
@@ -51,6 +52,8 @@ export function App() {
       <Image source={data('')} alt="no text" />
       <Image testID="network" source="${network}/wed.svg" alt="Wed" />
       <Image source="${network}/plain.svg" alt="no text" />
+      <Image testID="once" source="${network}/once.svg" alt="works once" />
+      <Image testID="installed" source={icon} alt="from a package" />
       <Text testID="ready">Ready</Text>
     </View>
   );
@@ -63,11 +66,24 @@ let dev: ChildProcess;
 let browser: Browser;
 let page: Page;
 const said: string[] = [];
+const requests: string[] = [];
 
 beforeAll(async () => {
   files = createServer((req, res) => {
+    requests.push(req.url!);
+    // An address that works only once, such as a signed one.
+    if (req.url === '/once.svg' && requests.filter((url) => url === '/once.svg').length > 1) {
+      res.writeHead(410, { 'access-control-allow-origin': '*' }).end();
+      return;
+    }
     const body = req.url === '/wed.svg' ? svg('<text>Wed</text>') : svg('');
-    res.writeHead(200, { 'content-type': 'image/svg+xml', 'access-control-allow-origin': '*' }).end(body);
+    res
+      .writeHead(200, {
+        'content-type': 'image/svg+xml',
+        'cache-control': 'no-store',
+        'access-control-allow-origin': '*',
+      })
+      .end(body);
   });
   await once(files.listen(0, '127.0.0.1'), 'listening');
   const address = files.address();
@@ -85,6 +101,15 @@ beforeAll(async () => {
       dependencies: { '@bake-native/react': 'workspace:*' },
     }),
   );
+  // The build does not read the code of installed packages.
+  const icons = join(root, 'node_modules/installed-icons');
+  mkdirSync(icons, { recursive: true });
+  writeFileSync(
+    join(icons, 'package.json'),
+    JSON.stringify({ name: 'installed-icons', type: 'module', main: 'index.js' }),
+  );
+  const icon = 'data:image/svg+xml;name=installed,' + encodeURIComponent(svg('<text>Thu</text>'));
+  writeFileSync(join(icons, 'index.js'), `export const icon = ${JSON.stringify(icon)};`);
   writeFileSync(join(root, 'src/App.tsx'), source(`http://127.0.0.1:${address.port}`));
   dev = spawn(
     process.execPath,
@@ -127,7 +152,8 @@ const about = (what: string) => said.filter((message) => /over the SVG/.test(mes
 
 test.each([
   ['an SVG made by plain JS', 'plain-text'],
-  ['a data: URI made at run time', 'data:image/svg+xml'],
+  ['a data: URI made at run time', 'data:image/svg+xml,'],
+  ['a data: URI in the code of an installed package', 'name=installed'],
   ['a file from the network', '/wed.svg'],
 ])('%s with text is named once', (_, what) => {
   assert.equal(about(what).length, 1, said.join('\n'));
@@ -137,8 +163,12 @@ test('an SVG without text is not named', () => {
   for (const what of ['plain-title', '/plain.svg']) assert.deepEqual(about(what), []);
 });
 
+test('a file is read again only after its image has loaded', () => {
+  assert.equal(requests.filter((url) => url === '/once.svg').length, 2);
+});
+
 test('the rest of the page and of each SVG is still drawn', async () => {
-  for (const id of ['data', 'network']) {
+  for (const id of ['data', 'network', 'once', 'installed']) {
     const width = await page.getByTestId(id).evaluate((el) => (el as HTMLImageElement).naturalWidth);
     assert.equal(width, 40, id);
   }
