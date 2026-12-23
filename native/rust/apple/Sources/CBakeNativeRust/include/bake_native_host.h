@@ -464,7 +464,8 @@ typedef struct BakePrefetchCallbacks {
 typedef struct {
   uint16_t weight_min;
   uint16_t weight_max;
-  uint8_t italic;
+  /* 0 upright, 1 italic, 2 oblique. */
+  uint8_t slant;
   /* OS/2 usWidthClass, 1 to 9; 5 is normal, and so is 0. */
   uint8_t width_class;
   /* The value of the wdth axis, 100 is normal. Goes before width_class; 0 without the axis. */

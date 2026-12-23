@@ -104,7 +104,7 @@ func matchCssFontFaces(
   let declared = candidates.sorted { $0.order < $1.order }
   let faces = declared.map {
     BakeNativeFontFace(
-      weight_min: UInt16($0.weightMin), weight_max: UInt16($0.weightMax), italic: $0.italic ? 1 : 0, width_class: 0,
+      weight_min: UInt16($0.weightMin), weight_max: UInt16($0.weightMax), slant: $0.italic ? 1 : 0, width_class: 0,
       width_percent: 0
     )
   }

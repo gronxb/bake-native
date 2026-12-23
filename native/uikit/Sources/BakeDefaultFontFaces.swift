@@ -21,12 +21,9 @@ struct BakeDefaultFontFaces {
     self.names = names
     faces = names.map { name in
       guard let font = UIFont(name: name, size: 16).map({ $0 as CTFont }) else {
-        return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0, width_class: 0, width_percent: 0)
+        return BakeNativeFontFace(weight_min: 400, weight_max: 400, slant: 0, width_class: 0, width_percent: 0)
       }
-      return Self.face(
-        axes: CTFontCopyVariation(font) as? [Int: Double] ?? [:], os2: Self.os2(of: font),
-        traits: CTFontGetSymbolicTraits(font)
-      )
+      return Self.face(axes: Self.axes(of: font), os2: Self.os2(of: font), traits: CTFontGetSymbolicTraits(font))
     }
   }
 
@@ -41,17 +38,35 @@ struct BakeDefaultFontFaces {
     return names[index]
   }
 
-  /// The named instances of a variable font share one OS/2 table, so an axis goes before the table.
-  /// CoreText may leave out an axis at its default value, and the table describes the default.
+  /// The named instances of a variable font share one OS/2 table, so an axis goes before the table and the traits.
   static func face(
     axes: [Int: Double], os2: (weight: UInt16, width: UInt16)?, traits: CTFontSymbolicTraits
   ) -> BakeNativeFontFace {
     let wght = axes[0x7767_6874].map { UInt16(max(1, min(1000, $0.rounded()))) }
     let weight = wght ?? os2.map { max(1, min(1000, $0.weight)) } ?? (traits.contains(.traitBold) ? 700 : 400)
     return BakeNativeFontFace(
-      weight_min: weight, weight_max: weight, italic: traits.contains(.traitItalic) ? 1 : 0,
+      weight_min: weight, weight_max: weight, slant: slant(axes: axes, traits: traits),
       width_class: UInt8(clamping: os2?.width ?? 0), width_percent: Float(axes[0x7764_7468] ?? 0)
     )
+  }
+
+  /// 0 upright, 1 italic, 2 oblique.
+  private static func slant(axes: [Int: Double], traits: CTFontSymbolicTraits) -> UInt8 {
+    let ital = axes[0x6974_616C]
+    let slnt = axes[0x736C_6E74]
+    if ital == nil && slnt == nil { return traits.contains(.traitItalic) ? 1 : 0 }
+    if let ital, ital > 0 { return 1 }
+    return (slnt ?? 0) != 0 ? 2 : 0
+  }
+
+  /// The value of every variation axis. CoreText may name only the axes that are not at their default.
+  static func axes(of font: CTFont) -> [Int: Double] {
+    var values: [Int: Double] = [:]
+    for axis in CTFontCopyVariationAxes(font) as? [[String: Any]] ?? [] {
+      guard let tag = axis[kCTFontVariationAxisIdentifierKey as String] as? Int else { continue }
+      values[tag] = axis[kCTFontVariationAxisDefaultValueKey as String] as? Double
+    }
+    return values.merging(CTFontCopyVariation(font) as? [Int: Double] ?? [:]) { _, value in value }
   }
 
   /// `usWeightClass` and `usWidthClass`.

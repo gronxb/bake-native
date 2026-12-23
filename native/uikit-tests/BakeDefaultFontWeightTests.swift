@@ -114,6 +114,21 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     }
   }
 
+  func testWithoutAxesTheTableAndTheTraitsDescribeTheFace() {
+    let file = BakeDefaultFontFaces.face(axes: [:], os2: (weight: 600, width: 3), traits: .traitItalic)
+    XCTAssertEqual([file.weight_min, file.weight_max], [600, 600])
+    XCTAssertEqual([file.slant, file.width_class], [1, 3])
+    XCTAssertEqual(file.width_percent, 0)
+    XCTAssertEqual(BakeDefaultFontFaces.face(axes: [:], os2: nil, traits: .traitBold).weight_min, 700)
+  }
+
+  func testAnAxisAtItsDefaultValueIsRead() throws {
+    let file = Self.repository.appendingPathComponent("native/rust/crates/bake-text/corpus/fonts/face/BakeFaceVar.ttf")
+    let descriptors = try XCTUnwrap(CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor])
+    let font = CTFontCreateWithFontDescriptor(try XCTUnwrap(descriptors.first), 16, nil)
+    XCTAssertEqual(BakeDefaultFontFaces.axes(of: font), [0x7767_6874: 400])
+  }
+
   func testAnAppFontAsksTheCoreOncePerWeight() throws {
     let record = try record()
     let fonts = BakeBundleFonts(rules: [400, 700].enumerated().map { order, weight in
