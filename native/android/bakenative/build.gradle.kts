@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.compose)
     `maven-publish`
 }
 
@@ -10,7 +11,7 @@ val runtimeAar = providers.gradleProperty("bakenative.runtimeAar").map { it.toBo
 android {
     namespace = "com.bakenative"
     compileSdk = 37
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; compose = true }
 
     defaultConfig {
         minSdk = 29
@@ -23,7 +24,7 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions { unitTests { isReturnDefaultValues = true; isIncludeAndroidResources = true } }
 }
 
 androidComponents {
@@ -43,6 +44,11 @@ dependencies {
     compileOnly(libs.androidx.annotation)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(libs.junit)
+    // Only for the probe. The compiler plugin wants the Compose runtime on the main class path too.
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    testImplementation(libs.androidx.compose.foundation)
+    testImplementation(libs.androidx.activity.compose)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.json)
