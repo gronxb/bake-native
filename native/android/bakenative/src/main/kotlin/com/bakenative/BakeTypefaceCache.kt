@@ -7,6 +7,7 @@ import android.graphics.fonts.Font
 import android.graphics.fonts.FontFamily
 import android.graphics.fonts.FontStyle
 import android.os.Build
+import androidx.annotation.RequiresApi
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -70,6 +71,7 @@ internal object BakeTypefaceCache {
     }
 
     /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
+    @RequiresApi(29)
     private fun typefaceOf(bytes: ByteBuffer): Typeface {
         val font = Font.Builder(bytes).build()
         return Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build()).setStyle(font.style).build()
