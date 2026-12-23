@@ -5,6 +5,9 @@
 // longhands. Every other style stays the object it is.
 
 const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+const capital = (name) => name[0].toUpperCase() + name.slice(1);
+// The names of the logical sides before the standard: `-webkit-margin-start`.
+const OLD_SIDES = { Before: 'BlockStart', After: 'BlockEnd', Start: 'InlineStart', End: 'InlineEnd' };
 
 // Shorthand → its longhands, and how many values it takes. An axis takes one, whatever its text is.
 const SHORTHANDS = {};
@@ -17,14 +20,65 @@ for (const kind of ['Width', 'Color', 'Style'])
   SHORTHANDS['border' + kind] = [SIDES.map((s) => `border${s}${kind}`), 4];
 SHORTHANDS.inset = [['top', 'right', 'bottom', 'left'], 4];
 SHORTHANDS.borderRadius = [['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((c) => `border${c}Radius`), 4];
-SHORTHANDS.gap = [['rowGap', 'columnGap'], 2];
+SHORTHANDS.gap = SHORTHANDS.gridGap = [['rowGap', 'columnGap'], 2];
+SHORTHANDS.gridRowGap = [['rowGap'], 1];
+SHORTHANDS.gridColumnGap = [['columnGap'], 1];
 SHORTHANDS.overflow = [['overflowX', 'overflowY'], 2];
 SHORTHANDS.flex = [['flexGrow', 'flexShrink', 'flexBasis'], 0];
 
 // What no table above can split: a shorthand of unlike values, and a logical side, which is another
 // physical side in right-to-left text. Its family keeps the source order.
 const WHOLE =
-  /^(?:border(?:Top|Right|Bottom|Left)?|background|font|outline|flexFlow|place(?:Items|Content|Self)|textDecoration|listStyle|transition|animation|columns|columnRule|mask|scroll(?:Margin|Padding)|grid(?:Template|Area|Row|Column|Gap)?)$|(?:Inline|Block|^inline|^block)(?:[A-Z]|$)/;
+  /^(?:border(?:Top|Right|Bottom|Left)?|background|font|outline|flexFlow|place(?:Items|Content|Self)|textDecoration|listStyle|transition|animation|columns|columnRule|mask|scroll(?:Margin|Padding)|grid(?:Template|Area|Row|Column)?)$|(?:Inline|Block|^inline|^block)(?:[A-Z]|$)/;
+
+// The sides of a box that a name can set, each once for left-to-right and once for right-to-left text: a
+// logical start is the left side in one and the right side in the other, so it never meets a logical end.
+const EDGES = Object.fromEntries(SIDES.map((side) => [side, [side + ' ltr', side + ' rtl']]));
+EDGES.BlockStart = EDGES.Top;
+EDGES.BlockEnd = EDGES.Bottom;
+EDGES.InlineStart = ['Left ltr', 'Right rtl'];
+EDGES.InlineEnd = ['Right ltr', 'Left rtl'];
+EDGES.Block = EDGES.Vertical = [...EDGES.Top, ...EDGES.Bottom];
+EDGES.Inline = EDGES.Horizontal = [...EDGES.Left, ...EDGES.Right];
+EDGES[''] = [...EDGES.Block, ...EDGES.Inline];
+const BOX =
+  /^(padding|margin|scrollPadding|scrollMargin|inset|border)(Top|Right|Bottom|Left|Vertical|Horizontal|(?:Inline|Block)(?:Start|End)?|)(Width|Color|Style|)$/;
+const CORNER = /^border(Top|Bottom|Start|End)(Left|Right|Start|End)Radius$/;
+
+// The same for a name that is not a side of a box.
+const PARTS = {
+  overflowInline: ['overflowX'],
+  overflowBlock: ['overflowY'],
+  flexFlow: ['flexDirection', 'flexWrap'],
+  gridRow: ['gridRowStart', 'gridRowEnd'],
+  gridColumn: ['gridColumnStart', 'gridColumnEnd'],
+  gridArea: ['gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd'],
+  gridTemplate: ['gridTemplateRows', 'gridTemplateColumns', 'gridTemplateAreas'],
+  inlineSize: ['width'],
+  blockSize: ['height'],
+  minInlineSize: ['minWidth'],
+  minBlockSize: ['minHeight'],
+  maxInlineSize: ['maxWidth'],
+  maxBlockSize: ['maxHeight'],
+};
+for (const place of ['Items', 'Content', 'Self']) PARTS['place' + place] = ['align' + place, 'justify' + place];
+
+/** What the property `name` sets, or null for a shorthand of its whole family. */
+function sidesOf(name, whole) {
+  const box = BOX.exec(SIDES.some((side) => side.toLowerCase() === name) ? 'inset' + capital(name) : name);
+  if (box !== null) {
+    const edges = EDGES[box[2]];
+    if (box[1] !== 'border') return edges;
+    return (box[3] === '' ? ['Width', 'Color', 'Style'] : [box[3]]).flatMap((kind) => edges.map((edge) => edge + kind));
+  }
+  const corner = CORNER.exec(name);
+  if (corner !== null) {
+    const row = corner[1] === 'Top' || corner[1] === 'Start' ? 'top ' : 'bottom ';
+    return (EDGES['Inline' + corner[2]] ?? EDGES[corner[2]]).map((edge) => row + edge);
+  }
+  if (name === 'borderRadius') return ['top ', 'bottom '].flatMap((row) => EDGES.Inline.map((edge) => row + edge));
+  return PARTS[name] ?? (whole ? null : (SHORTHANDS[name]?.[0] ?? [name]));
+}
 
 // The first match names the family: the properties that can set the same side.
 const FAMILIES = [
@@ -56,21 +110,24 @@ const bitsOf = (family, name) =>
 
 const described = new Map();
 
-/** `{ name, family, sets, values, whole, mask, short }` of a property as it is written, or null when nothing else sets its side. */
+/** `{ name, family, sets, values, sides, mask, short }` of a property as it is written, or null when nothing else sets its side. */
 function describe(written) {
   let known = described.get(written);
   if (known !== undefined) return known;
   known = null;
   if (!written.startsWith('--')) {
     const camel = written.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
-    const name = camel.replace(/^webkit([A-Z])/i, (_, letter) => letter.toLowerCase());
+    const name = camel
+      .replace(/^webkit([A-Z])/i, (_, letter) => letter.toLowerCase())
+      .replace(/^(margin|padding)(Before|After|Start|End)$/, (_, box, side) => box + OLD_SIDES[side]);
     for (const [pattern, family] of FAMILIES) {
       const match = pattern.exec(name);
       if (match === null) continue;
       const [sets, values] = SHORTHANDS[name] ?? [[name], -1];
       const whole = WHOLE.test(name);
       const own = family ?? match[1];
-      known = { name: camel, family: own, sets, values, whole, mask: bitsOf(own, name), short: values >= 0 || whole };
+      const sides = sidesOf(name, whole);
+      known = { name: camel, family: own, sets, values, sides, mask: bitsOf(own, name), short: values >= 0 || whole };
       break;
     }
   }
@@ -81,7 +138,8 @@ function describe(written) {
 const isSet = (value) =>
   typeof value === 'string' ? value.trim() !== '' : typeof value === 'number' && Number.isFinite(value);
 
-const share = (a, b) => a.family === b.family && (a.whole || b.whole || a.sets.some((side) => b.sets.includes(side)));
+const share = (a, b) =>
+  a.family === b.family && (a.sides === null || b.sides === null || a.sides.some((side) => b.sides.includes(side)));
 
 const groups = new WeakMap();
 

@@ -5,6 +5,7 @@ element only the properties that changed.
 ```ts
 webSourceOrder({ paddingTop: 4, padding: 16 }) // → 16 on each of the four sides
 webSourceOrder({ border: 'var(--b)', borderTopWidth: 2 }) // → both values carry a comment with both
+webSourceOrder({ paddingInline: 6, paddingBlock: 4 }) // → the style object itself
 ```
 
 Why is a right first render not enough? The element keeps longhands, not declarations. After
@@ -15,6 +16,11 @@ For every style, a later declaration wins over an earlier one that sets the same
 shorthand or a longhand; an array counts as its entries one after another (CSS Cascade 5, order of
 appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23). For an update this means that the
 element ends as a new element with the same style.
+
+For every style in which no two names set the same side, the style object itself is returned, and for every
+style no input is changed (Decision by Audit on Issue #584, 2026-12-23). A renderer compares styles by
+identity, and a copy with comments costs time and bytes. The model lists what CSS says each name sets, in
+both text directions; the limit is horizontal writing.
 
 The element model keeps one value for each longhand, as CSSOM does, and expands what is written to it.
 The expected value is what the same element shows when it gets every declaration in source order. The
@@ -51,6 +57,7 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['marginRight', 4],
     ['margin-top', 5],
     ['marginInlineEnd', 6],
+    ['WebkitMarginStart', 7],
   ],
   inset: [
     ['inset', 0],
@@ -85,6 +92,7 @@ const FAMILIES: Record<string, Declaration[]> = {
     ['gap', 'var(--g)'],
     ['rowGap', 1],
     ['columnGap', 2],
+    ['gridRowGap', 6],
   ],
   overflow: [
     ['overflow', 'hidden'],
@@ -129,6 +137,7 @@ const BOXES: Record<string, string[]> = {
 const PAIRS: Record<string, string[]> = {
   gap: ['row-gap', 'column-gap'],
   overflow: ['overflow-x', 'overflow-y'],
+  'grid-row-gap': ['row-gap'],
 };
 const PARTS: Record<string, string[]> = {
   border: ['width', 'style', 'color'].flatMap((part) => BOXES[`border-${part}`]),
@@ -145,7 +154,7 @@ function expand(written: string, value: unknown, rtl: boolean): [string, string]
   const name = written
     .replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())
     .replace(/^-webkit-/, '')
-    .replace(/^(padding|margin|inset)-inline-(start|end)$/, (_, box, end) => {
+    .replace(/^(padding|margin|inset)-(?:inline-)?(start|end)$/, (_, box, end) => {
       const side = (end === 'start') === rtl ? 'right' : 'left';
       return box === 'inset' ? side : `${box}-${side}`;
     });
@@ -263,7 +272,7 @@ oracleProperty<History, Element>({
     constructed: pairs,
   },
   // The groups of sides are a fast path: without them each pair of names is compared.
-  work: { ratio: 1.07 },
+  work: { ratio: 1 },
   reached: ({ family }) => [family],
   model(h) {
     const element: Element = {};
@@ -293,4 +302,170 @@ oracleProperty<History, Element>({
         trace.map(({ checkpoint, value }) => ({ checkpoint, value: { ...(value as Element), 'padding-top': '16px' } })),
     },
   ],
+});
+
+/** What CSS says each shorthand sets. A logical side is one physical side in each direction. */
+const SETS: Record<string, string[]> = {
+  gap: ['row-gap', 'column-gap'],
+  'grid-gap': ['row-gap', 'column-gap'],
+  'grid-row-gap': ['row-gap'],
+  'grid-column-gap': ['column-gap'],
+  overflow: ['overflow-x', 'overflow-y'],
+  'overflow-inline': ['overflow-x'],
+  'overflow-block': ['overflow-y'],
+  'flex-flow': ['flex-direction', 'flex-wrap'],
+  'grid-row': ['grid-row-start', 'grid-row-end'],
+  'grid-column': ['grid-column-start', 'grid-column-end'],
+  'grid-area': ['grid-row', 'grid-column'],
+  'grid-template': ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'],
+  grid: ['grid-template', 'grid-auto-rows', 'grid-auto-columns', 'grid-auto-flow'],
+  transition: ['transition-delay', 'transition-duration', 'transition-property'],
+  outline: ['outline-color', 'outline-style', 'outline-width'],
+  flex: PARTS.flex,
+  font: PARTS.font,
+  background: ['background-color', 'background-image'],
+};
+for (const place of ['items', 'content', 'self']) SETS[`place-${place}`] = [`align-${place}`, `justify-${place}`];
+for (const size of ['', 'min-', 'max-']) {
+  SETS[`${size}inline-size`] = [`${size}width`];
+  SETS[`${size}block-size`] = [`${size}height`];
+}
+const FLOW = ['block-start', 'block-end', 'inline-start', 'inline-end'];
+for (const [box, end] of ['padding', 'margin', 'scroll-margin', 'scroll-padding', 'inset', 'border'].flatMap((box) =>
+  box === 'border' ? ['', '-width', '-style', '-color'].map((end) => [box, end]) : [[box, '']],
+)) {
+  SETS[box + end] = SIDES.map((side) => `${box}-${side}${end}`);
+  for (const axis of ['block', 'inline'])
+    SETS[`${box}-${axis}${end}`] = [`${box}-${axis}-start${end}`, `${box}-${axis}-end${end}`];
+  SETS[`${box}-vertical${end}`] = [`${box}-top${end}`, `${box}-bottom${end}`];
+  SETS[`${box}-horizontal${end}`] = [`${box}-left${end}`, `${box}-right${end}`];
+}
+for (const side of [...SIDES, ...FLOW, 'block', 'inline'])
+  SETS[`border-${side}`] = ['width', 'style', 'color'].map((part) => `border-${side}-${part}`);
+SETS.border = SIDES.map((side) => `border-${side}`);
+SETS['border-radius'] = CORNERS;
+
+function sidesOf(name: string, rtl: boolean): string[] {
+  const sets = SETS[name];
+  if (sets !== undefined) return sets.flatMap((longhand) => sidesOf(longhand, rtl));
+  const start = rtl ? 'right' : 'left';
+  const end = rtl ? 'left' : 'right';
+  const corner = /^border-(start|end)-(start|end)-radius$/.exec(name);
+  if (corner)
+    return [`border-${corner[1] === 'start' ? 'top' : 'bottom'}-${corner[2] === 'start' ? start : end}-radius`];
+  return [
+    name
+      .replace('block-start', 'top')
+      .replace('block-end', 'bottom')
+      .replace('inline-start', start)
+      .replace('inline-end', end)
+      .replace(/^inset-/, ''),
+  ];
+}
+const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
+const isUnset = (value: unknown) => value === undefined || value === '' || Number.isNaN(value);
+/** Whether two names of the style set the same side, in either direction. */
+const meets = (style: Declaration[]) =>
+  [false, true].some((rtl) => {
+    const all = style.filter(([, value]) => !isUnset(value)).flatMap(([name]) => sidesOf(kebab(name), rtl));
+    return new Set(all).size < all.length;
+  });
+
+const edges = (box: string, end = '') =>
+  ['', 'Top', 'Left', 'Block', 'Inline', 'BlockStart', 'BlockEnd', 'InlineStart', 'InlineEnd'].map(
+    (edge) => box + edge + end,
+  );
+const NAMES: Record<string, string[]> = {
+  padding: [...edges('padding'), 'paddingVertical', 'paddingHorizontal'],
+  margin: [...edges('margin'), 'marginVertical', 'marginHorizontal'],
+  'scroll margin': edges('scrollMargin'),
+  'scroll padding': edges('scrollPadding'),
+  inset: ['top', 'right', 'bottom', 'left', ...edges('inset').filter((name) => !/Top|Left/.test(name))],
+  border: [...edges('border'), ...edges('border', 'Width'), ...edges('border', 'Color'), 'borderTopStyle'],
+  radius: ['', 'TopLeft', 'TopRight', 'BottomRight', 'StartStart', 'StartEnd', 'EndStart', 'EndEnd'].map(
+    (corner) => `border${corner}Radius`,
+  ),
+  gap: ['gap', 'rowGap', 'columnGap', 'gridGap', 'gridRowGap', 'gridColumnGap'],
+  overflow: ['overflow', 'overflowX', 'overflowY', 'overflowInline', 'overflowBlock'],
+  size: ['width', 'height', 'inlineSize', 'blockSize', 'minWidth', 'minHeight', 'minInlineSize', 'maxBlockSize'],
+  flex: ['flex', 'flexGrow', 'flexShrink', 'flexBasis', 'flexFlow', 'flexDirection', 'flexWrap'],
+  place: ['placeItems', 'alignItems', 'justifyItems', 'placeSelf', 'alignSelf', 'justifySelf', 'alignContent'],
+  grid: ['grid', 'gridTemplate', 'gridTemplateRows', 'gridTemplateColumns', 'gridTemplateAreas', 'gridAutoFlow'],
+  area: ['gridArea', 'gridRow', 'gridColumn', 'gridRowStart', 'gridRowEnd', 'gridColumnStart', 'gridColumnEnd'],
+  text: ['font', 'fontSize', 'fontWeight', 'lineHeight', 'color'],
+  paint: ['background', 'backgroundColor', 'backgroundImage', 'outline', 'outlineColor', 'outlineWidth'],
+  motion: ['transition', 'transitionDelay', 'transitionDuration', 'transform', 'opacity'],
+};
+const names = Object.values(NAMES).flat();
+type Identity = { group: string; styles: Declaration[][] };
+const setValue = fc.constantFrom<any>(4, 5, 'var(--v)', '1px 2px', undefined, '');
+const identities = fc.record({
+  group: fc.constantFrom(...Object.keys(NAMES)),
+  styles: fc.array(
+    fc.uniqueArray(fc.tuple(fc.constantFrom(...names), setValue), { selector: ([name]) => name, maxLength: 5 }),
+    { minLength: 1, maxLength: 2000, size: 'xsmall' },
+  ),
+});
+
+oracleProperty<Identity, Record<string, unknown>>({
+  id: 'style-order-identity',
+  owns: ['packages/core/src/style-order.js'],
+  law: {
+    statement:
+      'For every style in which no two names set the same side, the style object itself is returned, and for every style no input is changed.',
+    authority: 'Decision by Audit on Issue #584, 2026-12-23',
+    limits: 'Horizontal writing, in both directions. The names are the ones of the families above.',
+  },
+  histories: {
+    arbitrary: identities,
+    states: Object.keys(NAMES),
+    runs: 200,
+    fixedSeeds: [20261210],
+    // Every two names of a group in both orders, with a value that can be split and one that cannot.
+    constructed: Object.entries(NAMES).map(([group, own]) => ({
+      name: `every two names of ${group}`,
+      enters: [group],
+      build: (): Identity => ({
+        group,
+        styles: own.flatMap((a) =>
+          own.flatMap((b) =>
+            a === b
+              ? []
+              : [4, 'var(--v)'].map((value): Declaration[] => [
+                  [a, value],
+                  [b, 5],
+                ]),
+          ),
+        ),
+      }),
+    })),
+  },
+  reached: ({ group }) => [group],
+  model: ({ styles }) =>
+    Object.fromEntries(styles.map((style, i) => [`${i} ${style.join(' ')}`, meets(style) ? 'any' : 'itself'])),
+  driver({ styles }, observe) {
+    const seen: Record<string, unknown> = {};
+    for (const [i, list] of styles.entries()) {
+      const style = Object.fromEntries(list);
+      const [base, part] = [Object.fromEntries(list.slice(0, 1)), Object.fromEntries(list.slice(1))];
+      const text = () => JSON.stringify([style, base, part].map((input) => Object.entries(input)));
+      const before = text();
+      const same = [api.webSourceOrder, api.encoderOrder, api.inSourceOrder].every((order) => order(style) === style);
+      api.mergeStyle(base, part);
+      seen[`${i} ${list.join(' ')}`] = text() !== before ? 'changed' : meets(list) ? 'any' : same ? 'itself' : 'a copy';
+    }
+    observe('styles', seen);
+  },
+  check: (_, trace, expected) =>
+    differs('styles', 'style-order-identity', trace, [{ checkpoint: 'styles', value: expected }]) ?? pass,
+  calibrations: ['a copy', 'changed'].map((wrong) => ({
+    name: wrong === 'changed' ? 'an input that was changed' : 'an equal copy',
+    law: 'style-order-identity',
+    history: { constructed: 'every two names of size' },
+    corrupt: (trace: readonly Observation[]) =>
+      trace.map(({ checkpoint, value }) => ({
+        checkpoint,
+        value: { ...(value as object), '0 width,4 height,5': wrong },
+      })),
+  })),
 });
