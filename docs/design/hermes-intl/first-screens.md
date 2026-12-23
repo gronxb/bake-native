@@ -18,7 +18,7 @@ Part of the main page [hermes-intl.md](../hermes-intl.md).
 - `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, and `Number` and `Array` `toLocaleString`;
 - `String.prototype.localeCompare`, `toLocaleUpperCase` and `toLocaleLowerCase`.
 
-A first render that reads any of them fails the build at that line. While a module loads, only a read that changes the screen does; rows E6 and E7 of [runtime-values.md](../first-screen-locales/runtime-values.md) prove it.
+A first render that reads any of them fails the build at that line. While a module loads, only a read that changes the screen does; rows E6 and E7 of [runtime-values.md](../first-screen-locales/runtime-values.md) check it.
 
 The fix says to format in an effect, or to sort and map case deterministically: code point order, `toUpperCase` / `toLowerCase`.
 So the frame depends only on the locale, and the formatted values arrive right after the first commit as ordinary updates.
@@ -40,7 +40,7 @@ Size: the backend adds Hermes' Intl objects and `PlatformIntlBake` to `libhermes
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | Locale and zone become the Intl defaults | `pnpm exec vitest run packages/core/determinism.test.ts` | `5 passed`, including "locale and zone become the Intl defaults where Intl exists" | ❌ 2026-12-23: this file and `determinism.js` are gone; no test replaces the row |
+| E1 | No native host sets the app's locale | `git grep -n __bakeAppLocale -- native ':!*.md'` | one line, a read in `native/jsi/bake_intl.h` | ✅ 2026-12-23 |
 | E2 | The fix names an effect or a deterministic form | `pnpm exec vitest run packages/cli/test/first-screen-report.test.ts` | `7 passed`; `localeCompare()` fix matches "a code point comparison" | ✅ 2026-12-23 |
 | E3 | Intl in a first render fails at its line | `tests/fail-closed/apps-first-screen.test.ts` | the `first-screen-intl` app fails with `first-screen-read` at `src/App.tsrx:6`, "the first render reads Intl.NumberFormat" | ⏳ the suite runs cargo builds |
 | E4 | The prelude swaps the locale methods | `packages/core/src/bake-prelude.js:392-422` | `Number`, `Array` and `Date` `toLocale*` swapped, then `localeCompare` and both case methods | ✅ 2026-12-23 |

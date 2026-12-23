@@ -30,6 +30,10 @@ export default defineConfig({
 | `'interaction'` | Every baked screen has a button, field or scroller, and you want the smallest start |
 | `false` | The whole app must run before the first frame is interactive |
 
+`'interaction'` has a limit in both renderers. Until the app starts, a value that an effect sets, such as today's date, stays as it was in the build. In Octane, the first tap does not always start the app.
+
+Keep the default `true` for a screen that shows such a value.
+
 Set it only in [`bake.config.ts`](/docs/reference/config#resumable); `bake build` has no flag for it.
 
 Debug builds with hot reload and web targets do not use the boot shell. Web keeps standard Vite code splitting.
@@ -51,10 +55,6 @@ The first tap runs with **0-hydration** (`7.1 KiB` total—**84× less bytecode 
 | **Guarantee** | 100% standard React (`useEffect`, Context, `React.lazy`, `<Suspense>`) | Compiler-verified pure extraction; auto-escalates to `wake()` when needed |
 
 Octane keeps 0 hydration only with `'interaction'`. With the default `true`, the app starts right after the baked frame, so a later tap reaches the full runtime.
-
-Octane's `'interaction'` has a limit. Until the app starts, a value that an effect sets, such as today's date, stays as it was in the build. The first tap does not always start the app.
-
-Use the default `true` for such a screen.
 
 <Callout type="info" title="Why Octane emits 1 QRL chunk per screen">
   Splitting every button into its own `.hbc` file multiplies `evalChunk` overhead. Octane consolidates a screen's eligible state, patchers, and handlers into one ~1 KiB `chunks/qrl-screen[-<slug>]-<hash8>.hbc` file.

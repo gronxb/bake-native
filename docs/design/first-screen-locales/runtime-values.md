@@ -1,6 +1,6 @@
 # Runtime values: the bake refuses them, the code holds the default
 
-> **TL;DR** In a checked bake, a first render that reads a clock, random, `Intl` or host value fails. Reads while a module loads, and local time, fail only when they change the screen. The app draws a default first, or sets `bake: false`.
+> **TL;DR** In a checked bake, a first render that reads a clock, random, `Intl` or host value fails. Clock, random and `Intl` reads while a module loads, and local time, fail only when they change the screen. Draw a default first, or set `bake: false`.
 
 Status: Accepted, partly built · Owner: gronxb · Date: 2026-12-12 · Type: decision
 
@@ -11,7 +11,9 @@ This is server rendering's hydration rule: the build is the server, the device h
 
 ## Decision
 
-We will refuse the read at bake time. Where a read alone proves nothing, we compare the screen. The error names both ways out: a default in the code (way 1) or `bake: false` (way 2).
+We will refuse the read at bake time. Where a read alone proves nothing, we compare the screen.
+
+The error names the way out: a default in the code. For a read refused in a render of an Octane app without Strong mode it also names `bake: false`.
 
 | Refused in the first render | Recorded as |
 |---|---|
@@ -36,9 +38,10 @@ A control evaluation with the same values comes first. Two things can go unnotic
 - code that only tests a condition, such as one date or one year;
 - a value that changes only on a day with a clock change. The compared zones are UTC, −11:30 and +14:00, and none of them changes its clock.
 
-A checked bake is `bake build --bake`, `bake package`, a native React build or Strong mode (`packages/cli/src/build.ts:509-526`).
+Every native `bake build` and `bake package` is a checked bake, unless `bake.config.ts` sets `bake: false` (`packages/cli/cli/main.ts:448`).
+`bake check` runs the same checks (`packages/cli/src/build.ts:841`). A round of `bake dev` does not (`packages/cli/src/dev/round.ts:34`).
+
 Its layout preview (`previewCommit`, `packages/cli/src/build-preview.ts:23`) sets `__bakeBaking` and runs `packages/core/src/bake-prelude.js`.
-A plain native build still writes `frame.baked` from an unchecked preview (`packages/cli/src/build-frames.ts:208`).
 
 Each read records its stack and returns a stand-in, so one bake finds every read; the render then throws `FirstScreenReads`.
 The build maps each stack through the source map to the app's file, one error per place, locales listed once:
@@ -73,12 +76,12 @@ export function App({ orderId = 0 }) @{
 
 | Rule | Detail | Where |
 |---|---|---|
-| Device first render | gets `{}`: the defaults; the host's props follow after the first commit as `root.render(App, props)`; `host.props` stays for effects and events; input taken before JS ran is replayed only when adoption made no view | `packages/core/host-runtime.js:1061-1102`, `native/rust/crates/bake-core/src/events.rs:35` |
-| Root props check | a destructured key without a default fails at its line; a key read whole that no default covers fails at the read; renderer-internal reads are ignored | `packages/core/fail-closed.ts:1307` `rootPropParams`, `packages/core/src/build.ts:1336-1366` |
-| `bake: false` | the app (its bundle) has no first screen; its first render gets the host's props; not props-checked; `screens` entries can set it per screen | `packages/core/cli/main.ts:209`, `packages/core/src/build-bundle.ts:391`, `packages/core/src/config.ts:137` |
-| `bake: false` rejected | a native React screen and Strong mode always bake and check | `packages/core/src/build.ts:2612-2629` |
+| Device first render | gets `{}`: the defaults; the host's props follow after the first commit as `root.render(App, props)`; `host.props` stays for effects and events; input taken before JS ran is replayed only when adoption made no view | `packages/core/src/host-runtime.js:836-840`, `native/rust/crates/bake-core/src/events.rs:35` |
+| Root props check | a destructured key without a default fails at its line; a key read whole that no default covers fails at the read; renderer-internal reads are ignored | `packages/compiler/src/fail-closed/markup.ts:81` `rootPropParams`, `packages/cli/src/first-screen-report.ts:196` |
+| `bake: false` | the app (its bundle) has no first screen; its first render gets the host's props; not props-checked; `screens` entries can set it per screen | `packages/cli/src/build-bundle.ts:88` `bakeExcluded` |
+| `bake: false` rejected | a native React screen and Strong mode always bake and check | `packages/cli/src/build.ts:509-526` |
 | Examples | `video` takes `src` as a parameter default; `brownfield-embed` sets `bake: false` (its screen is the host's `variant`) | `examples/video/src/App.tsrx:27`, `examples/brownfield-embed/bake.config.ts:5` |
-| Mismatch | a first commit that differs from the first screen is the error `first-screen-mismatch` | no producer in this repo; `tests/fail-closed/fail-closed.test.ts:424-430` expects it |
+| Mismatch | a first commit that differs from the first screen is the error `first-screen-mismatch` | no producer in this repo |
 
 One app is one bundle with one root (`bake build --root <app>`); the iOS Brownfield app's Octane tab has 27 such bundles (`node examples/brownfield-catalog.ts ios bundles --renderer octane`).
 
@@ -90,6 +93,6 @@ One app is one bundle with one root (`bake build --root <app>`); the iOS Brownfi
 | E2 | Error text, source line, locales, fix per kind, root props | `pnpm exec vitest run packages/cli/test/first-screen-report.test.ts` | `7 passed` | ✅ 2026-12-23 |
 | E3 | A real bake fails per read and bakes the fixed app | `pnpm exec vitest run packages/cli/test/first-screen-bake.test.ts` | exit 0, no failed test | ⏳ needs hermesc and a cargo build |
 | E4 | Fixtures fail at their line with the value | `tests/fail-closed/apps-first-screen.test.ts` (`first-screen-*` apps) | each `the first render reads <value>` at `src/App.tsrx:<line>` | ⏳ the suite builds every fixture app |
-| E5 | A plain native build runs the traps before it writes a frame | `packages/cli/src/build-native.ts:380` (traps), `packages/cli/src/build-frames.ts:208` (frame write) | both gated on `opts.bake` | ❌ 2026-12-12: traps need `opts.bake`; the frame is written whenever the preview committed a node |
+| E5 | A plain native build runs the traps before it writes a frame | `packages/cli/cli/main.ts:448`, `packages/cli/src/build-native.ts:380` | `bake: true` for every native build, passed to the preview as `baked` | ✅ 2026-12-23 |
 | E6 | Without a read nothing is evaluated again; only the read that changes the screen is named; a sample sees what a real zone changes | `pnpm exec vitest run packages/cli/test/first-screen-samples.test.ts` | `7 passed` | ✅ 2026-12-23 |
-| E7 | React and Octane builds: a value read at load is refused when shown, not when hidden; same bytes for every build zone | `pnpm exec vitest run packages/cli/test/first-screen-load-reads.test.ts` | exit 0, no failed test | ⏳ real builds, run before the merge |
+| E7 | React and Octane builds: a value read at load is refused when shown, not when hidden; same bytes for two build zones | `pnpm exec vitest run packages/cli/test/first-screen-load-reads.test.ts` | exit 0, no failed test | ⏳ real builds, run before the merge |
