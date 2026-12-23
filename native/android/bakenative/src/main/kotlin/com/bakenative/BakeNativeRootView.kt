@@ -370,7 +370,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
-    /** Load a CSS stylesheet into this document. */
+    /**
+     * Loads a CSS stylesheet into this document. True means the text was taken, not that its rules are
+     * valid. While a bundle waits for its first layout the sheet is only kept, so this returns true
+     * before the sheet was read.
+     */
     fun loadStylesheet(css: String): Boolean {
         val h = nativeHandle
         if (h == 0L) return false
