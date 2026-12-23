@@ -1,0 +1,282 @@
+package com.bakenative
+
+import android.app.Activity
+import android.os.Looper
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ScrollView
+import java.time.Duration
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/**
+ * A touch that stops a coasting scroll only stops it. Every fling here comes from a real drag
+ * through the window, and each test first shows that the content still moves.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29, 34], qualifiers = "w800dp-h1200dp-mdpi")
+class BakeStoppedFlingTest {
+    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val root = run {
+        BakeNativeRootView.skipNativeInitForTest = true
+        try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
+    }
+    private val main = shadowOf(Looper.getMainLooper())
+    private val pointerDowns = mutableListOf<Long>()
+    private var clicks = 0
+
+    init {
+        root.host.onDispatchEventFlags = { node, type, _, _ ->
+            if (type == "pointerdown") pointerDowns.add(node)
+            0
+        }
+    }
+
+    private fun pressable(id: Long = 2L): BakeView = BakeView(activity).also { view ->
+        root.host.setHandlers(view, id, HANDLER_PRESS or HANDLER_POINTER)
+        view.setOnClickListener { clicks++ }
+    }
+
+    /** A page of [height] px whose whole content is one pressable. */
+    private fun page(height: Int = 40_000, content: View = pressable()): BakeScroll {
+        activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
+        main.idle()
+        val page = root.pageScrollView
+        page.applyFrame(0, 0, 600, 800)
+        page.addView(content)
+        place(content, 0, 0, 600, height)
+        return page
+    }
+
+    private fun place(view: View, l: Int, t: Int, r: Int, b: Int) {
+        if (view is BakeView) view.applyFrame(l, t, r, b) else view.layout(l, t, r, b)
+    }
+
+    private var downTime = 0L
+
+    private fun send(action: Int, x: Float, y: Float, target: View = activity.window.decorView) {
+        if (action == MotionEvent.ACTION_DOWN) downTime = SystemClock.uptimeMillis()
+        val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
+        try { target.dispatchTouchEvent(ev) } finally { ev.recycle() }
+    }
+
+    private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+
+    /** Window coordinates of a point in [view]. */
+    private fun at(view: View, x: Float, y: Float): Pair<Float, Float> {
+        val loc = IntArray(2)
+        view.getLocationInWindow(loc)
+        return loc[0] + x to loc[1] + y
+    }
+
+    private fun fling(view: View, up: Boolean = true) {
+        val (x, y) = at(view, 100f, if (up) 600f else 100f)
+        val step = if (up) -40f else 40f
+        send(MotionEvent.ACTION_DOWN, x, y)
+        for (i in 1..8) {
+            pass(10)
+            send(MotionEvent.ACTION_MOVE, x, y + step * i)
+        }
+        send(MotionEvent.ACTION_UP, x, y + step * 8)
+        pointerDowns.clear()
+        assertEquals("a drag is no click", 0, clicks)
+    }
+
+    private fun tap(view: View, x: Float = 100f, y: Float = 300f) {
+        val (wx, wy) = at(view, x, y)
+        send(MotionEvent.ACTION_DOWN, wx, wy)
+        pass(40)
+        send(MotionEvent.ACTION_UP, wx, wy)
+        main.idle()
+    }
+
+    private fun assertCoasts(offset: () -> Int) {
+        val before = offset()
+        pass(50)
+        assertNotEquals("the content must still coast", before, offset())
+    }
+
+    private fun assertStopped(offset: () -> Int) {
+        val before = offset()
+        pass(500)
+        assertEquals("the touch stops the content", before, offset())
+    }
+
+    @Test
+    fun theTouchThatStopsThePageDoesNotClickAndTheNextOneDoes() {
+        val page = page()
+        fling(page)
+        assertCoasts { page.scrollY }
+        tap(page)
+        assertStopped { page.scrollY }
+        assertEquals(0, clicks)
+        tap(page)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun theStoppingTouchStillSendsPointerdown() {
+        val page = page()
+        fling(page)
+        assertCoasts { page.scrollY }
+        tap(page)
+        assertEquals(listOf(2L), pointerDowns)
+    }
+
+    @Test
+    fun draggingOnFromTheStoppingTouchScrolls() {
+        val page = page()
+        fling(page)
+        assertCoasts { page.scrollY }
+        val (x, y) = at(page, 100f, 600f)
+        send(MotionEvent.ACTION_DOWN, x, y)
+        pass(200)
+        val stopped = page.scrollY
+        send(MotionEvent.ACTION_MOVE, x, y - 100f)
+        send(MotionEvent.ACTION_MOVE, x, y - 200f)
+        assertTrue("${page.scrollY} after $stopped", page.scrollY > stopped)
+        send(MotionEvent.ACTION_CANCEL, x, y - 200f)
+        main.idle()
+        assertEquals(0, clicks)
+    }
+
+    @Test
+    fun aNativeFieldUnderTheStoppingTouchDoesNotTakeTheFocus() {
+        val content = BakeView(activity)
+        val field = EditText(activity)
+        val page = page(content = content)
+        content.addView(field)
+        place(field, 0, 0, 600, 40_000)
+        fling(page)
+        assertCoasts { page.scrollY }
+        root.requestFocus()
+        field.clearFocus()
+        tap(page)
+        assertFalse(field.isFocused)
+        tap(page)
+        assertTrue("a tap at rest focuses it", field.isFocused)
+    }
+
+    @Test
+    fun aFlingThatReachedTheEndOfTheContentDoesNotTakeATap() {
+        // 200 px to scroll: the fling has far more speed than room.
+        val page = page(height = 1000)
+        fling(page)
+        pass(100)
+        assertEquals(200, page.scrollY)
+        tap(page)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun anAnimatedScrollToDoesNotTakeATap() {
+        val page = page()
+        page.scrollToDp(0f, 2000f, animated = true)
+        assertCoasts { page.scrollY }
+        tap(page)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun theOuterFlingCountsForAScrollerInsideIt() {
+        val content = BakeView(activity)
+        val inner = BakeScroll(activity)
+        val row = pressable()
+        val page = page(content = content)
+        content.addView(inner)
+        inner.applyFrame(0, 0, 600, 40_000)
+        inner.addView(row)
+        row.applyFrame(0, 0, 600, 40_000)
+        fling(page)
+        assertCoasts { page.scrollY }
+        tap(page)
+        assertStopped { page.scrollY }
+        assertEquals(0, clicks)
+    }
+
+    @Test
+    fun aFlingBesideTheTouchDoesNotCount() {
+        val content = BakeView(activity)
+        val inner = BakeScroll(activity)
+        val button = pressable(3L)
+        page(height = 800, content = content)
+        content.addView(inner)
+        content.addView(button)
+        inner.applyFrame(0, 0, 600, 700)
+        button.applyFrame(0, 700, 600, 800)
+        val row = BakeView(activity)
+        inner.addView(row)
+        row.applyFrame(0, 0, 600, 40_000)
+        fling(inner)
+        assertCoasts { inner.scrollY }
+        tap(button, y = 50f)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun aListThatCoastsTakesTheTouchAndItsRowStillGetsPointerdown() {
+        val list = BakeRecyclerList(activity)
+        page(height = 800, content = list)
+        val rows = (0 until 40).map { pressable(100L + it) }
+        rows.forEachIndexed { index, row -> list.registerSlotDeferred(index, row) }
+        list.queueListConfig(2000, 60f, false)
+        list.applyFrameDeferred(0, 0, 600, 800)
+        list.flushPendingUpdates()
+        main.idle()
+        val offset = { list.computeVerticalScrollOffset() }
+        fling(list)
+        assertCoasts(offset)
+        tap(list)
+        assertStopped(offset)
+        assertEquals(0, clicks)
+        assertEquals("${pointerDowns}", 1, pointerDowns.size)
+        tap(list)
+        assertEquals(1, clicks)
+    }
+
+    @Test
+    fun aClickFromAccessibilityWorksWhileThePageCoasts() {
+        val row = pressable()
+        val page = page(content = row)
+        fling(page)
+        assertCoasts { page.scrollY }
+        assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        main.idle()
+        assertEquals(1, clicks)
+    }
+
+    /** Android's own scroll view takes the touch before the root sees it, so no pointer event either. */
+    @Test
+    fun aScrollViewOfTheAppAroundASmallOffsetRootCounts() {
+        val outer = ScrollView(activity)
+        val column = FrameLayout(activity)
+        outer.addView(column, FrameLayout.LayoutParams(600, 40_000))
+        column.addView(root, FrameLayout.LayoutParams(400, 30_000).apply { leftMargin = 50; topMargin = 120 })
+        activity.setContentView(outer, ViewGroup.LayoutParams(600, 800))
+        main.idle()
+        val row = pressable()
+        root.pageScrollView.applyFrame(0, 0, 400, 30_000)
+        root.pageScrollView.addView(row)
+        row.applyFrame(0, 0, 400, 30_000)
+        fling(outer)
+        assertCoasts { outer.scrollY }
+        tap(outer)
+        assertStopped { outer.scrollY }
+        assertEquals(0, clicks)
+        tap(outer)
+        assertEquals(1, clicks)
+    }
+}
