@@ -94,22 +94,23 @@ Native React and Strong Octane builds require a deterministic default, fallback,
 
 ### Values that are refused only when they show
 
-In a render, the clock, random numbers, `Intl` and locale methods such as `toLocaleString()` are always an error. Two kinds of value stop the build only when they reach the screen:
+In a render, the clock, random numbers, `Intl` formatters and locale methods such as `toLocaleString()` are always an error. Two kinds of value stop the build only when they reach the screen:
 
 - any of these that a module reads while it loads, also with a fixed language;
 - local time, such as `getHours()` of a fixed date.
 
-The build prepares the screen again with other values and compares.
+The build prepares the screen again with other values and compares. The error names the file, the line and what to do instead.
 A package that reads the clock while it loads, and shows nothing of it, still builds.
 
 The comparison can miss code that only tests a condition, such as one holiday or one sale week. Read that value in an effect.
 
 The build does not find a value that changes only on a day with a clock change, such as the hours between two local midnights. Compute it after the first screen, or from UTC.
 
-When a package you cannot change stops the build, replace its `import` with a dynamic `import()` in an effect:
+Some packages read such a value while they load. If you cannot change the package, load it with a dynamic `import()` in an effect. In Octane, import the hooks from `octane`:
 
 ```tsx
 import { value } from 'some-package'; // [!code --]
+import { useEffect, useState } from 'react'; // [!code ++]
 
 // Inside the component:
 const [value, setValue] = useState('-'); // [!code ++]

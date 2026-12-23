@@ -52,7 +52,9 @@ The first tap runs with **0-hydration** (`7.1 KiB` total—**84× less bytecode 
 
 Octane keeps 0 hydration only with `'interaction'`. With the default `true`, the app starts right after the baked frame, so a later tap reaches the full runtime.
 
-With `'interaction'`, the first screen keeps the values from the build until the app starts. Use the default `true` when the screen must refresh its values without input.
+Octane's `'interaction'` has a limit. Until the app starts, a value that an effect sets, such as today's date, stays as it was in the build. The first tap does not always start the app.
+
+Use the default `true` for such a screen.
 
 <Callout type="info" title="Why Octane emits 1 QRL chunk per screen">
   Splitting every button into its own `.hbc` file multiplies `evalChunk` overhead. Octane consolidates a screen's eligible state, patchers, and handlers into one ~1 KiB `chunks/qrl-screen[-<slug>]-<hash8>.hbc` file.
