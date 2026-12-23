@@ -119,6 +119,8 @@ Use a nonempty prompt. Call `supportedTypes()` to label it. Check `result.code` 
 
 On Android 9 the prompt accepts a fingerprint only, never the device's PIN. If you ask for the PIN there with `disableDeviceFallback: false`, no prompt opens and `result.code` is `unavailable`. Leave the option out to get the fingerprint prompt.
 
+On Android 10 and newer, leaving it out also accepts the PIN. Set `disableDeviceFallback: true` to accept biometrics only on every version.
+
 ## Audio playback and recording [#audio]
 
 <Availability module="audio" />

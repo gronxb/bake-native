@@ -125,7 +125,7 @@ Use `isolated` only for relocated Java or Kotlin packages, renamed shared object
 Swift modules and Objective-C classes must be shared.
 
 Replace the AAR names and host version with your actual inputs.
-The first check examines one feature. The second checks whether the features can share the host's SDK.
+The first check examines one feature. The second checks whether the features fit in one host: the versions of shared libraries and, with `--min-sdk`, the Android version.
 
 ```npm
 npx bake package check checkout.aar

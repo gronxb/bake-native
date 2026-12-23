@@ -23,7 +23,9 @@ router.push('/detail/$id', {
 
 Built-in templates run natively in `UINavigationController` on iOS and AndroidX `FragmentManager` on Android across both React and Octane. On macOS, Windows, and web, the same calls switch screens without native motion.
 
-On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls. On Android, timeline presets support predictive-back seeking. Unknown template names fall back to `default`.
+On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls.
+
+On Android 14 and newer, the same nine presets follow the Back swipe ([turn it on for Android 14 and 15](/docs/guides/android#back-preview)). On older versions, Back plays the pop animation. Unknown template names fall back to `default`.
 
 ## Transition options [#options]
 
@@ -138,7 +140,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fade', // [!code ++]
     context: { // [!code ++]
-      duration: 240, // [!code ++]
+      duration: 360, // [!code ++]
       easing: 'easeInOut', // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -170,7 +172,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fadeFromBottom', // [!code ++]
     context: { // [!code ++]
-      duration: 400, // [!code ++]
+      duration: 500, // [!code ++]
       easing: 'emphasizedDecelerate', // [!code ++]
       distance: '16%', // [!code ++]
     }, // [!code ++]
@@ -203,7 +205,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'fadeFromTop', // [!code ++]
     context: { // [!code ++]
-      duration: 400, // [!code ++]
+      duration: 500, // [!code ++]
       distance: 56, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -235,7 +237,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'slideFromRight', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
       easing: 'standard', // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
@@ -267,7 +269,8 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'slideFromLeft', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
+      easing: [0.2, 0, 0, 1], // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -297,8 +300,7 @@ router.push('/composer', {
   transition: { // [!code ++]
     template: 'slideFromBottom', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
-      easing: 'emphasizedDecelerate', // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -328,7 +330,7 @@ router.push('/filters', {
   transition: { // [!code ++]
     template: 'slideFromTop', // [!code ++]
     context: { // [!code ++]
-      duration: 350, // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -359,8 +361,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'iosFromRight', // [!code ++]
     context: { // [!code ++]
-      duration: 300, // [!code ++]
-      easing: [0.2, 0, 0, 1], // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -391,7 +392,7 @@ router.push('/detail/$id', {
   transition: { // [!code ++]
     template: 'iosFromLeft', // [!code ++]
     context: { // [!code ++]
-      duration: 300, // [!code ++]
+      duration: 450, // [!code ++]
     }, // [!code ++]
   }, // [!code ++]
 });
@@ -685,8 +686,7 @@ router.replace('/checkout/$step', {
     template: 'slideFromRight',
     replaceAnimation: 'push', // [!code ++]
     context: {
-      duration: 350,
-      easing: [0.2, 0, 0, 1],
+      duration: 450,
     },
   },
 });
