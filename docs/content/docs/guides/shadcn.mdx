@@ -119,7 +119,16 @@ Native targets draw no CSS `filter`. A class such as `brightness-95` stops `bake
 
 These stay allowed: `filter: none`, a filter without effect such as `blur(0)`, and `backdrop-filter: blur()`. Keep your `backdrop-blur-*` classes.
 
-For a Tailwind class, the error prints one line. Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
+For a Tailwind class, the end of the error prints the line to add. This one is shortened:
+
+```text title="bake check"
+src/App.tsx:4:27: error: `--tw-brightness: brightness(95%)` (a `filter` reads it) is not supported
+on native targets: native hosts draw no CSS filter. … (css-filter-function). The class
+`data-nested-drawer-open:brightness-95` generates this CSS (src/styles.css). To leave it out on the
+native targets that cannot draw it, add this line to css.webOnly in bake.config.ts: `'--tw-brightness',`
+```
+
+Add it to the `css.webOnly` list your `bake.config.ts` already has, and keep the other entries.
 
 ```ts title="bake.config.ts"
 css: {
