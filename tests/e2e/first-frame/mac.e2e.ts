@@ -62,7 +62,11 @@ async function record(app: any, macHost: any, example: string, name: string, dir
   if (!('path' in video)) throw new Error('first-frame needs a local recording');
   const kept = join(dir, `run-${i + 1}.mp4`);
   copyFileSync(video.path, kept);
-  return { run: i + 1, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400, top: TOP, bottom: 0 }) };
+  return {
+    run: i + 1,
+    video: kept,
+    ...analyzeFirstFrame(kept, { afterMs: 400, top: TOP, bottom: 0, tapShows: false }),
+  };
 }
 
 for (const example of EXAMPLES) {

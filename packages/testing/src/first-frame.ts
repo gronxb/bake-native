@@ -1,19 +1,21 @@
 // Tap -> first frame of a screen, read from a screen recording (what the OS put on the display,
 // not what the app reports). tests/e2e/first-frame uses it on every device target.
 //
-//   analyzeFirstFrame(video, { fps, top, bottom, afterMs, startArea }) -> {
+//   analyzeFirstFrame(video, { fps, top, bottom, afterMs }) -> {
 //     frames, fps,
 //     tapFrame       first frame after `afterMs` that differs from the frame at `afterMs` (the
-//                    list reacting to the tap). With `startArea`, only a change in that part of the
-//                    picture counts: a mark the system draws for the touch, for an app whose list
-//                    shows nothing on a short tap (Android)
+//                    list reacting to the tap)
 //     contentFrame   first frame after it that is the new screen's content: not blank, far
 //                    from the list, and changed over most of the content area's height (`band`:
 //                    the tapped row's highlight changes one row's band, which on a short screen
 //                    such as a folded iPhone Duo is past `content` of the area, not the screen)
 //     blankFrames    frames between them that are blank (a flat screen: white, or any one
 //                    color: the new screen shown before its first frame was drawn)
-//     tapToContentMs (contentFrame - tapFrame) / fps
+//     tapToContentMs (contentFrame - tapFrame) / fps; null when `fault` is set
+//     fault          why the recording gives no time, or null. The tap must show before the new
+//                    screen (the row's highlight): when the first change is already a blank frame
+//                    or the content, the start was not seen and the time would be too short.
+//                    `tapShows: false` turns that off, for a list that shows nothing on a tap
 //     jumpFrames     frames from the content on that differ from the recording's last frame in
 //                    more than 10 % of the content area (a static screen: another screen first,
 //                    e.g. a snapshot of another build replaced by the app's own)
@@ -29,27 +31,14 @@ import { execFileSync } from 'node:child_process';
 export const W = 72;
 export const H = 156;
 
-/** The size `startArea` is read at: enough for a line of small text. */
-const START_W = 240;
-const START_H = 160;
-
 /** Gray frames of `video` resampled to `fps`, W x H each. */
 export function grayFrames(video, fps = 60) {
-  return decode(video, `fps=${fps},scale=${W}:${H}`, W * H);
-}
-
-/** Gray frames of one part of `video`, given in shares of the picture. */
-export function areaFrames(video, { x, y, width, height }, fps = 60) {
-  const crop = `crop=iw*${width}:ih*${height}:iw*${x}:ih*${y}`;
-  return decode(video, `fps=${fps},${crop},scale=${START_W}:${START_H}`, START_W * START_H);
-}
-
-function decode(video, filter, size) {
   const raw = execFileSync(
     'ffmpeg',
-    ['-v', 'error', '-i', video, '-vf', `${filter},format=gray`, '-f', 'rawvideo', '-'],
+    ['-v', 'error', '-i', video, '-vf', `fps=${fps},scale=${W}:${H},format=gray`, '-f', 'rawvideo', '-'],
     { maxBuffer: 1 << 28 },
   );
+  const size = W * H;
   const out = [];
   for (let i = 0; i + size <= raw.length; i += size) out.push(raw.subarray(i, i + size));
   return out;
@@ -99,23 +88,11 @@ export function changedBand(a, b, y0, y1) {
   return first < 0 ? 0 : (last - first + 1) / (y1 - y0);
 }
 
-/** The first frame after `from` in which the start area changed: 0.4 % of it by over 24 levels. */
-function firstMark(area, from) {
-  const differs = (f) => {
-    let n = 0;
-    for (let i = 0; i < f.length; i++) if (Math.abs(f[i] - area[from][i]) > 24) n++;
-    return n > f.length * 0.004;
-  };
-  return area.findIndex((f, i) => i > from && differs(f));
+export function analyzeFirstFrame(video, options = {}) {
+  return analyzeFrames(grayFrames(video, options.fps), options);
 }
 
-export function analyzeFirstFrame(video, options: any = {}) {
-  const { startArea, ...rest } = options;
-  const start = startArea && areaFrames(video, startArea, options.fps);
-  return analyzeFrames(grayFrames(video, options.fps), { ...rest, start });
-}
-
-/** analyzeFirstFrame on gray frames of W x H; `start`: the same frames of the start area. */
+/** analyzeFirstFrame on gray frames of W x H. */
 export function analyzeFrames(
   fs,
   {
@@ -127,8 +104,8 @@ export function analyzeFrames(
     content = 0.15,
     band = 0.6,
     afterMs = 0,
-    start = undefined,
-  }: any = {},
+    tapShows = true,
+  } = {},
 ) {
   const y0 = Math.round(H * top);
   const y1 = H - Math.round(H * bottom);
@@ -141,6 +118,7 @@ export function analyzeFrames(
     blankFrames: 0,
     blankLevels: [],
     tapToContentMs: null,
+    fault: 'no tap seen',
     jumpFrames: 0,
   };
   if (fs.length < 2) return result;
@@ -148,10 +126,9 @@ export function analyzeFrames(
   // caller taps no earlier), so a change before it (a counter, a scroll settling) is not the tap.
   const from = Math.min(fs.length - 1, Math.floor((afterMs * fps) / 1000));
   const list = fs[from];
-  result.tapFrame = start
-    ? firstMark(start, from)
-    : fs.findIndex((f, i) => i > from && changed(f, list, y0, tapY1) > 0.01);
+  result.tapFrame = fs.findIndex((f, i) => i > from && changed(f, list, y0, tapY1) > 0.01);
   if (result.tapFrame < 0) return result;
+  const blankFirst = flatness(fs[result.tapFrame], y0, y1).flat >= blank;
   for (let i = result.tapFrame; i < fs.length; i++) {
     const { flat, level } = flatness(fs[i], y0, y1);
     if (flat >= blank) {
@@ -164,8 +141,11 @@ export function analyzeFrames(
       break;
     }
   }
+  if (result.contentFrame < 0) result.fault = 'no content seen';
+  else if (tapShows && (blankFirst || result.contentFrame === result.tapFrame)) result.fault = 'start not seen';
+  else result.fault = null;
   if (result.contentFrame >= 0) {
-    result.tapToContentMs = Math.round(((result.contentFrame - result.tapFrame) * 1000) / fps);
+    if (!result.fault) result.tapToContentMs = Math.round(((result.contentFrame - result.tapFrame) * 1000) / fps);
     const last = fs[fs.length - 1];
     for (let i = result.contentFrame; i < fs.length; i++) if (changed(fs[i], last, y0, y1) > 0.1) result.jumpFrames++;
   }

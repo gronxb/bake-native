@@ -1,7 +1,6 @@
 // The analyzer on made-up frames, with the options of first-frame.e2e.ts. No ffmpeg, no device.
 import { analyzeFrames, H, W } from '@bake-native/testing/first-frame';
 import { expect, test } from 'vitest';
-import { runFault } from './run-fault.ts';
 
 type Paint = [y0: number, y1: number, level: number, x0?: number, x1?: number];
 const OPTIONS = { afterMs: 400 };
@@ -29,27 +28,32 @@ test.each([
 ])('the clock starts at the highlight of a row %s', (_, y0, y1) => {
   const r = run(list(), times(10, list([y0, y1, HIGHLIGHT])), times(30, screen()));
   expect(r).toMatchObject({ tapFrame: 36, contentFrame: 46, tapToContentMs: 167, blankFrames: 0 });
-  expect(runFault(r)).toBeNull();
-});
-
-// Android: the list shows nothing on a short tap; the system's line of numbers changes a little.
-test('with a start area only the mark in it starts the clock', () => {
-  const frames = [...times(46, list()), ...times(30, screen())];
-  const line = (...ink: number[]) => new Uint8Array(1000).fill(255).fill(0, ...ink);
-  const start = [...times(36, line(100, 110)), ...times(40, line(104, 114))];
-  expect(runFault(analyzeFrames(frames, OPTIONS))).toBe('start not seen');
-  const r = analyzeFrames(frames, { ...OPTIONS, start });
-  expect(r).toMatchObject({ tapFrame: 36, contentFrame: 46, tapToContentMs: 167, blankFrames: 0 });
-  expect(runFault(r)).toBeNull();
-  // No mark: no time, although the screen changed. A highlight does not replace it.
-  const unmarked = analyzeFrames(frames, { ...OPTIONS, start: times(76, line(100, 110)) });
-  expect(runFault(unmarked)).toBe('no tap seen');
+  expect(r.fault).toBeNull();
 });
 
 test('a highlight that is nowhere in the recording is "start not seen", not 0 ms', () => {
-  expect(runFault(run(list(), times(30, screen())))).toBe('start not seen');
-  expect(runFault(run(list(), times(30, list())))).toBe('no tap seen');
-  expect(runFault(run(list(), times(30, list([80, 90, HIGHLIGHT]))))).toBe('no content seen');
+  const fault = (...after: Uint8Array[][]) => {
+    const r = run(list(), ...after);
+    expect(r.tapToContentMs).toBeNull();
+    return r.fault;
+  };
+  expect(fault(times(30, screen()))).toBe('start not seen');
+  expect(fault(times(5, flat()), times(30, screen()))).toBe('start not seen');
+  expect(fault(times(30, list()))).toBe('no tap seen');
+  expect(fault(times(30, list([80, 90, HIGHLIGHT])))).toBe('no content seen');
+});
+
+// API 34, 3-button bar, `input tap` on the bottom row: at rest until 1192 ms, the row 18 levels
+// darker from 1207 to 1242 ms, the new screen at 1258 ms. 18 levels are under the analyzer's 24.
+test('a highlight too faint to see is an error, not 0 ms', () => {
+  const faint = list([H - 14, H - 8, 255 - 18]);
+  const r = analyzeFrames([...times(72, list()), ...times(3, faint), ...times(30, screen())], OPTIONS);
+  expect(r).toMatchObject({ tapFrame: 75, contentFrame: 75, fault: 'start not seen', tapToContentMs: null });
+});
+
+test('a list that shows nothing on a tap may start with the new screen (macOS)', () => {
+  const r = analyzeFrames([...times(36, list()), ...times(30, screen())], { ...OPTIONS, tapShows: false });
+  expect(r).toMatchObject({ fault: null, tapToContentMs: 0 });
 });
 
 // 139 of 393 pt on iOS, 108 of 412 dp on Android: one row of the picture, 25 and 19 pixels wide.

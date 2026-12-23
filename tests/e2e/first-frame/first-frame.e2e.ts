@@ -5,8 +5,6 @@ import { join } from 'node:path';
 import { test } from 'e2e';
 import { createAdb } from '@bake-native/testing/adb';
 import { analyzeFirstFrame } from '@bake-native/testing/first-frame';
-import { runFault } from './run-fault.ts';
-import { TAP_MARK_AREA, withTapMark } from './tap-mark.ts';
 import { guardFocus } from '../android/focus.ts';
 
 // "The screen's first frame is there as soon as it is tapped": from the tap on a catalog row to
@@ -75,18 +73,14 @@ function throttle(udid: string) {
 /** Android: the recording is the demo app's only while its window has focus (android/focus.ts),
  *  checked before it starts and after it stops; otherwise the run fails with the window that had
  *  focus and its video is not judged. */
+let adb: ReturnType<typeof createAdb> | undefined;
 async function guardRecording(platform: string, what: string, waitMs?: number) {
   if (platform !== 'android') return;
-  await guardFocus(androidAdb(), { pkg: BUNDLE.android, what, waitMs });
-}
-
-let adb: ReturnType<typeof createAdb> | undefined;
-function androidAdb() {
   adb ??= createAdb({
     serial: process.env.E2E_ANDROID_SERIAL || process.env.BAKE_PC_ANDROID_SERIAL,
     server: process.env.E2E_ADB_SERVER_SOCKET || undefined,
   });
-  return adb;
+  await guardFocus(adb, { pkg: BUNDLE.android, what, waitMs });
 }
 
 /** Where the catalog's navigation header ends (iOS: the navigation bar; Android: the toolbar),
@@ -128,6 +122,8 @@ for (const example of EXAMPLES) {
       `first frame on tap: ${example} ${cache}`,
       { platforms: ['ios', 'android'] },
       async ({ app, screen, device, platform }) => {
+        // A tap draws nothing there that shows in every recording, so there is no start to count from.
+        if (platform === 'android') throw new Error('first frame on tap: Android is not supported yet (#665)');
         // installed: the app removed and installed again before each launch (its first Octane
         // screen after an install). Needs the build: FIRST_FRAME_APP (.app or .apk).
         if (cache === 'installed' && !INSTALL_FROM) return;
@@ -154,28 +150,21 @@ for (const example of EXAMPLES) {
           });
           const target = await reveal(screen, row);
           if (THROTTLE && platform === 'ios') throttle(process.env.E2E_IOS_DEVICE ?? '');
-          const record = async () => {
-            // The list at rest before the recording starts (prewarm of visible rows included).
-            await new Promise((r) => setTimeout(r, 1000));
-            await guardRecording(platform, `run ${i + 1}: recording start`);
-            await app.startRecording({ name: `${example}-${cache}-${i + 1}` });
-            await new Promise((r) => setTimeout(r, 600));
-            await target.tap();
-            await new Promise((r) => setTimeout(r, 2500));
-            const [recorded] = await app.stopRecording();
-            await guardRecording(platform, `run ${i + 1}: recording end (focus moved during the recording)`, 0);
-            return recorded;
-          };
-          const android = platform === 'android';
-          const video = await (android ? withTapMark(androidAdb(), record) : record());
+          // The list at rest before the recording starts (prewarm of visible rows included).
+          await new Promise((r) => setTimeout(r, 1000));
+          await guardRecording(platform, `run ${i + 1}: recording start`);
+          await app.startRecording({ name: `${example}-${cache}-${i + 1}` });
+          await new Promise((r) => setTimeout(r, 600));
+          await target.tap();
+          await new Promise((r) => setTimeout(r, 2500));
+          const [video] = await app.stopRecording();
+          await guardRecording(platform, `run ${i + 1}: recording end (focus moved during the recording)`, 0);
           if (!('path' in video)) throw new Error('first-frame needs a local recording');
           // Kept next to the report (the runner replaces its results directory every run).
           const kept = join(dir, `run-${i + 1}.mp4`);
           copyFileSync(video.path, kept);
           // The tap comes 600 ms into the recording: the list at 400 ms is the reference.
-          const r = analyzeFirstFrame(kept, { afterMs: 400, ...(android ? { startArea: TAP_MARK_AREA } : {}) });
-          const fault = runFault(r);
-          runs.push({ run: i + 1, video: kept, ...r, fault, tapToContentMs: fault ? null : r.tapToContentMs });
+          runs.push({ run: i + 1, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400 }) });
         }
         const report = {
           example,
