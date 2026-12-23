@@ -10,6 +10,7 @@
 import { agentDeviceCloud, apksimAndroid, isApksimDevicePool } from '@bake-native/testing/providers';
 import { armIosRun, iosRun } from '../ios-target.ts';
 import { ensureLocalDaemon } from '../mobile-run.ts';
+import { checkAndroidRun, checkIosLease } from '../support/device-motion.ts';
 import type { MobilePlatform } from '../support/platform.ts';
 import { BUNDLE_ID, hostApp } from './app.ts';
 import { prepareIosHost } from './ios-host.ts';
@@ -76,8 +77,10 @@ export async function prepareLocalRun(
       armIosRun('ios');
     }
     if (steps.includes('ios-daemon')) ensureLocalDaemon('ios', plans.ios.kind === 'device');
+    if (!steps.includes('ios-preflight')) checkIosLease(env, argv);
   });
   if (steps.includes('android-daemon')) ensureLocalDaemon('android', plans.android.kind === 'device');
+  checkAndroidRun('android', { env, argv });
   await prepareWindowsHost(env, argv);
 }
 

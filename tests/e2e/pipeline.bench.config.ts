@@ -7,6 +7,7 @@ import {
 } from './bench/device-detect';
 import { benchDeviceEngine } from './bench/engine';
 import { benchBuild } from './bench/services';
+import { checkAndroidRun } from './support/device-motion.ts';
 
 // A measurement pipeline, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts): the benchmarks
 // (bench/*.e2e.ts: frame times, cold start, first interaction) on the attached physical devices,
@@ -49,6 +50,7 @@ if (iosDevice) {
   });
 }
 if (androidDevice) {
+  checkAndroidRun('android', { serial: androidDevice.deviceId });
   targets.push({
     name: 'android',
     engine: benchDeviceEngine({ ...androidDevice, targetName: 'android' }),

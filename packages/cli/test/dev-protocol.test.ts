@@ -85,10 +85,11 @@ function fakeHost(
 test('the control server: hello, a patch and its answer, the frames a host sends on its own', async () => {
   const connected: string[] = [];
   const frames: DevHeader[] = [];
-  let hello!: () => void, gone!: () => void, said!: () => void;
+  let hello!: () => void, gone!: () => void, said!: () => void, showed!: () => void;
   const helloed = new Promise<void>((r) => (hello = r));
   const disconnected = new Promise<void>((r) => (gone = r));
   const consoleLine = new Promise<void>((r) => (said = r));
+  const shownFrame = new Promise<void>((r) => (showed = r));
   const server = await devControlServer({
     connected(host) {
       connected.push(`${host.platform} ${host.build}`);
@@ -97,6 +98,7 @@ test('the control server: hello, a patch and its answer, the frames a host sends
     frame(_host, header) {
       frames.push(header);
       if (header.type === 'console') said();
+      if (header.type === 'shown') showed();
     },
     disconnected: () => gone(),
   });
@@ -174,7 +176,7 @@ test('the control server: hello, a patch and its answer, the frames a host sends
   assert.deepEqual(got[1][0].modules, ['src/App.tsx']);
   assert.equal(got[3][0].dir, 'C:/app/.bake/dev/5/windows');
   // The frames that answer nothing went to the handler.
-  await new Promise((r) => setTimeout(r, 20));
+  await shownFrame;
   assert.deepEqual(
     frames.map((f) => f.type),
     ['console', 'shown'],

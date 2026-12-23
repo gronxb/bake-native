@@ -110,6 +110,8 @@ const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
 
 const frozenStyleMapCache = new WeakMap();
 const frozenMayHaveExtra = new WeakSet();
+// Bases whose styles map one to one to native entries, so that one entry can be replaced alone.
+const frozenOneToOne = new WeakSet();
 
 function getFrozenStyleMap(style, checked) {
   let cached = frozenStyleMapCache.get(style);
@@ -117,6 +119,8 @@ function getFrozenStyleMap(style, checked) {
     cached = new Map();
     const flags = encodePlainStyleObject(style, cached, checked);
     if ((flags & 1) !== 0) frozenMayHaveExtra.add(style);
+    // A key without an entry of its own (padding, inset, background) writes the entries of others.
+    else if (Object.keys(style).every((key) => STYLE_KEY[styleKey(key)] !== undefined)) frozenOneToOne.add(style);
     if (!IS_DEV || (flags & 2) === 0) {
       frozenStyleMapCache.set(style, cached);
     }
@@ -196,20 +200,14 @@ function encodeOneStyleObject(obj, map, checked) {
   const overlay = getStyleOverlay(obj);
   if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base, checked);
-    const baseExtra = frozenMayHaveExtra.has(overlay.base);
-    if (!baseExtra) {
-      for (const [k, v] of cached) map.set(k, v);
+    if (frozenOneToOne.has(overlay.base)) {
       const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
+      // Any other value can remove entries of the base, so the whole style is encoded below.
       if (single !== null) {
+        for (const [k, v] of cached) map.set(k, v);
         map.set(single.keyId, { value: single.value, unit: single.unit });
         return false;
       }
-      const ovFlags = encodePlainStyleObject({ [overlay.key]: overlay.val }, map, checked);
-      if ((ovFlags & 1) !== 0) {
-        const bit = familyTriggerBit(styleKey(overlay.key));
-        if (bit !== 0) stripFamilyStyleKeys(map, bit, STYLE_KEY);
-      }
-      return (ovFlags & 1) !== 0;
     }
   }
   if (Object.isFrozen(obj)) {

@@ -14,14 +14,14 @@ const ROWS = [
 const tiles = ROWS.map(() => ({ current: null }));
 
 export function App() @{
-  <div class="cases">
-    <div class="case">
+  <View class="cases">
+    <View class="case">
       @for (const r of ROWS; index i; key r.id) {
-        <div class="row">
+        <View class="row">
           <View class="tile" ref={tiles[i]} />
           <Text class="label">{r.label}</Text>
-        </div>
+        </View>
       }
-    </div>
-  </div>
+    </View>
+  </View>
 }
