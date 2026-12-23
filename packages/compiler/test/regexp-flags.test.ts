@@ -15,6 +15,7 @@ test.for([
   ['a function that runs later', `function f() { return new RegExp('a', 'v'); }`, 'new RegExp'],
   ['a function defined in a try block', `try { exports.f = () => new RegExp('a', 'v'); } catch {}`, 'new RegExp'],
   ['the catch block of a test', `try { g(); } catch { r = new RegExp('a', 'v'); }`, 'new RegExp'],
+  ['the finally block of a test', `try { g(); } catch {} finally { r = new RegExp('a', 'v'); }`, 'new RegExp'],
   ['a try block without catch', `try { r = new RegExp('a', 'v'); } finally { g(); }`, 'new RegExp'],
 ] as const)('refuses the v flag in %s', ([, code, start]) => {
   const issues = found(code);
