@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { isVendorPath } from '@bake-native/compiler';
 
@@ -20,6 +20,8 @@ export interface TypecheckResult {
   ms: number;
   errors: TypecheckDiagnostic[];
   diagnostics: string[];
+  /** The app's source files the type checker cannot read. */
+  unchecked?: string[];
 }
 
 export interface TypecheckExecResult {
@@ -33,6 +35,8 @@ export type TypecheckExec = (bin: string, args: string[], cwd: string) => Typech
 
 const LINE_PAREN = /^(.+?)\((\d+),(\d+)\):\s*error\s+(TS\d+):\s*(.+)$/;
 const LINE_COLON = /^(.+?):(\d+):(\d+)\s*-\s*error\s+(TS\d+):\s*(.+)$/;
+const MISSING_TSRX = /^Cannot find module '(\.{1,2}\/[^']+\.tsrx)'/;
+const SKIPPED_FOLDERS = new Set(['node_modules', 'dist']);
 const LINE_GLOBAL = /^error\s+(TS\d+):\s*(.+)$/;
 
 function normalizeDiagFile(rawFile: string, root: string): string {
@@ -91,6 +95,20 @@ export function parseTypecheckDiagnostics(
   }
 
   return { appErrors, ignoredVendorCount };
+}
+
+/** The app's `.tsrx` files, relative to `root`: neither `tsc` nor `tsrs` reads them (#621). */
+export function uncheckedSources(root: string, dir = ''): string[] {
+  const at = join(root, dir);
+  if (!existsSync(at)) return [];
+  return readdirSync(at, { withFileTypes: true })
+    .flatMap((entry) => {
+      const path = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory())
+        return entry.name.startsWith('.') || SKIPPED_FOLDERS.has(entry.name) ? [] : uncheckedSources(root, path);
+      return entry.name.endsWith('.tsrx') ? [path] : [];
+    })
+    .sort();
 }
 
 /** Walks up from `root` to locate `tsrs` (preferred) or `tsc` in `node_modules/.bin`. */
@@ -187,9 +205,15 @@ export function runAppTypecheck(
   }
 
   const combined = [res.stdout, res.stderr].filter(Boolean).join('\n');
-  const { appErrors, ignoredVendorCount } = parseTypecheckDiagnostics(combined, root);
+  const parsed = parseTypecheckDiagnostics(combined, root);
+  // An import of a `.tsrx` file that exists is not an error of the app.
+  const appErrors = parsed.appErrors.filter((e) => {
+    const path = MISSING_TSRX.exec(e.message)?.[1];
+    return !path || !exists(resolve(root, dirname(e.file), path));
+  });
+  const unchecked = uncheckedSources(resolve(root));
 
-  if (appErrors.length === 0 && res.status !== 0 && ignoredVendorCount === 0) {
+  if (parsed.appErrors.length === 0 && res.status !== 0 && parsed.ignoredVendorCount === 0) {
     const fallback = combined.trim() || `${found.tool} exited with status ${res.status}`;
     return {
       ok: false,
@@ -197,6 +221,7 @@ export function runAppTypecheck(
       ms,
       errors: [],
       diagnostics: [fallback],
+      unchecked,
     };
   }
 
@@ -206,5 +231,6 @@ export function runAppTypecheck(
     ms,
     errors: appErrors,
     diagnostics: appErrors.map(formatTypecheckDiagnostic),
+    unchecked,
   };
 }

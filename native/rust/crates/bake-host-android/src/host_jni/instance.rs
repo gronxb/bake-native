@@ -104,7 +104,7 @@ pub(super) fn create_instance(env: &mut JNIEnv, view_host: &JObject) -> jni::sys
         list_prepend_seq_cache: RefCell::new(HashMap::new()),
         list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
     });
-    Box::into_raw(inst) as usize as jni::sys::jlong
+    super::encode::handle_from_ptr(Box::into_raw(inst))
 }
 
 impl AndroidDirectInstance {

@@ -87,7 +87,7 @@ extension BakeUIKitHost {
   func charAdvances(familiesCSV: String, fontSize: Float, weight: UInt16, italic: Bool) -> (Float, Float) {
     let (font, attrs) = bakeCTFontAttrs(size: CGFloat(fontSize), weight: weight, italic: italic)
     @MainActor func advance(_ ch: String) -> Float {
-      let styled = BakeFontFaceRegistry.shared.buildAttributedString(
+      let styled = BakeBundleFonts.current.buildAttributedString(
         text: ch, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
         synthesis: 0, fallbackFont: font as CTFont
       )
@@ -147,7 +147,7 @@ extension BakeUIKitHost {
       let text = BakeCStringWriter.decodeUTF8(bytes, length: len)
       let bits = numeric & BakeFontVariantNumeric.supportedMask
       let result = MainActor.assumeIsolated { () -> (Float, Float) in
-        if !names.isEmpty, let measured = BakeFontFaceRegistry.shared.measureStyledText(
+        if !names.isEmpty, let measured = BakeBundleFonts.current.measureStyledText(
           familiesCSV: names, text: text, fontSize: CGFloat(size), weight: weight,
           italic: italic != 0, maxLines: Int(lines), maxW: width, scale: Double(host.textScale),
           defaultFamily: BakeFontRegistry.defaultFamily,
@@ -170,7 +170,7 @@ extension BakeUIKitHost {
       let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       let result = MainActor.assumeIsolated { () -> (Float, Float, Float)? in
-        let registry = BakeFontFaceRegistry.shared
+        let registry = BakeBundleFonts.current
         guard registry.hasCustomMatch(familiesCSV: names, defaultFamily: BakeFontRegistry.defaultFamily, text: nil),
               let first = registry.firstAvailableFont(
                 familiesCSV: names, size: CGFloat(size), weight: weight, italic: italic != 0, synthesis: 0,

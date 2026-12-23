@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.os.Build
 import android.text.TextPaint
 import com.bakenative.batch.ensureStyledText
+import com.bakenative.newer.Text29
 import kotlin.math.roundToInt
 
 /** Unpack a 16-bit 1/64 px LayoutUnit back to logical dp/px. */
@@ -364,10 +365,8 @@ internal fun BakeText.ensureInlineTextCache() {
             val metrics = BakeTextLayoutMath.computeDecorationMetrics(
                 baselineY = baselineY,
                 textSizePx = fp.textSize,
-                underlinePosPx = if (Build.VERSION.SDK_INT >= 29) fp.underlinePosition else 0f,
-                underlineThickPx = if (Build.VERSION.SDK_INT >= 29) fp.underlineThickness else 0f,
-                strikePosPx = if (Build.VERSION.SDK_INT >= 29) fp.strikeThruPosition else 0f,
-                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) fp.strikeThruThickness else 0f,
+                strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(fp) else 0f,
+                strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(fp) else 0f,
             )
             stTop = metrics.strikeTop
             stBot = metrics.strikeTop + metrics.strikeThickness

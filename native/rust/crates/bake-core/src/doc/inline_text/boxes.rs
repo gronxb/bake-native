@@ -285,7 +285,7 @@ pub(super) unsafe fn collect_inline_box_paint_into(
         let atomic = atomic && first && last;
         let eff_opacity = effective_span_opacity(child as *const Node, ptr);
         if let Some(cmd) = resolve_inline_box_paint(
-            u64::from(child.layout_id),
+            crate::layout::host_node_id(child.layout_id).bits(),
             paint_rect,
             &child.computed,
             eff_opacity,

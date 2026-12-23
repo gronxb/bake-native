@@ -96,7 +96,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var canUseDirectSingleLine: Boolean = false
     internal var measuredDirectW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
-    internal var directLine: android.graphics.text.MeasuredText? = null
+    internal var directLine: Any? = null
     private var fontGeneration = BakeTextLines.fontGeneration
     internal var directMeasuredWidthPx: Int = -1
         set(value) {
@@ -113,6 +113,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal val inlineCache = InlineCacheTracker()
     internal val hasInlinePaint: Boolean
         get() = inlineBoxes.isNotEmpty() || inlineFragments.isNotEmpty()
+
+    /** View's own getter is public only from Android 10. */
+    internal var hasAccessibilityDelegate = false
+        private set
+
+    override fun setAccessibilityDelegate(delegate: AccessibilityDelegate?) {
+        super.setAccessibilityDelegate(delegate)
+        hasAccessibilityDelegate = delegate != null
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

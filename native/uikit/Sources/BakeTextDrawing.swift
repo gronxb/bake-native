@@ -45,7 +45,7 @@ extension BakeText {
     else { return .zero }
 
     let hasCustomFace = !customFontFamilyCSV.isEmpty
-      && BakeFontFaceRegistry.shared.hasCustomMatch(
+      && BakeBundleFonts.current.hasCustomMatch(
         familiesCSV: customFontFamilyCSV,
         defaultFamily: BakeFontRegistry.defaultFamily,
         text: rawText
@@ -58,7 +58,7 @@ extension BakeText {
 
     let scale = textScale
     let activeCTFont: CTFont = hasCustomFace
-      ? (BakeFontFaceRegistry.shared.firstAvailableFont(
+      ? (BakeBundleFonts.current.firstAvailableFont(
           familiesCSV: customFontFamilyCSV,
           size: CGFloat(meta.font_size),
           weight: meta.weight,
@@ -241,7 +241,7 @@ extension BakeText {
     baseAttrs: [NSAttributedString.Key: Any]
   ) -> (attr: NSAttributedString, primaryFont: CTFont, isCustom: Bool) {
     if !customFontFamilyCSV.isEmpty,
-       BakeFontFaceRegistry.shared.hasCustomMatch(
+       BakeBundleFonts.current.hasCustomMatch(
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: str
@@ -249,7 +249,7 @@ extension BakeText {
     {
       var extraAttrs = baseAttrs
       extraAttrs.removeValue(forKey: .font)
-      if let built = BakeFontFaceRegistry.shared.buildAttributedString(
+      if let built = BakeBundleFonts.current.buildAttributedString(
         text: str,
         familiesCSV: customFontFamilyCSV,
         size: CGFloat(meta.font_size),

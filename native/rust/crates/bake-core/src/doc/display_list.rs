@@ -34,7 +34,7 @@ pub(super) fn link(n: &Node, source_index: u32, item: &mut PaintItem) {
         f.x = x;
         f.y = y;
     }
-    let node = u64::from(n.layout_id);
+    let node = crate::layout::host_node_id(n.layout_id).bits();
     let slot = n.view.addr() as u64;
     *item = PaintItem {
         tag: match n.effective_view_kind() {
@@ -141,7 +141,7 @@ fn record(n: &Node, v: &ResolvedVisual, span: PaintSpan, words: &mut [u32]) {
     let stops = span.content_bytes / 8;
     let frame = n.applied.snapped_frame.unwrap_or_default();
     let (w, h) = (frame.w, frame.h);
-    let id = u64::from(n.layout_id);
+    let id = crate::layout::host_node_id(n.layout_id).bits();
     let base = PaintItem {
         node_id: [id as u32, (id >> 32) as u32],
         xywh: [0., 0., w, h],

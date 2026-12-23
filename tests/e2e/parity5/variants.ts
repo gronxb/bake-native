@@ -256,16 +256,12 @@ export const VARIANTS = {
     patches: screen('cssc1paint', 'CssC1Paint'),
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Legacy Android baseline variant without filter: blur() / drop-shadow() (unfiltered box parity).
+  // The same screen under the name of the Android baseline.
   'css-c1-paint-android': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
     targets: ['web', 'android'],
-    patches: [
-      ...screen('cssc1paint', 'CssC1Paint'),
-      { file: 'src/CssC1Paint.tsrx', find: '.p-blur { filter: blur(3px); }', replace: '.p-blur { }' },
-      { file: 'src/CssC1Paint.tsrx', find: 'filter: drop-shadow(4px 4px 4px rgba(0, 0, 0, 0.5)); }', replace: '}' },
-    ],
+    patches: screen('cssc1paint', 'CssC1Paint'),
   },
   // Every target.
   images: {
@@ -611,7 +607,7 @@ export const VARIANTS = {
       css: `html, body { margin: 0; }
 .case { position: relative; height: 3200px; background-color: white; }
 .accent { position: absolute; top: calc(100vh + 50px); left: 16px; height: 10px; font-size: 180px; line-height: 10px; color: #aa0000; white-space: nowrap; }
-.shadow { position: absolute; top: 1360px; left: 120px; width: 100px; height: 16px; filter: drop-shadow(0 300px 0 #0088ff); }
+.shadow { position: absolute; top: 1360px; left: 120px; width: 100px; height: 16px; box-shadow: 0 300px 0 #0088ff; }
 .shadow > * { display: block; }`,
     },
     innerScroll: { root: [0, 1600 + 1 / 3] },

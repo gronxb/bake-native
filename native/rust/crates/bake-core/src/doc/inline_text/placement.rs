@@ -166,7 +166,7 @@ impl ParagraphState {
             (*ptr).inline_items = 0;
             return had;
         }
-        let id = u64::from((*ptr).layout_id);
+        let id = crate::layout::host_node_id((*ptr).layout_id).bits();
         let mut out = Rewrite::new(&mut self.text_paint);
         for f in &self.paint {
             out.push(text_item(f, [id as u32, (id >> 32) as u32], top, left));

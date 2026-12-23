@@ -381,7 +381,7 @@ func inlineEllipsisFont(
   familiesCSV: String, size: CGFloat, weight: UInt16, italic: Bool, synthesis: UInt8, fontVariantNumeric: UInt8
 ) -> CTFont {
   let fallback = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric) as CTFont
-  return BakeFontFaceRegistry.shared.firstAvailableFont(
+  return BakeBundleFonts.current.firstAvailableFont(
     familiesCSV: familiesCSV, size: size, weight: weight, italic: italic,
     synthesis: synthesis, fallbackFont: fallback, fontVariantNumeric: fontVariantNumeric
   )?.font ?? fallback
@@ -513,7 +513,7 @@ extension BakeText {
       let attrStr: NSAttributedString
       let primaryFont: CTFont
       if !familyCsv.isEmpty,
-         let built = BakeFontFaceRegistry.shared.buildAttributedString(
+         let built = BakeBundleFonts.current.buildAttributedString(
            text: slice,
            familiesCSV: familyCsv,
            size: CGFloat(run.fontSize),

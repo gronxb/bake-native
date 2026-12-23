@@ -1,6 +1,7 @@
 // expect: (none)
 // target: windows
 
+import { Text } from '@bake-native/octane';
 export function App() @{
-  <bake-text dir="rtl">مرحبا</bake-text>
+  <Text dir="rtl">مرحبا</Text>
 }

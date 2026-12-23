@@ -196,9 +196,8 @@ final class BakeInlinePaintTests: XCTestCase {
   private func withParagraph(
     _ css: String, lead: String, pill: String, tail: String, check: (BakeText) throws -> Void
   ) throws {
-    let registry = BakeFontFaceRegistry.shared
-    try loadFontManifest([("Probe", "400")], into: registry)
-    defer { registry.registerManifest(in: nil) }
+    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
+    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.doc)

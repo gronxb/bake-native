@@ -4,6 +4,7 @@ import { getStyleOverlay } from '../direct-style.js';
 import {
   TAG_ID,
   CUSTOM_TYPE,
+  CUSTOM_VIEW_POINTS,
   STYLE_KEY,
   UNIT_AUTO,
   UNIT_POINT,
@@ -15,6 +16,7 @@ import { encodeColorEntry } from './style-color.js';
 import { applyInputPropsPayload } from './input-props.js';
 import { parseCssInlineString } from './style-values.js';
 import { parseCssStyleObject } from './svg.js';
+import { noticeSvgText } from './svg-text-notice.js';
 import { applySwiftUiProps, extractSwiftTag } from './swift-ui.js';
 
 function parseInlineStyleText(raw) {
@@ -172,6 +174,7 @@ function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
   const bag = props['data-bake-attrs'];
   const hasBag = bag !== null && bag !== undefined && typeof bag === 'object';
   for (const k of prevAttrs.keys()) {
+    if (k === 'checked' && rec.kind === TAG_ID.Switch && props.value != null) continue;
     let keep = false;
     const dataOrAria = isDataOrAriaAttr(k);
     if (Object.hasOwn(props, k)) {
@@ -234,6 +237,8 @@ export function resetHandleProps(rec) {
   rec.lastChartPts = null;
   rec.lastLayout = null;
   rec.lastParentLayout = null;
+  rec.scrollLeft = 0;
+  rec.scrollTop = 0;
   rec.buttonLabelHandle = null;
   rec.toggleLabelHandle = null;
 }
@@ -452,11 +457,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         bn.customPayload(h, JSON.stringify(payload));
       } else if (rec.customTypeId === CUSTOM_TYPE.Select) {
         dirtySelects.add(rec);
-      } else if (
-        (rec.customTypeId === CUSTOM_TYPE.Chart || rec.customTypeId >= 100) &&
-        props.points != null &&
-        typeof bn.chart === 'function'
-      ) {
+      } else if (rec.customTypeId === CUSTOM_TYPE.Chart && props.points != null && typeof bn.chart === 'function') {
         if (props.points !== rec.lastChartPts) {
           const pts =
             props.points instanceof Float32Array
@@ -475,6 +476,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       if (rec.kind === TAG_ID.Image) {
         const imgSrc = resolveImageUrl(props);
         if (imgSrc !== null && imgSrc !== rec.lastImageSrc) {
+          if (IS_DEV) noticeSvgText(rec, imgSrc);
           bn.image(h, imgSrc);
           rec.lastImageSrc = imgSrc;
         }
@@ -482,6 +484,10 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
     }
 
     // App-registered custom view payload (`customTypeId >= 100`)
+    if (IS_DEV && rec.customTypeId >= 100 && props.points != null) {
+      const { what, why, instead } = CUSTOM_VIEW_POINTS;
+      throw new Error(`BakeNative fail-closed: ${what} is not supported: ${why}. Instead: ${instead}.`);
+    }
     if (rec.customTypeId >= 100 && props.customPayload !== undefined && typeof bn.customPayload === 'function') {
       const payloadStr =
         typeof props.customPayload === 'string'
@@ -661,6 +667,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         }
       }
       const prevAttrs = !isInitial && rec.attrs && rec.attrs.size > 0 ? rec.attrs : null;
+      // Switch value owns checked, including an explicit false that overrides aria-checked.
+      const switchValue = rec.kind === TAG_ID.Switch ? props.value : undefined;
       let seenExisting = 0;
       for (const k in props) {
         const v = props[k];
@@ -670,6 +678,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           k === 'children' ||
           k === 'className' ||
           k === 'class' ||
+          (k === 'checked' && switchValue != null) ||
           k === 'points' ||
           k === 'lineColor' ||
           k === 'viewBox'
@@ -700,6 +709,9 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
             continue;
         }
         seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, k, v);
+      }
+      if (switchValue != null) {
+        seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, 'checked', Boolean(switchValue));
       }
       if (prevAttrs !== null && seenExisting < prevAttrs.size) {
         removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot);

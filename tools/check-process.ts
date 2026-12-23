@@ -29,10 +29,22 @@ export function resolveCommand(cmd, args, where: Record<string, any> = {}) {
   return [cmd, args];
 }
 
-/** The command line of a step: under `nice -n <niceness>` when `nice` is available, else as is. */
-export function niceCommand(cmd, args, { niceness, nice, ...where }) {
+/** Git for Windows' `nice` is an MSYS program: it rewrites arguments that look like POSIX paths before
+ *  it starts a Windows program. `cmd.exe /d /s /c pnpm …` then gets drive paths for its switches and
+ *  takes the `/c` in `@bake-native/compiler` as one ("'ompiler' is not recognized"). These turn the
+ *  rewriting off (Git for Windows' name, and MSYS2's). */
+const NO_ARGUMENT_REWRITING = { MSYS_NO_PATHCONV: '1', MSYS2_ARG_CONV_EXCL: '*' };
+
+/** How a step starts: its command line, under `nice -n <niceness>` when `nice` is available, else as
+ *  is, and the env variables that command line needs. */
+export function niceCommand(
+  cmd,
+  args,
+  { niceness, nice, platform = process.platform as string, ...where },
+): [string, string[], Record<string, string>] {
   const [c, a] = resolveCommand(cmd, args, where);
-  return nice ? ['nice', ['-n', String(niceness), c, ...a]] : [c, a];
+  if (!nice) return [c, a, {}];
+  return ['nice', ['-n', String(niceness), c, ...a], platform === 'win32' ? NO_ARGUMENT_REWRITING : {}];
 }
 
 /** The note printed once when steps run at normal priority. */

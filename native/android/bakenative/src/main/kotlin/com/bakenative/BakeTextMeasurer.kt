@@ -2,10 +2,12 @@ package com.bakenative
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import com.bakenative.newer.Text29
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -51,10 +53,12 @@ internal class BakeTextMeasurer(
         paint.textSize = fontSizeDp * density
         paint.typeface = face
         fun advance(start: Int, end: Int): Float {
-            val width = if (start == 0 && end == text.length && runs == null) {
-                lines.line(text, paint)?.getWidth(0, end)
-            } else null
-            val exact = width ?: paint.getRunAdvance(text, start, end, start, end, false, end)
+            val line = if (start == 0 && end == text.length && runs == null) lines.line(text, paint) else null
+            val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
+                Text29.width(line, end)
+            } else {
+                paint.getRunAdvance(text, start, end, start, end, false, end)
+            }
             return if (exact > 0f) exact else paint.measureText(text, start, end)
         }
         var widestPx = 0f
@@ -191,16 +195,16 @@ internal class BakeTextMeasurer(
     private fun shapePart(start: Int, end: Int, rtl: Boolean, face: Typeface, runs: List<BakeFontRun>?) {
         if (runs.isNullOrEmpty()) {
             paint.typeface = face
-            paint.getTextRunAdvances(advanceChars, start, end - start, start, end - start, rtl, advances, start)
+            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, start, end, rtl, advances)
             return
         }
         for (i in runs.indices) {
             val run = runs[i]
             val from = max(start, run.start)
-            val count = min(end, run.end) - from
-            if (count <= 0) continue
+            val to = min(end, run.end)
+            if (to <= from) continue
             paint.typeface = run.typeface
-            paint.getTextRunAdvances(advanceChars, from, count, from, count, rtl, advances, from)
+            BakeAndroid9Calls.textRunAdvances(paint, advanceChars, from, to, rtl, advances)
         }
     }
 

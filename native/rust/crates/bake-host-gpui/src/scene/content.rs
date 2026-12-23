@@ -291,12 +291,7 @@ unsafe fn build_control_content(
     let (cursor_utf8, selection_utf8, marked_utf8) = if let Some(ed) = edit {
         let sel = ed.selection_range(&ctrl.value);
         let cur = crate::text_edit::clamp_char_boundary(&ctrl.value, ed.cursor);
-        let mk = ed.marked_range.as_ref().map(|r| {
-            (
-                crate::text_edit::clamp_char_boundary(&ctrl.value, r.start),
-                crate::text_edit::clamp_char_boundary(&ctrl.value, r.end),
-            )
-        });
+        let mk = ed.marked_range(&ctrl.value).map(|r| (r.start, r.end));
         (cur, (sel.start, sel.end), mk)
     } else {
         let end = ctrl.value.len();

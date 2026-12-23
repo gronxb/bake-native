@@ -4,10 +4,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
+import { decideGate as decide, GATED_JOBS, type JobNeed } from './ci-gate.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const PLANNED = ['catalog-bundles', 'hermes', 'signal-engine-and-rust', 'apple-host'];
+
+const decideGate = (needs: Record<string, JobNeed>, draft: string | undefined = 'false') => decide(needs, draft);
 
 /** Every job passed and the plan asked for all of them. */
 function allPassed(planOutputs: Record<string, string> = {}): Record<string, JobNeed> {
@@ -87,13 +89,95 @@ test('fails when jobs were skipped because Hermes or the plan failed', () => {
   );
 });
 
+test('never passes for a draft, and says that it is not complete', () => {
+  for (const needed of ['true', 'false']) {
+    const needs = allPassed(Object.fromEntries(PLANNED.map((job) => [GATED_JOBS[job]!.planOutput!, needed])));
+    assert.equal(decideGate(needs, 'false').passed, true);
+    const { passed, lines } = decideGate(needs, 'true');
+    assert.equal(passed, false);
+    assert.ok(lines.some((line) => line.startsWith('FAIL not complete: this pull request is a draft.')));
+  }
+  // An unset or misspelled DRAFT must not count as ready.
+  assert.equal(decide(allPassed(), undefined).passed, false);
+  for (const draft of ['', 'null', 'True']) assert.equal(decideGate(allPassed(), draft).passed, false, draft);
+});
+
+/**
+ * One run of parity.yml in which every job that starts passes. It evaluates the workflow's own
+ * `types`, `if` and `DRAFT` expressions. Returns null when the event starts no run.
+ */
+function runWorkflow(
+  event: { name: string; action?: string; draft?: boolean },
+  planOutputs: Record<string, string> = {},
+) {
+  const ci = readFileSync(join(workflows, 'parity.yml'), 'utf8').replaceAll('\r\n', '\n');
+  const types = /^ {2}pull_request:\n {4}types: \[(.+)\]$/m.exec(ci)![1]!.split(', ');
+  if (event.name === 'pull_request' && !types.includes(event.action!)) return null;
+
+  const github = { event: { pull_request: event.name === 'pull_request' ? { draft: event.draft } : {} } };
+  const all = allPassed(planOutputs);
+  const needs: Record<string, JobNeed> = {};
+  const evaluate = (expression: string): unknown =>
+    // GitHub's operators in these expressions mean the same in JavaScript.
+    new Function('github', 'needs', 'always', 'cancelled', `return (${expression});`)(
+      github,
+      needs,
+      () => true,
+      () => false,
+    );
+  const jobs = ci.slice(ci.indexOf('\njobs:\n') + 7).split(/\n(?= {2}[\w-]+:\n)/);
+  const macos: string[] = [];
+  const bodies = new Map(jobs.map((job) => [/^\s*([\w-]+):/.exec(job)![1]!, job]));
+  for (const id of ['plan', 'hermes', ...Object.keys(GATED_JOBS).filter((job) => job !== 'plan' && job !== 'hermes')]) {
+    const body = bodies.get(id)!;
+    const condition = /^ {4}if: (?:>-\n((?: {6}.+\n)+)|(.+))/m.exec(body);
+    const runs = !condition || evaluate((condition[1] ?? condition[2]!).replaceAll('\n', ' ')) === true;
+    needs[id] = runs ? all[id]! : { result: 'skipped' };
+    if (runs && !/runs-on: ubuntu-/.test(body)) macos.push(id);
+  }
+  const draft = String(evaluate(/DRAFT: \$\{\{ (.+) \}\}/.exec(bodies.get('ci-gate')!)![1]!));
+  return { macos: macos.sort(), needs, draft, passed: decide(needs, draft).passed };
+}
+
+test('a draft skips the macOS jobs and cannot pass; every other run needs them', () => {
+  const MACOS = ['apple-host', 'hermes', 'signal-engine-and-rust'];
+  const pr = (action: string, draft: boolean) => ({ name: 'pull_request', action, draft });
+  for (const [event, macos, passed] of [
+    [pr('opened', true), [], false],
+    [pr('synchronize', true), [], false],
+    [pr('opened', false), MACOS, true],
+    [pr('synchronize', false), MACOS, true],
+    // Marking a draft ready starts a full run for the same commit, without a push.
+    [pr('ready_for_review', false), MACOS, true],
+    [{ name: 'push' }, MACOS, true],
+    [{ name: 'workflow_dispatch' }, MACOS, true],
+    [{ name: 'schedule' }, MACOS, true],
+  ] as const) {
+    const run = runWorkflow(event)!;
+    assert.deepEqual([run.macos, run.passed], [macos, passed], JSON.stringify(event));
+    // A ready pull request, or main, whose macOS jobs did not run.
+    for (const job of macos) {
+      assert.equal(decide({ ...run.needs, [job]: { result: 'skipped' } }, run.draft).passed, false, job);
+    }
+  }
+  // A change without macOS work: complete when ready, still not complete as a draft.
+  const none = { hermes: 'false', signal_engine_and_rust: 'false', apple_host: 'false' };
+  assert.deepEqual(runWorkflow(pr('synchronize', false), none)!.passed, true);
+  assert.deepEqual(runWorkflow(pr('synchronize', true), none)!.passed, false);
+  // Main after a merge train that passed the macOS jobs on the same files.
+  const main = runWorkflow({ name: 'push' }, none)!;
+  assert.deepEqual([main.macos, main.passed], [[], true]);
+});
+
 test('fails on a job it does not know', () => {
   assert.equal(decideGate({ ...allPassed(), other: { result: 'success' } }).passed, false);
 });
 
 test('every pull request runs the Android JNI allocation check regardless of the macOS plan', () => {
   const ci = readFileSync(join(workflows, 'parity.yml'), 'utf8').replaceAll('\r\n', '\n');
-  assert.match(ci, /^  pull_request:\n(?!    )/m);
+  // No branch or path filter, and every event that brings a new commit starts a run.
+  const types = /^  pull_request:\n    types: \[(.+)\]\n(?!    )/m.exec(ci)![1]!.split(', ');
+  for (const type of ['opened', 'synchronize', 'reopened']) assert.ok(types.includes(type), type);
   const android = ci.split('\n  android:\n')[1]!.split(/\n  [\w-]+:\n/)[0]!;
   assert.match(android, /^    runs-on: ubuntu-latest$/m);
   assert.doesNotMatch(android, /^    (?:needs|if):/m);
