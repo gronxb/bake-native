@@ -269,3 +269,73 @@ pub fn family_candidates(raw: &str) -> String {
     let name = raw.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
     generic(&name.to_ascii_lowercase()).map_or_else(|| name.to_string(), str::to_string)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The value of the `slnt` axis, 0 without that axis.
+    fn slant_axis(face: &IDWriteFontFace3) -> f32 {
+        let read = || -> windows::core::Result<f32> {
+            unsafe {
+                let face: IDWriteFontFace5 = face.cast()?;
+                let mut axes = vec![DWRITE_FONT_AXIS_VALUE::default(); face.GetFontAxisValueCount() as usize];
+                face.GetFontAxisValues(&mut axes)?;
+                Ok(axes.iter().find(|a| a.axisTag == DWRITE_FONT_AXIS_TAG_SLANT).map_or(0.0, |a| a.value))
+            }
+        };
+        read().unwrap_or(0.0)
+    }
+
+    /// Geist with its weight axis renamed to `slnt`: the nine instances have the slants 0 to -8.
+    fn slanted_instances() -> IDWriteFontCollection {
+        let source = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../packages/core/fonts/Geist-Variable.ttf");
+        let mut font = std::fs::read(source).unwrap();
+        let short = |font: &[u8], at: usize| usize::from(u16::from_be_bytes([font[at], font[at + 1]]));
+        let long = |font: &[u8], at: usize| u32::from_be_bytes(font[at..at + 4].try_into().unwrap()) as usize;
+        let table = |font: &[u8], tag: &[u8]| {
+            let record = (0..short(font, 4)).map(|i| 12 + i * 16).find(|&at| &font[at..at + 4] == tag).unwrap();
+            long(font, record + 8)
+        };
+        let (fvar, stat) = (table(&font, b"fvar"), table(&font, b"STAT"));
+        let axis = fvar + short(&font, fvar + 4);
+        let (axis_size, count, size) = (short(&font, fvar + 10), short(&font, fvar + 12), short(&font, fvar + 14));
+        font[axis..axis + 4].copy_from_slice(b"slnt");
+        for (i, value) in [-10i32, 0, 0].into_iter().enumerate() {
+            font[axis + 4 + i * 4..axis + 8 + i * 4].copy_from_slice(&(value << 16).to_be_bytes());
+        }
+        for i in 0..count {
+            let at = axis + axis_size + i * size + 4;
+            font[at..at + 4].copy_from_slice(&(-(i as i32) << 16).to_be_bytes());
+        }
+        let design_axis = stat + long(&font, stat + 8);
+        font[design_axis..design_axis + 4].copy_from_slice(b"slnt");
+        let file = std::env::temp_dir().join("bake-text-windows-slanted-instances.ttf");
+        std::fs::write(&file, font).unwrap();
+        unsafe {
+            let factory: IDWriteFactory5 = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).unwrap();
+            let path = wide(&file.to_string_lossy());
+            let reference = factory.CreateFontFileReference(PCWSTR(path.as_ptr()), None).unwrap();
+            let builder = factory.CreateFontSetBuilder().unwrap();
+            builder.AddFontFile(&reference).unwrap();
+            let set = builder.CreateFontSet().unwrap();
+            factory.CreateFontCollectionFromFontSet(&set).unwrap().cast().unwrap()
+        }
+    }
+
+    /// DirectWrite calls an instance that is slanted by its axis normal.
+    #[test]
+    fn a_slanted_instance_draws_italic_text_only() {
+        let fonts = slanted_instances();
+        let count = unsafe { fonts.GetFontFamily(0).unwrap().GetFontCount() };
+        assert!(count >= 9, "SETUP: {count} instances");
+        let slant = |italic| {
+            let font = find_app(&fonts, "Geist", 400, italic).unwrap();
+            (slant_axis(&font.face.cast().unwrap()), font.synthetic)
+        };
+        assert_eq!(slant(false), (0.0, DWRITE_FONT_SIMULATIONS_NONE), "upright text");
+        let (axis, synthetic) = slant(true);
+        assert!(axis < 0.0, "italic text draws the slant {axis}");
+        assert_eq!(synthetic, DWRITE_FONT_SIMULATIONS_NONE, "a slanted face is not slanted again");
+    }
+}
