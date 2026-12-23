@@ -51,7 +51,8 @@ private fun BakeNativeRootView.barsOverRootPx(bars: BakeWindowBars, place: Long)
 
 /**
  * The bars that cover this root, read at once for its first place, a new size and new bars. A root
- * that only moved keeps what it has until it rests ([takeSafeAreaAtRest]).
+ * that only moved keeps what it has until it rests ([takeSafeAreaAtRest]). One whose host moves it
+ * after each layout keeps it until the draw ([takeSafeAreaBeforeDraw]).
  */
 private fun BakeNativeRootView.windowSafeAreaPx(bars: BakeWindowBars): IntArray {
     val window = rootView
@@ -61,7 +62,8 @@ private fun BakeNativeRootView.windowSafeAreaPx(bars: BakeWindowBars): IntArray 
     if (placeWatch.placement.readsAtOnce(place, width, height, window.width, window.height, bars.fresh)) {
         return barsOverRootPx(bars, place)
     }
-    placeWatch.look(place)
+    // New bars can come without a frame to draw.
+    if (placeWatch.placement.unchecked) invalidate() else placeWatch.look(place)
     return currentWindowSafeAreaPx()
 }
 

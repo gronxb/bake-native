@@ -24,10 +24,19 @@ internal class BakeRootPlacement {
     /** The place was read since the last drawn frame, so the host may have moved the root after it. */
     var unchecked = false
         private set
+
+    /**
+     * The host moved the root after a layout before, so the place in a layout says nothing. The bars are
+     * read only before the draw then. A sheet that is resized in every frame would commit twice in each.
+     */
+    private var movesAfterLayout = false
     var moves = false
         private set
 
-    /** Whether the bars over the root are read now. A movement goes on: its end is read once more. */
+    /**
+     * Whether the bars over the root are read now. If not, [unchecked] tells whether they are read before
+     * the draw. A movement goes on: its end is read once more.
+     */
     fun readsAtOnce(
         place: Long, width: Int, height: Int, windowWidth: Int, windowHeight: Int, newBars: Boolean,
     ): Boolean {
@@ -40,19 +49,20 @@ internal class BakeRootPlacement {
         this.windowWidth = windowWidth
         this.windowHeight = windowHeight
         unchecked = true
-        return true
+        return !movesAfterLayout
     }
 
     /**
-     * Asked before a frame is drawn: whether the root is drawn at another [place] than the one read for
-     * this frame. A Material sheet is laid out at the top of its window, then moved in the same layout.
+     * Asked before a frame is drawn at [place]: whether the bars are read now, because its layout read
+     * them at another place or not at all. A Material sheet is laid out at the top of its window, then
+     * moved in the same layout.
      */
-    fun wasReadElsewhere(place: Long): Boolean {
+    fun readsBeforeDraw(place: Long): Boolean {
         if (!unchecked) return false
         unchecked = false
-        if (place == this.place) return false
+        if (place != this.place) movesAfterLayout = true
         this.place = place
-        return true
+        return movesAfterLayout
     }
 
     /** True once, when a root that rested is at another [place]. A root without a first place never moves. */
@@ -85,6 +95,7 @@ internal class BakeRootPlacement {
         if (place != NOWHERE) place = if (unchecked) NOWHERE else LEFT
         moves = false
         unchecked = false
+        movesAfterLayout = false
         lastFrame = NOWHERE
     }
 
