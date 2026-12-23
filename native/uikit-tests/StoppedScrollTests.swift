@@ -29,6 +29,18 @@ final class StoppedScrollTests: XCTestCase {
     override var buttonMask: UIEvent.ButtonMask { mask }
   }
 
+  /// UIKit puts a recognizer it does not drive back to `.possible`, so a test reads what was set.
+  private final class RecordingTap: BakeNativeTapGesture {
+    var states: [UIGestureRecognizer.State] = []
+    override var state: UIGestureRecognizer.State {
+      get { super.state }
+      set {
+        states.append(newValue)
+        super.state = newValue
+      }
+    }
+  }
+
   private var coasting: [UIScrollView] = []
 
   override func setUp() async throws {
@@ -125,7 +137,7 @@ final class StoppedScrollTests: XCTestCase {
     let card = UIView(frame: scroller.frame)
     card.addSubview(scroller)
     var presses = 0
-    let tap = BakeNativeTapGesture { _ in presses += 1 }
+    let tap = RecordingTap { _ in presses += 1 }
     card.addGestureRecognizer(tap)
     var changes: [String] = []
     let observer = BakeActivePressGesture { change, _ in
@@ -146,20 +158,27 @@ final class StoppedScrollTests: XCTestCase {
     coasting = []
     tap.touchesBegan([touch], with: Event())
     observer.touchesBegan([touch], with: Event())
-    XCTAssertEqual(tap.state, .failed)
+    XCTAssertEqual(tap.states, [.failed])
     // A held finger moves a little: the pointer handler under it hears it, as in a browser.
     touch.point.y += 30
     observer.touchesMoved([touch], with: Event())
     tap.touchesEnded([touch], with: Event())
     observer.touchesEnded([touch], with: Event())
     XCTAssertEqual(presses, 0)
+    XCTAssertFalse(tap.states.contains(.ended))
     XCTAssertEqual(changes, ["stop", "cancel"], "it moved past a tap")
     XCTAssertEqual(pointer, ["pointerdown", "pointermove", "pointerup"])
 
     // The next touch presses again.
     observer.reset()
-    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: Touch(content, at)))
+    let next = Touch(content, at)
+    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: next))
     XCTAssertEqual(changes.last, "down")
+    tap.reset()
+    tap.states = []
+    tap.touchesBegan([next], with: Event())
+    tap.touchesEnded([next], with: Event())
+    XCTAssertEqual(tap.states, [.ended])
   }
 
   func testATrackpadPressIsNotAStoppedScroll() {
@@ -204,8 +223,8 @@ final class StoppedScrollTests: XCTestCase {
       bake_native_node_insert(page, node, nil)
       return node
     }
-    let box = try make("width:100px;height:40px")
-    _ = try make("width:100px;height:\(height)px")
+    let box = try make("width:100px;height:40px;flex-shrink:0")
+    _ = try make("width:100px;height:\(height)px;flex-shrink:0")
     bake_native_node_set_handlers(box, UInt32(BAKE_HANDLER_PRESS_STATE))
     bake_native_doc_set_viewport(doc, 300, 400)
     bake_native_doc_commit_current(doc, nil)
@@ -259,7 +278,7 @@ final class StoppedScrollTests: XCTestCase {
     let limit = Date(timeIntervalSinceNow: 2)
     while seen.isEmpty, Date() < limit { RunLoop.main.run(mode: .tracking, before: limit) }
     XCTAssertEqual(seen.count, 1)
-    XCTAssertTrue(seen[0].hasPrefix("pressin "))
+    XCTAssertTrue(try XCTUnwrap(seen.first).hasPrefix("pressin "))
   }
 
   func testNoWakeUpAndNoEventAfterTheRootCloses() throws {
