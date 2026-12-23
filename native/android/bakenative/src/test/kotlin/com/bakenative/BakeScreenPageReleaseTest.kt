@@ -187,7 +187,7 @@ class BakeScreenPageReleaseTest {
             startBack()
             back.onBackPressed()
             frames(32)
-            assertTrue("SETUP: Back has ended already", manager.findFragmentByTag("p$it") != null)
+            assertTrue("SETUP: Back has ended already", "p$it" !in popped)
             startPush("q$it")
             frames(2000)
             remember("q$it")
