@@ -1,7 +1,7 @@
 ---
-"@bake-native/core": major
-"@bake-native/react": major
-"@bake-native/octane": major
+"@bake-native/core": minor
+"@bake-native/react": minor
+"@bake-native/octane": minor
 ---
 
 **Breaking change for existing standalone mobile hosts.** Import `useAlert` from `@bake-native/react` or `@bake-native/octane` to show dialogs on the owning screen. Embedded and multi-root apps now receive `E_ROOT_CONTEXT` from global `Alert.alert`. Standalone hosts should set `rootView.isAppRoot = true` before loading their bundle.
