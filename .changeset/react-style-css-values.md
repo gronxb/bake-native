@@ -7,6 +7,8 @@
 
 A style object of a React component now takes the same values as a stylesheet: `{ height: '100vh', gap: '1rem', padding: '8px 16px', aspectRatio: '16 / 9', color: 'oklch(0.55 0.2 250)' }`. The build refused everything but numbers, percentages and a few keywords. `StyleSheet.create` in Octane had the same limit and takes them too. The types accept these values as well.
 
-A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative size still stop the build. A development bundle now refuses them at run time in React and Octane, with one message.
+A length without a unit (`'120'`), an unknown unit (`'12foo'`) and a negative size still stop the build. A native development bundle now refuses them at run time in React and Octane, with one message. A web development bundle no longer checks a value that is known only at run time: `transform: 'skewX(10deg)'` is valid CSS, so it works on the web, and native refuses it.
+
+React and `StyleSheet.create` now refuse `borderStyle: 'dashed'`, `borderStyle: 'dotted'` and `textAlign: 'justify'` for native, as a stylesheet does. Native drew a solid border and lines that were not justified. The types no longer offer them.
 
 A font size or line height with a unit no longer becomes `NaNrem`, a text `flex` such as `'1 1 0%'` is no longer dropped, and a `padding` or `margin` of several sides no longer lands whole on each side.
