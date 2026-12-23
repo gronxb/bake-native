@@ -56,5 +56,14 @@ final class BakeDefaultFontWeightTests: XCTestCase {
       XCTAssertEqual(drawn, family.drawn.map { "BakeParitySans-\(Self.styles[$0]!)" }, "\(family.faces)")
     }
   }
+
+  func testTheCoreIsAskedOncePerWeightAndNeverWhileDrawingMoreText() throws {
+    let record = try record()
+    try register([400, 700])
+    for size in [16, 16, 24] as [CGFloat] {
+      for weight in record.asked { _ = bakeFont(size: size, weight: weight) }
+      XCTAssertEqual(BakeFontRegistry.defaultFaces?.questions, record.asked.count, "size \(size)")
+    }
+  }
 }
 #endif
