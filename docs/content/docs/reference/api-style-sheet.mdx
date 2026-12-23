@@ -121,11 +121,13 @@ A length written as text needs a unit: `'120'` and `'12foo'` are errors. The exc
 
 Native supports a subset of CSS. It refuses `transform: 'skewX(10deg)'`, `borderStyle: 'dashed'` and `'dotted'`, `textAlign: 'justify'` and a negative `width`. The [support list](/docs/reference/support#css) has every CSS property native takes.
 
+A React style object and `StyleSheet.create` take React Native property names only. Put other properties, such as `box-shadow`, in a `className`.
+
 | Where the value comes from | What checks it |
 | --- | --- |
 | Written in your source | `bake build`, with the native rules for every target. A web build refuses `'skewX(10deg)'` too. |
 | Known only at run time, in a native development app | The app throws an error. |
-| Known only at run time, in a browser | Nothing. The browser applies the value if it knows it. |
+| Known only at run time, in a browser | Most CSS text is not checked, and the browser applies it if it knows it. In development, React and `StyleSheet.create` still throw for a value of the wrong type, such as `NaN`. |
 
 ### A shorthand next to one side [#shorthand-order]
 
@@ -140,22 +142,24 @@ In a `style` array, `padding` and `margin` keep that rule. A later `flex` starts
 | `{ flexGrow: 2, flex: 1 }` | `flexGrow` is 2. |
 | `[{ flexGrow: 2 }, { flex: 1 }]` | `flexGrow` is 1. |
 
-A `var()` can hold several sides or parts. In `padding`, `margin` and `flex` it is an error next to one of them, such as `padding: 'var(--gap)'` next to `paddingTop`. Write each side or part, or use a `className`.
+A `var()` can hold several sides or parts, so `padding: 'var(--gap)'` next to `paddingTop` throws an error. The same goes for `margin`, and for `flex` with a `var()` or `calc()`.
+
+You see the error in development and while `bake build` renders the first screen. Write each side or part, or use a `className`.
 
 ## API [#api]
 
 | Member | What it does |
 | --- | --- |
-| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. While you develop, an unsupported property throws an error that says what to write instead. On a native target, an unsupported value throws too. |
+| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. In development, it throws for a style it does not support. |
 | `StyleSheet.flatten(style)` | Merges a style or a nested array into one object. Returns `undefined` for `null`, `false` or another skipped value. |
 | `StyleSheet.compose(a, b)` | Returns `[a, b]`, or whichever one is set when the other is empty. |
 | `StyleSheet.hairlineWidth` | The width of one device pixel, `1 / PixelRatio.get()`. Use it for thin borders. |
 | `StyleSheet.absoluteFill` | A frozen `{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }` that covers the parent. |
 | `StyleSheet.absoluteFillObject` | The same object as `absoluteFill`. Spread it to change a side: `{ ...StyleSheet.absoluteFillObject, top: 40 }`. |
 
-In `bake dev`, `StyleSheet.create` checks property names on every target, and values only on a native target. It checks both while `bake build` renders the first screen of a native app.
+In `bake dev`, `StyleSheet.create` checks property names and the type of each value on every target. It checks CSS text in full only on a native target, and while `bake build` renders the first screen of a native app.
 
-A release app skips these checks and leaves out a property it cannot read. `bake build` still checks the property names and values written in your source, in release as in dev.
+A release app skips these checks, so it does not report a wrong style. `bake build` still checks the property names and values written in your source, in release as in dev.
 
 To read the device pixel ratio yourself, see [PixelRatio](/docs/reference/api-pixel-ratio).
 

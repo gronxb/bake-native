@@ -41,17 +41,16 @@ test('every entry of the lists still has its example in the docs', () => {
   );
 });
 
-test('a React example that is not built names a view with nativeID, not id', () => {
-  const notRun = pages.flatMap(({ page, source }) =>
-    docExamples(page, source, 'react').filter((example) =>
-      NOT_RUN.some((entry) => entry.page === example.page && example.first.startsWith(entry.first)),
-    ),
-  );
-  assert.ok(notRun.length > 0);
+// React refuses `id` where an example is built. Octane's `Image` drops it on native without an error.
+test('an example names a view with nativeID where id does not reach the native view', () => {
+  const wrong = pages.flatMap(({ page, source }) => [
+    ...docExamples(page, source, 'react')
+      .filter((example) => NOT_RUN.some(({ page, first }) => page === example.page && example.first.startsWith(first)))
+      .filter(({ code }) => /<[A-Z][^<]*?\sid=/.test(code)),
+    ...docExamples(page, source, 'octane').filter(({ code }) => /<Image\b[^<]*?\sid=/.test(code)),
+  ]);
   assert.deepEqual(
-    notRun
-      .filter(({ code }) => /<[A-Z][\w.]*\s+(?:[\w-]+=(?:"[^"]*"|\{[^{}]*\})\s+)*id=/.test(code))
-      .map(({ page, line }) => `${page}:${line}`),
+    wrong.map(({ page, line }) => `${page}:${line}`),
     [],
   );
 });

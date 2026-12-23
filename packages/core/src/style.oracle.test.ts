@@ -27,10 +27,14 @@ For every nested composition, the last declaration wins, ignoring falsy parts an
 discarding longhands older than the last finite or text flex (style.d.ts and style.test.ts).
 For every margin or padding edge, the explicit value beats the axis, which beats the
 shorthand, including zero (react/src/primitives.test.ts and Yoga spacing precedence).
-A text shorthand names one to four sides, clockwise from the top (CSS Box 4).
+A text shorthand names one to four sides, clockwise from the top (CSS Box 4), with any white
+space between them.
 For every finite supported flex, positive, zero and -1 give (v,1,0), (0,0,auto) and
 (0,1,auto) respectively, with explicit overrides and unrelated defaults intact. A text flex
-stays as written, ahead of its overrides, and ends the default longhands.
+gives the three parts of CSS Flexbox 7.1.1. One that core does not split stays as written and
+ends the default longhands.
+For every margin, padding or flex whose parts a function holds, a longhand of its own next to
+it is refused by name. Alone, or next to another box, it stays as written (issue #746).
 For every sheet and patch, cached conversion owes the same fields as fresh conversion,
 even across repeated writes, skipped declarations and different component defaults.
 For every checked declaration, only supported names, components and values pass. A value is
@@ -86,6 +90,12 @@ const api = await import('./style.js').catch((error: unknown) => ({ error }));
 function engine(checked: boolean) {
   if ('error' in api) throw api.error;
   return api.createStyleEngine(checked);
+}
+// Octane makes its engine while it loads.
+const octane = await import('../../octane/src/style.js').catch((error: unknown) => ({ error }));
+function octaneStyle(style: Style) {
+  if ('error' in octane) throw octane.error;
+  return octane.octaneStyle(style);
 }
 
 type Style = Record<string, unknown>;
@@ -231,10 +241,14 @@ const spacingShapes = [
   'sides',
   'sides and axis',
   'sides of a var()',
+  'sides far apart',
 ];
 const spacingInputs = fc.record({
   shape: fc.constantFrom(...spacingShapes),
-  sides: fc.array(fc.constantFrom('0', '8px', '1rem', '25%', 'calc(1px + (2 * 3px))'), { minLength: 1, maxLength: 4 }),
+  sides: fc.array(fc.constantFrom<string>('0', '8px', '1rem', '25%', 'calc(1px + (2 * 3px))'), {
+    minLength: 1,
+    maxLength: 4,
+  }),
   n: dp,
   order: fc.shuffledSubarray([0, 1, 2, 3, 4, 5, 6], { minLength: 7 }),
 });
@@ -252,13 +266,15 @@ oracleProperty({
   reached,
   resolve({ shape, n, order, sides }) {
     const text = shape.startsWith('sides');
+    const apart = shape === 'sides far apart';
+    if (apart) sides = [...sides, '2px'].slice(-4);
     const entries: [string, unknown][] = [];
     for (const prefix of ['margin', 'padding']) {
       const values = [prefix === 'margin' ? -n : n, n + 1, n + '%', 0, n + 2, '.5%', n + 3];
       if (shape === 'auto' && prefix === 'margin') values[1] = 'auto';
-      if (text) values[0] = shape === 'sides of a var()' ? `var(--${prefix})` : sides.join(' ');
+      if (text) values[0] = shape === 'sides of a var()' ? `var(--${prefix})` : sides.join(apart ? '  \n' : ' ');
       for (const i of order) {
-        if ((shape === 'sparse' && i !== 4) || ((shape === 'sides' || shape === 'sides of a var()') && i > 0)) continue;
+        if ((shape === 'sparse' && i !== 4) || (text && shape !== 'sides and axis' && i > 0)) continue;
         if (shape === 'sides and axis' && i > 1) continue;
         if ((shape === 'all' && i > 0) || (shape === 'axes' && i > 2) || (shape === 'edges' && i < 3)) continue;
         if ((shape === 'mixed' || shape === 'auto') && i > 4) continue;
@@ -291,7 +307,9 @@ oracleProperty({
         }
       }
     }
-    return { forward: out, backward: out };
+    // Octane writes a shorthand as it is, until a side or an axis stands next to it.
+    const alone = Object.keys(style).every((key) => key === 'margin' || key === 'padding');
+    return { forward: out, backward: out, octane: alone ? style : out };
   },
   driver({ style, reversed }, observe) {
     observe(
@@ -299,7 +317,7 @@ oracleProperty({
       capture(() => {
         const { hostStyle, styleKind } = engine(true);
         const kind = styleKind('View');
-        return { forward: hostStyle(kind, style), backward: hostStyle(kind, reversed) };
+        return { forward: hostStyle(kind, style), backward: hostStyle(kind, reversed), octane: octaneStyle(style) };
       }),
     );
   },
@@ -311,6 +329,7 @@ oracleProperty({
 });
 
 // What CSS Flexbox 7.1.1 says each text stands for: grow, shrink, basis.
+const whole = (text: string): [string, Style] => [text, { flex: text }];
 const flexTexts: Record<string, (n: number) => [string, Style]> = {
   three: (n) => [`${n} 2 25%`, { flexGrow: n, flexShrink: 2, flexBasis: '25%' }],
   factors: (n) => [`${n} 3`, { flexGrow: n, flexShrink: 3, flexBasis: '0%' }],
@@ -323,8 +342,13 @@ const flexTexts: Record<string, (n: number) => [string, Style]> = {
   none: () => ['none', { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }],
   initial: () => ['initial', { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' }],
   inherit: () => ['inherit', { flexGrow: 'inherit', flexShrink: 'inherit', flexBasis: 'inherit' }],
+  function: (n) => whole(`${n} 1 calc(1px + 2px)`),
+  exponent: (n) => whole(`${n} 1 1e2px`),
 };
 const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'text', 'text and longhand', 'no flex'];
+// The forms of a text that each need a history of their own.
+const flexForms = ['auto', 'function', 'exponent'];
+flexShapes.push(...flexForms.map((form) => `text ${form}`));
 oracleProperty({
   id: 'style-flex',
   owns: ['packages/core/src/style.js'],
@@ -333,13 +357,16 @@ oracleProperty({
     authority: contract + ', packages/react/src/primitives.test.ts (flex column defaults)',
     limits: 'Defaults supplied by styleKind, before layout.',
   },
-  work: { ratio: 1.07 },
+  work: { ratio: 1.01 },
   histories: shapes(
     fc.record({ shape: fc.constantFrom(...flexShapes), form: fc.constantFrom(...Object.keys(flexTexts)), n: dp }),
     flexShapes,
   ),
   reached,
   resolve({ shape, form, n }) {
+    form = flexForms.find((one) => shape === `text ${one}`) ?? form;
+    // A longhand next to a text that stays whole is refused (style-shorthand-beside).
+    if (shape === 'text and longhand' && flexTexts[form](n)[1].flex) form = 'three';
     const flex = shape === 'negative' ? -1 : shape === 'zero' ? 0 : n / 4;
     const text = shape.startsWith('text') ? flexTexts[form](n)[0] : undefined;
     const overrides: Style =
@@ -356,7 +383,8 @@ oracleProperty({
       const host = { ...defaults, ...parts, ...overrides };
       return {
         host,
-        last: 'flexBasis',
+        octane: { ...parts, ...overrides },
+        last: Object.keys(parts).at(-1),
         absent: defaults,
         falsy: defaults,
         original: defaults,
@@ -364,10 +392,12 @@ oracleProperty({
       };
     }
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
-    const host = { ...defaults, ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
+    const octane = { ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
+    const host = { ...defaults, ...octane };
     const last = Object.keys(host).at(-1);
     return {
       host,
+      octane,
       last,
       absent: defaults,
       falsy: defaults,
@@ -385,6 +415,7 @@ oracleProperty({
         const host = hostStyle(kind, { ...overrides, flex });
         return {
           host,
+          octane: octaneStyle({ ...overrides, flex }),
           last: Object.keys(host ?? {}).at(-1),
           replaced: hostStyle(styleKind('View', { flexShrink: 9 }), { flex })?.flexShrink,
           absent: hostStyle(kind, null),
@@ -795,6 +826,77 @@ oracleProperty({
   },
   check: check('checked lengths'),
   calibrations: ['120', '12foo', -8].flatMap(wronglyTaken),
+});
+
+// A function can hold several sides or parts, so nothing here knows which one the longhand replaces.
+const sidesOf = (box: string) => ['Horizontal', 'Vertical', ...edges].map((side) => box + side);
+const shorthands: Record<string, { parts: string[]; texts: string[] }> = {
+  margin: { parts: sidesOf('margin'), texts: ['var(--gap)', '1px VAR(--gap)'] },
+  padding: { parts: sidesOf('padding'), texts: ['var(--gap)', 'calc(1px + 2px) var(--gap)'] },
+  flex: { parts: longhands, texts: ['var(--flex)', '1 1 calc(1px + 2px)'] },
+};
+const besideShapes = ['next to its own', 'next to an unset one', 'next to another box', 'alone'];
+oracleProperty({
+  id: 'style-shorthand-beside',
+  owns: ['packages/core/src/style.js'],
+  law: {
+    statement:
+      'For every margin, padding or flex whose parts a function holds, a longhand of its own next to it is refused by name, and without one it stays as written.',
+    authority: 'issue #746 (a var() next to a side is refused in both renderers), packages/core/src/style.test.ts',
+    limits: 'One longhand in one style object, in either order. The error names both declarations.',
+  },
+  work: { ratio: 1.01 },
+  histories: shapes(
+    fc.record({
+      shape: fc.constantFrom(...besideShapes),
+      name: fc.constantFrom(...Object.keys(shorthands)),
+      text: fc.nat(1),
+      part: fc.nat(5),
+      first: fc.boolean(),
+    }),
+    besideShapes,
+  ),
+  reached,
+  resolve({ shape, name, text, part, first }) {
+    const { parts, texts } = shorthands[name];
+    const longhand =
+      shape === 'next to another box' ? (name === 'margin' ? 'paddingTop' : 'marginTop') : parts[part % parts.length];
+    const entries: [string, unknown][] = [[name, texts[text]]];
+    if (shape !== 'alone') entries.push([longhand, shape === 'next to an unset one' ? undefined : 1]);
+    return { shape, name, longhand, text: texts[text], style: Object.fromEntries(first ? entries : entries.reverse()) };
+  },
+  model({ shape, name, longhand, text }) {
+    const one =
+      shape === 'next to its own'
+        ? { refused: [`${name}: "${text}"`, longhand] }
+        : { host: { [name]: text, ...(shape === 'next to another box' && { [longhand]: 1 }) } };
+    return { react: one, octane: one };
+  },
+  driver({ style, name, longhand, text }, observe) {
+    observe(
+      'return',
+      capture(() =>
+        onHost(() => {
+          const { hostStyle, styleKind } = engine(true);
+          const result = (call: () => unknown) => {
+            try {
+              // A property that is present but unset is no declaration.
+              return { host: Object.fromEntries(Object.entries(call() as Style).filter(([, v]) => v !== undefined)) };
+            } catch (error) {
+              const message = String(error);
+              return { refused: [`${name}: "${text}"`, longhand].filter((one) => message.includes(one)) };
+            }
+          };
+          return { react: result(() => hostStyle(styleKind('View'), style)), octane: result(() => octaneStyle(style)) };
+        }),
+      ),
+    );
+  },
+  check: check('shorthand beside'),
+  calibrations: calibration('shorthand beside', 'next to its own', 'Octane takes the longhand', (v) => ({
+    ...v,
+    octane: { host: {} },
+  })),
 });
 
 // Build a legal TextStyle by construction. The host fields below are grouped

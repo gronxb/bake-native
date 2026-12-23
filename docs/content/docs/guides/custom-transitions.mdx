@@ -301,7 +301,7 @@ declare module '@bake-native/screens' {
 }
 ```
 
-Then give the start and end elements the same id, as in the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end): `nativeID` in React, `id` in Octane. Pass `'heroZoom'` to `router.push`:
+Then give the start and end elements the same `nativeID`, as in the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end). Pass `'heroZoom'` to `router.push`:
 
 <FrameworkTabs label="Call a custom template">
 <FrameworkTab value="React">
@@ -394,7 +394,7 @@ function Library() @{
     @for (const photo of photos; key photo.id) {
       <Pressable onPress={() => open(photo.id)}>
         <Image
-          id={photo.id} // [!code ++]
+          nativeID={photo.id} // [!code ++]
           source={photo.src}
           alt=""
         />
@@ -406,7 +406,7 @@ function Library() @{
 function Photo({ route }: RouteProps<'/photo/$id'>) @{
   const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
   <Image
-    id="hero-photo" // [!code ++]
+    nativeID="hero-photo" // [!code ++]
     class="full-photo"
     source={photo.src}
     alt={photo.id}

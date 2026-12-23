@@ -60,11 +60,11 @@ Each template accepts only the `context` fields listed in its section below. Dis
   },
   'context.sourceId': {
     type: 'string',
-    description: 'Required on zoom. Matches the id of the starting element on the source screen (`nativeID` in React, `id` in Octane).',
+    description: 'Required on zoom. The nativeID of the starting element in the source screen.',
   },
   'context.destinationId': {
     type: 'string',
-    description: 'Optional on zoom. Matches the id of the target element on the destination screen (`nativeID` in React, `id` in Octane). Defaults to sourceId.',
+    description: 'Optional on zoom. The nativeID of the target element in the destination screen. Defaults to sourceId.',
   },
 }} />
 
@@ -431,11 +431,11 @@ router.push('/detail/$id', {
   sourceId: {
     type: 'string',
     required: true,
-    description: 'The id of the starting element in the source screen (`nativeID` in React, `id` in Octane).',
+    description: 'The nativeID of the starting element in the source screen.',
   },
   destinationId: {
     type: 'string',
-    description: 'The id of the ending element in the destination screen (`nativeID` in React, `id` in Octane). Defaults to sourceId when omitted.',
+    description: 'The nativeID of the ending element in the destination screen. Defaults to sourceId when omitted.',
   },
   postpone: {
     type: 'boolean',
@@ -448,9 +448,9 @@ router.push('/detail/$id', {
 
 Connect the two screens in three places:
 
-1. Give the starting element on the source screen a unique id: `nativeID={photo.id}` in React, `id={photo.id}` in Octane.
-2. Pass that id as `context.sourceId` and the target element's id as `context.destinationId` in `router.push`.
-3. Put the matching id (here `expanded-photo`) on the destination element. If both elements use `photo.id`, omit `destinationId`.
+1. Give the starting element on the source screen a unique `nativeID`, here `nativeID={photo.id}`.
+2. Pass it as `context.sourceId` and the target element's `nativeID` as `context.destinationId` in `router.push`.
+3. Put the matching `nativeID` (here `expanded-photo`) on the destination element. If both elements use `photo.id`, omit `destinationId`.
 
 <FrameworkTabs label="Zoom start and end">
 <FrameworkTab value="React">
@@ -554,7 +554,7 @@ function Library() @{
       @for (const photo of photos; key photo.id) {
         <Pressable onPress={() => open(photo.id)}>
           <Image
-            id={photo.id} // [!code ++]
+            nativeID={photo.id} // [!code ++]
             source={photo.src}
             alt=""
           />
@@ -570,7 +570,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) @{
   <View accessibilityRole="main">
     <Header title={photo.id} />
     <Image
-      id="expanded-photo" // [!code ++]
+      nativeID="expanded-photo" // [!code ++]
       class="full-photo"
       source={photo.src}
       alt={photo.id}
@@ -660,7 +660,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) @{
   <View accessibilityRole="main">
     <Header title={photo.id} />
     <Image
-      id="expanded-photo"
+      nativeID="expanded-photo"
       class="full-photo"
       source={{ uri: photo.remoteUrl }}
       alt={photo.id}
