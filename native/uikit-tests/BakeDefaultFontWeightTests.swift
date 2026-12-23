@@ -77,6 +77,18 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     }
   }
 
+  /// "Bold" and "Condensed Bold" of one variable file differ on the `wdth` axis only.
+  func testACondensedInstanceNeverReplacesTheNormalOne() {
+    let bold = [100.0, 75.0].map { width in
+      BakeDefaultFontFaces.face(
+        axes: [0x7767_6874: 700, 0x7764_7468: width], os2: (weight: 400, width: 5), traits: .traitBold
+      )
+    }
+    XCTAssertEqual(bold.map(\.weight_min), [700, 700])
+    XCTAssertEqual(bakeMatchFontFaces(bold, weight: 700, italic: false).first, 0, "the normal one is first")
+    XCTAssertEqual(bakeMatchFontFaces(bold.reversed(), weight: 700, italic: false).first, 1, "the normal one is last")
+  }
+
   func testAnAppFontAsksTheCoreOncePerWeight() throws {
     let record = try record()
     let fonts = BakeBundleFonts(rules: [400, 700].enumerated().map { order, weight in

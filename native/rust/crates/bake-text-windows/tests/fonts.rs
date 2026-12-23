@@ -107,3 +107,22 @@ fn a_file_of_another_width_never_replaces_the_normal_one() {
         }
     }
 }
+
+/// Bahnschrift is part of Windows: one variable file with bold instances at 100, 87.5 and 75 percent
+/// and one OS/2 table. The system's own match, which is asked for normal width, is the reference.
+#[test]
+fn an_instance_of_another_width_never_replaces_the_normal_one() {
+    let file = PathBuf::from(std::env::var_os("WINDIR").unwrap()).join("Fonts/bahnschrift.ttf");
+    assert!(file.exists(), "SETUP: {}", file.display());
+    let text: Vec<u16> = "BakeNative scaffold a cat".encode_utf16().collect();
+    let app = DirectWriteBackend::with_font_files(&[file]).unwrap();
+    let system = DirectWriteBackend::new().unwrap();
+    for font_weight in [400, 700] {
+        let s = TextStyle { font_weight, ..style(&["Bahnschrift"]) };
+        let advances = |b: &DirectWriteBackend| {
+            assert_eq!(b.resolved_family(&s), "Bahnschrift");
+            b.shape(&text, &[ShapeRun { range: 0..text.len(), style: &s }]).advances
+        };
+        assert_eq!(advances(&app), advances(&system), "weight {font_weight}");
+    }
+}

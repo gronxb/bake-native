@@ -20,14 +20,12 @@ struct BakeDefaultFontFaces {
   init(names: [String]) {
     self.names = names
     faces = names.map { name in
-      guard let font = UIFont(name: name, size: 16) else {
+      guard let font = UIFont(name: name, size: 16).map({ $0 as CTFont }) else {
         return BakeNativeFontFace(weight_min: 400, weight_max: 400, italic: 0, width_class: 0)
       }
-      let os2 = Self.os2(of: font as CTFont)
-      let weight = Self.weight(of: font as CTFont, os2: os2)
-      let italic = font.fontDescriptor.symbolicTraits.contains(.traitItalic)
-      return BakeNativeFontFace(
-        weight_min: weight, weight_max: weight, italic: italic ? 1 : 0, width_class: UInt8(clamping: os2?.width ?? 0)
+      return Self.face(
+        axes: CTFontCopyVariation(font) as? [Int: Double] ?? [:], os2: Self.os2(of: font),
+        traits: CTFontGetSymbolicTraits(font)
       )
     }
   }
@@ -43,14 +41,17 @@ struct BakeDefaultFontFaces {
     return names[index]
   }
 
-  /// A named instance of a variable font has its weight on the `wght` axis, any other font in its OS/2 table.
-  private static func weight(of font: CTFont, os2: (weight: UInt16, width: UInt16)?) -> UInt16 {
-    let wght = 0x7767_6874
-    if let axes = CTFontCopyVariation(font) as? [Int: Double], let value = axes[wght] {
-      return UInt16(max(1, min(1000, value.rounded())))
-    }
-    guard let os2 else { return font.symbolicTraits.contains(.traitBold) ? 700 : 400 }
-    return max(1, min(1000, os2.weight))
+  /// The named instances of a variable font share one OS/2 table, so an axis goes before the table.
+  /// CoreText may leave out an axis at its default value, and the table describes the default.
+  static func face(
+    axes: [Int: Double], os2: (weight: UInt16, width: UInt16)?, traits: CTFontSymbolicTraits
+  ) -> BakeNativeFontFace {
+    let wght = axes[0x7767_6874].map { UInt16(max(1, min(1000, $0.rounded()))) }
+    let weight = wght ?? os2.map { max(1, min(1000, $0.weight)) } ?? (traits.contains(.traitBold) ? 700 : 400)
+    return BakeNativeFontFace(
+      weight_min: weight, weight_max: weight, italic: traits.contains(.traitItalic) ? 1 : 0,
+      width_class: UInt8(clamping: os2?.width ?? 0)
+    )
   }
 
   /// `usWeightClass` and `usWidthClass`.
@@ -61,9 +62,5 @@ struct BakeDefaultFontFaces {
     let bytes = [UInt8](table.prefix(8))
     return (UInt16(bytes[4]) << 8 | UInt16(bytes[5]), UInt16(bytes[6]) << 8 | UInt16(bytes[7]))
   }
-}
-
-private extension CTFont {
-  var symbolicTraits: CTFontSymbolicTraits { CTFontGetSymbolicTraits(self) }
 }
 #endif
