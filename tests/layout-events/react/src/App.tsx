@@ -152,10 +152,6 @@ export default function App() {
             probe.current = (event as { currentTarget: Element }).currentTarget;
             setPointerUpWidth(measureWidth(event));
           }}
-          onPress={() => {
-            heard('press');
-            setReleasedWidth(Math.round(probe.current?.getBoundingClientRect().width ?? 0));
-          }}
           accessibilityLabel="Probe active"
         >
           <Text style={{ fontSize: 14 }}>Probe active</Text>
