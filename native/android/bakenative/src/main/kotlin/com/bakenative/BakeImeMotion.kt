@@ -68,7 +68,11 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
         animator.addListener(this)
     }
 
+    private fun say(what: String) =
+        ImeLog.say("  motion $what target=${glide.targetPx} at=${glide.overlapPx} open=$open isPhaseOpen=$isPhaseOpen isRunning=$isRunning")
+
     fun start(targetPx: Int, open: Boolean) {
+        say("start($targetPx, $open)")
         stop()
         this.open = open
         glide.aim(targetPx, open)
@@ -81,6 +85,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
 
     /** At once: the user has turned animations off, or the page did not see the keyboard move. */
     fun settle(targetPx: Int, open: Boolean) {
+        say("settle($targetPx, $open)")
         stop()
         this.open = open
         glide.settle(targetPx, open)
@@ -89,6 +94,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
 
     /** Stands still without a report. The next [start] or [settle] goes on with the same phase. */
     fun stop() {
+        say("stop")
         if (!isRunning) return
         isRunning = false
         animator.cancel()
@@ -103,6 +109,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     }
 
     override fun onAnimationEnd(animation: Animator) {
+        say("onAnimationEnd")
         if (!isRunning) return
         isRunning = false
         glide.at(1f)
@@ -110,6 +117,7 @@ internal class BakeImeMotion(private val root: BakeNativeRootView) :
     }
 
     private fun end() {
+        say("end")
         isPhaseOpen = false
         report(if (open) "didShow" else "didHide", 0)
     }

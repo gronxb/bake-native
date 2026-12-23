@@ -86,6 +86,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         else -> 0
     }
     val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
+    if (state != "move") ImeLog.say("  event $state overlap=$overlapPx target=$targetOverlapPx visible=$visible had=$imeBottomInsetPx")
     val observed = withDeferredListSync {
         nativeKeyboardFrame(
             nativeHandle, (overlapPx / density).toDouble(), (targetOverlapPx / density).toDouble(),
@@ -93,6 +94,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
             progress.toDouble(), durationMs.toDouble(), phase, visible,
         )
     }
+    if (state != "move") ImeLog.say("  sent $state observed=$observed")
     if (observed) sendHostEventValue("__bakeKeyboard", null)
 }
 

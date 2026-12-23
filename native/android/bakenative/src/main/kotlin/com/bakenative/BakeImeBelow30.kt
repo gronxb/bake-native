@@ -44,6 +44,24 @@ private class SystemVisibleBottom : VisibleBottom {
     }
 }
 
+/** Diagnosis only, never for a PR. */
+internal object ImeLog {
+    private var n = 0
+    fun say(text: String) { Log.i("BakeImeLog", "#${++n} $text") }
+
+    /** What the view root itself has: the mode it chose, how far it has scrolled, whether a layout is waiting. */
+    fun window(window: View): String = try {
+        val info = View::class.java.getDeclaredField("mAttachInfo").apply { isAccessible = true }.get(window)!!
+        fun of(target: Any, name: String): Any? = target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target)
+        val vri = of(info, "mViewRootImpl")!!
+        val attrs = of(vri, "mWindowAttributes") as android.view.WindowManager.LayoutParams
+        val own = window.layoutParams as? android.view.WindowManager.LayoutParams
+        "mode root=0x${attrs.softInputMode.toString(16)} own=0x${own?.softInputMode?.toString(16)} scrollY=${of(vri, "mCurScrollY")} " +
+            "visibleInsets=${of(info, "mVisibleInsets")} contentInsets=${of(info, "mContentInsets")} stable=${of(info, "mStableInsets")} " +
+            "requested=${of(vri, "mLayoutRequested")} scheduled=${of(vri, "mTraversalScheduled")}"
+    } catch (e: Exception) { "no fields: $e" }
+}
+
 internal class ImeBelow30State {
     var visibleBottom: VisibleBottom = SystemVisibleBottom()
     var animationsAreOn: () -> Boolean = ValueAnimator::areAnimatorsEnabled
@@ -82,6 +100,7 @@ internal class ImeBelow30State {
     var layOutAgain: (View) -> Boolean = { window ->
         try {
             BakeImeWindow.windowManagerOf(window).updateViewLayout(window, window.layoutParams)
+            ImeLog.say("asked for a layout: ${ImeLog.window(window)}")
             true
         } catch (e: IllegalArgumentException) {
             // The window has just gone, and the keyboard over it with it.
@@ -124,6 +143,7 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
 
     fun start() {
         if (observed != null) return
+        ImeLog.say("start watcher=${Integer.toHexString(hashCode())}")
         observed = view.viewTreeObserver.also { it.addOnGlobalLayoutListener(this) }
         imeWindow = BakeImeWindow.join(view.rootView, this)
         if (view !== root) root.devState.imeWatcher?.refresh()
@@ -132,6 +152,7 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
     }
 
     fun stop() {
+        ImeLog.say("stop watcher=${Integer.toHexString(hashCode())}")
         observed?.let { if (it.isAlive) it.removeOnGlobalLayoutListener(this) }
         observed = null
         root.imeState.below30.run {
@@ -149,6 +170,7 @@ internal class BakeImeWatcher(val root: BakeNativeRootView, private val view: Vi
     override fun onViewDetachedFromWindow(v: View) = stop()
 
     override fun onGlobalLayout() {
+        ImeLog.say("layout watcher=${Integer.toHexString(hashCode())} onTop=$isOnTop owner=${root.imeOwnerBelow30()?.javaClass?.simpleName}")
         if (isOnTop) root.reportImeBelow30()
     }
 }
@@ -169,11 +191,15 @@ internal fun BakeNativeRootView.imeOwnerBelow30(): View? = when {
 
 /** The keyboard over the root's window, or over the dialog on top of it. Says in [ImeBelow30State.isUncertain] how sure it is. */
 internal fun BakeNativeRootView.readImeBelow30(): Int {
+    fun out(path: String, px: Int): Int {
+        ImeLog.say("  read $path -> $px (had $imeBottomInsetPx, wasInset=${imeState.below30.wasInset} uncertain=${imeState.below30.isUncertain})")
+        return px
+    }
     val state = imeState.below30
     state.isUncertain = false
     state.isInset = false
-    val view = imeOwnerBelow30() ?: return 0
-    val insets = view.rootWindowInsets ?: return 0
+    val view = imeOwnerBelow30() ?: return out("no owner", 0)
+    val insets = view.rootWindowInsets ?: return out("no insets", 0)
     val window = view.rootView
     @Suppress("DEPRECATION")
     val systemPx = insets.systemWindowInsetBottom
@@ -181,31 +207,41 @@ internal fun BakeNativeRootView.readImeBelow30(): Int {
     val stablePx = insets.stableInsetBottom
     if (systemPx > stablePx) {
         state.isInset = true
-        return systemPx
+        return out("inset system=$systemPx stable=$stablePx", systemPx)
     }
+    window.getLocationOnScreen(state.location)
+    ImeLog.say("  system=$systemPx stable=$stablePx top=${state.location[1]} height=${window.height} focus=${window.hasWindowFocus()} " +
+        "field=${window.findFocus()?.javaClass?.simpleName} extra=${BakeImeWindow.of(window)?.view != null} ${ImeLog.window(window)}")
     val imeWindow = BakeImeWindow.of(window)
+    imeWindow?.view?.let {
+        val at = IntArray(2).also(it::getLocationOnScreen)
+        @Suppress("DEPRECATION")
+        val own = it.rootWindowInsets?.run { "system=$systemWindowInsetBottom stable=$stableInsetBottom" }
+        ImeLog.say("  extra top=${at[1]} height=${it.height} laidOut=${it.isLaidOut} $own visibleEnd=${state.visibleBottom.of(it)} " +
+            "page visibleEnd=${state.visibleBottom.of(window)} ${ImeLog.window(it)}")
+    }
     // Without a text editor no keyboard comes up, but an open one still has to be seen leaving. While another
     // window has the focus, for example a dialog of the host, the keyboard can be there for its field.
-    if (imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true) return 0
-    if (imeWindow?.isPending == true) return imeBottomInsetPx
+    if (imeBottomInsetPx == 0 && window.hasWindowFocus() && window.findFocus()?.onCheckIsTextEditor() != true) return out("no editor", 0)
+    if (imeWindow?.isPending == true) return out("extra pending", imeBottomInsetPx)
     val extra = imeWindow?.view
     val visiblePx = state.visibleBottom.of(extra ?: window)
     window.getLocationOnScreen(state.location)
     val readPx = imeBottomBelow30(systemPx, stablePx, state.location[1] + window.height, visiblePx)
-    if (readPx == imeBottomInsetPx) return readPx
+    if (readPx == imeBottomInsetPx) return out("same visible=$visiblePx", readPx)
     if (extra == null) {
         state.isUncertain = readPx > 0 || !state.wasInset
         state.visiblePx = visiblePx
-        return readPx
+        return out("frame visible=$visiblePx", readPx)
     }
     // Both windows have the same display frame. With adjustNothing the visible frame of this one ends at the system
     // inset, so together they give the frame's end, and only what the extra window was told is left of the difference.
     val frameBottomPx = state.visibleBottom.of(window) + systemPx
     // The frame has changed between the two answers. Its new size lays both windows out once more.
-    if (state.visibleBottom.of(extra) != visiblePx) return imeBottomInsetPx
+    if (state.visibleBottom.of(extra) != visiblePx) return out("two answers differ", imeBottomInsetPx)
     @Suppress("DEPRECATION")
     val extraStablePx = extra.rootWindowInsets?.stableInsetBottom ?: stablePx
-    return imeBottomBelow30(0, extraStablePx, frameBottomPx, visiblePx)
+    return out("two windows visible=$visiblePx frame=$frameBottomPx extraStable=$extraStablePx", imeBottomBelow30(0, extraStablePx, frameBottomPx, visiblePx))
 }
 
 /**
@@ -219,6 +255,7 @@ internal fun BakeNativeRootView.reportImeBelow30(afterLayout: Boolean = true) {
     val previousPx = imeBottomInsetPx
     val nextPx = readImeBelow30()
     var animate = afterLayout
+    ImeLog.say("  report afterLayout=$afterLayout previous=$previousPx next=$nextPx asked=${state.askedPx}/${state.askedVisiblePx} open=${state.askedIn != null}")
     if (state.isUncertain) {
         val window = (imeOwnerBelow30() ?: this).rootView
         val isAnswer = afterLayout && state.askedPx == nextPx && state.askedVisiblePx == state.visiblePx && state.askedIn === window
@@ -244,5 +281,6 @@ internal fun BakeNativeRootView.reportImeBelow30(afterLayout: Boolean = true) {
     val motion = state.motion ?: BakeImeMotion(this).also { state.motion = it }
     // When only the root has moved, the keyboard has not, so it is told the new part at once.
     val moves = nextPx != previousPx || motion.isRunning
+    ImeLog.say("  told overlap=$overlap next=$nextPx moves=$moves animate=$animate")
     if (animate && moves && state.animationsAreOn()) motion.start(overlap, nextPx > 0) else motion.settle(overlap, nextPx > 0)
 }
