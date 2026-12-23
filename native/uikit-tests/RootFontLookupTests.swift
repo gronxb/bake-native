@@ -68,7 +68,8 @@ final class RootFontLookupTests: XCTestCase {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
     defer { root.destroy() }
     func name(_ family: String, _ weight: UIFont.Weight? = nil, italic: Bool = false) -> String? {
-      root.font(family: family, size: 20, weight: weight, italic: italic)?.fontName
+      guard let weight else { return root.font(family: family, size: 20, italic: italic)?.fontName }
+      return root.font(family: family, size: 20, weight: weight, italic: italic)?.fontName
     }
     XCTAssertEqual(name("Helvetica"), "Helvetica")
     XCTAssertEqual(name("Helvetica", .bold), "Helvetica-Bold")
