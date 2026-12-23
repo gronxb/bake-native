@@ -154,7 +154,12 @@ jobs:
           npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
           hermesc="$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc"
           test -x "$hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
-          echo "BAKE_HERMESC=$hermesc" >> "$GITHUB_ENV"
+          # Outside its package, as in scaffold.yml: the version pull request raises @bake-native/core before the
+          # toolchain of that version is on npm. bake build still checks the bytecode version.
+          stage="$RUNNER_TEMP/bake-bin"
+          mkdir -p "$stage"
+          cp "$hermesc" "$stage/hermesc"
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
       - name: Build the JS packages
         run: pnpm check --only js-build --no-cache
       - name: Build the CSS checker

@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/debugger-frontend",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Zero-dependency Chromium DevTools frontend static bundle and HTTP handler for BakeNative",
   "type": "module",
   "exports": {
