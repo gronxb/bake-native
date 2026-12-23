@@ -5,8 +5,7 @@
   "description": "A 100-image network grid on every target: images from a local test server",
   "scripts": {
     "server": "node server.ts",
-    "build": "bake build --target web,ios,android,mac,windows",
-    "cache-test": "node cache-test.ts"
+    "build": "bake build --target web,ios,android,mac,windows"
   },
   "dependencies": { "octane": "catalog:octane" },
   "devDependencies": { "@bake-native/octane": "workspace:*", "vite": "8.3.8" }
