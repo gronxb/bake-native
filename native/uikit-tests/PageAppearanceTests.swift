@@ -153,6 +153,40 @@ final class PageAppearanceTests: PageAppearanceTestCase {
     }
   }
 
+  /// The root's page is out of the window then, and still hears of the switch.
+  func testAnOpenPushedPageFollowsASystemSwitch() async throws {
+    for rootIsDark in [false, true] {
+      for pushedIsDark in [false, true] {
+        for startsDark in [false, true] {
+          let css = "body { background-color: \(rootIsDark ? "#000000" : "#ffffff") } "
+            + ".next { position: absolute; top: 0; left: 0; width: 390px; height: 700px; "
+            + "background-color: \(pushedIsDark ? "#000000" : "#ffffff") }"
+          let screen = try makeScreen(css, systemDark: startsDark, header: "")
+          let page = try screen.addPage(className: "next")
+          await screen.settle()
+          let header = BakeHeaderView(frame: .zero)
+          header.applyPayload(#"{"title":"Next"}"#)
+          page.addSubview(header)
+          page.removeFromSuperview()
+          let destination = BakePageController()
+          destination.install(page, from: screen.root, in: screen.nav)
+          screen.nav.pushViewController(destination, animated: false)
+          await screen.settle()
+          for systemDark in [!startsDark, startsDark, !startsDark] {
+            screen.window.overrideUserInterfaceStyle = systemDark ? .dark : .light
+            // No commit: the page does nothing by itself on a switch.
+            screen.window.layoutIfNeeded()
+            await drainMainQueue()
+            screen.nav.navigationBar.layoutIfNeeded()
+            let what = "root dark: \(rootIsDark), pushed dark: \(pushedIsDark), system dark: \(systemDark)"
+            try assertTitle("Next", in: screen, isDark: !pushedIsDark, what)
+          }
+          screen.close()
+        }
+      }
+    }
+  }
+
   /// The page chose that surface, so its text is readable there, whatever the host fixed on the
   /// root's controller. The bar itself keeps the system's traits.
   func testTextOnAHeadersOwnBackgroundIsReadableUnderAFixedLook() async throws {
