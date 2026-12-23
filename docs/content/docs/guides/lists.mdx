@@ -119,9 +119,9 @@ Give each card a width. This renders every child, so use it for short rows.
 ## Keep state with the item [#keep-state-with-the-item]
 
 Store selections, drafts and expanded flags outside the row, keyed by a stable item ID.
-A row can show different items as you scroll. In Octane the row component stays mounted, so local state can move to another contact.
+A row can show different items as you scroll.
 
-When the data changes its order, a row that gets another place is mounted again. A text field in it loses the focus, and its text if your app does not store it.
+Give each item an `id`, or pass `keyExtractor`. When you reorder, insert or remove items, `List` can create such a row again: a text field in it loses focus and any unsaved text. Without a stable key, or with `recycleItems`, the field stays in its position, so its text appears next to another item.
 
 ## List props [#list-props]
 
@@ -143,7 +143,7 @@ Larger `overscan` values can keep more rows in memory.
 }} />
 
 <Accordions type="single">
-<Accordion title="Customize row keys and reuse in React">
+<Accordion title="Customize row keys and reuse">
 
 Use `keyExtractor` to identify each item when a row component is remounted.
 
@@ -161,7 +161,6 @@ This example uses unique names. For real contacts, use a stable ID string as the
 Pass `recycleItems` to keep a row component mounted across items. This bypasses `keyExtractor`.
 
 Use `recycleViews={false}` on a page-scrolling list to recreate native views when the item changes.
-These three options are specific to React.
 
 </Accordion>
 <Accordion title="Use a native recycler with a custom renderer entry">

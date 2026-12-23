@@ -185,7 +185,7 @@ npx bake view gen native/badge-view/BadgeView.native.ts
 
 Edit the platform files alongside the spec. Regenerating the binding overwrites generated code.
 
-A keyed child leaves the window for a moment when it changes its place in your view, or moves into or out of it. A text field in it loses the focus.
+If your view shows children, reordering its keyed children takes the focus from a text field in a child that changes position. Its text stays. This holds on iOS, Android, macOS and Windows.
 
 ### Register a view in an existing host [#host-registration]
 
