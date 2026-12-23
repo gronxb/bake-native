@@ -18,6 +18,7 @@ import android.widget.EditText
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -82,14 +83,14 @@ class BakeImeDeviceTest {
         val screen = ImeTestScreen(mode)
         try {
             if (toTheEnd) screen.goBehindTheBar(ignores, hidden)
+            if (hidden && api < 30) screen.recordHeights()
             repeat(3) { round ->
                 val name = "$kind mode=$mode round=$round"
                 screen.main { screen.events.clear(); screen.times.clear() }
                 screen.openKeyboard(screen.field)
                 screen.waitUntilQuiet()
-                note("$name times: ${screen.read { screen.times.map { (what, px, at) -> "$what $px +${at - screen.times[0].third}" } }}")
-                // With hidden bars Android can place the keyboard 63 px too high while the status bar goes, 930 for 867. It says so in the insets.
-                val movements = if (hidden && api < 30 && mode == LayoutParams.SOFT_INPUT_ADJUST_RESIZE) screen.movementsOfAndroid() else 1
+                val times = screen.read { screen.times.toList() }
+                note("$name times: ${times.map { (what, px, at) -> "$what $px +${at - times[0].at}" }}")
                 screen.hasWindows("$name open", ImeTestScreen.ACTIVITY, screen.extraOfPage)
                 val keyboardTop = screen.keyboardTop()
                 val (rootEnd, screenEnd, bar) = screen.read { Triple(screen.rootEnd(), screen.decor.height, screen.decor.rootWindowInsets.stableInsetBottom) }
@@ -108,10 +109,42 @@ class BakeImeDeviceTest {
                 assertEquals("$name: closed", false to 0, open to height)
                 val phases = events.map { it.first }.filter { it != "move" }
                 if (api >= 30) return@repeat
+                if (hidden) assertNull("$name: ${complaintAboutMovements(times, covered)}", complaintAboutMovements(times, covered))
+                val movements = if (hidden) times.count { it.what == "willShow" } else 1
                 assertEquals(name, List(movements) { listOf("willShow", "didShow") }.flatten() + listOf("willHide", "didHide"), phases)
             }
         } finally {
             screen.close()
+        }
+    }
+
+    /** The library is made to see 930 px where Android has 867, and the check of the test above has to find that. Not with adjustResize: there the height comes in an inset. */
+    @Test
+    fun aHeightThatAndroidDidNotGiveIsFound() = withoutTheFullScreenMessage {
+        assumeTrue("Android 9 and 10", api < 30)
+        everyCase(modes - LayoutParams.SOFT_INPUT_ADJUST_RESIZE) { mode ->
+            val screen = ImeTestScreen(mode)
+            try {
+                screen.goBehindTheBar(ignores = true, hidden = true)
+                screen.recordHeights()
+                screen.openKeyboard(screen.field)
+                screen.waitUntilQuiet()
+                fun complaint() = screen.read { complaintAboutMovements(screen.times.toList(), 867) }
+                assertNull("mode $mode: before", complaint())
+                val below30 = screen.root.imeState.below30
+                val real = below30.visibleBottom
+                fun see(bottom: VisibleBottom) {
+                    screen.main { below30.visibleBottom = bottom; screen.root.reportImeBelow30(screen.decor) }
+                    SystemClock.sleep(1000)
+                    screen.waitUntilQuiet()
+                }
+                see { screen.decor.height - 930 }
+                see(real)
+                note("false height mode=$mode: ${complaint()}, events=${screen.read { screen.events.toList() }}")
+                assertEquals("mode $mode", "Android never gave 930", complaint())
+            } finally {
+                screen.close()
+            }
         }
     }
 

@@ -9,7 +9,9 @@ import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams
 import android.view.accessibility.AccessibilityWindowInfo
@@ -75,8 +77,8 @@ internal class ImeTestScreen(
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val events = mutableListOf<Pair<String, Int>>()
 
-    /** [events] in one list with the insets that Android sent the page's window ("inset"), each with its time. */
-    val times = mutableListOf<Triple<String, Int, Long>>()
+    /** [events] with their times, in one list with the bottom insets of the page's window ("inset") and what [recordHeights] sees. */
+    val times = mutableListOf<ImeTime>()
     lateinit var activity: Activity
     lateinit var root: BakeNativeRootView
 
@@ -104,7 +106,7 @@ internal class ImeTestScreen(
             }
             root.imeState.keyboardEventForTest = { state, overlap ->
                 events += state to overlap
-                times += Triple(state, overlap, SystemClock.uptimeMillis())
+                times += ImeTime(state, overlap, SystemClock.uptimeMillis())
             }
             hostField = EditText(activity)
             val column = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
@@ -113,7 +115,7 @@ internal class ImeTestScreen(
             parent = object : FrameLayout(activity) {
                 @Suppress("DEPRECATION")
                 override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
-                    times += Triple("inset", insets.systemWindowInsetBottom, SystemClock.uptimeMillis())
+                    times += ImeTime("inset", insets.systemWindowInsetBottom, SystemClock.uptimeMillis())
                     return super.dispatchApplyWindowInsets(
                         if (used == 0) insets else insets.run {
                             replaceSystemWindowInsets(systemWindowInsetLeft, systemWindowInsetTop, systemWindowInsetRight, maxOf(0, systemWindowInsetBottom - used))
@@ -281,22 +283,54 @@ internal class ImeTestScreen(
     }
 
     /**
-     * How many movements belong to the heights that Android sent since [times] was cleared: one starts with a new height that
-     * comes while none is running. Only adjustResize has the keyboard in these insets.
+     * From now on [times] also has what Android says itself: how far the keyboard covers the window, read by this test in each
+     * frame and at each layout of the window, and the questions of the library. With adjustNothing only the extra window hears of
+     * the keyboard, so that one is read.
      */
-    fun movementsOfAndroid(): Int = read {
-        var count = 0
-        var isMoving = false
-        var last = 0
-        for ((what, px, _) in times) when (what) {
-            "inset" -> if (px != last) {
-                last = px
-                if (!isMoving) count++
-                isMoving = true
+    fun recordHeights() = main {
+        val frame = Rect()
+        val seen = Rect()
+        val at = IntArray(2)
+        var covered = 0
+        val observed = HashSet<View>()
+        lateinit var look: () -> Unit
+        val onLayout = ViewTreeObserver.OnGlobalLayoutListener { look() }
+        look = {
+            val window = BakeImeWindow.of(decor)?.view ?: decor
+            if (observed.add(window)) window.viewTreeObserver.addOnGlobalLayoutListener(onLayout)
+            if (window.isAttachedToWindow && window.isLaidOut) {
+                window.getWindowVisibleDisplayFrame(frame)
+                window.getLocationOnScreen(at)
+                val now = at[1] + window.height - frame.bottom
+                val time = SystemClock.uptimeMillis()
+                if (now != covered) times += ImeTime(ImeTime.HEIGHT, now, time) else if (frame != seen) times += ImeTime(ImeTime.FRAME, frame.top, time)
+                covered = now
+                seen.set(frame)
             }
-            "didShow" -> isMoving = false
         }
-        count
+        val choreographer = Choreographer.getInstance()
+        choreographer.postFrameCallback(object : Choreographer.FrameCallback {
+            override fun doFrame(time: Long) {
+                if (activity.isDestroyed) return
+                look()
+                choreographer.postFrameCallback(this)
+            }
+        })
+        val below30 = root.imeState.below30
+        val ask = below30.layOutAgain
+        below30.layOutAgain = {
+            times += ImeTime(ImeTime.QUESTION, 0, SystemClock.uptimeMillis())
+            ask(it)
+        }
+        // Only for the log: Android can give a height between two looks of this test that the library saw.
+        val real = below30.visibleBottom
+        var read = -1
+        below30.visibleBottom = VisibleBottom { window ->
+            real.of(window).also {
+                if (it != read) times += ImeTime(ImeTime.LIBRARY, it, SystemClock.uptimeMillis())
+                read = it
+            }
+        }
     }
 
     fun openKeyboard(target: View) {
