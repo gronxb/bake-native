@@ -90,9 +90,12 @@ for (const renderer of RENDERERS) {
         assert.ok(app.includes('https://bake-native.com/demo/'));
       }
       assert.ok(files.includes('src/styles.css'));
-      // Native hosts skip these blocks: the theme, base rules and color scheme must stay outside.
-      for (const block of webOnlyBlocks(readFileSync(join(dir, 'src/styles.css'), 'utf8')))
-        assert.doesNotMatch(block, /@theme|@layer\s+base|color-scheme/, `${name} hides starter styles from native`);
+      // Native hosts skip these blocks: the theme, layered rules and color scheme must stay outside.
+      const stylesheet = readFileSync(join(dir, 'src/styles.css'), 'utf8');
+      for (const block of webOnlyBlocks(stylesheet))
+        assert.doesNotMatch(block, /@theme|@layer|color-scheme/, `${name} hides starter styles from native`);
+      // The build moves rules of this layer in front of Tailwind's preflight, which resets them on the web.
+      assert.doesNotMatch(stylesheet, /@layer\s+base\s*\{/, `${name} loses its base rules on the web`);
       const { dependencies } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       const routers = Object.keys(dependencies).filter((name) => name.endsWith('-router'));
       assert.deepEqual(routers, template === 'router' ? ['@bake-native/' + renderer + '-router'] : []);

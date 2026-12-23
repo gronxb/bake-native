@@ -1,5 +1,5 @@
 /* Keep utilities unlayered so they override the primitive defaults on web. */
-@layer theme, base;
+@layer theme, base, app;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/preflight.css" layer(base) supports(not (-bake-native: true));
 @import "tailwindcss/utilities.css" source("./");
@@ -84,7 +84,8 @@
   .select-none { user-select: none; }
 }
 
-@layer base {
+/* Not in `base`: the build moves rules there in front of the preflight, which would reset them. */
+@layer app {
   * {
     @apply border-border outline-ring/50;
   }
