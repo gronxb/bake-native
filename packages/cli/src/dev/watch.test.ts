@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs';
 import { join } from 'node:path';
-import { describe, test } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import {
   classifyWatchedFile,
   createDebounce,
@@ -225,21 +224,36 @@ describe('macOS FSEvents filters and pending change coalescing', () => {
   });
 });
 
-test('changes that wait to be read when the time is up are part of the same round', async () => {
-  let rounds = 0;
-  const debounce = createDebounce(() => rounds++, 20);
-  debounce();
-  // A busy machine: the next change is there before the time is up, and is read after it.
-  const read = new Promise<void>((done) =>
-    stat('.', () => {
-      debounce();
-      done();
-    }),
-  );
-  const busy = performance.now() + 60;
-  while (performance.now() < busy);
-  await read;
-  assert.equal(rounds, 0, 'the round started before the waiting change was read');
-  await new Promise((done) => setTimeout(done, 80));
-  assert.equal(rounds, 1);
+describe('createDebounce', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  // One turn of Node's loop: the timer that is due, the changes that waited to be read, setImmediate.
+  const timerIsDue = () => vi.advanceTimersByTime(50);
+  const immediate = () => vi.advanceTimersToNextTimer();
+
+  test('a change read just after the time is up is part of the same round', () => {
+    const run = vi.fn();
+    const change = createDebounce(run, 50);
+    change();
+    timerIsDue();
+    change();
+    vi.advanceTimersByTime(49);
+    assert.equal(run.mock.calls.length, 0, 'the round started before the waiting change was read');
+    vi.advanceTimersByTime(1);
+    immediate();
+    assert.equal(run.mock.calls.length, 1);
+    assert.equal(vi.getTimerCount(), 0);
+  });
+
+  test('a single change starts one round in the turn its time is up', () => {
+    const run = vi.fn();
+    createDebounce(run, 50)();
+    vi.advanceTimersByTime(49);
+    assert.equal(run.mock.calls.length, 0);
+    vi.advanceTimersByTime(1);
+    immediate();
+    assert.equal(run.mock.calls.length, 1);
+    assert.equal(vi.getTimerCount(), 0);
+  });
 });
