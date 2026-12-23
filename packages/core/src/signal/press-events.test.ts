@@ -90,3 +90,41 @@ test('the event says where the finger is and how long it was down', () => {
   assert.equal(seen.length, 1, 'plain JavaScript listens with addEventListener');
   assert.deepEqual([seen[0].type, seen[0].heldMs, seen[0].pageX, seen[0].pageY], ['pressin', 100, 7, 9]);
 });
+
+// root └ page(1) └ list(2) └ slot(3) └ button(4). Row 7 replaces row 0 in the slot while its press shows.
+test('a list slot that shows another row ends the press for the nodes around the list only', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const log: string[] = [];
+  const names = ['', 'page', 'list', 'slot', 'button'];
+  const root = { dispatchEvent: (id: number, ev: any) => void (id < 100 && log.push(`${ev.type}@${names[id % 10]}`)) };
+  const elementFn = (id: number) => ({ id });
+  const commands: any[] = [];
+  for (const [id, type] of [
+    [1, 'View'],
+    [2, 'List'],
+    [3, 'View'],
+    [4, 'View'],
+  ] as const) {
+    commands.push({ op: 'create', id, type, props: {} }, { op: 'insert', id, parent: id === 1 ? null : id - 1 });
+  }
+  for (const id of [1, 4]) {
+    commands.push({ op: 'event', id, type: 'pressin', listener: { id: id + 10 } });
+    commands.push({ op: 'event', id, type: 'pressout', listener: { id: id + 20 } });
+  }
+  commands.push({ op: 'event', id: 2, type: 'bind', listener: { id: 100 } });
+  session.applyBatch({ commands }, root, elementFn);
+  const send = (type: string, id: number, value = 0) =>
+    session.dispatchFromNative(root, elementFn, null, bn.key(session.nodes.get(id).handle), type, value, null);
+
+  send('bind', 2, 0);
+  send('pressin', 4);
+  assert.deepEqual(log.splice(0), ['pressin@button', 'pressin@page']);
+  send('bind', 2, 7);
+  send('pressout', 4);
+  assert.deepEqual(log.splice(0), ['pressout@page'], 'row 7 was never pressed');
+  // The slot is free for the next press.
+  send('pressin', 4);
+  send('pressout', 4);
+  assert.deepEqual(log, ['pressin@button', 'pressin@page', 'pressout@button', 'pressout@page']);
+});
