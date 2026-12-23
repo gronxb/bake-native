@@ -148,6 +148,8 @@ no `drawnLines`, the result says "lines not compared" with the nodes (`structure
 `report.ts` and `recheck.ts` give the number of such cells per platform. That is no pass of the line
 check, and it does not make the cell fail. Only the pixels can show a wrong break there. The pixels of
 text fields are masked, so in an iOS field or an Android placeholder nothing shows it.
+On macOS and Windows a text made only of several strings (`{count} items`) is counted too, although the
+core's lines are drawn directly: in the dump it looks like plain text.
 
 An inline box counts the lines on which it has at least one fragment. An inline-block, and an inline box in it,
 counts the lines laid out in the inline-block. `null` means that no count applies; a
