@@ -96,11 +96,11 @@ By default, a valid snapshot can appear before Hermes starts. Without a usable s
 
 | Property | When to use it |
 | --- | --- |
-| `preferredStatusBarStyle` | Read the status bar style that is readable over the page. |
+| `preferredStatusBarStyle` | Read the status bar style that is readable over what is behind it: an opaque navigation bar if there is one, otherwise the page. |
 | `onPreferredChromeStyleChanged` | Run code when that style changes. |
-| `syncsHostSystemChrome` | Set `true` to let the page replace the look and tint your app gave the navigation bar. The default is `false`. |
+| `syncsHostSystemChrome` | Set `true` to let the page style a navigation bar your app styled. The default is `false`. |
 
-Return the root's style from the view controller that owns the status bar. The starter app already does this.
+Return the root's style from the view controller that owns the status bar. The starter app already does this. An app that does not return it keeps its own status bar style.
 
 ```swift
 override var preferredStatusBarStyle: UIStatusBarStyle { root.preferredStatusBarStyle }
@@ -113,7 +113,11 @@ override func viewDidLoad() {
 }
 ```
 
-By default, a navigation bar your app styled keeps its look. A bar with only a `tintColor` keeps its button color, and its title follows the page. See the [header's default colors](/docs/reference/ui-header#default-colors).
+By default, a navigation bar your app styled keeps its look. A bar with only a `tintColor` keeps its button color, and its title follows the page. Without a `Header`, the title follows the page only when the root fills the screen. The bar gets its own look back when the page goes away. See the [header's default colors](/docs/reference/ui-header#default-colors).
+
+Style the bar before you show the page. A later change to the bar itself may show only when the system switches between light and dark, or when the page changes between light and dark.
+
+With `syncsHostSystemChrome`, a dark page replaces your bar's look and sets its tint to white. A light page replaces the look only when the system is dark, and keeps your tint. A light page in light mode leaves your bar as it is.
 
 ## Read startup metrics [#bakenativemetrics]
 
