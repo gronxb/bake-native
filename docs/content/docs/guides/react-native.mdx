@@ -54,7 +54,7 @@ The same `onPress` handler should restore **Hello, friend** on each.
 
 ### Style order [#style-order]
 
-The later declaration wins, as in CSS. In React Native, a side such as `paddingHorizontal` wins over `padding` wherever it stands.
+The later declaration wins, as in CSS. In React Native, the more specific name, such as `paddingHorizontal`, wins over `padding` in any order.
 Put the shorthand first, then the sides that differ from it.
 
 ```tsx
@@ -62,7 +62,9 @@ Put the shorthand first, then the sides that differ from it.
 <View style={{ padding: 4, paddingHorizontal: 8 }} /> // [!code ++]
 ```
 
-The first line gives a padding of 4 on every side. The same order holds for `margin`, borders, `gap`, `flex` and the entries of a style array.
+The first line gives a padding of 4 on every side. The second gives 8 on the left and right and 4 at the top and bottom, as in React Native.
+
+The same order holds for `margin`, `inset`, borders, `gap`, `flex` and the entries of a style array. For example, `{ top: 3, inset: 1 }` gives 1 on all four sides. React Native keeps `top: 3`.
 
 ### Lists [#lists]
 
