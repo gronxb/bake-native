@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
+import android.view.View
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
@@ -43,6 +44,8 @@ class Compose785Card(context: Context) : AbstractComposeView(context) {
 /**
  * Test only (#785): Compose views in a root that is offset and smaller than the window.
  * With `--ez early true` the root loads first and gets into the window 1.5 s later.
+ * With `--ez hidden true` too it is hidden then, and the host shows it 6 s later.
+ * With `--ez late true` the page has one more card without a box, and shows it 6 s later.
  */
 class Compose785Activity : ComponentActivity() {
     private val cards = mutableListOf<Compose785Card>()
@@ -66,16 +69,25 @@ class Compose785Activity : ComponentActivity() {
         setContentView(window)
         fun load() =
             root.loadBundleFromAssets("react/screen-stack", width / metrics.density, height / metrics.density)
-        if (intent.getBooleanExtra("early", false)) {
-            load()
-            window.postDelayed({
-                Log.i("Compose785", "views before the attach: ${cards.size}")
-                window.addView(root, place)
-            }, 1500)
-        } else {
+        val hidden = intent.getBooleanExtra("hidden", false)
+        if (hidden) root.visibility = View.INVISIBLE
+        if (intent.getBooleanExtra("late", false)) root.initialProps = mapOf("late" to true)
+        if (!intent.getBooleanExtra("early", false)) {
             window.addView(root, place)
             load()
+            return
         }
+        load()
+        window.postDelayed({
+            Log.i("Compose785", "views before the attach: ${cards.size}")
+            window.addView(root, place)
+        }, 1500)
+        if (!hidden) return
+        window.postDelayed({
+            val ready = cards.count { it.isAttachedToWindow && (it.parent as View).width > 0 && !it.isShown }
+            Log.i("Compose785", "hidden views in the window: $ready")
+            root.visibility = View.VISIBLE
+        }, 7500)
     }
 
     /** `adb shell dumpsys activity <this>`: where each shown card is, and how much of it. */

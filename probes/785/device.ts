@@ -15,7 +15,7 @@ const [serial, out] = process.argv.slice(2);
 if (!serial || !out) throw new Error('usage: node probes/785/device.ts <serial> <output folder>');
 const APP = 'com.bakenative.examples.brownfield';
 const ACTIVITY = `${APP}/.Compose785Activity`;
-const EXPECTED_CASES = 10;
+const EXPECTED_CASES = 12;
 mkdirSync(out, { recursive: true });
 const result = join(out, 'result.txt');
 writeFileSync(result, '');
@@ -174,6 +174,24 @@ await check('page-loaded-before-attach', async () => {
   const before = adb('logcat', '-d', '-s', 'Compose785').toString().match(/views before the attach: (\d+)/)?.[1];
   if (!before || before === '0') throw new Error(`not tested: ${before ?? 'no'} Compose views before the attach`);
   return card;
+});
+
+// Nothing else on the screen changes when the view is shown.
+await fresh('--ez', 'early', 'true', '--ez', 'hidden', 'true');
+await check('hidden-root-shown-by-the-host', async () => {
+  await sleep(3000);
+  if (cards().length > 0) throw new Error('not tested: a card was shown before the host showed the root');
+  const card = await wholeCard('page');
+  const ready = adb('logcat', '-d', '-s', 'Compose785').toString().match(/hidden views in the window: (\d+)/)?.[1];
+  if (!ready || ready === '0') throw new Error(`not tested: ${ready ?? 'no'} hidden Compose views had a size`);
+  return card;
+});
+
+await fresh('--ez', 'late', 'true');
+await check('hidden-view-shown-by-the-page', async () => {
+  await wholeCard('page');
+  if (cards().some((card) => card.label === 'late')) throw new Error('not tested: the late card was shown at once');
+  return wholeCard('late');
 });
 
 await fresh();

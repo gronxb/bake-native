@@ -2,7 +2,7 @@
 // see probes/785/device.ts.
 import { defineCustomView, List, Modal, Pressable, Text, View, type ViewProps } from '@bake-native/react';
 import { BottomSheet, Host } from '@bake-native/react/ui';
-import { createElement, useState } from 'react';
+import { createElement, useEffect, useState } from 'react';
 
 const ComposeCard = defineCustomView<ViewProps & { label: string }>({ name: 'Compose785', props: ['label'] });
 const ROWS = Array.from({ length: 60 }, (_, i) => i);
@@ -26,7 +26,15 @@ function Content({ name, close }: { name: string; close: () => void }) {
   );
 }
 
-export default function App() {
+export default function App({ late }: { late?: boolean }) {
+  // The first render is the baked one. Then the late card is there without a box, and gets one.
+  const [lateCard, setLateCard] = useState<'none' | 'flex' | undefined>();
+  useEffect(() => {
+    if (!late) return;
+    setLateCard('none');
+    const timer = setTimeout(() => setLateCard('flex'), 6000);
+    return () => clearTimeout(timer);
+  }, [late]);
   const [open, setOpen] = useState('');
   const close = () => setOpen('');
   return (
@@ -56,6 +64,12 @@ export default function App() {
             <Content name="window" close={close} />,
           )
         : null}
+      {lateCard ? (
+        <ComposeCard
+          label="late"
+          style={{ display: lateCard, position: 'absolute', top: 72, left: 16, right: 16, height: 44 }}
+        />
+      ) : null}
     </View>
   );
 }
