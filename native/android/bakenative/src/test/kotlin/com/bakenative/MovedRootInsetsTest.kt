@@ -79,6 +79,9 @@ class MovedRootInsetsTest {
     /** The commits that the draw listeners of the root made, for every frame. */
     private val commitsBeforeDraw = mutableListOf<Int>()
 
+    /** Where the root was in the window in every frame that was drawn. */
+    private val placesDrawn = mutableListOf<Int>()
+
     private fun commits() = NativeCalls.log.count { it.startsWith("commit") }
 
     /** Shows a root of [height] px at [top], and checks the page it starts with, from its first picture on. */
@@ -105,6 +108,7 @@ class MovedRootInsetsTest {
         // Added after the listener of the root, so it sees what the frame shows.
         stage.viewTreeObserver.addOnPreDrawListener {
             commitsBeforeDraw.add(commits() - commitsOfLayout)
+            placesDrawn.add(placeOfRoot())
             pictures.add(root.viewportDpForTest.second)
         }
         stage.dispatchApplyWindowInsets(bars)
@@ -133,14 +137,28 @@ class MovedRootInsetsTest {
         root.dispatchApplyWindowInsets(bars)
     }
 
+    /** As [compose], with the insets that Compose 1.11 really gives: without what lies between its view and the window's edge. */
+    private fun composeByPlace(top: Int) {
+        stage.childTop = top
+        slot.layout(0, top, slot.width, top + slot.height)
+        val below = root.rootView.height - (top + slot.height)
+        root.dispatchApplyWindowInsets(bars.inset(0, top.coerceAtLeast(0), 0, below.coerceAtLeast(0)))
+    }
+
     /** BottomSheetBehavior: no layout, no insets. */
     private fun offset(top: Int) {
         stage.childTop = top
         slot.offsetTopAndBottom(top - slot.top)
     }
 
-    /** A ScrollView: no layout, no insets, and the bounds of its children stay. */
-    private fun scroll(top: Int) = stage.scrollTo(0, stage.childTop - top)
+    /**
+     * A ScrollView: no layout, no insets, and the bounds of its children stay. A device draws after every step of a
+     * scroll. Here that was seen to be missing in some frames, so this asks the window for the draw, not for a layout.
+     */
+    private fun scroll(top: Int) {
+        stage.scrollTo(0, stage.childTop - top)
+        ReflectionHelpers.callInstanceMethod<Any?>(stage.rootView.parent, "invalidate")
+    }
 
     private fun move(places: Iterable<Int>, to: (Int) -> Unit) {
         for (place in places) {
@@ -182,6 +200,23 @@ class MovedRootInsetsTest {
         assertEquals("back", nothing, atRest())
         // Half under the bar it keeps what it has, as a plain view in a list does.
         move(140 downTo -100 step 20, ::compose)
+        assertEquals("half under the bar", nothing, atRest())
+        assertEquals(400f to 200f, root.viewportDpForTest)
+    }
+
+    /** The first insets of Compose come after the layout of the root, and no other layout follows while the list scrolls. */
+    @Test
+    fun aCardInAComposeListThatGivesInsetsByPlaceHearsNothingAtEightPixelsAFrame() {
+        for (start in listOf(160, 48)) {
+            if (start == 160) show(top = start, height = 400, pageDp = 200f)
+            composeByPlace(start)
+            assertEquals("at rest at $start", nothing, atRest())
+            move(start - 8 downTo -440 step 8, ::composeByPlace)
+            assertEquals("above the window, from $start", nothing, atRest())
+            move(-432..start step 8, ::composeByPlace)
+            assertEquals("back at $start", nothing, atRest())
+        }
+        move(40 downTo -96 step 8, ::composeByPlace)
         assertEquals("half under the bar", nothing, atRest())
         assertEquals(400f to 200f, root.viewportDpForTest)
     }
@@ -310,11 +345,13 @@ class MovedRootInsetsTest {
     fun aRootThatOnlyScrollsNeverCommitsBeforeTheDraw() {
         show(top = 160, height = 400, pageDp = 200f)
         commitsBeforeDraw.clear()
-        move(140 downTo -440 step 20, ::scroll)
-        move(-420..160 step 20, ::scroll)
+        placesDrawn.clear()
+        val places = (140 downTo -440 step 20) + (-420..160 step 20)
+        move(places, ::scroll)
+        // One frame for every place, so each of them shows the root where it was not before.
+        assertEquals("places in the drawn frames", places, placesDrawn.toList())
         atRest()
-        assertTrue("frames", commitsBeforeDraw.size >= 50)
-        assertEquals(0, commitsBeforeDraw.sum())
+        assertEquals("commits before the draws", 0, commitsBeforeDraw.sum())
     }
 
     /** The same layout runs again for new bars, when the root was already shown. */
@@ -510,16 +547,18 @@ class MovedRootInsetsTest {
 
     // --- the frame callback ------------------------------------------------------------------------
 
-    /** Whether something waits for the next frame. */
-    private fun waitsForAFrame(): Boolean {
-        val next = looper.nextScheduledTaskTime
-        return next != Duration.ZERO && next.toMillis() <= SystemClock.uptimeMillis() + FRAME.toMillis()
-    }
+    /**
+     * Whether something waits for the next frame. A paused frame is only a time in the choreographer, 0
+     * without one; the looper does not know it. A redraw waits too, so ask after the last frame that draws.
+     */
+    private fun waitsForAFrame(): Boolean =
+        ShadowChoreographer.getNextVsyncTimeNanos() > Duration.ofMillis(SystemClock.uptimeMillis()).toNanos()
 
     private fun startMoving() {
         show(top = 800, height = 1400, pageDp = 652f)
         assertFalse("idle before it moves", waitsForAFrame())
         move(760 downTo 400 step 40, ::offset)
+        // Also proves that the helper sees a waiting frame, so its "no" below means something.
         assertTrue("the root waits for its rest", waitsForAFrame())
     }
 

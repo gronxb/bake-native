@@ -39,6 +39,9 @@ internal class BakeRootPlaceWatch(private val root: BakeNativeRootView) :
     override fun onPreDraw(): Boolean {
         if ((placement.moves && !placement.unchecked) || !placeMatters()) return true
         val place = root.laidOutPlaceInWindow()
+        // Compose gives the first insets after the layout of the root, and scrolling lays nothing out. Bars that stay
+        // new would be read again at every place.
+        root.windowBars?.fresh = false
         if (placement.readsBeforeDraw(place)) {
             root.takeSafeAreaBeforeDraw(place)
             root.reportKeyboardAtRest()
