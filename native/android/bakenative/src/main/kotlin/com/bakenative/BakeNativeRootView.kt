@@ -473,6 +473,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return super.onApplyWindowInsets(insets)
     }
 
+    /**
+     * Android calls this in the layout after the page took the focus (see `bindViewHost`), also when a
+     * view in the page has got the focus since. That view keeps it, if it can.
+     */
+    override fun restoreDefaultFocus(): Boolean {
+        val focused = findFocus()
+        if (focused != null && focused.isShown && focused.width > 0 && focused.height > 0) return true
+        return super.restoreDefaultFocus()
+    }
+
     // Window visibility alone misses a hidden card or a hidden ancestor.
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)

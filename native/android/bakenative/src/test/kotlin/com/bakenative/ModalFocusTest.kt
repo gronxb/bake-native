@@ -155,19 +155,31 @@ internal class ModalFocusTest : OverlayFocusPage() {
 
     @Test
     fun outsideTouchModeThePageFieldStaysWithoutFocusAndTheKeysStartAtTheButton() {
-        leaveTouchMode(activity.window.decorView)
+        touchMode = false
         openConfirm()
         assertFocusedInDialog(ID_CONFIRM)
         assertSame("the page itself keeps the keys", root, activity.window.decorView.findFocus())
         idle()
-        leaveTouchMode(dialogDecor())
+        assertFocusedInDialog(ID_CONFIRM)
         assertEquals(emptyList<String>(), ModalCore.events)
         assertSame("the next key press goes on", view(ID_CANCEL), view(ID_CONFIRM).focusSearch(View.FOCUS_DOWN))
     }
 
     @Test
+    fun outsideTouchModeAButtonMountedAndFocusedInOneCommitKeepsTheFocus() {
+        touchMode = false
+        js {
+            button(ID_NEW_BUTTON, ID_PAGE, 2)
+            batch.setFocus(ID_OPENER, false)
+            batch.setFocus(ID_NEW_BUTTON, true)
+        }
+        assertSame(view(ID_NEW_BUTTON), activity.window.decorView.findFocus())
+    }
+
+    @Test
     fun unmountingAModalGivesTheFieldOfTheModalBelowNoFocus() {
         for (touch in listOf(true, false)) {
+            touchMode = touch
             openModal(ID_MODAL, ID_OPENER, ID_CONFIRM) {
                 field(ID_FIELD, ID_MODAL, 0)
                 button(ID_CONFIRM, ID_MODAL, 1)
@@ -175,7 +187,6 @@ internal class ModalFocusTest : OverlayFocusPage() {
             idle()
             openModal(ID_SECOND_MODAL, ID_CONFIRM, ID_SECOND_CONFIRM) { button(ID_SECOND_CONFIRM, ID_SECOND_MODAL, 0) }
             idle()
-            if (!touch) leaveTouchMode(dialogDecor())
             ModalCore.events.clear()
             unmountTopModal(ID_SECOND_MODAL, listOf(ID_SECOND_CONFIRM), to = ID_CONFIRM)
             idle()

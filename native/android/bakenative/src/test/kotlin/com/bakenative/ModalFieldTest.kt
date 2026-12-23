@@ -79,7 +79,16 @@ internal class ModalFieldTest : OverlayFocusPage() {
     }
 
     @Test
-    fun aSyllableBeingComposedStaysWholeWhenTheModalMoves() {
+    fun aSyllableBeingComposedStaysWholeWhenTheModalMoves() = composeWhileTheModalMoves()
+
+    /** With a hardware keyboard the page itself is ready to take the focus. */
+    @Test
+    fun outsideTouchModeASyllableBeingComposedStaysWholeWhenTheModalMoves() {
+        touchMode = false
+        composeWhileTheModalMoves()
+    }
+
+    private fun composeWhileTheModalMoves() {
         type("")
         val before = typed.onCreateInputConnection(EditorInfo())!!
         before.setComposingText("\uD55C", 1)
@@ -90,7 +99,7 @@ internal class ModalFieldTest : OverlayFocusPage() {
         ModalCore.inPage = true
         js { batch.setFrame(ID_MODAL, 0f, 0f, 200f, 180f) }
         assertSame(activity.window.decorView, typed.rootView)
-        assertTrue(typed.isFocused)
+        assertSame("the field keeps the focus", typed, typed.rootView.findFocus())
         assertEquals("\uD55C", typed.text.toString())
         assertEquals(1, typed.selectionStart)
         assertEquals("the composition ended, nothing else", listOf("compositionend $ID_FIELD"), ModalCore.events)
