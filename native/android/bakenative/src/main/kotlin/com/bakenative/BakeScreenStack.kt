@@ -358,8 +358,9 @@ internal class BakeScreenStack(
                 val activeEnter: Transition?
                 val activeExit: Transition?
                 if (atomicReplace && replaceAnimation != "push") {
-                    activeEnter = fromPage?.popEnterTransition ?: transition.popEnter
-                    activeExit = (from.returnTransition as? Transition) ?: transition.popExit
+                    // Both sides of one pop. Null means that the side stays still, as the page under a zoom does.
+                    activeEnter = if (fromPage != null) fromPage.popEnterTransition else transition.popEnter
+                    activeExit = if (fromPage != null) fromPage.returnTransition as Transition? else transition.popExit
                 } else {
                     activeEnter = transition.enter
                     activeExit = transition.exit

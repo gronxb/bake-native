@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
+import androidx.transition.Fade
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -250,6 +251,42 @@ class BakeScreenAnimationPresetsTest {
         assertEquals(listOf("screen-a", "screen-b", "screen-c"), popped)
 
         stack.reset()
+    }
+
+    /** One motion: no side comes from the page that enters. Mixed, one page is gone while the other still slides in. */
+    @Test
+    fun replaceAsPopLeavesASideStillThatTheOutgoingPopLeavesStill() {
+        val still = mapOf<String, (Map<*, *>) -> BakeScreenTransition>(
+            "onlyEnters" to { _ -> BakeScreenTransition(enter = Fade(), exit = null, popEnter = Fade(), popExit = null) },
+        )
+        // The pop of a zoom fades the closing page and leaves the page under it alone.
+        for ((outgoing, enters, exits) in listOf(Triple("zoom", false, true), Triple("onlyEnters", true, false))) {
+            val views = mutableMapOf<String, View>()
+            fun page(key: String) = FrameLayout(activity).also {
+                container.addView(it)
+                it.layout(0, 0, 400, 800)
+                views[key] = it
+            }
+            page("bn-screen-0")
+            val entered = mutableListOf<String>()
+            val stack = BakeScreenStack(activity, container, views::get, {}, entered::add, templates = still)
+            page("old")
+            assertEquals(true, stack.call("push", listOf("old", outgoing, mapOf("context" to emptyMap<String, Any>()))))
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            val old = stack.pageManager?.findFragmentByTag("old") as BakePageFragment
+            page("new")
+            val slide = mapOf("context" to mapOf("replaceAnimation" to "pop"))
+            assertEquals(true, stack.call("replace", listOf("new", "slideFromRight", slide)))
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            assertEquals(outgoing, listOf("old", "new"), entered)
+            val new = stack.pageManager?.findFragmentByTag("new") as BakePageFragment
+            assertEquals("$outgoing: the new page moves", enters, new.enterTransition is Fade)
+            assertEquals("$outgoing: the new page moves in its own way", enters, new.enterTransition != null)
+            assertEquals("$outgoing: the old page moves", exits, old.exitTransition is Fade)
+            assertEquals("$outgoing: the old page moves in the new page's way", exits, old.exitTransition != null)
+            stack.reset()
+            container.removeAllViews()
+        }
     }
 
     @Test
