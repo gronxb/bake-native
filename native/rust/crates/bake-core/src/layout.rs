@@ -58,6 +58,13 @@ pub trait LayoutEngine {
     fn frame(&self, id: LayoutNodeId) -> Frame;
 }
 
+/// What the layout engine keeps for one node: its style, two results and the cache.
+const ENTRY_BYTES: usize = size_of::<Style>() + 2 * size_of::<taffy::Layout>() + size_of::<taffy::Cache>();
+
+/// The native memory of one node, for the garbage collector of the runtime that holds it. A fixed
+/// lower value: text, styles of its own and the host's view come on top.
+pub const NODE_NATIVE_BYTES: usize = size_of::<Node>() + ENTRY_BYTES;
+
 pub struct TaffyLayout {
     pub(crate) runs: u64,
     tree: TaffyTree<*mut Node>,

@@ -60,6 +60,9 @@ void JsiBridge::ensureBakedIndex() {
 jsi::Object JsiBridge::makeNodeHandle(bake_node *node, bool is_root) {
   jsi::Object handle(rt_);
   handle.setNativeState(rt_, std::make_shared<detail::BakeNodeState>(node, is_root, finalizer_stats_));
+  // Hermes sees only this small object. A removed node is freed when Hermes collects it, so say
+  // how much native memory waits for that (#547). Further handles of a node do not count again.
+  if (!is_root) handle.setExternalMemoryPressure(rt_, bake_jsi_core_node_bytes());
   return handle;
 }
 

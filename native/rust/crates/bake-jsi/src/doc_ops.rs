@@ -153,6 +153,11 @@ pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn bake_jsi_core_node_bytes() -> usize {
+    bake_core::layout::NODE_NATIVE_BYTES
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_create(ctx: Ctx, kind: u8) -> *mut Node {
     let (Some(doc), Some(tag)) = (ctx.cast::<DocCore>().as_mut(), Tag::from_u32(kind.into()))
     else {
