@@ -12,11 +12,14 @@ final class StoppedScrollTests: XCTestCase {
     let hit: UIView
     let kind: UITouch.TouchType
     var point: CGPoint
-    init(_ hit: UIView, _ point: CGPoint, _ kind: UITouch.TouchType = .direct) {
+    let time: TimeInterval
+    init(_ hit: UIView, _ point: CGPoint, _ kind: UITouch.TouchType = .direct, time: TimeInterval = 0) {
       self.hit = hit
       self.point = point
       self.kind = kind
+      self.time = time
     }
+    override var timestamp: TimeInterval { time }
     override var view: UIView? { hit }
     override var type: UITouch.TouchType { kind }
     override func location(in view: UIView?) -> CGPoint { point }
@@ -24,7 +27,12 @@ final class StoppedScrollTests: XCTestCase {
 
   private final class Event: UIEvent {
     let mask: UIEvent.ButtonMask
-    init(mask: UIEvent.ButtonMask = []) { self.mask = mask }
+    let time: TimeInterval
+    init(mask: UIEvent.ButtonMask = [], time: TimeInterval = 0) {
+      self.mask = mask
+      self.time = time
+    }
+    override var timestamp: TimeInterval { time }
     override var type: UIEvent.EventType { .touches }
     override var buttonMask: UIEvent.ButtonMask { mask }
   }
@@ -179,6 +187,158 @@ final class StoppedScrollTests: XCTestCase {
     tap.touchesBegan([next], with: Event())
     tap.touchesEnded([next], with: Event())
     XCTAssertEqual(tap.states, [.ended])
+  }
+
+  // MARK: - UIKit ends the scroll between the lookup and the touch, as in the bounce at an edge
+
+  /// What the observer of `container` says about each touch.
+  private final class Heard { var changes: [String] = [] }
+
+  private func observe(_ container: UIView) -> (BakeActivePressGesture, Heard) {
+    let heard = Heard()
+    let observer = BakeActivePressGesture { change, _ in
+      switch change {
+      case .down(_, let stopped): heard.changes.append(stopped ? "stop" : "down")
+      case .lift: heard.changes.append("lift")
+      case .cancel: heard.changes.append("cancel")
+      }
+    }
+    container.addGestureRecognizer(observer)
+    return (observer, heard)
+  }
+
+  /// UIKit's order: it looks the view up, more than once, then asks the recognizers about the touch.
+  /// `moving` coasts at the first lookup only.
+  private func land(_ time: TimeInterval, in top: UIView, at point: CGPoint, moving: [UIScrollView] = []) throws -> Touch {
+    coasting = moving
+    let event = Event(time: time)
+    let hit = try XCTUnwrap(top.hitTest(point, with: event))
+    coasting = []
+    XCTAssertTrue(top.hitTest(point, with: event) === hit, "one event finds one view")
+    let touch = Touch(hit, point, time: time)
+    if let observer = BakeActivePressGesture.nearest(to: hit) {
+      _ = observer.gestureRecognizer(observer, shouldReceive: touch)
+    }
+    return touch
+  }
+
+  private func lift(_ touch: Touch) {
+    guard let observer = BakeActivePressGesture.nearest(to: touch.view) else { return }
+    observer.touchesEnded([touch], with: Event(time: touch.time))
+    observer.reset()
+  }
+
+  func testAScrollThatUIKitEndsBeforeTheTouchStillCountsAsStopped() throws {
+    let (scroller, content) = scrollerWithContent()
+    let (_, heard) = observe(scroller)
+    let stopping = try land(1, in: scroller, at: at, moving: [scroller])
+    XCTAssertTrue(stopping.view === scroller)
+    XCTAssertEqual(heard.changes, ["stop"])
+    XCTAssertTrue(BakeActivePressGesture.stoppedScroll(stopping))
+    lift(stopping)
+    heard.changes = []
+    // The run-back is over: the list rests at its edge.
+    let next = try land(2, in: scroller, at: at)
+    XCTAssertTrue(next.view === content)
+    XCTAssertFalse(BakeActivePressGesture.stoppedScroll(next))
+    lift(next)
+    XCTAssertEqual(heard.changes, ["down", "lift"])
+  }
+
+  func testTheInnerScrollStopsWhenUIKitEndedTheOuterOneFirst() throws {
+    let (outer, content) = scrollerWithContent()
+    let (inner, _) = scrollerWithContent()
+    content.addSubview(inner)
+    inner.contentSize = CGSize(width: 200, height: 1000)
+    inner.setContentOffset(CGPoint(x: 0, y: 50), animated: true)
+    let (_, heard) = observe(outer)
+    _ = try land(1, in: outer, at: at, moving: [outer, inner])
+    XCTAssertEqual(heard.changes, ["stop"])
+    XCTAssertEqual(inner.layer.animationKeys() ?? [], [])
+  }
+
+  /// `count` roots of 200 by 100 below each other, offset in a scroll view of the app.
+  private func hosted(_ count: Int) -> (UIScrollView, [BakeNativeRootView]) {
+    let host = UIScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 400))
+    host.contentSize = CGSize(width: 300, height: 2000)
+    let roots = (0 ..< count).map { index in
+      let root = BakeNativeRootView(frame: CGRect(x: 30, y: 60 + 120 * index, width: 200, height: 100))
+      host.addSubview(root)
+      let child = BakeView(frame: root.bounds)
+      root.pageContentView.addSubview(child)
+      root.pageContentView.frame = root.bounds
+      root.pageScrollView.frame = root.bounds
+      return root
+    }
+    return (host, roots)
+  }
+
+  func testAHostScrollThatUIKitEndsFirstMarksTheTouchForTheWholeRoot() throws {
+    let (host, roots) = hosted(1)
+    defer { roots.forEach { $0.destroy() } }
+    let inRoot = CGPoint(x: 50, y: 80)
+    let stopping = try land(1, in: host, at: inRoot, moving: [host])
+    XCTAssertTrue(stopping.view === roots[0])
+    // `pressoutside` and the keyboard ask this.
+    XCTAssertTrue(BakeActivePressGesture.stoppedScroll(stopping))
+    lift(stopping)
+    let next = try land(2, in: host, at: inRoot)
+    XCTAssertFalse(next.view === roots[0])
+    XCTAssertFalse(BakeActivePressGesture.stoppedScroll(next))
+    lift(next)
+  }
+
+  func testTwoRootsInOneHostScrollView() throws {
+    let (host, roots) = hosted(2)
+    defer { roots.forEach { $0.destroy() } }
+    let first = try land(1, in: host, at: CGPoint(x: 50, y: 80), moving: [host])
+    XCTAssertTrue(BakeActivePressGesture.stoppedScroll(first))
+    // A second finger on the other root, while the first holds the list still.
+    let second = try land(2, in: host, at: CGPoint(x: 50, y: 200))
+    XCTAssertTrue(second.view?.isDescendant(of: roots[1]) == true)
+    XCTAssertFalse(BakeActivePressGesture.stoppedScroll(second))
+    XCTAssertTrue(BakeActivePressGesture.stoppedScroll(first))
+    lift(second)
+    lift(first)
+  }
+
+  func testASecondFingerDoesNotTurnTheStoppingTouchIntoAPress() throws {
+    let (scroller, _) = scrollerWithContent()
+    let (_, heard) = observe(scroller)
+    let first = try land(1, in: scroller, at: at, moving: [scroller])
+    let second = try land(2, in: scroller, at: CGPoint(x: 60, y: 60))
+    XCTAssertTrue(BakeActivePressGesture.stoppedScroll(first))
+    XCTAssertFalse(BakeActivePressGesture.stoppedScroll(second))
+    lift(first)
+    XCTAssertEqual(heard.changes.first, "stop")
+    XCTAssertFalse(heard.changes.contains("down"))
+  }
+
+  func testALookupWhoseTouchNeverCameDoesNotEatTheNextTap() throws {
+    let (scroller, content) = scrollerWithContent()
+    let (_, heard) = observe(scroller)
+    coasting = [scroller]
+    XCTAssertTrue(scroller.hitTest(at, with: Event(time: 1)) === scroller)
+    coasting = []
+    let tap = try land(2, in: scroller, at: at)
+    XCTAssertTrue(tap.view === content)
+    lift(tap)
+    XCTAssertEqual(heard.changes, ["down", "lift"])
+  }
+
+  func testATakenTouchCountsOnlyUnderTheScrollerThatTookIt() {
+    let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+    let (taker, _) = scrollerWithContent()
+    let (other, otherContent) = scrollerWithContent()
+    page.addSubview(taker)
+    page.addSubview(other)
+    let (observer, heard) = observe(page)
+    coasting = [taker]
+    XCTAssertTrue(taker.hitTest(at, with: Event(time: 1)) === taker)
+    coasting = []
+    // Two fingers of one event have one time.
+    _ = observer.gestureRecognizer(observer, shouldReceive: Touch(otherContent, at, time: 1))
+    XCTAssertEqual(heard.changes, ["down"])
   }
 
   func testATrackpadPressIsNotAStoppedScroll() {
