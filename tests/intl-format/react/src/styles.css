@@ -2,3 +2,6 @@ html, body { margin: 0; }
 body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 20px; }
 .page { display: flex; flex-direction: column; gap: 2px; padding: 16px; }
 .row { margin: 0; font-size: 13px; line-height: 18px; }
+.groups { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.group { padding: 6px 8px; border-radius: 6px; background-color: #e5e7eb; }
+.group-text { font-size: 12px; line-height: 16px; }

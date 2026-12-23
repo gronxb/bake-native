@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { CHROMIUM } from '../../support/intl-languages.ts';
 
 // Intl on every host: tests/intl-format/react formats one fixed instant
 // (2026-12-05T15:04:05.678Z) and a few numbers with explicit locales and options after its first
@@ -83,3 +84,23 @@ test(
     await expect(screen.getByText(exact(`default-date = ${value}`))).toBeVisible();
   },
 );
+
+for (const [group, rows] of Object.entries(CHROMIUM)) {
+  test(
+    `${group} match Chromium`,
+    { tags: scenarioTags('intl-format') },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await open({ app, device, platform, screen });
+      await screen.getByRole('button', `show ${group}`).tap();
+      await expect(screen.getByText(new RegExp(`^formatted ${group}$`))).toBeVisible();
+      // Read every row before failing, so that one run lists all differences.
+      const wrong: string[] = [];
+      for (const [id, value] of Object.entries(rows)) {
+        const start = `${group}-${id} = `;
+        const shown = String(await screen.getByText(new RegExp(`^${start}`)).textContent()).trim();
+        if (shown !== start + value) wrong.push(`${start}${shown.slice(start.length)}   (Chromium: ${value})`);
+      }
+      expect(wrong.join('\n'), 'rows that differ from Chromium').toBe('');
+    },
+  );
+}
