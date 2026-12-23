@@ -1,0 +1,60 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CoreText
+import UIKit
+import XCTest
+
+/// The app's default font draws every weight with the file that Chromium draws it with.
+@MainActor
+final class BakeDefaultFontWeightTests: XCTestCase {
+  private struct Record: Decodable {
+    struct Family: Decodable {
+      let faces: [Int]
+      let drawn: [Int]
+    }
+    let asked: [UInt16]
+    let families: [Family]
+  }
+
+  private static let repository = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  private static let family = "Bake Parity Sans"
+  private static let styles = [400: "Regular", 500: "Medium", 700: "Bold"]
+
+  private var registered: [CGFont] = []
+
+  override func tearDown() async throws {
+    for font in registered { CTFontManagerUnregisterGraphicsFont(font, nil) }
+    registered = []
+    BakeFontRegistry.setDefaultFamily(nil)
+  }
+
+  private func register(_ weights: [Int]) throws {
+    for font in registered { CTFontManagerUnregisterGraphicsFont(font, nil) }
+    registered = try weights.map { weight in
+      let file = "tests/e2e/parity5/fonts/BakeParitySans-\(Self.styles[weight]!).ttf"
+      let provider = try XCTUnwrap(CGDataProvider(url: Self.repository.appendingPathComponent(file) as CFURL))
+      let font = try XCTUnwrap(CGFont(provider))
+      CTFontManagerRegisterGraphicsFont(font, nil)
+      return font
+    }
+    BakeFontRegistry.setDefaultFamily(Self.family)
+    let names = Set(weights.map { "BakeParitySans-\(Self.styles[$0]!)" })
+    XCTAssertEqual(Set(UIFont.fontNames(forFamilyName: Self.family)), names, "SETUP: only these files")
+  }
+
+  private func record() throws -> Record {
+    let file = Self.repository.appendingPathComponent("native/rust/crates/bake-text/corpus/font-weights.json")
+    return try JSONDecoder().decode(Record.self, from: Data(contentsOf: file))
+  }
+
+  func testDefaultFamilyTakesTheFaceTheCSSRulePicks() throws {
+    let record = try record()
+    for family in record.families {
+      try register(family.faces)
+      let drawn = record.asked.map { bakeFont(size: 16, weight: $0).fontName }
+      XCTAssertEqual(drawn, family.drawn.map { "BakeParitySans-\(Self.styles[$0]!)" }, "\(family.faces)")
+    }
+  }
+}
+#endif
