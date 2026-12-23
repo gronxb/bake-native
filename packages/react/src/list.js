@@ -220,6 +220,7 @@ function NativeList({
       listItemHeight: resolvedHeight,
       listFlags,
       'data-bake-list-prepend': prepend.attr,
+      'data-bake-list-rows': view.hostRowsAttr,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,

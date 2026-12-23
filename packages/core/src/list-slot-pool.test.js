@@ -427,3 +427,115 @@ test('with recycleItems a slot keeps its place, whatever row it shows', () => {
     rows,
   );
 });
+
+// A native list picks the rows and tells the pool. The law is the same: a key that stays keeps its slot.
+
+/** A native list as the pool sees it: it applies the rows it is given and reports what it binds. */
+function nativeList(data, capacity) {
+  const pool = createListSlotPool(capacity, true);
+  let applied = 0;
+  const rows = new Map();
+  const set = (next) => {
+    const view = pool.update(next, capacity);
+    const [number, text] = (view.hostRowsAttr ?? '0:').split(':');
+    const isNew = Number(number) > applied;
+    applied = Number(number);
+    for (const id of [...rows.keys()]) if (id >= view.slots.length) rows.delete(id);
+    if (isNew) text.split(',').forEach((row, id) => rows.set(id, Number(row)));
+    return view;
+  };
+  const bind = (id, row) => {
+    for (const [other, at] of rows) if (at === row) rows.delete(other);
+    rows.set(id, row);
+    pool.bind(id, row);
+  };
+  return { pool, rows, set, bind, view: set(data) };
+}
+
+const named = (text) => [...text].map((id) => ({ id }));
+
+test('a native list: a row that stays keeps its slot when rows come in above, between or go', () => {
+  const l = nativeList(named('ABCDEF'), 6);
+  for (let i = 0; i < 6; i++) l.bind(i, i);
+  assert.equal(l.view.hostRowsAttr, undefined);
+  assert.equal(l.set(named('NABCDEF')).hostRowsAttr, '1:1,2,3,4,5,6');
+  assert.equal(l.set(named('NABxCDEF')).hostRowsAttr, '2:1,2,4,5,6,7');
+  // Rows added at the end move nothing.
+  assert.equal(l.set(named('NABxCDEFgh')).hostRowsAttr, '2:1,2,4,5,6,7');
+  // C goes: its slot takes the next free row.
+  assert.equal(l.set(named('NABxDEFgh')).hostRowsAttr, '3:1,2,3,4,5,6');
+  assert.equal(l.set(named('FEDxBAN')).hostRowsAttr, '4:5,4,3,2,1,0');
+});
+
+test('a native list with room gets one new slot for the new row', () => {
+  const l = nativeList(named('ABCDEF'), 24);
+  const { slots } = l.view;
+  const view = l.set(named('NABCDEF'));
+  assert.deepEqual(view.slots.slice(0, 6), slots);
+  assert.equal(view.hostRowsAttr, '1:1,2,3,4,5,6,0');
+});
+
+test('a native list: a slot that left the screen does not speak for a row that another slot shows', () => {
+  const l = nativeList(named('ABCDEF'), 2);
+  l.bind(0, 0);
+  l.bind(1, 1);
+  l.bind(1, 0); // Row A is in slot 1 now. Slot 0 is off the screen and still names row 0.
+  assert.equal(l.set(named('NABCDEF')).slots[1].index, 1);
+  assert.equal(l.pool.update(named('NABCDEF')).slots[0].index, 2);
+});
+
+test('a bind between preparing and committing wins in a native list too', () => {
+  const l = nativeList(named('ABCDEF'), 2);
+  const next = l.pool.prepare(named('NABCDEF'));
+  assert.equal(next.hostRowsAttr, '1:1,2');
+  l.pool.bind(0, 4);
+  l.pool.commit(next);
+  assert.deepEqual(
+    next.slots.map((slot) => slot.index),
+    [5, 2],
+  );
+});
+
+test('a native list: any mix of edits and binds keeps every shown key in its slot', () => {
+  let seed = 5;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  let fresh = 0;
+  let edits = 0;
+  for (let run = 0; run < 300; run++) {
+    const l = nativeList(many(random(30)), 1 + random(8));
+    let data = l.view.data;
+    for (let step = 0; step < 60; step++) {
+      const what = random(7);
+      if (what > 4) {
+        const { slots } = l.pool.update(data);
+        if (slots.length) l.bind(random(slots.length), random(data.length));
+        continue;
+      }
+      const next = [...data];
+      const at = random(data.length + 1);
+      if (what === 0) next.splice(at, 0, { id: 'n' + fresh++ });
+      else if (what === 1) next.unshift({ id: 'n' + fresh++ });
+      else if (what === 2) next.splice(at, 1 + random(3));
+      else if (what === 3 && data.length) next.splice(random(data.length), 0, ...next.splice(random(data.length), 1));
+      else next.push({ id: 'n' + fresh++ }, { id: 'n' + fresh++ });
+      const before = [...l.rows].map(([id, row]) => [id, data[row].id]);
+      const view = l.set(next);
+      const label = `run ${run} step ${step} what ${what}`;
+      const indexes = view.slots.map((slot) => slot.index);
+      assert.equal(new Set(indexes).size, indexes.length, label);
+      assert.ok(
+        indexes.every((row) => row >= 0 && row < next.length),
+        label,
+      );
+      for (const [id, key] of before) {
+        const row = next.findIndex((item) => item.id === key);
+        if (row < 0 || id >= view.slots.length) continue;
+        assert.equal(indexes[id], row, label);
+        assert.equal(l.rows.get(id), row, label + ': the native list knows it');
+        edits++;
+      }
+      data = next;
+    }
+  }
+  assert.ok(edits > 10000, String(edits));
+});
