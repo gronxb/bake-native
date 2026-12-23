@@ -60,7 +60,10 @@ describe('the css.webOnly line of a finding', () => {
   test('the stylesheet of a package: its own line, and the line to add', () => {
     const path = 'node_modules/chips/chips.css';
     const [found] = check(GENERATED, { path, webOnly: '--tw-brightness' });
-    assert.deepEqual([found.file, found.line, found.message], [path, 1, `Refused. ${ADD}`]);
+    assert.deepEqual(
+      [found.file, found.line, found.message],
+      [path, 1, `Refused. The rule \`.brightness-95\` sets it. ${ADD}`],
+    );
     assert.ok(!('webOnly' in found));
   });
 
@@ -80,4 +83,22 @@ describe('the css.webOnly line of a finding', () => {
         { id: 'css-filter-function', kind: 'value', file: 'src/App.tsx', line: 4, column: 5, message: 'Refused.' },
       ]);
     });
+
+  test('a class that gives a variable its value is named, in a stylesheet and in a <style>', () => {
+    const css = '.wide,\n.dark .dim { color: red; --tw-brightness: brightness(95%); }';
+    const [found] = check(`.a { color: red; }\n${css}`, { webOnly: '--tw-brightness' });
+    assert.deepEqual([found.line, found.message], [3, 'Refused. The rule `.wide, .dark .dim` sets it.']);
+    const outside = [{ file: 'src/App.tsrx', line: 7, css }];
+    const [scoped] = check('.a { color: red; }', { outside, webOnly: '--tw-brightness' });
+    assert.deepEqual([scoped.line, scoped.message], [8, 'Refused. The rule `.wide, .dark .dim` sets it.']);
+  });
+
+  test('a variable set in :root or in a style attribute has no class to name', () => {
+    const declared = '--tw-brightness: brightness(95%);';
+    const [root] = check(`:root { ${declared} }`, { webOnly: '--tw-brightness' });
+    assert.equal(root.message, 'Refused.');
+    const outside = [{ file: 'src/App.tsx', line: 4, css: `x { ${declared} }` }];
+    const [inline] = check('.a { color: red; }', { outside, webOnly: '--tw-brightness' });
+    assert.equal(inline.message, 'Refused.');
+  });
 });

@@ -92,7 +92,7 @@ function placeOf(postcss: any, texts: Map<string, string>) {
 }
 
 /** A finding in a bundled sheet, at the place its CSS is written. */
-function findingLocator({ postcss, sheets, written: files = [], read, display, use }: StylesheetCheck) {
+function findingLocator({ postcss, sheets, written: files = [], outside, read, display, use }: StylesheetCheck) {
   const byName = new Map([...sheets, ...files].map((sheet) => [sheet.name, sheet]));
   const origins = new Map<BundledSheet, ReturnType<typeof sheetOrigin>>();
   const place = ({ path, line, column }: SheetPosition) => ({ file: display(path), line, column });
@@ -100,15 +100,23 @@ function findingLocator({ postcss, sheets, written: files = [], read, display, u
   return ({ selector, webOnly, ...d }: any) => {
     if (d.file === null) return { ...d, file: LOWERED_CSS };
     const sheet = byName.get(d.file);
-    if (!sheet) return d;
+    if (!sheet) {
+      const at = ({ file, line, css }: OutsideCss) =>
+        file === d.file && line <= d.line && d.line < line + css.split('\n').length;
+      const css = outside.find(at);
+      return css
+        ? { ...d, message: d.message + settingRule(postcss, css.css, { ...d, line: d.line - css.line + 1 }) }
+        : d;
+    }
     if (!origins.has(sheet)) origins.set(sheet, sheetOrigin(sheet, read));
     const written = origins.get(sheet)!(d.line, d.column);
     if (written) {
       const at = place(written);
+      const message = d.message + settingRule(postcss, sheet.css, d);
       return {
         ...d,
         ...at,
-        ...(at.file.includes('node_modules/') && { message: `${d.message} ${webOnlyHint(d.kind, webOnly)}` }),
+        message: at.file.includes('node_modules/') ? `${message} ${webOnlyHint(d.kind, webOnly)}` : message,
       };
     }
     const node = nodeAt(postcss, sheet.css, d.line, d.column);
@@ -128,6 +136,14 @@ function findingLocator({ postcss, sheets, written: files = [], read, display, u
       message: `${d.message} ${name ? `The class \`${name}\` generates this CSS` : 'A build step generates this CSS'} (${entry}, line ${d.line} after bundling). ${webOnlyHint(d.kind, webOnly)}`,
     };
   };
+}
+
+/** Names the rule with a class that gives a `filter`'s variable its value: the class is what an app uses. */
+function settingRule(postcss: any, css: string, { id, line, column }: any): string {
+  if (id !== 'css-filter-function') return '';
+  const node = nodeAt(postcss, css, line, column);
+  const selector = node?.type === 'decl' && node.prop.startsWith('--') && node.parent.selector;
+  return selector && classOf(selector) ? ` The rule \`${selector.replace(/\s+/g, ' ')}\` sets it.` : '';
 }
 
 function webOnlyHint(kind: string, line?: string): string {
