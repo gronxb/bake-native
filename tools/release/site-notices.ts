@@ -5,11 +5,11 @@
 //
 // docs/scripts/bundled-modules.ts lists the source files of the bundles. Code a tool adds to them has no file there
 // (TOOLS), nor have the logos (LOGOS). It fails on a package without a license text, on a logo that is not the
-// file named here, and on a compiled or bundled file of the built site without notices.
+// file named here or has no entry, and on a compiled or bundled file of the built site without notices.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   bundleComponents,
@@ -21,7 +21,7 @@ import {
   type NoticeComponent,
 } from '../../packages/cli/src/notices.ts';
 import { componentProblems, read, repo } from './licenses.ts';
-import { publicProblems } from './studio-notices.ts';
+import { files, publicProblems } from './studio-notices.ts';
 
 const docs = join(repo, 'docs');
 const SITE = join(docs, 'dist/public');
@@ -78,7 +78,13 @@ function toolComponent({ name, from, where }: { name: string; from?: string; whe
   };
 }
 
-/** The logos in `publicDir`, and why one of them is not the file its entry names. */
+/** BakeNative's own SVG files, at the root of docs/public. */
+const OWN_SVG = /^(bakenative-(logo|mark)(-dark)?|favicon)\.svg$/;
+
+/**
+ * The logos in `publicDir`, and what is wrong with them: one is not the file its entry names, or a file in `frameworks`
+ * or an SVG file anywhere has no entry. Other pictures elsewhere are not looked at.
+ */
 export function logoComponents(publicDir: string): { components: NoticeComponent[]; problems: string[] } {
   const problems: string[] = [];
   const components = LOGOS.map((logo) => {
@@ -97,6 +103,11 @@ export function logoComponents(publicDir: string): { components: NoticeComponent
       ],
     };
   });
+  for (const path of files(publicDir)) {
+    const file = relative(publicDir, path).split(sep).join('/');
+    if (!/^frameworks\/|\.svg$/i.test(file) || OWN_SVG.test(file) || LOGOS.some((logo) => logo.file === file)) continue;
+    problems.push(`${file} has no entry in LOGOS: add its source and license there, or remove the file`);
+  }
   return { components, problems };
 }
 

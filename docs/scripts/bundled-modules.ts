@@ -1,5 +1,5 @@
 // Writes which source files the site's browser bundles contain (scripts, styles, fonts), for their third-party
-// notices: tools/release/studio-notices.ts --site reads the list after the build.
+// notices: tools/release/site-notices.ts reads the list after the build.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

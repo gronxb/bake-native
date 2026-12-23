@@ -53,7 +53,7 @@ export function wasmComponents(): NoticeComponent[] {
   return sortComponents(components);
 }
 
-function* files(dir: string): Generator<string> {
+export function* files(dir: string): Generator<string> {
   for (const entry of readdirSync(dir, { withFileTypes: true }))
     if (entry.isDirectory()) yield* files(join(dir, entry.name));
     else yield join(dir, entry.name);
