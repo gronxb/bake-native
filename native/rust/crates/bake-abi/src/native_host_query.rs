@@ -90,6 +90,21 @@ pub unsafe extern "C" fn bake_native_doc_root_bg_argb(doc: *const NativeDoc) -> 
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_is_dark(
+    doc: *const NativeDoc,
+    page: *const Node,
+    header_argb: u32,
+) -> u8 {
+    if doc.is_null() {
+        return 0;
+    }
+    u8::from((*doc).page_is_dark(page, header_argb))
+}
+
+/// # Safety
+/// Use a live native document and its borrowed nodes or null, serialized without
+/// reentry. Inputs must be readable and outputs writable for their declared lengths.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_root_scroll_locked(doc: *const NativeDoc) -> u8 {
     if doc.is_null() {
         return 0;

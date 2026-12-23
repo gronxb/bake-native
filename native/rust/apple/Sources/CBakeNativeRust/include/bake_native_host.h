@@ -376,6 +376,9 @@ void    *bake_native_doc_view_by_id(const BakeNativeDoc *doc, const char *id_utf
 bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
+/* 1 when text over the top of page (null: the document root) needs light colors. header_argb is the
+   header's own background, 0 when it has none. */
+uint8_t  bake_native_doc_page_is_dark(const BakeNativeDoc *doc, const bake_node *page, uint32_t header_argb);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);

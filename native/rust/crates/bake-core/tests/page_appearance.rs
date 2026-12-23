@@ -1,0 +1,179 @@
+//! `Doc::page_is_dark`: whether text over a page needs light colours. In order: the header's own
+//! background, the opaque colour behind the text, `color-scheme` (CSS Color Adjustment 1: the used
+//! scheme is light unless the page supports dark, and dark with `light dark` in a dark system).
+
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::node::Node;
+use bake_core::tags::Tag;
+use support::mock_doc;
+use support::MockDoc as Doc;
+
+const FILL: &str = "position: absolute; top: 0; left: 0; width: 390px; height: 844px;";
+
+unsafe fn page(dark: bool, css: &str) -> Box<Doc> {
+    let mut doc = mock_doc();
+    doc.set_environment(dark, 2.0, false, "en");
+    doc.load_stylesheet(css);
+    doc.commit(390.0, 844.0);
+    doc
+}
+
+unsafe fn add(doc: &mut Doc, parent: *mut Node, class: &str) -> *mut Node {
+    let node = doc.create_node(Tag::View);
+    doc.set_class_list(node, class);
+    doc.insert_node(parent, node, std::ptr::null_mut());
+    node
+}
+
+unsafe fn is_dark(doc: &Doc) -> bool {
+    doc.page_is_dark(std::ptr::null(), 0)
+}
+
+/// `color-scheme`, the page is dark in a light system, in a dark system.
+const SCHEMES: [(&str, bool, bool); 5] = [
+    ("", false, false),
+    ("color-scheme: normal;", false, false),
+    ("color-scheme: light;", false, false),
+    ("color-scheme: dark;", true, true),
+    ("color-scheme: light dark;", false, true),
+];
+
+#[test]
+fn a_known_surface_wins_over_color_scheme_and_nothing_else_does() {
+    let backgrounds = [
+        // (body's declaration, Some(dark) when the colour itself decides)
+        ("", None),
+        ("background: #0b0e14;", Some(true)),
+        ("background: #f3f7f7;", Some(false)),
+        ("background: rgba(0, 0, 0, 0.9);", None),
+        ("background: rgba(255, 255, 255, 0.9);", None),
+        ("background-image: linear-gradient(#000, #000);", None),
+        ("background-image: linear-gradient(#fff, #fff);", None),
+        ("background-image: radial-gradient(#000, #000);", None),
+        ("background: #000 url(photo.png);", None),
+    ];
+    for system_dark in [false, true] {
+        for (scheme, in_light, in_dark) in SCHEMES {
+            for (background, known) in backgrounds {
+                let css = format!(":root {{ {scheme} }} body {{ {background} }}");
+                let want = known.unwrap_or(if system_dark { in_dark } else { in_light });
+                unsafe {
+                    assert_eq!(is_dark(&page(system_dark, &css)), want, "{css} system dark: {system_dark}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_without_a_stylesheet_is_light() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.set_environment(true, 2.0, false, "en");
+        doc.commit(390.0, 844.0);
+        assert!(!is_dark(&doc));
+    }
+}
+
+#[test]
+fn the_headers_own_background_wins_over_the_page() {
+    unsafe {
+        let light = page(true, "body { background: #fff }");
+        let dark = page(false, "body { background: #000 }");
+        assert!(light.page_is_dark(std::ptr::null(), 0xff11_2233));
+        assert!(!dark.page_is_dark(std::ptr::null(), 0xffff_ffff));
+        // A partly transparent one is not a known surface: color-scheme decides (light here).
+        assert!(!dark.page_is_dark(std::ptr::null(), 0x8000_0000));
+        assert!(dark.page_is_dark(std::ptr::null(), 0));
+    }
+}
+
+#[test]
+fn each_page_of_a_stack_has_its_own_answer() {
+    let css = format!(
+        "body {{ background: #fff }} .page {{ {FILL} }} .dark {{ background: #000 }} .light {{ background: #fff }}"
+    );
+    unsafe {
+        let mut doc = page(false, &css);
+        let root = doc.root;
+        let clear = add(&mut doc, root, "page");
+        let dark = add(&mut doc, root, "page dark");
+        let light = add(&mut doc, root, "page light");
+        doc.commit(390.0, 844.0);
+        assert!(!doc.page_is_dark(clear, 0), "body shows through");
+        assert!(doc.page_is_dark(dark, 0));
+        assert!(!doc.page_is_dark(light, 0));
+    }
+}
+
+#[test]
+fn the_first_page_answers_for_the_root() {
+    // The first page has the colour of what is behind it, so only its place tells it apart.
+    let css = format!(
+        "body {{ background: #fff }} .page {{ {FILL} }} .dark {{ background: #000 }} .light {{ background: #fff }}"
+    );
+    unsafe {
+        let mut doc = page(false, &css);
+        let root = doc.root;
+        add(&mut doc, root, "page light");
+        add(&mut doc, root, "page dark");
+        doc.commit(390.0, 844.0);
+        assert!(!is_dark(&doc));
+    }
+}
+
+#[test]
+fn a_page_painted_on_a_wrapper_counts_and_a_card_does_not() {
+    let css = format!(
+        "body {{ background: #fff }} .fill {{ {FILL} }} .dark {{ background: #000 }}
+         .card {{ position: absolute; top: 100px; left: 0; width: 390px; height: 300px; background: #000 }}
+         .gone {{ display: none }}"
+    );
+    unsafe {
+        for (classes, want) in [("fill dark", true), ("card", false), ("fill dark gone", false)] {
+            let mut doc = page(false, &css);
+            let root = doc.root;
+            let screen = add(&mut doc, root, "fill");
+            add(&mut doc, screen, classes);
+            doc.commit(390.0, 844.0);
+            assert_eq!(doc.page_is_dark(screen, 0), want, "{classes}");
+            assert_eq!(is_dark(&doc), want, "from the root: {classes}");
+        }
+    }
+}
+
+/// There is no `document.documentElement` on native, so an app switches its theme with a class on
+/// a box in the page: its background, or only its `color-scheme`.
+#[test]
+fn a_theme_class_switched_at_run_time_changes_the_answer() {
+    for theme in ["background: #000", "color-scheme: dark"] {
+        let css = format!(".app {{ {FILL} }} .dark {{ {theme} }}");
+        unsafe {
+            let mut doc = page(false, &css);
+            let root = doc.root;
+            let app = add(&mut doc, root, "app");
+            for dark in [false, true, false] {
+                doc.set_class_list(app, if dark { "app dark" } else { "app" });
+                doc.commit(390.0, 844.0);
+                assert_eq!(is_dark(&doc), dark, "{theme}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_system_switch_changes_only_a_page_that_follows_it() {
+    let adaptive = "body { background: #fff } @media (prefers-color-scheme: dark) { body { background: #000 } }";
+    for (css, follows) in [(adaptive, true), (":root { color-scheme: light dark }", true), ("body { background: #fff }", false)] {
+        unsafe {
+            let mut doc = page(false, css);
+            for system_dark in [true, false, true] {
+                doc.set_environment(system_dark, 2.0, false, "en");
+                doc.commit(390.0, 844.0);
+                assert_eq!(is_dark(&doc), follows && system_dark, "{css}");
+            }
+        }
+    }
+}

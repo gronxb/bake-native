@@ -25,6 +25,7 @@ mod layout_state;
 pub(crate) mod line_clamp;
 mod overlays;
 pub use overlays::HostOverlayEntry;
+mod page_appearance;
 mod paint;
 mod display_list;
 mod pseudo;
