@@ -3,6 +3,7 @@ use super::*;
 impl DocCore {
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
         self.overlays.remove_node(node);
+        self.place_layers();
         self.input.clear_node(node);
         self.motion.remove_node(node);
         if !self.parked.is_empty() {
