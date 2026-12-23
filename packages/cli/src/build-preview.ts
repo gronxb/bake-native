@@ -63,7 +63,7 @@ export function previewCommit(
     context.__bakeBakePreview = true;
     // The bake's traps (bake-prelude.js): every value the first render reads that a baked first
     // screen cannot know (time, randomness, Intl, dialogs, the host's props) is recorded, and the
-    // render fails with all of them (FirstScreenReads). Strong also traps module initialization.
+    // render fails with all of them (FirstScreenReads), those of module initialization included.
     context.__bakeBaking = true;
     if (strong) context.__bakeStrictBake = true;
   }
@@ -90,7 +90,7 @@ export function previewCommit(
   );
   if (baking) runInContext(readFileSync(bakePreludeSource, 'utf8'), context, { filename: 'bake-prelude.js' });
   let loadError: string | undefined, stack: string | undefined, hostErrors: BuildFinding[] | undefined;
-  let reads: { what: string; stack: string }[] | undefined;
+  let reads: { what: string; stack: string; load?: boolean }[] | undefined;
   /** The error the render threw after its reads (FirstScreenReads' cause). */
   let cause: ReturnType<typeof evaluationError> | undefined;
   try {
@@ -234,7 +234,7 @@ export function previewScreens(
   const screenPreviews = new Map<string, ReturnType<typeof previewCommit>>();
   let notFoundPreview: ReturnType<typeof previewCommit> | null = null;
   let preview: ReturnType<typeof previewCommit>;
-  // Strong (compiler.strong, verifyAdoption, strictPreview) also traps module initialization and the
+  // Strong (compiler.strong, verifyAdoption, strictPreview) also traps local calendar reads and the
   // presence or enumeration of the host's props.
   const strong = opts.strictPreview === true || opts.verifyAdoption === true;
   let lookups: ReturnType<typeof sourceLookups> | undefined;

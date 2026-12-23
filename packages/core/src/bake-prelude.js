@@ -27,10 +27,14 @@
   /** Reads recorded since the traps went in. */
   const reads = [];
 
-  /** Records a read of `what` (with the stack that made it) while baking; true when it did. */
+  /** The app's modules are still loading: the root has not started to render. */
+  let loading = false;
+
+  /** Records a read of `what` (with the stack that made it) while baking; true when it did.
+   *  `load`: a module made it while it loaded, so no component is on its stack. */
   function recordRead(what) {
     if (!globalThis.__bakeBaking) return false;
-    reads.push({ what, stack: String(new Error().stack ?? '') });
+    reads.push({ what, stack: String(new Error().stack ?? ''), ...(loading && { load: true }) });
     return true;
   }
 
@@ -75,25 +79,34 @@
     if (reads.length) throw new FirstScreenReads(reads.splice(0), cause);
   }
 
+  /** The value each trap in place stands for. */
+  const originals = new Map();
+
   /**
    * Replaces the time, randomness and Intl globals and the locale-dependent string methods with
    * ones that record the read and return a stand-in while the first commit is rendered; returns
-   * the function that puts them back.
+   * the function that puts them back. A second call traps only what the host has added or replaced
+   * since: its alert() and Worker come after this script.
    */
   function installBakeTraps(g = globalThis) {
     const undo = [];
+    // Undone only while the trap is in place: a value the host set over it stays.
+    const put = (owner, key, descriptor, restore) => {
+      Object.defineProperty(owner, key, descriptor);
+      undo.push(() => {
+        if (Object.getOwnPropertyDescriptor(owner, key)?.value === descriptor.value) restore();
+      });
+    };
+    const add = (owner, key, value) =>
+      put(owner, key, { value, writable: true, configurable: true }, () => delete owner[key]);
     // An own property is replaced and put back; one the object inherits (performance.now,
     // crypto.randomUUID on their prototypes) is shadowed by an own one and the shadow removed.
     const swap = (owner, key, value) => {
-      if (!owner || !(key in owner)) return;
+      if (!owner || !(key in owner) || originals.has(owner[key])) return;
       const had = Object.getOwnPropertyDescriptor(owner, key);
-      if (had) {
-        Object.defineProperty(owner, key, { ...had, value });
-        undo.push(() => Object.defineProperty(owner, key, had));
-      } else {
-        Object.defineProperty(owner, key, { value, writable: true, configurable: true });
-        undo.push(() => delete owner[key]);
-      }
+      originals.set(value, owner[key]);
+      if (had) put(owner, key, { ...had, value }, () => Object.defineProperty(owner, key, had));
+      else add(owner, key, value);
     };
     const standIn = (what, value) =>
       function () {
@@ -101,7 +114,7 @@
         return typeof value === 'function' ? value.apply(this, arguments) : value;
       };
 
-    const RealDate = g.Date;
+    const RealDate = originals.get(g.Date) ?? g.Date;
     // Only ISO date-only or explicitly zoned ISO timestamps have a portable string parse.
     const portableDate =
       /^(?:[+-]\d{6}|\d{4})(?:-\d{2}(?:-\d{2})?)?(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/i;
@@ -177,8 +190,8 @@
     if ('Worker' in g) {
       swap(g, 'Worker', BakeWorker);
     } else {
-      Object.defineProperty(g, 'Worker', { value: BakeWorker, writable: true, configurable: true });
-      undo.push(() => delete g.Worker);
+      originals.set(BakeWorker, undefined);
+      add(g, 'Worker', BakeWorker);
     }
     if (g.crypto) {
       swap(
@@ -229,8 +242,8 @@
           },
         },
       );
-      Object.defineProperty(g, 'Intl', { value: stub, writable: true, configurable: true });
-      undo.push(() => delete g.Intl);
+      originals.set(stub, undefined);
+      add(g, 'Intl', stub);
     }
     swap(g.Number.prototype, 'toLocaleString', standIn('Number.prototype.toLocaleString()', ''));
     swap(g.Array.prototype, 'toLocaleString', standIn('Array.prototype.toLocaleString()', ''));
@@ -268,15 +281,24 @@
     };
   }
 
-  // Strong covers synchronous initialization of modules as well as the root's render. Device
-  // VMs never load this script. Reuse the early traps when mount starts, then restore once.
-  const early = globalThis.__bakeStrictBake ? installBakeTraps() : null;
+  // A bake covers the initialization of modules as well as the root's render: a value of the build
+  // machine that a module keeps would be in the first screen too. Device VMs never load this
+  // script. Mount adds the traps for what the host brought since, then takes all of them out.
+  const early = globalThis.__bakeBaking ? installBakeTraps() : null;
+  loading = early !== null;
   globalThis.__bakeBake = {
     FirstScreenReads,
     recordRead,
     bakeProps,
     takePropReads,
     throwIfRead,
-    installBakeTraps: () => early ?? installBakeTraps(),
+    installBakeTraps: () => {
+      loading = false;
+      const mount = installBakeTraps();
+      return () => {
+        mount();
+        early?.();
+      };
+    },
   };
 })();

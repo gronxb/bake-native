@@ -173,6 +173,35 @@ test('new Worker() is recorded during a first-screen bake and returns a no-op st
   assert.throws(throwIfRead, (e) => e instanceof FirstScreenReads && e.reads[0].what === 'new Worker()');
 });
 
+test('a global the host adds between two installs is trapped by the second, and every value comes back', () => {
+  const [now, random] = [Date.now, Math.random];
+  const alert = () => 'shown';
+  const g = globalThis as any;
+  g.__bakeBaking = true;
+  const early = installBakeTraps();
+  g.alert = alert;
+  const mount = installBakeTraps();
+  try {
+    g.alert('Hi');
+    assert.equal(Date.now(), 0);
+    assert.equal(new Date().getTime(), 0);
+  } finally {
+    mount();
+    assert.equal(g.alert, alert);
+    early();
+    delete g.__bakeBaking;
+  }
+  // One record per read: the second install does not wrap the first one's stand-ins.
+  assert.throws(
+    throwIfRead,
+    (e) => JSON.stringify(e.reads.map((r) => r.what)) === JSON.stringify(['alert()', 'Date.now()', 'new Date()']),
+  );
+  assert.equal(g.alert, alert);
+  delete g.alert;
+  assert.equal(Date.now, now);
+  assert.equal(Math.random, random);
+});
+
 test('a bake without the prelude fails closed; outside a bake nothing is recorded', () => {
   const prelude = globalThis.__bakeBake;
   delete globalThis.__bakeBake;
