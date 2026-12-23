@@ -33,7 +33,12 @@ internal data class BakeFontFaceRule(
     val assetPath: String?,
     val assets: AssetManager?,
     val isVariable: Boolean,
+    /** The APK of [assets]: two packages can have the same [assetPath]. */
+    val assetPackage: String = "",
 ) {
+    /** Names the font file. An asset cannot change while the app runs. */
+    val sourceId: String? = file?.absolutePath ?: assetPath?.let { "$assetPackage!$it" }
+
     fun coversCodePoint(cp: Int): Boolean {
         if (unicodeRanges.isEmpty()) return true
         for (r in unicodeRanges) {
@@ -175,15 +180,22 @@ internal fun matchCssFontWeight(candidates: List<BakeFontFaceRule>, targetWeight
  * segmentation, family fallback stacks, and `font-synthesis: none`.
  */
 internal object BakeFontRegistry {
+    private const val GENERIC = "generic"
     private val manifestRules = ArrayList<BakeFontFaceRule>()
     private val rulesByFamily = HashMap<String, MutableList<BakeFontFaceRule>>()
-    private val typefaceCache = HashMap<String, Typeface>()
+    /** Stays when another bundle opens, see [BakeFontFileCache]. */
+    private val typefaces = BakeFontFileCache<Typeface>()
+    private var fallbackGeneration = 0
 
     @Synchronized
     fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
         manifestRules.clear()
         rulesByFamily.clear()
-        typefaceCache.clear()
+        // A typeface holds the fallback fonts it was made with.
+        val generation = BakeTypefaceCache.fallbackGeneration
+        if (generation != fallbackGeneration) typefaces.clear()
+        fallbackGeneration = generation
+        typefaces.checkAll(rules.mapNotNull { it.file })
         BakeTextLines.fontsChanged()
         for (r in rules) {
             manifestRules.add(r)
@@ -259,8 +271,8 @@ internal object BakeFontRegistry {
         weight: Int,
         italic: Boolean,
     ): Typeface {
-        val key = "__generic__|$lower|$weight|$italic"
-        typefaceCache[key]?.let { return it }
+        val key = "$lower|$weight|$italic"
+        typefaces[GENERIC, key]?.let { return it }
         val built = if (Build.VERSION.SDK_INT >= 28) {
             Typeface.create(base, weight, italic)
         } else {
@@ -272,7 +284,7 @@ internal object BakeFontRegistry {
             }
             Typeface.create(base, style)
         }
-        typefaceCache[key] = built
+        typefaces[GENERIC, key] = built
         return built
     }
 
@@ -340,12 +352,12 @@ internal object BakeFontRegistry {
         }
         val needFakeBold = !rule.isVariable && synthWeight && requestedWeight >= 600 && rule.weightMax < 600
         val needFakeItalic = synthStyle && requestedItalic && !rule.italic
-        val sourceId = rule.file?.absolutePath ?: rule.assetPath ?: return null
-        val key = "$sourceId|v=${rule.isVariable}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
-        typefaceCache[key]?.let { return it }
+        val source = rule.sourceId ?: return null
+        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
+        typefaces[source, key]?.let { return it }
 
         val built = buildTypeface(rule, targetWeight, needFakeBold, needFakeItalic) ?: return null
-        typefaceCache[key] = built
+        typefaces[source, key] = built
         return built
     }
 

@@ -300,6 +300,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                         assetPath = assetPath,
                         assets = context.assets,
                         isVariable = entry.isVariable,
+                        assetPackage = context.packageCodePath.orEmpty(),
                     ),
                 )
                 break
