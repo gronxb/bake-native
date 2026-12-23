@@ -1,4 +1,4 @@
-//! What a relayout of mixed text costs: host paint calls and allocations.
+//! What a relayout of mixed text costs: host paint calls, host measurements and allocations.
 //! Every glyph is half its font size wide (`fixed_measure`), so 8px at 16px.
 use super::tests::{decoded_paint, fixed_measure};
 use super::*;
@@ -29,6 +29,7 @@ const CSS: &str = r#"
 .p { width: 240px; height: 24px; font-size: 16px; line-height: 24px; font-family: One, Two; }
 .nowrap { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .narrow { width: 60px; }
+.rtl { direction: rtl; }
 .pill { padding: 0 6px; border: 1px solid #0a84ff; border-radius: 6px; background-color: #eef6ff; }
 .solo { font-family: Three; }
 .pair { font-family: Three, Four; }
@@ -298,5 +299,41 @@ fn a_background_alone_sends_the_paint_and_then_every_run_and_its_end_only_the_pa
         m.commit();
         assert_eq!(sent(&m), ["paint", "Hi |longer"]);
         assert_eq!((*m.p).inline_items, 0);
+    }
+}
+
+thread_local! {
+    /// How often the host was asked for the advances of a text.
+    static MEASURED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// On Android each question is a JNI call. The direction of the text must not add any.
+#[test]
+fn a_text_is_one_host_measurement_whatever_directions_it_has() {
+    unsafe {
+        for (name, class, span_class, lead, [short, long], end) in [
+            ("plain", "p", "", "Hi ", ["one", "longer"], " end"),
+            ("boxes", "p", "pill", "Hi ", ["one", "longer"], " end"),
+            ("mixed", "p rtl", "", "אב 120 ", ["RTL", "LONGER"], " גד 45"),
+            ("mixed boxes", "p rtl", "pill", "אב 120 ", ["RTL", "LONGER"], " גד 45"),
+            ("mixed, left to right", "p", "", "ab 120 ", ["אב", "אבגד"], " cd 45"),
+        ] {
+            let mut m = mixed(class, span_class);
+            m.doc.run_advances = Some(|_, text, _, _, _, _, _| {
+                MEASURED.set(MEASURED.get() + 1);
+                Some(vec![8.; text.encode_utf16().count()])
+            });
+            let last = *(*m.p).children.last().unwrap();
+            m.doc.set_text(m.lead, lead);
+            m.doc.set_text(last, end);
+            for text in [short, long, short] {
+                MEASURED.set(0);
+                m.doc.set_text(m.span, text);
+                m.commit();
+                assert_eq!(MEASURED.get(), 3, "{name}: {text}");
+                m.commit();
+                assert_eq!(MEASURED.get(), 3, "{name}: the same text again");
+            }
+        }
     }
 }
