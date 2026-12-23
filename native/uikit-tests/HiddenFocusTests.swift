@@ -78,8 +78,10 @@ import XCTest
     XCTAssertFalse(editor.isFirstResponder, "\(kind): \(log)", line: line)
   }
 
-  /// What the core does when the focus event hides the row.
-  func testARowRemovedInTheFocusEventBlursItsEditor() async throws {
+  /// What the host reports when the focus event hides the row: the core then takes the row's view out of the page.
+  /// The host makes the same call when the app removes the row and cannot tell the two apart. It reports the blur in
+  /// both cases, and core's JavaScript keeps it from the app for a removed field, as Chromium does (FocusPageTests).
+  func testARowThatTheCoreTakesOutInTheFocusEventReportsABlur() async throws {
     for kind in Editor.allCases {
       log = []
       let editor = try mount(kind) { [unowned self] page, row, editor in
@@ -97,7 +99,7 @@ import XCTest
   }
 
   /// The control: the same removal one turn after the focus event.
-  func testARowRemovedAfterTheFocusEventBlursItsEditor() async throws {
+  func testARowThatTheCoreTakesOutAfterTheFocusEventReportsABlur() async throws {
     for kind in Editor.allCases {
       log = []
       let editor = try mount(kind) { [unowned self] page, row, _ in
