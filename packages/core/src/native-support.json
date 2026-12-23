@@ -8,7 +8,7 @@
       "defs": { "svg": true }, "symbol": { "svg": true }, "use": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] },
       "linearGradient": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] },
       "radialGradient": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] }, "stop": { "svg": true },
-      "clipPath": { "svg": true }, "mask": { "svg": true }, "text": { "svg": true }, "tspan": { "svg": true },
+      "clipPath": { "svg": true }, "mask": { "svg": true },
       "title": { "svg": true, "note": "Not drawn, as in browsers." }, "desc": { "svg": true, "note": "Not drawn, as in browsers." },
       "bake-container": { "internal": "View in the React and Octane adapters" },
       "bake-text": { "attributes": ["numberOfLines"], "internal": "Text in the React and Octane adapters" },
@@ -134,7 +134,9 @@
       "pattern": { "svg": true, "why": "SVG patterns are not drawn", "instead": "plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`" },
       "filter": { "svg": true, "why": "SVG filters are not drawn", "instead": "plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`" },
       "marker": { "svg": true, "why": "SVG markers are not drawn", "instead": "plain SVG shapes, e.g. `<svg><path d=\"M0 0 L8 4 L0 8 Z\" /></svg>`" },
-      "textPath": { "svg": true, "why": "SVG text on a path is not drawn", "instead": "positioned SVG text, e.g. `<svg><text x=\"0\" y=\"12\">Label</text></svg>`" },
+      "text": { "svg": true, "id": "element-text", "everyTarget": true, "why": "SVG text is not drawn", "instead": "place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`" },
+      "tspan": { "svg": true, "id": "element-text", "everyTarget": true, "why": "SVG text is not drawn", "instead": "place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`" },
+      "textPath": { "svg": true, "id": "element-text", "everyTarget": true, "why": "SVG text is not drawn", "instead": "place `Text` over the SVG, e.g. `<Text style={{ position: \"absolute\" }}>Label</Text>`" },
       "image": { "svg": true, "why": "embedded raster images inside <svg> are not drawn on native targets", "instead": "Image next to the SVG, e.g. `<Image source={url} alt=\"Photo\" />`" },
       "foreignObject": { "svg": true, "why": "SVG foreignObject is not drawn", "instead": "a View over the SVG, e.g. `<View style={{ position: \"absolute\" }}>{content}</View>`" }
     }
@@ -153,17 +155,13 @@
             "stroke-opacity", "strokeOpacity", "opacity", "transform", "preserveAspectRatio", "xmlns", "visibility", "display", "color", "overflow",
             "offset", "stop-color", "stopColor", "stop-opacity", "stopOpacity", "gradientUnits", "gradientTransform", "spreadMethod", "fx", "fy",
             "clip-path", "clipPath", "clip-rule", "clipRule", "clipPathUnits", "mask", "maskUnits", "maskContentUnits", "mask-type", "maskType",
-            "font-family", "fontFamily", "font-size", "fontSize", "font-weight", "fontWeight", "font-style", "fontStyle",
-            "text-anchor", "textAnchor", "dominant-baseline", "dominantBaseline", "dx", "dy"],
+            "font-family", "fontFamily", "font-size", "fontSize", "font-weight", "fontWeight", "font-style", "fontStyle"],
     "values": {
       "dir": ["ltr", "rtl"],
       "fill-rule": ["nonzero", "evenodd", "inherit"], "fillRule": ["nonzero", "evenodd", "inherit"],
       "clip-rule": ["nonzero", "evenodd", "inherit"], "clipRule": ["nonzero", "evenodd", "inherit"],
       "stroke-linecap": ["butt", "round", "square", "inherit"], "strokeLinecap": ["butt", "round", "square", "inherit"],
       "stroke-linejoin": ["miter", "round", "bevel", "inherit"], "strokeLinejoin": ["miter", "round", "bevel", "inherit"],
-      "text-anchor": ["start", "middle", "end", "inherit"], "textAnchor": ["start", "middle", "end", "inherit"],
-      "dominant-baseline": ["auto", "alphabetic", "middle", "central", "hanging", "text-before-edge", "text-after-edge", "ideographic", "mathematical", "text-top", "text-bottom", "inherit"],
-      "dominantBaseline": ["auto", "alphabetic", "middle", "central", "hanging", "text-before-edge", "text-after-edge", "ideographic", "mathematical", "text-top", "text-bottom", "inherit"],
       "spreadMethod": ["pad", "reflect", "repeat"],
       "gradientUnits": ["userspaceonuse", "objectboundingbox"], "clipPathUnits": ["userspaceonuse", "objectboundingbox"],
       "maskUnits": ["userspaceonuse", "objectboundingbox"], "maskContentUnits": ["userspaceonuse", "objectboundingbox"],
@@ -233,9 +231,6 @@
       "marker-end": { "why": "SVG markers are not drawn", "instead": "draw the arrowheads as shapes" },
       "markerEnd": { "why": "SVG markers are not drawn", "instead": "draw the arrowheads as shapes" },
       "fr": { "why": "a radial gradient's focal radius is not drawn", "instead": "a focal point (fx, fy) without fr" },
-      "textLength": { "why": "SVG text is not stretched to a length", "instead": "a font size that fits" },
-      "lengthAdjust": { "why": "SVG text is not stretched to a length", "instead": "a font size that fits" },
-      "rotate": { "why": "per-glyph rotation of SVG text is not drawn", "instead": "a transform on the <text>" },
       "paint-order": { "why": "paint-order is not drawn (the fill is always under the stroke)", "instead": "two shapes" },
       "paintOrder": { "why": "paint-order is not drawn (the fill is always under the stroke)", "instead": "two shapes" },
       "vector-effect": { "why": "non-scaling strokes are not drawn", "instead": "a stroke width in the scaled units" },
@@ -377,7 +372,7 @@
     }
   },
   "globals": {
-    "$comment": "Free identifiers a native bundle may read. `hermes`: what Hermes itself defines (checked against the real VM by tests/fail-closed/hermes-globals). `runtime`: what BakeNative installs (host-runtime.js, the native bridge). `crypto`: the members of `crypto` (web-crypto.js); any other is an error (`crypto.subtle`: global-crypto-subtle). `alert`, `confirm` and `prompt` (dialogs.js) return a Promise: a confirm() or prompt() result must be awaited or returned (global-confirm-sync), and .then on any of them throws on the web (global-dialog-then). `typeof X` reads and `globalThis.X` feature tests are always allowed.",
+    "$comment": "Free identifiers a native bundle may read. `hermes`: what Hermes itself defines (checked against the real VM by tests/fail-closed/hermes-globals). `regexpFlags`: the regular expression flags Hermes has (it has every pattern syntax the build accepts without the `v` flag). `runtime`: what BakeNative installs (host-runtime.js, the native bridge). `crypto`: the members of `crypto` (web-crypto.js); any other is an error (`crypto.subtle`: global-crypto-subtle). `alert`, `confirm` and `prompt` (dialogs.js) return a Promise: a confirm() or prompt() result must be awaited or returned (global-confirm-sync), and .then on any of them throws on the web (global-dialog-then). `typeof X` reads and `globalThis.X` feature tests are always allowed.",
     "hermes": ["NaN", "Infinity", "undefined", "parseInt", "parseFloat", "Object", "Error", "AggregateError", "EvalError", "RangeError",
                "ReferenceError", "SyntaxError", "TypeError", "URIError", "String", "BigInt", "Function", "Number", "Boolean", "Date", "RegExp", "Array",
                "ArrayBuffer", "DataView", "Uint8Array", "Int8Array", "Uint8ClampedArray", "Uint16Array", "Int16Array", "Uint32Array", "Int32Array",
@@ -394,6 +389,7 @@
       "webCrypto": ["crypto"],
       "dialogs": ["alert", "confirm", "prompt"]
     },
+    "regexpFlags": ["d", "g", "i", "m", "s", "u", "y"],
     "crypto": ["getRandomValues", "randomUUID"],
     "members": {
       "console": ["log", "debug", "info", "warn", "error", "assert", "count", "countReset", "group", "groupCollapsed", "groupEnd", "table", "time", "timeEnd", "timeLog", "trace", "dir", "clear"],

@@ -1,0 +1,10 @@
+{
+  "source": "https://android.googlesource.com/platform/frameworks/base/+/refs/heads/pie-release/config/hiddenapi-light-greylist.txt",
+  "file": "native/android/bakenative/src/main/kotlin/com/bakenative/BakeAndroid9Calls.kt",
+  "methods": {
+    "android.graphics.Paint#getTextRunAdvances": "Advances of a run in a forced direction. The public getTextWidths resolves the direction itself.",
+    "android.view.View#getTransitionAlpha": "The effective opacity of a view during a transition.",
+    "android.view.View#setAnimationMatrix": "CSS transforms with shear. The public view properties cannot express them.",
+    "android.view.View#setTransitionAlpha": "Shows a shared element again after its transition. AndroidX Transition calls it too."
+  }
+}

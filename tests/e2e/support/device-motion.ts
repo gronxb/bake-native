@@ -20,6 +20,7 @@ import {
   normalizeAnimationScales,
   type Shell,
 } from './animation-scale.ts';
+import { expectRealKeyboard } from './test-keyboard.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Exec = (file: string, args: string[], env?: Record<string, string>) => string;
@@ -81,23 +82,25 @@ export function androidMotionPlan(env: Env, { attached, leasedBy }: AndroidDevic
 }
 
 const notes: string[] = [];
-const note = (line: string) => {
+const note = (line: string, topic = 'animation speed') => {
   notes.push(line);
   // Not stdout: a JSON reporter or a measuring script may own it.
-  console.error(`animation speed: ${line}`);
+  console.error(`${topic}: ${line}`);
 };
 
 /**
  * The start check of one device. An emulator is set to normal speed and to its own display; a phone
  * is only read. Throws when an animation scale in use is not 1, or when an override stays.
+ * `keyboard`: also throw on an emulator that uses agent-device's test keyboard (test-keyboard.ts).
  */
-export function checkAndroidDevice(serial: string, server?: string, run?: Exec): void {
+export function checkAndroidDevice(serial: string, server?: string, run?: Exec, keyboard?: { session?: string }): void {
   try {
     const shell = adbShell(serial, server, run);
     if (isEmulator(shell)) {
       const scales = formatScales(normalizeAnimationScales(shell));
       const removed = normalizeDisplay(shell);
       note(`android ${serial}: in use ${scales}${removed && `; removed a left-over override (${removed})`}`);
+      if (keyboard) note(`android ${serial}: ${expectRealKeyboard(shell, serial, keyboard.session)}`, 'keyboard');
     } else {
       const scales = formatScales(expectNormalScales(shell));
       const kept = describeOverrides(readDisplayOverrides(shell));
@@ -141,10 +144,16 @@ const checked = new Set<string>();
 /**
  * The start check of a config's Android target. Each device once, in the main process only.
  * `serial`: the adb device the config's own tests use, when they name it another way.
+ * `realKeyboard`: the run needs a keyboard with a window on an emulator.
  */
 export function checkAndroidRun(
   name: string,
-  { serial, env = process.env, argv }: { serial?: string; env?: Env; argv?: readonly string[] } = {},
+  {
+    serial,
+    env = process.env,
+    argv,
+    realKeyboard = false,
+  }: { serial?: string; env?: Env; argv?: readonly string[]; realKeyboard?: boolean } = {},
 ): void {
   if (!startsRun(name, argv)) return;
   const server = env.E2E_ADB_SERVER_SOCKET || undefined;
@@ -152,9 +161,11 @@ export function checkAndroidRun(
     ? { serials: [serial], server }
     : androidMotionPlan(env, { attached: () => attachedDevices(server), leasedBy: attachedSessionSerial });
   if ('unread' in plan) return note(`android: NOT READ, ${plan.unread}`);
-  for (const serial of plan.serials) {
+  // One serial per session, in the same order.
+  const sessions = csv(env.E2E_ANDROID_CLOUD_SESSIONS);
+  for (const [i, serial] of plan.serials.entries()) {
     if (checked.has(serial)) continue;
-    checkAndroidDevice(serial, plan.server);
+    checkAndroidDevice(serial, plan.server, undefined, realKeyboard ? { session: sessions[i] } : undefined);
     checked.add(serial);
   }
 }

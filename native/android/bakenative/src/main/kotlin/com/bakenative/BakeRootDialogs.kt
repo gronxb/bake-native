@@ -13,6 +13,8 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
+import com.bakenative.newer.Back33
+import com.bakenative.newer.ImeAnimation30
 
 private open class BakeInputDialog(
     activity: android.app.Activity,
@@ -437,7 +439,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
-                setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+                ImeAnimation30.observe(this, this@presentOrUpdateModalDialog)
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
@@ -460,11 +462,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             setCancelable(false)
             setCanceledOnTouchOutside(false)
             if (Build.VERSION.SDK_INT >= 33) {
-                onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
-                ) {
-                    handleBackPress()
-                }
+                Back33.registerDefault(Back33.dispatcherOf(this)) { handleBackPress() }
             } else {
                 setOnKeyListener { _, keyCode, event ->
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -643,7 +641,7 @@ internal fun BakeNativeRootView.presentOrUpdateSheetDialog(sheetView: View) {
             clipChildren = false
             clipToPadding = false
             if (Build.VERSION.SDK_INT >= 30) {
-                setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+                ImeAnimation30.observe(this, this@presentOrUpdateSheetDialog)
             }
             setOnApplyWindowInsetsListener { _, insets ->
                 applyImeWindowInsets(insets)

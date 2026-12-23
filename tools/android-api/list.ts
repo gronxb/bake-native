@@ -7,6 +7,16 @@ export const LINT_CHECKS: ReadonlySet<string> = new Set(['NewApi', 'InlinedApi',
 /** File -> API -> how many times Lint reports it there. Lines are left out, so moved code stays listed. */
 export type ApiList = Record<string, Record<string, number>>;
 
+/**
+ * Methods that are public later and that Android 9 has as hidden methods an app may call. One file
+ * calls them, behind a check that survives a device without them. An addition needs a review.
+ */
+export interface HiddenOnAndroid9 {
+  source: string;
+  file: string;
+  methods: Record<string, string>;
+}
+
 export interface ApiFinding {
   file: string;
   api: string;
@@ -88,6 +98,24 @@ export function parseList(text: string): ApiList {
   return list;
 }
 
+/**
+ * Takes the approved calls out of the findings. They count only in their one file: the same method
+ * anywhere else stays a finding. An approved method that is no longer called there is a problem.
+ */
+export function withoutApproved(
+  findings: readonly ApiFinding[],
+  approved: HiddenOnAndroid9,
+): { findings: ApiFinding[]; problems: string[] } {
+  const inFile = (f: ApiFinding) => f.file === approved.file && Object.hasOwn(approved.methods, f.api);
+  const called = new Set(findings.filter(inFile).map((f) => f.api));
+  return {
+    findings: findings.filter((f) => !inFile(f)),
+    problems: Object.keys(approved.methods)
+      .filter((api) => !called.has(api))
+      .map((api) => `${approved.file}: ${api} is approved but not called. Remove its entry`),
+  };
+}
+
 /** Today's findings against the list: a new or repeated use fails, and so does an entry that is no longer true. */
 export function compareWithList(findings: readonly ApiFinding[], list: ApiList): string[] {
   const problems: string[] = [];
@@ -120,6 +148,32 @@ export function findGrowth(base: ApiList, list: ApiList): string[] {
   return [...totals(list)]
     .filter(([api, count]) => count > (before.get(api) ?? 0))
     .map(([api, count]) => `${api}: the list only shrinks (${before.get(api) ?? 0} uses on the base, now ${count})`);
+}
+
+const LIBRARY = 'native/android/bakenative/';
+
+/**
+ * Listed uses in the library. None may be there: the check of the dex after R8 allows a call that R8
+ * moved because Lint has seen a version check in front of it, and a listed use has none.
+ */
+export function findInLibrary(list: ApiList): string[] {
+  return Object.entries(list)
+    .filter(([file]) => file.startsWith(LIBRARY))
+    .flatMap(([file, apis]) =>
+      Object.keys(apis).map(
+        (api) => `${file}: ${api} is listed. Every app gets this code, so it needs a version check`,
+      ),
+    );
+}
+
+/** One line per file, so that a passing check still names every open use. */
+export function describeList(list: ApiList): string[] {
+  return Object.entries(list).map(
+    ([file, apis]) =>
+      `  ${file}: ${Object.entries(apis)
+        .map(([api, count]) => (count > 1 ? `${api} (${count})` : api))
+        .join(', ')}`,
+  );
 }
 
 function totals(list: ApiList): Map<string, number> {

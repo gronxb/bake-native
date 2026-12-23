@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 
 // A BackHandler subscription consumes Back while the panel is open, including when guarded.
@@ -117,6 +118,7 @@ test(
     await expect(screen.getByText('Keyboard: closed', { exact: true })).toBeVisible();
 
     await screen.getByRole('textbox', 'Panel input').tap();
+    await expectKeyboardWindow(device!, 'Panel input tapped');
     await expect(screen.getByText('Keyboard: open', { exact: true })).toBeVisible();
 
     // First Back press dismisses the soft keyboard without closing the panel's CloseWatcher.

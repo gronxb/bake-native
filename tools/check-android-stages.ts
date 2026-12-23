@@ -29,6 +29,9 @@ export function androidStages(
       step('Android API levels = tools/android-api/list.json (tools/check-android-api.ts)', 'node', [
         'tools/check-android-api.ts',
       ]),
+      step('Newer Android APIs in the dex of an app that uses the AAR (tools/check-android-dex.ts)', 'node', [
+        'tools/check-android-dex.ts',
+      ]),
     ],
   };
 }
