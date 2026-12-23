@@ -303,16 +303,18 @@ class BakeImeDeviceTest {
             var loaded = false
             screen.main {
                 web = WebView(screen.activity)
+                web.settings.javaScriptEnabled = true // Only to ask the page which element has the focus.
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
                         loaded = true
                     }
                 }
-                screen.root.pageScrollView.addView(web)
+                screen.root.pageScrollView.addView(web, ViewGroup.LayoutParams(800, 600))
                 val spec = { size: Int -> View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY) }
                 web.measure(spec(800), spec(600))
                 web.layout(0, 200, 800, 800)
-                web.loadData(PAGE, "text/html", "utf-8")
+                val half = (300 / screen.activity.resources.displayMetrics.density).toInt()
+                web.loadData(page(half), "text/html", "utf-8")
             }
             screen.waitFor("the page of the WebView is loaded", 20_000) { loaded }
             SystemClock.sleep(1000)
@@ -322,10 +324,18 @@ class BakeImeDeviceTest {
                 screen.shell("input tap ${at[0] + 200} $y")
                 SystemClock.sleep(1000)
             }
+            fun focused(): String? {
+                var tag: String? = null
+                screen.main { web.evaluateJavascript("document.activeElement.tagName") { tag = it } }
+                screen.waitFor("the page answers") { tag != null }
+                return tag
+            }
             tap(0.25)
             screen.waitFor("the WebView has the focus") { web.hasFocus() }
+            assertEquals("the text took no focus", "\"BODY\"", focused())
             assertFalse("no keyboard for a text", screen.keyboardIsShown())
             tap(0.75)
+            assertEquals("the field has the focus", "\"INPUT\"", focused())
             screen.waitForKeyboard(true)
             val (open, height) = screen.read { screen.isOpen() to screen.height() }
             note("field in a focused WebView: open=$open height=$height events=${screen.events}")
@@ -337,7 +347,11 @@ class BakeImeDeviceTest {
     }
 
     private companion object {
-        const val PAGE = "<body style='margin:0'><div style='height:50vh'>Text</div>" +
-            "<input style='display:block;width:100%;height:50vh;box-sizing:border-box'></body>"
+        /**
+         * A text above a field, each [half] CSS pixels high. Not in `vh`: in the WebView of this test that came out as
+         * no height, and every tap missed the field.
+         */
+        fun page(half: Int) = "<body style='margin:0'><div style='height:${half}px'>Text</div>" +
+            "<input style='display:block;width:100%;height:${half}px;box-sizing:border-box'></body>"
     }
 }
