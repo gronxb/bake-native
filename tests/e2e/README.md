@@ -123,7 +123,7 @@ so the same commands work on a developer machine, on the device farm and in CI.
 | Target | App | Where it runs |
 | --- | --- | --- |
 | `web` | Chromium | This machine, serving every example's `dist/web` from the repository root. |
-| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. |
+| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. The window moves beside the mouse pointer when it opens; a pointer over it later is an error, because its moves would mix with the test's. |
 | `macos` | The GPUI desktop host app | This machine, driven through the Accessibility API. |
 | `ios`, `android` | The Brownfield host app | Picked by `E2E_CONTROL` (see below). |
 
