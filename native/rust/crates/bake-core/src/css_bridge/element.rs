@@ -84,6 +84,14 @@ impl CssElement for NodeCssHandle {
         }
     }
 
+    fn can_be_disabled(&self) -> bool {
+        unsafe { (*self.0).can_be_disabled() }
+    }
+
+    fn is_checked(&self) -> bool {
+        unsafe { (*self.0).matches_checked() }
+    }
+
     fn parent(&self) -> Option<Self> {
         unsafe {
             let p = (*self.0).parent;

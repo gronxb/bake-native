@@ -130,6 +130,15 @@ impl<E: CssElement> El<E> {
             _ => None,
         }
     }
+    /// The synthetic `html` / `body` / `div#root` chain holds no form control.
+    #[inline]
+    pub fn can_be_disabled(&self) -> bool {
+        matches!(self, El::Host(e) if e.can_be_disabled())
+    }
+    #[inline]
+    pub fn is_checked(&self) -> bool {
+        matches!(self, El::Host(e) if e.is_checked())
+    }
     /// Interaction state. The synthetic `html` / `body` / `div#root` chain is never
     /// hovered or active: native has no document element to report (a documented difference).
     #[inline]

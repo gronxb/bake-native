@@ -257,8 +257,6 @@ fn matches_attr<E: CssElement>(a: &AttrSelector, el: &El<E>) -> bool {
     }
 }
 
-const FORM_TAGS: [&str; 7] = ["button", "input", "select", "textarea", "option", "optgroup", "fieldset"];
-
 fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
     match p {
         PseudoClass::Root => el.parent().is_none(),
@@ -300,12 +298,9 @@ fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
             let t = el.tag();
             (t == "a" || t == "area") && el.attribute("href").is_some()
         }
-        PseudoClass::Checked => {
-            (el.tag() == "input" && el.attribute("checked").is_some())
-                || (el.tag() == "option" && el.attribute("selected").is_some())
-        }
-        PseudoClass::Disabled => FORM_TAGS.contains(&el.tag()) && el.attribute("disabled").is_some(),
-        PseudoClass::Enabled => FORM_TAGS.contains(&el.tag()) && el.attribute("disabled").is_none(),
+        PseudoClass::Checked => el.is_checked(),
+        PseudoClass::Disabled => el.can_be_disabled() && el.attribute("disabled").is_some(),
+        PseudoClass::Enabled => el.can_be_disabled() && el.attribute("disabled").is_none(),
         PseudoClass::State(s) => el.state().contains(*s),
         PseudoClass::Dir(rtl) => directionality_rtl(el) == *rtl,
     }

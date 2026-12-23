@@ -390,6 +390,8 @@ uint8_t  bake_node_set_custom_floats_fast(bake_node *node, const float *data, si
 void     bake_node_set_custom_payload(bake_node *node, const char *utf8, size_t len);
 void     bake_node_set_intrinsic_size(bake_node *node, float w, float h);
 void     bake_node_set_class(bake_node *node, const char *classes, size_t len);
+/* type="button" on a View makes it a <button> for the selectors :disabled and :enabled, which then
+ * follow its `disabled` attribute. It adds no role, focus or press handling. */
 void     bake_node_set_attr(bake_node *node, const char *name, size_t name_len,
                           const char *value, size_t value_len);
 void     bake_node_set_handlers(bake_node *node, uint32_t mask);

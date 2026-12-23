@@ -253,6 +253,30 @@ impl Node {
             .map(|(_, v)| v.as_str())
     }
 
+    /// Whether `disabled` applies to this node, as to a form control on the web: to the controls
+    /// themselves, and to a `View` with `type="button"`, which stands for a `<button>`.
+    pub fn can_be_disabled(&self) -> bool {
+        match self.kind {
+            Tag::TextInput | Tag::Switch | Tag::Slider => true,
+            Tag::View => self.get_attr("type").is_some_and(|t| t.eq_ignore_ascii_case("button")),
+            Tag::Custom => self.control.as_ref().is_some_and(|c| c.kind.is_form_control()),
+            _ => false,
+        }
+    }
+
+    /// Whether this node matches `:checked`. The renderers write a boolean, so `checked="false"` is
+    /// off, as a missing attribute is; `aria-checked` alone does not count, as on the web.
+    pub fn matches_checked(&self) -> bool {
+        let checkable = match self.kind {
+            Tag::TextInput | Tag::Switch | Tag::Slider => true,
+            Tag::Custom => {
+                self.control.as_ref().is_some_and(|c| matches!(c.kind, ControlKind::Checkbox | ControlKind::Radio))
+            }
+            _ => false,
+        };
+        checkable && self.get_attr("checked").is_some_and(|v| v != "false")
+    }
+
     pub fn get_attr_exact(&self, name: &str) -> Option<&str> {
         self.attributes
             .iter()

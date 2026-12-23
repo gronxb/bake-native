@@ -22,6 +22,12 @@ pub enum ControlKind {
 }
 
 impl ControlKind {
+    /// Whether the web has a form element for this control: a spinner, a `<progress>` and a
+    /// `<meter>` have no `disabled`.
+    pub fn is_form_control(self) -> bool {
+        !matches!(self, Self::None | Self::Spinner | Self::Progress | Self::Meter)
+    }
+
     pub fn from_u8(v: u8) -> Self {
         match v {
             1 => Self::Toggle,

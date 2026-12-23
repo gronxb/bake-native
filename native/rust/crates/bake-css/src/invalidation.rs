@@ -74,11 +74,12 @@ pub enum ElementChange {
     State(ElementState),
 }
 
-/// Attributes a pseudo-class reads (`:checked` reads `checked` / `selected`, ...).
+/// Attributes a pseudo-class reads (`:checked` reads `checked` / `selected`, ...). `:disabled` and
+/// `:enabled` read `type` too: a host's box is a button by its `type`.
 fn pseudo_attrs(p: &PseudoClass) -> &'static [&'static str] {
     match p {
         PseudoClass::Checked => &["checked", "selected"],
-        PseudoClass::Disabled | PseudoClass::Enabled => &["disabled"],
+        PseudoClass::Disabled | PseudoClass::Enabled => &["disabled", "type"],
         PseudoClass::AnyLink => &["href"],
         PseudoClass::Dir(_) => &["dir"],
         _ => &[],

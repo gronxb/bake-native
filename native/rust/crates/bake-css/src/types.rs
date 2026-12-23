@@ -5,6 +5,9 @@ use std::fmt;
 
 // MARK: - Element protocol
 
+/// HTML elements with a `disabled` attribute.
+const FORM_TAGS: [&str; 7] = ["button", "input", "select", "textarea", "option", "optgroup", "fieldset"];
+
 /// A node of the host tree that selectors are matched against.
 ///
 /// Implement it on a cheap, clonable handle (an index into an arena, an `Rc`, a reference).
@@ -22,6 +25,20 @@ pub trait CssElement: Clone {
     fn id(&self) -> Option<&str>;
     fn classes(&self) -> &[String];
     fn attribute(&self, name: &str) -> Option<Cow<'_, str>>;
+    /// Whether `disabled` applies to this element, as to an HTML `<button>` or `<input>`: only
+    /// then does it match `:disabled` or `:enabled`. A host whose own elements stand for such a
+    /// control says so here.
+    fn can_be_disabled(&self) -> bool {
+        FORM_TAGS.contains(&self.tag())
+    }
+    /// Whether this element matches `:checked`.
+    fn is_checked(&self) -> bool {
+        match self.tag() {
+            "input" => self.attribute("checked").is_some(),
+            "option" => self.attribute("selected").is_some(),
+            _ => false,
+        }
+    }
     /// `None` for the app's top-level node (its parent is the document's `div#root`).
     fn parent(&self) -> Option<Self>;
     /// Previous *element* sibling.

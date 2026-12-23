@@ -202,6 +202,14 @@ impl CssElement for Part<'_, '_> {
         }
     }
 
+    fn can_be_disabled(&self) -> bool {
+        matches!(self, Self::Host(h) if h.can_be_disabled())
+    }
+
+    fn is_checked(&self) -> bool {
+        matches!(self, Self::Host(h) if h.is_checked())
+    }
+
     fn parent(&self) -> Option<Self> {
         match self {
             Self::Xml { node, host_svg, .. } => match node.parent_element() {

@@ -360,6 +360,7 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
             crate::batch::tests::builtins::commits(&mut inst.doc, |_| batch(&mut env, &host));
         crate::batch::tests::builtins::check(&batches);
         check_direct_reuse(&mut env, &host, &mut inst);
+        check_disabled_reuse(&mut env, &host, &mut inst);
     }
 }
 
@@ -492,4 +493,47 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
     assert_eq!(batch(env, host), input);
     assert_eq!(count(env, "replacements"), buffers + 1);
     assert_eq!(count(env, "deltas"), deltas + 1);
+}
+
+/// A button that turns on and off, with a rule on the button and one on its child, writes two
+/// values per commit and makes nothing new in the JVM.
+unsafe fn check_disabled_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirectInstance) {
+    inst.reset_document(env).unwrap();
+    let doc = &mut inst.doc;
+    doc.load_stylesheet(
+        ".b:disabled { opacity: 0.5 } .group:disabled .in-disabled { opacity: 0.25 }",
+    );
+    let button = doc.create_node(Tag::View);
+    doc.set_attr(button, "type", Some("button"));
+    doc.set_class_list(button, "b group");
+    let label = doc.create_node(Tag::View);
+    doc.set_class_list(label, "in-disabled");
+    doc.insert_node(button, label, null_mut());
+    doc.insert_node(doc.root, button, null_mut());
+    doc.commit(320., 480.);
+    env.set_field(host, "samples", "I", jni::objects::JValue::Int(0))
+        .unwrap();
+    for n in 0..11000 {
+        doc.set_attr(button, "disabled", (n % 2 == 0).then_some(""));
+        doc.commit(320., 480.);
+    }
+    let read = |env: &mut JNIEnv, name, ty| env.get_field(host, name, ty).unwrap();
+    let bytes = read(env, "allocated", "J").j().unwrap();
+    let commits = read(env, "measured", "I").i().unwrap();
+    println!("JNI allocation of a disabled change: {bytes} bytes over {commits} commits");
+    assert_eq!(commits, 1000);
+    assert_eq!(bytes, 0, "JVM bytes for 1000 disabled changes");
+    let opacities = |env: &mut JNIEnv| -> Vec<f32> {
+        decode_packed_batch(&batch(env, host))
+            .iter()
+            .filter_map(|op| match op {
+                HostCall::SetVisual { visual, .. } => Some(visual.opacity),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(opacities(env), [1., 1.]);
+    doc.set_attr(button, "disabled", Some(""));
+    doc.commit(320., 480.);
+    assert_eq!(opacities(env), [0.5, 0.25]);
 }
