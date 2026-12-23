@@ -65,10 +65,8 @@ class CheckoutActivity : ComponentActivity() {
         root.onMetricsUpdated = { metrics ->
             android.util.Log.i("Checkout", "New views: " + metrics.viewsCreatedOnAdopt)
         }
-        val dm = resources.displayMetrics
-        root.loadBundleFromAssets(
-            "bakenative/my-app", dm.widthPixels / dm.density, dm.heightPixels / dm.density
-        )
+        // 0 x 0: load at the size of the first layout.
+        root.loadBundleFromAssets("bakenative/my-app", 0f, 0f)
         onBackPressedDispatcher.addCallback(this) {
             if (!root.handleBackPress()) finishAfterTransition()
         }
@@ -109,12 +107,10 @@ fun CheckoutScreen() {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { context ->
-            val dm = context.resources.displayMetrics
             BakeNativeRootView(context).apply {
                 initialProps = mapOf("user" to "ada")
-                loadBundleFromAssets(
-                    "bakenative/my-app", dm.widthPixels / dm.density, dm.heightPixels / dm.density
-                )
+                // 0 x 0: load at the size of the first layout.
+                loadBundleFromAssets("bakenative/my-app", 0f, 0f)
             }
         },
         onRelease = { it.destroy() },
