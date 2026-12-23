@@ -49,7 +49,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     moduleCheck.errors.map((message: string) => ({ file: LOCK_FILE, line: 1, column: 1, id: 'app-module', message })),
     target,
   );
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const fonts = fontAssets(opts.root);
   const bundle = await bundleNative(opts, gen, target, tools, styles.plugins, fonts);
   const { outputs, errors, jsx, viewList, swiftImports } = bundle;

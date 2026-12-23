@@ -44,7 +44,7 @@ export async function rebuildNativeCssIncremental(params: {
   const { opts, target, tools, cssEntryFiles, prevFontFilesHash, prevAssetPaths, appFilePaths, outDir } = params;
   if (!cssEntryFiles.length) return { css: '' };
 
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const fonts = fontAssets(opts.root);
   const images = imageAssets(opts.root, target);
   const entryPath = resolve(opts.root, '.bake', CSS_ENTRY_BASENAME);
