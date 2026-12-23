@@ -56,6 +56,8 @@ type Distribution = Position | 'space-between' | 'space-around' | 'space-evenly'
 export interface ViewStyle {
   display?: 'flex' | 'none' | 'block' | 'contents' | 'grid' | 'inline-flex' | 'inline-grid' | 'inline-block' | Global;
   position?: 'static' | 'relative' | 'absolute' | 'fixed' | 'sticky' | Global;
+  /** The four sides at once. */
+  inset?: Box | 'auto';
   top?: Dimension | 'auto';
   bottom?: Dimension | 'auto';
   left?: Dimension | 'auto';
@@ -115,6 +117,8 @@ export interface ViewStyle {
   borderStyle?: 'solid' | 'none' | 'hidden' | Global;
   backgroundColor?: string;
   overflow?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | Global;
+  overflowX?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | Global;
+  overflowY?: 'visible' | 'hidden' | 'clip' | 'scroll' | 'auto' | Global;
   pointerEvents?: 'auto' | 'none' | Global;
   opacity?: Factor | `${number}%`;
   /** A CSS transform string of translate / scale / rotate functions, or a `transform()` value. */
@@ -140,6 +144,7 @@ export interface TextStyle extends ViewStyle {
   textAlign?: 'auto' | 'left' | 'center' | 'right' | 'start' | 'end' | 'match-parent' | Global;
   textDecorationLine?: 'none' | 'underline' | 'line-through' | 'underline line-through' | Global;
   textTransform?: 'none' | 'uppercase' | 'lowercase' | 'capitalize' | Global;
+  whiteSpace?: 'normal' | 'nowrap' | 'pre' | 'pre-wrap' | 'pre-line' | 'break-spaces' | Global;
 }
 
 export type StyleProp<T> = T | false | '' | 0 | null | undefined | readonly StyleProp<T>[];
@@ -177,12 +182,4 @@ export function createStyleEngine(checked: boolean): {
   validateStyleProperty: typeof validateStyleProperty;
   passesThrough: typeof passesThrough;
   flatten: StyleSheetStatic['flatten'];
-  /** A side (0 top, 1 right, 2 bottom, 3 left) of a margin or padding value of one to four sides. */
-  boxSide: (value: unknown, side: number) => unknown;
-  /** Whether the sides of a margin or padding are not known here, because a `var()` holds them. */
-  staysWhole: (value: unknown) => boolean;
-  /** The grow, shrink and basis of a text `flex`, or null when a function holds them. */
-  flexParts: (text: string) => readonly (number | string)[] | null;
-  /** Throws for a longhand next to a shorthand with a `var()`. */
-  checkShorthands: (style: Record<string, unknown>) => void;
 };

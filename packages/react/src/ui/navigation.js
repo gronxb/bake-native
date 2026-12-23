@@ -1,5 +1,5 @@
 import { createElement as h, Fragment } from 'react';
-import { headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
+import { headerHeights, headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
 
 const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
 const web = target === 'web';
@@ -79,8 +79,9 @@ function WebHeader(p) {
         display: 'flex',
         alignItems: 'center',
         gap: '8px',
-        padding: '10px 16px',
-        minHeight: '44px',
+        padding: '0 16px',
+        height: `${p.largeTitle ? headerHeights.large : headerHeights.standard}px`,
+        flexShrink: 0,
         boxSizing: 'border-box',
         background: p.transparent ? 'transparent' : p.backgroundColor,
         backdropFilter: p.transparent ? 'none' : 'blur(20px)',
@@ -95,6 +96,10 @@ function WebHeader(p) {
       {
         style: {
           flex: 1,
+          minWidth: 0,
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap',
           fontSize: p.largeTitle ? '28px' : '17px',
           fontWeight: p.largeTitle ? 700 : 600,
           textAlign: p.largeTitle ? 'left' : 'center',

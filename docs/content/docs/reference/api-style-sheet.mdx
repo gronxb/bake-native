@@ -131,20 +131,18 @@ A React style object and `StyleSheet.create` take React Native property names on
 
 ### A shorthand next to one side [#shorthand-order]
 
-Inside one style object, the more specific property of `padding`, `margin` and `flex` wins in any order. In a stylesheet, the later one wins.
-
-In a `style` array, `padding` and `margin` keep that rule. A later `flex` starts again and drops the `flexGrow`, `flexShrink` and `flexBasis` of earlier entries.
+When two names set the same side, the later one wins, as in a stylesheet. The entries of a `style` array count one after another. Write the shorthand first, then the sides that differ from it.
 
 | Style | Result |
 | --- | --- |
-| `{ paddingTop: 4, padding: 10 }` | Top padding 4, the other sides 10. |
-| `[{ paddingTop: 4 }, { padding: 10 }]` | Top padding 4, the other sides 10. |
-| `{ flexGrow: 2, flex: 1 }` | `flexGrow` is 2. |
-| `[{ flexGrow: 2 }, { flex: 1 }]` | `flexGrow` is 1. |
+| `{ padding: '4px 8px', paddingLeft: 2 }` | Left padding 2, top and bottom 4, right 8. |
+| `{ paddingLeft: 2, padding: '4px 8px' }` | Left and right padding 8, top and bottom 4. |
+| `[{ paddingTop: 4 }, { padding: 10 }]` | 10 on every side. |
+| `{ padding: 'var(--gap)', paddingTop: 4 }` | Top padding 4, the other sides from `--gap`. |
+| `{ flexGrow: 2, flex: 1 }` | `flexGrow` is 1. |
+| `{ paddingTop: 4, padding: 'wide' }` | Top padding 4: `'wide'` is not valid CSS and sets nothing. |
 
-A `var()` can hold several sides or parts, so `padding: 'var(--gap)'` next to `paddingTop` throws an error. The same goes for `margin`, and for `flex` with a `var()` or `calc()`.
-
-You see the error in development and while `bake build` renders the first screen. Write each side or part, or use a `className`.
+A value cannot contain `!important`. Put such a declaration into a class.
 
 ## API [#api]
 

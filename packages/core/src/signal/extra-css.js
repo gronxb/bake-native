@@ -7,6 +7,7 @@
  * within any shorthand/longhand family that shares a cascade slot with an `extraCss` entry).
  */
 
+import { encoderOrder } from '../style-order.js';
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
 import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
 import {
@@ -335,6 +336,7 @@ export function encodeExtraInlineCssWithDeps(style, deps, options = null) {
     return '';
   }
 
+  flat = encoderOrder(flat);
   const keys = Object.keys(flat);
   const logicalMask = logicalFamilyMask(flat);
   let familyMask = 0;

@@ -97,7 +97,7 @@ export const FAMILY_RULES: readonly FailClosedRuleSpec[] = [
     category: 'markup',
     severity: 'error',
     summary: 'Validate native view specs, props, values, and target implementations',
-    why: 'Every rendered native view must match its `.native.ts` spec and have an implementation on the target.',
+    why: 'Every rendered native view must match its `.native.ts` spec and have an implementation on the target. The desktop hosts have no `WebView` or `CameraView`.',
     fix: 'Update the view spec and run `bake native view gen`, or guard by target.',
     docs: '/docs/guides/native-views',
   },

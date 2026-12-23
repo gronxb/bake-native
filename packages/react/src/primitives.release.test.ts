@@ -232,10 +232,7 @@ test('any other value goes to the host as written, for the style engine to read 
           transform: 'spin(3)',
           borderWidth: NaN,
           zIndex: 1.5,
-          marginTop: 'wide',
-          marginRight: 'wide',
-          marginBottom: 'wide',
-          marginLeft: 'wide',
+          margin: 'wide',
         },
       },
     ],
@@ -266,10 +263,7 @@ test('StyleSheet.create and flatten take what they are given', () => {
       'bake-container',
       {
         style: {
-          paddingTop: 'wide',
-          paddingRight: 'wide',
-          paddingBottom: 'wide',
-          paddingLeft: 'wide',
+          padding: 'wide',
           flexGrow: 1,
           flexShrink: 1,
           flexBasis: 0,
@@ -440,10 +434,14 @@ test('every property that passes through is one the conversion writes as it is',
     'flexDirection',
     'flexWrap',
     'overflow',
+    'overflowX',
+    'overflowY',
+    'inset',
     'borderStyle',
     'fontStyle',
     'textAlign',
     'fontWeight',
+    'whiteSpace',
     'fontFamily',
     'backgroundColor',
     'borderColor',
@@ -504,7 +502,7 @@ test('every property that passes through is one the conversion writes as it is',
   // A View has no text property.
   assert.deepEqual(
     passing.Text.filter((name) => !passing.View.includes(name)),
-    ['letterSpacing', 'fontStyle', 'fontWeight', 'color'],
+    ['letterSpacing', 'fontStyle', 'fontWeight', 'whiteSpace', 'color'],
   );
 });
 

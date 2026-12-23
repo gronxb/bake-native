@@ -2,7 +2,18 @@
 // Shares the same `StyleSheet` engine as `@bake-native/react` while preserving Octane CSS
 // properties (e.g. `background`, `'40px'`, signals) and the non-enumerable `NO_DIRECT` mark.
 
-import { NO_DIRECT, createStyleEngine, passesThrough, validateStyleProperty } from '@bake-native/core/host';
+import {
+  NO_DIRECT,
+  addDeclarations,
+  addLonghands,
+  addWhole,
+  createStyleEngine,
+  passesThrough,
+  validateStyleProperty,
+  encoderOrder,
+  mergeStyle,
+  webSourceOrder,
+} from '@bake-native/core/host';
 
 const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
@@ -13,13 +24,12 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-const { boxSide, checkShorthands, flexParts, staysWhole } = engine;
 export { passesThrough, validateStyleProperty };
 
 const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
-const EDGES = ['Top', 'Right', 'Bottom', 'Left'];
-const AXES = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
-const SPACING_EDGES = new Set(EDGES.flatMap((edge) => [`margin${edge}`, `padding${edge}`]));
+// On native the encoder does this once more, after all merges (core style-keys.js).
+export const inOrder = WEB ? webSourceOrder : encoderOrder;
+const write = WEB ? addWhole : addLonghands;
 const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
@@ -35,17 +45,18 @@ function flattenLoose(style, out) {
     return;
   }
   if (typeof style === 'object') {
-    if (Number.isFinite(style.flex) || typeof style.flex === 'string') {
+    // A text can be invalid, and then sets none of them.
+    if (Number.isFinite(style.flex)) {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
       if (style.flexBasis === undefined) delete out.flexBasis;
     }
-    Object.assign(out, style);
+    addDeclarations(out, style);
   }
 }
 
 export function keepMark(copy, source) {
-  if (source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
+  if (copy !== source && source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
   return copy;
 }
 
@@ -74,7 +85,7 @@ function needsTransform(obj) {
     if (RN_TRANSFORM_KEYS.has(k)) {
       const v = obj[k];
       if (k === 'padding' || k === 'margin') {
-        if (typeof v === 'number' || EDGES.some((edge) => obj[k + edge] != null)) return true;
+        if (typeof v === 'number') return true;
         continue;
       }
       if (k === 'fontSize' || k === 'lineHeight') {
@@ -95,12 +106,22 @@ function needsTransform(obj) {
   return false;
 }
 
+/** The style of an element that has its own declarations, before those of the app. */
+export const withDefaults = (own, ...parts) => inOrder(mergeStyle(own, ...parts));
+
 /**
  * Normalize a style prop for Octane built-in views: supports RN `StyleSheet.create` objects,
  * conditional style arrays (`[a, cond && b]`), RN shorthands (`paddingHorizontal`, `flex`, etc.),
  * as well as existing Octane CSS objects, CSS strings, and direct signal bindings.
  */
 export function octaneStyle(style, defaults) {
+  const loose = looseStyle(style, defaults);
+  if (loose == null || typeof loose !== 'object' || (!WEB && defaults === undefined)) return loose;
+  return keepMark(inOrder(loose), loose);
+}
+
+/** As `octaneStyle`, for a caller that adds declarations and then calls `inOrder`. */
+export function looseStyle(style, defaults) {
   if (style == null || style === false || style === 0 || style === '') {
     return defaults ? { ...defaults } : undefined;
   }
@@ -110,18 +131,14 @@ export function octaneStyle(style, defaults) {
   }
   const own = {};
   flattenLoose(style, own);
-  if (checked) checkShorthands(own);
-  const flat = defaults ? Object.assign({}, defaults, own) : own;
+  const flat = defaults ? addDeclarations({ ...defaults }, own) : own;
   const result = {};
-  // A default edge yields to any padding or margin the style sets.
-  let hasSpacing = defaults !== undefined && (own.padding != null || own.margin != null);
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
     if (v === undefined || v === null) continue;
-    if (SPACING_EDGES.has(k)) hasSpacing = true;
     if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
-      hasSpacing = true;
+      write(result, k, v);
       continue;
     }
     // The encoder refuses a negative size or factor, so it has to see the number as written.
@@ -129,20 +146,9 @@ export function octaneStyle(style, defaults) {
       result[k] = v;
       continue;
     }
-    if (k === 'flex' && typeof v === 'number' && Number.isFinite(v)) {
-      result.flexGrow = flat.flexGrow ?? Math.max(0, v);
-      result.flexShrink = flat.flexShrink ?? (v === 0 ? 0 : 1);
-      result.flexBasis = flat.flexBasis ?? (v > 0 ? 0 : 'auto');
+    if (k === 'flex' && (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) {
+      write(result, k, v);
       continue;
-    }
-    if (k === 'flex' && typeof v === 'string') {
-      const parts = flexParts(v);
-      if (parts !== null) {
-        result.flexGrow = flat.flexGrow ?? parts[0];
-        result.flexShrink = flat.flexShrink ?? parts[1];
-        result.flexBasis = flat.flexBasis ?? parts[2];
-        continue;
-      }
     }
     if ((k === 'fontSize' || k === 'lineHeight') && typeof v === 'number' && Number.isFinite(v)) {
       result[k] = v / 16 + 'rem';
@@ -171,30 +177,9 @@ export function octaneStyle(style, defaults) {
       if (!WEB) result[k] = v;
       continue;
     }
+    // The place of a name decides what wins.
+    if (k in result) delete result[k];
     result[k] = v;
-  }
-  if (hasSpacing) {
-    const sides = [undefined, undefined, undefined, undefined];
-    // A shorthand next to one of its sides is split: a renderer that updates the shorthand alone
-    // would reset the side.
-    for (const prefix of ['margin', 'padding']) {
-      const all = own[prefix];
-      const whole = staysWhole(all);
-      let split = false;
-      for (let i = 0; i < 4; i++) {
-        const edge = prefix + EDGES[i];
-        const side = own[edge] ?? own[prefix + AXES[i]];
-        split ||= side != null || defaults?.[edge] != null;
-        const v = side ?? (whole ? undefined : (boxSide(all, i) ?? defaults?.[edge]));
-        sides[i] = v ?? undefined;
-      }
-      if (!split) continue;
-      if (!whole) delete result[prefix];
-      for (let i = 0; i < 4; i++) {
-        if (sides[i] === undefined) delete result[prefix + EDGES[i]];
-        else result[prefix + EDGES[i]] = sides[i];
-      }
-    }
   }
   if (hasShadow && WEB) {
     const ox = typeof flat.shadowOffset?.width === 'number' ? flat.shadowOffset.width : 0;

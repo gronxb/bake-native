@@ -32,6 +32,7 @@ import {
   UI_COMPONENTS,
 } from 'bake-native/compiler';
 import { fileURLToPath } from 'node:url';
+import { overlapsStyle } from '@bake-native/core/host';
 import { primitiveName, primitiveTags } from '../src/native-primitives.js';
 import { aliasEdits, intrinsicComponent, type PrimitiveUse } from './primitive-aliases.ts';
 
@@ -148,13 +149,14 @@ function isPassThroughStyle(attr: any): boolean {
   // RN style arrays, StyleSheet.create member lookups, or dynamic style identifiers may contain RN
   // shorthands (paddingHorizontal, flex, numeric fontSize) that the View/Text component normalizes.
   if (expr?.type === 'ObjectExpression') {
-    const spacing = new Set<string>();
+    const names: Record<string, number> = {};
     for (const p of expr.properties ?? []) {
       if (p.type !== 'Property' || p.computed) return false;
       const key = p.key?.name ?? p.key?.value;
       if (RN_STYLE_KEYS.has(key)) return false;
-      const [, box, side] = /^(margin|padding)(Top|Right|Bottom|Left)?$/.exec(key) ?? [];
-      if (box) spacing.add(side ? `${box} side` : box);
+      // Two names for one side: the component writes them in source order.
+      if (overlapsStyle(names, key)) return false;
+      names[key] = 1;
       if (
         (key === 'fontSize' || key === 'lineHeight') &&
         p.value?.type === 'Literal' &&
@@ -164,8 +166,7 @@ function isPassThroughStyle(attr: any): boolean {
       if (key === 'fontFamily' && p.value?.type === 'Literal' && p.value.value === 'System') return false;
       if (key === 'textAlign' && p.value?.type === 'Literal' && p.value.value === 'auto') return false;
     }
-    // octaneStyle writes a shorthand next to one of its sides as four sides.
-    return !['margin', 'padding'].some((box) => spacing.has(box) && spacing.has(`${box} side`));
+    return true;
   }
   return false;
 }
