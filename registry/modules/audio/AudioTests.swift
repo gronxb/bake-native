@@ -126,4 +126,37 @@ final class AudioTests: XCTestCase {
     wait(for: [exp], timeout: 2.0)
     sub.cancel()
   }
+
+  #if os(iOS)
+  /// The host app may keep the view after `destroy()`, so the recording cannot wait for `deinit`.
+  @MainActor
+  func testClosingTheRootStopsItsRecordingOnly() async throws {
+    final class Stops: @unchecked Sendable {
+      private let lock = NSLock()
+      private var counts = [0, 0]
+      func add(_ i: Int) { lock.withLock { counts[i] += 1 } }
+      var all: [Int] { lock.withLock { counts } }
+    }
+    let stops = Stops()
+    let modules = (0..<2).map { i in
+      AudioModule { _ in AudioModule.RecorderHandle(currentTime: { 1 }, stop: { stops.add(i) }) }
+    }
+    let roots = modules.map { module in
+      let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+      root.registerModule(module)
+      return root
+    }
+    for module in modules { _ = try await module.invokeAsync("startRecording", []) }
+    XCTAssertEqual(stops.all, [0, 0])
+
+    roots[0].destroy()
+    roots[0].destroy()
+
+    for _ in 0..<100 where stops.all[0] == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+    XCTAssertEqual(stops.all, [1, 0])
+    _ = try await modules[1].invokeAsync("stopRecording", [])
+    XCTAssertEqual(stops.all, [1, 1])
+    roots[1].destroy()
+  }
+  #endif
 }

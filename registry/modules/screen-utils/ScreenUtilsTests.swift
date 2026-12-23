@@ -4,6 +4,8 @@ import Foundation
 import XCTest
 #if canImport(AppKit)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
 #endif
 #if canImport(BakeNativeApple)
 import BakeNativeApple
@@ -129,6 +131,70 @@ final class ScreenUtilsTests: XCTestCase {
     _ = try await m.invokeAsync("setKeepAwake", [false])
     let ori = try await m.invokeAsync("getOrientation", []) as? String
     XCTAssertNotNil(ori)
+  }
+
+  func testIosKeepAwakeOwnersGiveTheFlagBackAfterTheLast() {
+    final class Owner {}
+    let (a, b) = (Owner(), Owner())
+    let (first, second) = (ObjectIdentifier(a), ObjectIdentifier(b))
+    for host in [false, true] {
+      var owners = KeepAwakeOwners()
+      // An owner that holds nothing changes nothing.
+      XCTAssertEqual(owners.release(first, current: host), host)
+
+      XCTAssertTrue(owners.hold(first, current: host))
+      XCTAssertTrue(owners.hold(first, current: true))
+      XCTAssertTrue(owners.hold(second, current: true))
+      XCTAssertTrue(owners.release(first, current: true), "the other owner still holds it")
+      XCTAssertTrue(owners.release(first, current: true), "it held it once")
+      XCTAssertEqual(owners.release(second, current: true), host)
+
+      // The next owner starts from the flag as it is then.
+      XCTAssertTrue(owners.hold(first, current: !host))
+      XCTAssertEqual(owners.release(first, current: true), !host)
+
+      // The host app turned it off meanwhile.
+      XCTAssertTrue(owners.hold(first, current: true))
+      XCTAssertFalse(owners.release(first, current: false))
+    }
+    withExtendedLifetime((a, b)) {}
+  }
+
+  @MainActor
+  func testIosClosingTheRootGivesKeepAwakeBack() async throws {
+    let app = UIApplication.shared
+    let earlier = app.isIdleTimerDisabled
+    defer { app.isIdleTimerDisabled = earlier }
+    for host in [false, true] {
+      app.isIdleTimerDisabled = host
+      let modules = [ScreenUtilsModule(), ScreenUtilsModule()]
+      let roots = modules.map { module in
+        let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        root.registerModule(module)
+        return root
+      }
+      for module in modules { _ = try await module.invokeAsync("setKeepAwake", [true]) }
+      XCTAssertTrue(app.isIdleTimerDisabled)
+
+      roots[0].destroy()
+      XCTAssertTrue(app.isIdleTimerDisabled, "the other root still holds it")
+
+      roots[1].destroy()
+      roots[1].destroy()
+      XCTAssertEqual(app.isIdleTimerDisabled, host, "host app's flag: \(host)")
+    }
+  }
+
+  @MainActor
+  func testIosTurningKeepAwakeOffLeavesTheHostAppsOwnFlag() async throws {
+    let app = UIApplication.shared
+    let earlier = app.isIdleTimerDisabled
+    defer { app.isIdleTimerDisabled = earlier }
+    app.isIdleTimerDisabled = true
+    let module = ScreenUtilsModule()
+    _ = try await module.invokeAsync("setKeepAwake", [true])
+    _ = try await module.invokeAsync("setKeepAwake", [false])
+    XCTAssertTrue(app.isIdleTimerDisabled)
   }
   #endif
 }
