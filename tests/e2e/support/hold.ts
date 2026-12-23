@@ -4,7 +4,8 @@ import { isDesktop } from './platform.ts';
 
 /**
  * Held this much longer than asked, because a page can hear the press-in some ms after the button went down.
- * On Windows a slow window took it up to 93 ms late. A finger stays well below the 500 ms of a long press.
+ * On Windows a slow window took the press so late that up to 77 ms of a hold were lost (#854). No button that is
+ * held with `hold` has a long-press action, because a late release could come near the 500 ms of a long press.
  */
 const spareMs = (platform: string) => (platform === 'windows' ? 150 : 50);
 const HELD = /^held (\d+): events (\d+) ms, handlers (\d+) ms$/;
