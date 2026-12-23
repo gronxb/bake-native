@@ -1250,11 +1250,33 @@
       "bundle": "pressed-look"
     },
     {
+      "id": "press-target",
+      "renderer": "octane",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 100,
+      "title": "Press target",
+      "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
+      "example": "tests/press-target/octane",
+      "bundle": "press-target"
+    },
+    {
+      "id": "press-target",
+      "renderer": "react",
+      "category": "lifecycle",
+      "section": "screen",
+      "order": 101,
+      "title": "Press target",
+      "description": "A button that comes under the pointer during a press is not pressed (tests/e2e/scenarios/press-target)",
+      "example": "tests/press-target/react",
+      "bundle": "press-target"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 100,
+      "order": 102,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
