@@ -7,6 +7,7 @@ const ROW = 168;
 const TOP = 300;
 const HEIGHT = 2000;
 const END = 5000 * ROW - HEIGHT;
+const ID = 'com.bakenative.examples.brownfield';
 
 const line = (depth: number, box: number[], flag = 'V') =>
   `${' '.repeat(depth)}a.b${depth}{1f2e ${flag}.E...... ........ ${box[0]},${box[1]}-${box[2]},${box[3]}}`;
@@ -44,7 +45,7 @@ test('counts the rows of the list and all views in them', () => {
 });
 
 /** A phone that drags without momentum and swipes far. */
-function phone({ row = ROW, extra = 0, stuck = false } = {}) {
+function phone({ row = ROW, extra = 0, stuck = false, old = false, coast = 3000 } = {}) {
   let at = 0;
   const go = (by: number) => (at = stuck ? at : Math.min(Math.max(0, at + by), 5000 * row - HEIGHT));
   const shell = (command: string) => {
@@ -55,6 +56,17 @@ function phone({ row = ROW, extra = 0, stuck = false } = {}) {
       return `<hierarchy>${rows.map((n) => `<node text="Q${n}" bounds="[40,${TOP + n * row - at}][200,${TOP + n * row - at + 50}]" />`).join('')}</hierarchy>`;
     }
     if (command.startsWith('dumpsys activity')) return page(at, row, extra);
+    if (command.startsWith('dumpsys gfxinfo')) {
+      const columns = 'HandleInputStart,SyncQueued,SyncStart,SwapBuffers,DequeueBufferDuration'.slice(
+        0,
+        old ? 27 : undefined,
+      );
+      return `x\n\t${ID}/${ID}.ExampleActivity/android.view.ViewRootImpl@1 (visibility=0)\nFlags,IntendedVsync,${columns},\n0,1,2,3,4,5,6,`;
+    }
+    if (command.startsWith('CLASSPATH=')) {
+      go(720 + coast);
+      return 'LIFT 5 late 0 ms, 12 moves\n';
+    }
     if (command.startsWith('input motionevent')) {
       const ys = [...command.matchAll(/(?:DOWN|MOVE|UP) \d+ (\d+)/g)].map((m) => Number(m[1]));
       expect(ys.at(-1)).toBe(ys.at(-2));
@@ -91,4 +103,13 @@ test('smaller rows, and more rows mounted, are other work', async () => {
 
 test('a list that does not move ends the run', async () => {
   await expect(see({ stuck: true })).rejects.toThrow('did not move');
+});
+
+test('says whether the device can be read, and does not compare that between the builds', async () => {
+  const base = await see();
+  expect(base.reads).toEqual({ coast: 3720, missingColumns: [] });
+  const other = await see({ old: true, coast: 2000 });
+  expect(other.reads.missingColumns).toEqual(['SyncStart', 'SwapBuffers', 'DequeueBufferDuration']);
+  expect(differences(base, other)).toEqual([]);
+  await expect(see({ coast: 100 })).rejects.toThrow('did not coast');
 });

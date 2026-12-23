@@ -3,8 +3,9 @@
 // The page draws while its list stands still: about once a second some prices change, with 400 ms of colour after 600 ms. So a frame does not
 // prove that the list moved; only its position does. "Still" is a gap of 300 ms between two frames, which the page has in every second.
 // COINS is the file with the page's data (examples/showcase/src/data.js of the old commit).
-//   frames.mjs <serial> <apk> <out.json> <fling.jar>   writes [timestamp s, elapsed s, target interval s] for each frame, the input of the shared kit's
-//                                          scroll-adapter.mjs, and beside it out.raw.json with everything the device said
+//   frames.mjs <serial> <apk> <out.json> <fling.jar>   writes { frames, work } and beside it out.raw.json with everything the device said.
+//                                          frames: [timestamp s, elapsed s, target interval s] for each frame, as the shared kit's
+//                                          scroll-adapter.mjs reads them. work: see workTimes, null with WORK_TIMES=none
 //   frames.mjs replay <out.raw.json>...    judges saved observations again, without a device
 // Exit status: 0 done, 1 failed, 3 INVALID: a swipe did not leave the list coasting, so the whole observation has to be repeated. Only the
 // list's position decides that, never a frame: a build that draws no frame while its list has to move is slow, and that is a result.
@@ -46,25 +47,78 @@ export function processOf(dump) {
 }
 
 /**
+ * The work of a frame, from Android's own time stamps in ns. Main thread: input, animation (the list moves here), layout and recording.
+ * Render thread: from the hand-over to the swap, without the wait for a free buffer. IntendedVsync to FrameCompleted is not used: it has waiting
+ * in it. What a thread does outside a frame is not in these numbers.
+ */
+export const WORK_FIELDS = {
+  main: 'HandleInputStart to SyncQueued',
+  render: 'SyncStart to SwapBuffers, minus DequeueBufferDuration',
+};
+const COLUMNS = ['HandleInputStart', 'SyncQueued', 'SyncStart', 'SwapBuffers', 'DequeueBufferDuration'];
+
+/**
  * The vsync times in ns of the list's window in a `dumpsys gfxinfo <app> framestats`, oldest first. The page draws only while its list moves.
  * Frames with a flag count as well: their durations say nothing, but they were drawn, and leaving one out would look like a missed frame.
  */
-export function vsyncs(dump) {
+export const vsyncs = (dump) => framesOf(dump).map(({ vsync }) => vsync);
+
+/** The same frames as { vsync, flags, cell }, where cell(name) is a number, or undefined without such a column. */
+function framesOf(dump) {
   const windows = dump.split(/^(?=\s*\S+\/android\.view\.ViewRootImpl@)/m).slice(1);
   const shown = windows.filter((text) => /^.*\(visibility=0\)/.test(text.trimStart()));
   if (shown.length !== 1 || !shown[0].trimStart().startsWith(`${WINDOW}/`))
     throw new Error(
       `not only ${WINDOW} is on the screen: ${shown.map((text) => text.trim().split('/android')[0]).join(', ') || 'no window'}`,
     );
-  const times = new Set();
-  let column = -1;
+  const found = new Map();
+  let head;
   for (const line of shown[0].split(/\r?\n/)) {
     const cells = line.split(',');
-    if (cells[0] === 'Flags') column = cells.indexOf('IntendedVsync');
-    else if (column > 0 && cells.length > column && /^\d+$/.test(cells[0])) times.add(Number(cells[column]));
+    if (cells[0] === 'Flags') head = cells;
+    else if (head && cells.length >= head.filter(Boolean).length && /^\d+$/.test(cells[0])) {
+      const cell = (name) => (head.includes(name) ? Number(cells[head.indexOf(name)]) : undefined);
+      found.set(cell('IntendedVsync'), { vsync: cell('IntendedVsync'), flags: Number(cells[0]), cell });
+    }
   }
-  if (column < 0) throw new Error(`no frame list of ${WINDOW}`);
-  return [...times].sort((a, b) => a - b);
+  if (!head?.includes('IntendedVsync')) throw new Error(`no frame list of ${WINDOW}`);
+  return [...found.values()].sort((a, b) => a.vsync - b.vsync);
+}
+
+/** The columns for the work times that this device does not give. There has to be a frame in the dump. */
+export function missingColumns(dump) {
+  const [frame] = framesOf(dump);
+  if (!frame) throw new Error('no frame in the dump');
+  return COLUMNS.filter((name) => !Number.isFinite(frame.cell(name)));
+}
+
+/** The p-th part of a list, by nearest rank. */
+const part = (list, p) => list.toSorted((a, b) => a - b)[Math.max(0, Math.ceil(list.length * p) - 1)];
+
+/**
+ * The median and the 90th percentile in ms of the work of the measured frames. Android marks unusual frames with a flag, and their durations are
+ * not to be trusted: they are counted here, they stay in the missed frames, and they are not in the times.
+ */
+export function workTimes(swipes) {
+  const all = swipes.slice(WARM_UP).flatMap(({ lift, dump }) => {
+    const missing = missingColumns(dump);
+    if (missing.length) throw new Error(`this device does not give ${missing.join(', ')}`);
+    return framesOf(dump).filter(({ vsync }) => vsync >= lift && vsync < lift + MEASURED_NS);
+  });
+  const usual = all.filter(({ flags }) => flags === 0);
+  if (usual.length < all.length / 2 || !usual.length)
+    throw new Error(`only ${usual.length} of ${all.length} frames are without a flag`);
+  const main = usual.map(({ cell }) => cell('SyncQueued') - cell('HandleInputStart'));
+  const render = usual.map(({ cell }) => cell('SwapBuffers') - cell('SyncStart') - cell('DequeueBufferDuration'));
+  if (![...main, ...render].every((ns) => ns > 0 && ns < 10e9)) throw new Error('a frame has no plausible work time');
+  const ms = (list, p) => part(list, p) / 1e6;
+  return {
+    mainMedian: ms(main, 0.5),
+    main90: ms(main, 0.9),
+    renderMedian: ms(render, 0.5),
+    render90: ms(render, 0.9),
+    unusual: all.length - usual.length,
+  };
 }
 
 let numbers = new Map();
@@ -252,14 +306,20 @@ async function main([serial, apk, out, jar]) {
   const pid = shell(`pidof ${APP} || true`).trim();
   shell(`am force-stop ${APP}`);
   if (pid === '') throw new Error('the app has gone');
-  writeFileSync(out, JSON.stringify(rows(swipes)));
+  writeFileSync(out, JSON.stringify(result(swipes)));
 }
+
+const result = (swipes) => ({
+  frames: rows(swipes),
+  work: process.env.WORK_TIMES === 'none' ? null : workTimes(swipes),
+});
 
 function replay(files) {
   for (const file of files) {
     let verdict;
     try {
-      verdict = `valid, ${rows(JSON.parse(readFileSync(file, 'utf8'))).length} frames`;
+      const { frames, work } = result(JSON.parse(readFileSync(file, 'utf8')));
+      verdict = `valid, ${frames.length} frames, ${JSON.stringify(work)}`;
     } catch (error) {
       if (!(error instanceof Invalid)) throw error;
       verdict = `INVALID, ${error.message}`;

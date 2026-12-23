@@ -45,6 +45,12 @@ def parse(kind, text):
     return {k: float(v) for k, v in re.findall(r"(\w+)=(\d+) ?\[", line[1])} if line else {}
 
 
+def mounted(text):
+    """{page: what one start of it mounted}, from the host's own line."""
+    return {page: {k: int(v) for k, v in re.findall(r"\b(viewsBeforeHermes|adoptedNodes)=(\d+)", line)}
+            for page, line in re.findall(r"(?m)^(\S+) .*?BAKE_IOS_HYDRATED (.*)$", text)}
+
+
 def command(kind, out):
     if kind == "scale":
         return [f"{out}/scale", "commit_scenes", "--ignored", "--nocapture", "--test-threads=1"]
@@ -87,6 +93,9 @@ def launch(kind, out):
                 hit = re.search(rf"(?m)^.*{marker}.*\n", text)
                 if hit:
                     break
+            if hit and os.environ.get("GATE_PICTURE"):  # after the line with the numbers
+                time.sleep(1)
+                simctl("io", sim, "screenshot", os.environ["GATE_PICTURE"] + f"-{name}.png")
             simctl("terminate", sim, bundle)
             if not hit:
                 sys.exit(f"{name} did not report in {seconds} s\n{text[-2000:]}")
@@ -147,15 +156,22 @@ def main(kind, mode, base, other, results, pairs):
     raw = open(name.format(f"{mode}.jsonl"), "x")  # never writes over an earlier run
     good, dropped, rows = [], [], set(control) or None
     for i in range(pairs):
-        got = {}
+        got, views = {}, {}
         for side, out in (("base", base), ("other", other))[:: 1 if i % 2 == 0 else -1]:
             extra = "1" if mode == "prove" and side == "other" else "0"
-            r = subprocess.run(command(kind, out), capture_output=True, text=True, env=os.environ | {"GATE_EXTRA_MS": extra})
+            r = subprocess.run(command(kind, out), capture_output=True, text=True, env=os.environ | {"GATE_EXTRA_MS": extra}
+                               | ({"GATE_PICTURE": os.path.abspath(name.format(f"{mode}-{side}"))} if i == 0 and kind in APPS else {}))
             values = parse(kind, r.stdout + r.stderr) if r.returncode == 0 else {}
             raw.write(json.dumps({"pair": i, "side": side, "exit": r.returncode, "load": os.getloadavg()[0], "rows": values, "output": (r.stdout + r.stderr)[-4000:]}) + "\n")
             raw.flush()
             rows = rows or set(values) or None
             got[side] = values if values and set(values) == rows else None
+            if got[side] and kind == "start":
+                views[side] = mounted(r.stdout)
+                if len(views[side]) != 2 or any(set(v) != {"viewsBeforeHermes", "adoptedNodes"} for v in views[side].values()):
+                    sys.exit(f"{side} does not say what it mounted: {views[side]}")
+        if len(views) == 2 and views["base"] != views["other"]:
+            sys.exit(f"cannot answer: the two sides mount other pages: {views['base']} and {views['other']}")
         bad = [s for s, v in got.items() if v is None]
         if bad:
             dropped.append((i, bad))

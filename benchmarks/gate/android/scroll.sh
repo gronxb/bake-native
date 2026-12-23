@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# scroll.sh <adb serial> <base.apk> <its sha256> <head.apk> <its sha256> <fling.jar> [work]   from the repository root
+# scroll.sh <adb serial> <base.apk> <its sha256> <head.apk> <its sha256> <fling.jar> <its sha256> work|time   from the repository root
 # Real scrolling frames of react/coin-list in the example app of two builds, judged by the scroll adapter of the shared kit
-# (origin/test/553-scroll-adapter). Each side is built whole with its own compiler and packages: "whole version, not the host alone".
+# (origin/test/553-scroll-adapter) and the limits of #738 (judge.mjs). Each side is built whole with its own compiler and packages: "whole version, not the host alone".
+# fling.jar is built from tools/android-fling of keep/738-fling at 5280822bc. Another d8 can give another hash.
 # Both are release APKs: node examples/android-brownfield/make.ts --no-run, at each commit.
 #
 # In this order; each step has to pass before the next one starts:
@@ -10,24 +11,29 @@
 # 2. The app that is installed is that file. Its hash, commit and versionName are printed. (versionName is 1.0 on both sides, so it is the
 #    hash and the commit that tell them apart.)
 # 3. The same work (work.mjs): rows and views mounted at the start and after the same drags, the distance, the number of rows and the scroll
-#    length. A difference ends the run. A reader looks at the four pictures. With "work" as last argument the run ends here.
-# 4. 6 pairs of base against base, then 6 pairs of base against head, alternating which build goes first. The adapter's own limits: at most 5
-#    more missed frames in total, and a longer longest gap in at most 4 of the 6 pairs. Base against base may differ by at most 3 points in the
-#    share of missed frames, whichever side is worse. When base against base is outside them, this device cannot answer.
+#    length. A difference ends the run. A reader looks at the four pictures. It also shows whether the list's position, a coast and the work times
+#    can be read on this device. "work" ends here. It comes first and on its own: after the first timing the page is not changed.
+#    A device without the columns for the work times stops here. Then WORK_TIMES=none counts only the missed frames, and the report says so.
+# 4. "time": 12 pairs of base against base, then 12 pairs of base against head, alternating which build goes first. A measure that breaks its limit
+#    with the base against itself cannot answer. The median work of a frame on the main and on the render thread decides, with 3 % on the median of
+#    the paired differences; the 90th percentile too, if base against base stays within 3 points there. At most 10 more missed frames in total, and
+#    a longer longest gap in at most 8 of 12 pairs. The display has to be fixed at 60 Hz.
+#    About 100 s for each observation, not measured: 40 minutes for the control and 40 for the comparison.
 # One observation is a new process, 4 swipes to warm up and 8 measured ones, each from the finger's lift for 500 ms: about 240 frames at 60 Hz.
 # A swipe after which the list did not coast makes the whole observation invalid: it is repeated and counted, and the fourth invalid one of the
 # run ends it. Only the list's position decides that. Missing frames never make a repeat: they count against their build.
-# Exit status: 0 no large loss, 1 PROFILE or a failed run, 2 CANNOT ANSWER.
+# Exit status: 0 within the limits, 1 TOO SLOW or a failed run, 2 CANNOT ANSWER.
 set -eu
-[ $# -ge 6 ] && [ $# -le 7 ] && [ "${7:-work}" = work ] && [ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { sed -n 2p "$0"; exit 1; }
-SERIAL=$1 BASE=$2 BASE_SUM=$3 HEAD=$4 HEAD_SUM=$5 JAR=$6 ONLY=${7:-}
+[ $# = 8 ] && { [ "$8" = work ] || [ "$8" = time ]; } && [ -f "$2" ] && [ -f "$4" ] && [ -f "$6" ] || { sed -n 2p "$0"; exit 1; }
+SERIAL=$1 BASE=$2 BASE_SUM=$3 HEAD=$4 HEAD_SUM=$5 JAR=$6 JAR_SUM=$7 STEP=$8
 OLD=31b3670504560800c4dc2810bbed1024900addd5; PAGE="examples/react-coin-list examples/showcase/src"
-SCALES_FROM=9d3c8c115; KIT=ca8f9279b2fee48394e2b66fc35390d98eb29ec6; FLING=b542cc2e6e0c92aa96aaa78c664b56f3aef94d6a09d2248f2a57d08ddca5d3d5
+SCALES_FROM=9d3c8c115; KIT=ca8f9279b2fee48394e2b66fc35390d98eb29ec6
 APP=${APP_ID:-com.bakenative.examples.brownfield}
 w() { command -v cygpath >/dev/null && cygpath -m "$1" || echo "$1"; }
 sum() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 is() { [ "$(sum "$1")" = "$2" ] || { echo "STOP: $1 is another file: $(sum "$1"), wanted $2"; exit 1; }; }
-is "$BASE" "$BASE_SUM"; is "$HEAD" "$HEAD_SUM"; is "$JAR" "$FLING"
+is "$BASE" "$BASE_SUM"; is "$HEAD" "$HEAD_SUM"; is "$JAR" "$JAR_SUM"
+echo "fling.jar sha256=$JAR_SUM, the same for both sides"
 
 commit_of() { unzip -p "$1" assets/react/build.json | sed -nE 's/^\{"commit":"([^"]+)"\}.*/\1/p'; }
 BUILD=examples/android-brownfield/app/build.gradle.kts # R8, resource shrinking and the ABI filter
@@ -55,9 +61,18 @@ HERE=$(cd "$(dirname "$0")" && pwd); O=build/android-scroll/$(date +%Y%m%d-%H%M%
 for f in scroll-adapter paired-runs; do git show $KIT:benchmarks/$f.mjs >"$O/$f.mjs"; done
 git show $SCALES_FROM:tools/android-ime-probe/scales.sh >"$O/scales.sh"
 echo '{"type":"module"}' >"$O/package.json"; git show $OLD:examples/showcase/src/data.js >"$O/data.js"
-COINS=$(w "$(cd "$O" && pwd)/data.js"); export COINS; HERE=$(w "$HERE")
+SHARED=$(w "$(cd "$O" && pwd)"); COINS=$SHARED/data.js; export COINS SHARED; HERE=$(w "$HERE")
 A="adb -s $SERIAL"; . "$O/scales.sh"; need_normal_scales
 echo "API $($A shell getprop ro.build.version.sdk), $($A shell getprop ro.product.model)"
+
+fixed_rate() { # reads only: a display with other rates than 60 Hz has to be held at 60
+  local rates low high; rates=$($A shell dumpsys display | tr -d '\r' | grep -oE '(fps|[rR]efreshRate)=[0-9.]+' | cut -d= -f2 | xargs printf '%.0f\n' | grep -v '^0$' | sort -nu | paste -sd' ' -)
+  low=$($A shell settings get system min_refresh_rate | tr -d '\r'); high=$($A shell settings get system peak_refresh_rate | tr -d '\r')
+  echo "display: rates ${rates:-unknown}, min_refresh_rate=$low peak_refresh_rate=$high"
+  [ "$rates" = 60 ] || { case " $rates " in *' 60 '*) ;; *) false ;; esac && [ "${low%.0}" = 60 ] && [ "${high%.0}" = 60 ]; } ||
+    { echo "STOP: hold the display at 60 Hz: $A shell settings put system min_refresh_rate 60; $A shell settings put system peak_refresh_rate 60"; return 1; }
+}
+fixed_rate
 
 installed() { # <side> <sha256>: what is on the device after an install
   local path at name
@@ -72,8 +87,10 @@ for side in base head; do
   installed $side "$want"
 done
 echo "look at: $O/work-{base,head}-{start,after}.png"
-node "$HERE/work.mjs" same "$O/work-base.json" "$O/work-head.json" || { echo "CANNOT ANSWER: the two builds do not do the same work"; exit 2; }
-[ -z "$ONLY" ] || exit 0
+status=0; node "$HERE/work.mjs" same "$O/work-base.json" "$O/work-head.json" || status=$?
+[ $status != 2 ] || { echo "CANNOT ANSWER: the two builds do not do the same work"; exit 2; }
+[ $status = 0 ] || { echo "STOP: nothing was timed"; exit 1; }
+[ "$STEP" = time ] || exit 0
 
 invalid=0
 observation() { # <apk> <out without .json> <side>
@@ -90,29 +107,25 @@ observation() { # <apk> <out without .json> <side>
 }
 campaign() { # <name> <apk of base> <apk of head>. Each step says what a failure does: set -e is off in a function whose status is read.
   local log=$O/$1.jsonl
-  node "$O/paired-runs.mjs" init "$log" 6 --order=AB,BA --zero=missed missed expected longestGap || return 1
-  for n in 1 2 3 4 5 6; do
+  node "$HERE/judge.mjs" init "$log" || return 1
+  for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
     local sides="base head"; [ $((n % 2)) = 1 ] || sides="head base"
     for side in $sides; do
       local apk=$2; [ $side = base ] || apk=$3
       observation "$apk" "$O/$1-$n-$side" $side || return 1
-      node "$O/paired-runs.mjs" json "$log" $side $n node "$O/scroll-adapter.mjs" "$O/$1-$n-$side.json" || return 1
+      node "$O/paired-runs.mjs" json "$log" $side $n node "$HERE/judge.mjs" values "$O/$1-$n-$side.json" || return 1
     done
-    echo "$1: pair $n of 6"
+    echo "$1: pair $n of 12"
   done
-  node "$O/paired-runs.mjs" compare "$log" || return 1
-  decision=$(node "$O/scroll-adapter.mjs" decide "$log") || true
-  echo "$1: ${decision:=no decision}"
-  case $decision in *'"decision":"NO LARGE LOSS FOUND"'*) ;; *'"decision":"PROFILE"'*) return 4 ;; *) return 1 ;; esac
 }
-status=0; campaign control "$BASE" "$BASE" || status=$?
-[ $status != 4 ] || { echo "CANNOT ANSWER: the same build is outside the limits against itself"; exit 2; }
-[ $status = 0 ] || { echo "FAIL: the control did not finish"; exit 1; }
-node -e 'const { base, head } = JSON.parse(process.argv[1]); const share = (one) => (100 * one.missed) / one.expected;
-const points = Math.abs(share(base) - share(head)); console.log(`control: ${points.toFixed(2)} points apart`); process.exit(points > 3 ? 1 : 0)' "$decision" ||
-  { echo "CANNOT ANSWER: the same build differs from itself by more than 3 points"; exit 2; }
-campaign change "$BASE" "$HEAD" || status=$?
-echo "invalid observations, each repeated: $invalid"
-echo "whole version, not the host alone"
-[ $status = 0 ] || [ $status = 4 ] || echo "FAIL: the comparison did not finish"
+campaign control "$BASE" "$BASE" || { echo "FAIL: the control did not finish"; exit 1; }
+echo "== base against base"
+status=0; node "$HERE/judge.mjs" control "$O/control.jsonl" "$O/control.json" || status=$?
+[ $status != 2 ] || { echo "CANNOT ANSWER: the same build is outside the limits against itself"; exit 2; }
 [ $status = 0 ] || exit 1
+campaign change "$BASE" "$HEAD" || { echo "FAIL: the comparison did not finish"; exit 1; }
+fixed_rate || exit 1
+echo "== base against head: whole version, not the host alone"
+status=0; node "$HERE/judge.mjs" change "$O/change.jsonl" "$O/control.json" || status=$?
+echo "invalid observations, each repeated: $invalid"
+exit $status

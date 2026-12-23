@@ -7,6 +7,16 @@ cd "$src"; test -z "$(git status --porcelain)" || { echo "$src is not clean" >&2
 rs=native/rust/crates/bake-core/tests/layout_scale.rs; sw=native/uikit-tests/FullCommitBench.swift
 test ! -e $rs && test ! -e $sw || { echo "the checkout already has a bench file" >&2; exit 1; }
 assets=benchmarks/ios-device/BenchAssets
+# The source of the pages is that of the old side on both sides (#738). PAGES_FROM=own only when the old source does not fit the new version: then
+# each change is listed in the report.
+PAGES_FROM=${PAGES_FROM:-31b3670504560800c4dc2810bbed1024900addd5}
+pages() { # <folder>
+  [ "$PAGES_FROM" != own ] || { echo "pages of $1: own source"; return 0; }
+  git diff --quiet --diff-filter=AD "$PAGES_FROM" HEAD -- "$1" || { echo "$1 has other files than at $PAGES_FROM" >&2; return 1; }
+  git diff --stat HEAD "$PAGES_FROM" -- "$1"
+  git archive "$PAGES_FROM" "$1" | tar -xf -
+  echo "pages of $1: source of $PAGES_FROM"
+}
 trap 'cd "$src"; rm -f $rs $sw' EXIT
 git rev-parse HEAD | tee "$out/commit"
 case "${3-}" in
@@ -41,15 +51,17 @@ P
 start|scroll)
   # Needs native/hermes/artifacts, node_modules and the built JS packages (pnpm install && pnpm build).
   test ! -e $assets || { echo "$src/$assets exists, look at it first" >&2; exit 1; }
-  trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets' EXIT
+  trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets; git checkout -q -- examples/norrow' EXIT
   mkdir -p $assets
   export BAKE_HERMES_ARTIFACTS=$PWD/native/hermes/artifacts BAKE_HERMESC=${BAKE_HERMESC:-$PWD/native/hermes/artifacts/bin/hermesc}
   if [ "$3" = start ]; then
     apps="octane-norrow:examples/norrow react-norrow:examples/norrow/react"; app=BakeBenchIOS.app
+    pages examples/norrow
   else
     lists=benchmarks/apps/bake-native; app=BakeScrollIOS.app; data=benchmarks/.cache/coins.json
     apps="octane-coinlist20hz:$lists/coinlist-octane react-coinlist20hz:$lists/coinlist-react"
-    trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets; git checkout -q -- native/uikit benchmarks/ios-device' EXIT
+    trap 'cd "$src"; rm -rf benchmarks/ios-device/BenchAssets; git checkout -q -- native/uikit benchmarks/ios-device $lists' EXIT
+    pages $lists
     python3 "$kit/scroll_patch.py" .
     test -e $data || { mkdir -p benchmarks/.cache; python3 benchmarks/apps/coins.py $data; }
     echo "d583ce23274bb64785250caa204e860701886243df18161d9d57fbf993618033  $data" | shasum -a 256 -c -

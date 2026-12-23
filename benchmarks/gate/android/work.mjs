@@ -1,11 +1,25 @@
 // For scroll.sh: the proof that two builds do the same work in react/coin-list. It measures no time.
 //   work.mjs look <serial> <apk> <fling.jar> <out.json>   writes out.json, out-start.png and out-after.png
-//   work.mjs same <base.json> <head.json>                 exit status 0 the same work, 2 not
+//   work.mjs same <base.json> <head.json>                 exit status 0 the same work, 2 not, 3 no work times
+// It also says whether this device can be read at all: the list's position, one coast, and the columns for the work times.
 // Layout defaults differ between the versions, so a page with fewer or smaller rows would only look faster.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { APP, CODE, loadCoins, open, position, rowsOnScreen, screenOf } from './frames.mjs';
+import {
+  APP,
+  CODE,
+  coasted,
+  finger,
+  liftOf,
+  loadCoins,
+  missingColumns,
+  open,
+  position,
+  rowsOnScreen,
+  screenOf,
+  TOOL,
+} from './frames.mjs';
 
 const COINS = 5000;
 /** Eight drags of half the screen. The finger rests before it leaves, so the list does not go on by itself. */
@@ -113,6 +127,16 @@ export async function look({ shell, sleep, height }, picture) {
   const after = { ...at(now), distance: now.position - origin };
   if (after.distance <= 0) throw new Error('the list did not move');
   picture('after');
+  // One swipe as in a timed run. Only that it can be read counts, so it is not compared between the builds.
+  const way = finger(0, now.xml, height);
+  liftOf(shell(`CLASSPATH=${TOOL} app_process / Fling ${way.x} ${way.start} ${way.end}`));
+  await sleep(800);
+  const missing = missingColumns(shell(`dumpsys gfxinfo ${APP} framestats`));
+  await sleep(4000);
+  const from = position(now.xml);
+  now = state(shell);
+  coasted(0, { from, to: position(now.xml), height });
+  const reads = { coast: now.position - Math.round(from), missingColumns: missing };
   for (let n = 0; now.last !== COINS - 1; n++) {
     if (n === TO_END) throw new Error(`the last row was not reached in ${TO_END} swipes, only row ${now.last}`);
     shell(`input swipe ${x} ${down} ${x} ${up} 60`);
@@ -122,7 +146,7 @@ export async function look({ shell, sleep, height }, picture) {
   await sleep(3000);
   now = state(shell);
   const end = { rowsInList: now.last + 1, scrollLength: now.position - origin };
-  return { start, after, end };
+  return { start, after, end, reads };
 }
 
 async function main([action, ...args]) {
@@ -135,6 +159,11 @@ async function main([action, ...args]) {
         `the same work: ${base.start.rows} rows and ${base.start.views} views mounted at the start, ${base.after.rows} and ${base.after.views} ` +
           `after ${base.after.distance} px; ${base.end.rowsInList} rows, scroll length ${base.end.scrollLength} px`,
       );
+    const missing = [...new Set([base, head].flatMap(({ reads }) => reads.missingColumns))];
+    console.log(
+      missing.length ? `NO WORK TIMES: this device does not give ${missing.join(', ')}` : 'the work times can be read',
+    );
+    if (missing.length && process.env.WORK_TIMES !== 'none') return 3;
     return found.length ? 2 : 0;
   }
   const [serial, apk, jar, out] = args;

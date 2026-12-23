@@ -25,7 +25,7 @@ machine, one after the other. A second run needs a new results folder; the scrip
 - Core: `cargo test --release` (fat LTO), one test thread, `MockHostConfig` as the host.
 - iOS: `BakeNativeKitTests` in Release with the Rust library in release, on an arm64 simulator. Xcode's injected
   libraries are taken out of the test run. A simulator says nothing about the speed of a phone.
-- `start`: `examples/norrow` and `examples/norrow/react` in `benchmarks/ios-device`, Release, with their own source on each side.
+- `start`: `examples/norrow` and `examples/norrow/react` in `benchmarks/ios-device`, Release, with the page source of `31b367050` on both sides.
   The method is that of `benchmarks/pr475` on `test/475-bench-2`.
 - `scroll`: the coin lists of `benchmarks/apps/bake-native` in `benchmarks/ios-device`, Release. `scroll_patch.py` adds the
   same counters to both sides; the build script takes them out again.
@@ -83,8 +83,23 @@ The report names it for each row (#738).
 | `scroll` `mainCpuMs`, `commits`, `hostCalls` | the whole version | core, iOS host, runtime, renderer, compiler, page | the scripted scroll |
 | Android scrolling (`android/`) | the whole version | core, Android host, runtime, renderer, compiler | the page source, that of `31b367050` |
 
-`start` uses each side's own Norrow source. Between `31b367050` and `92030e160` the Octane page and its files are the same, and the
-React page has `fontSize: 14` written on texts in `Browse`, `Orders`, `Sheets` and `Shop`. The coin lists of `scroll` and the bench app are the same.
+**Pages.** `build.sh` puts the page source of `31b367050` into both sides for `start` and `scroll`, and takes it out again. The new side's Norrow
+page in React has `fontSize: 14` written on some texts (#630, in #760), so that the default of `Text` can go away later (#576). While that default
+is there, the old source needs no change. If #576 lands before the gate, build with `PAGES_FROM=own` and list the change in the report.
+
+**The same page on both sides.** `start` stops with "cannot answer" when `viewsBeforeHermes` or `adoptedNodes` differ between the sides. The first
+pair leaves one picture for each side and page in the results folder. A reader looks at them.
+
+## Android scrolling
+
+`android/scroll.sh` prints its arguments when it gets none. First run it with `work`, which times nothing: it proves that both builds do the same
+work and that the device can be read. Then, after both sides were read, with `time`. The limits are those of #738 and are in `android/judge.mjs`.
+The two rows of work are judged one by one and never added up, because the threads overlap. The report has to say:
+
+- it is the whole version, not the host alone;
+- which fields were read, and how many frames had a flag and are not in the work times;
+- work outside a frame is not measured, and on an emulator the row of the render thread says little about a phone;
+- the page changes about a tenth of its visible prices once a second, so a frame can also come from a price and not from the list.
 
 ## Reading the result
 

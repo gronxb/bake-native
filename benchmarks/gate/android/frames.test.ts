@@ -3,6 +3,7 @@ import {
   coasted,
   finger,
   liftOf,
+  missingColumns,
   fling,
   isStill,
   observe,
@@ -13,6 +14,7 @@ import {
   screenOf,
   useCoins,
   vsyncs,
+  workTimes,
 } from './frames.mjs';
 
 const coins = Array.from({ length: 5000 }, (_, i) => ({ ticker: `Q${i}` }));
@@ -227,4 +229,49 @@ test('a screen that is never quiet is an error of the reader, after three looks'
   expect(screenOf(busy(2))).toBe('<hierarchy/>');
   looks = 0;
   expect(() => screenOf(busy(3))).toThrow('no second without a change');
+});
+
+const WORK = 'Flags,IntendedVsync,HandleInputStart,SyncQueued,SyncStart,SwapBuffers,DequeueBufferDuration,';
+/** A frame with `main` and `render` ms of work and `wait` ms for a buffer. */
+const worked = (t: number, main: number, render: number, wait = 0, flags = 0) =>
+  [flags, t, t + 3 * MS, t + (3 + main) * MS, t + 20 * MS, t + (20 + render + wait) * MS, wait * MS, ''].join(',');
+const dumpOf = (lines: string[]) => gfxinfo(lines).replaceAll(HEADER, WORK);
+/** 12 swipes; the frames of the measured ones are `lines`, the warm-up ones have 99 ms frames. */
+const twelve = (lines: string[]) =>
+  Array.from({ length: 12 }, (_, n) => ({
+    lift: 0,
+    read: 900 * MS,
+    dump: dumpOf(n < 4 ? [worked(5 * MS, 99, 99)] : lines),
+    from: 0,
+    to: 0,
+    height: 2400,
+  }));
+
+test('the work of a frame has no wait in it, and the warm-up and frames after the measured time are left out', () => {
+  const lines = Array.from({ length: 10 }, (_, i) => worked((i + 1) * 16 * MS, i + 1, 2 * (i + 1), 7));
+  expect(workTimes(twelve([...lines, worked(500 * MS, 88, 88)]))).toEqual({
+    mainMedian: 5,
+    main90: 9,
+    renderMedian: 10,
+    render90: 18,
+    unusual: 0,
+  });
+});
+
+test('a frame with a flag is counted and not timed, and most frames must be without one', () => {
+  const good = [1, 2, 3].map((i) => worked(i * 16 * MS, 4, 6));
+  const odd = [4, 5].map((i) => worked(i * 16 * MS, 70, 70, 0, 1));
+  expect(workTimes(twelve([...good, ...odd]))).toMatchObject({ mainMedian: 4, render90: 6, unusual: 16 });
+  expect(() => workTimes(twelve([good[0]!, ...odd]))).toThrow('only 8 of 24 frames');
+});
+
+test('a missing column or an impossible time ends the run', () => {
+  expect(missingColumns(dumpOf([worked(16 * MS, 4, 6)]))).toEqual([]);
+  expect(missingColumns(gfxinfo([frame(16)]))).toHaveLength(5);
+  const less = twelve([worked(16 * MS, 4, 6)]).map((one) => ({
+    ...one,
+    dump: one.dump.replaceAll('SwapBuffers', 'X'),
+  }));
+  expect(() => workTimes(less)).toThrow('does not give SwapBuffers');
+  expect(() => workTimes(twelve([worked(16 * MS, -1, 6)]))).toThrow('plausible');
 });
