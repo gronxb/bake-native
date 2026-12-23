@@ -6,7 +6,9 @@
 # The same form in plain Android is form.sh. The state before the keyboard is *-closed.png.
 # Opens the keyboard in three screens and writes build/ime-pictures/<label>-<screen>-{closed,open,back}.png and the window's numbers.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; mkdir -p build/ime-pictures; cd build/ime-pictures
+need_normal_scales
 $A shell settings put secure show_ime_with_hard_keyboard 1
 bounds() { # by text, hint or content description: left top right bottom
   $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true

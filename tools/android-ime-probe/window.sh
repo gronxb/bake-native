@@ -6,7 +6,9 @@
 # (react/offset-card). The field is Company, or Card input, in the lower half. About 110 s.
 # Writes build/ime-window/<label>-*.png and .txt and prints one table.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/ime-window; mkdir -p $O
+need_normal_scales
 $A shell settings put secure show_ime_with_hard_keyboard 1
 bounds() {
   $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true

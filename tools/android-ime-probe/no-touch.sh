@@ -3,7 +3,9 @@
 # Does a state update reach the screen when nobody touches it? From onLayout, from a timer (3 s) and from a finished fetch (1.5 s),
 # in React, Octane and plain JavaScript. The script sends no input. "called" without a new value on the screen is a missing flush.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; P=com.bakenative.examples.brownfield; code=0
+need_normal_scales
 for screen in react/no-touch octane/no-touch react/no-touch-plain; do
   $A shell am force-stop $P; $A logcat -c
   $A shell am start -W -n $P/.CatalogActivity --es open $screen >/dev/null; sleep 7

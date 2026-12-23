@@ -7,16 +7,17 @@
 #      a movement that the page's own numbers do not have, and that is gone without animations, is the system's animation.
 # Writes build/modal-first/<label>-<on|off>.txt and prints the findings. About 60 s.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.examples.brownfield; O=build/modal-first; mkdir -p $O
-SCALES="window_animation_scale transition_animation_scale"; for s in $SCALES; do printf -v "old_$s" %s "$($A shell settings get global $s | tr -d '\r')"; done
-restore() { $A shell settings delete global bakenative_draw_log >/dev/null
-  for s in $SCALES; do v=old_$s; if [ "${!v}" = null ]; then $A shell settings delete global $s >/dev/null; else $A shell settings put global $s "${!v}"; fi; done; }
+need_normal_scales
+save_scales
+restore() { $A shell settings delete global bakenative_draw_log >/dev/null; restore_scales; }
 trap restore EXIT
 $A shell settings put global bakenative_draw_log 1; $A shell settings put secure show_ime_with_hard_keyboard 1
 place() { $A shell uiautomator dump /sdcard/kb.xml >/dev/null 2>&1 || true; $A shell cat /sdcard/kb.xml | node tools/android-ime-probe/modal-first.mjs place "$1"; }
 center() { set -- $1; echo "$((($1 + $3) / 2)) $((($2 + $4) / 2))"; }
 for run in on off; do
-  f=$O/$L-$run.txt; for s in $SCALES; do $A shell settings put global $s $([ $run = on ] && echo 1 || echo 0); done
+  f=$O/$L-$run.txt; if [ $run = on ]; then set_scales 1 1 1; else set_scales 0 0 1; fi
   $A shell am force-stop $P; $A logcat -c
   $A shell am start -n $P/.CatalogActivity --es open react/modal-dialog >/dev/null
   : >"$f"; for _ in 1 2 3 4 5 6; do echo "seen $(place 'Open full modal')" >>"$f"; done

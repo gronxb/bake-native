@@ -2,7 +2,9 @@
 # form.sh <adb serial> <label>   from the repository root after build.sh, on API 28 and one of 30 to 34. SHAPES="plain" runs only that, EDGE=1 in a window behind the bars.
 # Plain Android as the reference for pictures.sh. Writes build/ime-pictures/<label>-android-<shape>-{closed,open,back}.png and .txt, about 20 s per shape.
 set -eu
+. tools/android-ime-probe/scales.sh
 A="adb -s $1"; L=$2; P=com.bakenative.imeprobe; mkdir -p build/ime-pictures
+need_normal_scales
 $A install -r build/ime-probe/probe.apk >/dev/null; cd build/ime-pictures
 $A shell settings put secure show_ime_with_hard_keyboard 1
 reached() { for _ in $(seq 60); do $A logcat -d -v raw -s ImeForm | grep -q "== $1" && return; sleep 0.3; done; echo "FAIL: '$1' was not reached"; exit 1; }

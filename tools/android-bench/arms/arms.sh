@@ -15,6 +15,7 @@
 # Needs no Rust and no Hermes. About 5 minutes to build, then about 10 s for each start: 20 minutes for 1 and 4, 27 for 2.
 set -eu
 [ $# = 2 ] && [ -z "$(git status --porcelain)" ] || { sed -n 2p "$0"; echo "the checkout must be clean"; exit 1; }
+. tools/android-ime-probe/scales.sh; A="adb -s $1"; need_normal_scales
 SERIAL=$1; EXPERIMENT=$2; BASE=31b367050; HEAD=9f32e0758; BENCH=TextArms
 case $EXPERIMENT in 1 | 2) ;; 3) BENCH=TextYardstick ;; 4) BENCH=MeasureArms ;; *) sed -n 2,6p "$0"; exit 1 ;; esac
 w() { command -v cygpath >/dev/null && cygpath -m "$1" || echo "$1"; }
