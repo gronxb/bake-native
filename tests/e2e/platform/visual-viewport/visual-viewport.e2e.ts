@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
 
@@ -64,6 +65,7 @@ test(
 
     // Focus the Message input to bring up the software keyboard.
     await screen.getByRole('textbox', 'Message').tap();
+    await expectKeyboardWindow(device!, 'Message tapped');
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
 
     await expectKeyboardHeight(screen);
@@ -101,6 +103,7 @@ test(
     await expect(screen.getByText('vv kb: 0')).toBeVisible();
 
     await screen.getByRole('textbox', 'Message').tap();
+    await expectKeyboardWindow(device!, 'Message tapped');
     await expect(screen.getByText('focused: yes')).toBeVisible();
     await expect(screen.getByText(/^vv resizes: [1-9]\d*$/)).toBeVisible();
     await expectKeyboardHeight(screen);

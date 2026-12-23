@@ -80,7 +80,8 @@ export function Spacer(props) @{
  * nowrap; text-overflow: ellipsis`), N > 1 is a CSS line clamp (`display: -webkit-box;
  * -webkit-box-orient: vertical; -webkit-line-clamp: N; overflow: hidden`), drawn by the core on
  * native targets as Chrome draws it. A clamped Text keeps `textAlign` at start (the native check
- * rejects another alignment with a line clamp).
+ * rejects another alignment with a line clamp). A hidden Text has no clamp: its inline `display`
+ * would show it.
  */
 export function Text(props) @{
   const t = props.textStyle ?? {};
@@ -90,7 +91,7 @@ export function Text(props) @{
     style={{
       color: t.color, fontFamily: t.fontFamily, fontSize: rem(t.fontSize), fontWeight: t.fontWeight,
       letterSpacing: px(t.letterSpacing), lineHeight: lineHeight(t), textAlign: t.textAlign,
-      ...(lines > 1 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
+      ...(lines > 1 && !props.hidden ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
       ...props.style,
     }}
     hidden={props.hidden}

@@ -397,5 +397,8 @@ mod dialogs;
 #[path = "gpui_host_tests/input.rs"]
 mod input;
 
+#[path = "gpui_host_tests/composed_text.rs"]
+mod composed_text;
+
 #[path = "gpui_host_tests/paint.rs"]
 mod paint;

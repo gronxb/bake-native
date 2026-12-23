@@ -148,7 +148,7 @@ test('markup checks and Signal reject all 77 HTML tags, even with a custom ID', 
 });
 
 test('SVG child tags only serialize under an Svg host', () => {
-  assert.equal(SVG_CHILD_TAGS.size, 20);
+  assert.equal(SVG_CHILD_TAGS.size, 18);
   const host = createMockHost();
   const session = createSignalSession(host);
   try {

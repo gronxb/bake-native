@@ -32,7 +32,7 @@ export function FrameworkPicker() {
         aria-label="Select framework"
         className="flex w-full items-center gap-2 rounded-lg border bg-fd-secondary/50 p-2 text-start text-fd-secondary-foreground transition-colors hover:bg-fd-accent data-[popup-open]:bg-fd-accent data-[popup-open]:text-fd-accent-foreground"
       >
-        <div className="size-5 shrink-0">
+        <div className="size-5 shrink-0 empty:hidden">
           <FrameworkLogo framework={selected.id} />
         </div>
         <div className="min-w-0 flex-1">

@@ -53,13 +53,13 @@ export const FIXTURE_CHECKS: Readonly<Record<string, Check>> = {
   'element-fieldset': refusedTag('fieldset'),
   'element-scroll-write': (r) => {
     assert.deepEqual(
-      r.errors.map((e) => [e.file, e.line, /element's `(\w+)`/.exec(e.message)?.[1]]),
+      r.errors.map((e) => [e.file, e.line, /`\.(\w+)`/.exec(e.message)?.[1]]),
       [
-        ['src/App.tsrx', 10, 'scrollTop'],
-        ['src/App.tsrx', 11, 'scrollLeft'],
+        ['src/App.tsrx', 12, 'scrollTop'],
+        ['src/App.tsrx', 13, 'scrollLeft'],
       ],
     );
-    assert.match(r.errors[0]!.message, /read-only.*import\.meta\.env\.BAKE_TARGET/);
+    assert.match(r.errors[0]!.message, /set it with scrollTo on a <ScrollView> ref/);
   },
   // @bake-native/octane/ui findings point at the source line of the import / prop.
   'ui-prop': at(7),

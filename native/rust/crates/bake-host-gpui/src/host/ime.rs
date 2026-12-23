@@ -14,7 +14,7 @@ use bake_jsi::JsiValue;
 use gpui::{Font, FontFeatures, FontStyle, FontWeight, SharedString, TextRun, px};
 
 use crate::text_edit::{
-    TextEditState, clamp_char_boundary, utf8_range_to_utf16, utf8_to_utf16_offset,
+    TextEditState, utf8_range_to_utf16, utf8_to_utf16_offset,
     utf16_range_to_utf8, word_range_at,
 };
 
@@ -353,7 +353,7 @@ impl BakeDesktopHost {
             .or_insert_with(|| TextEditState::at_end(text));
         ed.anchor = text.len();
         ed.cursor = text.len();
-        ed.marked_range = None;
+        ed.unmark_text();
         self.commit_text_mutation(focused, text.to_owned(), true)
     }
 
@@ -397,9 +397,7 @@ impl BakeDesktopHost {
 
     pub fn ime_marked_text_range(&self) -> Option<Range<usize>> {
         let (val, ed) = self.focused_text_edit_state()?;
-        ed.marked_range
-            .as_ref()
-            .map(|r| utf8_range_to_utf16(&val, r.clone()))
+        ed.marked_range(&val).map(|r| utf8_range_to_utf16(&val, r))
     }
 
     pub fn ime_unmark_text(&mut self) -> bool {
@@ -407,28 +405,19 @@ impl BakeDesktopHost {
         if focused.is_null() {
             return false;
         }
-        if let Some(ed) = self.text_edits.get_mut(&unsafe { u64::from((*focused).layout_id) }) {
-            if let Some(r) = ed.marked_range.take() {
-                let committed = unsafe {
-                    (*focused)
-                        .control
-                        .as_ref()
-                        .map(|c| {
-                            let s = clamp_char_boundary(&c.value, r.start);
-                            let e = clamp_char_boundary(&c.value, r.end);
-                            c.value[s..e].to_owned()
-                        })
-                        .unwrap_or_default()
-                };
-                if let Some(rt) = &self.runtime {
-                    let extra = JsiValue::String(committed);
-                    rt.dispatch_event(focused, "compositionend", 0.0, Some(&extra));
-                }
-                self.commit_current();
-                return true;
-            }
+        let Some(ed) = self.text_edits.get_mut(&unsafe { u64::from((*focused).layout_id) }) else {
+            return false;
+        };
+        let open = unsafe { (*focused).control.as_ref() }
+            .and_then(|c| ed.marked_range(&c.value).map(|r| c.value[r].to_owned()));
+        ed.unmark_text();
+        let Some(committed) = open else { return false };
+        if let Some(rt) = &self.runtime {
+            let extra = JsiValue::String(committed);
+            rt.dispatch_event(focused, "compositionend", 0.0, Some(&extra));
         }
-        false
+        self.commit_current();
+        true
     }
 
     pub fn ime_replace_text_in_range(
@@ -453,7 +442,7 @@ impl BakeDesktopHost {
         let was_composing = self
             .text_edits
             .get(&id)
-            .is_some_and(|e| e.marked_range.is_some());
+            .is_some_and(|e| e.marked_range(&val).is_some());
         let ed = self
             .text_edits
             .entry(id)
@@ -492,7 +481,7 @@ impl BakeDesktopHost {
         let was_composing = self
             .text_edits
             .get(&id)
-            .is_some_and(|e| e.marked_range.is_some());
+            .is_some_and(|e| e.marked_range(&val).is_some());
         if !was_composing && !new_text.is_empty() {
             if let Some(rt) = &self.runtime {
                 let extra = JsiValue::String(new_text.to_owned());

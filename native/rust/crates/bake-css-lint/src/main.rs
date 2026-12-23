@@ -147,17 +147,32 @@ mod tests {
             assert_eq!(ids(target, ".a { display: table }"), ["css-display-table"], "{target}");
             assert_eq!(ids(target, "html:has(> svg) { color: red }"), ["css-pseudo-never"]);
             assert!(ids(target, ".a:has(> svg)::before { display: grid }").is_empty());
-            assert!(ids(target, "@container (width > 1px) { .a { filter: blur(2px) } }").is_empty());
+            assert!(ids(target, "@container (width > 1px) { .a { opacity: 0.5 } }").is_empty());
+            assert_eq!(ids(target, "@container (width > 1px) { .a { filter: blur(2px) } }"), ["css-filter-function"]);
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
         }
     }
 
+    /// Sources are read together, and the finding names the `css.webOnly` entry that leaves it out.
+    #[test]
+    fn a_filter_is_refused_where_its_variable_is_set() {
+        let input = json!([
+            { "file": "tw.css", "css": "@keyframes enter { from { filter: blur(var(--tw-enter-blur, 0)) } }" },
+            { "file": "App.css", "line": 7, "css": ".a { opacity: 1 }\n.b { --tw-enter-blur: 3px }\n.c { filter: blur(3px) }" },
+        ]);
+        let out: Value = serde_json::from_str(&lint(&json!({ "target": "ios", "sources": input }).to_string()).unwrap()).unwrap();
+        let found: Vec<_> = out.as_array().unwrap().iter().map(|d| (d["file"].as_str().unwrap(), d["line"].as_i64().unwrap(), d.get("webOnly"))).collect();
+        assert_eq!(found, [("App.css", 8, Some(&json!("--tw-enter-blur"))), ("App.css", 9, None)]);
+    }
+
+    /// Each rule has a fixture of its name; a further fixture names its rule in `expect:`.
     #[test]
     fn every_rule_has_one_executable_fixture() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/fail-closed/css");
         let mut rules: std::collections::BTreeSet<_> = bake_css::RULES.iter().map(|r| r.id).collect();
+        let all = rules.clone();
         for entry in std::fs::read_dir(root).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().and_then(|s| s.to_str()) != Some("css") {
@@ -168,8 +183,10 @@ mod tests {
             let expected = if name.starts_with("clean") {
                 vec![]
             } else {
-                assert!(rules.remove(name), "unexpected fixture {name}");
-                vec![name]
+                let further = css.split_once("expect: ").and_then(|(_, rest)| rest.split_whitespace().next());
+                let rule = if rules.remove(name) { name } else { further.unwrap_or(name) };
+                assert!(all.contains(rule), "unexpected fixture {name}");
+                vec![rule]
             };
             for target in bake_css::NATIVE_TARGETS {
                 let mut actual = ids(target, &css);

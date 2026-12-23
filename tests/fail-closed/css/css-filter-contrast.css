@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   `contrast()` draws */
+.a { filter: contrast(1.8); }
