@@ -284,7 +284,7 @@ class BakeScreenPageReleaseTest {
         assertClosed(ROUNDS)
     }
 
-    /** The app takes the root out of an Activity that stays. */
+    /** The app takes the root out of an Activity that stays. The root disposes its stack when it is detached. */
     @Test
     fun rootIsRemovedDuringTheGesture() {
         push("p0")
@@ -331,8 +331,8 @@ class BakeScreenPageReleaseTest {
     }
 
     private fun removeRoot() {
-        stack.dispose()
         (container.parent as ViewGroup).removeView(container)
+        stack.dispose()
     }
 
     private fun assertClosed(rounds: Int) {

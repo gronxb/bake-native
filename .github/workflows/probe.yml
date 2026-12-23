@@ -3,8 +3,8 @@ on: { pull_request: {} }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy: { fail-fast: false, matrix: { version: [1.6.0, 1.7.2] } }
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { version: [1.7.2] } }
     name: chain ${{ matrix.version }}
     steps:
       - uses: actions/checkout@v4
@@ -23,92 +23,39 @@ jobs:
       - working-directory: native/android
         run: |
           set +e
-          sed -i -E 's/transition:transition:1\.[67]\.[02]/transition:transition:${{ matrix.version }}/' bakenative/build.gradle.kts; grep -n transition: bakenative/build.gradle.kts
-          T=bakenative/src/test/kotlin/com/bakenative
-          cases() { python3 - "$1" <<'P'
-          import glob,re,sys
-          for f in sorted(glob.glob('bakenative/build/test-results/testDebugUnitTest/*.xml')):
-              for m in re.finditer(r'<testcase name="([^"]*)" classname="([^"]*)"[^>]*?(/>|>\s*(<failure message="([^"]*)")?)', open(f).read()):
-                  if m.group(4): print('CASE', sys.argv[1], m.group(2).split('.')[-1], m.group(1), 'FAIL', m.group(5)[:220])
-                  elif 'PageRelease' in f or 'Underlay' in f: print('CASE', sys.argv[1], m.group(2).split('.')[-1], m.group(1), 'ok')
-          P
-          }
-          ./gradlew :bakenative:testDebugUnitTest --tests '*BakeScreenPageReleaseTest' --console=plain > new.txt 2>&1
-          grep -E "FAILED|Error: |tests completed|Exception|^e: |BUILD|BakeScreenPageReleaseTest.kt:" new.txt; cases NEW
-          rm -rf bakenative/build/test-results
           python3 - <<'P'
-          p='bakenative/src/test/kotlin/com/bakenative/ReleaseCheck.kt'; s=open(p).read()
-          a='    return refs.filterValues { it.get() != null }.keys.toList()\n'
+          p='bakenative/src/test/kotlin/com/bakenative/BakeScreenPageReleaseTest.kt'; s=open(p).read()
+          a='        assertEquals("closed pages alive,'
           assert s.count(a)==1
-          s=s.replace(a,'    dumpOnce()\n'+a)+'''
-          private fun dumpOnce() {
-              val file = java.io.File(System.getProperty("user.dir"), "held.hprof")
-              if (file.exists() || Throwable().stackTrace.none { "ScreenUnderlay" in it.className }) return
-              val loader = ClassLoader.getSystemClassLoader()
-              val type = Class.forName("com.sun.management.HotSpotDiagnosticMXBean", true, loader)
-              val bean = Class.forName("java.lang.management.ManagementFactory", true, loader).getMethod("getPlatformMXBean", Class::class.java).invoke(null, type)
-              type.getMethod("dumpHeap", String::class.java, Boolean::class.javaPrimitiveType).invoke(bean, file.path, true)
+          s=s.replace(a,'        if (alive() > 0) dump()\n'+a)
+          s=s[:s.rindex('}')]+'''
+              private fun dump() {
+                  val file = java.io.File(System.getProperty("user.dir"), "held.hprof").also { it.delete() }
+                  val loader = ClassLoader.getSystemClassLoader()
+                  val type = Class.forName("com.sun.management.HotSpotDiagnosticMXBean", true, loader)
+                  val bean = Class.forName("java.lang.management.ManagementFactory", true, loader).getMethod("getPlatformMXBean", Class::class.java).invoke(null, type)
+                  type.getMethod("dumpHeap", String::class.java, Boolean::class.javaPrimitiveType).invoke(bean, file.path, true)
+              }
           }
           '''
           open(p,'w').write(s)
           P
-          ./gradlew :bakenative:testDebugUnitTest --tests '*ScreenUnderlayReleaseTest' --console=plain > alone.txt 2>&1
-          grep -E "tests completed|^e: |BUILD" alone.txt; cases ALONE; rm -rf bakenative/build/test-results
-          cp ../../probe/OldPageTest.txt $T/BakeScreenPageReleaseTest.kt
-          ./gradlew :bakenative:testDebugUnitTest --console=plain > full.txt 2>&1
-          grep -E "tests completed|^e: |BUILD" full.txt; cases OLDFULL
           mkdir lib; M=https://repo1.maven.org/maven2
           for a in shark shark-graph shark-hprof shark-log; do curl -sf -o lib/$a.jar $M/com/squareup/leakcanary/$a/2.14/$a-2.14.jar; done
           curl -sf -o lib/okio.jar $M/com/squareup/okio/okio/2.10.0/okio-2.10.0.jar; curl -sf -o lib/kotlin.jar $M/org/jetbrains/kotlin/kotlin-stdlib/2.0.21/kotlin-stdlib-2.0.21.jar
-          find . -name held.hprof -exec ls -l {} \;
-          H=$(find . -name held.hprof | head -1)
-          [ -n "$H" ] && java -Xmx3g -cp "lib/*" ../../probe/Chain.java $H com.bakenative.BakeNativeRootView 2>&1 | head -400
-          true
-  size:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    name: size all
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: android-actions/setup-android@v3
-        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            ~/.m2/repository
-          key: probe-none
-          restore-keys: android-gradle-robolectric-${{ runner.os }}-
-      - working-directory: native/android
-        run: |
-          set +e
-          for V in 1.6.0 1.7.2; do
-          echo "#### $V"
-          sed -i -E "s/transition:transition:1\.[67]\.[02]/transition:transition:$V/" bakenative/build.gradle.kts
-          ./gradlew :bakenative:dependencies --configuration releaseRuntimeClasspath --console=plain > deps.txt 2>&1
-          grep -oE "[a-z][a-zA-Z0-9._-]+:[a-zA-Z0-9._-]+:[^ ]+( -> [^ ]+)?" deps.txt | sed -E 's/:[^: ]+ -> /:/' | sort -u | sed 's/^/DEP /'
-          AN=$(find $ANDROID_HOME/cmdline-tools -name apkanalyzer | head -1)
-          for minify in false true; do
-            sed -i "s/isMinifyEnabled = .*/isMinifyEnabled = $minify/" bakenative-demo/build.gradle.kts
-            ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain > build-$minify.txt 2>&1 || tail -40 build-$minify.txt
-            A=$(find bakenative-demo/build/outputs/apk/release -name '*.apk' | head -1)
-            echo "SIZE minify=$minify apk=$(stat -c%s $A) dex=$(unzip -l $A | awk '/\.dex/{s+=$1}END{print s}')"
-            $AN dex references $A | sed "s/^/REFS minify=$minify /"
-            unzip -l $A | grep -c '\.so$'
-          done
-          done
-          cp bakenative-demo/build.gradle.kts app.bak
-          show() { ./gradlew :bakenative-demo:dependencyInsight --configuration releaseRuntimeClasspath --dependency $2 --console=plain 2>&1 | head -45 | sed "s/^/$1 /"; }
-          echo 'dependencies { implementation("androidx.transition:transition") { version { strictly("1.6.0") } } }' >> bakenative-demo/build.gradle.kts
-          show APPSTRICT androidx.transition:transition; show APPSTRICT dynamicanimation
-          ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain 2>&1 | tail -15 | sed 's/^/APPSTRICT-BUILD /'
-          cp app.bak bakenative-demo/build.gradle.kts
-          mkdir strictlib; echo 'include(":strictlib")' >> settings.gradle.kts
-          printf 'plugins { `java-library` }\ndependencies { api("androidx.transition:transition") { version { strictly("1.6.0") } } }\n' > strictlib/build.gradle.kts
-          echo 'dependencies { implementation(project(":strictlib")) }' >> bakenative-demo/build.gradle.kts
-          show LIBSTRICT androidx.transition:transition
-          ./gradlew :bakenative-demo:assembleRelease -x lintVitalRelease --console=plain 2>&1 | tail -30 | sed 's/^/LIBSTRICT-BUILD /'
+          one() { rm -f bakenative/held.hprof; echo "#### $1 $2"
+            ./gradlew :bakenative:testDebugUnitTest --tests "*BakeScreenPageReleaseTest.$2" --console=plain > o.txt 2>&1
+            grep -E "FAILED|Error: |tests completed|Exception|^e: |BUILD" o.txt
+            [ -f bakenative/held.hprof ] && java -Xmx3g -cp "lib/*" ../../probe/Chain.java bakenative/held.hprof com.bakenative.BakePageContainer 2>/dev/null | grep -vE "Leaking: UNKNOWN|~~~" | awk '/HEAP ANALYSIS/{p=1}/LIBRARY LEAKS/{exit}p' | head -120; }
+          one plain rootIsRemovedDuringTheGesture
+          one plain activityIsDestroyedDuringTheGesture
+          python3 - <<'P'
+          p='bakenative/src/main/kotlin/com/bakenative/BakeScreenStack.kt'; s=open(p).read()
+          a='    fun dispose() {\n        pending?.finish()\n'
+          assert s.count(a)==1
+          s=s.replace(a,a+'        if (!manager.isDestroyed) manager.executePendingTransactions()\n')
+          open(p,'w').write(s)
+          P
+          one fixed rootIsRemovedDuringTheGesture
+          one fixed 'rootIsRemoved*'
           true
