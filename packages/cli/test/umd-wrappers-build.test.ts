@@ -112,17 +112,29 @@ test('octane: the real lodash builds for Android and its result is on the first 
   assert.match(r.frame, /hello-world4\.17\.21/);
 }, 60_000);
 
+// A browser has no `global`: there the same app code throws (`global is not defined`).
 test.each(['react', 'octane'] as const)(
-  '%s: `global.x` in app code is checked and runs as `globalThis.x`',
+  '%s: `global` in app code is refused, naming globalThis',
   (renderer) => {
-    const works = build(renderer, 'android', 'const max = global.Math.max(41, 42);', 'max');
-    assert.deepEqual(works.errors, []);
-    assert.match(works.frame, /42/);
-    const [there, here] = ['globalThis', 'global'].map((name) =>
-      build(renderer, 'android', `const store = ${name}.localStorage;`, 'store'),
+    const { errors, frame } = build(renderer, 'android', 'const max = global.Math.max(41, 42);', 'max');
+    const place = renderer === 'react' ? 'src/App.tsx:2' : 'src/App.tsrx:1';
+    assert.deepEqual(
+      errors.map((e: string) => e.split(' the global ')[0]),
+      [`global-global ${place}`],
     );
-    assert.match(here.errors[0], /globalThis\.localStorage is not supported/);
-    assert.deepEqual(here.errors, there.errors);
+    assert.match(errors[0], /a browser does not have it, so the web build throws\. Instead: globalThis/);
+    assert.equal(frame, '');
+  },
+  60_000,
+);
+
+test.each(['react', 'octane'] as const)(
+  '%s: `typeof global` and what it guards stay allowed',
+  (renderer) => {
+    const guarded = `const root = typeof global !== 'undefined' ? global : globalThis;\nconst kind = typeof global;`;
+    const r = build(renderer, 'android', guarded, 'root.Math.max(41, 42) + kind');
+    assert.deepEqual(r.errors, []);
+    assert.match(r.frame, /42object/);
   },
   60_000,
 );
