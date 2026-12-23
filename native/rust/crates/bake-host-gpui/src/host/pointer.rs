@@ -30,6 +30,8 @@ pub(super) struct PressStart {
     show: Option<u64>,
     /// The bar button or tab under the press.
     chrome: Option<ChromeInvoke>,
+    /// The sheet whose backdrop is pressed. `Press` cannot tell that from a press that ended.
+    backdrop: Option<u64>,
     /// For `onPressOutside` only: "Drags and cancelled taps trigger neither callback."
     dragged: bool,
 }
@@ -361,10 +363,10 @@ impl BakeDesktopHost {
     /// Route a pointer-down at logical `(x, y)`.
     pub fn handle_pointer_down(&mut self, x: f32, y: f32) -> bool {
         self.pressed_at = Some((x, y));
-        let (hit, chrome) = match self.click_route(x, y) {
-            ClickRoute::Node { hit } => (hit, None),
-            ClickRoute::DismissSheet(_) => (std::ptr::null_mut(), None),
-            ClickRoute::Chrome(part) => (unsafe { self.hit_test_desktop(x, y) }, Some(part)),
+        let (hit, chrome, backdrop) = match self.click_route(x, y) {
+            ClickRoute::Node { hit } => (hit, None, None),
+            ClickRoute::DismissSheet(sheet) => (std::ptr::null_mut(), None, id_of(sheet)),
+            ClickRoute::Chrome(part) => (unsafe { self.hit_test_desktop(x, y) }, Some(part), None),
         };
         self.touch_action_lock = Self::resolve_touch_action_lock(hit);
         let prev_active = self.doc.input.active;
@@ -379,6 +381,7 @@ impl BakeDesktopHost {
             released: None,
             show: self.modal_show(),
             chrome,
+            backdrop,
             dragged: false,
         });
         let over = self.nearest_pointer_node(hit);
@@ -512,8 +515,8 @@ impl BakeDesktopHost {
     /// as on the web, which is where an app opens its context menu. Unlike the primary button it
     /// moves no focus, presses nothing and makes no click.
     pub fn handle_secondary_button(&mut self, x: f32, y: f32, down: bool) -> bool {
+        self.take_over_press(x, y, down);
         let hit = unsafe { self.hit_test_desktop(x, y) };
-        self.take_over_press(hit, down);
         let target = self.nearest_pointer_node(hit);
         if target.is_null() {
             return false;
@@ -533,20 +536,29 @@ impl BakeDesktopHost {
     /// Route a press (`down`) or release of the middle mouse button at logical `(x, y)`. The page
     /// hears no event of it.
     pub fn handle_middle_button(&mut self, x: f32, y: f32, down: bool) {
-        let hit = if down { unsafe { self.hit_test_desktop(x, y) } } else { std::ptr::null_mut() };
-        self.take_over_press(hit, down);
+        self.take_over_press(x, y, down);
     }
 
-    /// As in browsers, a second button that goes `down` over `hit` takes over the primary press,
+    /// As in browsers, a second button that goes `down` at `(x, y)` takes over the primary press,
     /// and its release ends it: the primary release then makes no click.
-    fn take_over_press(&mut self, hit: *mut Node, down: bool) {
+    fn take_over_press(&mut self, x: f32, y: f32, down: bool) {
+        let mut backdrop = None;
         if down {
+            let hit = match self.sheet_hit(x, y) {
+                Some(SheetHit::Target(hit)) => hit,
+                Some(SheetHit::Backdrop(sheet)) => {
+                    backdrop = id_of(sheet);
+                    std::ptr::null_mut()
+                }
+                None => unsafe { self.doc.hit_test(x, y) },
+            };
             self.doc.input.press.down(id_of(hit));
         } else {
             self.doc.input.press.end();
         }
         if let Some(press) = &mut self.press_start {
             press.chrome = None;
+            press.backdrop = backdrop;
         }
     }
 
