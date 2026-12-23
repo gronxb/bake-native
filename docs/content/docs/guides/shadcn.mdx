@@ -103,18 +103,22 @@ Use the default button variant to see the primary color. The secondary variant u
 
 ## Color a text field
 
-A new shadcn app gives every `TextInput` the text color of the theme and a transparent background.
+A new shadcn app gives every `TextInput` the text color of the theme and a transparent background on all five platforms.
 
-If typed text stays black in the dark theme, your app was created before this rule. Add it to the `@layer base` block:
+In an app you created earlier, typed text is black in the dark theme on iOS, Android, macOS and Windows.
+The web is not affected. Add this rule inside the existing `@layer base` block:
 
 ```css title="src/styles.css"
-.bake-textinput {
-  color: inherit;
-  background-color: transparent;
+@layer base {
+  /* Keep the rules that are already here. */
+  .bake-textinput { /* [!code ++] */
+    color: inherit; /* [!code ++] */
+    background-color: transparent; /* [!code ++] */
+  } /* [!code ++] */
 }
 ```
 
-Your own classes still win, for example `text-red-500` or `bg-muted`.
+Inside the layer, your own classes still win, for example `text-red-500` or `bg-muted`.
 
 ## Check additional components [#overlays]
 
