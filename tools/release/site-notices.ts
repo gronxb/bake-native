@@ -20,7 +20,7 @@ import {
   writeOutputNotices,
   type NoticeComponent,
 } from '../../packages/cli/src/notices.ts';
-import { componentProblems, read, repo } from './licenses.ts';
+import { componentProblems, LICENSES, read, repo } from './licenses.ts';
 import { files, publicProblems } from './studio-notices.ts';
 
 const docs = join(repo, 'docs');
@@ -46,6 +46,15 @@ const TEXTS: Record<string, { title: string; file: string }> = {
 
 /** Logos of other projects in docs/public, each the exact file of the named commit. */
 export const LOGOS = [
+  {
+    name: 'React logo',
+    file: 'frameworks/react.svg',
+    sha256: 'ebdfad4916a4c4b5ec0bdf80fe9c8476a7cb8b7e925e502f78260098cd65a543',
+    url: 'https://github.com/reactjs/react.dev/blob/3d9862bce9612a3aefb110d6e1f623e907e8bce2/public/images/brand/logo_light.svg',
+    license: 'CC-BY-4.0',
+    note: 'The React logo, unchanged, from the react.dev repository, whose README says that content submitted to react.dev is\nCC-BY-4.0 licensed. It is used to refer to React. The license does not cover trademark rights.',
+    text: () => read(join(LICENSES, 'CC-BY-4.0.txt')),
+  },
   {
     name: 'Octane logo',
     file: 'frameworks/octane.svg',

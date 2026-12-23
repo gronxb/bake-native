@@ -28,6 +28,7 @@ test('a font, the tools that add code of their own and the logos are listed with
   expect(components.map((c) => c.name)).toEqual([
     '@fontsource-variable/inter',
     'Octane logo',
+    'React logo',
     'rolldown',
     'tailwindcss',
     'vite',
