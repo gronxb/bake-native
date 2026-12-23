@@ -145,7 +145,9 @@ The runtime AAR can contain a native library for each of these architectures:
 | `x86_64` | Emulators on Intel or AMD computers | Yes |
 | `armeabi-v7a` (experimental) | Phones that run 32-bit apps only | No |
 
-`armeabi-v7a` is experimental. The published runtime contains it from version 0.13.0, but no app has run on it yet. Test yours on such a phone before you ship it.
+<Callout type="warn" title="armeabi-v7a is experimental">
+  The published runtime contains it from version 0.13.0, but no app has run on it yet. Test yours on such a phone before you ship it.
+</Callout>
 
 For a standalone app, set the list before you run `npx bake package android --standalone`. `bake run` builds only for the device you select.
 
@@ -168,7 +170,7 @@ $env:BAKE_ANDROID_ABIS = "arm64-v8a,armeabi-v7a"
 
 An existing host app chooses them in its own Gradle file. Without `abiFilters`, the app includes every architecture in its AARs. Add `x86_64` to the list if you also run on an Intel or AMD emulator.
 
-To leave `armeabi-v7a` out, set `abiFilters` to the architectures you tested:
+To leave `armeabi-v7a` out, set `abiFilters` to the architectures you tested. The filter applies to the whole app, so phones that run 32-bit apps only can no longer install it:
 
 ```kotlin title="app/build.gradle.kts"
 android {
@@ -178,12 +180,12 @@ android {
 }
 ```
 
-To include it, use `listOf("arm64-v8a", "armeabi-v7a")`.
+To ship only the two phone architectures, use `listOf("arm64-v8a", "armeabi-v7a")`.
 
-Gradle does not report an architecture that the runtime AAR lacks. A phone with that architecture then refuses the app, or the app crashes when it opens its first BakeNative screen. Check that the AAR contains `jni/armeabi-v7a/libbakenative.so` before you add the filter.
+Gradle does not report an architecture that the runtime AAR lacks. A phone with that architecture then refuses the app, or the app crashes when it opens its first BakeNative screen. Check that the AAR contains `jni/armeabi-v7a/libbakenative.so` before you add `armeabi-v7a` to the filter.
 
-<Callout type="warn" title="Limits of armeabi-v7a">
-  It is experimental: it builds and is packaged, but no app has run on it yet. From the next release, the runtime needs Android 9 (API 28) or newer on every architecture. Version 0.13.0 needs Android 10.
+<Callout title="Lowest Android version">
+  From the next release, the runtime needs Android 9 (API 28) or newer on every architecture. Version 0.13.0 needs Android 10.
 </Callout>
 
 ## Share one runtime across features
