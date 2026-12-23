@@ -103,6 +103,15 @@ internal fun barsOverRootPx(
     )
 }
 
+/**
+ * The bottom bar below API 30, where a window with adjustResize has the keyboard in its system inset. [reachedPx] is the
+ * system inset that reached a view, after its parents took their part. The window's own insets say how much of it is the
+ * keyboard. The stable inset of the view does not: the window's top view keeps that one for itself. Without the window's
+ * insets both of its numbers are 0. A bar that is hidden counts while the keyboard is open, because the stable inset has it.
+ */
+internal fun barBottomBelow30(reachedPx: Int, windowSystemPx: Int, windowStablePx: Int): Int =
+    max(0, reachedPx - max(0, windowSystemPx - windowStablePx))
+
 internal fun computeFitsContentMeasuredHeightPx(
     fitsContent: Boolean,
     measuredContentHeightDp: Float,
@@ -304,17 +313,4 @@ internal fun computeImeOverlapWindowPx(
     val viewBottomInWindow = targetWindowTopPx + contentBottomPx
     val visibleBottomInWindow = rootWindowHeightPx - imeBottomInsetPx
     return (viewBottomInWindow - visibleBottomInWindow).coerceIn(0, contentBottomPx)
-}
-
-internal fun computeImeOverlapDisplayFramePx(
-    targetHeightPx: Int,
-    effBottomInsetPx: Int,
-    visibleFrameHeightPx: Int,
-    visibleFrameBottomPx: Int,
-    targetWindowTopPx: Int,
-): Int {
-    if (targetHeightPx <= 0 || visibleFrameHeightPx <= 0) return 0
-    val contentBottomPx = (targetHeightPx - effBottomInsetPx).coerceAtLeast(0)
-    val viewBottomInWindow = targetWindowTopPx + contentBottomPx
-    return (viewBottomInWindow - visibleFrameBottomPx).coerceIn(0, contentBottomPx)
 }

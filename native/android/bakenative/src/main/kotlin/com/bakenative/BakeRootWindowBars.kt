@@ -16,8 +16,9 @@ internal class BakeWindowBars(
 }
 
 private fun BakeNativeRootView.readWindowBars(insets: WindowInsets): BakeWindowBars {
-    val given = extractSafeAreaInsetsPx(insets)
-    val reported = extractSafeAreaInsetsPx(rootWindowInsets)
+    val told = rootWindowInsets
+    val given = extractSafeAreaInsetsPx(insets, told)
+    val reported = extractSafeAreaInsetsPx(told, told)
     val window = IntArray(reported.size) { max(reported[it], given[it]) }
     val old = windowBars
     // Compose gives other insets at every place of a movement, so they count as new only without one.

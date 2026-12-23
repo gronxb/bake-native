@@ -71,10 +71,25 @@ internal class DefinedView<V : View>(
         emitter?.invoke(name, JSONObject(payload).toString())
     }
 
+    private val pass = NativeViewPass(this, ::layOutWidget)
+
     init { addView(widget) }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        checkComposeOwner(widget, definition.name)
+    }
+
+    // A list measures its rows, also before it is in a window. Compose throws when it is measured there.
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isAttachedToWindow) return super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        setMeasuredDimension(getDefaultSize(0, widthMeasureSpec), getDefaultSize(0, heightMeasureSpec))
+    }
+
     // Bake positions custom views directly, without Android's parent measure pass.
-    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = pass.run()
+
+    private fun layOutWidget() {
         widget.measure(
             MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),

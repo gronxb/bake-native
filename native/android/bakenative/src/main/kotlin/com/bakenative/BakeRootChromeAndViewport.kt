@@ -155,7 +155,8 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
     }
 }
 
-internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
+/** [insets] as they reached a view, and [window], the ones that its window was told in the same message. */
+internal fun extractSafeAreaInsetsPx(insets: WindowInsets?, window: WindowInsets?): IntArray {
     if (insets == null) return intArrayOf(0, 0, 0, 0)
     if (Build.VERSION.SDK_INT >= 30) return Insets30.safeArea(insets)
     @Suppress("DEPRECATION")
@@ -165,7 +166,8 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?): IntArray {
     @Suppress("DEPRECATION")
     val right = max(insets.systemWindowInsetRight, cutout?.safeInsetRight ?: 0)
     @Suppress("DEPRECATION")
-    val bottom = max(insets.systemWindowInsetBottom, cutout?.safeInsetBottom ?: 0)
+    val bar = barBottomBelow30(insets.systemWindowInsetBottom, window?.systemWindowInsetBottom ?: 0, window?.stableInsetBottom ?: 0)
+    val bottom = max(bar, cutout?.safeInsetBottom ?: 0)
     @Suppress("DEPRECATION")
     val left = max(insets.systemWindowInsetLeft, cutout?.safeInsetLeft ?: 0)
     return intArrayOf(top, right, bottom, left)
@@ -254,14 +256,21 @@ internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean 
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
     val hdr = pinnedHeader
     val headerVisible = (hdr != null && hdr.parent === this && hdr.visibility == View.VISIBLE) || hasActiveInlineHeader()
-    val bar = pinnedTabBar
-    val tabVisible = bar != null && bar.visibility == View.VISIBLE &&
-        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
     return computeEffectiveSafeInsetsPx(
-        fitsContent, ignoresSafeArea, headerVisible, tabVisible,
+        fitsContent, ignoresSafeArea, headerVisible, tabBarVisible(),
         windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx,
     )
 }
+
+private fun BakeNativeRootView.tabBarVisible(): Boolean {
+    val bar = pinnedTabBar ?: return false
+    return bar.visibility == View.VISIBLE &&
+        (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
+}
+
+/** The bottom of [effectiveSafeInsetsPx] without its array, for the keyboard, which asks on each layout. */
+internal fun BakeNativeRootView.effectiveSafeBottomPx(): Int =
+    if (fitsContent || ignoresSafeArea || tabBarVisible()) 0 else windowSafeBottomPx
 
 /**
  * The page is laid out only for new bounds, so it would keep the request that its new views make when

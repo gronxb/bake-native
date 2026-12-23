@@ -483,6 +483,26 @@ test('React reconciler forwards disabled/checked alongside aria-disabled/aria-ch
   }
 });
 
+test('React creates no node for a view the host did not register', () => {
+  const bn = createMockHost();
+  const { createCustom } = bn;
+  const created: number[] = [];
+  Object.assign(bn, {
+    invokeModule: (_module: string, _method: string, [id]: [number]) => id === 1234,
+    createCustom(id: number) {
+      created.push(id);
+      return createCustom.call(bn, id);
+    },
+  });
+  const app = nativeHost(bn);
+  app.render(h(CustomView, { customTypeId: 1234 }));
+  assert.throws(
+    () => app.render(h(View, null, h(CustomView, { customTypeId: 1235 }))),
+    /1235 is not registered on this host/,
+  );
+  assert.deepEqual(created, [1234]);
+});
+
 test('CustomView refuses points and names customPayload', () => {
   const app = nativeHost(createMockHost());
   assert.throws(

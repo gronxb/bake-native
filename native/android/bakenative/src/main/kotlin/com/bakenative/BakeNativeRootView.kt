@@ -478,6 +478,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         if (isAttachedToWindow) updateVisibility(if (isVisible) "visible" else "hidden")
+        watchImeWhileVisible(isVisible && isAttachedToWindow)
     }
 
     override fun onAttachedToWindow() {
