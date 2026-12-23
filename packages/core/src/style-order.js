@@ -43,9 +43,20 @@ const FAMILIES = [
   ],
 ];
 
+// One bit for each group of sides, so that one pass over a style finds that no two names can meet.
+const bits = new Map();
+function bitOf(group) {
+  if (!bits.has(group)) bits.set(group, 1 << bits.size);
+  return bits.get(group);
+}
+const bitsOf = (family, name) =>
+  family === 'border'
+    ? (/Width|Color|Style/.exec(name) ?? ['Width', 'Color', 'Style']).reduce((mask, kind) => mask | bitOf(kind), 0)
+    : bitOf(family);
+
 const described = new Map();
 
-/** `{ name, family, sets, values }` of a property as it is written, or null when nothing else sets its side. */
+/** `{ name, family, sets, values, whole, mask, short }` of a property as it is written, or null when nothing else sets its side. */
 function describe(written) {
   let known = described.get(written);
   if (known !== undefined) return known;
@@ -57,7 +68,9 @@ function describe(written) {
       const match = pattern.exec(name);
       if (match === null) continue;
       const [sets, values] = SHORTHANDS[name] ?? [[name], -1];
-      known = { name: camel, family: family ?? match[1], sets, values, whole: WHOLE.test(name) };
+      const whole = WHOLE.test(name);
+      const own = family ?? match[1];
+      known = { name: camel, family: own, sets, values, whole, mask: bitsOf(own, name), short: values >= 0 || whole };
       break;
     }
   }
@@ -70,13 +83,30 @@ const isSet = (value) =>
 
 const share = (a, b) => a.family === b.family && (a.whole || b.whole || a.sets.some((side) => b.sets.includes(side)));
 
+const masks = new WeakMap();
+/** Whether a name of the same group is in `style`, one of the two being a shorthand. Kept for a sheet's style. */
+function mayMeet(own, style) {
+  let known = masks.get(style);
+  if (known === undefined) {
+    known = { all: 0, short: 0 };
+    for (const name in style) {
+      const other = describe(name);
+      if (other === null) continue;
+      known.all |= other.mask;
+      if (other.short) known.short |= other.mask;
+    }
+    if (Object.isFrozen(style)) masks.set(style, known);
+  }
+  return (own.mask & (own.short ? known.all : known.short)) !== 0;
+}
+
 /**
  * Whether another name in `style` sets a side that the property `written` sets, one of the two being a
  * shorthand. With `before`, only the names in front of it count.
  */
 export function overlapsStyle(style, written, before) {
   const own = describe(written);
-  if (own === null) return false;
+  if (own === null || !mayMeet(own, style)) return false;
   for (const name in style) {
     if (name === written) {
       if (before) return false;
@@ -87,8 +117,6 @@ export function overlapsStyle(style, written, before) {
   }
   return false;
 }
-
-const isShorthand = (own) => own !== null && (own.values >= 0 || own.whole);
 
 /** The values between the top-level spaces of a CSS text. */
 const valuesIn = (text) => text.trim().match(/(?:[^\s()]|\((?:[^()]|\([^()]*\))*\))+/g);
@@ -134,9 +162,20 @@ export function addLonghands(style, name, value) {
 }
 
 function splitShorthands(style, before) {
+  let all = 0;
+  let short = 0;
+  let meet = false;
+  for (const name in style) {
+    const own = describe(name);
+    if (own === null) continue;
+    if ((own.mask & (own.short ? all : before ? 0 : short)) !== 0) meet = true;
+    all |= own.mask;
+    if (own.short) short |= own.mask;
+  }
+  if (!meet) return style;
   let split = null;
   for (const name in style) {
-    if (!isShorthand(describe(name)) || !isSet(style[name])) continue;
+    if (!describe(name)?.short || !isSet(style[name])) continue;
     if (before && isList(style[name])) continue;
     if (overlapsStyle(style, name, before)) (split ??= new Set()).add(name);
   }
@@ -185,9 +224,11 @@ const UNITLESS = /^(?:flex|flexGrow|flexShrink|fontWeight|lineHeight|grid.*|colu
  */
 export function webSourceOrder(style) {
   const ordered = inSourceOrder(style);
+  // No two names of it set the same side.
+  if (ordered === style) return style;
   const families = new Set();
   for (const name in ordered) {
-    if (isShorthand(describe(name)) && isSet(ordered[name]) && overlapsStyle(ordered, name))
+    if (describe(name)?.short && isSet(ordered[name]) && overlapsStyle(ordered, name))
       families.add(describe(name).family);
   }
   if (families.size === 0) return ordered;

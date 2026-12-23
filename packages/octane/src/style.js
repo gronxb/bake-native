@@ -113,7 +113,7 @@ export const withDefaults = (own, ...parts) => inOrder(mergeStyle(own, ...parts)
  */
 export function octaneStyle(style, defaults) {
   const loose = looseStyle(style, defaults);
-  if (loose == null || typeof loose !== 'object' || (!WEB && loose === style)) return loose;
+  if (loose == null || typeof loose !== 'object' || (!WEB && defaults === undefined)) return loose;
   return keepMark(inOrder(loose), loose);
 }
 
