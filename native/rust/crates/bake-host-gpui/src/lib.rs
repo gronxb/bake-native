@@ -32,6 +32,7 @@ pub mod net;
 pub mod platform;
 pub mod plugin;
 pub mod prefetch;
+mod refusal;
 use bake_core::paint_effects::radii;
 pub mod scene;
 pub mod select_menu;
@@ -53,6 +54,7 @@ pub use host::{
 pub use images::SharedMediaCache;
 pub use modules::ModuleDefinition;
 pub use plugin::load_plugin_modules;
+pub use refusal::{LaunchError, REFUSED_BUNDLE_EXIT_CODE};
 pub use scene::{BgImagePaint, HeaderItemPaint, HeaderPaint, OpacityGroup, PaintContent, PaintRecord, SceneFrame, TabBarItemPaint, TabBarPaint};
 pub use text_edit::TextEditState;
 pub use views::{ViewDefinition, ViewEvents};

@@ -29,13 +29,13 @@ pub(super) struct ManifestScreens {
     pub(super) frame: FrameField,
 }
 
-struct JsonParser<'a> {
+pub(super) struct JsonParser<'a> {
     bytes: &'a [u8],
     pos: usize,
 }
 
 impl<'a> JsonParser<'a> {
-    fn new(input: &'a str) -> Self {
+    pub(super) fn new(input: &'a str) -> Self {
         Self {
             bytes: input.as_bytes(),
             pos: 0,
@@ -66,7 +66,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn parse_string(&mut self) -> Result<String, ()> {
+    pub(super) fn parse_string(&mut self) -> Result<String, ()> {
         self.expect(b'"')?;
         let mut out = String::new();
         while self.pos < self.bytes.len() {
@@ -180,7 +180,7 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn skip_value(&mut self) -> Result<(), ()> {
+    pub(super) fn skip_value(&mut self) -> Result<(), ()> {
         match self.peek() {
             Some(b'"') => {
                 self.parse_string()?;
@@ -196,16 +196,20 @@ impl<'a> JsonParser<'a> {
         }
     }
 
-    fn skip_object(&mut self) -> Result<(), ()> {
+    /// Hand each member of an object to `member`, which must consume its value.
+    pub(super) fn parse_object(
+        &mut self,
+        mut member: impl FnMut(&mut Self, String) -> Result<(), ()>,
+    ) -> Result<(), ()> {
         self.expect(b'{')?;
         if self.peek() == Some(b'}') {
             self.pos += 1;
             return Ok(());
         }
         loop {
-            self.parse_string()?;
+            let key = self.parse_string()?;
             self.expect(b':')?;
-            self.skip_value()?;
+            member(self, key)?;
             match self.peek() {
                 Some(b',') => self.pos += 1,
                 Some(b'}') => {
@@ -215,6 +219,17 @@ impl<'a> JsonParser<'a> {
                 _ => return Err(()),
             }
         }
+    }
+
+    pub(super) fn expect_end(&mut self) -> Result<(), ()> {
+        match self.peek() {
+            None => Ok(()),
+            Some(_) => Err(()),
+        }
+    }
+
+    fn skip_object(&mut self) -> Result<(), ()> {
+        self.parse_object(|p, _| p.skip_value())
     }
 
     fn skip_array(&mut self) -> Result<(), ()> {

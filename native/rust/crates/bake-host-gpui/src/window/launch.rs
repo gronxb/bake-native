@@ -11,6 +11,7 @@ use gpui::{
 
 use super::{BakeGpuiView, TITLEBAR_HEIGHT, appearance_is_dark};
 use crate::host::{BakeDesktopHost, BundleSource, DesktopHostHandle, DesktopModuleHandler};
+use crate::refusal::LaunchError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DesktopWindowKind {
@@ -110,8 +111,9 @@ fn dev_build_number(configured: Option<&str>, bundle_dir: Option<&Path>) -> u32 
         .unwrap_or(0)
 }
 
-/// Launch a native GPUI desktop window (Metal on macOS, DirectX 11 on Windows).
-pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
+/// Launch a native GPUI desktop window (Metal on macOS, DirectX 11 on Windows). A bundle that shows
+/// views missing from `config.views` is refused before the window opens ([`LaunchError::Refused`]).
+pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), LaunchError> {
     let bundle_dir = config.bundle_dir.clone().or_else(|| {
         Path::new(&config.source_url)
             .parent()

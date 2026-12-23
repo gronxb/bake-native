@@ -111,7 +111,7 @@ impl BakeDesktopHost {
     }
 
     /// Register a GPUI view factory using the same stable type ID as defineCustomView, before the
-    /// page first shows the view. The bundle may already run.
+    /// bundle loads: the host refuses a bundle that shows a view it does not have.
     pub fn register_view(&mut self, view: crate::ViewDefinition) -> Result<(), String> {
         if view.name.is_empty() {
             return Err("expected a nonempty native view name".into());

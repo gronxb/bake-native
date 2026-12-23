@@ -93,6 +93,27 @@ fn checked_snapshot_rejects_wrong_bytecode_before_adopting_nodes() {
 }
 
 #[test]
+fn refused_views_answers_null_or_names_the_views() {
+    let ask = |manifest: &[u8], host: &std::ffi::CStr| unsafe {
+        let json = bake_refused_views_json(manifest.as_ptr().cast(), manifest.len(), host.as_ptr());
+        (!json.is_null()).then(|| {
+            let text = std::ffi::CStr::from_ptr(json).to_str().unwrap().to_owned();
+            bake_core_string_free(json);
+            text
+        })
+    };
+    let manifest = br#"{"requires":{"views":{"Badge":"11"}}}"#;
+    let id = crate::custom_view::custom_view_type_id("Badge");
+    let host = |line: String| std::ffi::CString::new(format!("7\n{line}\n")).unwrap();
+    assert_eq!(ask(manifest, &host(id.to_string())), None);
+    assert_eq!(ask(manifest, &host(format!("{id}\t11"))), None);
+    let changed = ask(manifest, &host(format!("{id}\t22"))).unwrap();
+    assert!(changed.contains(r#""provided":"22""#), "{changed}");
+    assert!(ask(manifest, c"").unwrap().contains(r#""provided":null"#));
+    assert!(ask(&[0xff], c"").unwrap().contains("manifest.json cannot be read"));
+}
+
+#[test]
 fn invalid_manifest_clears_every_output_without_overwriting_canaries() {
     let mut buffers = [[7; 2]; 4];
     let [screen, group, frame, params] = &mut buffers;

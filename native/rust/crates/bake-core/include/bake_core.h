@@ -451,6 +451,12 @@ int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 char *out_group, size_t out_group_cap,
                                 char *out_frame_path, size_t out_frame_path_cap,
                                 char *out_params_json, size_t out_params_json_cap);
+/* Null when the host can draw every view of the manifest's requires.views, else
+   {"message":...,"views":[{"name":...,"required":...,"provided":...|null}]}. host_views: one line per
+   registered view, its type ID, then a tab and its signature when known. Free with
+   bake_core_string_free. */
+char       *bake_refused_views_json(const char *manifest_json, size_t manifest_len,
+                                    const char *host_views);
 /* Unique `prop:` and `storage:` keys referenced by the screen's prefetches as JSON, or null.
    Free with bake_core_string_free. */
 char       *bake_prefetch_input_keys_json(const char *manifest_json, size_t manifest_len,

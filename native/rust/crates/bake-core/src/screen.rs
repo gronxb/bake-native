@@ -19,12 +19,14 @@
 mod json;
 mod params;
 mod pattern;
+mod required_views;
 mod resolver;
 
 pub use params::{
     build_frame_params, filter_screen_params, params_to_json, parse_screen_params_json,
 };
 pub use pattern::{is_safe_frame_rel_path, is_valid_screen_id};
+pub use required_views::{check_required_views, BundleRefusal, HostView, RefusedView};
 pub use resolver::resolve_screen;
 
 /// Reserved screen identifier injected into Hermes when terminal `notFound` is selected.

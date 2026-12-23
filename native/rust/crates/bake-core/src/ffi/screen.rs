@@ -93,6 +93,50 @@ pub unsafe extern "C" fn bake_resolve_screen(
     }
 }
 
+/// Whether the host can draw every view of the bundle's `requires.views`. `host_views` has one line
+/// per registered view: its type ID, then a tab and the signature of its spec when the host knows it.
+/// Returns `NULL` when the bundle may load, else `{"message":…,"views":[…]}` with the views that
+/// are missing or changed. Free with `bake_core_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_refused_views_json(
+    manifest_json: *const c_char,
+    manifest_len: usize,
+    host_views: *const c_char,
+) -> *mut c_char {
+    use crate::screen::{check_required_views, BundleRefusal, HostView};
+    let manifest: &[u8] = if manifest_json.is_null() {
+        &[]
+    } else {
+        std::slice::from_raw_parts(manifest_json as *const u8, manifest_len)
+    };
+    let host_views = if host_views.is_null() {
+        ""
+    } else {
+        std::ffi::CStr::from_ptr(host_views).to_str().unwrap_or("")
+    };
+    let host_view = |id: crate::custom_view::CustomViewTypeId| {
+        host_views
+            .lines()
+            .find_map(|line| {
+                let (type_id, signature) = line.split_once('\t').unwrap_or((line, ""));
+                (type_id.parse::<crate::custom_view::CustomViewTypeId>() == Ok(id)).then_some(match signature {
+                    "" => HostView::Unsigned,
+                    signature => HostView::Signed(signature),
+                })
+            })
+            .unwrap_or(HostView::Missing)
+    };
+    let checked = match std::str::from_utf8(manifest) {
+        Ok(json) => check_required_views(json, host_view),
+        Err(_) => Err(BundleRefusal::InvalidManifest),
+    };
+    match checked {
+        Ok(()) => std::ptr::null_mut(),
+        Err(refusal) => std::ffi::CString::new(refusal.to_json())
+            .map_or(std::ptr::null_mut(), |json| json.into_raw()),
+    }
+}
+
 /// Return the unique `prop:` and `storage:` keys referenced by `resolved_screen`'s prefetches
 /// as JSON (`{"props":[...],"storage":[...]}`), or `NULL` if no prefetches are declared.
 /// Free with `bake_core_string_free`.

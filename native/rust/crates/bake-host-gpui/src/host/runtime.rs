@@ -20,6 +20,7 @@ use crate::dev_client::{DevClient, HostFrame, ServerFrame};
 use crate::image_picker::ImagePicker;
 use crate::images::SharedMediaCache;
 use crate::platform::platform_os_name;
+use crate::refusal::{self, LaunchError};
 
 use super::BakeDesktopHost;
 use super::callbacks::{
@@ -99,7 +100,25 @@ impl BakeDesktopHost {
 
     /// Load `src` into this host's (empty) document: its stylesheet, the baked first frame when
     /// it has one, then the JS runtime and the bundle.
-    pub(crate) fn load_bundle(&mut self, src: &BundleSource) -> Result<(), String> {
+    pub(crate) fn load_bundle(&mut self, src: &BundleSource) -> Result<(), LaunchError> {
+        let manifest = self.accept_bundle(src)?;
+        self.load_accepted(src, manifest)
+    }
+
+    /// Refuse `src` when it shows app views this host does not have. Returns its manifest. This
+    /// changes nothing, so the host keeps what it shows and can load another bundle.
+    fn accept_bundle(&self, src: &BundleSource) -> Result<Option<String>, LaunchError> {
+        let manifest = match &src.bundle_dir {
+            Some(dir) => refusal::read_manifest(dir)?,
+            None => None,
+        };
+        if let Some(manifest) = &manifest {
+            refusal::check_views(manifest, self.views())?;
+        }
+        Ok(manifest)
+    }
+
+    fn load_accepted(&mut self, src: &BundleSource, manifest: Option<String>) -> Result<(), LaunchError> {
         self.launch_screen = src.screen.clone();
         self.launch_screen_params = src.screen_params.clone();
         self.set_bundle_dir(src.bundle_dir.clone());
@@ -114,21 +133,23 @@ impl BakeDesktopHost {
             }
         } else if let Some(dir) = &src.bundle_dir {
             self.set_screen_params(src.screen_params.as_deref());
-            self.resolve_and_load_screen_frame(dir, &src.bundle_bytes, src.screen.as_deref());
+            self.load_screen_frame(dir, manifest, &src.bundle_bytes, src.screen.as_deref());
         } else {
             self.set_screen(src.screen.clone());
             self.set_screen_params(src.screen_params.as_deref());
         }
-        self.boot_hermes_and_eval(&src.bundle_bytes, &src.source_url)
+        self.boot_hermes_and_eval(&src.bundle_bytes, &src.source_url)?;
+        Ok(())
     }
 
     /// Show `src` in place of what this host shows now (a dev server's `reload`): a new JS
     /// runtime over a new document, for the same window, viewport and environment. The host's
     /// handles, its dev server connection, its module handler and its storage stay.
-    pub(crate) fn reload_bundle(&mut self, src: &BundleSource) -> Result<(), String> {
+    pub(crate) fn reload_bundle(&mut self, src: &BundleSource) -> Result<(), LaunchError> {
+        let manifest = self.accept_bundle(src)?;
         let was_visible = self.visibility_sent;
         self.reset_document();
-        self.load_bundle(src)?;
+        self.load_accepted(src, manifest)?;
         if !was_visible {
             self.set_visibility(false);
         }
@@ -265,7 +286,7 @@ impl BakeDesktopHost {
             }
             ServerFrame::Reload { seq, build, dir } => {
                 let result = BundleSource::from_dir(&dir, self.launch_screen.clone(), self.launch_screen_params.clone())
-                    .and_then(|src| self.reload_bundle(&src));
+                    .and_then(|src| self.reload_bundle(&src).map_err(|err| err.to_string()));
                 match result {
                     Ok(()) => {
                         self.dev_build = build;
@@ -353,6 +374,17 @@ impl BakeDesktopHost {
         bundle_bytes: &[u8],
         explicit_screen: Option<&str>,
     ) -> bake_core::screen::ResolvedScreen {
+        let manifest = std::fs::read_to_string(bundle_dir.join("manifest.json")).ok();
+        self.load_screen_frame(bundle_dir, manifest, bundle_bytes, explicit_screen)
+    }
+
+    fn load_screen_frame(
+        &mut self,
+        bundle_dir: &Path,
+        manifest_json: Option<String>,
+        bundle_bytes: &[u8],
+        explicit_screen: Option<&str>,
+    ) -> bake_core::screen::ResolvedScreen {
         if self.bundle_dir.is_none() {
             self.bundle_dir = Some(bundle_dir.to_path_buf());
         }
@@ -364,7 +396,6 @@ impl BakeDesktopHost {
             .screen_group_store_path
             .as_deref()
             .and_then(read_persisted_screen_group);
-        let manifest_json = std::fs::read_to_string(bundle_dir.join("manifest.json")).ok();
         let resolved = bake_core::screen::resolve_screen(
             explicit_screen,
             saved_group.as_deref(),
@@ -486,6 +517,8 @@ impl BakeDesktopHost {
 }
 
 mod hermes;
+#[cfg(test)]
+mod refusal_tests;
 #[cfg(test)]
 mod regressions;
 #[cfg(test)]

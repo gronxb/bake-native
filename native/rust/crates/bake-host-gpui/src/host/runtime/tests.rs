@@ -12,7 +12,7 @@ fn sample_baked(label: &str, hbc_identity: u64) -> Vec<u8> {
     }
 }
 
-fn text_bundle(label: &str) -> Vec<u8> {
+pub(super) fn text_bundle(label: &str) -> Vec<u8> {
     format!(
         r#"
         var tree = __bn.takeHydrationTree();
@@ -30,7 +30,7 @@ fn text_bundle(label: &str) -> Vec<u8> {
     .into_bytes()
 }
 
-fn root_texts(host: &BakeDesktopHost) -> Vec<String> {
+pub(super) fn root_texts(host: &BakeDesktopHost) -> Vec<String> {
     unsafe {
         (*host.doc.root)
             .children

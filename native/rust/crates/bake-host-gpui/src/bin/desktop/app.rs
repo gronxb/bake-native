@@ -3,7 +3,8 @@
 // Bundle resolution order:
 //   1. `--bundle <app.hbc|app.js|dir>` (or the first plain argument)
 //   2. `$BAKE_BUNDLE` (how `bake dev` launches this host)
-//   3. `$BAKE_UPDATE_DIR` (optional verified OTA update directory; falls back to embedded if absent)
+//   3. `$BAKE_UPDATE_DIR` (optional verified OTA update directory; when it holds no bundle, one line
+//      says so and the embedded one starts)
 //   4. Embedded standalone bundle:
 //        - macOS `.app`: `<exe>/../Resources/Bundle/{app.hbc,app.js}` (+ `Resources/Shell.json`)
 //        - Windows:      `<exe_dir>/bundle/{app.hbc,app.js}` (+ `<exe_dir>/Shell.json`)
@@ -14,6 +15,9 @@
 // `--args-file <file.json>` reads more arguments from a JSON array of strings, in its place on
 // the command line: a launcher that can only start a fixed command rewrites the file instead.
 // `--fresh-state` forgets what earlier launches of this bundle saved (its screen group).
+// Exit codes: 1 the app did not start, 2 wrong arguments, 3 the bundle was refused because it shows
+// native views this host does not have (`LaunchError::Refused`, also in the launch report). The host
+// never starts another bundle in its place: the launcher that chose this one decides.
 // Cocoa defaults arguments (`-ApplePersistenceIgnoreState YES`) are left to AppKit.
 
 #[path = "args.rs"]
@@ -28,7 +32,7 @@ use std::time::Instant;
 use bake_host_gpui::{
     DesktopAppConfig,
     plugin::{discover_plugin_paths, load_plugin_modules},
-    run_desktop_window,
+    LaunchError, run_desktop_window,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -132,6 +136,13 @@ fn baked_frame_in(bundle_dir: &Path) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
+/// The update directory that was asked for and holds no bundle, when the embedded one starts instead.
+fn skipped_update_dir<'a>(update_dir: Option<&'a Path>, chosen: &str) -> Option<&'a Path> {
+    update_dir.filter(|dir| {
+        !dir.as_os_str().is_empty() && bundle_in(dir).is_none() && !Path::new(chosen).starts_with(dir)
+    })
+}
+
 /// Resolve the active bundle path from explicit CLI arg, `$BAKE_BUNDLE`, `$BAKE_UPDATE_DIR`, or embedded standalone dir.
 fn resolve_bundle_path(
     explicit: &str,
@@ -222,6 +233,15 @@ fn main() {
         }
     };
 
+    if !dev_bundle_override {
+        if let Some(dir) = skipped_update_dir(env_update_dir.as_deref(), &bundle_path) {
+            eprintln!(
+                "no app.hbc or app.js in $BAKE_UPDATE_DIR ({}): starting the installed bundle",
+                dir.display()
+            );
+        }
+    }
+
     let bundle_bytes = fs::read(&bundle_path).unwrap_or_else(|e| {
         eprintln!("failed to read bundle {bundle_path}: {e}");
         process::exit(1);
@@ -248,6 +268,7 @@ fn main() {
     // or the tree JS mounted. `bake dev` reads this to time a launch.
     let snapshot =
         baked_bytes.is_some() || bundle_dir.as_deref().and_then(baked_frame_in).is_some();
+    let refusal_report = launch_report.clone();
     let emit_stderr = dev_bundle_override && dev_server.is_none();
     let on_window_ready = if launch_report.is_some() || emit_stderr {
         let report_dir = bundle_dir.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -308,7 +329,12 @@ fn main() {
         ..Default::default()
     }) {
         eprintln!("bake_desktop error: {err}");
-        process::exit(1);
+        if let (LaunchError::Refused(refusal), Some(path)) = (&err, refusal_report) {
+            if let Err(e) = fs::write(&path, format!(r#"{{"refused":{}}}"#, refusal.to_json())) {
+                eprintln!("failed to write the launch report {}: {e}", path.display());
+            }
+        }
+        process::exit(err.exit_code());
     }
 }
 
@@ -396,6 +422,9 @@ mod tests {
         fs::create_dir_all(&empty_update).unwrap();
         let (p, _) = resolve_bundle_path("", None, Some(&empty_update), Some(&embedded)).unwrap();
         assert_eq!(PathBuf::from(&p), embedded.join("app.hbc"));
+        assert_eq!(skipped_update_dir(Some(&empty_update), &p), Some(empty_update.as_path()));
+        assert_eq!(skipped_update_dir(Some(&update), &p), None);
+        assert_eq!(skipped_update_dir(None, &p), None);
 
         // $BAKE_BUNDLE overrides update & embedded
         let (p, is_dev) = resolve_bundle_path("", Some(&dev), Some(&update), Some(&embedded)).unwrap();

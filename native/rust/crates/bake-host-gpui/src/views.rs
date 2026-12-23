@@ -7,6 +7,7 @@ type Render = Box<dyn Fn(&Value, ViewEvents) -> AnyElement>;
 /// A GPUI element occupying the box laid out by BakeNative for a named custom view.
 pub struct ViewDefinition {
     pub(crate) name: &'static str,
+    pub(crate) signature: Option<&'static str>,
     render: Render,
 }
 
@@ -17,8 +18,16 @@ impl ViewDefinition {
     ) -> Self {
         Self {
             name,
+            signature: None,
             render: Box::new(move |props, events| render(props, events).into_any_element()),
         }
+    }
+
+    /// The signature of the view's spec (`manifest.json` `requires.views`). With it, the host
+    /// refuses a bundle built with another version of the spec; without it only the name counts.
+    pub fn signature(mut self, signature: &'static str) -> Self {
+        self.signature = Some(signature);
+        self
     }
 }
 
