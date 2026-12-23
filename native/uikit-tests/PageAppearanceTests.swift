@@ -180,6 +180,10 @@ final class PageAppearanceTests: PageAppearanceTestCase {
             screen.nav.navigationBar.layoutIfNeeded()
             let what = "root dark: \(rootIsDark), pushed dark: \(pushedIsDark), system dark: \(systemDark)"
             try assertTitle("Next", in: screen, isDark: !pushedIsDark, what)
+            // iOS 26 blurs the page under the bar into this color, so the title stands on it.
+            var white: CGFloat = 0
+            XCTAssertTrue(try XCTUnwrap(destination.view.backgroundColor).getWhite(&white, alpha: nil), what)
+            XCTAssertEqual(white, pushedIsDark ? 0 : 1, accuracy: 0.01, "behind the page: \(what)")
           }
           screen.close()
         }
