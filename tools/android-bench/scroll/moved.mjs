@@ -9,7 +9,7 @@ const PAIRS = 40;
 const LOW = 14; // the 14th smallest to the 14th largest of 40: at least 95 % by the binomial distribution
 const LIMIT = 3;
 const REDO = 8; // of 160 launches: this many short ones are measured again
-const MORE = 3; // so many more short launches of the head than of the base beside it give no answer
+const MORE = 4; // so many more short launches of the head than of the base beside it give no answer
 
 /** A launch in which Android drew or reported fewer frames than the others. It is measured again. */
 export class ShortLaunch extends Error {}

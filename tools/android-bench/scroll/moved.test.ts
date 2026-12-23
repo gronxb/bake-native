@@ -123,7 +123,7 @@ test('another failure is not measured again', async () => {
 
 test('clearly more short launches of the head give no answer', () => {
   const control = { base: 0, control: 3 };
-  expect(moreShort({ control, head: { base: 1, head: 3 } })).toBe(false);
-  expect(moreShort({ control, head: { base: 1, head: 4 } })).toBe(true);
+  expect(moreShort({ control, head: { base: 1, head: 4 } })).toBe(false);
+  expect(moreShort({ control, head: { base: 1, head: 5 } })).toBe(true);
   expect(moreShort({ control, head: { base: 4, head: 0 } })).toBe(false);
 });

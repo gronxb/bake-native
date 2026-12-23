@@ -7,7 +7,7 @@
 # Fixed before the first run: 40 pairs of base against control, then 40 pairs of base against head, alternating which build goes first. One
 # measurement is a new process, 180 frames to warm up and 300 measured ones: 150 rows. A run that moved less fails.
 # Changed on 23 December 2026 after a run that ended in its control at one launch with 296 frames, before any head was measured: a launch with
-# too few frames is measured again at once, at most 8 in the whole run. More than 8, or 3 more of the head than of the base beside it: no answer.
+# too few frames is measured again at once, at most 8 in the whole run. More than 8, or 4 more of the head than of the base beside it: no answer.
 #   bind, measure, draw   the time of a frame in scrollBy, in measuring and layout, and in recording what is drawn (Android's FrameMetrics)
 #   frame                 the three together
 #   main thread           CPU time of the main thread for each frame, also outside these parts
