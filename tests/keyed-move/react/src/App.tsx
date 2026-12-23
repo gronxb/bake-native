@@ -5,24 +5,38 @@ import { useState } from 'react';
 // Keyed rows keep their views when the order changes. Typing "z" moves the row of the field that
 // has the focus to the end, so the move happens while the keyboard is open. Typing "y" gives the row
 // another parent. React then mounts the row again, as on the web.
+// "Tap: …" makes the next tap on a field start the same move, with no key before it. A hardware key and
+// `adb shell input` end Android's touch mode, and with it the state that #638 needs (#550).
+type Move = 'last' | 'other' | 'hide';
 export default function App() {
   const [rows, setRows] = useState(['A', 'B', 'C']);
   const [focus, setFocus] = useState(0);
   const [blur, setBlur] = useState(0);
   const [other, setOther] = useState('');
+  const [hidden, setHidden] = useState('');
+  const [armed, setArmed] = useState<Move | ''>('');
+  const move = (row: string, to: Move | '') => {
+    if (to === 'last') setRows((r) => [...r.filter((other) => other !== row), row]);
+    if (to === 'other') setOther(row);
+    if (to === 'hide') setHidden(row);
+    setArmed('');
+  };
   const view = (row: string) => (
-    <View key={row} className="row">
+    <View key={row} className={row === hidden ? 'row hidden' : 'row'}>
       <Text className="name" testID={'row-' + row}>
         {'Row ' + row}
       </Text>
       <TextInput
         className="field"
         accessibilityLabel={'Note ' + row}
-        onFocus={() => setFocus((n) => n + 1)}
+        onFocus={() => {
+          setFocus((n) => n + 1);
+          move(row, armed);
+        }}
         onBlur={() => setBlur((n) => n + 1)}
         onChangeText={(text) => {
-          if (text.endsWith('z')) setRows((r) => [...r.filter((other) => other !== row), row]);
-          if (text.endsWith('y')) setOther(row);
+          if (text.endsWith('z')) move(row, 'last');
+          if (text.endsWith('y')) move(row, 'other');
         }}
       />
     </View>
@@ -40,6 +54,13 @@ export default function App() {
         >
           <Text>Last to top</Text>
         </Pressable>
+      </View>
+      <View className="actions">
+        {(['last', 'other', 'hide'] as const).map((to) => (
+          <Pressable key={to} className="btn" accessibilityLabel={'Tap: ' + to} onPress={() => setArmed(to)}>
+            <Text>{'Tap: ' + to}</Text>
+          </Pressable>
+        ))}
       </View>
       <Text testID="state">{`Order ${rows.join('')} focus ${focus} blur ${blur}`}</Text>
       {rows.filter((row) => row !== other).map(view)}

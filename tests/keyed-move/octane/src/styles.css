@@ -4,3 +4,4 @@
 .row { flex-direction: row; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 6px; background-color: #e5e7eb; }
 .name { width: 56px; }
 .field { flex: 1; height: 32px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #ffffff; font-size: 15px; }
+.hidden { display: none; }
