@@ -78,7 +78,7 @@ test('an emulator is set to normal speed; one that keeps another speed stops the
     () => checkAndroidDevice('R5CT', undefined, fakeAdb('ranchu', { animator: '4.0' }).run),
     (error: any) => {
       assert.match(error.message, /R5CT/);
-      assert.match(String(error.cause), /animator=4, expected/);
+      assert.match(error.message, /in use are .*animator=4, expected/);
       return true;
     },
   );

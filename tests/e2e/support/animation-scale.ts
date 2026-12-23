@@ -38,7 +38,8 @@ export function parseAnimationScales(dump: string): AnimationScales | undefined 
   if (!line) return undefined;
   const [window, transition, animator] = line.slice(2).map(Number);
   if (![window, transition, animator].every(Number.isFinite)) return undefined;
-  // Battery saver turns animations off: the system then uses 0, whatever the fields hold.
+  // Battery saver can turn animations off (its `disable_animation` policy, off by default on API 34):
+  // the system then uses 0, whatever the fields hold.
   if (line[1] === 'true') return { window: 0, transition: 0, animator: 0 };
   return { window, transition, animator };
 }

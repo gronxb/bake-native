@@ -92,7 +92,7 @@ test('the fake keeps the last value after a delete, as Android does', () => {
   assert.equal(readAnimationScales(device.shell).animator, 4);
 });
 
-test('the dump gives the values in use, and battery saver means 0', () => {
+test('the dump gives the values in use, and disabled animations mean 0', () => {
   const line = '  Animation settings: disabled=false window=1.0 transition=0.5 animator=4.0';
   assert.deepEqual(parseAnimationScales(`a\n${line}\r\nb`), { window: 1, transition: 0.5, animator: 4 });
   assert.deepEqual(parseAnimationScales(line.replace('false', 'true')), { window: 0, transition: 0, animator: 0 });

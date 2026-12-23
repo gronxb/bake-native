@@ -104,7 +104,9 @@ export function checkAndroidDevice(serial: string, server?: string, run?: Exec):
       note(`android ${serial} (phone, only read): in use ${scales}${kept && `; its own display settings: ${kept}`}`);
     }
   } catch (error) {
-    throw new Error(`android ${serial} is not in its normal state`, { cause: error });
+    // The runner prints the message only, not the cause.
+    const why = error instanceof Error ? error.message : String(error);
+    throw new Error(`android ${serial} is not in its normal state: ${why}`, { cause: error });
   }
 }
 

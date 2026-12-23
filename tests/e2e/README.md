@@ -160,7 +160,7 @@ shows the result (`animation speed:` lines, `device-motion.txt`).
   font scale that a stopped run left behind is removed too, and the line names it.
 - **iOS simulator:** the run stops when Reduce Motion or Slow Animations is on.
 - **`NOT READ`:** this machine cannot ask the device (apksim, Expo, a USB iPhone, a leased device
-  without its adb server or device set). Such a run does not prove the speed.
+  without its adb server or device set). Such a run is no evidence for motion or times.
 
 A run on a leased device whose times or pictures count needs these variables; without them the line
 says `NOT READ`. The session alone is not enough: it names neither the device set nor the adb server.
@@ -172,7 +172,9 @@ Start the run on the machine that hosts the lease.
 | Android | `E2E_ANDROID_SERIAL`, `E2E_ADB_SERVER_SOCKET` | The lease's `serial` and the farm's adb server |
 
 A test that needs another speed runs only on an emulator and uses `withAnimationScales` (`support/animation-scale.ts`), which
-puts the old one back, also after a failure or a stop signal.
+puts the old one back, also after a failure or a stop signal such as Ctrl+C. When the terminal is
+closed or the process is killed, the test's speed can stay in use; the next run's start check
+repairs it.
 
 ### Desktop hosts
 
