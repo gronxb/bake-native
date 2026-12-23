@@ -168,6 +168,7 @@ export {
   HERMES_INTL,
   HERMES_TARGETS,
   INTL_INSTEAD,
+  intlHiddenRangeMessage,
   intlMessage,
   intlRangeMessage,
   intlUnknownMessage,
