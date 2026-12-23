@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.os.Build
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -17,7 +18,7 @@ import java.io.File
 
 /** An app may delete an old update while it runs. Its fonts must not take the default font of the next one with them. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BakeDeletedFontFileTest {
     @get:Rule val folder = TemporaryFolder()
@@ -40,9 +41,12 @@ class BakeDeletedFontFileTest {
         return bundle
     }
 
+    /** Android 9 takes one file for a family and slants it, so [italicFile] counts from Android 10 on. */
     private fun assertDefaultIs(regularFile: File, italicFile: File) {
+        val italicFace = if (Build.VERSION.SDK_INT >= 29) Typeface.createFromFile(italicFile)
+        else Typeface.create(Typeface.createFromFile(regularFile), 400, true)
         assertEquals("regular", width(Typeface.createFromFile(regularFile)), width(BakeTypefaceCache.get(400)), 0f)
-        assertEquals("italic", width(Typeface.createFromFile(italicFile)), width(BakeTypefaceCache.get(400, italic = true)), 0f)
+        assertEquals("italic", width(italicFace), width(BakeTypefaceCache.get(400, italic = true)), 0f)
     }
 
     @Test
