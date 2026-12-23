@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Android API levels: no call above MIN_SDK without a version check, except what
-// tools/android-api/list.json lists. That list only shrinks, and an entry that is no longer true fails.
+// tools/android-api/list.json lists. That list only shrinks, an entry that is no longer true fails, and
+// so does an entry in the library.
 //   node tools/check-android-api.ts              run Android Lint and compare with the list
 //   node tools/check-android-api.ts --write      run Android Lint and write the list
 //   node tools/check-android-api.ts --list-only  no Lint: nothing hides a call from Lint, and the list
@@ -14,19 +15,24 @@ import { parseArgs } from 'node:util';
 import { findHiddenApis, LINT_INPUT } from './android-api/hidden.ts';
 import {
   compareWithList,
+  describeList,
   findGrowth,
+  findInLibrary,
   parseLintReport,
   parseList,
   repoPathOf,
   serializeList,
   toList,
+  withoutApproved,
   type ApiFinding,
+  type HiddenOnAndroid9,
 } from './android-api/list.ts';
 import { defaultBaseRef } from './check-repo-rules.ts';
 
 /** Android 9: the version BakeNative is moving to (the shipped minSdk is still 29). */
 const MIN_SDK = 28;
 const LIST = 'tools/android-api/list.json';
+const APPROVED = 'tools/android-api/android-9-hidden.json';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const work = join(root, '.bake-check/android-api');
 const staged = join(work, 'registry');
@@ -140,6 +146,7 @@ function finish(problems: string[], ok: string): never {
 const hidden = hiddenApis();
 if (options['list-only']) {
   const list = parseList(readFileSync(join(root, LIST), 'utf8'));
+  hidden.push(...findInLibrary(list));
   const ref = options.base ?? defaultBaseRef();
   let base: string | null;
   try {
@@ -156,14 +163,20 @@ if (options['list-only']) {
 }
 
 if (hidden.length) finish(hidden, '');
-const found = await findings();
+const { findings: found, problems } = withoutApproved(
+  await findings(),
+  JSON.parse(readFileSync(join(root, APPROVED), 'utf8')) as HiddenOnAndroid9,
+);
 if (options.write) {
   writeFileSync(join(root, LIST), serializeList(toList(found)));
   console.log(`wrote ${LIST}`);
 } else {
   const list = parseList(readFileSync(join(root, LIST), 'utf8'));
   finish(
-    compareWithList(found, list),
-    `Android API levels: ${found.length} listed uses above API ${MIN_SDK}, none new`,
+    [...problems, ...findInLibrary(list), ...compareWithList(found, list)],
+    [
+      `Android API levels: no new use above API ${MIN_SDK}. ${found.length} known uses are still open:`,
+      ...describeList(list),
+    ].join('\n'),
   );
 }

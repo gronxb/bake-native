@@ -34,6 +34,33 @@ export const refCases = [
   },
 ];
 
+/** A scroll offset of an element: a write is refused on native, a read is not. */
+export const scrollWrites = [
+  ...['event.currentTarget', 'event.target'].flatMap((el) =>
+    ['scrollTop', 'scrollLeft'].flatMap((member) => [
+      { member, body: `${el}.${member} = 0;` },
+      { member, body: `${el}.${member} += 10;` },
+      { member, body: `${el}.${member}++;` },
+      { member, body: `--${el}.${member};` },
+    ]),
+  ),
+  { member: 'scrollTop', body: "event.currentTarget['scrollTop'] = 0;" },
+  { member: 'scrollTop', body: 'const el = event.currentTarget; el.scrollTop = 0;' },
+  { member: 'scrollTop', body: 'const { currentTarget: el } = event; el.scrollTop = 0;' },
+  { member: 'scrollLeft', body: '[event.target.scrollLeft] = [0];' },
+  { member: 'scrollTop', body: '({ top: event.target.scrollTop } = { top: 0 });' },
+  { member: 'scrollTop', body: 'box.current.scrollTop = 0;', tag: 'input' },
+];
+export const scrollReads = `
+  const top = event.currentTarget.scrollTop + event.target.scrollLeft;
+  const { scrollTop } = event.currentTarget;
+  const model = { scrollTop: 0 };
+  model.scrollTop = top + scrollTop;
+  model[event.currentTarget.scrollTop] = 1;
+  event.currentTarget.scrollTo({ top: 0 });
+  if (import.meta.env.BAKE_TARGET === 'web') event.currentTarget.scrollTop = 0;
+`;
+
 /** The error of a refused View ref member names what to use in its place. */
 export const refReplacements = [
   {
