@@ -127,6 +127,7 @@ final class BakeTextDrawnLinesTests: XCTestCase {
   }
 }
 #else
+@MainActor
 final class BakeTextDrawnLinesTests: XCTestCase {
   func testANormalBuildRecordsNothing() {
     let names = Mirror(reflecting: BakeText(frame: .zero)).children.compactMap(\.label)
