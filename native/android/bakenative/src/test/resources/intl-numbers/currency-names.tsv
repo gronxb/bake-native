@@ -1,0 +1,136 @@
+# Chromium 159.0.8154.6, and ICU 78.3 for a locale that Chromium has no data for. Written by tests/e2e/intl-numbers/write.ts.
+# Source, locale, currency, its symbol, -12345.678 with its name.
+# Both are wrong here on every API level: they write the currency twice, because the locale has a pattern of its own for
+# the currency. It is a known fault of ICU: ICU-23503, ICU-23514 and ICU-23618. BakeNative writes the name once. The digits,
+# separators, sign and name are the same.
+Chromium	en-AT	USD	US$	minusSign:-|currency:US$|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:US dollars
+Chromium	en-AT	EUR	€	minusSign:-|currency:€|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:euros
+Chromium	en-AT	GBP	£	minusSign:-|currency:£|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:British pounds
+Chromium	en-AT	JPY	JP¥	minusSign:-|currency:JP¥|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Japanese yen
+Chromium	en-AT	KRW	₩	minusSign:-|currency:₩|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:South Korean won
+Chromium	en-AT	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Swiss francs
+Chromium	en-AT	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Turkish Lira
+Chromium	en-BE	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-BE	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-BE	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-BE	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-BE	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-BE	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-BE	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-CH	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-CZ	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-DE	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-DE	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-DE	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-DE	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-DE	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-DE	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-DE	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-DK	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-EE	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-EE	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-EE	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-EE	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-EE	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-EE	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-EE	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-ES	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-ES	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-ES	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-ES	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-ES	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-ES	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-ES	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-FI	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-FI	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-FI	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-FI	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-FI	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-FI	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-FI	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-FR	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-FR	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-FR	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-FR	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-FR	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-FR	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-FR	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-GE	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-HU	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-IT	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-IT	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-IT	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-IT	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-IT	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-IT	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-IT	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-LT	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-LT	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-LT	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-LT	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-LT	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-LT	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-LT	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-LV	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-LV	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-LV	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-LV	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-LV	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-LV	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-LV	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-NL	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-NL	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-NL	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-NL	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-NL	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-NL	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-NL	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-NO	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-PL	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-PT	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-PT	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-PT	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-PT	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-PT	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-PT	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-PT	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-RO	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-SE	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-SI	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-SI	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-SI	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-SI	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-SI	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-SI	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-SI	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-SK	USD	US$	minusSign:-|currency:US$|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:US dollars
+Chromium	en-SK	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	en-SK	GBP	£	minusSign:-|currency:£|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:British pounds
+Chromium	en-SK	JPY	JP¥	minusSign:-|currency:JP¥|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:Japanese yen
+Chromium	en-SK	KRW	₩	minusSign:-|currency:₩|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:South Korean won
+Chromium	en-SK	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Swiss francs|fraction:8
+Chromium	en-SK	TRY	TRY	minusSign:-|currency:TRY|literal:\u00a0|integer:12|group:,|integer:345|decimal:.|fraction:6|literal: |currency:Turkish Lira|fraction:8
+Chromium	en-UA	EUR	€	minusSign:-|currency:€|integer:12|group:,|integer:345|decimal:.|fraction:68|literal: |currency:euros
+Chromium	pt-CV	USD	US$	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:US$ dólares dos Estados Unidos
+Chromium	pt-CV	EUR	€	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:€ euros
+Chromium	pt-CV	GBP	£	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:£ libras esterlinas britânicas
+Chromium	pt-CV	JPY	JP¥	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:JP¥ ienes japoneses
+Chromium	pt-CV	KRW	₩	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:₩ wons sul-coreano
+Chromium	pt-CV	CHF	CHF	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:CHF francos suíços
+Chromium	pt-CV	TRY	TRY	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:TRY liras turcas
+Chromium	tr	TRY	₺	minusSign:-|currency:₺|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Türk lirası
+Chromium	tr-CY	TRY	₺	minusSign:-|currency:₺|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Türk lirası
+Chromium	tr-TR	USD	$	minusSign:-|currency:$|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:ABD doları
+Chromium	tr-TR	EUR	€	minusSign:-|currency:€|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Euro
+Chromium	tr-TR	GBP	£	minusSign:-|currency:£|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:İngiliz sterlini
+Chromium	tr-TR	JPY	¥	minusSign:-|currency:¥|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Japon yeni
+Chromium	tr-TR	KRW	₩	minusSign:-|currency:₩|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Güney Kore wonu
+Chromium	tr-TR	CHF	CHF	minusSign:-|currency:CHF|literal:\u00a0|integer:12|group:.|integer:345|decimal:,|fraction:6|literal: |currency:İsviçre frangı|fraction:8
+Chromium	tr-TR	TRY	₺	minusSign:-|currency:₺|integer:12|group:.|integer:345|decimal:,|fraction:68|literal: |currency:Türk lirası
+ICU 78.3	kea-CV	USD	US$	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:US$ Dola merkanu
+ICU 78.3	kea-CV	EUR	€	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:€ euro
+ICU 78.3	kea-CV	GBP	£	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:£ Libra britániku
+ICU 78.3	kea-CV	JPY	JP¥	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:JP¥ Ieni japones
+ICU 78.3	kea-CV	KRW	₩	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:₩ Won sul-koreanu
+ICU 78.3	kea-CV	CHF	CHF	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:CHF Franku suisu
+ICU 78.3	kea-CV	TRY	TRY	minusSign:-|integer:12|group:\u00a0|integer:345|decimal:$|fraction:68|literal:\u00a0|currency:TRY Lira turku

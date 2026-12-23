@@ -1,0 +1,101 @@
+# Chromium 159.0.8154.6. Written by tests/e2e/intl-numbers/write.ts.
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-always	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-always	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-always	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-always	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-always	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-always	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-always	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-always	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-always	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-always	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-always	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-always	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-always	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-always	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-always	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-except-zero	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-except-zero	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-except-zero	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-except-zero	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-except-zero	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-except-zero	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-except-zero	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-except-zero	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-except-zero	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-except-zero	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-except-zero	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-except-zero	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-except-zero	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-except-zero	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-except-zero	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-never	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-never	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-never	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-never	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-never	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-never	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-never	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-never	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-never	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-never	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-never	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-never	-2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-never	1.000	يوم
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-never	2.000	يومان
+ar	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-never	-2.000	يومان
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-always	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-always	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-always	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-always	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-always	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-always	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-always	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-always	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-always	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-always	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-except-zero	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-except-zero	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-except-zero	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-except-zero	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-except-zero	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-except-zero	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-except-zero	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-except-zero	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-except-zero	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-except-zero	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-never	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name .### rounding-mode-half-up sign-never	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-never	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-short rounding-mode-half-up sign-never	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-never	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name compact-long rounding-mode-half-up sign-never	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-never	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name scientific .### rounding-mode-half-up sign-never	-2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-never	2.000	יומיים
+he	measure-unit/duration-day unit-width-full-name engineering .### rounding-mode-half-up sign-never	-2.000	יומיים

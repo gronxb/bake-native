@@ -1,0 +1,401 @@
+# API levels, locale, options, value, and what Android shows instead of Chromium. Older language data (#667).
+28,29,30	ko-KR	unit yard	5	integer:5|unit:야드
+28	en-US	units speed	50	integer:50|literal: |unit:kph
+28	en-US	units percent-long	5	integer:5|unit:%
+28	en-US	speed+standard+auto+standardSign+digits+group+int1	1234567.891	integer:1|group:,|integer:234|group:,|integer:567|decimal:.|fraction:891|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+digits+group+int1	-12.5	minusSign:-|integer:12|decimal:.|fraction:5|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+digits+group+int1	0	integer:0|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+digits+group+int1	-0.0004	minusSign:-|integer:0|literal: |unit:kph
+28	en-US	speed+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:00001|exponentSeparator:E|exponentInteger:6|literal: |unit:kph
+28	en-US	speed+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:00001|exponentSeparator:E|exponentInteger:1|literal: |unit:kph
+28	en-US	speed+scientific+never+accounting+integer+noGroup+int5	0	integer:00000|exponentSeparator:E|exponentInteger:0|literal: |unit:kph
+28	en-US	speed+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:00004|exponentSeparator:E|exponentMinusSign:-|exponentInteger:4|literal: |unit:kph
+28	en-US	speed+engineering+always+standardSign+max1+group+int1	1234567.891	plusSign:+|integer:1|decimal:.|fraction:2|exponentSeparator:E|exponentInteger:6|literal: |unit:kph
+28	en-US	speed+engineering+always+standardSign+max1+group+int1	-12.5	minusSign:-|integer:12|decimal:.|fraction:5|exponentSeparator:E|exponentInteger:0|literal: |unit:kph
+28	en-US	speed+engineering+always+standardSign+max1+group+int1	0	plusSign:+|integer:0|exponentSeparator:E|exponentInteger:0|literal: |unit:kph
+28	en-US	speed+engineering+always+standardSign+max1+group+int1	-0.0004	minusSign:-|integer:400|exponentSeparator:E|exponentMinusSign:-|exponentInteger:6|literal: |unit:kph
+28	en-US	speed+short+exceptZero+standardSign+min3+group+int1	1234567.891	plusSign:+|integer:1|decimal:.|fraction:235|compact:M|literal: |unit:kph
+28	en-US	speed+short+exceptZero+standardSign+min3+group+int1	-12.5	minusSign:-|integer:12|decimal:.|fraction:500|literal: |unit:kph
+28	en-US	speed+short+exceptZero+standardSign+min3+group+int1	0	integer:0|decimal:.|fraction:000|literal: |unit:kph
+28	en-US	speed+short+exceptZero+standardSign+min3+group+int1	-0.0004	integer:0|decimal:.|fraction:000|literal: |unit:kph
+28	en-US	speed+long+auto+standardSign+sig3+group+int1	1234567.891	integer:1|decimal:.|fraction:23|literal: |compact:million|literal: |unit:kph
+28	en-US	speed+long+auto+standardSign+sig3+group+int1	-12.5	minusSign:-|integer:12|decimal:.|fraction:5|literal: |unit:kph
+28	en-US	speed+long+auto+standardSign+sig3+group+int1	0	integer:0|literal: |unit:kph
+28	en-US	speed+long+auto+standardSign+sig3+group+int1	-0.0004	minusSign:-|integer:0|decimal:.|fraction:0004|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+minSig6+group+int1	1234567.891	integer:1|group:,|integer:234|group:,|integer:567|decimal:.|fraction:891|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+minSig6+group+int1	-12.5	minusSign:-|integer:12|decimal:.|fraction:5000|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+minSig6+group+int1	0	integer:0|decimal:.|fraction:00000|literal: |unit:kph
+28	en-US	speed+standard+auto+standardSign+minSig6+group+int1	-0.0004	minusSign:-|integer:0|decimal:.|fraction:000400000|literal: |unit:kph
+28	de-DE	compact small	1234	integer:1|decimal:,|fraction:2|literal:\u00a0|compact:Tsd.
+28	de-DE	compact rounds-up	999999	integer:1|literal:\u00a0|compact:Mio.
+28	de-DE	compact-styles percent	123.45	integer:12|literal:\u00a0|compact:Tsd.|literal:\u00a0|unit:%
+29,30	de-DE	compact-styles percent	123.45	integer:12|group:.|integer:345|literal:\u00a0|unit:%
+28,29,30	de-DE	compact-styles percent-small	0.12	integer:12|literal:\u00a0|unit:%
+28,29,30	de-DE	compact-styles percent-long	123.45	integer:12|literal: |compact:Tausend|literal:\u00a0|unit:%
+28	de-DE	units percent-long	5	integer:5|literal:\u00a0|unit:%
+28,29,30	de-DE	unit bit	5	integer:5|literal:\u00a0|unit:Bits
+28,29,30	de-DE	unit byte	5	integer:5|literal:\u00a0|unit:Bytes
+28,29,30	de-DE	unit fahrenheit	5	integer:5|unit:°F
+28,29	de-DE	unit inch	5	integer:5|literal: |unit:Zoll
+28,29,30	de-DE	percent+short+always+accounting+integer+group+int1	1234567.891	plusSign:+|integer:123|literal:\u00a0|compact:Mio.|literal:\u00a0|unit:%
+28	de-DE	percent+short+always+accounting+integer+group+int1	-12.5	minusSign:-|integer:1|literal:\u00a0|compact:Tsd.|literal:\u00a0|unit:%
+29,30	de-DE	percent+short+always+accounting+integer+group+int1	-12.5	minusSign:-|integer:1250|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+short+always+accounting+integer+group+int1	0	plusSign:+|integer:0|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+short+always+accounting+integer+group+int1	-0.0004	minusSign:-|integer:0|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+long+never+standardSign+max1+group+int5	1234567.891	integer:00|group:.|integer:123|decimal:,|fraction:5|literal: |compact:Millionen|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+long+never+standardSign+max1+group+int5	-12.5	integer:00|group:.|integer:001|decimal:,|fraction:3|literal: |compact:Tausend|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+long+never+standardSign+max1+group+int5	0	integer:00|group:.|integer:000|literal:\u00a0|unit:%
+28,29,30	de-DE	percent+long+never+standardSign+max1+group+int5	-0.0004	integer:00|group:.|integer:000|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+short+exceptZero+standardSign+min3+group+int1	1234567.891	plusSign:+|integer:1|decimal:,|fraction:235|literal:\u00a0|compact:Mio.|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+short+exceptZero+standardSign+min3+group+int1	-12.5	minusSign:-|integer:12|decimal:,|fraction:500|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+short+exceptZero+standardSign+min3+group+int1	0	integer:0|decimal:,|fraction:000|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+short+exceptZero+standardSign+min3+group+int1	-0.0004	integer:0|decimal:,|fraction:000|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+long+auto+standardSign+sig3+group+int1	1234567.891	integer:1|decimal:,|fraction:23|literal: |compact:Millionen|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+long+auto+standardSign+sig3+group+int1	-12.5	minusSign:-|integer:12|decimal:,|fraction:5|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+long+auto+standardSign+sig3+group+int1	0	integer:0|literal:\u00a0|unit:%
+28,29,30	de-DE	unitPercent+long+auto+standardSign+sig3+group+int1	-0.0004	minusSign:-|integer:0|decimal:,|fraction:0004|literal:\u00a0|unit:%
+28	ar-EG	sign-styles percent-always	0.1	literal:\u061c|plusSign:+|integer:١٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	sign-styles percent-never	-0.1	integer:١٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	sign-styles percent-except-zero	0	integer:٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28,29,30,33	ar-EG	sign-styles currency-always	5	literal:\u061c|plusSign:+|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	sign-styles currency-never	-5	integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	sign-styles currency-except-zero	0	integer:٠|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	sign-styles code-always	5	literal:\u061c|plusSign:+|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:USD
+28,29,30,33,34	ar-EG	sign-styles scientific-always	12345678	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧
+28,29,30,33	ar-EG	currency symbol	-1234.5	literal:\u061c|minusSign:-|integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	currency narrow	1234.5	integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	currency narrow-negative	-1234.5	literal:\u061c|minusSign:-|integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	currency narrow-won	1234.5	integer:١|group:٬|integer:٢٣٥|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	currency narrow-canadian	1234.5	integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:CA$
+28,29,30,33	ar-EG	currency code	-1234.5	literal:\u061c|minusSign:-|integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:USD
+28,29	ar-EG	currency three-digits	1234.5678	integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٦٨|literal:\u00a0|currency:د.ك.\u200f
+30,33	ar-EG	currency three-digits	1234.5678	integer:١|group:٬|integer:٢٣٤|decimal:٫|fraction:٥٦٨|literal:\u00a0|currency:د.ك.|literal:\u200f
+28,29,30,33	ar-EG	currency no-digits	1234.5	integer:١|group:٬|integer:٢٣٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	currency no-grouping	1234.5	integer:١٢٣٤|decimal:٫|fraction:٥٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting positive	5	integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting negative	-5	literal:\u061c|minusSign:-|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting always	5	literal:\u061c|plusSign:+|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting always-negative	-5	literal:\u061c|minusSign:-|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting except-zero-negative	-5	literal:\u061c|minusSign:-|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting except-zero-zero	0	integer:٠|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting never-negative	-5	integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting narrow-negative	-5	literal:\u061c|minusSign:-|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	accounting code-negative	-5	literal:\u061c|minusSign:-|integer:٥|decimal:٫|fraction:٠٠|literal:\u00a0|currency:USD
+28,29,30,33,34,35	ar-EG	accounting compact-negative	-12345678	literal:\u061c|minusSign:-|integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	compact-styles currency	12345678	integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	compact-styles currency-long	12345678	integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	compact-styles currency-negative	-12345678	literal:\u061c|minusSign:-|integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	compact-styles currency-code	12345678	integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:USD
+28,29,30,33,34,35	ar-EG	compact-styles currency-narrow	12345678	integer:١٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28	ar-EG	compact-styles percent	123.45	integer:١٢|literal:\u00a0|compact:ألف|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	compact-styles percent	123.45	integer:١٢|literal:\u00a0|compact:ألف|unit:٪|literal:\u061c
+28	ar-EG	compact-styles percent-small	0.12	integer:١٢|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	compact-styles percent-small	0.12	integer:١٢|unit:٪|literal:\u061c
+28	ar-EG	compact-styles percent-long	123.45	integer:١٢|literal: |compact:ألف|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	compact-styles percent-long	123.45	integer:١٢|literal: |compact:ألف|unit:٪|literal:\u061c
+28,29,30,33,34	ar-EG	compact-styles unit-long	12345678	integer:١٢|literal: |compact:مليون|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	exponent scientific	12345678	integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧
+28,29,30,33,34	ar-EG	exponent scientific-small	0.00012	integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤
+28,29,30,33,34	ar-EG	exponent scientific-negative	-12345678	literal:\u061c|minusSign:-|integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧
+28,29,30,33,34	ar-EG	exponent scientific-digits	12345678	integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٧
+28	ar-EG	exponent scientific-percent	123.45	integer:١|exponentSeparator:اس|exponentInteger:٤|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	exponent scientific-percent	123.45	integer:١|exponentSeparator:اس|exponentInteger:٤|percentSign:٪|literal:\u061c
+28,29,30,33	ar-EG	exponent scientific-currency	12345678	integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧|literal:\u00a0|currency:US$
+34	ar-EG	exponent scientific-currency	12345678	literal:\u200f|integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧|literal:\u00a0|currency:US$
+28,29,30,33,34	ar-EG	exponent scientific-unit	12345678	integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٧|literal: |unit:كم
+28,29,30,33,34	ar-EG	exponent engineering	12345678	integer:١٢|decimal:٫|fraction:٣٤٦|exponentSeparator:اس|exponentInteger:٦
+28,29,30,33,34	ar-EG	exponent engineering-small	0.00012	integer:١٢٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦
+28	ar-EG	exponent engineering-percent	123.45	integer:١٢|exponentSeparator:اس|exponentInteger:٣|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	exponent engineering-percent	123.45	integer:١٢|exponentSeparator:اس|exponentInteger:٣|percentSign:٪|literal:\u061c
+28,29,30,33	ar-EG	exponent engineering-currency	12345678	integer:١٢|decimal:٫|fraction:٣٤٦|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	exponent engineering-currency	12345678	literal:\u200f|integer:١٢|decimal:٫|fraction:٣٤٦|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+28	ar-EG	digits percent	0.1234	integer:١٢|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	digits percent-fraction	0.1234	integer:١٢|decimal:٫|fraction:٣|literal:\u00a0|percentSign:٪|literal:\u061c
+28,29,30,33,34,35	ar-EG	digits not-a-number	NaN	nan:ليس\u00a0رقم
+28	ar-EG	digits infinity-percent	-Infinity	literal:\u061c|minusSign:-|infinity:∞|literal:\u00a0|percentSign:٪|literal:\u061c
+28,29,30,33	ar-EG	digits infinity-currency	Infinity	infinity:∞|literal:\u00a0|currency:US$
+28,29,30,33,34	ar-EG	units long	50	integer:٥٠|literal: |unit:كيلومتر
+28,29,30	ar-EG	units per-digital	5	integer:٥|literal: |unit:ميغابايت/ث
+28	ar-EG	units percent-long	5	integer:٥|literal:\u00a0|unit:٪|literal:\u061c
+28,29,30,33,34,35	ar-EG	units long-not-a-number	NaN	nan:ليس\u00a0رقم|literal: |unit:كيلومتر
+28,29	ar-EG	unit day	5	integer:٥|literal: |unit:يوم
+28,29	ar-EG	unit fluid-ounce	5	integer:٥|literal: |unit:أونصة س
+28,29,30	ar-EG	unit gigabyte	5	integer:٥|literal: |unit:غيغابايت
+28,29,30	ar-EG	unit megabyte	5	integer:٥|literal: |unit:ميغابايت
+28,29	ar-EG	unit month	5	integer:٥|literal: |unit:شهر
+28	ar-EG	unit percent	5	integer:٥|literal:\u00a0|unit:٪|literal:\u061c
+28,29,30	ar-EG	unit stone	5	integer:٥|literal: |unit:st
+28,29	ar-EG	unit year	5	integer:٥|literal: |unit:سنة
+28,29,30,33,34	ar-EG	decimal+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦
+28,29,30,33,34	ar-EG	decimal+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١
+28,29,30,33,34	ar-EG	decimal+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠
+28,29,30,33,34	ar-EG	decimal+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤
+28,29,30,33,34	ar-EG	decimal+engineering+always+standardSign+max1+noGroup+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦
+28,29,30,33,34	ar-EG	decimal+engineering+always+standardSign+max1+noGroup+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠
+28,29,30,33,34	ar-EG	decimal+engineering+always+standardSign+max1+noGroup+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠
+28,29,30,33,34	ar-EG	decimal+engineering+always+standardSign+max1+noGroup+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦
+28	ar-EG	percent+standard+never+standardSign+sig3+noGroup+int5	1234567.891	integer:١٢٣٠٠٠٠٠٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+never+standardSign+sig3+noGroup+int5	-12.5	integer:٠١٢٥٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+never+standardSign+sig3+noGroup+int5	0	integer:٠٠٠٠٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+never+standardSign+sig3+noGroup+int5	-0.0004	integer:٠٠٠٠٠|decimal:٫|fraction:٠٤|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|exponentSeparator:اس|exponentInteger:٨|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|exponentSeparator:اس|exponentInteger:٨|percentSign:٪|literal:\u061c
+28	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|decimal:٫|fraction:٢٥٠٠٠|exponentSeparator:اس|exponentInteger:٣|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|decimal:٫|fraction:٢٥٠٠٠|exponentSeparator:اس|exponentInteger:٣|percentSign:٪|literal:\u061c
+28	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|percentSign:٪|literal:\u061c
+28	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٢|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+scientific+auto+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٢|percentSign:٪|literal:\u061c
+28	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	1234567.891	literal:\u061c|plusSign:+|integer:٠٠١٢٣|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	1234567.891	literal:\u061c|plusSign:+|integer:٠٠١٢٣|exponentSeparator:اس|exponentInteger:٦|percentSign:٪|literal:\u061c
+28	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	-12.5	literal:\u061c|minusSign:-|integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٣|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	-12.5	literal:\u061c|minusSign:-|integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٣|percentSign:٪|literal:\u061c
+28	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|percentSign:٪|literal:\u061c
+28	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	-0.0004	literal:\u061c|minusSign:-|integer:٠٠٠٤٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٣|literal:\u00a0|percentSign:٪|literal:\u061c
+29,30,33,34	ar-EG	percent+engineering+exceptZero+accounting+digits+noGroup+int5	-0.0004	literal:\u061c|minusSign:-|integer:٠٠٠٤٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٣|percentSign:٪|literal:\u061c
+28	ar-EG	percent+short+always+accounting+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١٢٣|literal:\u00a0|compact:مليون|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+short+always+accounting+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١٢٣|literal:\u00a0|compact:مليون|unit:٪|literal:\u061c
+28	ar-EG	percent+short+always+accounting+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|literal:\u00a0|compact:ألف|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+short+always+accounting+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|literal:\u00a0|compact:ألف|unit:٪|literal:\u061c
+28	ar-EG	percent+short+always+accounting+integer+group+int1	0	literal:\u061c|plusSign:+|integer:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+short+always+accounting+integer+group+int1	0	literal:\u061c|plusSign:+|integer:٠|unit:٪|literal:\u061c
+28	ar-EG	percent+short+always+accounting+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+short+always+accounting+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|unit:٪|literal:\u061c
+28	ar-EG	percent+long+never+standardSign+max1+group+int5	1234567.891	integer:٠٠|group:٬|integer:١٢٣|decimal:٫|fraction:٥|literal: |compact:مليون|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+long+never+standardSign+max1+group+int5	1234567.891	integer:٠٠|group:٬|integer:١٢٣|decimal:٫|fraction:٥|literal: |compact:مليون|unit:٪|literal:\u061c
+28	ar-EG	percent+long+never+standardSign+max1+group+int5	-12.5	integer:٠٠|group:٬|integer:٠٠١|decimal:٫|fraction:٣|literal: |compact:ألف|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+long+never+standardSign+max1+group+int5	-12.5	integer:٠٠|group:٬|integer:٠٠١|decimal:٫|fraction:٣|literal: |compact:ألف|unit:٪|literal:\u061c
+28	ar-EG	percent+long+never+standardSign+max1+group+int5	0	integer:٠٠|group:٬|integer:٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+long+never+standardSign+max1+group+int5	0	integer:٠٠|group:٬|integer:٠٠٠|unit:٪|literal:\u061c
+28	ar-EG	percent+long+never+standardSign+max1+group+int5	-0.0004	integer:٠٠|group:٬|integer:٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	percent+long+never+standardSign+max1+group+int5	-0.0004	integer:٠٠|group:٬|integer:٠٠٠|unit:٪|literal:\u061c
+28,29,30,33	ar-EG	symbol+standard+always+accounting+min3+noGroup+int1	1234567.891	literal:\u061c|plusSign:+|integer:١٢٣٤٥٦٧|decimal:٫|fraction:٨٩١|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+always+accounting+min3+noGroup+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+always+accounting+min3+noGroup+int1	0	literal:\u061c|plusSign:+|integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+always+accounting+min3+noGroup+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|literal:\u200f|integer:١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:US$
+34	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|literal:\u200f|integer:١|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	0	integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	0	literal:\u200f|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:US$
+34	ar-EG	symbol+scientific+exceptZero+standardSign+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|literal:\u200f|integer:٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	1234567.891	integer:٠٠|group:٬|integer:٠٠١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	1234567.891	literal:\u200f|integer:٠٠|group:٬|integer:٠٠١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	-12.5	literal:\u061c|minusSign:-|integer:٠٠|group:٬|integer:٠١٣|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	-12.5	literal:\u061c|minusSign:-|literal:\u200f|integer:٠٠|group:٬|integer:٠١٣|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	0	integer:٠٠|group:٬|integer:٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	0	literal:\u200f|integer:٠٠|group:٬|integer:٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	-0.0004	literal:\u061c|minusSign:-|integer:٠٠|group:٬|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	symbol+engineering+auto+standardSign+integer+group+int5	-0.0004	literal:\u061c|minusSign:-|literal:\u200f|integer:٠٠|group:٬|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	symbol+short+never+standardSign+digits+noGroup+int1	1234567.891	integer:١|decimal:٫|fraction:٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+short+never+standardSign+digits+noGroup+int1	-12.5	integer:١٣|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+short+never+standardSign+digits+noGroup+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+short+never+standardSign+digits+noGroup+int1	-0.0004	integer:٠|decimal:٫|fraction:٠٠٠٤|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	symbol+long+always+standardSign+minSig6+noGroup+int5	1234567.891	literal:\u061c|plusSign:+|integer:٠٠٠٠١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+long+always+standardSign+minSig6+noGroup+int5	-12.5	literal:\u061c|minusSign:-|integer:٠٠٠١٢|decimal:٫|fraction:٥٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+long+always+standardSign+minSig6+noGroup+int5	0	literal:\u061c|plusSign:+|integer:٠٠٠٠٠|decimal:٫|fraction:٠٠٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+long+always+standardSign+minSig6+noGroup+int5	-0.0004	literal:\u061c|minusSign:-|integer:٠٠٠٠٠|decimal:٫|fraction:٠٠٠٤٠٠٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+exceptZero+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٩|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+exceptZero+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+exceptZero+standardSign+max1+group+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+exceptZero+standardSign+max1+group+int1	-0.0004	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	1234567.891	literal:\u061c|plusSign:+|integer:٠٠٠٠١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	1234567.891	literal:\u061c|plusSign:+|literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	-12.5	literal:\u061c|minusSign:-|integer:٠٠٠٠١|decimal:٫|fraction:٢٥|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:US$
+34	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	-12.5	literal:\u061c|minusSign:-|literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٢٥|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	0	literal:\u061c|plusSign:+|integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	0	literal:\u061c|plusSign:+|literal:\u200f|integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	-0.0004	literal:\u061c|minusSign:-|integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:US$
+34	ar-EG	narrow+scientific+always+accounting+digits+noGroup+int5	-0.0004	literal:\u061c|minusSign:-|literal:\u200f|integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	1234567.891	literal:\u200f|integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	-12.5	integer:١٢|decimal:٫|fraction:٥٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	-12.5	literal:\u200f|integer:١٢|decimal:٫|fraction:٥٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+34	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	0	literal:\u200f|integer:٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	-0.0004	integer:٤٠٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:US$
+34	ar-EG	narrow+engineering+never+standardSign+min3+group+int1	-0.0004	literal:\u200f|integer:٤٠٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	narrow+short+auto+standardSign+max1+noGroup+int1	1234567.891	integer:١|decimal:٫|fraction:٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+short+auto+standardSign+max1+noGroup+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+short+auto+standardSign+max1+noGroup+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+short+auto+standardSign+max1+noGroup+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|currency:US$
+28,29,30,33,34,35	ar-EG	narrow+long+exceptZero+standardSign+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|literal:\u00a0|compact:مليون|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+long+exceptZero+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٣|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+long+exceptZero+standardSign+integer+group+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+long+exceptZero+standardSign+integer+group+int1	-0.0004	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	code+standard+auto+standardSign+integer+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٨|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٣|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+integer+group+int1	0	integer:٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	1234567.891	integer:٠٠٠٠١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:USD
+34	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	1234567.891	literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	-12.5	integer:٠٠٠٠١|decimal:٫|fraction:٣|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:USD
+34	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	-12.5	literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٣|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+34	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	0	literal:\u200f|integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:USD
+34	ar-EG	code+scientific+never+accounting+max1+noGroup+int5	-0.0004	literal:\u200f|integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+engineering+always+standardSign+sig3+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:USD
+34	ar-EG	code+engineering+always+standardSign+sig3+group+int1	1234567.891	literal:\u061c|plusSign:+|literal:\u200f|integer:١|decimal:٫|fraction:٢٣|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+engineering+always+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+34	ar-EG	code+engineering+always+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|literal:\u200f|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+engineering+always+standardSign+sig3+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+34	ar-EG	code+engineering+always+standardSign+sig3+group+int1	0	literal:\u061c|plusSign:+|literal:\u200f|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+engineering+always+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:USD
+34	ar-EG	code+engineering+always+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|literal:\u200f|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:USD
+28,29,30,33,34,35	ar-EG	code+short+exceptZero+standardSign+minSig6+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|literal:\u00a0|compact:مليون|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+short+exceptZero+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+short+exceptZero+standardSign+minSig6+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+short+exceptZero+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤٠٠٠٠٠|literal:\u00a0|currency:USD
+28,29,30,33,34,35	ar-EG	code+long+auto+standardSign+min3+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣٥|literal:\u00a0|compact:مليون|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+long+auto+standardSign+min3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+long+auto+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+long+auto+standardSign+min3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:USD
+28,29,30,33,34	ar-EG	name+scientific+never+accounting+min3+noGroup+int5	1234567.891	integer:٠٠٠٠١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+scientific+never+accounting+min3+noGroup+int5	-12.5	integer:٠٠٠٠١|decimal:٫|fraction:٢٥٠|exponentSeparator:اس|exponentInteger:١|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+scientific+never+accounting+min3+noGroup+int5	0	integer:٠٠٠٠٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+scientific+never+accounting+min3+noGroup+int5	-0.0004	integer:٠٠٠٠٤|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+engineering+always+standardSign+digits+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٥|exponentSeparator:اس|exponentInteger:٦|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+engineering+always+standardSign+digits+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+engineering+always+standardSign+digits+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal: |currency:دولار أمريكي
+28,29,30,33,34	ar-EG	name+engineering+always+standardSign+digits+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |currency:دولار أمريكي
+28,29,30,33	ar-EG	won+standard+auto+standardSign+digits+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٨|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+digits+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٣|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+digits+group+int1	0	integer:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+digits+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	1234567.891	integer:٠٠٠٠١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:₩
+34	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	1234567.891	literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	-12.5	integer:٠٠٠٠١|decimal:٫|fraction:٢٥٠٠٠|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:₩
+34	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	-12.5	literal:\u200f|integer:٠٠٠٠١|decimal:٫|fraction:٢٥٠٠٠|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	0	integer:٠٠٠٠٠|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+34	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	0	literal:\u200f|integer:٠٠٠٠٠|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	-0.0004	integer:٠٠٠٠٤|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:₩
+34	ar-EG	won+scientific+never+accounting+minSig6+noGroup+int5	-0.0004	literal:\u200f|integer:٠٠٠٠٤|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+engineering+always+standardSign+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:₩
+34	ar-EG	won+engineering+always+standardSign+integer+group+int1	1234567.891	literal:\u061c|plusSign:+|literal:\u200f|integer:١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+engineering+always+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٣|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+34	ar-EG	won+engineering+always+standardSign+integer+group+int1	-12.5	literal:\u061c|minusSign:-|literal:\u200f|integer:١٣|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+engineering+always+standardSign+integer+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+34	ar-EG	won+engineering+always+standardSign+integer+group+int1	0	literal:\u061c|plusSign:+|literal:\u200f|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+engineering+always+standardSign+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:₩
+34	ar-EG	won+engineering+always+standardSign+integer+group+int1	-0.0004	literal:\u061c|minusSign:-|literal:\u200f|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|currency:₩
+28,29,30,33,34,35	ar-EG	won+short+exceptZero+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|literal:\u00a0|compact:مليون|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+short+exceptZero+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+short+exceptZero+standardSign+max1+group+int1	0	integer:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+short+exceptZero+standardSign+max1+group+int1	-0.0004	integer:٠|literal:\u00a0|currency:₩
+28,29,30,33,34,35	ar-EG	won+long+auto+standardSign+min3+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣٥|literal:\u00a0|compact:مليون|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+long+auto+standardSign+min3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+long+auto+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+long+auto+standardSign+min3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|currency:₩
+28,29,30,33,34	ar-EG	unitShort+scientific+never+accounting+sig3+noGroup+int5	1234567.891	integer:٠٠٠٠١|decimal:٫|fraction:٢٣|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+scientific+never+accounting+sig3+noGroup+int5	-12.5	integer:٠٠٠٠١|decimal:٫|fraction:٢٥|exponentSeparator:اس|exponentInteger:١|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+scientific+never+accounting+sig3+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+scientific+never+accounting+sig3+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+engineering+always+standardSign+minSig6+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٤٥٦٧٨٩١|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+engineering+always+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+engineering+always+standardSign+minSig6+group+int1	0	literal:\u061c|plusSign:+|integer:٠|decimal:٫|fraction:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitShort+engineering+always+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|decimal:٫|fraction:٠٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitNarrow+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |unit:كم
+28,29,30,33,34	ar-EG	unitLong+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	unitLong+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |unit:كيلومتر
+28,29,30,33,34	ar-EG	speed+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:كم/س
+28,29,30,33,34	ar-EG	speed+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |unit:كم/س
+29,30,33,34	ar-EG	rare+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal: |unit:غرام/بيتابايت
+29,30,33,34	ar-EG	rare+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal: |unit:غرام/بيتابايت
+28	ar-EG	unitPercent+standard+auto+standardSign+digits+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٨٩١|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+digits+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+digits+group+int1	0	integer:٠|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+digits+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	1234567.891	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:٦|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	-12.5	integer:٠٠٠٠١|exponentSeparator:اس|exponentInteger:١|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	0	integer:٠٠٠٠٠|exponentSeparator:اس|exponentInteger:٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+scientific+never+accounting+integer+noGroup+int5	-0.0004	integer:٠٠٠٠٤|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٤|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢|exponentSeparator:اس|exponentInteger:٦|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|exponentSeparator:اس|exponentInteger:٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	0	literal:\u061c|plusSign:+|integer:٠|exponentSeparator:اس|exponentInteger:٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|literal:\u00a0|unit:٪|literal:\u061c
+29,30,33,34	ar-EG	unitPercent+engineering+always+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٤٠٠|exponentSeparator:اس|literal:\u061c|exponentMinusSign:-|exponentInteger:٦|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٥|literal:\u00a0|compact:مليون|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	1234567.891	literal:\u061c|plusSign:+|integer:١|decimal:٫|fraction:٢٣٥|literal:\u00a0|compact:مليون|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	-0.0004	integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+short+exceptZero+standardSign+min3+group+int1	-0.0004	integer:٠|decimal:٫|fraction:٠٠٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣|literal: |compact:مليون|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	1234567.891	integer:١|decimal:٫|fraction:٢٣|literal: |compact:مليون|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	0	integer:٠|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	0	integer:٠|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤|literal:\u00a0|unit:٪|literal:\u061c
+29,30	ar-EG	unitPercent+long+auto+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤|unit:٪|literal:\u061c
+28	ar-EG	percent+standard+auto+standardSign+min3+group+int1	1234567.891	integer:١٢٣|group:٬|integer:٤٥٦|group:٬|integer:٧٨٩|decimal:٫|fraction:١٠٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+auto+standardSign+min3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١|group:٬|integer:٢٥٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+auto+standardSign+min3+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28	ar-EG	percent+standard+auto+standardSign+min3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٤٠|literal:\u00a0|percentSign:٪|literal:\u061c
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+max1+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٩|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+max1+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+max1+group+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+max1+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+sig3+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٠|group:٬|integer:٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+sig3+group+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	symbol+standard+auto+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+sig3+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٠|group:٬|integer:٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+sig3+group+int1	0	integer:٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+minSig6+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٨٩١|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+minSig6+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	narrow+standard+auto+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤٠٠٠٠٠|literal:\u00a0|currency:US$
+28,29,30,33	ar-EG	code+standard+auto+standardSign+digits+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٨٩|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+digits+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+digits+group+int1	0	integer:٠|decimal:٫|fraction:٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	code+standard+auto+standardSign+digits+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠|literal:\u00a0|currency:USD
+28,29,30,33	ar-EG	won+standard+auto+standardSign+sig3+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٠|group:٬|integer:٠٠٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+sig3+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+sig3+group+int1	0	integer:٠|literal:\u00a0|currency:₩
+28,29,30,33	ar-EG	won+standard+auto+standardSign+sig3+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤|literal:\u00a0|currency:₩
+28	ar-EG	unitPercent+standard+auto+standardSign+minSig6+group+int1	1234567.891	integer:١|group:٬|integer:٢٣٤|group:٬|integer:٥٦٧|decimal:٫|fraction:٨٩١|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+minSig6+group+int1	-12.5	literal:\u061c|minusSign:-|integer:١٢|decimal:٫|fraction:٥٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+minSig6+group+int1	0	integer:٠|decimal:٫|fraction:٠٠٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+28	ar-EG	unitPercent+standard+auto+standardSign+minSig6+group+int1	-0.0004	literal:\u061c|minusSign:-|integer:٠|decimal:٫|fraction:٠٠٠٤٠٠٠٠٠|literal:\u00a0|unit:٪|literal:\u061c
+28,29,30,33,34,35	de-CH	currency name CHF	-12345.678	minusSign:-|integer:12|group:’|integer:345|decimal:.|fraction:68|literal: |currency:Schweizer Franken

@@ -1,0 +1,110 @@
+# Names of currencies on an older Android whose language data differ from the source: API level, locale, currency,
+# -12345.678 there and in the source, with the currency once.
+28	en-BE	USD	-12.345,68 US dollars	-12,345.68 US dollars
+28	en-BE	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-BE	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+28	en-BE	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+28	en-BE	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+28	en-BE	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+28	en-BE	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+28	en-CH	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-DE	USD	-12.345,68 US dollars	-12,345.68 US dollars
+28	en-DE	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-DE	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+28	en-DE	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+28	en-DE	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+28	en-DE	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+28	en-DE	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+28	en-DK	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-FI	USD	-12.345,68 US dollars	-12,345.68 US dollars
+28	en-FI	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-FI	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+28	en-FI	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+28	en-FI	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+28	en-FI	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+28	en-FI	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+28	en-NL	USD	-12.345,68 US dollars	-12,345.68 US dollars
+28	en-NL	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-NL	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+28	en-NL	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+28	en-NL	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+28	en-NL	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+28	en-NL	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+28	en-SE	EUR	-12\u00a0345,68 euros	-12,345.68 euros
+28	en-SI	USD	-12.345,68 US dollars	-12,345.68 US dollars
+28	en-SI	EUR	-12.345,68 euros	-12,345.68 euros
+28	en-SI	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+28	en-SI	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+28	en-SI	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+28	en-SI	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+28	en-SI	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+28	pt-CV	JPY	-12\u00a0345$68 Ienes japoneses	-12\u00a0345$68 ienes japoneses
+28	pt-CV	KRW	-12\u00a0345$68 Wons sul-coreanos	-12\u00a0345$68 wons sul-coreano
+28	pt-CV	TRY	-12\u00a0345$68 Liras turcas	-12\u00a0345$68 liras turcas
+28	kea-CV	EUR	-12\u00a0345$68 Euro	-12\u00a0345$68 euro
+28	kea-CV	GBP	-12\u00a0345$68 Libra britaniku	-12\u00a0345$68 Libra britániku
+29	en-BE	USD	-12.345,68 US dollars	-12,345.68 US dollars
+29	en-BE	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-BE	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+29	en-BE	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+29	en-BE	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+29	en-BE	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+29	en-BE	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+29	en-CH	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-DE	USD	-12.345,68 US dollars	-12,345.68 US dollars
+29	en-DE	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-DE	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+29	en-DE	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+29	en-DE	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+29	en-DE	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+29	en-DE	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+29	en-DK	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-FI	USD	-12.345,68 US dollars	-12,345.68 US dollars
+29	en-FI	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-FI	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+29	en-FI	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+29	en-FI	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+29	en-FI	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+29	en-FI	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+29	en-NL	USD	-12.345,68 US dollars	-12,345.68 US dollars
+29	en-NL	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-NL	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+29	en-NL	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+29	en-NL	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+29	en-NL	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+29	en-NL	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+29	en-SE	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-SI	USD	-12.345,68 US dollars	-12,345.68 US dollars
+29	en-SI	EUR	-12.345,68 euros	-12,345.68 euros
+29	en-SI	GBP	-12.345,68 British pounds	-12,345.68 British pounds
+29	en-SI	JPY	-12.345,68 Japanese yen	-12,345.68 Japanese yen
+29	en-SI	KRW	-12.345,68 South Korean won	-12,345.68 South Korean won
+29	en-SI	CHF	-12.345,68 Swiss francs	-12,345.68 Swiss francs
+29	en-SI	TRY	-12.345,68 Turkish Lira	-12,345.68 Turkish Lira
+29	pt-CV	JPY	-12\u00a0345$68 Ienes japoneses	-12\u00a0345$68 ienes japoneses
+29	pt-CV	KRW	-12\u00a0345$68 Wons sul-coreanos	-12\u00a0345$68 wons sul-coreano
+29	pt-CV	TRY	-12\u00a0345$68 Liras turcas	-12\u00a0345$68 liras turcas
+29	kea-CV	EUR	-12\u00a0345$68 Euro	-12\u00a0345$68 euro
+29	kea-CV	GBP	-12\u00a0345$68 Libra britaniku	-12\u00a0345$68 Libra britániku
+30	en-AT	USD	-12,345.68 US dollars	-12.345,68 US dollars
+30	en-AT	EUR	-12,345.68 euros	-12.345,68 euros
+30	en-AT	GBP	-12,345.68 British pounds	-12.345,68 British pounds
+30	en-AT	JPY	-12,345.68 Japanese yen	-12.345,68 Japanese yen
+30	en-AT	KRW	-12,345.68 South Korean won	-12.345,68 South Korean won
+30	en-AT	CHF	-12,345.68 Swiss francs	-12.345,68 Swiss francs
+30	en-AT	TRY	-12,345.68 Turkish Lira	-12.345,68 Turkish Lira
+30	kea-CV	EUR	-12\u00a0345$68 Euro	-12\u00a0345$68 euro
+33	en-AT	USD	-12,345.68 US dollars	-12.345,68 US dollars
+33	en-AT	EUR	-12,345.68 euros	-12.345,68 euros
+33	en-AT	GBP	-12,345.68 British pounds	-12.345,68 British pounds
+33	en-AT	JPY	-12,345.68 Japanese yen	-12.345,68 Japanese yen
+33	en-AT	KRW	-12,345.68 South Korean won	-12.345,68 South Korean won
+33	en-AT	CHF	-12,345.68 Swiss francs	-12.345,68 Swiss francs
+33	en-AT	TRY	-12,345.68 Turkish Lira	-12.345,68 Turkish Lira
+34	en-AT	USD	-12,345.68 US dollars	-12.345,68 US dollars
+34	en-AT	EUR	-12,345.68 euros	-12.345,68 euros
+34	en-AT	GBP	-12,345.68 British pounds	-12.345,68 British pounds
+34	en-AT	JPY	-12,345.68 Japanese yen	-12.345,68 Japanese yen
+34	en-AT	KRW	-12,345.68 South Korean won	-12.345,68 South Korean won
+34	en-AT	CHF	-12,345.68 Swiss francs	-12.345,68 Swiss francs
+34	en-AT	TRY	-12,345.68 Turkish Lira	-12.345,68 Turkish Lira

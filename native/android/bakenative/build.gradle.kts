@@ -23,7 +23,11 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions.unitTests {
+        isReturnDefaultValues = true
+        // A phone runs Android's ICU without its own assertions.
+        all { it.enableAssertions = false }
+    }
 }
 
 androidComponents {
