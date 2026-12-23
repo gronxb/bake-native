@@ -308,6 +308,7 @@ override fun com.bakenative.BakeText.applyVisual(bgArgb: Int, rTL: Float, rTR: F
 override fun com.bakenative.BakeText.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeText.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeText.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
+override fun com.bakenative.BakeText.setAccessibilityDelegate(delegate: AccessibilityDelegate?): Unit
 override fun com.bakenative.BakeTextInput.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeTextInput.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeTextInput.dispatchKeyEvent(event: KeyEvent): Boolean
@@ -330,6 +331,7 @@ override fun com.bakenative.BakeView.onLayout(changed: Boolean, l: Int, t: Int, 
 override fun com.bakenative.BakeView.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeView.onSetAlpha(alpha: Int): Boolean
 override fun com.bakenative.BakeView.requestDisallowInterceptTouchEvent(disallowIntercept: Boolean): Unit
+override fun com.bakenative.BakeView.setAccessibilityDelegate(delegate: AccessibilityDelegate?): Unit
 override fun com.bakenative.BakeView.setAlpha(alpha: Float): Unit
 override fun com.bakenative.BakeView.setOnTouchListener(l: OnTouchListener?): Unit
 override fun com.bakenative.BakeView.setTransitionAlpha(alpha: Float): Unit

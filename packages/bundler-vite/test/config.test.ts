@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { describe, test } from 'vitest';
 import { mergeViteConfig, resolvePublicDir, validateViteConfig } from '../src/config.ts';
+import { mergeConfig } from 'vite';
+import { createNativeBuildConfig } from '../src/native-build.ts';
+import { createWebBuildConfig } from '../src/web-build.ts';
 import { MANAGED_VITE_BUILD_KEYS } from '../src/types.ts';
 
 describe('validateViteConfig', () => {
@@ -34,6 +37,27 @@ describe('validateViteConfig', () => {
 });
 
 describe('mergeViteConfig', () => {
+  test("CSS source maps are on, and the app's own css options stay", () => {
+    const css = {
+      transformer: 'lightningcss' as const,
+      modules: { localsConvention: 'camelCase' as const },
+      preprocessorOptions: { scss: { additionalData: '$gap: 8px;' } },
+      devSourcemap: false,
+    };
+    const bases = [
+      createNativeBuildConfig({
+        root: '/app',
+        entryFile: '/app/entry.js',
+        isReact: true,
+        plugins: [],
+        define: {},
+      } as any),
+      createWebBuildConfig({ root: '/app', outDir: '/app/dist', isReact: true, plugins: [], define: {} } as any),
+    ];
+    for (const base of bases)
+      assert.deepEqual(mergeViteConfig({ css }, base, mergeConfig).css, { ...css, devSourcemap: true });
+  });
+
   test('forces configFile: false and appends user plugins after base plugins', () => {
     const basePlugin = { name: 'base' };
     const userPlugin = { name: 'user' };

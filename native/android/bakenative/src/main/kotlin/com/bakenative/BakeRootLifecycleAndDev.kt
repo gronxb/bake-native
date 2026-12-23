@@ -15,9 +15,10 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.View
 import android.view.ViewTreeObserver
-import org.json.JSONObject
+import com.bakenative.newer.ImeAnimation30
 import java.io.File
 import kotlin.system.exitProcess
+import org.json.JSONObject
 
 internal data class QueuedPreHermesEvent(
     val target: BakeViewHost.HandlerBinding,
@@ -244,7 +245,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         app.registerActivityLifecycleCallbacks(cb)
     }
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
+        ImeAnimation30.observe(this, this)
     } else if (devState.globalLayoutListener == null) {
         val listener = ViewTreeObserver.OnGlobalLayoutListener {
             val overlap = computeImeOverlapPx()
@@ -295,7 +296,7 @@ internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
     devState.activityLifecycleCallbacks = null
     devState.registeredLifecycleApp = null
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(null)
+        ImeAnimation30.stop(this)
     }
     devState.globalLayoutListener?.let { listener ->
         if (viewTreeObserver.isAlive) {

@@ -105,6 +105,18 @@ internal object BakeTransformMath {
     }
 
     /**
+     * The scale and rotation of `(a, b, c, d)` without its skew: the decomposition of a 2D matrix from
+     * CSS Transforms 1. A mirrored matrix has one negative scale, and a zero scale gives no rotation.
+     */
+    fun decomposeWithoutSkew(a: Float, b: Float, c: Float, d: Float): BakeDecomposedTransform {
+        var sx = hypot(a, b)
+        var sy = hypot(c, d)
+        if (a * d - b * c < 0f) if (a < d) sx = -sx else sy = -sy
+        val degrees = if (sx == 0f) 0.0 else Math.toDegrees(atan2((b / sx).toDouble(), (a / sx).toDouble()))
+        return BakeDecomposedTransform(sx, sy, degrees.toFloat())
+    }
+
+    /**
      * Populates a 9-element row-major 3x3 matrix array applying `(a, b, c, d)` around
      * `(width * originXPct / 100, height * originYPct / 100)` followed by `(finalTx, finalTy)`.
      */

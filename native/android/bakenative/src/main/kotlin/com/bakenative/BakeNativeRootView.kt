@@ -21,6 +21,7 @@ import androidx.fragment.app.FragmentActivity
 import com.bakenative.modules.BakeNativeModule
 import com.bakenative.modules.BakeNativeSubscription
 import com.bakenative.modules.installGeneratedModule
+import com.bakenative.newer.Back33
 import java.io.File
 
 /**
@@ -268,7 +269,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var closeRequestDispatcherForTest: (() -> Int)? = null
     internal val backDispatcher = BakeBackDispatcher(
         invokedDispatcherProvider = {
-            if (Build.VERSION.SDK_INT >= 33) findOnBackInvokedDispatcher() ?: hostActivity()?.onBackInvokedDispatcher else null
+            if (Build.VERSION.SDK_INT >= 33) Back33.dispatcherOf(this) ?: hostActivity()?.let { Back33.dispatcherOf(it) } else null
         },
         pressedDispatcherProvider = { (hostActivity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher },
         onBackInvoked = { backPressOverrideForTest?.invoke() ?: handleBackPress() },
