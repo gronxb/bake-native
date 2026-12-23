@@ -24,7 +24,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
-pub use measure::MeasureWidth;
+pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
 
