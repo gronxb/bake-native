@@ -57,7 +57,7 @@ class BakeStoppedFlingTest {
     /** A page of [height] px whose whole content is one pressable. */
     private fun page(height: Int = 40_000, content: View = pressable()): BakeScroll {
         activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
-        main.idle()
+        pass(50)
         val page = root.pageScrollView
         page.applyFrame(0, 0, 600, 800)
         page.addView(content)
@@ -77,6 +77,7 @@ class BakeStoppedFlingTest {
         try { target.dispatchTouchEvent(ev) } finally { ev.recycle() }
     }
 
+    /** Layout and drawing wait for a frame, so time has to pass for them too. */
     private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
 
     /** Window coordinates of a point in [view]. */
@@ -104,7 +105,7 @@ class BakeStoppedFlingTest {
         send(MotionEvent.ACTION_DOWN, wx, wy)
         pass(40)
         send(MotionEvent.ACTION_UP, wx, wy)
-        main.idle()
+        pass(50)
     }
 
     private fun assertCoasts(offset: () -> Int) {
@@ -156,7 +157,7 @@ class BakeStoppedFlingTest {
         send(MotionEvent.ACTION_MOVE, x, y - 200f)
         assertTrue("${page.scrollY} after $stopped", page.scrollY > stopped)
         send(MotionEvent.ACTION_CANCEL, x, y - 200f)
-        main.idle()
+        pass(50)
         assertEquals(0, clicks)
     }
 
@@ -238,11 +239,15 @@ class BakeStoppedFlingTest {
         val list = BakeRecyclerList(activity)
         page(height = 800, content = list)
         val rows = (0 until 40).map { pressable(100L + it) }
-        rows.forEachIndexed { index, row -> list.registerSlotDeferred(index, row) }
+        rows.forEachIndexed { index, row ->
+            // The core lays the slots out; without it they have no size.
+            row.applyFrame(0, 0, 600, 60)
+            list.registerSlotDeferred(index, row)
+        }
         list.queueListConfig(2000, 60f, false)
         list.applyFrameDeferred(0, 0, 600, 800)
         list.flushPendingUpdates()
-        main.idle()
+        pass(50)
         val offset = { list.computeVerticalScrollOffset() }
         fling(list)
         assertCoasts(offset)
@@ -261,7 +266,7 @@ class BakeStoppedFlingTest {
         fling(page)
         assertCoasts { page.scrollY }
         assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
-        main.idle()
+        pass(50)
         assertEquals(1, clicks)
     }
 
@@ -273,7 +278,7 @@ class BakeStoppedFlingTest {
         outer.addView(column, FrameLayout.LayoutParams(600, 40_000))
         column.addView(root, FrameLayout.LayoutParams(400, 30_000).apply { leftMargin = 50; topMargin = 120 })
         activity.setContentView(outer, ViewGroup.LayoutParams(600, 800))
-        main.idle()
+        pass(50)
         val row = pressable()
         root.pageScrollView.applyFrame(0, 0, 400, 30_000)
         root.pageScrollView.addView(row)

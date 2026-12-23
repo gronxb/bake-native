@@ -72,11 +72,12 @@ class BakeTouchStreamTest {
         }
     }
 
+    /** Layout and drawing wait for a frame, so time has to pass for them too. */
     private fun pass(ms: Long) = main.idleFor(Duration.ofMillis(ms))
 
     private fun box(): FrameLayout = FrameLayout(activity).also {
         activity.setContentView(it, ViewGroup.LayoutParams(400, 400))
-        main.idle()
+        pass(50)
         log.clear()
     }
 
@@ -143,12 +144,12 @@ class BakeTouchStreamTest {
         box.minimumHeight = 5000
         outer.addView(box, FrameLayout.LayoutParams(300, ViewGroup.LayoutParams.WRAP_CONTENT))
         activity.setContentView(outer, ViewGroup.LayoutParams(400, 400))
-        main.idle()
+        pass(50)
         send(box, MotionEvent.ACTION_DOWN)
         assertEquals("step 1 facts 4 at 0", log.first())
         log.clear()
         box.minimumHeight = 100
-        main.idle()
+        pass(50)
         send(box, MotionEvent.ACTION_DOWN)
         assertTrue("$log", "step 1 facts 0 at 0" in log)
     }
@@ -163,7 +164,7 @@ class BakeTouchStreamTest {
         val dialog = BakeModalDialogContainer(activity, View(activity), { scroller }, root.activePress)
         dialog.addView(scroller)
         activity.setContentView(dialog, ViewGroup.LayoutParams(600, 800))
-        main.idle()
+        pass(50)
         scroller.applyFrame(0, 0, 600, 800)
         scroller.addView(row)
         row.applyFrame(0, 0, 600, 40_000)
@@ -177,7 +178,7 @@ class BakeTouchStreamTest {
             event(MotionEvent.ACTION_DOWN, 300f)
             pass(40)
             event(MotionEvent.ACTION_UP, 300f)
-            main.idle()
+            pass(50)
         }
 
         event(MotionEvent.ACTION_DOWN, 600f)
