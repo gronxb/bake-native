@@ -2,7 +2,6 @@ package com.bakenative
 
 import android.app.Activity
 import android.content.Context
-import com.sun.management.ThreadMXBean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -11,7 +10,6 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.lang.management.ManagementFactory
 
 /**
  * A row that moves, under its parent or to another one, costs no allocation of ours, with the focus in
@@ -46,7 +44,7 @@ class KeyedMoveAllocationTest {
 
     @Volatile private var kept: Any? = null
 
-    private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
+    private val bean = allocationCounter()
 
     private fun bytesPerMove(focused: Boolean, sameParent: Boolean, mover: Mover): Double {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
