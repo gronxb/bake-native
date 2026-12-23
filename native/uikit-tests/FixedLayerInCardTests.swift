@@ -167,6 +167,43 @@ final class FixedLayerInCardTests: XCTestCase {
     XCTAssertEqual(red(at: CGPoint(x: 195, y: 320)), 128, accuracy: 3, "a pixel inside")
   }
 
+  /// The card's case of `testFixedSiblingMovesBehindTheScrimAndInFrontAgain`: nothing is lifted, and a new
+  /// z-index alone moves one fixed sibling. The layer has no z-index, so it paints as if it were 0.
+  func testASiblingInACardMovesBehindTheLayerAndInFrontAgain() throws {
+    let owner = UIViewController()
+    show(owner)
+    let (root, layer) = try rootWithDarkLayer(CGRect(x: 20, y: 160, width: 350, height: 240), in: owner.view)
+    let doc = try XCTUnwrap(root.doc)
+    let nodes = try ["still", "moving"].map { name in
+      let node = try XCTUnwrap(bake_native_node_create(doc, 0))
+      bake_native_node_set_attr(node, "class", 5, name, name.utf8.count)
+      bake_native_node_insert(bake_native_doc_root(doc), node, nil)
+      return node
+    }
+    for z in [3, -1, 1, 3] {
+      let css = """
+        .layer {position:fixed;inset:0;background-color:rgba(0,0,0,0.5)}
+        .still, .moving {position:fixed;top:0;left:0;width:160px;height:80px}
+        .still {z-index:2}
+        .moving {z-index:\(z)}
+        """
+      XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+      _ = bake_native_doc_commit(doc, 350, 240)
+      root.host.applyEffects(doc: doc)
+      root.syncFixedScrimTopBand()
+      XCTAssertNil(root.fixedOverlayContainer, "z-index \(z)")
+      let views = try nodes.map { bakeMountedView(try XCTUnwrap(bake_native_node_view($0))) }
+      let (still, moving) = (views[0], views[1])
+      let order = z == 3 ? [layer, still, moving] : z == 1 ? [layer, moving, still] : [moving, layer, still]
+      XCTAssertEqual(root.pageContentView.subviews, order, "z-index \(z)")
+      // Core Animation paints by zPosition first and by child order after that.
+      let depths = order.map(\.layer.zPosition)
+      XCTAssertEqual(depths, depths.sorted(), "z-index \(z)")
+      let hit = root.pageContentView.hitTest(CGPoint(x: 50, y: 40), with: nil)
+      XCTAssertTrue(hit === order.last, "z-index \(z)")
+    }
+  }
+
   func testARootThatShrinksToACardTakesItsLayerBack() throws {
     let owner = UIViewController()
     owner.additionalSafeAreaInsets.top = 40
