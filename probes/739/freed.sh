@@ -3,7 +3,9 @@
 #
 #   BAKE_HERMES_ARTIFACTS=… ANDROID_NDK_ROOT=… sh probes/739/freed.sh <apksim name> [output folder]
 #
-# freed.png  two controls, the answer, and 60 closings with and without destroy()
+# freed.png  two controls, the answer, and 60 closings with and without destroy(), three times each
+# freed.log  also the "HOLDER" lines: for the first round of a side that keeps a root for 5 s more, the way
+#            from a GC root to each root view, out of a heap dump
 #
 # apksim need not run the collector of a phone. If a control is a FAULT there, or before the answer
 # is used, run it on an emulator or a phone:  SERIAL=emulator-5554 sh probes/739/freed.sh x
@@ -49,13 +51,13 @@ step gradle sh native/android/gradlew --project-dir native/android :bakenative-d
 cp "$APK" "$OUT/freed.apk"
 if [ -z "${SERIAL:-}" ]; then
   APKSIM_INSTANCES="$NAME"
-  apksim_sheet "$NAME" "$OUT/freed.apk" "$APP/.Freed739Activity" "$OUT/freed" 90
+  apksim_sheet "$NAME" "$OUT/freed.apk" "$APP/.Freed739Activity" "$OUT/freed" 300
 else
   step install device install "$APP" "$OUT/freed.apk"
   step start device open "$APP" --activity .Freed739Activity --relaunch --no-snapshot
   step logs device logs clear --restart
   step open device open "$APP" --activity .Freed739Activity --relaunch --no-snapshot
-  sleep 60
+  sleep 240
   step shot device screenshot "$OUT/freed.png"
   step freed device logs read 2000
 fi

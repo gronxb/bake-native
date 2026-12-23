@@ -47,6 +47,8 @@ tasks.named("preBuild") { dependsOn(copyRegistryViews) }
 
 dependencies {
     implementation(project(":bakenative"))
+    // Only for the probe of #739: reads a heap dump in the app.
+    implementation("com.squareup.leakcanary:shark-android:2.14")
     // Only for the probe of #739.
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

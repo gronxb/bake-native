@@ -14,6 +14,12 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import com.bakenative.BakeNativeRootView
+import shark.AndroidReferenceMatchers
+import shark.FilteringLeakingObjectFinder
+import shark.HeapAnalyzer
+import shark.HeapObject
+import shark.OnAnalysisProgressListener
+import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
 
@@ -27,6 +33,8 @@ class Freed739Activity : FragmentActivity() {
     private companion object {
         const val TAG = "Freed739"
         const val CLOSINGS = 60
+        const val ROUNDS = 3
+        const val WAIT_MS = 5000L
         val TICKS = Regex("ticks=(\\d+)")
         var held: View? = null
     }
@@ -35,6 +43,9 @@ class Freed739Activity : FragmentActivity() {
     private val density get() = resources.displayMetrics.density
     private lateinit var stage: FrameLayout
     private val lines = ArrayList<String>()
+
+    /** The sides, with and without `destroy()`, that have a heap dump. */
+    private val dumped = HashSet<Boolean>()
 
     /** The only strong reference of this activity to the view that is looked at. */
     private var current: View? = null
@@ -94,7 +105,7 @@ class Freed739Activity : FragmentActivity() {
             collect({ weak.get() == null }) { rounds ->
                 val gone = weak.get() == null
                 say("${if (gone) "OK" else "FAULT"} control, a plain view that nobody holds: freed $gone, $rounds collections")
-                rootWithTimer(hold = true) { rootWithTimer(hold = false) { closings(destroy = true) } }
+                rootWithTimer(hold = true) { rootWithTimer(hold = false) { rounds() } }
             }
         }
     }
@@ -129,26 +140,67 @@ class Freed739Activity : FragmentActivity() {
         }
     }
 
-    private fun closings(destroy: Boolean) {
+    /** Three times with destroy(), three times without, in turns. */
+    private fun rounds(left: Int = 2 * ROUNDS) {
+        if (left == 0) return done()
+        closings(destroy = left % 2 == 0) { rounds(left - 1) }
+    }
+
+    private fun closings(destroy: Boolean, then: () -> Unit) {
+        val side = if (destroy) "with" else "without"
         collect({ false }, 3) {
             val documents = documents()
             val bytes = Debug.getNativeHeapAllocatedSize()
             val views = ArrayList<WeakReference<View>>()
+            fun alive() = views.indices.filter { views[it].get() != null }
+            fun state() = "${alive().size} views ${alive()} and ${documents() - documents} documents"
+            fun allGone() = alive().isEmpty() && documents() == documents
             closeOne(destroy, views, 0) {
                 val piled = documents() - documents
-                collect({ views.all { it.get() == null } && documents() == documents }) { rounds ->
-                    val alive = views.count { it.get() != null }
-                    val kept = documents() - documents
+                collect(::allGone) { collections ->
                     val grown = (Debug.getNativeHeapAllocatedSize() - bytes) / 1024
                     say(
-                        "${if (alive == 0 && kept == 0) "OK" else "RED"} $CLOSINGS closings ${if (destroy) "with" else "without"} destroy(): " +
-                            "$piled documents before the collection, then $alive views and $kept documents left, " +
-                            "native heap $grown KB more, $rounds collections",
+                        "${if (allGone()) "OK" else "RED"} $CLOSINGS closings $side destroy(): $piled documents before the collection, " +
+                            "then ${state()} left, native heap $grown KB more, $collections collections",
                     )
-                    if (destroy) closings(destroy = false) else done()
+                    if (allGone()) return@collect then()
+                    // What ends by itself is gone by now.
+                    later(WAIT_MS) {
+                        collect(::allGone) {
+                            say("${if (allGone()) "OK" else "RED"} the same $side destroy(), ${WAIT_MS / 1000} s later: ${state()} left")
+                            if (allGone() || !dumped.add(destroy)) then() else holders(side, then)
+                        }
+                    }
                 }
             }
         }
+    }
+
+    /** Dumps the heap and logs the way from a GC root to each root view that is left. */
+    private fun holders(side: String, then: () -> Unit) {
+        val file = File(cacheDir, "freed-$side.hprof")
+        val lines = ArrayList<String>()
+        Thread {
+            try {
+                Debug.dumpHprofData(file.path)
+                val roots = object : FilteringLeakingObjectFinder.LeakingObjectFilter {
+                    override fun isLeakingObject(heapObject: HeapObject) =
+                        heapObject is HeapObject.HeapInstance && heapObject.instanceClassName == BakeNativeRootView::class.java.name
+                }
+                val result = HeapAnalyzer(OnAnalysisProgressListener.NO_OP).analyze(
+                    heapDumpFile = file,
+                    leakingObjectFinder = FilteringLeakingObjectFinder(listOf(roots)),
+                    referenceMatchers = AndroidReferenceMatchers.appDefaults,
+                )
+                lines.addAll(result.toString().lines())
+            } catch (e: Throwable) {
+                lines.add("FAULT no holders: $e")
+            }
+            main.post {
+                lines.forEach { Log.i(TAG, "HOLDER $side | $it") }
+                then()
+            }
+        }.start()
     }
 
     private fun closeOne(destroy: Boolean, views: ArrayList<WeakReference<View>>, count: Int, then: () -> Unit) {
