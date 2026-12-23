@@ -2,6 +2,10 @@
 #include "bake_jsi_core.h"
 #include "bake_jsi_internal.h"
 
+#if defined(__ANDROID__)
+#include <malloc.h>
+#include <sys/system_properties.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -369,6 +373,17 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             return jsi::Value(true);
           }));
 
+#if defined(__ANDROID__)
+  // Measuring only (#547): `adb shell setprop debug.bn547 <mode>` chooses what the page does at its end.
+  rt_.global().setProperty(rt_, "__bn547", jsi::Function::createFromHostFunction(
+      rt_, jsi::PropNameID::forAscii(rt_, "__bn547"), 1,
+      [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        if (count > 0 && args[0].isBool() && args[0].getBool()) return jsi::Value(mallopt(M_PURGE, 0));
+        char mode[PROP_VALUE_MAX] = "";
+        __system_property_get("debug.bn547", mode);
+        return jsi::String::createFromAscii(rt, mode);
+      }));
+#endif
   detail::installDomBindings(
       rt_, bnObj, detail::DomBindingsContext{doc_, env_.ctx, env_.on_commit, env_.root_window_origin});
 

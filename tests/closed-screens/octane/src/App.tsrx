@@ -60,7 +60,23 @@ export function App() @{
       await wait(60000);
       report('idle');
       await wait(20000);
-      await settle('collected');
+      // The four cases differ only in these two calls. All of them make the same commits and waits.
+      const native = typeof __bn547 !== 'undefined' ? __bn547 : null;
+      const mode = native ? native() : 'missing';
+      const start = Date.now();
+      if (mode === 'collect' || mode === 'both') collect();
+      const collected = Date.now();
+      await wait(1000);
+      setLine('N547 step=act-1');
+      await wait(1000);
+      setLine('N547 step=act-2');
+      await wait(1000);
+      const before = Date.now();
+      const purged = mode === 'purge' || mode === 'both' ? native(true) : 'no';
+      const after = Date.now();
+      await wait(1000);
+      console.log(`N547 mode=${mode} collectMs=${collected - start} purgeMs=${after - before} purged=${purged}`);
+      setLine(report('acted'));
     };
     run();
   }, []);
