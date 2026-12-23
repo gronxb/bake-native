@@ -56,7 +56,7 @@ internal open class BakeStackFragment : Fragment() {
     /** The same for every view of this fragment: the pages look their container up by it. */
     private val viewId = View.generateViewId()
 
-    /** Whether Back is for a page of this stack: one is pushed, and no entry of the host came after it. */
+    /** Whether Back is for a page of this stack: one is pushed, no entry of the host came after it, and the user sees it. */
     private var isOpen = false
     private var displaced = WeakReference<Fragment>(null)
 
@@ -69,6 +69,9 @@ internal open class BakeStackFragment : Fragment() {
     private var syncing = false
     private var syncPosted = false
     private val main = Handler(Looper.getMainLooper())
+
+    /** The host hid or showed the Fragment around the root, or a Fragment further up. */
+    var onHidden: () -> Unit = {}
 
     /** False for a tab that is not selected. It leaves Back alone. */
     var isSelected = true
@@ -124,6 +127,7 @@ internal open class BakeStackFragment : Fragment() {
 
     private fun release() {
         onEnded = null
+        onHidden = {}
         attachedToRuntime = false
         isOpen = false
         marks.clear()
@@ -213,6 +217,12 @@ internal open class BakeStackFragment : Fragment() {
         }
     }
 
+    /** AndroidX also calls this when the host hides a Fragment further up. */
+    override fun onHiddenChanged(hidden: Boolean) {
+        sync()
+        onHidden()
+    }
+
     override fun onPrimaryNavigationFragmentChanged(isPrimaryNavigationFragment: Boolean) = sync()
 
     fun fit() {
@@ -268,7 +278,7 @@ internal open class BakeStackFragment : Fragment() {
         for (mark in marks) for (i in now.indices) mark.entries[i] = minOf(mark.entries[i], now[i])
         val grew = marks.size < count
         while (marks.size < count) marks.add(Mark(++pushes, now.clone()))
-        isOpen = count > 0 && now.indices.all { now[it] <= marks[count - 1].entries[it] }
+        isOpen = count > 0 && !isHidden && now.indices.all { now[it] <= marks[count - 1].entries[it] }
         return grew
     }
 
@@ -285,7 +295,7 @@ internal open class BakeStackFragment : Fragment() {
             val done = when {
                 top === this -> !mayTake(current, grew) || takePrimary()
                 current !== this -> true
-                staysPrimary && (top == null || marks.isEmpty()) -> true
+                staysPrimary && (marks.isEmpty() || (top == null && !isHidden)) -> true
                 else -> setPrimary(manager, successor(manager))
             }
             // The manager is running a transaction. After saved state `onStart` does it.

@@ -126,6 +126,52 @@ class TwoRootStacksTest : StackTestBase() {
         assertEquals("popped", listOf(emptyList(), listOf(KEY)), popped(first, second))
     }
 
+    /** With an open page in a tab, and on a second tab, where Back would go to the first one. */
+    @Test
+    fun aHiddenRootWithTabsLeavesBackToTheHost() {
+        val screen = Screen()
+        val host = StackDestroyHost().also { it.root = screen.root }
+        manager.beginTransaction().add(stage.window.id, host).commitNow()
+        frames(100)
+        screen.tabWithAPage()
+        val dispatcher = stage.activity.onBackPressedDispatcher
+        fun setHidden(hidden: Boolean) {
+            manager.beginTransaction().apply { if (hidden) hide(host) else show(host) }.commitNow()
+            frames(100)
+        }
+        setHidden(true)
+        assertTrue("a page in a tab takes Back", !dispatcher.hasEnabledCallbacks())
+        setHidden(false)
+        back()
+        assertEquals("popped after the return", listOf("inTab"), screen.popped.toList())
+        screen.addTab("inbox")
+        screen.activateTab("inbox")
+        assertTrue("SETUP: Back does not go to the first tab", dispatcher.hasEnabledCallbacks())
+        setHidden(true)
+        assertTrue("the second tab takes Back", !dispatcher.hasEnabledCallbacks())
+        setHidden(false)
+        assertTrue("Back does not go to the first tab after the return", dispatcher.hasEnabledCallbacks())
+    }
+
+    /** The page stays in place while the other root has Back, and is next when its Fragment is shown again. */
+    @Test
+    fun aRootThatIsShownAgainHasItsTurnAgain() {
+        val first = Screen(viewId = FIRST)
+        val second = Screen(viewId = SECOND)
+        val host = StackDestroyHost().also { it.root = first.root }
+        manager.beginTransaction().add(stage.window.id, host).commitNow()
+        second.show()
+        second.pushed(KEY)
+        first.pushed(KEY)
+        manager.beginTransaction().hide(host).commitNow()
+        manager.beginTransaction().show(host).commitNow()
+        frames(100)
+        back()
+        assertEquals("popped by the first Back", listOf(listOf(KEY), emptyList()), popped(first, second))
+        back()
+        assertEquals("popped by both", listOf(listOf(KEY), listOf(KEY)), popped(first, second))
+    }
+
     /** Nothing of ours stays: neither a page nor the fragment that holds the pages of the root. */
     @Test
     fun afterDestroyNoFragmentIsLeft() {

@@ -145,6 +145,8 @@ root.installScreenStack(this)
 For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
 Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
 
+When Android creates the activity again, for example after a rotation, every root starts at its first screen.
+
 ### Preview the previous screen on a Back swipe [#back-preview]
 
 Android 14 and newer can show the previous screen while the user swipes back.

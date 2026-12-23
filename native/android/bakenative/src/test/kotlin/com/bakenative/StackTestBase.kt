@@ -163,12 +163,12 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
-        fun addTab(): ViewGroup = addTo(content).also {
-            views["bn-tab-home"] = it
-            views["bn-root-home"] = addTo(it)
+        fun addTab(id: String = "home"): ViewGroup = addTo(content).also {
+            views["bn-tab-$id"] = it
+            views["bn-root-$id"] = addTo(it)
         }
 
-        fun activateTab(): Any = stack.call("stack", listOf("home", "activate"))
+        fun activateTab(id: String = "home"): Any = stack.call("stack", listOf(id, "activate"))
 
         /** Something of JavaScript that Back closes, as `<Modal>` and `CloseWatcher` report it. Counts the closings. */
         fun openModal() {
