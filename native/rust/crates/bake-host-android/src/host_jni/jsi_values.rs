@@ -1,5 +1,6 @@
 //! Conversion between Kotlin values and the Hermes bridge. Only Rust values
 //! leave a nested local frame. JNI exceptions propagate to the outer caller.
+use super::collections::Collections;
 use super::encode::MAX_JSI_CONVERSION_DEPTH;
 use bake_jsi::JsiValue;
 use jni::{
@@ -126,13 +127,12 @@ pub(super) fn jobject_to_jsi_value(
         )?));
     }
     if env.is_instance_of(obj, "java/util/List")? {
-        let size = env.call_method(obj, "size", "()I", &[])?.i()?;
+        let methods = Collections::get(env)?;
+        let size = methods.size(env, obj)?;
         let mut items = Vec::new();
         for i in 0..size {
             items.push(env.with_local_frame(16, |env| {
-                let elem = env
-                    .call_method(obj, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?
-                    .l()?;
+                let elem = methods.item(env, obj, i)?;
                 jobject_to_jsi_value(env, &elem, depth + 1)
             })?);
         }
@@ -151,26 +151,16 @@ pub(super) fn jobject_to_jsi_value(
         return Ok(JsiValue::Array(items));
     }
     if env.is_instance_of(obj, "java/util/Map")? {
-        let set = env
-            .call_method(obj, "entrySet", "()Ljava/util/Set;", &[])?
-            .l()?;
-        let iter = env
-            .call_method(set, "iterator", "()Ljava/util/Iterator;", &[])?
-            .l()?;
+        let methods = Collections::get(env)?;
+        let iter = methods.entries(env, obj)?;
         let mut entries = Vec::new();
-        while env.call_method(&iter, "hasNext", "()Z", &[])?.z()? {
+        while methods.has_next(env, &iter)? {
             env.with_local_frame(20, |env| -> Result<()> {
-                let entry = env
-                    .call_method(&iter, "next", "()Ljava/lang/Object;", &[])?
-                    .l()?;
-                let key = env
-                    .call_method(&entry, "getKey", "()Ljava/lang/Object;", &[])?
-                    .l()?;
+                let entry = methods.next(env, &iter)?;
+                let key = methods.key(env, &entry)?;
                 if !key.is_null() {
                     let name = string_value(env, &key)?;
-                    let value = env
-                        .call_method(&entry, "getValue", "()Ljava/lang/Object;", &[])?
-                        .l()?;
+                    let value = methods.value(env, &entry)?;
                     entries.push((name, jobject_to_jsi_value(env, &value, depth + 1)?));
                 }
                 Ok(())

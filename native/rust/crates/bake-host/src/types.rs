@@ -84,10 +84,24 @@ impl HostNodeKind {
     }
 }
 
-/// Opaque engine node identifier passed to host event dispatchers.
+/// Opaque engine node identifier passed to host event dispatchers: a slot and its generation, 64
+/// bits on every target. The field is private and there is no conversion to a smaller integer,
+/// because an ID without its generation finds no node.
 #[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct NodeId(pub usize);
+pub struct NodeId(u64);
+
+const _: () = assert!(size_of::<NodeId>() == 8);
+
+impl NodeId {
+    pub const fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+
+    pub const fn bits(self) -> u64 {
+        self.0
+    }
+}
 
 /// Drop-shadow / elevation specification matching `bake-core`.
 #[repr(C)]

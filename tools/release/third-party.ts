@@ -51,9 +51,10 @@ import {
   sortComponents,
   writeOutputNotices,
 } from '../../packages/cli/src/notices.ts';
+import { RUNTIME_TRIPLES } from './runtime-triples.ts';
 import { zipEntries } from './stage-toolchain.ts';
 
-export { ASSETS, NOTICES };
+export { ASSETS, NOTICES, RUNTIME_TRIPLES };
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const compat = JSON.parse(readFileSync(join(repo, 'packages/core/compat.json'), 'utf8'));
@@ -380,8 +381,6 @@ const TRIPLE = {
 };
 /** The Rust tools that link the Hermes VM (`--features host-hermes`). */
 export const HERMES_TOOLS = [];
-/** The Apple runtime's Rust core (tools/build-xcframework/build.ts): bake-abi with hermes, per iOS slice. */
-const APPLE_TRIPLES = ['aarch64-apple-ios', 'aarch64-apple-ios-sim'];
 
 /**
  * The features of the desktop host app (bakenative-app, unified Rust GPUI host `bake-host-gpui`).
@@ -416,7 +415,7 @@ export function rustBuilds(key) {
       manifest: 'native/rust/Cargo.toml',
       pkg: 'bake-abi',
       features: ['hermes'],
-      triples: APPLE_TRIPLES,
+      triples: RUNTIME_TRIPLES.apple,
     });
   return builds;
 }
@@ -797,13 +796,6 @@ function toolchainInventory(key, strict) {
 }
 
 // ------------------------------------------------------------------------------------------ the runtime in an app
-
-/** The Rust targets of each runtime an app output can contain. */
-export const RUNTIME_TRIPLES = {
-  apple: APPLE_TRIPLES,
-  android: ['aarch64-linux-android', 'x86_64-linux-android'],
-  windows: ['x86_64-pc-windows-msvc'],
-};
 
 /** BakeNative itself: an app output that contains its runtime reproduces its Apache-2.0 notice. */
 function bakeNativeComponent(where) {

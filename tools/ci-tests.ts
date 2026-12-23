@@ -163,11 +163,6 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
   const unit = new Set(a.jobs.get(UNIT_JOB));
   for (const e of list.failing)
     if (!unit.has(e.file)) out.push(`${keyOf(e)}: remove it from "failing", ${UNIT_JOB} does not run this file`);
-  // For the split of the fail-closed and native-link tests only: a listed test may move to another file,
-  // or become a describe() with a test for each of its parts. Remove this with the pull request for #593.
-  const listed = new Set(list.failing.map(keyOf));
-  const gone = (base?.failing ?? []).filter((e) => !listed.has(keyOf(e))).map((e) => e.test);
-  const moved = (e: { test?: string }) => gone.some((test) => e.test === test || e.test?.startsWith(`${test} > `));
   for (const kind of ['failing', 'noJob'] as const) {
     const seen = new Set<string>();
     const before = base && new Set(base[kind].map(keyOf));
@@ -176,10 +171,7 @@ export function assignmentProblems(a: Assignment, list: Exceptions, base: Except
       if (seen.has(key)) out.push(`${key}: listed twice in "${kind}"`);
       seen.add(key);
       if (!e.reason?.trim() || !Number.isInteger(e.issue)) out.push(`${key}: needs a reason and an issue number`);
-      if (before && !before.has(key) && !moved(e))
-        out.push(`${key}: "${kind}" may only shrink; fix the test or give it a job`);
-      if (before && !before.has(key) && moved(e) && !('error' in e && e.error))
-        out.push(`${key}: a moved entry needs "error", the text of its failure`);
+      if (before && !before.has(key)) out.push(`${key}: "${kind}" may only shrink; fix the test or give it a job`);
     }
   }
   return out;

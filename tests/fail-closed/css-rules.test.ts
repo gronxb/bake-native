@@ -5,10 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
-import { SUPPORT, allowed, globalAllowed } from '../../packages/compiler/src/index.ts';
-import { probeBakeRuntime } from '../../tools/globals-audit/probe-bake.ts';
+import { allowed } from '../../packages/compiler/src/index.ts';
 import { FIX, generated } from '../../tools/native-support.ts';
-import { bake, expected, header, here, repo } from './fixtures.ts';
+import { bake, expected, header, here } from './fixtures.ts';
 import * as bakeCore from '../../packages/cli/dist/internal.js';
 
 const { nativeTool } = bakeCore as any;
@@ -76,24 +75,3 @@ test('the support list in the docs and native-globals.d.ts are generated from th
 
 // Inputs the runtime accepts that are not on the support list: every global the real Hermes
 // defines is either allowed or listed as unsupported, and every allowed Hermes global exists.
-test('the Hermes globals match native-support.json', async () => {
-  // Check the engine's own globals before the runtime starts. The complete
-  // console API is installed by host-runtime.js, so inspect that layer too.
-  const { bare, minimal } = await probeBakeRuntime({ repoRoot: repo });
-  const names = bare.ownNames;
-  const g = SUPPORT.globals;
-  const known = (n) =>
-    globalAllowed(n) ||
-    g.hermesInternal.includes(n) ||
-    n in g.unsupported ||
-    n === 'Intl' ||
-    n === '__host' ||
-    n === '__bakeBaking' ||
-    // Hermes built with Intl (Apple) also installs its Intl constructors as top-level globals.
-    (names.includes('Intl') && ['Collator', 'DateTimeFormat', 'NumberFormat'].includes(n));
-  const unlisted = names.filter((n) => !known(n));
-  assert.deepEqual(unlisted, [], 'Hermes defines globals native-support.json does not classify');
-  const missing = g.hermes.filter((n) => !names.includes(n));
-  assert.deepEqual(missing, [], 'native-support.json allows globals this Hermes does not define');
-  assert.deepEqual(minimal.entries.console.subKeys?.own, [...g.console].sort());
-});

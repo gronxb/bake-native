@@ -249,6 +249,23 @@ class HeaderInsetOrderTest {
     }
 
     @Test
+    fun aHoldAfterBoundsSetByTheHostDoesNotBlockTheNextHold() {
+        val nextFrame = toolbarHost(ignoresSafeArea = false)
+        nextFrame()
+        // A host animation can set the bounds itself: onSizeChanged runs and no onLayout follows. A hidden
+        // root gets no layout from the next frames either.
+        root.setLeftTopRightBottom(root.left, root.top, root.right, root.bottom - 20)
+        root.visibility = View.GONE
+        for (bottom in listOf(96, 48)) {
+            root.dispatchApplyWindowInsets(insets(top = 0, bottom = bottom))
+            assertTrue("held with a bar of $bottom", root.viewportRequests.awaitingLayout)
+            shadowOf(activity.mainLooper).idleFor(Duration.ofMillis(16))
+            root.viewTreeObserver.dispatchOnPreDraw()
+            assertFalse("released with a bar of $bottom", root.viewportRequests.awaitingLayout)
+        }
+    }
+
+    @Test
     fun aRootDetachedWhileItsSizeIsHeldLeavesNothingOnTheWindow() {
         val nextFrame = toolbarHost(ignoresSafeArea = false)
         nextFrame()
