@@ -305,6 +305,14 @@ extension BakeUIKitHost {
       list.registerSlot(child, at: index)
       return
     }
+    // The core moves a view to another parent with one insertion. Its old parent forgets it first.
+    if child.superview !== parent, let root = rootView as? BakeNativeRootView {
+      if let from = root.hoistedFixedParent(of: child) {
+        if from !== parent { removeChild(parent: from, child: child) }
+      } else if let from = child.superview {
+        root.willRemoveFixedSibling(child, from: from)
+      }
+    }
     if child.bakeIsHoistedOverlay || child.bakeIsPinnedChrome {
       guard let root = rootView as? BakeNativeRootView else { return }
       guard root.isHoistedFixed(child, from: parent) else {
@@ -336,7 +344,7 @@ extension BakeUIKitHost {
       // A fixed child behind the scrim is still its child for the core: forget its old index first.
       (rootView as? BakeNativeRootView)?.willRemoveFixedSibling(child, from: parent)
       let index = (rootView as? BakeNativeRootView)?.fixedParentInsertionIndex(index, in: parent) ?? index
-      child.removeFromSuperview()
+      // No `removeFromSuperview` first: a view that UIKit moves inside the window keeps first responder.
       // The core's index counts children only: a background the view draws in a subview
       // (padding-box background, background image) is not one.
       if let count = (parent as? BakeView)?.plainSubviewCount {
@@ -351,7 +359,6 @@ extension BakeUIKitHost {
         }
       }
       updateStickyOwners(in: child)
-      focusMove?.resume()
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
@@ -397,7 +404,6 @@ extension BakeUIKitHost {
     }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
-    beginFocusMove(in: child)
     child.removeFromSuperview()
     updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {

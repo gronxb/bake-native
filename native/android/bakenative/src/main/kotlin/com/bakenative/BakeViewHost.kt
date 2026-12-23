@@ -104,7 +104,6 @@ class BakeViewHost(
     internal var initialUrl: String? = null
     internal val alerts = BakeAlertPresenter(this)
     internal var rootViewProvider: (() -> View?)? = null
-    internal var focusMove: BakeFocusMove? = null
     internal var modalContainerProvider: (() -> ViewGroup?)? = null
     internal var rootScrollProvider: (() -> Pair<Int, Int>)? = null
     internal var rootWindowOriginProvider: (() -> FloatArray)? = null

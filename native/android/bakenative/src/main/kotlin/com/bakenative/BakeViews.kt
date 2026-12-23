@@ -174,6 +174,17 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         invalidate()
     }
 
+    /** Takes [child] over from another parent in the same window. It never detaches from the window, so it keeps the focus. */
+    internal fun adopt(child: View, from: BakeView, index: Int) {
+        val focused = child.findFocus()
+        from.detachViewFromParent(child)
+        if (focused != null) from.clearChildFocus(child)
+        from.invalidate()
+        attachViewToParent(child, index.coerceIn(0, childCount), child.layoutParams)
+        if (focused != null) requestChildFocus(child, focused)
+        invalidate()
+    }
+
     private var frameL = 0
     private var frameT = 0
     private var frameR = 0

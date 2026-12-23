@@ -96,6 +96,11 @@ extension BakeNativeRootView {
     return true
   }
 
+  func hoistedFixedParent(of child: UIView) -> UIView? {
+    guard let parent = activeFixedScrimOriginalParent, isHoistedFixed(child, from: parent) else { return nil }
+    return parent
+  }
+
   func isHoistedFixed(_ child: UIView, from parent: UIView) -> Bool {
     activeFixedScrimOriginalParent === parent
       && (child === activeFixedScrimView || hoistedFixedForegroundViews.contains { $0.view === child })

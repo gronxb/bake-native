@@ -1,12 +1,12 @@
 //! `insert_node` on a mounted node is the DOM's `moveBefore`: the node keeps its view and the state
-//! of that view. Under the same parent the host only gets a new order. Under another parent the view
-//! is detached and attached in one commit, and gets its focus back at the end of it.
+//! of that view. The host moves it with one insertion, under the same and under another parent, and
+//! the view never leaves the window.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
 use bake_host::{HostCall, MockViewId};
-use std::ptr::null_mut;
+use std::{collections::HashMap, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
 unsafe fn child(doc: &mut MockDoc, parent: *mut Node, class: &str) -> *mut Node {
@@ -100,6 +100,7 @@ fn moves_mix_with_new_removed_and_hidden_rows() {
 #[test]
 fn a_scroll_container_reorders_and_a_list_binds_its_slots_again() {
     unsafe {
+        // A list slot is the one place that a view leaves with a removal: the list owns it.
         for (tag, removals) in [(Tag::ScrollView, 0), (Tag::List, 1)] {
             let mut doc = mock_doc();
             let parent = doc.create_node(tag);
@@ -142,21 +143,8 @@ fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
         doc.commit(320., 480.);
         doc.focus_node(field, false);
         doc.commit(320., 480.);
-        let focus = |doc: &mut MockDoc| {
-            doc.commit(320., 480.);
-            let calls = std::mem::take(&mut doc.host.calls);
-            assert_eq!(doc.input.focused, field);
-            let at = |f: &dyn Fn(&HostCall) -> bool| calls.iter().rposition(f);
-            let set: Vec<_> = calls
-                .iter()
-                .filter_map(|c| match c {
-                    HostCall::SetFocus { view, focused } => Some((*view, *focused)),
-                    _ => None,
-                })
-                .collect();
-            let after = at(&|c| matches!(c, HostCall::SetFocus { .. }))
-                > at(&|c| matches!(c, HostCall::InsertChild { .. }));
-            (set, after)
+        let focus_calls = |doc: &MockDoc| {
+            doc.host.calls.iter().filter(|c| matches!(c, HostCall::SetFocus { .. })).count()
         };
         doc.host.calls.clear();
         // The node stays connected: one insertion, no removal, and no call to the field at all, so
@@ -168,12 +156,112 @@ fn the_focused_view_keeps_its_focus_under_the_same_and_another_parent() {
         doc.commit(320., 480.);
         let touched = |c: &HostCall| format!("{c:?}").contains(&format!("{:?}", view(field)));
         assert!(!doc.host.calls.iter().any(touched), "{:?}", doc.host.calls);
-        assert_eq!(focus(&mut doc).0, [], "the same parent leaves the focus alone");
+        doc.host.calls.clear();
+        // Another parent: one insertion as well.
         doc.insert_node(other, rows[2], null_mut());
-        assert_eq!(focus(&mut doc), (vec![(view(field), true)], true));
-        doc.insert_node(list, rows[1], null_mut());
+        assert_eq!(focus_calls(&doc), 0);
+        assert_eq!(commit(&mut doc, other), (1, 0));
+        // Three moves before one commit.
+        for to in [list, other, list] {
+            doc.insert_node(to, rows[2], null_mut());
+        }
+        assert_eq!(focus_calls(&doc), 0);
+        assert_eq!(commit(&mut doc, list), (1, 0));
+        assert_eq!(doc.input.focused, field);
+        // A row without the focus moves the same way.
         doc.insert_node(other, rows[1], null_mut());
-        assert_eq!(focus(&mut doc).0, [], "another row does not touch the focus");
+        assert_eq!(commit(&mut doc, other), (1, 0));
+    }
+}
+
+/// Whether `node`'s view was in the window after each of the recorded host calls.
+unsafe fn stayed_in_window(
+    doc: &MockDoc,
+    before: &HashMap<MockViewId, MockViewId>,
+    node: *mut Node,
+) -> bool {
+    let mut parents = before.clone();
+    let root = view(doc.root);
+    doc.host.calls.iter().all(|call| {
+        match call {
+            HostCall::InsertChild { parent, child, .. } => _ = parents.insert(*child, *parent),
+            HostCall::RemoveChild { child, .. } => _ = parents.remove(child),
+            _ => {}
+        }
+        let mut at = view(node);
+        while let Some(&parent) = parents.get(&at) {
+            at = parent;
+        }
+        at == root
+    })
+}
+
+fn host_parents(doc: &MockDoc) -> HashMap<MockViewId, MockViewId> {
+    let views = doc.host.views.iter();
+    views.flat_map(|(&parent, state)| state.children.iter().map(move |&child| (child, parent))).collect()
+}
+
+#[test]
+fn a_moved_view_stays_in_the_window_when_its_old_parent_goes_or_its_new_one_is_new() {
+    unsafe {
+        for new_box in [false, true] {
+            for remove_old in [false, true] {
+                for nested in [false, true] {
+                    let (mut doc, [list, mut other], rows) = page("", 2);
+                    let mut field = child(&mut doc, rows[1], "row");
+                    if nested {
+                        field = child(&mut doc, field, "row");
+                    }
+                    doc.set_attr(field, "tabindex", Some("0"));
+                    doc.commit(320., 480.);
+                    doc.focus_node(field, false);
+                    doc.host.calls.clear();
+                    let before = host_parents(&doc);
+                    if new_box {
+                        other = child(&mut doc, other, "box");
+                    }
+                    doc.insert_node(other, rows[1], null_mut());
+                    if remove_old {
+                        let root = doc.root;
+                        doc.remove_node(root, list);
+                    }
+                    doc.commit(320., 480.);
+                    let case = format!("new box: {new_box}, old removed: {remove_old}, nested: {nested}");
+                    assert!(stayed_in_window(&doc, &before, field), "{case}: {:?}", doc.host.calls);
+                    assert_eq!(doc.host.views[&view(other)].children, [view(rows[1])], "{case}");
+                    assert_eq!(doc.input.focused, field, "{case}");
+                    assert!(!doc.host.calls.iter().any(|c| matches!(c, HostCall::SetFocus { .. })), "{case}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_moved_view_leaves_the_host_and_loses_the_focus_when_its_new_parent_is_hidden_or_goes_too() {
+    unsafe {
+        for remove in [false, true] {
+            let (mut doc, [_, other], rows) = page(".hide { display: none }", 2);
+            doc.set_attr(rows[1], "tabindex", Some("0"));
+            doc.commit(320., 480.);
+            doc.focus_node(rows[1], false);
+            let root = doc.root;
+            let outer = doc.create_node(Tag::View);
+            let inner = child(&mut doc, outer, "box");
+            doc.insert_node(root, outer, null_mut());
+            doc.insert_node(inner, rows[1], null_mut());
+            if remove {
+                doc.insert_node(other, inner, null_mut());
+                doc.remove_node(root, other);
+            } else {
+                doc.set_class_list(outer, "hide");
+            }
+            let row = view(rows[1]);
+            doc.commit(320., 480.);
+            let held = doc.host.views.values().any(|state| state.children.contains(&row));
+            assert!(!held, "removed: {remove}: {:?}", doc.host.calls);
+            assert!(doc.input.focused.is_null(), "removed: {remove}");
+        }
     }
 }
 
@@ -330,6 +418,7 @@ fn a_child_that_moves_while_it_is_hidden_or_lifted_is_shown_at_its_new_place() {
 
 #[test]
 fn random_moves_and_states_give_the_host_tree_of_a_document_built_at_once() {
+    let mut moves = 0;
     for seed in 1..=200u32 {
         let mut state = seed.wrapping_mul(2654435761);
         let mut pick = |n: usize| {
@@ -346,6 +435,8 @@ fn random_moves_and_states_give_the_host_tree_of_a_document_built_at_once() {
         unsafe {
             let (mut doc, nodes) = built(&parents, &classes);
             for step in 0..40 {
+                doc.host.calls.clear();
+                let (before, restyled) = (host_parents(&doc), classes.clone());
                 for _ in 0..=pick(3) {
                     if pick(2) == 0 {
                         let node = pick(9);
@@ -364,7 +455,30 @@ fn random_moves_and_states_give_the_host_tree_of_a_document_built_at_once() {
                 doc.commit(320., 480.);
                 let (model, expected) = built(&parents, &classes);
                 assert_eq!(shown(&doc, &nodes), shown(&model, &expected), "seed {seed}, step {step}");
+                // Without a new class, a view that is shown before and after was in the window all along.
+                if classes != restyled {
+                    continue;
+                }
+                let reaches_root = |parents: &HashMap<_, _>, node: *mut Node| {
+                    let mut at = view(node);
+                    while let Some(&parent) = parents.get(&at) {
+                        at = parent;
+                    }
+                    at == view(doc.root)
+                };
+                let after = host_parents(&doc);
+                for (at, &node) in nodes.iter().enumerate() {
+                    if reaches_root(&before, node) && reaches_root(&after, node) {
+                        moves += 1;
+                        assert!(
+                            stayed_in_window(&doc, &before, node),
+                            "seed {seed}, step {step}: the view of node {at} left the window: {:?}",
+                            doc.host.calls
+                        );
+                    }
+                }
             }
         }
     }
+    assert!(moves > 2000, "{moves} views were shown before and after a step of moves");
 }

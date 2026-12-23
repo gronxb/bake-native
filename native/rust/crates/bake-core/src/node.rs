@@ -136,6 +136,10 @@ pub struct Node {
     pub(crate) reordered: bool,
     /// Some child is `reordered`.
     pub(crate) children_reordered: bool,
+    /// The view waits in its old host parent for its new place (`doc/parked_views.rs`).
+    pub(crate) parked: bool,
+    /// Parked views may be in this view.
+    pub(crate) holds_parked: bool,
     pub(crate) stack_key: Option<(i32, bool, i32)>,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
@@ -225,6 +229,8 @@ impl Node {
             paint_order_dirty: true,
             reordered: false,
             children_reordered: false,
+            parked: false,
+            holds_parked: false,
             stack_key: None,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,

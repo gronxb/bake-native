@@ -167,13 +167,14 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
         BakeStickyHelper.refreshEnclosingScrolls(child)
         return
     }
-    if (existingParent != null && existingParent !== vg) {
+    if (existingParent is BakeView && vg is BakeView) {
+        vg.adopt(child, existingParent, index)
+    } else if (existingParent != null && existingParent !== vg) {
         existingParent.removeView(child)
     }
     if (child.parent == null) {
         val safeIdx = index.coerceIn(0, vg.childCount)
         vg.addView(child, safeIdx)
-        focusMove?.resume()
     }
     BakeStickyHelper.refreshEnclosingScrolls(child)
     val keepImportant = textRoleContainerMeta.remove(vg)
@@ -188,9 +189,7 @@ internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int)
 internal fun BakeViewHost.removeChildImpl(parent: View, child: View) {
     // Both display:none and removal detach the subtree. Capture the editor's
     // window before Android clears focus and drops the token.
-    (child.findFocus() as? BakeTextInput)?.let { field ->
-        if (batchRegistry.applying) beginFocusMove(field) else setFocusImpl(field, false)
-    }
+    (child.findFocus() as? BakeTextInput)?.let { setFocusImpl(it, false) }
     if (parent is BakeRecyclerList) {
         listSlotParents.remove(child)
         if (deferListSync) {

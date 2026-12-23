@@ -169,8 +169,11 @@ impl NativeHostConfig for MockHostConfig {
     }
 
     fn insert_child(&mut self, parent: Self::View, child: Self::View, index: u32) {
-        if let Some(state) = self.views.get_mut(&parent) {
+        // As on the platforms, a view has one parent: an insertion takes it out of the old one.
+        for state in self.views.values_mut() {
             state.children.retain(|&c| c != child);
+        }
+        if let Some(state) = self.views.get_mut(&parent) {
             let idx = (index as usize).min(state.children.len());
             state.children.insert(idx, child);
         }

@@ -4,8 +4,8 @@ import UIKit
 import XCTest
 @testable import BakeNativeKit
 
-/// The core moves a mounted child with `insertChild` alone under the same parent, and with
-/// `removeChild` and `insertChild` under another one.
+/// The core moves a mounted child with `insertChild` alone , under the same parent and under
+/// another one.
 @MainActor final class KeyedMoveTests: XCTestCase {
   private var window: UIWindow!
   private let host = BakeUIKitHost()
@@ -62,14 +62,22 @@ import XCTest
 
     host.insertChild(parent: lists[0], child: rows[1], index: 0)
     check(lists[0])
-    host.removeChild(parent: lists[0], child: rows[1])
+    // The calls of the core for another parent: `keyed_move.rs`. The first one is past the end.
+    host.insertChild(parent: lists[1], child: rows[1], index: Int(Int32.max))
     host.insertChild(parent: lists[1], child: rows[1], index: 0)
     check(lists[1])
-    // A new parent is attached after its children.
+    for list in [lists[0], lists[1], lists[0]] {
+      host.insertChild(parent: list, child: rows[1], index: Int(Int32.max))
+      check(list)
+    }
+    // The old parent goes while the row waits in another view of the window.
+    let shown = BakeView(frame: page.bounds)
+    page.addSubview(shown)
+    host.insertChild(parent: shown, child: rows[1], index: Int(Int32.max))
+    lists[0].removeFromSuperview()
     let wrapper = BakeView(frame: page.bounds)
-    host.removeChild(parent: lists[1], child: rows[1])
+    host.insertChild(parent: shown, child: wrapper, index: 0)
     host.insertChild(parent: wrapper, child: rows[1], index: 0)
-    host.insertChild(parent: lists[0], child: wrapper, index: 0)
     check(wrapper)
 
     host.removeChild(parent: wrapper, child: rows[1])

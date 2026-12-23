@@ -147,7 +147,7 @@ impl<H: NativeHostConfig> Doc<H> {
             );
         }
 
-        self.restore_moved_focus();
+        self.finish_parked(&mut stats);
         self.sync_host_focus();
         self.host.on_commit_end();
         stats

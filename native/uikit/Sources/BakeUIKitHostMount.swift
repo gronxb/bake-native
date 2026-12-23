@@ -7,7 +7,6 @@ import UIKit
 
 extension BakeUIKitHost {
   func released(_ v: UIView) {
-    if focusMove?.field === v { focusMove?.end(blurred: false) }
     setBackdropBlur(0, on: v)
     pendingBindings.removeValue(forKey: ObjectIdentifier(v))
     if let removedNode = viewToNode.removeValue(forKey: ObjectIdentifier(v)) {

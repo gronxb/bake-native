@@ -1,7 +1,6 @@
 //! Host view lifting, detaching, and tree-order attachment for CSS stacking contexts.
 use super::*;
 use super::child_order::{place, Slot};
-use crate::tags::{VIEW_KIND_MODAL, VIEW_KIND_VIEW};
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_lifted_descendants(&mut self, node: *mut Node, stats: &mut CommitStats) {
@@ -19,8 +18,10 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn reorder_lifted_descendants(&mut self, node: *mut Node, keep: bool) {
         if (*node).applied.has_lift_candidate {
             for &child in &(*node).children {
-                if (*child).applied.lifted.is_some() && (!keep || !self.reorder_view(child)) {
-                    self.input.focus_moved |= (*child).view_attached && self.input.is_focus_within(child);
+                if (*child).applied.lifted.is_some()
+                    && !(keep && self.reorder_view(child))
+                    && !self.park_view(child)
+                {
                     self.detach_view(child);
                 }
                 self.reorder_lifted_descendants(child, keep);
@@ -33,11 +34,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// parent orders its children another way (list slots, custom views) and needs a detach.
     pub(super) unsafe fn reorder_view(&mut self, node: *mut Node) -> bool {
         let parent = (*node).applied.lifted.map_or((*node).parent, |(p, _)| p);
-        if parent.is_null()
-            || !(*node).view_attached
-            || !self.host.can_move_children()
-            || !matches!((*parent).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL | VIEW_KIND_MODAL)
-        {
+        if parent.is_null() || !(*node).view_attached || !self.moves_children(parent) {
             return false;
         }
         (*node).reordered = true;
@@ -81,13 +78,13 @@ impl<H: NativeHostConfig> Doc<H> {
                 if (*node).stack_key.is_some_and(|k| k.2 != key.2) {
                     self.detach_lifted_descendants(node, stats);
                 }
-                if !self.reorder_view(node) {
+                if !(*node).parked && !self.reorder_view(node) {
                     stats.host_calls += self.detach_view(node);
                 }
                 (*node).stack_key = Some(key);
             }
         }
-        if previous.map(|(p, _)| p) != lifted.map(|(p, _)| p) {
+        if previous.map(|(p, _)| p) != lifted.map(|(p, _)| p) && !self.park_view(node) {
             stats.host_calls += self.detach_view(node);
         }
         (*node).applied.lifted = lifted;
@@ -137,6 +134,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).paint_order_dirty = false;
         let mut scratch = std::mem::take(&mut self.core.paint_scratch);
         crate::paint_order::collect_order(node, &self.overlays, &mut scratch);
+        if !self.parked.is_empty() {
+            self.settle_parked(node, &mut scratch, stats);
+        }
         let custom = (*node).kind == Tag::Custom;
         let shown = move |c: *mut Node| {
             (*c).applied.lifted.is_none_or(|(p, _)| p == node)
@@ -168,6 +168,7 @@ impl<H: NativeHostConfig> Doc<H> {
             place(scratch.len(), slot_of, |i, index| put(scratch[i], index));
             for &(c, _, _) in &scratch {
                 (*c).view_attached = true;
+                (*c).parked = false;
                 (*c).reordered = false;
             }
         } else {
@@ -181,6 +182,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 if !(*c).view_attached {
                     put(entry, index);
                     (*c).view_attached = true;
+                    (*c).parked = false;
                 }
                 index += 1;
             }

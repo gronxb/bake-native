@@ -5,6 +5,9 @@ impl DocCore {
         self.overlays.remove_node(node);
         self.input.clear_node(node);
         self.motion.remove_node(node);
+        if !self.parked.is_empty() {
+            self.parked.retain(|&(moved, _)| moved != node);
+        }
         self.keyboard.remove(node);
     }
 
@@ -101,9 +104,10 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn detach_view(&mut self, node: *mut Node) -> u32 {
+        let calls = self.vacate(node) + self.detach_parked_view(node);
         let n = &mut *node;
         if !n.view_attached {
-            return 0;
+            return calls;
         }
         let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
@@ -112,10 +116,10 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.host.supports(|h| h.remove_child.is_some()) {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
                 self.host.remove_child(H::view_from_raw((*parent).view), H::view_from_raw(n.view));
-                return 1;
+                return calls + 1;
             }
         }
-        0
+        calls
     }
 
     pub unsafe fn insert_node(&mut self, parent: *mut Node, child: *mut Node, before: *mut Node) {
@@ -140,9 +144,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
             }
             // As the DOM's `moveBefore`: a move keeps the state of the view. A new order under the
-            // same parent needs no detach, and a detached view gets its focus back.
-            if old_parent != parent || !self.reorder_view(child) {
-                self.input.focus_moved |= (*child).view_attached && self.input.is_focus_within(child);
+            // same parent is a reorder. For another one the view waits where it is.
+            if (old_parent != parent || !self.reorder_view(child)) && !self.park_view(child) {
                 self.detach_view(child);
             }
             self.reorder_lifted_descendants(child, old_parent == parent);
