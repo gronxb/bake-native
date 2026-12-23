@@ -269,8 +269,6 @@ export default function App() {
           Detached {fmtRect(detachedRect)}
         </Text>
       </View>
-      {/* The page scrolls on every screen, however tall: a touch shows its press differently where nothing scrolls. */}
-      <View style={{ height: '100vh', flexShrink: 0 }} />
 
       <Modal visible={overlayRect !== null} transparent onRequestClose={() => setOverlayRect(null)}>
         <View style={{ flex: 1 }}>
