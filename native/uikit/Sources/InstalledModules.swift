@@ -59,7 +59,7 @@ final class InstalledModules {
     let began = document
     return { result in
       complete(result)
-      if self.document !== began, module.usage.document === began { self.release(module) }
+      if self.document !== began { self.release(module) }
     }
   }
 

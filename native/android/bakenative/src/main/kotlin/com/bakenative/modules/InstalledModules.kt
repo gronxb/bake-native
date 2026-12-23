@@ -33,7 +33,7 @@ internal class InstalledModules(
     fun promise(module: BakeNativeModule, resolve: (Any?) -> Unit, reject: (String) -> Unit): PromiseHandle {
         val began = document
         module.lastDocument = began
-        val settled = { if (document !== began) onMain { if (module.lastDocument === began) release(module) } }
+        val settled = { if (document !== began) onMain { release(module) } }
         return PromiseHandle({ resolve(it); settled() }, { reject(it); settled() })
     }
 

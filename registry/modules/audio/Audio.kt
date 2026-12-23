@@ -165,13 +165,9 @@ class AudioModule(
 
     override suspend fun startRecording() {
         val began = synchronized(recordingLock) { closes }
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CLOSING_LIMIT_SECONDS)
         // One screen at a time opens the microphone, and only once a closing one has let go of it.
         if (!opening.tryLock(CLOSING_LIMIT_SECONDS, TimeUnit.SECONDS)) throw microphoneBusy()
         try {
-            for (done in closing) {
-                if (!done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) throw microphoneBusy()
-            }
             openRecorder(began)
         } finally {
             opening.unlock()

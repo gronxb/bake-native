@@ -217,7 +217,6 @@ public final class AudioModule: AudioSpec, @unchecked Sendable {
     let deadline = DispatchTime.now() + Self.closingLimit
     guard Self.opening.wait(timeout: deadline) == .success else { throw Self.microphoneBusy() }
     defer { Self.opening.signal() }
-    guard Self.closing.wait(timeout: deadline) == .success else { throw Self.microphoneBusy() }
     // The random name makes it a new file, so deleting it can never take another one.
     let fileURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("bakenative-recording-\(UUID().uuidString).m4a")
