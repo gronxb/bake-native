@@ -397,6 +397,9 @@ mod dialogs;
 #[path = "gpui_host_tests/input.rs"]
 mod input;
 
+#[path = "gpui_host_tests/select_all_keys.rs"]
+mod select_all_keys;
+
 #[path = "gpui_host_tests/composed_text.rs"]
 mod composed_text;
 
