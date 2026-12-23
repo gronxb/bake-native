@@ -23,6 +23,15 @@ export declare class NativeListenerList<E = unknown> {
   clear(): void;
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
+export {
+  addDeclarations,
+  addLonghands,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export declare function browserFrame(
   box: object,
