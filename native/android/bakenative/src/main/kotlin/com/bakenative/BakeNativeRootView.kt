@@ -216,7 +216,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var hostToolbar: Toolbar? = null
     /** Invoked on the main thread when the measured document content height (dp) changes. */
     var onContentHeight: ((Float) -> Unit)? = null
-    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. */
+    /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. Set it before loading. */
     var initialProps: Map<String, Any?>? = null
     /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
     var allowHttpPrefetch: Boolean = false
@@ -371,7 +371,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
-    /** Load a CSS stylesheet into this document. */
+    /**
+     * Loads a CSS stylesheet into this document. True means the text was taken, not that its rules are
+     * valid. While a bundle waits for its first layout the sheet is only kept, so this returns true
+     * before the sheet was read.
+     */
     fun loadStylesheet(css: String): Boolean {
         val h = nativeHandle
         if (h == 0L) return false
