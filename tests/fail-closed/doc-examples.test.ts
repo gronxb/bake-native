@@ -41,6 +41,21 @@ test('every entry of the lists still has its example in the docs', () => {
   );
 });
 
+test('a React example that is not built names a view with nativeID, not id', () => {
+  const notRun = pages.flatMap(({ page, source }) =>
+    docExamples(page, source, 'react').filter((example) =>
+      NOT_RUN.some((entry) => entry.page === example.page && example.first.startsWith(entry.first)),
+    ),
+  );
+  assert.ok(notRun.length > 0);
+  assert.deepEqual(
+    notRun
+      .filter(({ code }) => /<[A-Z][\w.]*\s+(?:[\w-]+=(?:"[^"]*"|\{[^{}]*\})\s+)*id=/.test(code))
+      .map(({ page, line }) => `${page}:${line}`),
+    [],
+  );
+});
+
 for (const { framework, app } of apps) {
   test(`the ${framework} examples of the docs build for iOS`, (t) => {
     const root = mkdtempSync(join(tmpdir(), `bake-native-docs-${framework}-`));

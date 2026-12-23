@@ -60,11 +60,11 @@ Each template accepts only the `context` fields listed in its section below. Dis
   },
   'context.sourceId': {
     type: 'string',
-    description: 'Required on zoom. Matches the id attribute of the starting element on the source screen.',
+    description: 'Required on zoom. Matches the id of the starting element on the source screen (`nativeID` in React, `id` in Octane).',
   },
   'context.destinationId': {
     type: 'string',
-    description: 'Optional on zoom. Matches the id attribute of the target element on the destination screen (defaults to sourceId).',
+    description: 'Optional on zoom. Matches the id of the target element on the destination screen (`nativeID` in React, `id` in Octane). Defaults to sourceId.',
   },
 }} />
 
@@ -431,11 +431,11 @@ router.push('/detail/$id', {
   sourceId: {
     type: 'string',
     required: true,
-    description: 'The id attribute on the starting element in the source screen.',
+    description: 'The id of the starting element in the source screen (`nativeID` in React, `id` in Octane).',
   },
   destinationId: {
     type: 'string',
-    description: 'The id attribute on the ending element in the destination screen. Defaults to sourceId when omitted.',
+    description: 'The id of the ending element in the destination screen (`nativeID` in React, `id` in Octane). Defaults to sourceId when omitted.',
   },
   postpone: {
     type: 'boolean',
@@ -623,7 +623,7 @@ function Photo({ route }: RouteProps<'/photo/$id'>) {
     <View accessibilityRole="main">
       <Header title={photo.id} />
       <Image
-        id="expanded-photo"
+        nativeID="expanded-photo"
         className="full-photo"
         source={{ uri: photo.remoteUrl }}
         alt={photo.id}
