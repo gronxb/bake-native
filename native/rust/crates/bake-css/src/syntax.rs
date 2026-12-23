@@ -215,6 +215,7 @@ pub(crate) fn split_declaration_spans(b: &[u8], start: usize, end: usize) -> Vec
 
 /// Collects every CSS function name (`fn(...)`, lowercased) appearing anywhere inside `value`
 /// using CSS Syntax Level 3 tokenization (ignoring strings, comments, and escaped characters).
+#[cfg(test)]
 pub(crate) fn collect_function_names(value: &str) -> Vec<String> {
     fn walk(parser: &mut Parser<'_>, out: &mut Vec<String>) {
         while let Ok(tok) = parser.next_including_whitespace_and_comments() {

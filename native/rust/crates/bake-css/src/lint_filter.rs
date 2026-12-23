@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::effects::{self, CssFilterOp};
+use crate::lengths;
 use crate::lint::native_gate;
 use crate::lint_custom_prop::Vars;
 use crate::lint_vars::substitutions;
@@ -132,13 +133,7 @@ impl Sheet {
     }
 
     fn set(&mut self, declaration: Declaration) {
-        // `--x: initial` unsets it.
-        let value = if properties::wide(&text::lower(&declaration.value)).is_some() {
-            UNSET.to_string()
-        } else {
-            declaration.value.clone()
-        };
-        self.values.entry(declaration.name.clone()).or_default().push(value);
+        self.values.entry(declaration.name.clone()).or_default().push(set_value(&declaration.value));
         self.variables.entry(declaration.name.clone()).or_default().push(declaration);
     }
 
@@ -163,6 +158,7 @@ impl Sheet {
         let mut from = 0;
         for var in vars(value)? {
             out.push_str(&value[from..var.start]);
+            out.push(' '); // `var(--a)var(--b)` are two values.
             match (&var.fallback, self.registered.get(&var.name)) {
                 (Some(fallback), None) => out.push_str(&self.at_rest(fallback)?),
                 (Some(fallback), Some(initial)) if initial.starts_with(UNSET) => out.push_str(&self.at_rest(fallback)?),
@@ -170,6 +166,7 @@ impl Sheet {
                 (None, None) if self.variables.contains_key(&var.name) => out.push(UNSET),
                 (None, None) => return None,
             }
+            out.push(' ');
             from = var.end;
         }
         out.push_str(&value[from..]);
@@ -183,14 +180,9 @@ impl Sheet {
             let (Some(before), Some(after)) = (self.at_rest(&value[..var.start]), self.at_rest(&value[var.end..])) else {
                 continue;
             };
-            let with = |text: &str| place(&format!("{before}{text}{after}"));
+            let with = |text: &str| place(&format!("{before} {text} {after}"));
             for declaration in self.variables.get(&var.name).into_iter().flatten() {
-                let single = Vars::from([(var.name.clone(), vec![UNSET.to_string()])]);
-                let own = if properties::wide(&text::lower(&declaration.value)).is_some() {
-                    single[&var.name].clone()
-                } else {
-                    substitutions(&declaration.value, &self.values, 0)
-                };
+                let own = substitutions(&set_value(&declaration.value), &self.values, 0);
                 if own.is_empty() || own.iter().any(|text| draws(&with(text))) {
                     found.push(declaration);
                 }
@@ -200,6 +192,11 @@ impl Sheet {
             }
         }
     }
+}
+
+/// What a declaration leaves in its custom property: `--x: initial` unsets it.
+fn set_value(value: &str) -> String {
+    if properties::wide(&text::lower(value)).is_some() { UNSET.to_string() } else { value.to_owned() }
 }
 
 struct VarCall {
@@ -232,7 +229,8 @@ fn vars(value: &str) -> Option<Vec<VarCall>> {
 
 /// Whether a `filter` value without `var()` changes a pixel. True for one that cannot be read.
 fn draws(value: &str) -> bool {
-    text::split_top_level(value, b' ')
+    let value: String = value.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).collect();
+    text::split_top_level(&value, b' ')
         .iter()
         .map(|function| text::trim(function))
         .filter(|function| !function.is_empty() && !function.contains(UNSET))
@@ -247,11 +245,12 @@ fn is_identity(function: &str) -> bool {
     if let Some((name, args)) = text::function(function)
         && matches!(name.as_str(), "sepia" | "invert" | "hue-rotate")
     {
-        return text::dimension(text::trim(args)).is_some_and(|(amount, _)| amount == 0.0);
+        let args = text::trim(args);
+        return (args.is_empty() && name == "hue-rotate") || text::dimension(args).is_some_and(|(amount, _)| amount == 0.0);
     }
-    let length = |t: &str| crate::lengths::parse_math_len(t).map(|_| if crate::lengths::lin(t).is_some_and(|l| l.is_zero()) { 0.0 } else { 1.0 });
-    let color = |t: &str| crate::colors::parse(t).map(|_| Rgba::rgb(0.0, 0.0, 0.0));
-    effects::filters(function, &length, &color, Rgba::rgb(0.0, 0.0, 0.0)).is_some_and(|ops| {
+    // Only a zero length and no color matter: a `drop-shadow()` always draws.
+    let length = |t: &str| lengths::lin(t).filter(|length| length.is_zero()).map(|_| 0.0);
+    effects::filters(function, &length, &|_| None, Rgba::rgb(0.0, 0.0, 0.0)).is_some_and(|ops| {
         ops.iter().all(|op| match *op {
             CssFilterOp::Blur(amount) | CssFilterOp::Grayscale(amount) => amount == 0.0,
             CssFilterOp::Brightness(amount)
@@ -291,7 +290,8 @@ mod tests {
         for (index, findings) in check(&bytes, elsewhere).iter().enumerate() {
             for (offset, finding) in findings {
                 let text = sources[index][*offset..].split([';', '}']).next().unwrap().trim();
-                assert!(finding.what.starts_with(&format!("`{text}`")), "{} at {text}", finding.what);
+                let name = text.split(':').next().unwrap().to_lowercase();
+                assert!(finding.what.starts_with(&format!("`{name}: ")), "{} at {text}", finding.what);
                 let entry = finding.web_only.as_ref().map(|e| format!(" [{e}]")).unwrap_or_default();
                 out.push(format!("{index}:{text}{entry}"));
             }
@@ -307,7 +307,8 @@ mod tests {
     fn a_filter_without_effect_passes() {
         for value in [
             "none", "NONE", "initial", "unset", "blur(0)", "blur(0px) grayscale(0)", "blur()", "blur(calc(0 * 1px))",
-            "brightness(1) contrast(100%) saturate(1) opacity(1)", "sepia(0%) invert(0) hue-rotate(0deg)",
+            "brightness(1) contrast(100%) saturate(1) opacity(1)", "sepia(0%) invert(0) hue-rotate(0deg) hue-rotate()",
+            "blur(0)\n  contrast(1)",
             "none !important", "brightness(var(--never-set, 1))", "var(--tw-blur,) var(--tw-brightness,)",
             "blur(var(--a, var(--b, 0)))",
         ] {
@@ -323,7 +324,8 @@ mod tests {
         ] {
             assert_eq!(one(&format!(".a {{ filter: {value} }}")), [format!("0:filter: {value}")], "{value}");
         }
-        assert_eq!(one("@media print { .a { &:hover { FILTER: blur(2px) } } }").len(), 0);
+        assert_eq!(one("@media (width > 1px) { .a { &:hover { filter:\n blur(0)\n blur(2px) } } }").len(), 1);
+        assert_eq!(one(".a { FILTER: blur(0) } .b { --x: blur(2px) } .c { filter: VAR(--x)var(--x) }"), ["0:--x: blur(2px)"]);
     }
 
     #[test]
