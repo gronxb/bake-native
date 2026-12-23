@@ -182,7 +182,7 @@ android {
 Gradle does not report an architecture that the runtime AAR lacks. A phone with that architecture then refuses the app, or the app crashes when it opens its first BakeNative screen. Check that the AAR contains `jni/armeabi-v7a/libbakenative.so` before you add the filter.
 
 <Callout type="warn" title="Limits of armeabi-v7a">
-  It builds and is packaged, but no app has run on it yet. The runtime needs Android 10 (API 29) or newer on every architecture.
+  It builds and is packaged, but no app has run on it yet. The runtime needs Android 9 (API 28) or newer on every architecture.
 </Callout>
 
 ## Share one runtime across features

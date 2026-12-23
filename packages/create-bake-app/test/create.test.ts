@@ -41,7 +41,6 @@ const BASE_FILES = [
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/kotlin/MainActivity.kt',
   'android/app/src/main/res/values/themes.xml',
-  'android/app/src/main/res/values-v29/themes.xml',
   'android/build.gradle.kts',
   'android/gradle.properties',
   'android/gradle/libs.versions.toml',
