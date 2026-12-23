@@ -30,9 +30,10 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
     }
 
     /**
-     * A view on the screen asks for a frame only. A list attaches its rows again and again while it
-     * scrolls, and a layout pass of the window calls every layout listener, also the one that finds the
-     * keyboard on Android 9 and 10. For a hidden view or one without a size, the top view asks for a layout.
+     * A view on the screen asks for a frame, not for a layout pass of the window: a list attaches its rows
+     * again and again while it scrolls, and each pass calls every layout listener, also the one that finds
+     * the keyboard on Android 9 and 10. Any other view asks for nothing: when it is shown or gets its size,
+     * the window draws a frame.
      */
     private fun listen() {
         if (!listening) {
@@ -41,8 +42,6 @@ internal class NativeViewPass(private val view: View, private val layOut: () -> 
         }
         if (view.isShown && view.width > 0 && view.height > 0) {
             view.postOnAnimation(onFrame)
-        } else {
-            view.rootView.requestLayout()
         }
     }
 
