@@ -46,7 +46,10 @@ const APP: &str = "
     function stats() {
         var s = HermesInternal.getInstrumentedStats();
         console.log(s.js_numGCs + ' ' + s.js_gcTime);
-    }";
+    }
+    // The host calls a step as an event, so no script is parsed for it.
+    var steps = { open: open, close: close, update: update, scroll: scroll, stats: stats };
+    __bnDispatch = function (key, type) { steps[type](); return 1; };";
 
 unsafe extern "C" fn log(ctx: *mut c_void, _level: c_int, message: *const c_char) {
     (*ctx.cast::<Vec<String>>()).push(CStr::from_ptr(message).to_string_lossy().into_owned());
@@ -54,15 +57,16 @@ unsafe extern "C" fn log(ctx: *mut c_void, _level: c_int, message: *const c_char
 
 fn main_part(
     rt: &BakeRuntime,
+    doc: *mut Doc<MockHostConfig>,
     logs: *const Vec<String>,
     name: &str,
     count: usize,
     before: &str,
-    js: &str,
+    step: &str,
 ) {
-    let run = |js: &str| rt.eval_bundle(js.as_bytes(), "step.js").unwrap();
+    let run = |step: &str| assert!(rt.dispatch_event(std::ptr::null_mut(), step, 0., None));
     let stats = || {
-        run("stats()");
+        run("stats");
         let line = unsafe { (*logs).last().unwrap().clone() };
         let mut n = line.split(' ').map(|v| v.parse::<f64>().unwrap());
         (n.next().unwrap(), n.next().unwrap())
@@ -73,8 +77,10 @@ fn main_part(
             if !before.is_empty() {
                 run(before);
             }
+            // The recorded calls of the mock host are no part of the work.
+            unsafe { (*doc).host.calls.clear() };
             let start = Instant::now();
-            run(js);
+            run(step);
             start.elapsed().as_secs_f64() * 1000.
         })
         .collect();
@@ -105,12 +111,13 @@ fn bench() {
     let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390., 844., 1.) };
     rt.eval_bundle(APP.as_bytes(), "app.js").unwrap();
     let logs = std::ptr::from_ref(&*logs);
-    main_part(&rt, logs, "first-mount", 1, "", "open()");
-    main_part(&rt, logs, "commit", 3000, "", "update()");
-    main_part(&rt, logs, "scroll", 3000, "", "scroll()");
+    let doc = std::ptr::from_mut(&mut *doc);
+    main_part(&rt, doc, logs, "first-mount", 1, "", "open");
+    main_part(&rt, doc, logs, "commit", 3000, "", "update");
+    main_part(&rt, doc, logs, "scroll", 3000, "", "scroll");
     // The cost of the fix, if there is one: another screen in the same root, and closing it.
-    main_part(&rt, logs, "next-screen", 40, "close()", "open()");
-    rt.eval_bundle(b"close()", "step.js").unwrap();
-    main_part(&rt, logs, "close", 40, "open()", "close()");
-    println!("BENCH live-nodes {}", doc.live_nodes);
+    main_part(&rt, doc, logs, "next-screen", 40, "close", "open");
+    assert!(rt.dispatch_event(std::ptr::null_mut(), "close", 0., None));
+    main_part(&rt, doc, logs, "close", 40, "open", "close");
+    println!("BENCH live-nodes {}", unsafe { (*doc).live_nodes });
 }
