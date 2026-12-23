@@ -236,48 +236,8 @@ internal fun BakeNativeRootView.applyEffectiveNativeInsets(
     commitInsets()
 }
 
-private fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
+internal fun BakeNativeRootView.currentWindowSafeAreaPx(): IntArray =
     intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
-
-/** The bars of the window and the part of them that reached the root, as of the last dispatch. */
-internal class BakeWindowBars(val windowPx: IntArray, val givenPx: IntArray) {
-    /** No layout has seen these bars yet. */
-    var fresh = true
-
-    fun sameAs(other: BakeWindowBars?) = other != null &&
-        windowPx.contentEquals(other.windowPx) && givenPx.contentEquals(other.givenPx)
-}
-
-private fun BakeNativeRootView.readWindowBars(insets: WindowInsets): BakeWindowBars {
-    val given = extractSafeAreaInsetsPx(insets)
-    val window = extractSafeAreaInsetsPx(rootWindowInsets)
-    return BakeWindowBars(IntArray(4) { max(window[it], given[it]) }, given)
-}
-
-/**
- * Where the layout puts this view in its window, without translations or scales. Those belong to
- * animations: a returning action bar moves its content with `translationY`, and no layout follows
- * when the content arrives, so insets read from the moving place would stay wrong.
- */
-private fun View.laidOutPlaceInWindow(): IntArray {
-    val place = intArrayOf(left, top)
-    var ancestor = parent
-    while (ancestor is View) {
-        place[0] += ancestor.left - ancestor.scrollX
-        place[1] += ancestor.top - ancestor.scrollY
-        ancestor = ancestor.parent
-    }
-    return place
-}
-
-/** The bars that cover this root at its place in the window, with or without [BakeNativeRootView.mount]. */
-private fun BakeNativeRootView.windowSafeAreaPx(bars: BakeWindowBars): IntArray {
-    val window = rootView
-    // Insets can arrive before the first layout. The root has no place yet, and the layout asks again.
-    if (width <= 0 || height <= 0 || window.width <= 0 || window.height <= 0) return bars.givenPx
-    val pos = laidOutPlaceInWindow()
-    return barsOverRootPx(bars.windowPx, bars.givenPx, pos[0], pos[1], width, height, window.width, window.height)
-}
 
 internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean {
     val safeChanged = !safePx.contentEquals(currentWindowSafeAreaPx())
@@ -289,25 +249,6 @@ internal fun BakeNativeRootView.updateWindowSafeArea(safePx: IntArray): Boolean 
     }
     if (!fitsContent) syncAutoSafeAreaInsets()
     return safeChanged
-}
-
-internal fun BakeNativeRootView.onApplyWindowInsetsImpl(insets: WindowInsets) {
-    applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
-    val bars = readWindowBars(insets)
-    if (!bars.sameAs(windowBars)) windowBars = bars
-    val safePx = windowSafeAreaPx(bars)
-    if (!fitsContent && !safePx.contentEquals(currentWindowSafeAreaPx())) holdViewportUntilLayout()
-    val resizesSent = viewportRequests.resizesSent
-    if (!updateWindowSafeArea(safePx) || fitsContent) return
-    if (!ignoresSafeArea) {
-        screenStack?.syncPageHeaders()
-        if (width > 0 && height > 0) {
-            if (!viewportRequests.awaitingLayout) layoutRootChildren(width, height)
-            syncViewportForSize(width, height)
-        }
-    }
-    if (viewportRequests.resizesSent == resizesSent) notifyJsViewportChange()
-    notifyJsSafeAreaChange()
 }
 
 internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
@@ -322,24 +263,9 @@ internal fun BakeNativeRootView.effectiveSafeInsetsPx(): IntArray {
     )
 }
 
-/**
- * The root learns only from its new place in the window how much of it the bars cover. JS hears of new
- * bars with the size they lead to; a root that only moves changes its page without an event.
- */
-private fun BakeNativeRootView.updateSafeAreaForPlace() {
-    val bars = windowBars ?: return
-    if (!updateWindowSafeArea(windowSafeAreaPx(bars))) return
-    screenStack?.syncPageHeaders()
-    if (!bars.fresh || fitsContent) return
-    // Both, as for insets that change before the layout: the commit of the new size publishes what is
-    // noted here, and `resize` goes before `safeArea`.
-    viewportRequests.resize = true
-    viewportRequests.safeArea = true
-}
-
 internal fun BakeNativeRootView.onLayoutImpl(w: Int, h: Int) {
     viewportRequests.layingOut = true
-    updateSafeAreaForPlace()
+    updateSafeAreaForLayout()
     windowBars?.fresh = false
     layoutRootChildren(w, h)
     if (!viewportRequests.heldWhileLayingOut) viewportRequests.awaitingLayout = false
@@ -368,7 +294,7 @@ internal fun BakeNativeRootView.onSizeChangedImpl(w: Int, h: Int) {
     if (w <= 0 || h <= 0) return
     viewportRequests.layingOut = true
     arrangeChrome {
-        updateSafeAreaForPlace()
+        updateSafeAreaForLayout()
         syncViewportForSize(w, h)
     }
     if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {

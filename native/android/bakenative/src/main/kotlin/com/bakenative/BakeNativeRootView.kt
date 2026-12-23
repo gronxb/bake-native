@@ -105,6 +105,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var isAppRoot: Boolean = false
     internal var isContainerMounted = false
     internal var windowBars: BakeWindowBars? = null
+    internal val placeWatch = BakeRootPlaceWatch(this)
     internal var pendingMount: MountLoader? = null
 
     internal var viewportWDp: Float = 0f

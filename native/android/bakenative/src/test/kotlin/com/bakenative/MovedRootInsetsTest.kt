@@ -226,6 +226,37 @@ class MovedRootInsetsTest {
         assertEquals(400f to 652f, root.viewportDpForTest)
     }
 
+    /** A Material sheet lays its content out at the window's top, then moves it right below the status bar. */
+    @Test
+    fun aSheetThatRestsRightBelowTheStatusBarGivesTheTopBack() {
+        show(top = 0, height = 1400, pageDp = 628f)
+        move(listOf(48), ::offset)
+        // Its end lies below the window. The bar still covers it there, so that side stays.
+        assertEquals(once(652f), atRest())
+    }
+
+    /** The size of the page stays, so only `env(safe-area-inset-*)` changes. The order is the same. */
+    @Test
+    fun anEdgeToEdgeRootHearsOfItsBarsInTheSameOrder() {
+        show(top = 1400, height = 1400, pageDp = 700f)
+        root.ignoresSafeArea = true
+        frames(5)
+        NativeCalls.take()
+        move(1360 downTo 0 step 40, ::offset)
+        assertEquals(once(700f), atRest())
+    }
+
+    @Test
+    fun newBarsAreAppliedAtOnceAlsoWhileTheRootMoves() {
+        show(top = 800, height = 1400, pageDp = 652f)
+        move(760 downTo 400 step 40, ::offset)
+        bars = WindowInsets.Builder(bars)
+            .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, 48)).build()
+        stage.dispatchApplyWindowInsets(bars)
+        frames(1)
+        assertEquals(once(676f), NativeCalls.take())
+    }
+
     // --- screens that slide in, and cards that are pushed down -------------------------------------
 
     @Test

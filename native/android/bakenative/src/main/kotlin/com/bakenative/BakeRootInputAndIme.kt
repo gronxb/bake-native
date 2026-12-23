@@ -16,6 +16,8 @@ import com.bakenative.newer.Insets30
 
 internal class RootImeState(touchSlopPx: Int) {
     var imeAnimTargetOverlapPx: Int = 0
+    /** The overlap that the page heard of last. */
+    var toldOverlapPx: Int = 0
     val imeInsetsGate = ImeInsetsGate()
     val keyboardEventDeduplicator = KeyboardEventDeduplicator()
     var tapDownFocusedEdit: EditText? = null
@@ -93,6 +95,7 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         "move" -> 4
         else -> 0
     }
+    imeState.toldOverlapPx = overlapPx
     val visible = overlapPx > 0 || imeBottomInsetPx > 0 || (phase == 2 && targetOverlapPx > 0)
     val observed = withDeferredListSync {
         nativeKeyboardFrame(
@@ -102,6 +105,21 @@ internal fun BakeNativeRootView.emitKeyboardEvent(
         )
     }
     if (observed) sendHostEventValue("__bakeKeyboard", null)
+}
+
+/**
+ * A keyboard that opened while the root still moved covers another part of it at rest. During an
+ * animation of the keyboard nothing is said here: its last event reads the place itself.
+ */
+internal fun BakeNativeRootView.reportKeyboardAtRest() {
+    if (imeState.imeInsetsGate.isAnimating) return
+    if (imeBottomInsetPx <= 0 && imeState.toldOverlapPx <= 0) return
+    val overlap = computeImeOverlapPx()
+    if (overlap == imeState.toldOverlapPx) return
+    val open = overlap > 0 || imeBottomInsetPx > 0
+    emitKeyboardEvent(
+        state = if (open) "didShow" else "didHide", overlapPx = overlap, progress = if (open) 1f else 0f,
+    )
 }
 
 private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {

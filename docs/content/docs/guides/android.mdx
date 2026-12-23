@@ -132,6 +132,8 @@ If images are missing, check the asset prefix and copy the entire bundle again.
 <Callout type="info" title="When the host handles system bars">
   The root keeps its content clear of the part of a system bar that covers it. A card that touches no bar gets no extra space. It uses the place from the layout, so a `translationY` that stays on the root or its parent does not count.
 
+  While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
+
   `setSafeAreaInsets(top, right, bottom, left)`, in dp, only sets the CSS `env(safe-area-inset-*)` values. Space the host itself keeps clear is part of the host's layout.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>

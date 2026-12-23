@@ -260,6 +260,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
         viewTreeObserver.addOnGlobalLayoutListener(listener)
     }
     backDispatcher.onAttached()
+    placeWatch.start()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
@@ -290,6 +291,7 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
 }
 
 internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
+    placeWatch.stop()
     devState.activityLifecycleCallbacks?.let { cb ->
         devState.registeredLifecycleApp?.unregisterActivityLifecycleCallbacks(cb)
     }
