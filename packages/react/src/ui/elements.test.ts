@@ -33,6 +33,13 @@ test('a Text with only a fontSize gets a line that grows with it, so a Row can a
   assert.equal(renderToStaticMarkup(h(Text, null, 'min')), '<div class="bake-ui-text">min</div>');
 });
 
+test('a hidden Text with a line clamp has no inline display that would show it', () => {
+  assert.equal(
+    renderToStaticMarkup(h(Text, { numberOfLines: 2, hidden: true }, 'Leave the parcel')),
+    '<div hidden="" class="bake-ui-text">Leave the parcel</div>',
+  );
+});
+
 test('a Text never grows past its container, so numberOfLines ends in an ellipsis at its edge', () => {
   // A Column's children are as wide as their content: a nowrap label was wider than the Column and
   // its ellipsis fell past the screen's edge, where the Host cut the text (ui-text example).
