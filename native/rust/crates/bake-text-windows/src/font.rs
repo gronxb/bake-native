@@ -57,7 +57,7 @@ impl Font {
         unsafe {
             let reference = font.cast::<IDWriteFont3>()?.GetFontFaceReference()?;
             let face3 = reference.CreateFontFaceWithSimulations(DWRITE_FONT_SIMULATIONS_NONE)?;
-            let (own_weight, own_style) = (face3.GetWeight(), face3.GetStyle());
+            let (own_weight, own_style) = (face3.GetWeight(), own_style(&face3));
             let face: IDWriteFontFace = face3.cast()?;
             let mut metrics = DWRITE_FONT_METRICS::default();
             face.GetMetrics(&mut metrics);
@@ -230,7 +230,8 @@ pub fn find_app(collection: &IDWriteFontCollection, family: &str, weight: i64, i
             .iter()
             .map(|f| {
                 let weight = f.GetWeight().0 as f32;
-                let slant = match f.GetStyle() {
+                let face = f.cast::<IDWriteFont3>().and_then(|f| f.CreateFontFace());
+                let slant = match face.map_or(f.GetStyle(), |face| own_style(&face)) {
                     DWRITE_FONT_STYLE_ITALIC => FaceSlant::Italic,
                     DWRITE_FONT_STYLE_OBLIQUE => FaceSlant::Oblique,
                     _ => FaceSlant::Upright,
@@ -264,6 +265,27 @@ pub fn find(collection: &IDWriteFontCollection, family: &str, weight: i64, itali
     }
 }
 
+/// The value of the `slnt` axis, 0 without that axis.
+fn slant_axis(face: &IDWriteFontFace3) -> f32 {
+    let read = || -> windows::core::Result<f32> {
+        unsafe {
+            let face: IDWriteFontFace5 = face.cast()?;
+            let mut axes = vec![DWRITE_FONT_AXIS_VALUE::default(); face.GetFontAxisValueCount() as usize];
+            face.GetFontAxisValues(&mut axes)?;
+            Ok(axes.iter().find(|a| a.axisTag == DWRITE_FONT_AXIS_TAG_SLANT).map_or(0.0, |a| a.value))
+        }
+    };
+    read().unwrap_or(0.0)
+}
+
+/// The style of a face. DirectWrite counts the `ital` axis of an instance but not `slnt`.
+fn own_style(face: &IDWriteFontFace3) -> DWRITE_FONT_STYLE {
+    match unsafe { face.GetStyle() } {
+        DWRITE_FONT_STYLE_NORMAL if slant_axis(face) != 0.0 => DWRITE_FONT_STYLE_OBLIQUE,
+        style => style,
+    }
+}
+
 /// The CSS family name without quotes, and its Windows equivalent when generic.
 pub fn family_candidates(raw: &str) -> String {
     let name = raw.trim_matches(|c: char| c == '"' || c == '\'' || c.is_whitespace());
@@ -273,19 +295,6 @@ pub fn family_candidates(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The value of the `slnt` axis, 0 without that axis.
-    fn slant_axis(face: &IDWriteFontFace3) -> f32 {
-        let read = || -> windows::core::Result<f32> {
-            unsafe {
-                let face: IDWriteFontFace5 = face.cast()?;
-                let mut axes = vec![DWRITE_FONT_AXIS_VALUE::default(); face.GetFontAxisValueCount() as usize];
-                face.GetFontAxisValues(&mut axes)?;
-                Ok(axes.iter().find(|a| a.axisTag == DWRITE_FONT_AXIS_TAG_SLANT).map_or(0.0, |a| a.value))
-            }
-        };
-        read().unwrap_or(0.0)
-    }
 
     /// Geist with its weight axis renamed to `slnt`: the nine instances have the slants 0 to -8.
     fn slanted_instances() -> IDWriteFontCollection {
