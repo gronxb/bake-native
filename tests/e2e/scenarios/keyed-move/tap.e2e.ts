@@ -46,14 +46,19 @@ for (const id of ['keyed-move', 'keyed-move-react'] as const) {
     },
   );
 
-  test(
-    id + ' takes the focus from a tapped field whose row is hidden',
-    { tags },
-    async ({ app, device, platform, screen }: Fixtures) => {
-      await open({ app, device, platform, screen }, 'hide');
-      await expect(screen.getByTestId('row-A')).toBeHidden();
-      await expect(screen.getByTestId('state')).toHaveText('Order ABC focus 1 blur 1');
-      await answers(screen, 'CBA');
-    },
-  );
+  // The app hears the blur once, after the commit that hides the row. A call of blur() in the handler blurs at once.
+  for (const [move, name, when] of [
+    ['hide', 'is hidden', ' after the row was hidden'],
+    ['hide, blur', 'is hidden with a call of blur()', ''],
+  ])
+    test(
+      id + ' takes the focus from a tapped field whose row ' + name,
+      { tags },
+      async ({ app, device, platform, screen }: Fixtures) => {
+        await open({ app, device, platform, screen }, move);
+        await expect(screen.getByTestId('row-A')).toBeHidden();
+        await expect(screen.getByTestId('state')).toHaveText('Order ABC focus 1 blur 1' + when);
+        await answers(screen, 'CBA');
+      },
+    );
 }
