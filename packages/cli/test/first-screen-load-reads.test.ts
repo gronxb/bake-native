@@ -177,6 +177,25 @@ describe.concurrent.each(['react', 'octane'] as const)('%s', (renderer) => {
     60_000,
   );
 
+  // The build machine's text rules can differ from the device's: another Unicode version, or the platform's own.
+  test('Intl.Segmenter: a stop in a render, compared while a module loads', async () => {
+    const config = { 'bake.config.ts': `export default { targets: ['mac'], locales: ['ko'] };\n` };
+    const parts = `[...new Intl.Segmenter('ko', { granularity: 'word' }).segment('한국 어')].length`;
+    const [render, hidden, shown] = await Promise.all([
+      build({ ...config, [file]: app('', `typeof ${parts}`) }),
+      build({ ...config, [file]: app(`const value = ${parts};`, 'typeof value') }),
+      build({ ...config, [file]: app(`const value = ${parts};`, 'value') }),
+    ]);
+    assert.deepEqual(
+      render.reads.map((e: any) => e[2]),
+      ['the first render reads Intl.Segmenter [ko]'],
+      render.text,
+    );
+    assert.match(render.messages, /in an effect/);
+    assert.deepEqual([hidden.reads, hidden.baked], [[], true], hidden.text);
+    assert.deepEqual(shown.reads, [[file, 1, 'the first render reads Intl.Segmenter [ko]']], shown.text);
+  }, 60_000);
+
   test('local time of a fixed date in a render: refused when shown, not when hidden', async () => {
     const [hidden, shown] = await Promise.all([
       build({ [file]: app('', 'typeof new Date(0).getHours()') }),
