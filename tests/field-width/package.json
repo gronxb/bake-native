@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/example-field-width",
+  "private": true,
+  "type": "module",
+  "description": "Test branch only: text fields whose width comes from their font, for tools/android-ime-probe/field-width.sh",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}
