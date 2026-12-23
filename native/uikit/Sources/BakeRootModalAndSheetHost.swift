@@ -488,7 +488,7 @@ extension BakeNativeRootView {
     //    of the stack in exact core order.
     if useModalVC, modalStart < activeCount {
       let targetStyle: UIUserInterfaceStyle =
-        lastSystemBarIsDark == true ? .dark : traitCollection.userInterfaceStyle
+        lastSystemBarStyle == .dark ? .dark : traitCollection.userInterfaceStyle
 
       let modalUnchanged: Bool = {
         guard let modalVC = presentedModalVC,

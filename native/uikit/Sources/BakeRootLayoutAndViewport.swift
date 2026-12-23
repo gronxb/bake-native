@@ -301,10 +301,10 @@ extension BakeNativeRootView {
 
   // MARK: - Environment & Pointer Hover
 
-  /// The host's actual interface style (ignoring our own per-VC `.dark` chrome override so
+  /// The host's actual interface style (ignoring our own per-VC chrome override so
   /// CSS `prefers-color-scheme` never flips on a light-mode device, and adaptive pages still
   /// observe system dark -> light transitions).
-  private func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
+  func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
     if let saved = savedSystemChrome, saved.didMutateOverrideUserInterfaceStyle {
       if saved.overrideUserInterfaceStyle != .unspecified {
         return saved.overrideUserInterfaceStyle

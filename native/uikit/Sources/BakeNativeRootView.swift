@@ -273,8 +273,7 @@ public final class BakeNativeRootView: UIView {
   weak var observedTraitWindow: UIWindow?
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
-  /// Whether the header's bar last followed a dark page background.
-  var lastAppliedHeaderDarkPage: Bool = false
+  var lastAppliedHeaderStyle: BakeBarStyle = .system
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
@@ -287,7 +286,7 @@ public final class BakeNativeRootView: UIView {
   var chromeSyncScheduled: Bool = false
   var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
-  var lastSystemBarIsDark: Bool?
+  var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
   var systemBarSyncedWithVC: Bool = false

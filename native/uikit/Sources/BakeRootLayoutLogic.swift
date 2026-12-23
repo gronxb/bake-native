@@ -204,11 +204,6 @@ enum BakeRootLayoutLogic {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
   }
 
-  /// Returns `true` when an opaque page background is dark enough to warrant light status bar / chrome.
-  static func isDarkPageColor(red: CGFloat, green: CGFloat, blue: CGFloat) -> Bool {
-    relativeLuminance(red: red, green: green, blue: blue) < 0.5
-  }
-
   /// Checks whether a candidate child view's geometry covers the full viewport near the top.
   static func isOpaquePageBackgroundCandidate(
     frameInPage: CGRect,

@@ -385,6 +385,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   private let tabBar = UITabBar()
   private var tabIds: [String] = []
   private var lastBgColorStr: String?
+  /// The background the app gave the bar.
+  private(set) var barColor: UIColor?
   var onTabSelect: (@MainActor (String) -> Void)?
 
   override init(frame: CGRect) {
@@ -412,6 +414,12 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
     self.layer.zPosition = CGFloat(visual.z_index)
   }
 
+  /// This bar is ours, so its traits can follow the page: labels, icons and material with them.
+  func follow(pageIsDark: Bool) {
+    let style: UIUserInterfaceStyle = pageIsDark ? .dark : .light
+    if tabBar.overrideUserInterfaceStyle != style { tabBar.overrideUserInterfaceStyle = style }
+  }
+
   func applyPayload(_ json: String) {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
@@ -429,7 +437,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
     let bgStr = obj["backgroundColor"] as? String
     if bgStr != lastBgColorStr {
       lastBgColorStr = bgStr
-      if let bg = BakeResourceLoader.parseCssColor(bgStr) {
+      barColor = BakeResourceLoader.parseCssColor(bgStr)
+      if let bg = barColor {
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()
         appearance.backgroundColor = bg

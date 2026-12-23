@@ -545,13 +545,17 @@ final class StickyAndTextTests: XCTestCase {
     screenVC.view.layoutIfNeeded()
     root.layoutIfNeeded()
 
-    // Mount a full-viewport dark page background (#0b0e14) inside pageContentView.
+    // Paint a dark page background (#0b0e14).
     let darkColor = UIColor(red: 11.0 / 255.0, green: 14.0 / 255.0, blue: 20.0 / 255.0, alpha: 1.0)
     XCTAssertGreaterThan(root.viewportSize.width, 0)
     XCTAssertGreaterThan(root.viewportSize.height, 0)
-    let darkPage = UIView(frame: CGRect(origin: .zero, size: root.viewportSize))
-    darkPage.backgroundColor = darkColor
-    root.pageContentView.addSubview(darkPage)
+    let doc = try XCTUnwrap(root.doc)
+    let paintPage = { (color: String) in
+      let css = "body { background-color: \(color) }"
+      XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+      root.simulateCommitForTesting()
+    }
+    paintPage("#0b0e14")
 
     // 1. Default (`syncsHostSystemChrome == false`): full-screen dark page sets per-VC
     // `overrideUserInterfaceStyle = .dark`, transparent `scrollEdgeAppearance`, and default
@@ -605,7 +609,7 @@ final class StickyAndTextTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(chromeStyleCallbackCount, 1)
 
     // Switching back to a non-dark (light) page restores overrideUserInterfaceStyle and bar appearances.
-    darkPage.backgroundColor = .white
+    paintPage("#ffffff")
     root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .unspecified)
     XCTAssertNil(screenVC.navigationItem.standardAppearance)
@@ -616,7 +620,7 @@ final class StickyAndTextTests: XCTestCase {
     // Switch back to dark, then opt in (`syncsHostSystemChrome == true`):
     // nav tint and host view background sync as opted in, bar stays transparent/translucent,
     // and restoreNavigationChrome restores everything & suspends further chrome sync on commits.
-    darkPage.backgroundColor = darkColor
+    paintPage("#0b0e14")
     root.syncSystemBarsToPageBackground()
     XCTAssertEqual(screenVC.overrideUserInterfaceStyle, .dark)
 

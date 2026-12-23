@@ -35,42 +35,6 @@ extension BakeNativeRootView {
     return nil
   }
 
-  /// Transparent scroll-edge appearance for a dark page: at scroll top no opaque bar is drawn,
-  /// so the page's own background (including frame 0 from `.baked`) shines seamlessly edge-to-edge
-  /// under the bar and interactive swipe-back slides with zero seam.
-  static func darkPageScrollEdgeBarAppearance() -> UINavigationBarAppearance {
-    let appearance = UINavigationBarAppearance()
-    appearance.configureWithTransparentBackground()
-    appearance.shadowColor = .clear
-    configureDarkPageBarTextAndButtons(on: appearance)
-    return appearance
-  }
-
-  /// Default translucent material appearance for a dark page when scrolled: UIKit's native blur /
-  /// iOS 26 Liquid Glass darkened by `vc.overrideUserInterfaceStyle = .dark`, never a flat opaque
-  /// rectangle.
-  static func darkPageStandardBarAppearance() -> UINavigationBarAppearance {
-    let appearance = UINavigationBarAppearance()
-    appearance.configureWithDefaultBackground()
-    configureDarkPageBarTextAndButtons(on: appearance)
-    return appearance
-  }
-
-  static func configureDarkPageBarTextAndButtons(on appearance: UINavigationBarAppearance) {
-    appearance.titleTextAttributes = [.foregroundColor: UIColor.white]
-    appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
-    let btnAppearance = UIBarButtonItemAppearance()
-    btnAppearance.normal.titleTextAttributes = [.foregroundColor: UIColor.white]
-    appearance.buttonAppearance = btnAppearance
-    appearance.backButtonAppearance = btnAppearance
-    appearance.doneButtonAppearance = btnAppearance
-    // The back chevron takes the shared bar's tint; this screen's own is light, and the bar's
-    // tint stays the host's.
-    if let chevron = UIImage(systemName: "chevron.backward")?.withTintColor(.white, renderingMode: .alwaysOriginal) {
-      appearance.setBackIndicatorImage(chevron, transitionMaskImage: chevron)
-    }
-  }
-
   /// Whether this root is `vc`'s screen: the whole width of its view down to the bottom, from
   /// the top or the top of its safe area (under a navigation bar).
   private func isScreenOf(_ vc: UIViewController) -> Bool {
@@ -100,17 +64,18 @@ extension BakeNativeRootView {
   }
 
   /// Mirrors a full-viewport page background color onto `self` and `pageScrollView`, updates
-  /// `preferredStatusBarStyle`, and for a full-screen `BakeNativeRootView` (`isScreenOf(vc)`) on a
-  /// dark page configures per-VC `overrideUserInterfaceStyle = .dark`, transparent
-  /// `scrollEdgeAppearance`, and default translucent `standardAppearance` / `compactAppearance`
-  /// (never an opaque flat bar color). Only mutates `nav.navigationBar.tintColor` and
+  /// `preferredStatusBarStyle`, and for a full-screen `BakeNativeRootView` (`isScreenOf(vc)`) whose
+  /// page needs other colors than the system's bar (`BakeBarStyle`) sets the screen's own
+  /// `overrideUserInterfaceStyle`, transparent `scrollEdgeAppearance`, and translucent
+  /// `standardAppearance` / `compactAppearance` (never an opaque flat bar color). Only mutates `nav.navigationBar.tintColor` and
   /// `vc.view.backgroundColor` when `syncsHostSystemChrome` is explicitly opted in.
   func syncSystemBarsToPageBackground() {
     guard !fitsContent, let doc else { return }
     let rootBgArgb = bake_native_doc_root_bg_argb(doc)
     let hasOpaqueRootBg = ((rootBgArgb >> 24) & 0xFF) > 128
 
-    let bg: UIColor
+    // Without a background the root keeps its canvas; the bars still follow the page.
+    let bg: UIColor?
     if hasOpaqueRootBg {
       if lastSystemBarBgArgb == rootBgArgb, let cached = lastSystemBarBg {
         bg = cached
@@ -120,24 +85,16 @@ extension BakeNativeRootView {
     } else if let detected = detectOpaquePageBackground(in: pageContentView) {
       bg = detected
     } else {
-      return
+      bg = nil
     }
 
-    if backgroundColor != bg {
-      backgroundColor = bg
-    }
-    if pageScrollView.backgroundColor != bg {
-      pageScrollView.backgroundColor = bg
+    if let bg {
+      if backgroundColor != bg { backgroundColor = bg }
+      if pageScrollView.backgroundColor != bg { pageScrollView.backgroundColor = bg }
     }
 
-    var r: CGFloat = 1, g: CGFloat = 1, b: CGFloat = 1, a: CGFloat = 1
-    guard bg.getRed(&r, green: &g, blue: &b, alpha: &a) else { return }
-    let isDark = BakeRootLayoutLogic.isDarkPageColor(red: r, green: g, blue: b)
-    let nextStatusBarStyle: UIStatusBarStyle = isDark ? .lightContent : .darkContent
-    if preferredStatusBarStyle != nextStatusBarStyle {
-      preferredStatusBarStyle = nextStatusBarStyle
-      onPreferredChromeStyleChanged?()
-    }
+    syncSharedBarsToFrontPage()
+    let style = barStyle()
 
     let prevBg = lastSystemBarBg
     lastSystemBarBgArgb = hasOpaqueRootBg ? rootBgArgb : 0
@@ -145,10 +102,9 @@ extension BakeNativeRootView {
 
     guard !chromeSyncSuspended, let vc = hostViewController() else { return }
     guard !vc.isMovingFromParent, !vc.isBeingDismissed else { return }
-    // The page's own screen: its navigation bar follows a dark page via per-VC
-    // `overrideUserInterfaceStyle = .dark`, transparent `scrollEdgeAppearance`, and default
-    // translucent `standardAppearance` / `compactAppearance`. The host's view, the shared bar's
-    // tint and other screens stay the host's unless it opts in (`syncsHostSystemChrome`).
+    // The page's own screen: its navigation bar follows the page through the screen's own
+    // `overrideUserInterfaceStyle` and navigation item. The host's view, the shared bar's tint and
+    // other screens stay the host's unless it opts in (`syncsHostSystemChrome`).
     let syncsHost = syncsHostSystemChrome
     guard syncsHost || (!isContainerMounted && isScreenOf(vc)) else {
       if savedSystemChrome != nil {
@@ -163,18 +119,18 @@ extension BakeNativeRootView {
     let navBarVisible = (nav != nil && !(nav?.isNavigationBarHidden ?? true))
     if systemBarSyncedWithVC
       && prevBg == bg
-      && lastSystemBarIsDark == isDark
+      && lastSystemBarStyle == style
       && lastSystemBarExternalHeader == isHostingExternalHeader
       && lastSystemBarNavVisible == navBarVisible
     {
       return
     }
-    lastSystemBarIsDark = isDark
+    lastSystemBarStyle = style
     lastSystemBarExternalHeader = isHostingExternalHeader
     lastSystemBarNavVisible = navBarVisible
     systemBarSyncedWithVC = true
 
-    if !isDark && !syncsHost {
+    if style == .system && !syncsHost {
       if savedSystemChrome != nil {
         restoreSavedSystemChrome()
       }
@@ -183,6 +139,8 @@ extension BakeNativeRootView {
     }
 
     if savedSystemChrome == nil {
+      // What a hosted `<Header>` set is ours; the host gets its item back empty (restoreHeaderChrome).
+      let hostItem = isHostingExternalHeader ? nil : vc.navigationItem
       savedSystemChrome = SavedSystemChrome(
         viewController: vc,
         navBarTintColor: nav?.navigationBar.tintColor,
@@ -192,19 +150,19 @@ extension BakeNativeRootView {
         didMutateVcBackgroundColor: false,
         overrideUserInterfaceStyle: vc.overrideUserInterfaceStyle,
         didMutateOverrideUserInterfaceStyle: false,
-        standardAppearance: vc.navigationItem.standardAppearance,
-        scrollEdgeAppearance: vc.navigationItem.scrollEdgeAppearance,
-        compactAppearance: vc.navigationItem.compactAppearance
+        standardAppearance: hostItem?.standardAppearance,
+        scrollEdgeAppearance: hostItem?.scrollEdgeAppearance,
+        compactAppearance: hostItem?.compactAppearance
       )
     } else if savedSystemChrome?.hasSavedNavBarTint == false, let nav {
       savedSystemChrome?.navBarTintColor = nav.navigationBar.tintColor
       savedSystemChrome?.hasSavedNavBarTint = true
     }
 
-    if isDark {
-      if vc.overrideUserInterfaceStyle != .dark {
+    if style != .system {
+      if vc.overrideUserInterfaceStyle != style.userInterfaceStyle {
         savedSystemChrome?.didMutateOverrideUserInterfaceStyle = true
-        vc.overrideUserInterfaceStyle = .dark
+        vc.overrideUserInterfaceStyle = style.userInterfaceStyle
       }
       registerWindowTraitObserverIfNeeded()
       if usesPageScrollView, !isHostingExternalHeader, isScreenOf(vc) {
@@ -221,20 +179,24 @@ extension BakeNativeRootView {
     }
 
     if !isHostingExternalHeader {
-      if isDark && navBarVisible {
-        let standard = Self.darkPageStandardBarAppearance()
-        let scrollEdge = Self.darkPageScrollEdgeBarAppearance()
+      let hostKeepsItsBar = style == .light
+        && nav.flatMap { nav in savedSystemChrome.map { Self.hostStyled(nav.navigationBar, item: $0) } } == true
+      if style != .system && navBarVisible && !hostKeepsItsBar {
+        let standard = style.standardAppearance()
         vc.navigationItem.standardAppearance = standard
         vc.navigationItem.compactAppearance = standard
-        vc.navigationItem.scrollEdgeAppearance = scrollEdge
-        if syncsHost, savedSystemChrome?.hasSavedNavBarTint == true {
+        vc.navigationItem.scrollEdgeAppearance = style.scrollEdgeAppearance()
+        if syncsHost, style == .dark, savedSystemChrome?.hasSavedNavBarTint == true {
           savedSystemChrome?.didMutateNavBarTint = true
           nav?.navigationBar.tintColor = .white
         }
-      } else if !isDark, let saved = savedSystemChrome {
-        vc.navigationItem.standardAppearance = saved.standardAppearance
-        vc.navigationItem.scrollEdgeAppearance = saved.scrollEdgeAppearance
-        vc.navigationItem.compactAppearance = saved.compactAppearance
+      }
+      if style != .dark, let saved = savedSystemChrome {
+        if style == .system || hostKeepsItsBar {
+          vc.navigationItem.standardAppearance = saved.standardAppearance
+          vc.navigationItem.scrollEdgeAppearance = saved.scrollEdgeAppearance
+          vc.navigationItem.compactAppearance = saved.compactAppearance
+        }
         if saved.didMutateNavBarTint {
           nav?.navigationBar.tintColor = saved.navBarTintColor
           savedSystemChrome?.didMutateNavBarTint = false
@@ -242,7 +204,7 @@ extension BakeNativeRootView {
       }
     }
 
-    if syncsHost, vc.view.backgroundColor != bg {
+    if syncsHost, let bg, vc.view.backgroundColor != bg {
       savedSystemChrome?.didMutateVcBackgroundColor = true
       vc.view.backgroundColor = bg
     }
