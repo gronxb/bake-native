@@ -37,10 +37,10 @@ internal class NumberParts {
     val lastDigits get() = types.indexOfLast(::isDigits)
 
     /** The number that the digits show, without its sign, exponent or unit; null when a word says it ("mille"). */
-    fun shownValue(): BigDecimal? {
+    fun shownValue(digits: Digits): BigDecimal? {
         val s = StringBuilder()
         for (i in types.indices) when (types[i]) {
-            "integer", "fraction" -> texts[i].codePoints().forEach { s.append(Character.digit(it, 10)) }
+            "integer", "fraction" -> texts[i].codePoints().forEach { s.append(digits.value(it)) }
             "decimal" -> s.append('.')
         }
         return if (s.isEmpty()) null else BigDecimal(s.toString())
@@ -51,22 +51,14 @@ internal class NumberParts {
     private fun isAround(c: Char) = Character.isSpaceChar(c) || Character.getType(c) == Character.FORMAT.toInt()
 }
 
-/**
- * From the first digit of [text] to its last one; null when a word says the number. By code point: the digits of
- * Chakma are outside the 16-bit characters.
- */
-internal fun digitRange(text: String): IntRange? {
-    var first = -1
-    var last = -1
-    var i = 0
-    while (i < text.length) {
-        val c = text.codePointAt(i)
-        val end = i + Character.charCount(c)
-        if (Character.isDigit(c)) {
-            if (first < 0) first = i
-            last = end - 1
-        }
-        i = end
+/** The ten [strings] that a locale writes as digits. Java does not know all of them: "一" is a letter for it, and a digit in `hanidec`. */
+internal class Digits(strings: Array<String>) {
+    /** Code points: the digits of Chakma are outside the 16-bit characters. */
+    private val codes = IntArray(10) { strings[it].codePointAt(0) }
+
+    /** What the code point [c] is worth, or -1 when it is no digit of this locale. */
+    fun value(c: Int): Int {
+        val v = c - codes[0]
+        return if (v in 0..9 && codes[v] == c) v else codes.indexOf(c)
     }
-    return if (first < 0) null else first..last
 }

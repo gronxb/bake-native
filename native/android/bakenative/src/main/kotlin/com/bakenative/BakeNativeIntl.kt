@@ -237,7 +237,7 @@ internal object BakeNativeIntl {
         // ICU shows the sign bit of a NaN: "-NaN".
         val x = r.num().let { if (it.isNaN()) Double.NaN else it }
         val key = "$tag\u0000$skeleton"
-        val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, locale(tag)) } }
+        val f = synchronized(numberFormats) { numberFormats.getOrPut(key) { numberFormatter(skeleton, numberLocale(tag)) } }
         val number = if (f is OlderNumberFormat) null else textUnlessIcuCannotName(skeleton) {
             check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { "no newer formatter on API ${Build.VERSION.SDK_INT}" }
             Numbers31.format(f, x)
@@ -247,7 +247,7 @@ internal object BakeNativeIntl {
         } else {
             // The older formatter stays for the next numbers. Another thread can have put it there already.
             val older = f as? OlderNumberFormat ?: synchronized(numberFormats) {
-                numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, locale(tag)).also { numberFormats[key] = it }
+                numberFormats[key] as? OlderNumberFormat ?: olderFormat(skeleton, numberLocale(tag)).also { numberFormats[key] = it }
             }
             older.format(x)
         }
@@ -256,6 +256,17 @@ internal object BakeNativeIntl {
         for (i in parts.types.indices)
             out.part(parts.types[i].let { if (percentUnit && it == "percentSign") "unit" else it }, parts.texts[i])
         out
+    }
+
+    /**
+     * ECMA-402 has only numbering systems of ten digits. For another one, such as "roman" or "native", Chromium takes the
+     * locale's own digits.
+     */
+    private fun numberLocale(tag: String): ULocale {
+        val asked = locale(tag)
+        val name = asked.getKeywordValue("numbers") ?: return asked
+        val simple = name !in setOf("native", "traditional", "traditio", "finance") && NumberingSystem.getInstanceByName(name)?.isAlgorithmic == false
+        return if (simple) asked else asked.setKeywordValue("numbers", null)
     }
 
     private fun numberFormatter(skeleton: String, locale: ULocale): Any = when {
