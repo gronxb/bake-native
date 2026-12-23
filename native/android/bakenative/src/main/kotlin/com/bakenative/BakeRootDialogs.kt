@@ -13,12 +13,6 @@ import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
-import androidx.lifecycle.findViewTreeLifecycleOwner
-import androidx.lifecycle.findViewTreeViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.findViewTreeSavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bakenative.newer.Back33
 import com.bakenative.newer.ImeAnimation30
 
@@ -30,16 +24,6 @@ private open class BakeInputDialog(
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val decor = window?.decorView ?: return super.dispatchTouchEvent(ev)
         return root.dispatchEditingTouch(decor, ev) { super.dispatchTouchEvent(ev) }
-    }
-
-    /** A plain Dialog has none of the owners that Compose looks for. It gets those of the page's window. */
-    override fun show() {
-        window?.decorView?.let { top ->
-            top.setViewTreeLifecycleOwner(root.findViewTreeLifecycleOwner())
-            top.setViewTreeViewModelStoreOwner(root.findViewTreeViewModelStoreOwner())
-            top.setViewTreeSavedStateRegistryOwner(root.findViewTreeSavedStateRegistryOwner())
-        }
-        super.show()
     }
 }
 

@@ -55,9 +55,6 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal val isProgrammaticSmoothScrollForTest: Boolean
         get() = programmaticSmoothScroll
 
-    /** The pass of a row that is a view of the app, from `BakeViewHost.factoryPasses`. */
-    internal var passOf: ((View) -> NativeViewPass?)? = null
-
     private var onBindSlot: ((slotIndex: Int, position: Int) -> Unit)? = null
     private var onUnbindSlot: ((slotIndex: Int) -> Unit)? = null
 
@@ -724,7 +721,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             } else {
                 LayoutParams(LayoutParams.MATCH_PARENT, itemHeightPx)
             }
-            val container = BakeSlotContainer(parent.context) { passOf?.invoke(it) }.apply { layoutParams = lp }
+            val container = FrameLayout(parent.context).apply { layoutParams = lp }
             val holder = SlotViewHolder(container, slotIndex = -1, boundRow = -1, isBound = false)
             val freeIdx = findFreeSlotIndex()
             if (freeIdx >= 0) {
