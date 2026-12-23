@@ -1,0 +1,116 @@
+//! Times of a first mount, commits and scrolling on the real Hermes, with the collections of each part (#547).
+//! For measuring only: the same file is built at two commits, and their processes run in turn.
+//! Every process prints one line per part: `<part> <samples> p50 p95 max total(ms) collections gcTime`.
+#![allow(unsafe_op_in_unsafe_fn)]
+use bake_core::doc::Doc;
+use bake_host::MockHostConfig;
+use bake_jsi::{BakeRuntime, JsiEnvC};
+use std::ffi::{CStr, c_char, c_int, c_void};
+use std::time::Instant;
+
+const APP: &str = "
+    var screen = null, texts = [], frame = 0;
+    // 500 rows, each a View with a Text: 1,000 nodes and the screen itself.
+    function open() {
+        screen = __bn.create(0);
+        texts = [];
+        for (var i = 0; i < 500; i++) {
+            var row = __bn.create(0), text = __bn.create(1);
+            __bn.attr(row, 'style', 'height: 20px; padding-left: 8px');
+            __bn.text(text, 'Row ' + i);
+            __bn.insert(row, text, null);
+            __bn.insert(screen, row, null);
+            texts.push(text);
+        }
+        __bn.insert(__bn.root(), screen, null);
+        __bn.commit();
+    }
+    function close() {
+        __bn.remove(__bn.root(), screen);
+        screen = null;
+        texts = [];
+        __bn.commit();
+    }
+    // One state change on the screen.
+    function update() {
+        frame++;
+        __bn.text(texts[frame % 500], 'Count ' + frame);
+        __bn.commit();
+    }
+    // One frame of a list that scrolls: 10 rows get other content. A list creates no nodes for that.
+    function scroll() {
+        frame++;
+        for (var i = 0; i < 10; i++) __bn.text(texts[(frame * 10 + i) % 500], 'Item ' + (frame * 10 + i));
+        __bn.commit();
+    }
+    function stats() {
+        var s = HermesInternal.getInstrumentedStats();
+        console.log(s.js_numGCs + ' ' + s.js_gcTime);
+    }";
+
+unsafe extern "C" fn log(ctx: *mut c_void, _level: c_int, message: *const c_char) {
+    (*ctx.cast::<Vec<String>>()).push(CStr::from_ptr(message).to_string_lossy().into_owned());
+}
+
+fn main_part(
+    rt: &BakeRuntime,
+    logs: *const Vec<String>,
+    name: &str,
+    count: usize,
+    before: &str,
+    js: &str,
+) {
+    let run = |js: &str| rt.eval_bundle(js.as_bytes(), "step.js").unwrap();
+    let stats = || {
+        run("stats()");
+        let line = unsafe { (*logs).last().unwrap().clone() };
+        let mut n = line.split(' ').map(|v| v.parse::<f64>().unwrap());
+        (n.next().unwrap(), n.next().unwrap())
+    };
+    let (gcs, time) = stats();
+    let mut samples: Vec<f64> = (0..count)
+        .map(|_| {
+            if !before.is_empty() {
+                run(before);
+            }
+            let start = Instant::now();
+            run(js);
+            start.elapsed().as_secs_f64() * 1000.
+        })
+        .collect();
+    let (gcs_after, time_after) = stats();
+    let total: f64 = samples.iter().sum();
+    samples.sort_by(f64::total_cmp);
+    let at = |q: f64| samples[((samples.len() - 1) as f64 * q).round() as usize];
+    println!(
+        "BENCH {name} {count} {:.5} {:.5} {:.5} {total:.4} {} {:.6}",
+        at(0.5),
+        at(0.95),
+        at(1.),
+        gcs_after - gcs,
+        time_after - time
+    );
+}
+
+#[test]
+#[ignore = "a measurement"]
+fn bench() {
+    let mut logs: Box<Vec<String>> = Box::default();
+    let env = JsiEnvC {
+        ctx: std::ptr::from_mut(&mut *logs).cast(),
+        console_log: Some(log),
+        ..Default::default()
+    };
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 390., 844., 1.) };
+    rt.eval_bundle(APP.as_bytes(), "app.js").unwrap();
+    let logs = std::ptr::from_ref(&*logs);
+    main_part(&rt, logs, "first-mount", 1, "", "open()");
+    main_part(&rt, logs, "commit", 3000, "", "update()");
+    main_part(&rt, logs, "scroll", 3000, "", "scroll()");
+    // The cost of the fix, if there is one: another screen in the same root, and closing it.
+    main_part(&rt, logs, "next-screen", 40, "close()", "open()");
+    rt.eval_bundle(b"close()", "step.js").unwrap();
+    main_part(&rt, logs, "close", 40, "open()", "close()");
+    println!("BENCH live-nodes {}", doc.live_nodes);
+}
