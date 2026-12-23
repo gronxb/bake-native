@@ -25,6 +25,7 @@ internal class BakeTextLines {
         private set
 
     fun line(text: String, paint: TextPaint): MeasuredText? {
+        BakeBenchCounts.text++
         if (text.isEmpty() || text.length > 1024) return null
         if (generation != fontGeneration) {
             lines.evictAll()

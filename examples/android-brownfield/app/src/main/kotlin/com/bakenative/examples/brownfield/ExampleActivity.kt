@@ -303,6 +303,7 @@ class ExampleActivity : FragmentActivity() {
         if (intent.getBooleanExtra(FrameProbe.EXTRA, false)) {
             FrameProbe(this, probeName, tapNs).start()
         }
+        if (assetPrefix.endsWith(ScrollBench.PAGE)) ScrollBench(this).start()
         probe.install()
         if (useDirectBytes) {
             val hbcBytes = when {

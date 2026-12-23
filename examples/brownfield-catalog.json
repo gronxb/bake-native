@@ -353,6 +353,28 @@
       "bundle": "ui"
     },
     {
+      "id": "field-width",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 998,
+      "title": "Field width",
+      "description": "Test branch only: text fields whose width comes from their font",
+      "example": "tests/field-width",
+      "bundle": "field-width"
+    },
+    {
+      "id": "scroll-bench",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 999,
+      "title": "Scroll bench",
+      "description": "Test branch only: a list that is moved from code",
+      "example": "tests/scroll/bench",
+      "bundle": "scroll-bench"
+    },
+    {
       "id": "scroll",
       "renderer": "react",
       "category": "layout",

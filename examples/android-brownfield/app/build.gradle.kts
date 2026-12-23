@@ -45,6 +45,8 @@ android {
         // The iOS app's bundle id (examples/ios-brownfield/project.yml; examples/brownfield-catalog.ts APP).
         applicationId = "com.bakenative.examples.brownfield"
         if (relayPush) applicationId = "com.gronstudio.codexrelay"
+        // Test branch only: two builds side by side on one device.
+        providers.environmentVariable("BAKE_BENCH_ID").orNull?.let { applicationIdSuffix = it }
         minSdk = 29
         targetSdk = 36
         versionCode = 1

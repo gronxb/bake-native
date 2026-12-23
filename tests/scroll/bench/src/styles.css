@@ -1,0 +1,14 @@
+.page { flex: 1; background-color: #ffffff; }
+.upper { flex: 1; }
+.lower { height: 120px; }
+.head { position: sticky; top: 0; height: 48px; padding: 10px 16px; background-color: #1d2330; }
+.slanted { transform: skewX(-4deg); }
+.title { color: #ffffff; font-size: 20px; line-height: 28px; font-weight: 700; }
+.section { position: sticky; top: 0; height: 64px; padding: 20px 16px; background-color: #dfe7f7; }
+.section-title { color: #1d2330; font-size: 16px; line-height: 24px; font-weight: 700; }
+.row { height: 64px; padding: 0 16px; flex-direction: row; align-items: center; gap: 12px; border-bottom: 1px solid #eef0f3; }
+.text { flex: 1; }
+.name { color: #111827; font-size: 15px; line-height: 20px; font-weight: 600; }
+.note { color: #6b7280; font-size: 12px; line-height: 16px; }
+.price { color: #16a34a; font-size: 15px; line-height: 20px; text-align: right; }
+.tail { height: 900px; padding: 16px; }

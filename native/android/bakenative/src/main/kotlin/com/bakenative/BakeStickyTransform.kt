@@ -96,6 +96,7 @@ internal object BakeStickyHelper {
             originYPct = st.originYPct,
         )
         m.setValues(st.matrixVals)
+        BakeBenchCounts.matrix++
         view.setAnimationMatrix(m)
     }
 
