@@ -22,7 +22,8 @@ jobs:
             ~/.m2/repository
           key: android-gradle-robolectric-${{ runner.os }}-none
           restore-keys: android-gradle-robolectric-${{ runner.os }}-
-      - run: sed -i 's/androidx.transition:transition:[0-9.]*/androidx.transition:transition:${{ matrix.v }}/' native/android/bakenative/build.gradle.kts && grep -n transition: native/android/bakenative/build.gradle.kts
+      - run: |
+          sed -i 's/androidx.transition:transition:[0-9.]*/androidx.transition:transition:${{ matrix.v }}/' native/android/bakenative/build.gradle.kts
       - working-directory: native/android
         run: |
           ./gradlew :bakenative:testDebugUnitTest --tests '*BakeScreenPageReleaseTest' --tests '*ScreenUnderlayReleaseTest' --tests '*BakeScreenStackTest' --console=plain > out.txt 2>&1 || true
