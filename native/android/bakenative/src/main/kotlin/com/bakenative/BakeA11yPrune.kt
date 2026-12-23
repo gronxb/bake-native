@@ -24,8 +24,9 @@ internal object BakeA11yPrune {
     fun isInert(view: View): Boolean {
         // Android never lists a child that is not visible, so it adds nothing here either.
         if (view.visibility != View.VISIBLE) return true
-        if (view.javaClass != BakeView::class.java || hasOwnSemantics(view)) return false
-        val group = view as ViewGroup
+        if (view.javaClass != BakeView::class.java) return false
+        val group = view as BakeView
+        if (hasOwnSemantics(group)) return false
         for (i in 0 until group.childCount) {
             if (!isInert(group.getChildAt(i))) return false
         }
@@ -42,11 +43,11 @@ internal object BakeA11yPrune {
         while (children.size > write) children.removeAt(children.size - 1)
     }
 
-    private fun hasOwnSemantics(view: View): Boolean =
+    private fun hasOwnSemantics(view: BakeView): Boolean =
         view.importantForAccessibility == View.IMPORTANT_FOR_ACCESSIBILITY_YES ||
             view.isImportantForAccessibility ||
             // A host delegate carries ARIA state (expanded, selected, disabled, value) even with no role.
-            view.accessibilityDelegate != null ||
+            view.hasAccessibilityDelegate ||
             !view.contentDescription.isNullOrEmpty() ||
             view.tag != null ||
             view.isClickable ||
