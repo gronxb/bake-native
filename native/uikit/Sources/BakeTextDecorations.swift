@@ -211,7 +211,7 @@ extension BakeText {
     // Keep `clipsToBounds == false` when a uniform `border-radius` pill has `overflow: visible`:
     // `CALayer.cornerRadius` rounds `layer.backgroundColor` without masking subviews, so
     // `BakeOverflowTextView` can still paint hanging descenders (e.g. 'g' in a 20px pill) unclipped.
-    clipsToBounds = lastOverflowClip || cornerMaskLayer != nil || backgroundImage?.view != nil || (visual?.gradient.stop_count ?? 0) >= 2
+    clipsToBounds = lastOverflowClip || layer.cornerRadius > 0 || cornerMaskLayer != nil || backgroundImage?.view != nil || (visual?.gradient.stop_count ?? 0) >= 2
     syncTextLayerBackground()
     if let visual {
       bakeLayoutShapeBorder(
