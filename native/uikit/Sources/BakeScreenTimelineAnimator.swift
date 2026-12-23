@@ -250,7 +250,7 @@ final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognize
           !top.suppressesAnimation else {
       return false
     }
-    let isRTL = root?.locale.isRightToLeft ?? false
+    let isRTL = root.locale.isRightToLeft
     let inEdge = isRTL ? (startX >= hostView.bounds.width - Self.edgeWidth) : (startX <= Self.edgeWidth)
     guard inEdge else { return false }
     if let hit = hitView {
