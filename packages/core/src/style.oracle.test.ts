@@ -7,7 +7,8 @@ direct slots and ordered CSS fallback text.
 
 ```ts
 StyleSheet.flatten([{ flexGrow: 2 }, [false, { flex: 0 }]]) // → { flex: 0 }
-hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → left 0, right 3, top and bottom 5
+hostStyle(view, { marginLeft: 0, marginHorizontal: 3, margin: 5 }) // → 5 on every edge: margin is last
+hostStyle(view, { margin: 5, marginHorizontal: 3, marginLeft: 0 }) // → left 0, right 3, top and bottom 5
 hostStyle(view, { flex: -1 }) // → grow 0, shrink 1, basis 'auto' with the view defaults
 hostStyle(text, [title, { fontSize: 18 }]) // → title with fontSize '1.125rem', even on a cache hit
 validateStyleProperty('width', '12px', 'View') // → throws an error naming width
@@ -17,18 +18,19 @@ encodePropsStyles({ style: { transform: transform().translate(10, 0).rotate(45).
 
 Why can a patch with just shadowOffset change an entire boxShadow? The sheet stores
 declarations, but the host sees resolved values. An offset must combine with the sheet's
-color and blur. Likewise a new flex shorthand starts a new set of longhands, whereas a
-new padding shorthand cannot displace a more specific edge. And why cannot every transform
+color and blur. Likewise a new flex shorthand starts a new set of longhands, and a new
+padding shorthand sets all four edges again. And why cannot every transform
 list encode into separate translate/rotate/skew/scale keys? Core composes separate keys in
 one fixed order (`T * R * Skew * S`) with one value per axis, so repeating an axis or
 reordering operations changes the final matrix unless the ordered list falls back to CSS text.
 
 For every nested composition, the last declaration wins, ignoring falsy parts and
 discarding longhands older than the last finite flex (style.d.ts and style.test.ts).
-For every margin or padding edge, the explicit value beats the axis, which beats the
-shorthand, including zero (react/src/primitives.test.ts and Yoga spacing precedence).
+For every style, a later declaration wins over an earlier one that sets the same side, whether
+either is a shorthand or a longhand; an array counts as its entries one after another (CSS
+Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23).
 For every finite supported flex, positive, zero and -1 give (v,1,0), (0,0,auto) and
-(0,1,auto) respectively, with explicit overrides and unrelated defaults intact.
+(0,1,auto) respectively, with later overrides and unrelated defaults intact.
 For every sheet and patch, cached conversion owes the same fields as fresh conversion,
 even across repeated writes, skipped declarations and different component defaults.
 For every checked declaration, only supported names, components and values pass, and
@@ -41,7 +43,7 @@ only when the operations are strictly in core's canonical `T -> R -> Skew -> S` 
 no repeated axis (and at most one skew), and otherwise ordered CSS text is emitted so the
 composed 2D matrix matches W3C CSS Transforms / Chromium within 0.001.
 
-The model searches declaration positions, paints edges from low to high priority, and
+The model searches declaration positions, writes edges in source order, and
 evaluates transform chains by applying geometric point transforms right-to-left to the
 basis points (0, 0), (1, 0), and (0, 1). Angles use the written input because scaling
 can amplify rounding in fractional turns. It generates legal values and their invalid
@@ -153,17 +155,21 @@ oracleProperty({
   model({ parts }) {
     const reset = parts.findLastIndex((s) => Number.isFinite(s.flex));
     const flat: Style = {};
-    // A reset ends the lifetime of absent longhands. Explicit overrides keep
-    // their insertion positions, as on any other own property assignment.
-    const keys = parts.flatMap((s: Style, i: number) =>
-      Object.keys(s).filter((key) => i >= reset || !longhands.includes(key) || Object.hasOwn(parts[reset], key)),
-    );
-    for (const key of new Set<string>(keys)) {
-      const i = parts.findLastIndex((s) => Object.hasOwn(s, key));
-      if (!longhands.includes(key) || i >= reset) flat[key] = parts[i][key];
-    }
+    // A reset ends the lifetime of absent longhands. A flex name stands where it was declared last,
+    // because its place decides which one wins. Any other name keeps its first place.
+    const place = (key: string) => {
+      const last = parts.findLastIndex((s) => Object.hasOwn(s, key));
+      const first = parts.findIndex((s) => Object.hasOwn(s, key));
+      return key === 'flex' || longhands.includes(key) ? last : first;
+    };
+    parts.forEach((s: Style, at: number) => {
+      for (const key of Object.keys(s)) {
+        const i = parts.findLastIndex((part) => Object.hasOwn(part, key));
+        if (place(key) === at && (!longhands.includes(key) || i >= reset)) flat[key] = parts[i][key];
+      }
+    });
     const fill = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
-    const nestedKeys = Object.keys({ ...parts[0], ...flat }).filter((key) => Object.hasOwn(flat, key));
+    const nestedKeys = Object.keys(flat);
     return {
       flat,
       nested: flat,
@@ -221,9 +227,10 @@ oracleProperty({
   id: 'style-spacing',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every edge, explicit spacing beats axis spacing and axis beats shorthand in any key order.',
-    authority: contract + ', packages/react/src/primitives.test.ts (card padding)',
-    limits: 'Physical edges, dp, percentages and margin auto, without logical writing modes.',
+    statement:
+      'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another.',
+    authority: 'CSS Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23',
+    limits: 'Margin and padding: physical edges, dp, percentages and margin auto, without logical writing modes.',
   },
   work: { ratio: 1.07 },
   histories: shapes(spacingInputs, spacingShapes),
@@ -240,45 +247,54 @@ oracleProperty({
         entries.push([prefix + ['', 'Horizontal', 'Vertical', ...edges][i], values[i]]);
       }
     }
-    return { shape, style: Object.fromEntries(entries), reversed: Object.fromEntries(entries.reverse()) };
+    return { shape, entries };
   },
-  model({ style }) {
-    const out: Style = {};
-    for (const p of ['margin', 'padding']) {
-      for (const [suffix, destinations] of [
-        ['', edges],
-        ['Horizontal', ['Left', 'Right']],
-        ['Vertical', ['Top', 'Bottom']],
-        ...edges.map((e) => [e, [e]] as const),
-      ] as const) {
-        if (Object.hasOwn(style, p + suffix)) for (const edge of destinations) out[p + edge] = style[p + suffix];
+  model({ entries }) {
+    const sides: Record<string, string[]> = { '': edges, Horizontal: ['Left', 'Right'], Vertical: ['Top', 'Bottom'] };
+    const written = (list: [string, unknown][]) => {
+      const out: Style = {};
+      for (const [name, value] of list) {
+        const [, prefix, suffix] = /^(margin|padding)(.*)$/.exec(name)!;
+        for (const edge of sides[suffix] ?? [suffix]) out[prefix + edge] = value;
       }
-    }
-    return { forward: out, backward: out };
+      return out;
+    };
+    const forward = written(entries);
+    return { forward, backward: written([...entries].reverse()), array: forward, split: forward };
   },
-  driver({ style, reversed }, observe) {
+  driver({ entries }, observe) {
     observe(
       'return',
       capture(() => {
         const { hostStyle, styleKind } = engine(true);
         const kind = styleKind('View');
-        return { forward: hostStyle(kind, style), backward: hostStyle(kind, reversed) };
+        const half = entries.length >> 1;
+        return {
+          forward: hostStyle(kind, Object.fromEntries(entries)),
+          backward: hostStyle(kind, Object.fromEntries([...entries].reverse())),
+          array: hostStyle(
+            kind,
+            entries.map((entry) => Object.fromEntries([entry])),
+          ),
+          split: hostStyle(kind, [Object.fromEntries(entries.slice(0, half)), Object.fromEntries(entries.slice(half))]),
+        };
       }),
     );
   },
   check: check('spacing'),
-  calibrations: calibration('spacing', 'mixed', 'axis displaces explicit zero', (v) => ({
+  calibrations: calibration('spacing', 'mixed', 'an explicit edge stays over a later shorthand', (v) => ({
     ...v,
-    backward: { ...(v.backward as Style), paddingTop: 1 },
+    backward: { ...(v.backward as Style), paddingTop: 0 },
   })),
 });
 
-const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'no flex'];
+const flexShapes = ['positive', 'zero', 'negative', 'longhands', 'longhands first', 'no flex'];
 oracleProperty({
   id: 'style-flex',
   owns: ['packages/core/src/style.js'],
   law: {
-    statement: 'For every supported flex shorthand, the grow, shrink and basis triple respects overrides and defaults.',
+    statement:
+      'For every supported flex shorthand, the grow, shrink and basis triple respects later overrides and defaults.',
     authority: contract + ', packages/react/src/primitives.test.ts (flex column defaults)',
     limits: 'Defaults supplied by styleKind, before layout.',
   },
@@ -287,15 +303,20 @@ oracleProperty({
   reached,
   resolve({ shape, n }) {
     const flex = shape === 'negative' ? -1 : shape === 'zero' ? 0 : n / 4;
-    const overrides = shape === 'longhands' ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' } : {};
-    return { shape, flex: shape === 'no flex' ? undefined : flex, overrides };
+    const overrides = shape.startsWith('longhands') ? { flexGrow: 0, flexShrink: n + 1, flexBasis: '25%' } : {};
+    return {
+      shape,
+      flex: shape === 'no flex' ? undefined : flex,
+      earlier: shape === 'longhands first' ? overrides : {},
+      overrides: shape === 'longhands' ? overrides : {},
+    };
   },
   model({ flex, overrides }) {
     const triple = flex === undefined ? [] : flex === -1 ? [0, 1, 'auto'] : flex === 0 ? [0, 0, 'auto'] : [flex, 1, 0];
     const host = { ...defaults, ...Object.fromEntries(triple.map((v, i) => [longhands[i], v])), ...overrides };
     return { host, absent: defaults, falsy: defaults, original: defaults };
   },
-  driver({ flex, overrides }, observe) {
+  driver({ flex, earlier, overrides }, observe) {
     observe(
       'return',
       capture(() => {
@@ -303,7 +324,7 @@ oracleProperty({
         const original = { ...defaults };
         const kind = styleKind('View', original);
         return {
-          host: hostStyle(kind, { flex, ...overrides }),
+          host: hostStyle(kind, { ...earlier, flex, ...overrides }),
           absent: hostStyle(kind, null),
           falsy: hostStyle(kind, false),
           original,
@@ -339,6 +360,8 @@ const patches = [
   'nested patch',
   'triple',
   'empty patch',
+  'overlap',
+  'overlap in base',
 ];
 const patchInputs = fc.record({ shape: fc.constantFrom(...patches), n: dp, warm: fc.boolean() });
 oracleProperty({
@@ -370,11 +393,24 @@ oracleProperty({
       'nested patch': { height: n },
       triple: { height: n },
       'empty patch': {},
+      overlap: { borderRadius: n },
+      'overlap in base': { borderRadius: n, borderTopLeftRadius: n + 1 },
       falsy: {},
       unsheeted: { top: n },
       limit: { left: n },
     };
-    return { shape, n, warm, patch: choices[shape], base: { width: n + 1, shadowRadius: n, flexGrow: n } };
+    return {
+      shape,
+      n,
+      warm,
+      patch: choices[shape],
+      base: {
+        width: n + 1,
+        shadowRadius: n,
+        flexGrow: n,
+        ...(shape.startsWith('overlap') && { borderTopLeftRadius: n + 2 }),
+      },
+    };
   },
   model: () => ({ registered: true, frozen: true, stable: true, clean: true, matches: true, isolated: true }),
   driver({ shape, base, patch, n, warm }, observe) {

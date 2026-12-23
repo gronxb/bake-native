@@ -8,6 +8,8 @@ delegation boundary across `packages/core/src/signal/style-keys.js` and
 ```ts
 merge({ padding: 16, paddingTop: 'env(safe-area-inset-top)' })
 // → padding-top: env(safe-area-inset-top), padding-right/bottom/left: 16px
+merge({ borderTopWidth: 2, borderWidth: 3 })
+// → border-*-width: 3px: the later declaration wins, also when both are numbers
 merge({ borderWidth: 3, border: '1px solid red' })
 // → border-*-width: 1px, border-*-style: solid, border-*-color: red
 merge({ rowGap: 4, gap: '8px 16px' })
@@ -24,6 +26,10 @@ of parsed inline CSS text (`bn.attr(h, 'style', extraCss)`). If an earlier numer
 writes `STYLE_KEY.paddingTop = 16` while the later `paddingTop: 'env(safe-area-inset-top)'` goes
 to `extraCss`, `merge.rs` overwrites the later CSS-text value with the earlier numeric `16px`.
 
+And why is `{ borderTopWidth: 2, borderWidth: 3 }` hard when both are numbers? The core keeps one slot for
+each name and reads a longhand before its shorthand (`unwrap_or(base_bw)` in style.rs), so it cannot know
+which was declared last. A style with both must reach it as longhands only.
+
 Two parts govern the contract: the family-conflict bitmask and the CSS text serializer. Whenever
 any declaration in a shorthand/longhand family routes to the CSS text path (`extraCss`), every
 other declaration in that same family must also serialize to `extraCss` in exact author order and
@@ -31,17 +37,18 @@ must be omitted from `STYLE_KEY`, while declarations in unrelated families and n
 independent longhands (`backgroundImage`, `fontFamily`, `outlineStyle`) remain on the numeric
 `STYLE_KEY` fast path.
 
-For every list of up to 6 inline declarations taken from the contract, the computed style equals
-what `bake-css` gives for the same CSS text in the same order, and non-conflicting independent
-longhands preserve sibling numeric fast-path entries (W3C CSS Cascade Level 4 §6.1; Decision by
-Audit on Issue #408 PR #432, 2026-12-22).
+For every style, a later declaration wins over an earlier one that sets the same side, whether either
+is a shorthand or a longhand; an array counts as its entries one after another (CSS Cascade 5, order of
+appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23). Non-conflicting independent longhands
+preserve sibling numeric fast-path entries (Decision by Audit on Issue #408 PR #432, 2026-12-22).
 
 The independent model walks the input declaration list in author order and expands each CSS
 shorthand or RN alias directly into canonical CSS longhand slots (`padding-top`, `row-gap`,
 `border-top-width`, `background-color`, etc.), with later declarations overwriting earlier slots.
 The driver runs production `encodePropsStyles` and `encodeExtraInlineCss` across plain objects,
 RN style arrays, and frozen `setStyleOverlay` styles, then layers `STYLE_KEY` entries over parsed
-`extraCss` exactly as `bake-core/src/css_bridge/merge.rs::apply_inline_overrides` does.
+`extraCss` exactly as `bake-core/src/css_bridge/merge.rs::apply_inline_overrides` does, with every stored
+longhand over its stored shorthand, as style.rs resolves them.
 
 Limits: compares resolved CSS longhand token values before layout/viewport resolution (e.g.
 `env(safe-area-inset-top)`, `10vmin`, `calc(10px + 5px)` are compared as normalized CSS tokens);
@@ -780,11 +787,12 @@ function materialize(h: InlineOrderHistory): { style: any; effectiveDecls: Decl[
     }
     Object.freeze(baseObj);
     const last = decls[decls.length - 1]!;
-    // getDerivedStyle in style.js is the only production caller of setStyleOverlay and builds exactly
-    // this object: a key that the base has keeps its place. Production never moves it to the end.
-    const obj: Record<string, any> = { ...baseObj, [last.key]: last.val };
+    // An overlay is a base style and one later declaration, so that declaration is the last one.
+    const obj: Record<string, any> = { ...baseObj };
+    delete obj[last.key];
+    obj[last.key] = last.val;
     setStyleOverlay(obj, { base: baseObj, key: last.key, val: last.val });
-    return { style: obj, effectiveDecls: Object.entries(obj).map(([key, val]) => ({ key, val })) };
+    return { style: obj, effectiveDecls };
   }
   return { style: flatObj, effectiveDecls };
 }
@@ -900,6 +908,8 @@ function decodeNativeTransform(map: ReadonlyMap<number, { value: number; unit: n
   return parts.join(' ');
 }
 
+const STORED_SHORTHANDS = new Set(['borderWidth', 'borderColor', 'borderRadius', 'gap', 'flex', 'overflow']);
+
 function simulateMerge(
   style: any,
   effectiveDecls: Decl[],
@@ -922,7 +932,10 @@ function simulateMerge(
   const styleMap = encodePropsStyles({ style }, { checked: false });
   const native = decodeNativeTransform(styleMap);
   if (native) slots.set('transform', native);
-  for (const [keyId, entry] of styleMap.entries()) {
+  // style.rs reads each longhand with `unwrap_or(its shorthand)`, whatever was sent first.
+  const stored = [...styleMap.entries()];
+  const isShorthand = ([keyId]: [number, unknown]) => STORED_SHORTHANDS.has(STYLE_KEY_NAMES[keyId]!);
+  for (const [keyId, entry] of [...stored.filter(isShorthand), ...stored.filter((item) => !isShorthand(item))]) {
     const name = STYLE_KEY_NAMES[keyId];
     if (!name) continue;
     applyCssDecl(slots, name, decodeStyleKeyEntry(name, entry));
@@ -972,9 +985,21 @@ const ORDER_STATES = [
   'overlay-form',
   'array-form',
   'plain-numeric',
+  'longhand-before-shorthand',
+  'shorthand-before-longhand',
 ] as const;
 
 type OrderState = (typeof ORDER_STATES)[number];
+
+// Two names of one family that both have a native slot.
+const NATIVE_PAIRS = [
+  ['borderWidth', 'borderTopWidth'],
+  ['borderRadius', 'borderBottomRightRadius'],
+  ['gap', 'rowGap'],
+  ['flex', 'flexGrow'],
+  ['overflow', 'overflowX'],
+  ['padding', 'paddingTop'],
+] as const;
 
 function reachedStates(h: InlineOrderHistory): OrderState[] {
   const decls = resolveDecls(h);
@@ -982,6 +1007,10 @@ function reachedStates(h: InlineOrderHistory): OrderState[] {
   if (h.form === 'overlay') out.add('overlay-form');
   if (h.form === 'array') out.add('array-form');
   const keys = new Set(decls.map((d) => d.key));
+  for (const [short, long] of NATIVE_PAIRS) {
+    const [s, l] = [short, long].map((key) => decls.map((d) => d.key).lastIndexOf(key));
+    if (s! >= 0 && l! >= 0) out.add(l! < s! ? 'longhand-before-shorthand' : 'shorthand-before-longhand');
+  }
   const hasAny = (list: string[]) => list.some((k) => keys.has(k));
   const hasNonNumStr = (list: string[]) =>
     decls.some(
@@ -1066,7 +1095,35 @@ function reachedStates(h: InlineOrderHistory): OrderState[] {
   return [...out];
 }
 
+const nativePairHistories = (
+  [
+    ['borderTopWidth', 2, 'borderWidth', 3],
+    ['borderBottomRightRadius', 6, 'borderRadius', 8],
+    ['rowGap', 4, 'gap', 12],
+    ['flexGrow', 2, 'flex', 1],
+    ['overflowX', 'auto', 'overflow', 'hidden'],
+    ['paddingTop', 4, 'padding', 16],
+  ] as const
+).flatMap(([long, longValue, short, shortValue]) =>
+  (['object', 'array', 'overlay'] as const).flatMap((form) => {
+    const ids = [idx(long, longValue), idx(short, shortValue)];
+    return [
+      {
+        name: `${form}: ${long}, then ${short}`,
+        enters: ['longhand-before-shorthand'] as OrderState[],
+        build: (): InlineOrderHistory => ({ form, declIds: ids }),
+      },
+      {
+        name: `${form}: ${short}, then ${long}`,
+        enters: ['shorthand-before-longhand'] as OrderState[],
+        build: (): InlineOrderHistory => ({ form, declIds: [...ids].reverse() }),
+      },
+    ];
+  }),
+);
+
 const constructedHistories = [
+  ...nativePairHistories,
   {
     name: 'audit case 1: padding numeric then paddingTop env()',
     enters: ['padding-mixed'] as OrderState[],
@@ -1334,10 +1391,11 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
   owns: ['packages/core/src/signal/style-families.js'],
   law: {
     statement:
-      'For every list of up to 6 inline declarations taken from the contract, the computed style equals what bake-css gives for the same CSS text in the same order, and non-conflicting independent longhands preserve sibling numeric fast-path entries.',
-    authority: 'W3C CSS Cascade Level 4 §6.1; Decision by Audit on Issue #408 PR #432, 2026-12-22',
+      'For every style, a later declaration wins over an earlier one that sets the same side, whether either is a shorthand or a longhand; an array counts as its entries one after another. Non-conflicting independent longhands preserve sibling numeric fast-path entries.',
+    authority:
+      'CSS Cascade 5, order of appearance, and CSSOM; Decision by Audit on Issue #584, 2026-12-23; Decision by Audit on Issue #408 PR #432, 2026-12-22',
     limits:
-      'Compares normalized CSS longhand slots before layout/viewport resolution (env(), calc(), vmin compared as CSS tokens).',
+      'Up to 6 declarations of the pool. Compares normalized CSS longhand slots before layout/viewport resolution (env(), calc(), vmin compared as CSS tokens).',
   },
   histories: {
     arbitrary: historyArb,
@@ -1346,7 +1404,7 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
     fixedSeeds: [20261210],
     fixed: [
       {
-        name: 'an overlay replacing env() keeps the other three sides of the padding shorthand',
+        name: 'an overlay replacing env() keeps the other three sides of the padding shorthand, and its own side is 4',
         history: {
           form: 'overlay',
           declIds: [idx('paddingTop', 'env(safe-area-inset-top)'), idx('padding', 16), idx('paddingTop', 4)],
@@ -1402,6 +1460,12 @@ oracleProperty<InlineOrderHistory, ExpectedResult>({
     );
   },
   calibrations: [
+    {
+      name: 'an earlier stored borderTopWidth wins over the later borderWidth',
+      law: 'inline-style-declaration-order',
+      history: { constructed: 'object: borderTopWidth, then borderWidth' },
+      corrupt: (trace) => swap(trace, 'slots', (s: Record<string, string>) => ({ ...s, 'border-top-width': '2px' })),
+    },
     {
       name: 'earlier numeric paddingTop overwrites later env(safe-area-inset-top)',
       law: 'inline-style-declaration-order',
