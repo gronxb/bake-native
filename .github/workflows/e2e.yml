@@ -91,8 +91,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium
-        run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium --with-deps
+        run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
 
       - name: Build the catalog examples for the web
         run: node tests/e2e/prepare.ts web
@@ -288,8 +290,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium (for --tag parity)
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium --with-deps
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: pnpm e2e:ios
         run: pnpm e2e:ios --reporter list,junit
       - name: Upload the report
@@ -327,8 +331,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium (for --tag parity)
-        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium --with-deps
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: pnpm e2e:android
         run: pnpm e2e:android --reporter list,junit
       - name: Upload the report

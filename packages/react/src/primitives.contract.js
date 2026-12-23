@@ -113,6 +113,7 @@ export const primitiveProps = {
     'numberOfLines',
     'secureTextEntry',
     'maxLength',
+    'size',
     'keyboardType',
     'returnKeyType',
     'autoCapitalize',

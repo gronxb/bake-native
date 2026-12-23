@@ -394,11 +394,12 @@ export function App() @{
   },
   react: {
     file: 'src/App.tsx',
-    app: (label, crash) => `import { useEffect, useState } from 'react';
+    app: (label, crash) => `import { useLayoutEffect, useState } from 'react';
 
 export function App() {
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  // Before the first paint, so the page never reports the mounted app.
+  useLayoutEffect(() => setMounted(true), []);
   if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
   return <view>${label} rendered</view>;
 }

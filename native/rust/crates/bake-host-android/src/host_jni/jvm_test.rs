@@ -9,9 +9,7 @@ use jni::{
     objects::{JByteArray, JFloatArray, JIntArray, JObject, JObjectArray, JString},
     sys,
 };
-use std::{
-    ffi::c_void, os::windows::ffi::OsStrExt, path::PathBuf, process::Command, ptr::null_mut,
-};
+use std::{env::consts::EXE_SUFFIX, ffi::c_void, path::PathBuf, process::Command, ptr::null_mut};
 
 // Add the direct receiver to the array-recording fixture at compile time.
 // Only this test copies the borrowed lanes to make a trace available after return.
@@ -23,7 +21,7 @@ const DIRECT_RECEIVER: &str = r#"
     final com.sun.management.ThreadMXBean allocations =
         (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
 
-    int samples;
+    int samples, startCommit, measured;
     long start, allocated = -1;
 
     void applyCommitBatch(java.nio.ByteBuffer b, int n, int ni, int nf, int ns, int base, String[] delta) {
@@ -51,8 +49,14 @@ const DIRECT_RECEIVER: &str = r#"
         applyCommitBatch(tags, words, values, text);
         // Sample inside the cached JNI call so reflective method lookup for a
         // separate measurement call cannot pollute the interval.
-        if (++samples == 10000) start = allocations.getCurrentThreadAllocatedBytes();
-        if (samples == 11000 && start >= 0) allocated = allocations.getCurrentThreadAllocatedBytes() - start;
+        if (++samples == 10000) {
+            start = allocations.getCurrentThreadAllocatedBytes();
+            startCommit = commits;
+        }
+        if (samples == 11000 && start >= 0) {
+            allocated = allocations.getCurrentThreadAllocatedBytes() - start;
+            measured = commits - startCommit;
+        }
     }
 "#;
 
@@ -67,7 +71,7 @@ fn vm() -> (JavaVM, Vec<u8>) {
         .unwrap();
     std::fs::write(&source, format!("{fixture}{DIRECT_RECEIVER}}}")).unwrap();
     assert!(
-        Command::new(jdk.join("bin/javac.exe"))
+        Command::new(jdk.join(format!("bin/javac{EXE_SUFFIX}")))
             .arg("-d")
             .arg(&dest)
             .arg(&source)
@@ -80,29 +84,24 @@ fn vm() -> (JavaVM, Vec<u8>) {
     std::fs::remove_file(source).unwrap();
     std::fs::remove_file(class).unwrap();
     std::fs::remove_dir(dest).unwrap();
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn LoadLibraryW(path: *const u16) -> *mut c_void;
-        fn GetProcAddress(module: *mut c_void, name: *const i8) -> *mut c_void;
-    }
     type Create = unsafe extern "system" fn(
         *mut *mut sys::JavaVM,
         *mut *mut c_void,
         *mut sys::JavaVMInitArgs,
     ) -> i32;
-    let path: Vec<_> = jdk
-        .join("bin/server/jvm.dll")
-        .as_os_str()
-        .encode_wide()
-        .chain([0])
-        .collect();
-    // SAFETY: the JDK exports this invocation API for the process lifetime.
+    let server = if cfg!(windows) {
+        "bin/server"
+    } else {
+        "lib/server"
+    };
+    let path = jdk.join(server).join(libloading::library_filename("jvm"));
+    // SAFETY: load the build JDK's invocation API with its JNI signature. HotSpot
+    // and its background threads need the library for the lifetime of the process.
     unsafe {
-        let lib = LoadLibraryW(path.as_ptr());
-        assert!(!lib.is_null(), "{}", std::io::Error::last_os_error());
-        let create = GetProcAddress(lib, c"JNI_CreateJavaVM".as_ptr());
-        assert!(!create.is_null());
-        let create: Create = std::mem::transmute(create);
+        let lib = libloading::Library::new(&path)
+            .unwrap_or_else(|err| panic!("cannot load {}: {err}", path.display()));
+        let create = *lib.get::<Create>(b"JNI_CreateJavaVM\0").unwrap();
+        std::mem::forget(lib);
         let mut check = sys::JavaVMOption {
             optionString: c"-Xcheck:jni".as_ptr().cast_mut(),
             extraInfo: null_mut(),
@@ -486,6 +485,9 @@ fn check_direct_reuse(env: &mut JNIEnv, host: &JObject, inst: &mut AndroidDirect
         sink.flush_batch(&input);
     }
     let bytes = env.get_field(host, "allocated", "J").unwrap().j().unwrap();
+    let commits = count(env, "measured");
+    println!("JNI allocation: {bytes} bytes over {commits} commits");
+    assert_eq!(commits, 1000);
     assert_eq!(bytes, 0, "JVM bytes for 1000 JNI flushes");
     assert_eq!(batch(env, host), input);
     assert_eq!(count(env, "replacements"), buffers + 1);

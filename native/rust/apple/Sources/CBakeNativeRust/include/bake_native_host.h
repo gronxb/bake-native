@@ -311,6 +311,18 @@ typedef void (*BakeNativeTypography)(
 typedef struct BakeNativeStyle BakeNativeStyle;
 BakeNativeStyle *bake_native_doc_set_styled_text_hooks(
     BakeNativeDoc *, BakeNativeStyledMeasure, BakeNativeStyledMetrics);
+/// The advances of 'x' and '0' in the font a CSS `font-family` CSV resolves to (empty: the default
+/// font), in CSS px. Do not round them: a text field multiplies them by its `size`.
+typedef bool (*BakeNativeCharAdvances)(
+    void *ctx,
+    const char *families_csv,
+    size_t families_len,
+    float font_size,
+    uint16_t weight,
+    uint8_t italic,
+    float *out_x,
+    float *out_zero);
+void bake_native_doc_set_char_advances_hook(BakeNativeDoc *, BakeNativeStyle *, BakeNativeCharAdvances);
 void *bake_native_style_context(const BakeNativeStyle *);
 void bake_native_style_free(BakeNativeStyle *);
 void bake_native_doc_apply_effects(const BakeNativeDoc *, BakeNativeStyle *, float dpr,

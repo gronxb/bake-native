@@ -115,6 +115,11 @@ function isDataOrAriaAttr(k) {
   return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
 }
 
+// Other nodes have a `size` of their own (a spinner's, a custom view's), which is no attribute.
+function isInputSize(meta, k) {
+  return k === 'size' && meta.kind === TAG_ID.TextInput;
+}
+
 export function syncAttributes(bn, handle, meta, props) {
   const canAttr = typeof bn.attr === 'function';
   const prevAttrs = meta.attrs.size > 0 ? meta.attrs : null;
@@ -127,7 +132,7 @@ export function syncAttributes(bn, handle, meta, props) {
     const dataOrAria = isDataOrAriaAttr(k);
     if (isSvg) {
       if (!SVG_STRUCTURAL_ATTR_SET.has(k) && !PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria) continue;
-    } else if (!PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria) {
+    } else if (!PASSTHROUGH_ATTR_SET.has(k) && !dataOrAria && !isInputSize(meta, k)) {
       continue;
     }
     const next = props[k];
@@ -158,7 +163,7 @@ export function syncAttributes(bn, handle, meta, props) {
         const dataOrAria = isDataOrAriaAttr(k);
         const eligible = isSvg
           ? SVG_STRUCTURAL_ATTR_SET.has(k) || PASSTHROUGH_ATTR_SET.has(k) || dataOrAria
-          : PASSTHROUGH_ATTR_SET.has(k) || dataOrAria;
+          : PASSTHROUGH_ATTR_SET.has(k) || dataOrAria || isInputSize(meta, k);
         const next = props[k];
         const keep = eligible && next !== undefined && next !== null && (dataOrAria || next !== false);
         if (!keep) {

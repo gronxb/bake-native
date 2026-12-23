@@ -40,5 +40,11 @@ fn read_bytes(env: &jni::JNIEnv, array: &jni::objects::JByteArray) -> jni::error
     Ok(bytes)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(
+    test,
+    any(
+        windows,
+        all(feature = "jvm-test", any(target_os = "linux", target_os = "macos"))
+    )
+))]
 mod jvm_test;

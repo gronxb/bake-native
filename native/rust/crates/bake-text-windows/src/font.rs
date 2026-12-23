@@ -173,6 +173,19 @@ impl Font {
             m.advanceWidth as f64
         }
     }
+
+    /// Font-wide glyph bounding box width (`glyphBoxRight - glyphBoxLeft`) in design units from
+    /// `IDWriteFontFace1::GetMetrics`, matching Skia's `SkScalerContext_DW::generateFontMetrics`
+    /// (`fMaxCharWidth = fXMax - fXMin`).
+    pub fn glyph_box_width(&self) -> Option<f64> {
+        unsafe {
+            let face1 = self.face.cast::<IDWriteFontFace1>().ok()?;
+            let mut m1 = DWRITE_FONT_METRICS1::default();
+            face1.GetMetrics(&mut m1);
+            let w = i32::from(m1.glyphBoxRight) - i32::from(m1.glyphBoxLeft);
+            (w > 0).then_some(w as f64)
+        }
+    }
 }
 
 pub fn wide(s: &str) -> Vec<u16> {

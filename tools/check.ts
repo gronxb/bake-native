@@ -52,6 +52,7 @@ import {
   worktreeFiles,
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
+import { e2eStages } from './check-e2e-stages.ts';
 import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
@@ -63,6 +64,8 @@ const opt = (name, fallback?: any) => {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : fallback;
 };
+// --print-steps writes the steps of --platform; a check always runs its own.
+const platform = flag('--print-steps') ? opt('--platform') : process.platform;
 const quick = flag('--quick');
 const full = flag('--full') || process.env.BAKE_CHECK_FULL === '1';
 const base = opt('--base', process.env.BAKE_CHECK_BASE || 'origin/main');
@@ -432,7 +435,7 @@ const STEPS = {
       debugBinary('bake_gpui_check'),
     ]),
     // Exercise Base UI controls on the desktop host above.
-    ...(process.platform === 'darwin' || process.platform === 'win32'
+    ...(platform === 'darwin' || platform === 'win32'
       ? [
           // Build apps in parallel and drive hosts concurrently while their scripts wait.
           step(
@@ -544,6 +547,7 @@ const STEPS = {
   'host-coupling': () => [step('host coupling', process.execPath, ['tools/host-coupling.ts', '--base', base])],
   // Checks over the whole repository that every change runs, whatever it touches.
   rules: () => [
+    step('every test file has a CI job (tools/ci-tests.ts)', 'node', ['tools/ci-tests-cli.ts', 'check']),
     step('Signal schema matches the Rust core', 'node', ['tools/signal-schema.ts', '--check']),
     // A change to what a published package ships carries a changeset (an empty one when users see no change).
     ...(diff.mb
@@ -723,35 +727,7 @@ const STEPS = {
     step('Apple host tests', 'swift', ['test']),
   ],
   'apple-text': () => [step('Core Text backend tests (native/rust/apple)', 'sh', ['native/rust/apple/test.sh'])],
-  // The e2e regression tests' own pieces, with no device: targets, providers, the adb fixture,
-  // the Windows engine server's mapping (packages/testing), the Android e2e helpers, and
-  // the comparators the tests call (flicker pixels, parity5 judge, the a11y projection) failing
-  // on what they must catch.
-  'e2e-helpers': () => [
-    step('@bake-native/testing unit tests (targets, providers, adb fixture, Windows engine)', vitest, [
-      'run',
-      'packages/testing/src/index.test.ts',
-      'packages/testing/src/windows-engine.test.ts',
-      'packages/testing/src/windows/',
-      'packages/testing/src/stage0.test.ts',
-      'packages/testing/src/simctl.test.ts',
-      'tests/e2e/scenarios.test.ts',
-      'tests/e2e/mobile-run.test.ts',
-      'tests/e2e/android/android.test.ts',
-      'tests/e2e/parity5/app-stamp.test.ts',
-      'tests/e2e/parity5/platform-status.test.ts',
-      'tests/e2e/android-brownfield/stress-stage.test.ts',
-      'tests/e2e/android-brownfield/zoom-frames.test.ts',
-      'tests/e2e/pretext-chat/coverage.test.ts',
-    ]),
-    step('flicker pixel diff self-test', 'node', ['tests/e2e/flicker/pixels.ts', '--selftest']),
-    step('agent-device runner self-test (session lock, runner identity, shared daemon env)', 'node', [
-      'tests/e2e/agent-device-runner.ts',
-      'selftest',
-    ]),
-    step('parity5 comparator self-test', 'node', ['tests/e2e/parity5/compare.ts', '--selftest']),
-    step('a11y projection self-test', 'node', ['tests/e2e/parity5/a11y-hosts.ts', '--selftest']),
-  ],
+  ...e2eStages(step, vitest),
   'web-virtual': () => [
     step('build tests/virtual (web)', 'node', [
       'packages/cli/dist/bake.js',
@@ -779,6 +755,13 @@ const STEPS = {
     ]),
   ],
 };
+
+// tools/ci-tests-cli.ts reads which test files each stage names.
+if (opt('--print-steps')) {
+  const steps = Object.entries(STEPS).map(([id, list]) => [id, list().filter((s) => 'cmd' in s)]);
+  writeFileSync(opt('--print-steps'), JSON.stringify(Object.fromEntries(steps)));
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- pass cache
 
@@ -838,10 +821,10 @@ const groups = new Set<number>();
  *  to the exit status (and the stdout). */
 function spawnLogged(s, log, keep = false, stageEnv = {}, own = new Set<any>()): Promise<any> {
   return new Promise((done) => {
-    const [cmd, args] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
+    const [cmd, args, niceEnv] = niceCommand(s.cmd, s.args, { niceness, nice: nice() });
     const child = spawn(cmd, args, {
       cwd: repo,
-      env: { ...env, ...stageEnv, ...s.env },
+      env: { ...env, ...niceEnv, ...stageEnv, ...s.env },
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
     });

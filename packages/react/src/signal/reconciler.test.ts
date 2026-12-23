@@ -706,6 +706,34 @@ test('resizing a multiline TextInput updates its row count without replacing the
   assert.equal(field.attrs.get('rows'), '1');
 });
 
+test('size is an attribute of a TextInput only: set on mount, updated, and removed when omitted', () => {
+  const bn = createMockHost();
+  const root = createRenderer(bn).createRoot();
+  const render = (props) =>
+    root.render(
+      React.createElement(
+        'bake-container',
+        { size: 5 },
+        React.createElement('bake-textinput', props),
+        React.createElement('bake-spinner', { size: 36 }),
+        React.createElement('bake-custom', { customTypeId: 201, size: 5, customPayload: { size: 5 } }),
+      ),
+    );
+  render({ size: 10 });
+  const box = bn.root().children[0];
+  const [field, spinner, custom] = box.children;
+  assert.equal(field.attrs.get('size'), '10');
+  for (const node of [box, spinner, custom]) assert.equal(node.attrs.has('size'), false);
+  assert.equal(custom.customPayload, '{"size":5}');
+  render({ size: 20, placeholder: 'Name' });
+  assert.equal(field.attrs.get('size'), '20');
+  // Removing another attribute looks at every attribute again, and keeps this one.
+  render({ size: 20 });
+  assert.deepEqual([...field.attrs], [['size', '20']]);
+  render({});
+  assert.equal(field.attrs.has('size'), false);
+});
+
 test('controlled TextInput with onChange receives keystrokes on input events without duplicate blur change', () => {
   const bn = createMockHost();
   const renderer = createRenderer(bn);

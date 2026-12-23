@@ -11,6 +11,7 @@ pub fn install(doc: &mut Doc<MockHostConfig>) {
             ascent: (1.005 * size).round(),
             descent: (0.295 * size).round(),
             normal_line_height: (1.3 * size).round(),
+            ..Default::default()
         })
     });
 }
