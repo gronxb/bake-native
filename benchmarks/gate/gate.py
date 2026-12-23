@@ -1,9 +1,11 @@
 """Compares two builds of build.sh. See README.md.
 
   gate.py scale|perf|ios|start|scroll control <base-out> <base-out> <results-dir> <pairs>
+  gate.py scroll prove <base-out> <base-out> <results-dir> <pairs>
   gate.py scale|perf|ios|start|scroll compare <base-out> <head-out> <results-dir> <pairs>
 
 The control runs first: base against itself. compare needs its result and the same number of pairs.
+prove is a control whose second side does 1 ms of extra work in each of the 480 steps: the program must see it.
 ios, start and scroll need SIM, the simulator's id.
 """
 import filecmp, glob, json, os, random, re, statistics as st, subprocess, sys, tempfile, time
@@ -77,7 +79,7 @@ def launch(kind, out):
                 sys.exit(f"another build is installed: {file}")
         with tempfile.TemporaryDirectory() as folder:
             log = f"{folder}/log"
-            simctl("launch", "--terminate-running-process", f"--stdout={log}", f"--stderr={log}.err", sim, bundle, "-BenchBundle", name, "-BenchMode", mode, "-BenchLabel", name)
+            simctl("launch", "--terminate-running-process", f"--stdout={log}", f"--stderr={log}.err", sim, bundle, "-BenchBundle", name, "-BenchMode", mode, "-BenchLabel", name, "-GateExtraMs", os.environ.get("GATE_EXTRA_MS", "0"))
             hit = None
             for _ in range(seconds * 10):
                 time.sleep(0.1)
@@ -124,6 +126,8 @@ def line(row, n, control=None):
         return text + (": too wide" if width > LIMIT else "")
     if "change" not in control or control["high"] - control["low"] > LIMIT:
         return f"{text}: cannot answer (control)"
+    if row.endswith(("commits", "hostCalls")) and n["change"] < -LIMIT:
+        return f"{text}: pass, but far lower: look for lost updates"
     return text + (": above the limit" if n["change"] > LIMIT else ": pass")
 
 
@@ -132,8 +136,8 @@ def main(kind, mode, base, other, results, pairs):
     os.makedirs(results, exist_ok=True)
     name = f"{results}/{kind}-{{}}"
     control = {}
-    if mode == "control" and os.path.realpath(base) != os.path.realpath(other):
-        sys.exit("a control compares one build with itself")
+    if mode != "compare" and os.path.realpath(base) != os.path.realpath(other):
+        sys.exit("control and prove compare one build with itself")
     if mode == "compare":
         with open(name.format("control.json")) as f:
             before = json.load(f)
@@ -145,7 +149,8 @@ def main(kind, mode, base, other, results, pairs):
     for i in range(pairs):
         got = {}
         for side, out in (("base", base), ("other", other))[:: 1 if i % 2 == 0 else -1]:
-            r = subprocess.run(command(kind, out), capture_output=True, text=True)
+            extra = "1" if mode == "prove" and side == "other" else "0"
+            r = subprocess.run(command(kind, out), capture_output=True, text=True, env=os.environ | {"GATE_EXTRA_MS": extra})
             values = parse(kind, r.stdout + r.stderr) if r.returncode == 0 else {}
             raw.write(json.dumps({"pair": i, "side": side, "exit": r.returncode, "load": os.getloadavg()[0], "rows": values, "output": (r.stdout + r.stderr)[-4000:]}) + "\n")
             raw.flush()
@@ -171,6 +176,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["launch"] and len(a) == 3:
         sys.exit(launch(*a[1:]))
-    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start", "scroll") or a[1] not in ("control", "compare"):
+    if len(a) != 6 or a[0] not in ("scale", "perf", "ios", "start", "scroll") or a[1] not in ("control", "compare", "prove") or (a[1] == "prove" and a[0] != "scroll"):
         sys.exit(__doc__)
     sys.exit(main(*a))

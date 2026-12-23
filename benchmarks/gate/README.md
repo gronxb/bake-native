@@ -17,7 +17,7 @@ python3 "$KIT/gate.py" scale control "$OUT/base" "$OUT/base" "$OUT/results" 40
 python3 "$KIT/gate.py" scale compare "$OUT/base" "$OUT/head" "$OUT/results" 40
 ```
 
-Then the same with `perf`, and with `ios` and `start` and `SIM=<id of a booted simulator>`. `start` takes 12 pairs, the others 40. Run them alone on the
+Then the same with `perf`, and with `ios` and `start` and `SIM=<id of a booted simulator>`. `start` and `scroll` take 12 pairs, the others 40. Run them alone on the
 machine, one after the other. A second run needs a new results folder; the script never writes over one.
 
 ## Configuration
@@ -64,7 +64,8 @@ anchored box gives the core nothing to do, so there is no time to compare for it
 A scroll is 480 steps of a timer with 60 steps a second: 9,600 points down, one second of rest and back, while four
 visible prices change 20 times a second. The offsets are the same in every run. **It shows whether we do more work per
 scroll. It says nothing about dropped frames:** a program moves the list, not a finger, and a simulator draws other than
-a phone. The prices follow the clock, so the number of commits can differ by a few between two runs of one build.
+a phone. `scroll prove` runs one build against itself with 1 ms of extra main-thread work per step on one side; it runs
+before the control and has to show about 480 ms more. The prices follow the clock, so the number of commits can differ by a few between two runs of one build.
 
 ## Reading the result
 
