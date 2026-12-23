@@ -46,6 +46,8 @@ class BakeImeBelow30Test {
         }
         root.imeState.keyboardEventForTest = { state, overlap -> events += state to overlap }
         root.imeState.below30.animationsAreOn = { false }
+        // The system has nothing else to say here. [BakeImeResizeTest] has a window that is behind.
+        root.imeState.below30.layOutAgain = { root.reportImeBelow30() }
         root.imeState.below30.visibleBottom = VisibleBottom {
             reads++
             visibleBottom
