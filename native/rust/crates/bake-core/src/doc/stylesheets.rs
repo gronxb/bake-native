@@ -63,6 +63,24 @@ impl DocCore {
         }
     }
 
+    /// Update the document's display scale (`dpr`) at runtime (e.g. moving a desktop window
+    /// across monitors or changing Android display density). Invalidates cached text measurements
+    /// and marks every node dirty so `line-height`, borders, and `1 / (64 * dpr)` box edges
+    /// re-quantize on the next commit. No-op when `dpr` is unchanged or non-finite.
+    pub unsafe fn set_scale(&mut self, dpr: f32) {
+        if !dpr.is_finite() {
+            return;
+        }
+        let next = dpr.max(0.5);
+        if (self.dpr - next).abs() <= f32::EPSILON {
+            return;
+        }
+        self.dpr = next;
+        self.text_cache.invalidate_all();
+        self.css.set_environment(self.viewport_w, self.viewport_h, self.dark_mode, self.dpr);
+        self.mark_all_dirty();
+    }
+
     pub unsafe fn set_environment(&mut self, dark_mode: bool, dpr: f32, rtl: bool, locale: &str) {
         let mut changed = false;
         let dark_changed = self.dark_mode != dark_mode;

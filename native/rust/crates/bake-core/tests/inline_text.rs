@@ -13,6 +13,7 @@ use std::ffi::c_void;
 mod support;
 use support::mock_doc;
 use support::MockDoc as Doc;
+use bake_core::layout::LayoutEngine;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::tags::Tag;
@@ -161,15 +162,18 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
     }
 }
 
-/// Issue #381: end-to-end `Doc::commit` verification across DPR 1, 2, and 3 for
-/// Blink's `ComputedFontSizeAsFixed()` -> `MinimumValueForLength` line-height rule
-/// (`13.12px * 1.4`) and shared `1 / (64 * dpr)` quantization on `margin`, `padding`,
-/// `gap`, and `inset` (positive and negative).
+/// Issue #381: end-to-end `Doc::commit` verification across integer & fractional scales
+/// (`1`, `1.25`, `1.5`, `2`, `2.625`, `3`) for Blink's `ComputedFontSizeAsFixed()` ->
+/// `MinimumValueForLength` line-height rule (`13.12px * 1.4`) and shared `1 / (64 * dpr)`
+/// quantization on `margin`, `padding`, `gap`, and `inset` (positive and negative).
 #[test]
 fn layout_unit_font_size_line_height_and_box_edges_match_chromium_across_dpr() {
     for (dpr, lh_units, pos_edge_units, neg_edge_units) in [
         (1.0f32, 1176, 153, -153),
+        (1.25f32, 1470, 192, -192),
+        (1.5f32, 1764, 230, -230),
         (2.0f32, 2350, 307, -307),
+        (2.625f32, 3085, 403, -403),
         (3.0f32, 3526, 460, -460),
     ] {
         unsafe {
@@ -213,6 +217,93 @@ fn layout_unit_font_size_line_height_and_box_edges_match_chromium_across_dpr() {
             assert_eq!(abs_r[0], expected_pos, "dpr={dpr} positive inset left");
             assert_eq!(abs_r[1], expected_neg, "dpr={dpr} negative inset top");
         }
+    }
+}
+
+/// Issue #381: changing `dpr` at runtime (via `set_scale`, `set_environment`, or direct host
+/// `doc.dpr = ...` mutation) re-quantizes every node's `line-height` and `margin`/`padding`/
+/// `gap`/`inset` so all rects and frames equal a fresh document built at the target scale,
+/// while unchanged steady-state commits remain a 0-node no-op.
+#[test]
+fn runtime_scale_change_requantizes_all_nodes_to_match_fresh_document() {
+    const CSS: &str = "body { margin: 0 }
+        .stack { display: flex; flex-direction: column; padding: 1.3px 0.15rem; row-gap: 2.4px; }
+        .lead { font-size: 13.12px; line-height: 1.4; margin-top: 2.4px; margin-left: 1.3px; }
+        .neg { width: 20px; height: 20px; margin-left: -1.3px; margin-top: 0.7px; }
+        .abs-wrap { position: relative; width: 100px; height: 100px; padding-left: 0.7px; }
+        .abs-pos { position: absolute; width: 10px; height: 10px; left: 1.3px; top: -2.4px; }";
+
+    unsafe fn build_tree(doc: &mut Doc) -> [*mut Node; 5] {
+        let root = doc.root;
+        let stack = el(doc, root, Tag::View, "stack");
+        let lead = text(doc, stack, Tag::Text, "lead", "Starter");
+        let neg = el(doc, stack, Tag::View, "neg");
+        let wrap = el(doc, root, Tag::View, "abs-wrap");
+        let abs_pos = el(doc, wrap, Tag::View, "abs-pos");
+        [stack, lead, neg, wrap, abs_pos]
+    }
+
+    unsafe fn snapshot(doc: &Doc, nodes: [*mut Node; 5]) -> Vec<([f32; 4], [f32; 4], f32)> {
+        nodes
+            .into_iter()
+            .map(|n| {
+                let f = doc.layout.frame((*n).layout_id);
+                let a = (*n).applied_frame;
+                (
+                    [f.x, f.y, f.w, f.h],
+                    [a.x, a.y, a.w, a.h],
+                    (*n).computed.inherited.line_height,
+                )
+            })
+            .collect()
+    }
+
+    unsafe {
+        let mut live = doc_with(CSS);
+        let live_nodes = build_tree(&mut live);
+        live.commit(390.0, 844.0);
+        let snap_1x = snapshot(&live, live_nodes);
+
+        // Steady-state commit at unchanged scale visits 0 nodes.
+        assert_eq!(live.commit(390.0, 844.0).nodes_visited, 0);
+
+        // 1. Change scale 1.0 -> 1.5 via `set_scale`.
+        live.set_scale(1.5);
+        let stats_15 = live.commit(390.0, 844.0);
+        assert!(stats_15.nodes_visited > 0);
+        let snap_live_15 = snapshot(&live, live_nodes);
+        assert_ne!(snap_live_15, snap_1x, "1.5x layout must differ from 1.0x");
+        assert_eq!(live.commit(390.0, 844.0).nodes_visited, 0, "steady-state after 1.5x");
+
+        let mut fresh_15 = doc_with(CSS);
+        fresh_15.set_scale(1.5);
+        let fresh_15_nodes = build_tree(&mut fresh_15);
+        fresh_15.commit(390.0, 844.0);
+        assert_eq!(snap_live_15, snapshot(&fresh_15, fresh_15_nodes));
+
+        // 2. Direct host `doc.dpr = 1.25` mutation (as GPUI `set_viewport` does) at same viewport.
+        live.dpr = 1.25;
+        assert!(live.commit(390.0, 844.0).nodes_visited > 0);
+        let snap_live_125 = snapshot(&live, live_nodes);
+        assert_eq!(live.commit(390.0, 844.0).nodes_visited, 0, "steady-state after 1.25x");
+
+        let mut fresh_125 = doc_with(CSS);
+        fresh_125.dpr = 1.25;
+        let fresh_125_nodes = build_tree(&mut fresh_125);
+        fresh_125.commit(390.0, 844.0);
+        assert_eq!(snap_live_125, snapshot(&fresh_125, fresh_125_nodes));
+
+        // 3. Change scale to 2.625 via `set_environment`.
+        live.set_environment(false, 2.625, false, "en-US");
+        assert!(live.commit(390.0, 844.0).nodes_visited > 0);
+        let snap_live_2625 = snapshot(&live, live_nodes);
+        assert_eq!(live.commit(390.0, 844.0).nodes_visited, 0, "steady-state after 2.625x");
+
+        let mut fresh_2625 = doc_with(CSS);
+        fresh_2625.set_environment(false, 2.625, false, "en-US");
+        let fresh_2625_nodes = build_tree(&mut fresh_2625);
+        fresh_2625.commit(390.0, 844.0);
+        assert_eq!(snap_live_2625, snapshot(&fresh_2625, fresh_2625_nodes));
     }
 }
 

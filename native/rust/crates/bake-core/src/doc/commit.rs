@@ -4,10 +4,15 @@ use std::time::Instant;
 
 impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
-        if self.layout_state.viewport_changed(w, h) {
+        let eff_dpr = if self.dpr.is_finite() { self.dpr.max(0.5) } else { 1.0 };
+        if self.layout_state.dpr_changed(eff_dpr) {
+            self.text_cache.invalidate_all();
+            self.css.set_environment(w, h, self.dark_mode, eff_dpr);
+            self.mark_all_dirty();
+        } else if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
             (*self.root).dirty |= DIRTY_LAYOUT;
-            if self.css.set_environment(w, h, self.dark_mode, self.dpr) {
+            if self.css.set_environment(w, h, self.dark_mode, eff_dpr) {
                 self.mark_all_dirty();
             }
         } else if !self.layout_dirty()
@@ -100,7 +105,8 @@ impl<H: NativeHostConfig> Doc<H> {
             {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;
             }
-            self.layout_state.finish(w, h);
+            let eff_dpr = if self.dpr.is_finite() { self.dpr.max(0.5) } else { 1.0 };
+            self.layout_state.finish(w, h, eff_dpr);
 
             // An RTL root whose content overflows to the left (negative x in Taffy) shifts its
             // document coordinates right by `left_overflow` and advances `root.scroll_x` by the

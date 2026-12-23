@@ -33,16 +33,17 @@ pub(super) fn math_calc_handle(id: MathId) -> taffy::CalcHandle {
 }
 
 /// Quantizes a CSS length in logical px to Blink's `LayoutUnit` grid (`1 / (64 * dpr)`),
-/// truncating toward zero to match Blink's `LayoutUnit(float)` conversion for positive and
-/// negative box edges (`margin`, `padding`, `gap`, `inset`).
+/// matching Blink's `f32` zoom (`px * scale`) and `LayoutUnit(float)` truncation toward zero
+/// for positive and negative box edges (`margin`, `padding`, `gap`, `inset`).
 #[inline]
 pub(crate) fn quantize_layout_unit(px: f32, dpr: f32) -> f32 {
     if !px.is_finite() {
         return px;
     }
     let scale = if dpr.is_finite() { dpr.max(1.0) } else { 1.0 };
-    let scale_unit = f64::from(scale) * 64.0;
-    let quantized = ((f64::from(px) * scale_unit).trunc() / scale_unit) as f32;
+    let zoomed = px * scale;
+    let units = (zoomed * 64.0).trunc();
+    let quantized = (f64::from(units) / (f64::from(scale) * 64.0)) as f32;
     if quantized == 0.0 { 0.0 } else { quantized }
 }
 
@@ -495,80 +496,98 @@ mod tests {
 
     #[test]
     fn chromium_probed_box_edges_quantize_at_1_over_64_dpr() {
-        // Measured in Playwright Chromium (`--force-device-scale-factor={1,2,3}`) across
-        // margin, padding, gap, position:absolute inset, and position:relative inset:
-        // (px, units_at_dpr1, units_at_dpr2, units_at_dpr3) where quantized = units / (64 * dpr).
-        const CASES: &[(f32, i32, i32, i32)] = &[
-            (2.4, 153, 307, 460), // 0.15rem
-            (1.3, 83, 166, 249),
-            (3.7, 236, 473, 710),
-            (0.5, 32, 64, 96),
-            (10.125, 648, 1296, 1944),
-            (0.7, 44, 89, 134),
-            (0.1, 6, 12, 19),
-            (0.01, 0, 1, 1),
-            (0.333, 21, 42, 63),
-            (5.25, 336, 672, 1008),
-            (7.89, 504, 1009, 1514),
-            (12.345, 790, 1580, 2370),
-            (1.5, 96, 192, 288),
-            (1.999, 127, 255, 383),
-            (0.0078125, 0, 1, 1),
-            (0.015625, 1, 2, 3),
-            (0.0234375, 1, 3, 4),
-            // Negative fractional values truncate toward zero (not floor).
-            (-2.4, -153, -307, -460),
-            (-1.3, -83, -166, -249),
-            (-3.7, -236, -473, -710),
-            (-0.5, -32, -64, -96),
-            (-10.125, -648, -1296, -1944),
-            (-0.7, -44, -89, -134),
-            (-0.1, -6, -12, -19),
-            (-0.01, 0, -1, -1),
-            (-0.333, -21, -42, -63),
-            (-5.25, -336, -672, -1008),
-            (-7.89, -504, -1009, -1514),
-            (-12.345, -790, -1580, -2370),
-            (-1.5, -96, -192, -288),
-            (-1.999, -127, -255, -383),
-            (-0.0078125, 0, -1, -1),
-            (-0.015625, -1, -2, -3),
-            (-0.0234375, -1, -3, -4),
+        // Measured in Playwright Chromium (`--force-device-scale-factor={1,1.25,1.5,2,2.625,3}`)
+        // across margin, padding, gap, position:absolute inset, and position:relative inset.
+        // Every negative value matched `-units` (truncation toward zero) across all 6 scales.
+        const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 2.0, 2.625, 3.0];
+        const CASES: &[(f32, [i32; 6])] = &[
+            (2.4, [153, 192, 230, 307, 403, 460]), // 0.15rem
+            (1.3, [83, 104, 124, 166, 218, 249]),  // f32 vs f64 discriminator at 1.25x (104 vs 103)
+            (3.7, [236, 296, 355, 473, 621, 710]),
+            (0.5, [32, 40, 48, 64, 84, 96]),
+            (10.125, [648, 810, 972, 1296, 1701, 1944]),
+            (0.7, [44, 56, 67, 89, 117, 134]),     // f32 vs f64 discriminator at 1.25x (56 vs 55)
+            (0.1, [6, 8, 9, 12, 16, 19]),
+            (0.01, [0, 0, 0, 1, 1, 1]),
+            (0.333, [21, 26, 31, 42, 55, 63]),
+            (5.25, [336, 420, 504, 672, 882, 1008]),
+            (7.89, [504, 631, 757, 1009, 1325, 1514]),
+            (12.345, [790, 987, 1185, 1580, 2073, 2370]),
+            (1.5, [96, 120, 144, 192, 252, 288]),
+            (1.999, [127, 159, 191, 255, 335, 383]),
+            (0.0078125, [0, 0, 0, 1, 1, 1]),
+            (0.015625, [1, 1, 1, 2, 2, 3]),
+            (0.0234375, [1, 1, 2, 3, 3, 4]),
+            // Additional 1.25x / 1.5x / 2.625x f32 boundary discriminators probed in Chromium:
+            (1.4, [89, 112, 134, 179, 235, 268]),
+            (1.8, [115, 144, 172, 230, 302, 345]),
+            (2.6, [166, 208, 249, 332, 436, 499]),
+            (2.8, [179, 224, 268, 358, 470, 537]),
+            (3.6, [230, 288, 345, 460, 604, 691]),
+            (3.8, [243, 304, 364, 486, 638, 729]),
+            (4.2, [268, 336, 403, 537, 705, 806]),
+            (5.6, [358, 448, 537, 716, 940, 1075]),
+            (7.2, [460, 576, 691, 921, 1209, 1382]),
+            (8.4, [537, 672, 806, 1075, 1411, 1612]),
+            (11.2, [716, 896, 1075, 1433, 1881, 2150]),
+            (14.4, [921, 1152, 1382, 1843, 2419, 2764]),
+            (16.8, [1075, 1344, 1612, 2150, 2822, 3225]),
+            (0.9, [57, 72, 86, 115, 151, 172]),
+            (1.9, [121, 152, 182, 243, 319, 364]),
+            (2.1, [134, 168, 201, 268, 352, 403]),
+            (2.3, [147, 184, 220, 294, 386, 441]),
+            (3.1, [198, 248, 297, 396, 520, 595]),
+            (3.3, [211, 264, 316, 422, 554, 633]),
+            (4.1, [262, 328, 393, 524, 688, 787]),
+            (4.7, [300, 376, 451, 601, 789, 902]),
+            (5.1, [326, 408, 489, 652, 856, 979]),
+            (6.1, [390, 488, 585, 780, 1024, 1171]),
+            (0.35, [22, 28, 33, 44, 58, 67]),
+            (0.45, [28, 36, 43, 57, 75, 86]),
+            (0.65, [41, 52, 62, 83, 109, 124]),
+            (0.95, [60, 76, 91, 121, 159, 182]),
+            (1.15, [73, 92, 110, 147, 193, 220]),
+            (1.65, [105, 132, 158, 211, 277, 316]),
+            (2.35, [150, 188, 225, 300, 394, 451]),
         ];
 
-        for &(px, u1, u2, u3) in CASES {
-            for (dpr, expected_units) in [(1.0f32, u1), (2.0f32, u2), (3.0f32, u3)] {
-                let scale_unit = f64::from(dpr) * 64.0;
-                let expected = (f64::from(expected_units) / scale_unit) as f32;
-                let got = quantize_layout_unit(px, dpr);
-                assert_eq!(got, expected, "quantize_layout_unit({px}, {dpr})");
-                if expected == 0.0 {
-                    assert!(got.is_sign_positive(), "zero must normalize -0.0 to +0.0");
-                }
+        for &(base_px, units_by_scale) in CASES {
+            for sign in [1i32, -1i32] {
+                let px = base_px * (sign as f32);
+                for (dpr, base_units) in SCALES.into_iter().zip(units_by_scale) {
+                    let expected_units = base_units * sign;
+                    let scale_unit = f64::from(dpr) * 64.0;
+                    let expected = (f64::from(expected_units) / scale_unit) as f32;
+                    let got = quantize_layout_unit(px, dpr);
+                    assert_eq!(got, expected, "quantize_layout_unit({px}, {dpr})");
+                    if expected == 0.0 {
+                        assert!(got.is_sign_positive(), "zero must normalize -0.0 to +0.0");
+                    }
 
-                // Verify all four box edges route through the shared 1/(64*dpr) helper.
-                let mut s = default_computed();
-                s.margin_top = Dim::Point(px);
-                s.margin_left = Dim::Calc(px, 0.0);
-                s.top = Dim::Point(px);
-                s.left = Dim::Point(px);
-                if px >= 0.0 {
-                    s.padding_top = Dim::Point(px);
-                    s.padding_left = Dim::Calc(px, 0.0);
-                    s.gap = Some(px);
-                }
-                let ts = to_taffy_style(&s, None, false, false, 390.0, 844.0, dpr);
-                assert_eq!(ts.margin.top, LengthPercentageAuto::length(expected));
-                assert_eq!(ts.margin.left, LengthPercentageAuto::length(expected));
-                assert_eq!(ts.inset.top, LengthPercentageAuto::length(expected));
-                assert_eq!(ts.inset.left, LengthPercentageAuto::length(expected));
-                if px >= 0.0 {
-                    assert_eq!(ts.padding.top, LengthPercentage::length(expected));
-                    assert_eq!(ts.padding.left, LengthPercentage::length(expected));
-                    assert_eq!(ts.gap.width, LengthPercentage::length(expected));
-                    assert_eq!(ts.gap.height, LengthPercentage::length(expected));
-                    let root_ts = to_taffy_style(&s, None, true, false, 390.0, 844.0, dpr);
-                    assert_eq!(root_ts.padding.top, LengthPercentage::length(expected));
+                    // Verify all four box edges route through the shared 1/(64*dpr) helper.
+                    let mut s = default_computed();
+                    s.margin_top = Dim::Point(px);
+                    s.margin_left = Dim::Calc(px, 0.0);
+                    s.top = Dim::Point(px);
+                    s.left = Dim::Point(px);
+                    if px >= 0.0 {
+                        s.padding_top = Dim::Point(px);
+                        s.padding_left = Dim::Calc(px, 0.0);
+                        s.gap = Some(px);
+                    }
+                    let ts = to_taffy_style(&s, None, false, false, 390.0, 844.0, dpr);
+                    assert_eq!(ts.margin.top, LengthPercentageAuto::length(expected));
+                    assert_eq!(ts.margin.left, LengthPercentageAuto::length(expected));
+                    assert_eq!(ts.inset.top, LengthPercentageAuto::length(expected));
+                    assert_eq!(ts.inset.left, LengthPercentageAuto::length(expected));
+                    if px >= 0.0 {
+                        assert_eq!(ts.padding.top, LengthPercentage::length(expected));
+                        assert_eq!(ts.padding.left, LengthPercentage::length(expected));
+                        assert_eq!(ts.gap.width, LengthPercentage::length(expected));
+                        assert_eq!(ts.gap.height, LengthPercentage::length(expected));
+                        let root_ts = to_taffy_style(&s, None, true, false, 390.0, 844.0, dpr);
+                        assert_eq!(root_ts.padding.top, LengthPercentage::length(expected));
+                    }
                 }
             }
         }
@@ -577,7 +596,7 @@ mod tests {
         pct_s.margin_left = Dim::Percent(10.0);
         pct_s.padding_left = Dim::Percent(5.0);
         pct_s.left = Dim::Percent(25.0);
-        let pts = to_taffy_style(&pct_s, None, false, false, 390.0, 844.0, 3.0);
+        let pts = to_taffy_style(&pct_s, None, false, false, 390.0, 844.0, 2.625);
         assert_eq!(pts.margin.left, LengthPercentageAuto::percent(0.1));
         assert_eq!(pts.padding.left, LengthPercentage::percent(0.05));
         assert_eq!(pts.inset.left, LengthPercentageAuto::percent(0.25));
