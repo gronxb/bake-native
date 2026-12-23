@@ -22,13 +22,6 @@
     "android.hardware.biometrics.BiometricManager#canAuthenticate": 1,
     "android.hardware.biometrics.BiometricPrompt.Builder#setDeviceCredentialAllowed": 1
   },
-  "registry/modules/haptics/Haptics.kt": {
-    "android.os.VibrationEffect#EFFECT_CLICK": 2,
-    "android.os.VibrationEffect#EFFECT_DOUBLE_CLICK": 1,
-    "android.os.VibrationEffect#EFFECT_HEAVY_CLICK": 1,
-    "android.os.VibrationEffect#EFFECT_TICK": 2,
-    "android.os.VibrationEffect#createPredefined": 1
-  },
   "registry/modules/hinge/Hinge.kt": {
     "android.app.Activity#unregisterActivityLifecycleCallbacks": 1
   },
