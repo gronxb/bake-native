@@ -1,7 +1,7 @@
 import { Image, List, Pressable, ScrollView, Text, TextInput, View } from '@bake-native/octane';
 import { useLayoutEffect, useState } from 'octane';
 
-const rows = Array.from({ length: 20 }, (_, id) => ({ id }));
+const rows = Array.from({ length: 20 }, (_, row) => ({ key: String(row) }));
 
 // The page of `commit-page-cases.ts` in core.
 export function App({ report }) @{
@@ -28,7 +28,7 @@ export function App({ report }) @{
     <View accessibilityLabel="box" onLayout={() => saw('layout')} />
     <ScrollView accessibilityLabel="scroll" onScroll={() => saw('scroll')}><Text>Row</Text></ScrollView>
     <List className="list" data={rows} itemHeight={20} style={{ height: 40 }}
-      renderItem={({ item }) => <Text>{'Row ' + item.id + ' ' + mode}</Text>} />
+      renderItem={({ index }) => <Text>{'Row ' + index + ' ' + mode}</Text>} />
     <Image accessibilityLabel="image" source={{ uri: 'https://a.test/a.png' }} onLoad={() => saw('load')} />
     <View accessibilityLabel="moving" onTransitionEnd={() => saw('transitionend')} onAnimationEnd={() => saw('animationend')} />
   </View>

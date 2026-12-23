@@ -3,7 +3,7 @@ import { commitPageCases, type PageProps } from '../../core/test/commit-page-cas
 import { Image, List, Pressable, ScrollView, Text, TextInput, View } from './index.js';
 import { reactRenderer } from './native-reconciler.js';
 
-const rows = Array.from({ length: 20 }, (_, id) => ({ id }));
+const rows = Array.from({ length: 20 }, (_, row) => ({ key: String(row) }));
 
 // The page of `commit-page-cases.ts` in core.
 function App({ report }: PageProps) {
@@ -45,7 +45,7 @@ function App({ report }: PageProps) {
       data: rows,
       itemHeight: 20,
       style: { height: 40 },
-      renderItem: ({ item }: { item: { id: number } }) => h(Text, null, 'Row ' + item.id + ' ' + mode),
+      renderItem: ({ index }) => h(Text, null, 'Row ' + index + ' ' + mode),
     }),
     h(Image, { accessibilityLabel: 'image', source: { uri: 'https://a.test/a.png' }, onLoad: () => saw('load') }),
     h(View, {
