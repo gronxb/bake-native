@@ -13,6 +13,10 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.dismissPicker()
     }
     if (view is BakeImageView) view.releaseCallbacks()
+    if (view is BakeWebView) {
+        webViews.remove(view)
+        view.end()
+    }
     if (view is BakeScroll) {
         view.scrollLimit = null
         view.setScrollDetailHandler(null)
@@ -39,6 +43,11 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         handlerBindings.remove(ptr)
         nodeViews.remove(ptr and BakeViewHost.NODE_KEY_MASK)
     }
+}
+
+internal fun BakeViewHost.endWebViews() {
+    for (view in webViews) view.end()
+    webViews.clear()
 }
 
 internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
@@ -124,7 +133,7 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
     if (customTypeId == BakeWebView.CUSTOM_TYPE_ID ||
         customTypeId == BakeNativeCustomViewRegistry.typeIdFor("WebView")
     ) {
-        val wv = BakeWebView(context)
+        val wv = BakeWebView(context).also { webViews.add(it) }
         wv.setCustomEventEmitter { event, payloadJson ->
             val nodePtr = viewNodePtrs[wv] ?: return@setCustomEventEmitter
             onDispatchEvent(nodePtr, event, 0.0, payloadJson)
