@@ -329,7 +329,21 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     )
   }
 
+  /// The field whose focus event runs. UIKit is still inside `becomeFirstResponder` then.
+  private static weak var inFocusEvent: BakeTextInput?
+
+  /// Call before `view` leaves the window. When the focus event of a field takes the field out, UIKit ends
+  /// its focus without `textFieldDidEndEditing`, and the app never hears the blur (#784). A resign while the
+  /// field is still in the window does tell. At any other time UIKit tells by itself, also for a text area.
+  static func endFocusEvent(in view: UIView) {
+    guard let field = inFocusEvent, field.isFirstResponder, field.isDescendant(of: view) else { return }
+    field.resignFirstResponder()
+  }
+
   func textFieldDidBeginEditing(_ textField: UITextField) {
+    let outer = Self.inFocusEvent
+    Self.inFocusEvent = self
+    defer { Self.inFocusEvent = outer }
     let current = textField.text ?? ""
     valueAtFocus = current
     textEditing.reset(value: current)
