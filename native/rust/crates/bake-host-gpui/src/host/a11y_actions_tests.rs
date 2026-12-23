@@ -288,6 +288,19 @@ fn only_a_text_field_has_a_selection() {
     assert!(!host.a11y_perform_action(slider, "replaceSelection", Some("x")));
 }
 
+#[test]
+fn a_header_button_answers_only_to_its_own_press() {
+    let mut host = host_with_header();
+    let star = find(&host.a11y_tree().unwrap(), "button", "star").frame;
+    let (x, y) = (star.x + star.w / 2.0, star.y + star.h / 2.0);
+    for (from, count) in [((200.0, 600.0), 0), ((x, y), 1)] {
+        host.handle_pointer_down(from.0, from.1);
+        host.handle_pointer_up(x, y);
+        host.handle_click(x, y);
+        assert_eq!(events(&host).iter().filter(|e| *e == "press:star").count(), count);
+    }
+}
+
 /// A page with an unchecked checkbox and an unchecked radio logging every dispatched event as
 /// `ev=<type>:<payload>:<checked_extra>`. Sets `globalThis.__preventPress = true` to test
 /// `preventDefault()` on click.
