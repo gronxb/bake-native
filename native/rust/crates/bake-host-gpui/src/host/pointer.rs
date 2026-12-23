@@ -23,7 +23,10 @@ use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
 pub(super) struct OverlayPress {
     origin: (f32, f32),
-    target: Option<(u64, Option<u64>)>,
+    /// The open modal's show. A press on one show makes no click on another.
+    show: Option<u64>,
+    /// What the press reached. Only compared: a node in it may be gone at the release.
+    route: ClickRoute,
     interrupted: bool,
 }
 
@@ -33,7 +36,7 @@ enum SheetHit {
 }
 
 /// What a click at a point reaches (`BakeDesktopHost::click_route`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum ClickRoute {
     /// Outside the presented sheet: the click dismisses it.
     DismissSheet(*mut Node),
@@ -352,9 +355,16 @@ impl BakeDesktopHost {
         let mut changed = prev_active != hit;
         let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
         self.doc.overlays.begin_outside(hit);
+        let route = self.click_route(x, y);
+        // The handlers of this press can already move, hide or remove what was hit.
+        self.doc.input.pressed = match route {
+            ClickRoute::Node { hit } => hit,
+            _ => std::ptr::null_mut(),
+        };
         self.overlay_press = Some(OverlayPress {
             origin: (x, y),
-            target: self.doc.overlays.press_target(id),
+            show: self.doc.overlays.press_target(id).map(|(show, _)| show),
+            route,
             interrupted: false,
         });
         let over = self.nearest_pointer_node(hit);
@@ -522,8 +532,7 @@ impl BakeDesktopHost {
         self.touch_action_lock = 0;
         let hit = unsafe { self.hit_test_desktop(x, y) };
         if let Some(press) = &mut self.overlay_press {
-            let id = unsafe { hit.as_ref().map(|n| u64::from(n.layout_id)) };
-            press.interrupted |= press.target != self.doc.overlays.press_target(id);
+            press.interrupted |= press.show != self.doc.overlays.press_target(None).map(|(show, _)| show);
         }
         let prev_active = self.doc.input.active;
         unsafe { self.doc.input.set_active(std::ptr::null_mut()) };
