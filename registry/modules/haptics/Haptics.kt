@@ -76,4 +76,9 @@ class HapticsModule(
         play(if ((type ?: NotificationType.SUCCESS) == NotificationType.SUCCESS) Feedback.CLICK else Feedback.DOUBLE_CLICK)
 
     override fun selection() = play(Feedback.TICK)
+
+    companion object {
+        /** Whether this run of the app named the missing permission. Only tests set it back. */
+        internal var missingVibrateWarned = false
+    }
 }
