@@ -23,6 +23,15 @@ export declare class NativeListenerList<E = unknown> {
   clear(): void;
   [Symbol.iterator](): IterableIterator<((event: E) => void) & { capture: boolean }>;
 }
+export {
+  addDeclarations,
+  addLonghands,
+  encoderOrder,
+  inSourceOrder,
+  mergeStyle,
+  overlapsStyle,
+  webSourceOrder,
+} from './style-order.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export declare function browserFrame(
   box: object,
@@ -259,7 +268,10 @@ type PrepareListWindow = <T>(
   keyExtractor?: (item: T, index: number) => string,
   recycleItems?: boolean,
 ) => ListWindow<T>;
-export declare function createListSlotPool(capacity: number): {
+export declare function createListSlotPool(
+  capacity: number,
+  hostBinds?: boolean,
+): {
   readonly capacity: number;
   prepare: PrepareListWindow;
   commit(view: ListWindow): void;
