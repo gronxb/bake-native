@@ -132,6 +132,11 @@ class BakeImeSheetDeviceTest {
                 } else {
                     after.closedOnce(name)
                 }
+                // The keyboard has gone and the extra window is still there, until the page's field loses the focus.
+                if (close != "dismiss") screen.main { screen.root.dismissSheetDialog(notifyJs = false) }
+                screen.hasWindows("$name, sheet has gone", ImeTestScreen.ACTIVITY, screen.extraOfPage)
+                screen.main { screen.hostField.requestFocus() }
+                screen.hasWindows("$name, the page's field has lost the focus", ImeTestScreen.ACTIVITY)
             } finally {
                 screen.close()
             }
