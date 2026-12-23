@@ -51,9 +51,15 @@ show() {
   shift 2
   for arg in "$@"; do set -- "$@" "--launch-args=$arg"; shift; done
   step "open-$picture" device open "$APP" --activity .Pictures404Activity --relaunch --no-snapshot "$@"
+  step "clear-$picture" device logs clear --restart
   sleep "$seconds"
   step "shot-$picture" device screenshot "$OUT/$picture.png"
   echo "$OUT/$picture.png"
+  # A live picture has no sheet and logs no DONE.
+  step "log-$picture" device logs read 1000
+  if grep -w FAULT "$OUT/log-$picture.log"; then echo "FAULT in $picture"; exit 1; fi
+  case "$picture" in live-*) return ;; esac
+  grep "DONE" "$OUT/log-$picture.log" || { echo "$picture is not done, see $OUT/log-$picture.log"; exit 1; }
 }
 app() {
   step "gradle-$1" sh native/android/gradlew --project-dir native/android :bakenative-demo:assembleDebug
