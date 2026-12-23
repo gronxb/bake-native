@@ -1195,11 +1195,22 @@
       "bundle": "keyed-list"
     },
     {
+      "id": "focus-loop",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 95,
+      "title": "Focus loop",
+      "description": "Two focus changes in one handler (tools/android-ime-probe/focus-loop.sh, issue 638). Not for main.",
+      "example": "tests/focus-loop/react",
+      "bundle": "focus-loop"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 95,
+      "order": 96,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
