@@ -1,4 +1,4 @@
-import { libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
+import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
 import { appSourcePath, projectError } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
@@ -404,6 +404,7 @@ export function builtInViews(
       if (!react && !file.endsWith('.tsrx')) return null;
       const app = opts && appSourcePath(opts.root, file);
       const library = !app && libraryIntrinsics(file, opts?.renderer);
+      if (opts && !app && !library) checkRendererPeer(code, file, opts.root, opts.renderer);
       let lowered: ReturnType<typeof lowerViews>;
       try {
         lowered = lowerViews(
