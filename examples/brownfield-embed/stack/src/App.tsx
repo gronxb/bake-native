@@ -34,10 +34,10 @@ export default function App({ show = '', black = false }: { show?: string; black
           {content('sheet', 24, '#e11d8f')}
         </BottomSheet>
       </Host>
-      {open === 'window'
+      {open === 'window' || open === 'tall'
         ? createElement(
             WINDOW_SHEET,
-            { role: 'dialog', open: true, style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 180 } },
+            { role: 'dialog', open: true, style: { position: 'absolute', left: 0, right: 0, bottom: 0, height: open === 'tall' ? '105%' : 180 } },
             content('window', 24, '#e11d8f'),
           )
         : null}

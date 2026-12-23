@@ -15,13 +15,22 @@ if (!serial || !out) throw new Error('usage: node probes/811/pictures.ts <serial
 const APP = 'com.bakenative.examples.brownfield';
 const ACTIVITY = `${APP}/.BarIcons811Activity`;
 const BUTTONS = 'com.android.internal.systemui.navbar.threebutton';
-const CASES = [
+interface Case {
+  name: string;
+  show: string;
+  icons: string;
+  black?: boolean;
+}
+const CASES: Case[] = [
   { name: 'page', show: '', icons: 'dark' },
   { name: 'modal', show: 'modal', icons: 'dark' },
   { name: 'sheet', show: 'sheet', icons: 'dark' },
-  { name: 'sheet-with-own-window', show: 'window', icons: 'dark' },
-  { name: 'black-page', show: '', icons: 'white' },
-  { name: 'black-modal', show: 'modal', icons: 'white' },
+  // Android draws white icons itself while a window that is not full screen dims the page.
+  { name: 'sheet-with-own-window', show: 'window', icons: 'white' },
+  // As tall as the root, the window is full screen and Android obeys what it asks for.
+  { name: 'tall-sheet-with-own-window', show: 'tall', icons: 'white' },
+  { name: 'black-page', show: '', icons: 'white', black: true },
+  { name: 'black-modal', show: 'modal', icons: 'white', black: true },
 ];
 mkdirSync(out, { recursive: true });
 const result = join(out, 'result.txt');
@@ -93,11 +102,11 @@ function icons({ width, pixel }: Picture, top: number, bottom: number): { icons:
   return { icons: found, text: `${found} (ground ${ground}, darker ${percent(dark)}, brighter ${percent(white)})` };
 }
 
-async function run(index: number, { name, show, icons: wanted }: (typeof CASES)[number]): Promise<boolean | 'no bars'> {
+async function run(index: number, { name, show, icons: wanted, black = false }: Case): Promise<boolean | 'no bars'> {
   const id = `${String(index + 1).padStart(2, '0')}-${name}`;
   shell('am', 'force-stop', APP);
   adb('logcat', '-c');
-  const extras = ['--ez', 'black', String(wanted === 'white'), ...(show ? ['--es', 'show', show] : [])];
+  const extras = ['--ez', 'black', String(black), ...(show ? ['--es', 'show', show] : [])];
   shell('am', 'start', '-W', '-n', ACTIVITY, ...extras);
   let picture = capture();
   for (let i = 0; show && i < 20 && pink(picture) < 0.005; i++) {

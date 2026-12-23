@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
 
 /**
  * Test only (#811): a page that is offset and smaller than the window, in a window with dark bar icons.
- * `--es show modal|sheet|window` opens one of them. `--ez black true` is a black page with white icons.
+ * `--es show modal|sheet|window|tall` opens one of them. `--ez black true` is a black page with white icons.
  */
 @Suppress("DEPRECATION")
 class BarIcons811Activity : ComponentActivity() {
