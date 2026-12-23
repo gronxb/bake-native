@@ -7,7 +7,9 @@ import android.widget.FrameLayout
 import android.widget.ScrollView
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -57,6 +59,11 @@ class FirstLoadSizeTest {
     }
 
     private fun calls(name: String) = NativeCalls.log.filter { it.startsWith(name) }
+
+    /** The native calls in order, without those that only follow the size. */
+    private fun order() = NativeCalls.log
+        .filterNot { it.startsWith("commit") || it.startsWith("resize") }
+        .map { if (it.startsWith("eval") || it.startsWith("css")) it else it.substringBefore(' ') }
 
     @After
     fun tearDown() {
@@ -172,6 +179,99 @@ class FirstLoadSizeTest {
         layout(420, 260)
         assertEquals(emptyList<String>(), calls("load"))
         assertEquals(emptyList<String>(), calls("start"))
+    }
+
+    @Test
+    fun eventsSentBeforeTheFirstLayoutArriveInOrder() {
+        for (baked in listOf(null, ByteArray(1))) {
+            newRoot()
+            root.sendEvent("beforeLoad")
+            load(baked)
+            root.sendEvent("first")
+            root.sendEvent("second")
+            assertEquals(emptyList<String>(), NativeCalls.take())
+
+            layout(420, 260)
+            root.hydrate()
+            val load = if (baked == null) emptyList() else listOf("load")
+            assertEquals(load + listOf("start", "beforeLoad", "first", "second"), order())
+        }
+    }
+
+    /** As after a load that does not wait: the app is there, and the host's sheet follows its own. */
+    @Test
+    fun scriptsAndStylesheetsBeforeTheFirstLayoutFollowTheAppInOrder() {
+        newRoot()
+        load(baked = null)
+        assertTrue(root.loadStylesheet("sheet"))
+        root.evalScript("one")
+        root.sendEvent("event")
+        root.evalScript("two")
+        assertEquals(emptyList<String>(), NativeCalls.take())
+
+        layout(420, 260)
+        assertEquals(listOf("start", "css sheet", "eval one", "event", "eval two"), order())
+        layout(420, 600)
+        assertEquals(1, calls("eval one").size)
+    }
+
+    /** Over a held first screen a script is queued for the start, and its event waits for it. */
+    @Test
+    fun callsBeforeTheFirstLayoutKeepAHeldScreenHeld() {
+        newRoot()
+        load(baked = ByteArray(1))
+        root.loadStylesheet("sheet")
+        root.evalScript("one")
+        root.sendEvent("event")
+        layout(420, 260)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("load", "css sheet", "eval one"), order())
+
+        root.hydrate()
+        assertEquals(listOf("load", "css sheet", "eval one", "start", "event"), order())
+    }
+
+    @Test
+    fun theAppStartsWithThePropsSetLastBeforeTheFirstLayout() {
+        newRoot()
+        root.initialProps = mapOf("user" to "old")
+        load(baked = null)
+        root.initialProps = mapOf("user" to "new")
+        assertNull(NativeCalls.globals["__bakeInitialProps"])
+
+        layout(420, 260)
+        assertEquals(1, calls("start").size)
+        assertEquals(mapOf("user" to "new"), NativeCalls.globals["__bakeInitialProps"])
+    }
+
+    @Test
+    fun aSecondLoadBeforeTheFirstLayoutKeepsTheCalls() {
+        newRoot()
+        load(baked = ByteArray(1))
+        root.sendEvent("event")
+        load(baked = null)
+        layout(420, 260)
+        assertEquals(listOf("start", "event"), order())
+    }
+
+    @Test
+    fun callsAroundADestroyBeforeTheFirstLayoutDoNothing() {
+        newRoot()
+        load(baked = null)
+        root.sendEvent("before")
+        root.evalScript("before")
+        root.loadStylesheet("before")
+        root.destroy()
+        root.sendEvent("after")
+        root.evalScript("after")
+        assertFalse(root.loadStylesheet("after"))
+        assertFalse(root.handleBackPress())
+        root.hydrate()
+        root.destroy()
+
+        layout(420, 260)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), order())
     }
 
     @Test

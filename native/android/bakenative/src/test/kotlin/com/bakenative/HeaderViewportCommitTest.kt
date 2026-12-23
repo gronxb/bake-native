@@ -26,6 +26,8 @@ internal object NativeCalls {
     val log = mutableListOf<String>()
     var sizeInJs = 0f to 0f
     var contentHeight = 0f
+    /** What the host set on `globalThis` before the app starts. */
+    val globals = mutableMapOf<String, Any?>()
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -35,6 +37,7 @@ internal object NativeCalls {
         log.clear()
         sizeInJs = 0f to 0f
         contentHeight = 0f
+        globals.clear()
         js = null
         inNextCommit = null
         depth = 0
@@ -79,6 +82,20 @@ class ShadowNativeRoot : ShadowViewGroup() {
             NativeCalls.inNextCommit.also { NativeCalls.inNextCommit = null }?.invoke()
         }
         return null
+    }
+
+    @Implementation
+    fun nativeSetGlobal(handle: Long, name: String, value: Any?) {
+        NativeCalls.globals[name] = value
+    }
+
+    @Implementation
+    fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
+
+    @Implementation
+    fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
+        NativeCalls.enter("css $css")
+        return true
     }
 
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.

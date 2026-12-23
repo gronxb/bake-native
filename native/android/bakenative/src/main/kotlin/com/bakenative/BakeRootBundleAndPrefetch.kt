@@ -174,6 +174,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
         viewportWDp = initialWidthDp
         viewportHDp = initialHeightDp
     }
+    val waitingCalls = pendingFirstLoad?.calls.orEmpty()
     pendingFirstLoad = null
     pendingHbc = hbcBytes
     connectDevServerFromIntentIfNeeded()
@@ -188,6 +189,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     if (cssBeforeBaked) loadAutoCssIfAvailable(h)
 
     val first = PendingFirstLoad(bakedBytes, hbcBytes, cssBeforeBaked)
+    first.calls.addAll(waitingCalls)
     if (sizeKnown) {
         showFirstScreen(h, first)
     } else {
@@ -202,8 +204,13 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
  * width of the first layout ([loadAtLaidOutSize]).
  */
 internal class PendingFirstLoad(val baked: ByteArray?, val hbc: ByteArray, val cssLoaded: Boolean) {
-    /** [BakeNativeRootView.hydrate] was called before there was a screen to adopt. */
-    var startRequested = false
+    /**
+     * What the host asked for while the bundle waits: events, scripts, stylesheets and
+     * [BakeNativeRootView.hydrate]. They run in this order right after the load, as they would
+     * have if it had not waited. Run before it, a script would not find the app and a stylesheet
+     * would come before the app's own.
+     */
+    val calls = ArrayList<() -> Unit>()
 }
 
 /**
@@ -269,7 +276,7 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
             BakeNativeRootView.TAG,
             "firstCommit=$now views=${host.viewsCreated} visited=$visited hostCalls=${updated.lastHostCalls} layoutMs=${updated.lastLayoutMs}",
         )
-        if (!holdHydration || first.startRequested) {
+        if (!holdHydration) {
             Choreographer.getInstance().postFrameCallback {
                 post { startHermesIfNeeded() }
             }
@@ -285,6 +292,7 @@ private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad)
         Log.w(BakeNativeRootView.TAG, "bakedUnavailable rc=$bakedRc -> mounting from JS")
         startHermesIfNeeded()
     }
+    for (call in first.calls) call()
 }
 
 private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
@@ -390,7 +398,7 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
 internal fun BakeNativeRootView.startHermesIfNeeded() {
     if (hermesStarted || hermesStarting) return
     pendingFirstLoad?.let {
-        it.startRequested = true
+        it.calls.add { startHermesIfNeeded() }
         return
     }
     val h = nativeHandle
