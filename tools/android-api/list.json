@@ -2,9 +2,6 @@
   "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/ChangeCue.kt": {
     "android.view.HapticFeedbackConstants#CONFIRM": 1
   },
-  "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/FrameProbe.kt": {
-    "android.view.ViewTreeObserver#registerFrameCommitCallback": 1
-  },
   "examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/HomeActivity.kt": {
     "android.view.HapticFeedbackConstants#CONFIRM": 1
   },
