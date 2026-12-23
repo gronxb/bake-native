@@ -131,7 +131,7 @@ test('Octane SafeAreaView emits one View per call with the selected padding', as
         paddingLeft: 'env(safe-area-inset-left)',
       },
       { padding: 5 },
-      { padding: 5, paddingBottom: 8, paddingTop: 'calc(env(safe-area-inset-top) + 5px)' },
+      { paddingTop: 'calc(env(safe-area-inset-top) + 5px)', paddingRight: 5, paddingBottom: 8, paddingLeft: 5 },
       { paddingRight: 'calc(env(safe-area-inset-right) + 10%)' },
       { paddingBottom: 'calc(env(safe-area-inset-bottom) + calc(2px + 3px))' },
       { isolation: 'isolate', paddingLeft: 'env(safe-area-inset-left)' },
