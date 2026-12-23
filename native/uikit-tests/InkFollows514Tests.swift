@@ -17,6 +17,13 @@ final class InkFollows514Tests: XCTestCase {
     (view as? BakeText).map { [$0] } ?? view.subviews.flatMap { labels(in: $0) }
   }
 
+  /// UIKit can keep one layer of its own in a label, see `LabelLayers514Tests`. Any other is an error.
+  @MainActor private func uikitLayers(_ label: BakeText) -> Int {
+    let others = (label.layer.sublayers ?? []).filter { layer in !label.subviews.contains { $0.layer === layer } }
+    for layer in others { XCTAssertTrue(NSStringFromClass(type(of: layer)).hasPrefix("_UI"), "a layer is left: \(layer)") }
+    return others.count
+  }
+
   @MainActor private func list(in view: UIView) -> BakeCollectionList? {
     if let found = view as? BakeCollectionList { return found }
     for child in view.subviews {
@@ -313,7 +320,8 @@ final class InkFollows514Tests: XCTestCase {
             let accented = label.rawText != "nose\nzoo"
             if kinds.updateValue(accented, forKey: ObjectIdentifier(label)) == !accented { switches += 1 }
             XCTAssertEqual(label.overflowTextView != nil, accented && pad == 0, "change \(i)")
-            XCTAssertEqual(label.layer.sublayers?.count ?? 0, accented && pad == 0 ? 1 : 0, "change \(i)")
+            XCTAssertEqual(label.subviews.count, accented && pad == 0 ? 1 : 0, "change \(i)")
+            XCTAssertLessThanOrEqual(uikitLayers(label), 1, "change \(i)")
           }
           let now = try picture(root, scale: scale).pixels
           if i < 4 { shown.append(now) } else {
@@ -370,14 +378,14 @@ final class InkFollows514Tests: XCTestCase {
         wanted.append(try picture(root, scale: scale).pixels)
       }
       XCTAssertGreaterThan(different(wanted[0], wanted[1], by: 24), 0)
-      let layers = label.layer.sublayers?.count ?? 0
       var views: [Weak] = []
       for i in 0..<100 {
         try autoreleasepool {
           XCTAssertEqual(send("text514", i % 2), 1)
           XCTAssertEqual(label.overflowTextView != nil, i % 2 == 0, "change \(i)")
           XCTAssertEqual(different(try picture(root, scale: scale).pixels, wanted[i % 2], by: 2), 0, "change \(i)")
-          XCTAssertEqual(label.layer.sublayers?.count ?? 0, layers + (i % 2 == 0 ? 1 : 0), "change \(i)")
+          XCTAssertEqual(label.subviews.count, i % 2 == 0 ? 1 : 0, "change \(i)")
+          XCTAssertLessThanOrEqual(uikitLayers(label), 1, "change \(i)")
           XCTAssertEqual(label.frame, CGRect(x: 90, y: 90, width: 160, height: 32), "change \(i)")
           XCTAssertEqual(send("rect514", 0), 1, "change \(i): the core knows another box")
           if let view = label.overflowTextView { views.append(Weak(view)) }
@@ -449,7 +457,7 @@ final class InkFollows514Tests: XCTestCase {
   }
 
   /// Only a report: what 200 drawn labels cost with and without ink outside, next to the size of their
-  /// drawing surfaces at 4 bytes a pixel.
+  /// drawing surfaces at 4 bytes a pixel. A layer without contents has none.
   @MainActor func testReportTheMemoryOfALargerView() throws {
     let count = 200, scale = UIScreen.main.scale
     var kept: [BakeText] = []
@@ -464,7 +472,7 @@ final class InkFollows514Tests: XCTestCase {
         }
       }
       func bytes(_ layer: CALayer) -> Int {
-        Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale) * 4
+        (layer.contents == nil ? 0 : Int(layer.bounds.width * layer.bounds.height * layer.contentsScale * layer.contentsScale) * 4)
           + (layer.sublayers ?? []).reduce(0) { $0 + bytes($1) }
       }
       return ((footprint() - before) / count, bytes(kept[kept.count - 1].layer))
